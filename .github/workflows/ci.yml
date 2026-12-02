@@ -11,11 +11,14 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: ["**"]
   pull_request:
     branches: [main]
 
 # Cancel in-progress runs on the same branch when a new commit is pushed.
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -48,9 +51,8 @@ jobs:
       - name: Run tests
         run: npm test
 
-      - name: Security audit (non-blocking)
-        run: npm audit --audit-level=high || true
-        continue-on-error: true
+      - name: Security audit (high and critical vulnerabilities block CI)
+        run: npm audit --audit-level=high
 
       - name: Build
         run: npm run build
