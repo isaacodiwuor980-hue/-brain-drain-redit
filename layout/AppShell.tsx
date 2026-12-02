@@ -189,16 +189,14 @@ export function AppShell({ children }: AppShellProps) {
   // thumb reach on mobile).
   const primaryNav = [
     { href: "/", icon: Home, label: "Home" },
-    { href: "/search", icon: Search, label: "Search" },
+    { href: "/search", icon: Search, label: "Discover" },
     { href: "/library", icon: Library, label: "Brains" },
-    { href: "/missions", icon: Rocket, label: "Pathways" },
+    { href: "/community", icon: Users, label: "Circles" },
   ];
 
-  // Secondary destinations — reachable from the desktop sidebar and the
-  // mobile "More" sheet.
+  // Secondary destinations — communication and account activity live in
+  // the More sheet; topic discovery is handled inside Circles.
   const secondaryNav = [
-    { href: "/topics", icon: Hash, label: "Topics" },
-    { href: "/community", icon: Users, label: "Community" },
     { href: "/messages", icon: MessageSquare, label: "Messages" },
     { href: "/notifications", icon: Bell, label: "Notifications" },
   ];
