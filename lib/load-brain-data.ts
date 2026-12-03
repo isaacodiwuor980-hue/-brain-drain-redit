@@ -6,27 +6,31 @@ import type { Brain, BrainData, Node } from "./types";
 
 type CachedBrain = Brain & { __cloudMetadataOnly?: boolean };
 
-/** Load local data, fetching cloud details only for an explicitly marked stub.
- * Never replace a local brain while an async request is in flight. */
-export async function loadBrainData(brainId: string): Promise<BrainData | null> {
-  const brain = await idb.get<CachedBrain>("brains", brainId);
-  if (!brain) return null;
-  if (brain.__cloudMetadataOnly) {
-    if (!env.apiEnabled) throw new Error("This brain needs an internet connection to load its nodes.");
-    const token = await getAuthToken();
-    const detail = await getBrain(brainId, undefined, token);
-    if (!detail?.brain || detail.brain.id !== brainId || !Array.isArray(detail.nodes)) {
-      throw new Error("The server returned invalid brain data.");
-    }
-    await idb.hydrateCloudBrain(brain, detail.brain, detail.nodes);
-    // The stub may have changed while the network request was in flight.
-    // Return the current local version, never the now-stale response.
-    const latest = await idb.get<CachedBrain>("brains", brainId);
-    if (!latest) return null;
-    if (latest.__cloudMetadataOnly) throw new Error("Could not safely load this brain. Please try again.");
+/**
+ * Load a locally owned brain only after checking its owner. Cloud items that
+ * are not already local are fetched through the server's visibility-checked
+ * detail endpoint and are not written into the local editable store.
+ */
+export async function loadBrainData(brainId: string, ownerId: string): Promise<BrainData | null> {
+  if (!ownerId) throw new Error("Sign in or continue as a guest before opening a local brain.");
+  const brain = await idb.getStrict<CachedBrain>("brains", brainId);
+  if (brain && !brain.__cloudMetadataOnly && brain.localOwnerId === ownerId) {
     const nodes = await idb.getAllByIndex<Node>("nodes", "brain_id", brainId);
-    return { brain: latest, nodes };
+    return { brain, nodes };
   }
-  const nodes = await idb.getAllByIndex<Node>("nodes", "brain_id", brainId);
-  return { brain, nodes };
+
+  // A cloud response may be public or belong to the current account. The
+  // server performs the visibility and identity checks; never trust an
+  // unowned local cache record as evidence that the active account owns it.
+  if (!env.apiEnabled) {
+    if (brain) throw new Error("This brain belongs to another or unverified account.");
+    return null;
+  }
+  const token = await getAuthToken();
+  const detail = await getBrain(brainId, undefined, token);
+  if (!detail?.brain || detail.brain.id !== brainId || !Array.isArray(detail.nodes)) {
+    if (brain) throw new Error("This brain belongs to another or unverified account.");
+    return null;
+  }
+  return { brain: detail.brain, nodes: detail.nodes };
 }
