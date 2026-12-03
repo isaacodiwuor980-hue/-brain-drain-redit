@@ -28,9 +28,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@fbc6c0c9f2d9c5f9b2f9b9f4b4b0d8c7b8f7d5d7 # v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Setup Node.js
-        uses: actions/setup-node@2499705d9d4c7c2b7b3f7b9f9e0a7c0a6d4c2b4b # v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
           cache: npm
@@ -70,11 +70,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@fbc6c0c9f2d9c5f9b2f9b9f4b4b0d8c7b8f7d5d7 # v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: codex/production-readiness-2026-12-02
       - name: Setup Node.js
-        uses: actions/setup-node@2499705d9d4c7c2b7b3f7b9f9e0a7c0a6d4c2b4b # v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
           cache: npm
@@ -127,9 +127,9 @@ jobs:
     needs: quality
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@fbc6c0c9f2d9c5f9b2f9b9f4b4b0d8c7b8f7d5d7 # v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Setup Node.js
-        uses: actions/setup-node@2499705d9d4c7c2b7b3f7b9f9e0a7c0a6d4c2b4b # v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
           cache: npm
@@ -196,7 +196,7 @@ jobs:
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@fbc6c0c9f2d9c5f9b2f9b9f4b4b0d8c7b8f7d5d7 # v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
       - name: Build Docker image
