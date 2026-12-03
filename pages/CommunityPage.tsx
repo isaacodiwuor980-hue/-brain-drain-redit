@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { useLocation } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCommunities } from "@/hooks/use-communities";
 import { useAuth } from "@/components/auth/AuthContext";
@@ -195,7 +194,6 @@ export function CommunityPage() {
   const { communities, joinCommunity, leaveCommunity, cancelJoinRequest, isJoining, isLeaving, isCancelling } = useCommunities();
   const { checkins, addCheckin } = useCheckins();
   const { toast } = useToast();
-  const [, setLocation] = useLocation();
   // Phase 2: real user identity.
   const { user } = useAuth();
   const currentUserId = userIdOr(user);
