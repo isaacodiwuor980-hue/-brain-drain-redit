@@ -24,7 +24,7 @@ import { idb } from "@/lib/db";
 import { env } from "@/lib/env";
 import { useToast } from "@/hooks/use-toast";
 import type { Habit } from "@/lib/types";
-import { useAuth } from "../auth/AuthContext.tsx";
+import { useAuth } from "../auth/AuthContext";
 
 const STORE = "habits";
 
