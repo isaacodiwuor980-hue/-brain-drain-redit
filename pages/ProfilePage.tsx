@@ -3,6 +3,8 @@ import { Link, useLocation } from "wouter";
 import { ArrowLeft, Settings, MessageSquare, Network, Target, Trophy, Activity, Brain, Star, Smile, BellOff, Calendar, Filter, Search, AtSign, QrCode, Link as LinkIcon, ExternalLink, UserPlus, Share2, Camera } from "lucide-react";
 import { useProfile } from "@/hooks/use-profile";
 import { useMissions } from "@/hooks/use-missions";
+import { useAuth } from "@/components/auth/AuthContext";
+import { isGuestUser } from "@/lib/user-data";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -19,6 +21,7 @@ import { UserProfile } from "@/lib/types";
 
 export function ProfilePage() {
   const { profile, isLoading: profileLoading, updateProfile } = useProfile();
+  const { user } = useAuth();
   const { missions, isLoading: missionsLoading } = useMissions();
   const { toast } = useToast();
   const [, setLocation] = useLocation();
@@ -29,29 +32,28 @@ export function ProfilePage() {
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
 
-  // Task 13: handle avatar/cover image upload. Reads the file as a data URL
-  // (local-first — no server upload needed) and persists it on the profile.
+  // Profile images are uploaded to the user's Storage namespace; Firestore
+  // stores only the resulting download URL, never a multi-megabyte data URL.
   const handleImageUpload = async (file: File, kind: "avatar" | "cover") => {
-    if (file.size > 2 * 1024 * 1024) {
-      toast({ title: "Image too large", description: "Please choose an image under 2MB.", variant: "destructive" });
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const dataUrl = reader.result as string;
-      try {
-        if (!profile) throw new Error("Your profile is not available yet.");
-        if (kind === "avatar") {
-          await updateProfile({ ...profile, avatarUrl: dataUrl });
-        } else {
-          await updateProfile({ ...profile, coverUrl: dataUrl });
-        }
-      } catch {
-        toast({ title: "Image not saved", description: "Could not save your profile image. Please try again.", variant: "destructive" });
+    try {
+      if (!profile || !user || isGuestUser(user) || user.uid !== profile.id) {
+        throw new Error("Sign in with a permanent account before uploading profile images.");
       }
-    };
-    reader.readAsDataURL(file);
+      const { uploadProfileImage } = await import("@/lib/firebase-storage");
+      const imageUrl = await uploadProfileImage(user.uid, kind, file);
+      await updateProfile(kind === "avatar"
+        ? { ...profile, avatarUrl: imageUrl }
+        : { ...profile, coverUrl: imageUrl });
+      toast({ title: "Profile image saved", description: "The image was uploaded to your account." });
+    } catch (error) {
+      toast({
+        title: "Image not saved",
+        description: error instanceof Error ? error.message : "Could not upload your profile image. Please try again.",
+        variant: "destructive",
+      });
+    }
   };
+
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
   const [statusEmoji, setStatusEmoji] = useState("😎");
