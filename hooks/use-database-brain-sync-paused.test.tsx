@@ -50,6 +50,8 @@ beforeEach(async () => {
   root = createRoot(el);
   await act(async () => {
     root.render(<QueryClientProvider client={client}><Probe /></QueryClientProvider>);
+  });
+await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
   });
 });
@@ -102,6 +104,8 @@ describe("account-scoped Brain local save containment", () => {
     m.user = null;
     await act(async () => {
       root.render(<QueryClientProvider client={client}><Probe /></QueryClientProvider>);
+    });
+await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 30));
     });
     expect(api.brains).toEqual([]);
