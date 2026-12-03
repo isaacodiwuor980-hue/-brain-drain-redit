@@ -7,7 +7,7 @@ import { useDatabase } from "@/hooks/use-database";
 import { MissionCategory, MissionAttachment } from "@/lib/types";
 import { format } from "date-fns";
 import {
-  Rocket, Plus, Calendar, Target, CheckCircle2, X, Edit, Trash, PlusCircle, ArrowLeft, Sparkles, BrainCircuit, MessageSquare, Star, Award, Link as LinkIcon, RefreshCw
+  Rocket, Plus, Calendar, Target, CheckCircle2, X, Edit, Trash, PlusCircle, ArrowLeft, Sparkles, BrainCircuit, MessageSquare, Link as LinkIcon, RefreshCw
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -22,9 +22,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Checkbox } from "@/components/ui/checkbox";
-import { AvatarFallback } from "@/components/ui/avatar";
 import { useToast } from "@/hooks/use-toast";
-import { idb } from "@/lib/db";
 import { motion } from "framer-motion";
 import { useAuth } from "@/components/auth/AuthContext";
 import { loadPersonalityTest, AppUser } from "@/lib/user-data";
