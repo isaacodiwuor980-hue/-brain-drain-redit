@@ -3,49 +3,75 @@ import { IDBFactory } from "fake-indexeddb";
 import { idb, resetDBConnection } from "./db";
 import { collectLocalBrainExport } from "./brain-local-export";
 
+const alice = "local-user-a";
+const bob = "local-user-b";
+const brain = (id: string, owner = alice, title = id) => ({ id, localOwnerId: owner, title });
+const node = (id: string, brain_id: string) => ({ id, brain_id });
+
 afterEach(() => { resetDBConnection(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
-describe("local brain export", () => {
-  it("preserves the import format and discloses scope and mixed accounts", async () => {
+
+describe("account-scoped local Brain export", () => {
+  it("exports only the active account's brains and their nodes", async () => {
     vi.stubGlobal("indexedDB", new IDBFactory());
-    await idb.putStrict("brains", { id: "synthetic", title: "Example" });
-    await idb.putStrict("nodes", { id: "node", brain_id: "synthetic" });
-    const result = await collectLocalBrainExport();
-    expect(result.brains).toEqual([{ id: "synthetic", title: "Example" }]);
-    expect(result.nodes).toEqual([{ id: "node", brain_id: "synthetic" }]);
-    expect(result.notice).toMatch(/more than one account/i);
-    expect(result.notice).toMatch(/cloud/i);
+    await idb.saveBrainWithNodes(brain("a1"), [node("na1", "a1")], alice);
+    await idb.saveBrainWithNodes(brain("b1", bob), [node("nb1", "b1")], bob);
+    await idb.putStrict("brains", { id: "legacy", title: "Unowned legacy" });
+    await idb.putStrict("nodes", { id: "legacy-node", brain_id: "legacy" });
+
+    const result = await collectLocalBrainExport(undefined, alice);
+    expect(result.brains).toEqual([brain("a1")]);
+    expect(result.nodes).toEqual([node("na1", "a1")]);
+    expect(result.notice).toMatch(/active account/i);
+    expect(result.notice).toMatch(/unowned legacy records/i);
+    expect(result.notice).toMatch(/not a complete backup/i);
   });
+
   it("rejects an unreadable store rather than producing a partial export", async () => {
     vi.stubGlobal("indexedDB", new IDBFactory());
     const read = vi.spyOn(idb, "readBrainExportSnapshot");
     read.mockRejectedValue(new Error("blocked"));
-    await expect(collectLocalBrainExport()).rejects.toThrow("blocked");
-  });
-  it("exports a consistent local brain and its own nodes only", async () => {
-    vi.stubGlobal("indexedDB", new IDBFactory());
-    await idb.saveBrainWithNodes({id:"b1",title:"one"},[{id:"n1",brain_id:"b1"}]);
-    await idb.saveBrainWithNodes({id:"b2",title:"two"},[{id:"n2",brain_id:"b2"}]);
-    const result=await collectLocalBrainExport("b1");
-    expect(result.brains).toEqual([{id:"b1",title:"one"}]);
-    expect(result.nodes).toEqual([{id:"n1",brain_id:"b1"}]);
-  });
-  it("refuses missing brains and incomplete cloud stubs", async () => {
-    vi.stubGlobal("indexedDB", new IDBFactory());
-    await expect(collectLocalBrainExport("missing")).rejects.toThrow(/unavailable/);
-    await idb.cacheNewBrains([{id:"stub"}]);
-    await expect(collectLocalBrainExport("stub")).rejects.toThrow(/unavailable/);
-  });
-  it("rejects blocked local storage instead of returning an empty export", async () => {
-    vi.stubGlobal("indexedDB", undefined);
-    await expect(collectLocalBrainExport()).rejects.toMatchObject({name:"SecurityError"});
-  });
-  it("reads brains and nodes before a concurrent atomic write takes effect", async () => {
-    vi.stubGlobal("indexedDB", new IDBFactory());
-    await idb.saveBrainWithNodes({id:"b1",title:"old"},[{id:"n1",brain_id:"b1",text:"old"}]);
-    const snapshot=collectLocalBrainExport("b1");
-    const save=idb.saveBrainWithNodes({id:"b1",title:"new"},[{id:"n1",brain_id:"b1",text:"new"}]);
-    const result=await snapshot;await save;
-    expect(result.brains[0]).toMatchObject({title:"old"});expect(result.nodes[0]).toMatchObject({text:"old"});
+    await expect(collectLocalBrainExport(undefined, alice)).rejects.toThrow("blocked");
   });
 
+  it("exports one owned brain and its own nodes only", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    await idb.saveBrainWithNodes(brain("b1", alice, "one"), [node("n1", "b1")], alice);
+    await idb.saveBrainWithNodes(brain("b2", alice, "two"), [node("n2", "b2")], alice);
+    await idb.saveBrainWithNodes(brain("b3", bob), [node("n3", "b3")], bob);
+    const result = await collectLocalBrainExport("b1", alice);
+    expect(result.brains).toEqual([brain("b1", alice, "one")]);
+    expect(result.nodes).toEqual([node("n1", "b1")]);
+  });
+
+  it("refuses missing, unowned, other-account and cloud-stub records", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    await idb.putStrict("brains", { id: "legacy", title: "Unowned" });
+    await idb.cacheNewBrains([{ id: "stub", title: "Cloud metadata" }]);
+    await idb.saveBrainWithNodes(brain("b1", bob), [node("n1", "b1")], bob);
+    await expect(collectLocalBrainExport("missing", alice)).rejects.toThrow(/unavailable/i);
+    await expect(collectLocalBrainExport("legacy", alice)).rejects.toThrow(/unavailable/i);
+    await expect(collectLocalBrainExport("stub", alice)).rejects.toThrow(/unavailable/i);
+    await expect(collectLocalBrainExport("b1", alice)).rejects.toThrow(/unavailable/i);
+  });
+
+  it("requires an authenticated local owner before exporting", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    await expect(collectLocalBrainExport(undefined, "")).rejects.toThrow(/account/i);
+  });
+
+  it("rejects blocked local storage instead of returning an empty export", async () => {
+    vi.stubGlobal("indexedDB", undefined);
+    await expect(collectLocalBrainExport(undefined, alice)).rejects.toMatchObject({ name: "SecurityError" });
+  });
+
+  it("reads brains and nodes before a concurrent atomic update takes effect", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    await idb.saveBrainWithNodes(brain("b1", alice, "old"), [{ ...node("n1", "b1"), text: "old" }], alice);
+    const snapshot = collectLocalBrainExport("b1", alice);
+    const save = idb.saveBrainWithNodes(brain("b1", alice, "new"), [{ ...node("n1", "b1"), text: "new" }], alice);
+    const result = await snapshot;
+    await save;
+    expect(result.brains[0]).toMatchObject({ title: "old" });
+    expect(result.nodes[0]).toMatchObject({ text: "old" });
+  });
 });
