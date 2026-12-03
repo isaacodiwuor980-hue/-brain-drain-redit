@@ -48,7 +48,7 @@ async function renderHook() {
   await act(async () => {
     root.render(<QueryClientProvider client={client}><Probe /></QueryClientProvider>);
   });
-await act(async () => {
+  await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
   });
 }
