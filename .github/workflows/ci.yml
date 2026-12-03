@@ -42,18 +42,16 @@ jobs:
         run: npx eslint .
       - name: Typecheck
         if: always() && steps.install.outcome == 'success'
-        if: always()
         run: npm run typecheck
       - name: Unit and integration tests
         if: always() && steps.install.outcome == 'success'
-        if: always()
         run: npm test
       - name: Dependency security audit
         if: always()
         run: npm audit --audit-level=high
       - name: Production build
+        id: build
         if: always() && steps.install.outcome == 'success'
-        if: always()
         run: npm run build
       - name: Upload build artifact
         if: steps.build.outcome == 'success'
