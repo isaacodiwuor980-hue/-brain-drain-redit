@@ -28,7 +28,7 @@ printf '%s' "$PGPASSFILE" > "$BACKUP_TEST_PASSFILE"
 [[ "$(stat -c '%a' "$PGPASSFILE")" == "600" ]]
 grep -F 'db.example.test:5432:postgres:postgres:p@ss\:word' "$PGPASSFILE" >/dev/null
 for arg in "$@"; do
-  case "$arg" in --file=*) output="${arg#--file=}" ;; esac
+  case "$arg" in --file=*) output="\${arg#--file=}" ;; esac
 done
 printf 'fake-postgres-custom-archive' > "$output"
 `);
