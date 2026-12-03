@@ -11,7 +11,7 @@ vi.mock("../lib/api/feed",()=>({fetchFeed:vi.fn().mockResolvedValue({posts:[],ha
 vi.mock("../lib/offline-sync",()=>({queueOfflineAction:m.queue}));
 vi.mock("../lib/analytics",()=>({trackEvent:m.track}));
 vi.mock("./use-online-status",()=>({useOnlineStatus:()=>m.online ? "online" : "offline"}));
-vi.mock("@/components/auth/AuthContext",()=>({useAuth:()=>({user:{uid:"a"}})}));
+vi.mock("../auth/AuthContext.tsx",()=>({useAuth:()=>({user:{uid:"a"}})}));
 vi.mock("./use-toast",()=>({useToast:()=>({toast:m.toast})}));
 import { useSocial } from "./use-social";
 let api:ReturnType<typeof useSocial>, client:QueryClient, root:ReturnType<typeof createRoot>, el:HTMLDivElement;
