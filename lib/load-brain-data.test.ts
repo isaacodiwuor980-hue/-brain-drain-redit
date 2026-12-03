@@ -41,7 +41,7 @@ describe("owner-checked Brain detail loading", () => {
     const localNode = { ...node, result_text: "Local result" };
     await idb.saveBrainWithNodes(localBrain, [{ ...localNode, localOwnerId: owner }], owner);
     resolve({ brain: remoteBrain, nodes: [node] });
-    expect(await pending).toEqual({ brain: localBrain, nodes: [localNode] });
+    expect(await pending).toEqual({ brain: localBrain, nodes: [{ ...localNode, localOwnerId: owner }] });
   });
 
   it("does not read another account's or an unowned local record", async () => {
@@ -83,7 +83,7 @@ describe("owner-checked Brain detail loading", () => {
   });
 
   it("requires an active account owner", async () => {
-    await expect(loadBrainData("b1", "")).rejects.toThrow(/account/i);
+    await expect(loadBrainData("b1", "")).rejects.toThrow(/sign in or continue as a guest/i);
     expect(mocks.getBrain).not.toHaveBeenCalled();
   });
 });
