@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/components/auth/AuthContext";
 import { idb } from "@/lib/db";
@@ -12,7 +12,7 @@ export function useCommunities() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const ownerId = user?.uid ?? user?.id ?? null;
-  const queryKey = [STORE, ownerId ?? "signed-out"];
+  const queryKey = useMemo(() => [STORE, ownerId ?? "signed-out"], [ownerId]);
 
   const { data: communities = [], isLoading } = useQuery<Community[]>({
     queryKey,
@@ -111,7 +111,7 @@ export function useCommunities() {
       ];
       if (cancelled) return;
       await idb.putAllStrict(STORE, seedData.map((community) => ({ ...community, localOwnerId: ownerId, createdBy: ownerId })));
-      if (!cancelled) void queryClient.invalidateQueries({ queryKey });
+      if (!cancelled) void queryClient.invalidateQueries({ queryKey: [STORE, ownerId ?? "signed-out"] });
     };
     void seed().catch(() => {
       // A blocked local store is a storage condition, not an empty Circle list.
