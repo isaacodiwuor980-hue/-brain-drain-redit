@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: dependency-lock-repair-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   repair-and-verify:
