@@ -82,16 +82,21 @@ export function useMissions() {
         throw new Error("Enter a mission title, valid description and milestones (up to 100).");
       }
       const missionId = crypto.randomUUID();
-      const { milestones: _milestoneInput, ...missionFields } = data;
       const newMission: Mission = {
-        ...missionFields,
         id: missionId,
         title,
         description,
+        category: data.category,
+        status: data.status,
+        targetDate: data.targetDate,
         localOwnerId: ownerId,
         createdAt: Date.now(),
         progress: 0,
         xpReward: 0,
+        courseId: data.courseId,
+        repeatsDaily: data.repeatsDaily,
+        lastDailyReset: data.lastDailyReset,
+        attachment: data.attachment,
       };
       const newMilestones: Milestone[] = milestoneTitles.map((milestoneTitle, index) => ({
         id: crypto.randomUUID(),
@@ -105,13 +110,6 @@ export function useMissions() {
     },
     onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
   });
-
-  const calculateProgress = (missionId: string, allMilestones: Milestone[]) => {
-    const relevant = allMilestones.filter((milestone) => milestone.missionId === missionId && milestone.localOwnerId === ownerId);
-    if (relevant.length === 0) return 0;
-    const completed = relevant.filter((milestone) => milestone.completed).length;
-    return Math.round((completed / relevant.length) * 100);
-  };
 
   const updateMissionMutation = useMutation({
     mutationFn: async ({ id, changes }: { id: string; changes: Partial<Mission> }) => {
