@@ -203,7 +203,11 @@ router.delete("/brains/:id", requireAuth, requireRecentAuthentication, requireMa
       return;
     }
     // Keep the ownership predicate on the actual write as well as the probe.
-    await supabase.delete("brains", { id: existing.id, author_id: req.mappedUserId! });
+    const deletedIds = await supabase.deleteMatchingIds("brains", { id: existing.id, author_id: req.mappedUserId! });
+    if (!deletedIds.includes(existing.id)) {
+      res.status(404).json({ error: "Brain not found" });
+      return;
+    }
     res.status(204).end();
   } catch (error) {
     if (error instanceof SupabaseError) {
