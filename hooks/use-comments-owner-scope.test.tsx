@@ -71,6 +71,8 @@ describe("local comment ownership", () => {
     await renderHook();
     expect(seenUserId).toBe("alice");
     expect(mock.getAllStrict).toHaveBeenCalledWith("comments");
+    expect(observedOwnerId).toBe("alice");
+    expect(mock.getAllStrict).toHaveBeenCalledWith("comments");
     expect(api.comments.map((comment) => comment.id)).toEqual(["a1"]);
   });
 
