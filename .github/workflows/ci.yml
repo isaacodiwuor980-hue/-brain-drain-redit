@@ -64,7 +64,7 @@ jobs:
 
   dependency-repair:
     name: Repair and verify npm lockfile (remediation branch only)
-    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/production-readiness-2026-12-02'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/production-readiness-2026-12-02' && (contains(toJSON(github.event.commits), 'package.json') || contains(toJSON(github.event.commits), 'package-lock.json') || contains(toJSON(github.event.commits), '.github/workflows/ci.yml'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -83,16 +83,22 @@ jobs:
       - name: Apply non-breaking security updates
         run: npm audit fix --package-lock-only --ignore-scripts --no-fund
       - name: Install from regenerated lockfile
+        id: install
         run: npm ci --ignore-scripts
       - name: Lint
+        if: always() && steps.install.outcome == 'success'
         run: npx eslint .
       - name: Typecheck
+        if: always() && steps.install.outcome == 'success'
         run: npm run typecheck
       - name: Unit and integration tests
+        if: always() && steps.install.outcome == 'success'
         run: npm test
       - name: Dependency security audit
-        run: npm audit --audit-level=high
+        if: always() && steps.install.outcome == 'success'
+        run: npm run security:audit
       - name: Production build
+        if: always() && steps.install.outcome == 'success'
         run: npm run build
       - name: Commit regenerated lockfile
         shell: bash
