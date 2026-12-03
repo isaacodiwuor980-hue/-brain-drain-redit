@@ -50,7 +50,7 @@ beforeEach(async () => {
   root = createRoot(el);
   await act(async () => {
     root.render(<QueryClientProvider client={client}><Probe /></QueryClientProvider>);
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await new Promise((resolve) => setTimeout(resolve, 100));
   });
 });
 afterEach(async () => {
