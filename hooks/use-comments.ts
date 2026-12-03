@@ -35,10 +35,10 @@ export function useComments(postId?: string) {
     queryKey,
     queryFn: async () => {
       if (!postId || !ownerId) return [];
-      const records = await idb.getAllByIndex<Comment>(STORE, "postId", postId);
+      const records = await idb.getAllStrict<Comment>(STORE);
       // Legacy comments without an owner remain on disk but are withheld
       // from other accounts until an explicit recovery flow can identify them.
-      return records.filter((comment) => comment.localOwnerId === ownerId);
+      return records.filter((comment) => comment.postId === postId && comment.localOwnerId === ownerId);
     },
     enabled: Boolean(postId && ownerId),
   });
@@ -133,7 +133,7 @@ export function useComments(postId?: string) {
         isConfidential,
         sourceLinks,
       };
-      await idb.put(STORE, newComment);
+      await idb.putStrict(STORE, newComment);
 
       // Increment the post's commentCount. This is a denormalized counter
       // — if it fails (rare IDB error), the comment is already persisted
@@ -143,7 +143,7 @@ export function useComments(postId?: string) {
       try {
         const post = await idb.get<Post>("posts", targetPostId);
         if (post) {
-          await idb.put("posts", {
+          await idb.putStrict("posts", {
             ...post,
             commentCount: (post.commentCount || 0) + 1,
           });
@@ -262,18 +262,18 @@ export function useComments(postId?: string) {
         }
       }
 
-      await idb.put(STORE, {
+      await idb.putStrict(STORE, {
         ...comment,
         upvotes: newUpvotes,
         downvotes: newDownvotes,
         myVote: newMyVote,
       });
-      await trackEvent("comment_reaction", {
+      void trackEvent("comment_reaction", {
         postId: targetPostId,
         commentId: id,
         reactionType: direction,
         active: newMyVote !== null,
-      });
+      }).catch(() => undefined);
     },
     onError: (_err, _vars, context) => {
       // Rollback on failure.
@@ -349,8 +349,8 @@ export function useComments(postId?: string) {
           next.myHouseVote = false;
         }
       }
-      await idb.put(STORE, next);
-      await trackEvent("comment_classified", { postId: targetPostId, commentId: id, classification, active: !active });
+      await idb.putStrict(STORE, next);
+      void trackEvent("comment_classified", { postId: targetPostId, commentId: id, classification, active: !active }).catch(() => undefined);
     },
     onError: (_err, _vars, context) => {
       if (context?.previous !== undefined && context.queryKey) {
@@ -384,12 +384,12 @@ export function useComments(postId?: string) {
       const siblings = await idb.getAllByIndex<Comment>(STORE, "postId", targetPostId);
       for (const sib of siblings) {
         if (sib.localOwnerId === ownerId && sib.parentId === parentId && sib.isPinned && sib.id !== id) {
-          await idb.put(STORE, { ...sib, isPinned: false });
+          await idb.putStrict(STORE, { ...sib, isPinned: false });
         }
       }
       const target = await idb.getStrict<Comment>(STORE, id);
       if (target?.localOwnerId === ownerId) {
-        await idb.put(STORE, { ...target, isPinned: !target.isPinned });
+        await idb.putStrict(STORE, { ...target, isPinned: !target.isPinned });
       }
       await trackEvent("comment_pinned", { postId: targetPostId, commentId: id, parentId });
     },
@@ -411,7 +411,7 @@ export function useComments(postId?: string) {
       // Fossilized comments are immutable — the 30-day Consensus Summary
       // Block is locked down per the Hive-Mind spec.
       if (target.isFossilized) return;
-      await idb.put(STORE, {
+      await idb.putStrict(STORE, {
         ...target,
         content,
         editedAt: Date.now(),
@@ -435,7 +435,7 @@ export function useComments(postId?: string) {
       if (!target || target.localOwnerId !== ownerId) throw new Error("Comment not found");
       // Fossilized comments are immutable — cannot be deleted.
       if (target.isFossilized) return;
-      await idb.put(STORE, { ...target, isDeleted: !restore });
+      await idb.putStrict(STORE, { ...target, isDeleted: !restore });
       await trackEvent("comment_deleted", { postId: targetPostId, commentId: id, restored: restore });
     },
     onSuccess: (_, variables) => {
