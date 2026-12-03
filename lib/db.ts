@@ -1008,6 +1008,18 @@ export const idb = {
     });
   },
 
+  /** Delete a record without converting storage failures into success. */
+  async deleteStrict(storeName: string, key: string): Promise<void> {
+    const db = await openDB();
+    return new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(storeName, "readwrite");
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error("Local delete failed"));
+      tx.onabort = () => reject(tx.error ?? new Error("Local delete aborted"));
+      tx.objectStore(storeName).delete(key);
+    });
+  },
+
   async delete(storeName: string, key: string): Promise<void> {
     await withStorageFallback(`delete(${storeName})`, async () => {
       const db = await openDB();
