@@ -29,6 +29,10 @@ test.describe("Home feed", () => {
       failedRequests.push(`${request.url()} ${request.failure()?.errorText ?? ""}`);
     });
 
+    await page.addInitScript(() => {
+      localStorage.setItem("brain-builder-guest", "e2e-browser-guest");
+      localStorage.setItem("brain-drain-onboarded", "1");
+    });
     await page.goto(BASE, { waitUntil: "domcontentloaded" });
     await continueAsGuestWhenNeeded(page);
 
@@ -52,6 +56,10 @@ test.describe("Home feed", () => {
           : "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
       });
       try {
+        await context.addInitScript(() => {
+          localStorage.setItem("brain-builder-guest", "e2e-mobile-guest");
+          localStorage.setItem("brain-drain-onboarded", "1");
+        });
         const page = await context.newPage();
         await page.goto(BASE, { waitUntil: "domcontentloaded" });
         await continueAsGuestWhenNeeded(page);
