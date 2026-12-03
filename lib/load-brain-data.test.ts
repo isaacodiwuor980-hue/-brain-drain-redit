@@ -13,6 +13,7 @@ import { loadBrainData } from "./load-brain-data";
 const remoteBrain: Brain = { id: "b1", title: "Remote", category: "", description: "", created_at: 1, root_node_id: "n1" };
 const localBrain: Brain = { ...remoteBrain, localOwnerId: owner, title: "Local edit" };
 const node: Node = { id: "n1", brain_id: "b1", node_type: "outcome", result_text: "Done" };
+const ownedNode: Node = { ...node, localOwnerId: owner };
 
 beforeEach(() => {
   vi.stubGlobal("indexedDB", new IDBFactory());
@@ -38,7 +39,7 @@ describe("owner-checked Brain detail loading", () => {
     const pending = loadBrainData("b1", owner);
     await vi.waitFor(() => expect(mocks.getBrain).toHaveBeenCalled());
     const localNode = { ...node, result_text: "Local result" };
-    await idb.saveBrainWithNodes(localBrain, [localNode], owner);
+    await idb.saveBrainWithNodes(localBrain, [{ ...localNode, localOwnerId: owner }], owner);
     resolve({ brain: remoteBrain, nodes: [node] });
     expect(await pending).toEqual({ brain: localBrain, nodes: [localNode] });
   });
@@ -66,8 +67,8 @@ describe("owner-checked Brain detail loading", () => {
   });
 
   it("returns an owned local brain without a cloud request", async () => {
-    await idb.saveBrainWithNodes(localBrain, [node], owner);
-    expect(await loadBrainData("b1", owner)).toEqual({ brain: localBrain, nodes: [node] });
+    await idb.saveBrainWithNodes(localBrain, [ownedNode], owner);
+    expect(await loadBrainData("b1", owner)).toEqual({ brain: localBrain, nodes: [ownedNode] });
     expect(mocks.getBrain).not.toHaveBeenCalled();
   });
 
