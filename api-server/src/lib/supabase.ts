@@ -49,7 +49,7 @@ const DEFAULT_TIMEOUT_MS = 8_000;
 async function fetchWithTimeout(
   url: string,
   init: RequestInit & { signal?: AbortSignal },
-  timeoutMs: number = DEFAULT_TIMEOUT_MS,
+  timeoutMs: number = config.supabase.timeoutMs || DEFAULT_TIMEOUT_MS,
 ): Promise<Response> {
   const controller = new AbortController();
   const externalSignal = init.signal;
