@@ -17,7 +17,15 @@ export function useMissions() {
         idb.getAllStrict<Mission>("missions"),
         idb.getAllStrict<Milestone>("milestones"),
       ]);
-      const ownedMissions = storedMissions.filter((mission) => mission.localOwnerId === ownerId);
+      const ownedMissions = storedMissions.filter((mission) =>
+        mission.localOwnerId === ownerId &&
+        (import.meta.env.DEV || (
+          mission.isDevelopmentSample !== true &&
+          !mission.description.startsWith("Development sample:") &&
+          mission.title !== "Master React Architecture" &&
+          mission.title !== "Build a SaaS Product"
+        ))
+      );
       const missionIds = new Set(ownedMissions.map((mission) => mission.id));
       const ownedMilestones = storedMilestones.filter(
         (milestone) => milestone.localOwnerId === ownerId && missionIds.has(milestone.missionId),
@@ -29,6 +37,7 @@ export function useMissions() {
         const seedMissions: Mission[] = [
           {
             id: seedOne,
+            isDevelopmentSample: true,
             localOwnerId: ownerId,
             title: "Master React Architecture",
             description: "Development sample: explore advanced React patterns.",
@@ -40,6 +49,7 @@ export function useMissions() {
           },
           {
             id: seedTwo,
+            isDevelopmentSample: true,
             localOwnerId: ownerId,
             title: "Build a SaaS Product",
             description: "Development sample: progress from concept to a tested MVP.",
@@ -51,10 +61,10 @@ export function useMissions() {
           },
         ];
         const seedMilestones: Milestone[] = [
-          { id: crypto.randomUUID(), localOwnerId: ownerId, missionId: seedOne, title: "Learn Design Patterns", completed: false, order: 0 },
+          { id: crypto.randomUUID(), isDevelopmentSample: true, localOwnerId: ownerId, missionId: seedOne, title: "Learn Design Patterns", completed: false, order: 0 },
           { id: crypto.randomUUID(), localOwnerId: ownerId, missionId: seedOne, title: "Build a complex project", completed: false, order: 1 },
           { id: crypto.randomUUID(), localOwnerId: ownerId, missionId: seedOne, title: "Write a technical post", completed: false, order: 2 },
-          { id: crypto.randomUUID(), localOwnerId: ownerId, missionId: seedTwo, title: "Market Research", completed: false, order: 0 },
+          { id: crypto.randomUUID(), isDevelopmentSample: true, localOwnerId: ownerId, missionId: seedTwo, title: "Market Research", completed: false, order: 0 },
           { id: crypto.randomUUID(), localOwnerId: ownerId, missionId: seedTwo, title: "MVP Development", completed: false, order: 1 },
           { id: crypto.randomUUID(), localOwnerId: ownerId, missionId: seedTwo, title: "Beta Testing", completed: false, order: 2 },
           { id: crypto.randomUUID(), localOwnerId: ownerId, missionId: seedTwo, title: "Launch", completed: false, order: 3 },
