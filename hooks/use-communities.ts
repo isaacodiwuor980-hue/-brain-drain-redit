@@ -30,7 +30,7 @@ export function useCommunities() {
       if (existing && existing.localOwnerId !== ownerId) {
         throw new Error("Circle ID is already in use.");
       }
-      await idb.put(STORE, { ...community, localOwnerId: ownerId, createdBy: ownerId });
+      await idb.putStrict(STORE, { ...community, localOwnerId: ownerId, createdBy: ownerId });
     },
     onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
   });
@@ -46,7 +46,7 @@ export function useCommunities() {
       const updated: Community = privacy === "restricted"
         ? { ...community, joinStatus: "pending", joinRequestedAt: Date.now() }
         : { ...community, isJoined: true, joinStatus: "member" };
-      await idb.put(STORE, updated);
+      await idb.putStrict(STORE, updated);
     },
     onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
   });
@@ -56,7 +56,7 @@ export function useCommunities() {
       if (!ownerId) throw new Error("Sign in or continue as a guest before changing a Circle request.");
       const community = await idb.getStrict<Community>(STORE, communityId);
       if (!community || community.localOwnerId !== ownerId || community.joinStatus !== "pending") return;
-      await idb.put(STORE, { ...community, joinStatus: "not_member", joinRequestedAt: undefined });
+      await idb.putStrict(STORE, { ...community, joinStatus: "not_member", joinRequestedAt: undefined });
     },
     onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
   });
@@ -66,7 +66,7 @@ export function useCommunities() {
       if (!ownerId) throw new Error("Sign in or continue as a guest before leaving a Circle.");
       const community = await idb.getStrict<Community>(STORE, communityId);
       if (!community || community.localOwnerId !== ownerId || community.joinStatus !== "member") return;
-      await idb.put(STORE, { ...community, isJoined: false, joinStatus: "not_member" });
+      await idb.putStrict(STORE, { ...community, isJoined: false, joinStatus: "not_member" });
     },
     onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
   });
@@ -110,7 +110,7 @@ export function useCommunities() {
         { id: crypto.randomUUID(), name: "Founders Circle", description: "Development sample: private founder discussion.", memberCount: 0, active: true, icon: "shield", privacy: "private", joinStatus: "not_member", tags: ["startups", "founders"] },
       ];
       if (cancelled) return;
-      await idb.putAll(STORE, seedData.map((community) => ({ ...community, localOwnerId: ownerId, createdBy: ownerId })));
+      await idb.putAllStrict(STORE, seedData.map((community) => ({ ...community, localOwnerId: ownerId, createdBy: ownerId })));
       if (!cancelled) void queryClient.invalidateQueries({ queryKey });
     };
     void seed().catch(() => {
