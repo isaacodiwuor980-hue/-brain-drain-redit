@@ -51,7 +51,7 @@ beforeEach(async () => {
   root = createRoot(element);
   await act(async () => {
     root.render(<QueryClientProvider client={queryClient}><Probe /></QueryClientProvider>);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 100));
   });
 });
 
@@ -72,7 +72,7 @@ describe("account-scoped local Circle membership state", () => {
       root.render(<QueryClientProvider client={queryClient}><Probe /></QueryClientProvider>);
     });
     expect(api.communities.every((circle) => circle.localOwnerId === "bob")).toBe(true);
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)); });
     expect(api.communities.map((circle) => circle.id)).toEqual(["bob-circle"]);
   });
 
