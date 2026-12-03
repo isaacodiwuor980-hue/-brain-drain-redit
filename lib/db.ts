@@ -930,6 +930,75 @@ export const idb = {
     }, undefined);
   },
 
+  /**
+   * Delete only records whose explicit local owner matches the active account.
+   * Unowned legacy records, other accounts and shared browser preferences are
+   * deliberately retained. Brain nodes are deleted only with owned parent brains.
+   */
+  async clearOwnedLocalData(ownerId: string): Promise<Record<string, number>> {
+    if (!ownerId) throw new Error("An active account owner is required.");
+    const db = await openDB();
+    const ownerStores = [
+      "brains", "nodes", "posts", "stories", "comments", "conversations",
+      "messages", "notifications", "communities", "checkins", "missions",
+      "milestones", "habits", "xp_events", "reputation",
+    ].filter((name) => db.objectStoreNames.contains(name));
+    if (ownerStores.length === 0) return {};
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(ownerStores, "readwrite");
+      const snapshots = new Map<string, Array<Record<string, unknown>>>();
+      const deleted: Record<string, number> = {};
+      let remaining = ownerStores.length;
+      let failure: Error | null = null;
+      const abortWith = (error: Error) => {
+        if (failure) return;
+        failure = error;
+        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+      };
+
+      tx.oncomplete = () => resolve(deleted);
+      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Account data clear failed."));
+      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Account data clear aborted."));
+
+      for (const name of ownerStores) {
+        const request = tx.objectStore(name).getAll();
+        request.onerror = () => abortWith(request.error ?? new Error("Could not inspect local account data."));
+        request.onsuccess = () => {
+          if (failure) return;
+          snapshots.set(name, request.result as Array<Record<string, unknown>>);
+          remaining -= 1;
+          if (remaining !== 0) return;
+
+          const ownedBrainIds = new Set(
+            (snapshots.get("brains") ?? [])
+              .filter((record) => record.localOwnerId === ownerId && record.__cloudMetadataOnly !== true)
+              .map((record) => String(record.id)),
+          );
+
+          for (const storeName of ownerStores) {
+            const store = tx.objectStore(storeName);
+            const records = snapshots.get(storeName) ?? [];
+            let removed = 0;
+            for (const record of records) {
+              const isOwned =
+                storeName === "nodes"
+                  ? ownedBrainIds.has(String(record.brain_id))
+                  : storeName === "habits"
+                    ? record.authorId === ownerId
+                    : storeName === "stories"
+                      ? record.userId === ownerId
+                      : record.localOwnerId === ownerId;
+              if (!isOwned || record.id === undefined) continue;
+              store.delete(record.id as IDBValidKey);
+              removed += 1;
+            }
+            if (removed > 0) deleted[storeName] = removed;
+          }
+        };
+      }
+    });
+  },
+
   /** Clear IndexedDB in one transaction; never treat blocked storage as success. */
   async clearAllStrict(): Promise<void> {
     const db = await openDB();
