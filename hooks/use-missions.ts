@@ -14,6 +14,7 @@ export function useMissions() {
       ]);
 
       if (allMissions.length === 0) {
+        if (!import.meta.env.DEV) return { missions: [], milestones: allMilestones };
         // Seed initial data
         const seedMissions: Mission[] = [
           {
