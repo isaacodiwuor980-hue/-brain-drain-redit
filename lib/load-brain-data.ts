@@ -15,7 +15,8 @@ export async function loadBrainData(brainId: string, ownerId: string): Promise<B
   if (!ownerId) throw new Error("Sign in or continue as a guest before opening a local brain.");
   const brain = await idb.getStrict<CachedBrain>("brains", brainId);
   if (brain && !brain.__cloudMetadataOnly && brain.localOwnerId === ownerId) {
-    const nodes = await idb.getAllByIndex<Node>("nodes", "brain_id", brainId);
+    const nodes = (await idb.getAllStrict<Node>("nodes"))
+      .filter((node) => node.brain_id === brainId && node.localOwnerId === ownerId);
     return { brain, nodes };
   }
 
@@ -32,7 +33,8 @@ export async function loadBrainData(brainId: string, ownerId: string): Promise<B
   // Recheck ownership after the await so stale cloud data never wins.
   const latestLocal = await idb.getStrict<CachedBrain>("brains", brainId);
   if (latestLocal && !latestLocal.__cloudMetadataOnly && latestLocal.localOwnerId === ownerId) {
-    const localNodes = await idb.getAllByIndex<Node>("nodes", "brain_id", brainId);
+    const localNodes = (await idb.getAllStrict<Node>("nodes"))
+      .filter((node) => node.brain_id === brainId && node.localOwnerId === ownerId);
     return { brain: latestLocal, nodes: localNodes };
   }
   if (!detail?.brain || detail.brain.id !== brainId || !Array.isArray(detail.nodes)) {
