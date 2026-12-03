@@ -27,18 +27,26 @@ import { PostCard } from "@/components/feed/PostCard";
 
 function useCheckins() {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
+  const queryKey = ["checkins", ownerId ?? "signed-out"];
   const { data: checkins = [] } = useQuery({
-    queryKey: ["checkins"],
-    queryFn: () => idb.getAll<CircleCheckIn>("checkins"),
+    queryKey,
+    queryFn: async () => {
+      if (!ownerId) return [];
+      const stored = await idb.getAllStrict<CircleCheckIn>("checkins");
+      return stored.filter((checkin) => checkin.localOwnerId === ownerId);
+    },
   });
-  
+
   const { mutateAsync: addCheckin } = useMutation({
     mutationFn: async (checkin: CircleCheckIn) => {
-      await idb.put("checkins", checkin);
+      if (!ownerId) throw new Error("Sign in or continue as a guest before creating a check-in.");
+      const existing = await idb.getStrict<CircleCheckIn>("checkins", checkin.id);
+      if (existing && existing.localOwnerId !== ownerId) throw new Error("Check-in ID is already in use.");
+      await idb.put("checkins", { ...checkin, localOwnerId: ownerId });
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["checkins"] });
-    }
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
   });
 
   return { checkins, addCheckin };
@@ -255,7 +263,7 @@ export function CommunityPage() {
         content: dmContent.trim(),
         createdAt: Date.now(),
       });
-      toast({ title: "Message sent", description: `Opening your conversation with ${recipient}…` });
+      toast({ title: "Saved on this device", description: `This local conversation is not delivered to ${recipient} or visible on their account.` });
       setIsDmOpen(false);
       setLocation(`/messages?conversationId=${encodeURIComponent(conversationId)}`);
     } catch (error) {
@@ -288,8 +296,8 @@ export function CommunityPage() {
       }
       triggerHaptic("success");
       toast({
-        title: `Invited ${recipient}`,
-        description: "Opening a direct message so you can coordinate.",
+        title: `Saved local connection for ${recipient}`,
+        description: "This connection is stored on this device only. It has not sent an invitation.",
       });
       openDm(name, preset);
     } catch (error) {
@@ -306,7 +314,7 @@ export function CommunityPage() {
     setRelayStatus("orbiting");
     window.setTimeout(() => {
       setRelayStatus("found");
-      toast({ title: "Question sent into orbit", description: "Tagged related subjects. Post launched." });
+      toast({ title: "Demo relay complete", description: "This is a local animation only. No question was sent or tagged." });
       window.setTimeout(() => {
         setRelayStatus("idle");
         setRelayQuestion("");
