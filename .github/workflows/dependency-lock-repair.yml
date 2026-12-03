@@ -1,0 +1,64 @@
+name: Repair production-readiness lockfile
+
+on:
+  push:
+    branches:
+      - codex/production-readiness-2026-12-02
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dependency-lock-repair-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repair-and-verify:
+    if: github.ref == 'refs/heads/codex/production-readiness-2026-12-02'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: codex/production-readiness-2026-12-02
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # Regenerate only the lockfile from the checked-in manifests. The audit
+      # repair is non-forced: no major-version or breaking dependency changes.
+      - name: Regenerate npm lockfile
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Apply non-breaking security updates
+        run: npm audit fix --package-lock-only --ignore-scripts --no-fund
+
+      - name: Install from regenerated lockfile
+        run: npm ci --ignore-scripts
+      - name: Lint
+        run: npx eslint .
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit and integration tests
+        run: npm test
+      - name: Dependency security audit
+        run: npm audit --audit-level=high
+      - name: Production build
+        run: npm run build
+
+      # Publish the exact lockfile that was installed and validated above.
+      # The token is scoped to this repository and the one fixed remediation
+      # branch. No other source path is staged.
+      - name: Commit regenerated lockfile
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet -- package-lock.json; then
+            echo "Lockfile already matches the manifests and security fixes."
+            exit 0
+          fi
+          git add package-lock.json
+          git commit -m "chore(deps): regenerate and audit npm lockfile"
+          git push origin HEAD:codex/production-readiness-2026-12-02
