@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { idb } from "@/lib/db";
 import { UserProfile, AppSettings } from "@/lib/types";
-import { useAuth } from "@/components/auth/AuthContext";
+import { useAuth } from "../auth/AuthContext.tsx";
 
 /**
  * Profile documents are provided by Firebase Auth/Firestore. Browser-only
