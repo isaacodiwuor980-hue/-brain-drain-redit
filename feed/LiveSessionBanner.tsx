@@ -13,6 +13,8 @@ import { useToast } from "@/hooks/use-toast";
 import { trackEvent } from "@/lib/analytics";
 
 export function LiveSessionBanner() {
+  // No live-session service is mounted; keep prototype sessions out of production.
+  if (!import.meta.env.DEV) return null;
   const { sessions, isLoading } = useActiveSessions();
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const { toast } = useToast();
