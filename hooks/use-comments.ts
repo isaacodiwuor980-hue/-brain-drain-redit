@@ -329,8 +329,9 @@ export function useComments(postId?: string) {
       return { previous, queryKey };
     },
     mutationFn: async ({ id, classification, postId: targetPostId }: { id: string; classification: "house" | "mouth"; postId: string }) => {
-      const comment = await idb.get<Comment>(STORE, id);
-      if (!comment) return;
+      if (!ownerId) throw new Error("Sign in or continue as a guest before classifying a local comment.");
+      const comment = await idb.getStrict<Comment>(STORE, id);
+      if (!comment || comment.localOwnerId !== ownerId) throw new Error("Comment not found for the active account.");
       const isHouse = classification === "house";
       const active = isHouse ? (comment.myHouseVote ?? false) : (comment.myMouthVote ?? false);
       const next: Comment = { ...comment };
@@ -381,7 +382,7 @@ export function useComments(postId?: string) {
     mutationFn: async ({ id, postId: targetPostId, parentId }: { id: string; postId: string; parentId: string | null }) => {
       if (!ownerId) throw new Error("Sign in or continue as a guest before pinning a local comment.");
       // Only this account's local replies can be modified.
-      const siblings = await idb.getAllByIndex<Comment>(STORE, "postId", targetPostId);
+      const siblings = (await idb.getAllStrict<Comment>(STORE)).filter((comment) => comment.postId === targetPostId);
       for (const sib of siblings) {
         if (sib.localOwnerId === ownerId && sib.parentId === parentId && sib.isPinned && sib.id !== id) {
           await idb.putStrict(STORE, { ...sib, isPinned: false });
