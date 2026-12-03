@@ -8,6 +8,7 @@ import { isGuestUser } from "@/lib/user-data";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -610,34 +611,11 @@ export function ProfilePage() {
             </div>
           </div>
           
-          {xpEvents.length === 0 ? (
-            <div className="p-12 text-center text-muted-foreground border-b">
-              <Activity className="w-12 h-12 mx-auto mb-4 opacity-50" />
-              <p>No activity yet.</p>
-            </div>
-          ) : (
-            <div className="divide-y">
-              {xpEvents.map(event => (
-                <div key={event.id} className="p-6 flex items-start gap-4 hover:bg-accent/5 transition-colors cursor-pointer" onClick={() => handleAction("View Activity Details")}>
-                  <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-                    <Trophy className="w-5 h-5 text-primary" />
-                  </div>
-                  <div className="flex-1 min-w-0 space-y-1">
-                    <p className="text-sm font-medium">{event.description}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {new Date(event.createdAt).toLocaleDateString()} at {new Date(event.createdAt).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
-                    </p>
-                  </div>
-                  <div className="shrink-0 text-sm font-bold text-green-500 bg-green-500/10 px-2 py-1 rounded">
-                    +{event.xpGained} XP
-                  </div>
-                </div>
-              ))}
-              <div className="p-6 text-center">
-                <Button variant="outline" className="rounded-full">Load More Activity</Button>
-              </div>
-            </div>
-          )}
+          <div className="p-10 text-center text-muted-foreground border-b" role="status">
+            <Activity className="w-12 h-12 mx-auto mb-4 opacity-50" />
+            <p>Verified activity is unavailable.</p>
+            <p className="mt-2 text-sm">Historical device-only points and activity values are retained but are not shown as verified contributions.</p>
+          </div>
         </TabsContent>
 
         <TabsContent value="mentions" className="p-0 m-0">
