@@ -28,6 +28,13 @@ export async function loadBrainData(brainId: string, ownerId: string): Promise<B
   }
   const token = await getAuthToken();
   const detail = await getBrain(brainId, undefined, token);
+  // A local edit may complete while this network request is in flight.
+  // Recheck ownership after the await so stale cloud data never wins.
+  const latestLocal = await idb.getStrict<CachedBrain>("brains", brainId);
+  if (latestLocal && !latestLocal.__cloudMetadataOnly && latestLocal.localOwnerId === ownerId) {
+    const localNodes = await idb.getAllByIndex<Node>("nodes", "brain_id", brainId);
+    return { brain: latestLocal, nodes: localNodes };
+  }
   if (!detail?.brain || detail.brain.id !== brainId || !Array.isArray(detail.nodes)) {
     if (brain) throw new Error("This brain belongs to another or unverified account.");
     return null;
