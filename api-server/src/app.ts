@@ -30,6 +30,7 @@ if (/^\d+$/.test(tpRaw)) {
 // the outer server's environment-specific CSP frame-ancestors directive.
 app.use((_req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Content-Security-Policy", `frame-ancestors ${config.frameAncestors.join(" ")};`);
   if (config.nodeEnv === "production") res.setHeader("X-Frame-Options", "SAMEORIGIN");
   else res.removeHeader("X-Frame-Options");
   res.setHeader("Referrer-Policy", "no-referrer");
