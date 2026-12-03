@@ -13,7 +13,7 @@ const state = vi.hoisted(() => ({
   trackEvent: vi.fn(),
 }));
 
-vi.mock("../auth/AuthContext.tsx", () => ({ useAuth: () => ({ user: state.user }) }));
+vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ user: state.user }) }));
 vi.mock("@/lib/db", () => ({ idb: {
   getAllStrict: state.getAllStrict,
   getStrict: state.getStrict,
