@@ -89,6 +89,8 @@ export interface Brain {
 
 export interface Node {
   id: string;
+  /** Device-local owner; nodes without an owner are not treated as editable account data. */
+  localOwnerId?: string;
   brain_id: string;
   node_type: "question" | "outcome";
   question_text?: string;
