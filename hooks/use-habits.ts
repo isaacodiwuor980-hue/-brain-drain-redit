@@ -1,9 +1,9 @@
 /**
  * hooks/use-habits.ts — Habits feature client hook.
  *
- * Manages Habit records in IndexedDB (local cache) + syncs to Supabase
- * when a habit is published (so other users can recall it in real time
- * while building their own brains/pathways).
+ * Manages account-scoped Habit records in IndexedDB. Public discovery uses
+ * server-provided published records only; moderation/publication is paused
+ * until server-side identity, schema and moderator authorization are verified.
  *
  * Lifecycle (mirrors skills):
  *   1. Author creates a habit locally (IDB) with status='private'
@@ -15,8 +15,8 @@
  *      via useHabits().searchPublic(query) and insert a habit reference
  *      into their node via NodeEditor's handleInsertHabit.
  *
- * Backed by IndexedDB 'habits' store (local cache) + Supabase
- * 'public.habits' table (published habits only).
+ * Backed by the local IndexedDB 'habits' store. Cloud publication remains
+ * disabled until the deployed public.habits schema is reconciled.
  */
 import { useState, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
