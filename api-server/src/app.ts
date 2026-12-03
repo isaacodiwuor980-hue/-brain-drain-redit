@@ -32,8 +32,11 @@ if (/^\d+$/.test(tpRaw)) {
 // clickjacking control; this legacy header must not block legitimate iframes.
 app.use((_req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("X-Frame-Options", "ALLOWALL");
   res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'none'; frame-ancestors " + config.frameAncestors.join(" ") + ";",
+  );
   res.setHeader("X-DNS-Prefetch-Control", "off");
   res.removeHeader("X-Powered-By");
   next();
