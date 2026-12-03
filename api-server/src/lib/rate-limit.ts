@@ -15,15 +15,15 @@ interface Bucket {
 
 export type RateLimiter = (req: Request, res: Response, next: NextFunction) => Promise<void> | void;
 
-/**
- * Minimal contract for the Redis client the Redis limiter needs. Keeping it
- * structural means tests can inject a hand-rolled mock without the `ioredis`
- * dependency, and any Redis-compatible client (ioredis, node-redis) works.
- */
 export interface RedisLike {
   incr(key: string): Promise<number>;
   expire(key: string, seconds: number): Promise<number>;
   ttl(key: string): Promise<number>;
+}
+
+function isHealthCheckRequest(req: Request): boolean {
+  const url = (req.originalUrl || req.url || req.path || "").split("?")[0];
+  return url === "/api/healthz" || url === "/api/ready" || url === "/healthz" || url === "/ready";
 }
 
 function setHeaders(res: Response, limit: number, remaining: number, resetEpochSec: number) {
@@ -38,7 +38,11 @@ function reject(res: Response) {
 
 /** Production must not silently downgrade a fleet-wide limit to per-instance memory. */
 export function createUnavailableLimiter(): RateLimiter {
-  return (_req, res, _next) => {
+  return (_req, res, next) => {
+    if (_req && isHealthCheckRequest(_req)) {
+      next();
+      return;
+    }
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Retry-After", "5");
     res.status(503).json({ error: "Rate limiting service temporarily unavailable" });
@@ -49,13 +53,9 @@ export function createUnavailableLimiter(): RateLimiter {
  * Per-instance in-memory fixed-window counter. Development-only fallback.
  * Production uses a shared Redis budget and fails closed if Redis is absent
  * or unavailable, rather than silently weakening limits across instances.
- *
- * Exported for direct unit testing.
  */
 export function createInMemoryLimiter({ windowMs, max }: RateLimitOptions): RateLimiter {
   const buckets = new Map<string, Bucket>();
-
-  // Periodically drop stale buckets so the map cannot grow unbounded.
   const cleanup = setInterval(() => {
     const now = Date.now();
     for (const [key, bucket] of buckets) {
@@ -65,21 +65,19 @@ export function createInMemoryLimiter({ windowMs, max }: RateLimitOptions): Rate
   cleanup.unref?.();
 
   return function rateLimit(req, res, next) {
-    // S-1 fix: key on req.ip (respects Express `trust proxy`), NOT the raw
-    // X-Forwarded-For header (client-spoofable). When trust proxy is false
-    // (direct mode), req.ip falls back to req.socket.remoteAddress.
+    if (isHealthCheckRequest(req)) {
+      next();
+      return;
+    }
     const key = req.ip || req.socket?.remoteAddress || "unknown";
     const now = Date.now();
     let bucket = buckets.get(key);
-
     if (!bucket || bucket.resetAt <= now) {
       bucket = { count: 0, resetAt: now + windowMs };
       buckets.set(key, bucket);
     }
-
     bucket.count += 1;
     setHeaders(res, max, Math.max(0, max - bucket.count), Math.ceil(bucket.resetAt / 1000));
-
     if (bucket.count > max) {
       reject(res);
       return;
@@ -88,23 +86,18 @@ export function createInMemoryLimiter({ windowMs, max }: RateLimitOptions): Rate
   };
 }
 
-/**
- * Redis-backed fixed-window counter — shared across instances so a fleet
- * behind a load balancer enforces a single budget per IP. Takes an injected
- * client so the path is unit-testable without a live Redis instance.
- *
- * Legacy helper retained for compatibility and existing unit tests. It uses
- * non-atomic INCR/EXPIRE and must not be used by the runtime factory.
- */
+/** Legacy helper retained for compatibility and existing unit tests. */
 export function createRedisLimiter(client: RedisLike, { windowMs, max }: RateLimitOptions): RateLimiter {
   const windowSec = Math.ceil(windowMs / 1000);
-
   return async function rateLimit(req, res, next) {
+    if (isHealthCheckRequest(req)) {
+      next();
+      return;
+    }
     const ip = req.ip || req.socket?.remoteAddress || "unknown";
     const key = `rl:${ip}`;
     try {
       const count = await client.incr(key);
-      // Set TTL only on the first increment of a fresh window.
       if (count === 1) await client.expire(key, windowSec);
       const ttl = await client.ttl(key);
       const resetEpochSec = Math.ceil(Date.now() / 1000) + Math.max(ttl, 0);
@@ -115,16 +108,11 @@ export function createRedisLimiter(client: RedisLike, { windowMs, max }: RateLim
       }
       next();
     } catch {
-      // Never let a Redis blip 500 the request — the caller's fallback
-      // (see createRateLimiter) handles in-memory degradation. Re-throw so
-      // the factory's try/catch can route to the in-memory limiter.
       throw new Error("Redis rate-limit lookup failed");
     }
   };
 }
 
-/** Runtime Redis limiter. A single script increments and repairs/sets expiry
- * atomically, so a dropped connection cannot leave a permanent counter. */
 export function createAtomicRedisLimiter(
   client: { eval(script: string, numKeys: number, key: string, seconds: number): Promise<unknown> },
   { windowMs, max, namespace = "read" }: RateLimitOptions,
@@ -140,6 +128,10 @@ export function createAtomicRedisLimiter(
     return {count, ttl}
   `;
   return async function rateLimit(req, res, next) {
+    if (isHealthCheckRequest(req)) {
+      next();
+      return;
+    }
     const ip = req.ip || req.socket?.remoteAddress || "unknown";
     const key = `rl:v2:${namespace}:${ip}`;
     try {
@@ -151,7 +143,10 @@ export function createAtomicRedisLimiter(
       }
       const [count, ttl] = result as [number, number];
       setHeaders(res, max, Math.max(0, max - count), Math.ceil(Date.now() / 1000) + ttl);
-      if (count > max) { reject(res); return; }
+      if (count > max) {
+        reject(res);
+        return;
+      }
       next();
     } catch {
       throw new Error("Redis rate-limit lookup failed");
@@ -159,52 +154,112 @@ export function createAtomicRedisLimiter(
   };
 }
 
+type IoredisClient = import("ioredis").default;
+let sharedRedisClient: IoredisClient | null = null;
+let sharedRedisClientPromise: Promise<IoredisClient | null> | null = null;
+let sharedRedisClientUrl: string | null = null;
+
 /**
- * Factory used by app.ts. Picks Redis (lazy-init, dynamic import so the
- * `ioredis` dep is only required when REDIS_URL is set). Development may use
- * an in-memory fallback; production fails closed when shared Redis is absent
- * or unavailable.
+ * One shared Redis connection serves every limiter tier. It reconnects after
+ * transient disconnects; initial connection attempts are bounded so requests
+ * fail closed promptly while Redis is unavailable.
+ */
+async function getSharedRedisClient(redisUrl: string): Promise<IoredisClient | null> {
+  if (sharedRedisClientUrl && sharedRedisClientUrl !== redisUrl) {
+    sharedRedisClient?.disconnect();
+    sharedRedisClient = null;
+    sharedRedisClientPromise = null;
+  }
+  sharedRedisClientUrl = redisUrl;
+
+  if (sharedRedisClient && sharedRedisClient.status !== "end") return sharedRedisClient;
+  if (sharedRedisClientPromise) return sharedRedisClientPromise;
+
+  const attempt = (async (): Promise<IoredisClient | null> => {
+    let client: IoredisClient | null = null;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const mod = await import("ioredis");
+      const Redis = mod.default;
+      client = new Redis(redisUrl, {
+        maxRetriesPerRequest: 1,
+        enableOfflineQueue: false,
+        lazyConnect: true,
+        connectTimeout: 2_000,
+        commandTimeout: 2_000,
+        // Reconnect indefinitely with a capped delay after an established
+        // connection drops. The initial connect is separately time-bounded.
+        retryStrategy: (times) => Math.min(times * 250, 2_000),
+      });
+      sharedRedisClient = client;
+      client.on("end", () => {
+        if (sharedRedisClient === client) {
+          sharedRedisClient = null;
+          sharedRedisClientPromise = null;
+        }
+      });
+
+      const connection = client.connect();
+      await Promise.race([
+        connection,
+        new Promise<never>((_resolve, reject) => {
+          timeout = setTimeout(() => reject(new Error("Redis initial connection timed out")), 2_500);
+        }),
+      ]);
+      return client;
+    } catch {
+      if (client && sharedRedisClient === client) sharedRedisClient = null;
+      if (client) client.disconnect();
+      return null;
+    } finally {
+      if (timeout) clearTimeout(timeout);
+    }
+  })();
+
+  sharedRedisClientPromise = attempt;
+  const result = await attempt;
+  if (!result && sharedRedisClientPromise === attempt) sharedRedisClientPromise = null;
+  return result;
+}
+
+/** Used by readiness probes; liveness probes deliberately do not call this. */
+export async function checkRateLimitStore(): Promise<boolean> {
+  const redisUrl = config.redis.url;
+  if (!redisUrl) return false;
+  const client = await getSharedRedisClient(redisUrl);
+  if (!client || client.status !== "ready") return false;
+  try {
+    await client.ping();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Production fails closed when shared Redis is absent or unavailable.
+ * Development may use an in-memory fallback. Health endpoints bypass the
+ * limiter so liveness/readiness can report dependency state accurately.
  */
 export function createRateLimiter(opts: RateLimitOptions): RateLimiter {
   const fallback = config.isProduction ? createUnavailableLimiter() : createInMemoryLimiter(opts);
   const redisUrl = config.redis.url;
   if (!redisUrl) return fallback;
 
-  // Lazy: connect on first request so server boot never blocks on Redis.
-  let clientPromise: Promise<import("ioredis").default | null> | null = null;
-  const getClient = async (): Promise<import("ioredis").default | null> => {
-    if (clientPromise) return clientPromise;
-    clientPromise = (async () => {
-      try {
-        const mod = await import("ioredis");
-        const Redis = mod.default;
-        const redis = new Redis(redisUrl, {
-          maxRetriesPerRequest: 1,
-          enableOfflineQueue: false,
-          lazyConnect: true,
-          connectTimeout: 2_000,
-          commandTimeout: 2_000,
-          retryStrategy: () => null,
-        });
-        await redis.connect();
-        return redis;
-      } catch {
-        // Dep missing, URL bad, or connect failed. The runtime fallback is
-        // environment-sensitive: memory in development, 503 in production.
-        return null;
-      }
-    })();
-    return clientPromise;
-  };
-
   return async function rateLimit(req, res, next) {
-    const client = await getClient();
-    if (!client) return fallback(req, res, next);
+    if (isHealthCheckRequest(req)) {
+      next();
+      return;
+    }
+    const client = await getSharedRedisClient(redisUrl);
+    if (!client || client.status !== "ready") {
+      await fallback(req, res, next);
+      return;
+    }
     const primary = createAtomicRedisLimiter(client, opts);
     try {
       await primary(req, res, next);
     } catch {
-      // Redis failed mid-request — use only the environment-safe fallback.
       await fallback(req, res, next);
     }
   };

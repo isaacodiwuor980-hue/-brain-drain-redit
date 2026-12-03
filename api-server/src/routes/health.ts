@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import { config } from "../lib/config";
 import { supabase } from "../lib/supabase";
+import { checkRateLimitStore } from "../lib/rate-limit";
 
 type ReadinessResponse = {
   status: "ready" | "not-ready";
@@ -9,6 +10,7 @@ type ReadinessResponse = {
     firebase: "ok" | "skipped" | "fail";
     supabase: "ok" | "skipped" | "fail";
     identityMap: "ok" | "skipped" | "fail";
+    redis: "ok" | "skipped" | "fail";
   };
   timestamp: string;
 };
@@ -28,11 +30,8 @@ router.get("/healthz", (_req, res) => {
 });
 
 /**
- * Readiness is intentionally stricter than liveness. In production, missing
- * cloud auth or database configuration is not a healthy deployment. This
- * check verifies dependency reachability and existence of the identity map;
- * it does NOT certify mapping coverage, RLS, every feature route, backups,
- * Storage, browser behavior or restore readiness.
+ * Readiness is stricter than liveness. It verifies configured cloud services,
+ * the identity-map relation, and the shared Redis limiter dependency.
  */
 router.get("/ready", async (_req, res) => {
   const production = config.isProduction;
@@ -42,6 +41,16 @@ router.get("/ready", async (_req, res) => {
     config.supabase.isConfigured ? "fail" : production ? "fail" : "skipped";
   let identityMapCheck: "ok" | "skipped" | "fail" =
     config.supabase.isConfigured ? "fail" : production ? "fail" : "skipped";
+  let redisCheck: "ok" | "skipped" | "fail" =
+    config.redis.url ? "fail" : production ? "fail" : "skipped";
+
+  if (config.redis.url) {
+    try {
+      redisCheck = (await checkRateLimitStore()) ? "ok" : "fail";
+    } catch {
+      redisCheck = "fail";
+    }
+  }
 
   if (config.supabase.isConfigured) {
     const controller = new AbortController();
@@ -76,7 +85,8 @@ router.get("/ready", async (_req, res) => {
     serverCheck === "ok" &&
     firebaseCheck !== "fail" &&
     supabaseCheck !== "fail" &&
-    identityMapCheck !== "fail";
+    identityMapCheck !== "fail" &&
+    redisCheck !== "fail";
   const data: ReadinessResponse = {
     status: ready ? "ready" : "not-ready",
     checks: {
@@ -84,6 +94,7 @@ router.get("/ready", async (_req, res) => {
       firebase: firebaseCheck,
       supabase: supabaseCheck,
       identityMap: identityMapCheck,
+      redis: redisCheck,
     },
     timestamp: new Date().toISOString(),
   };
