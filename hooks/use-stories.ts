@@ -51,6 +51,8 @@ export function useStories(ownerId?: string) {
   }, [activeOwner]);
 
   useEffect(() => {
+    // The callback awaits IndexedDB before committing owner-scoped state.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadStories();
   }, [loadStories]);
 
