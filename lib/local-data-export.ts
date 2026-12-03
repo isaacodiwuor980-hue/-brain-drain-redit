@@ -1,5 +1,5 @@
 import { idb } from "./db";
-import type { Brain, Node, Reputation, XPEvent } from "./types";
+import type { Brain, Node, Reputation } from "./types";
 
 /** Stores containing an explicit local owner field; unowned rows are excluded. */
 export const LOCAL_EXPORT_STORES = [
