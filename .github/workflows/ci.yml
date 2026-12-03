@@ -64,7 +64,7 @@ jobs:
 
   dependency-repair:
     name: Repair and verify npm lockfile (remediation branch only)
-    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/production-readiness-2026-12-02' && (contains(toJSON(github.event.commits), 'package.json') || contains(toJSON(github.event.commits), 'package-lock.json') || contains(toJSON(github.event.commits), '.github/workflows/ci.yml'))
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/production-readiness-2026-12-02'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
