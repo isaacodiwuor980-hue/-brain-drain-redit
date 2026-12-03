@@ -32,11 +32,7 @@ beforeAll(async () => {
       WITH CHECK (auth.uid() = user_id);
     CREATE POLICY "participants can read membership"
       ON public.conversation_participants FOR SELECT
-      USING (auth.uid() = user_id OR EXISTS (
-        SELECT 1 FROM public.conversation_participants p
-        WHERE p.conversation_id = conversation_participants.conversation_id
-          AND p.user_id = auth.uid()
-      ));
+      USING (auth.uid() = user_id);
   `);
 }, 30000);
 
@@ -59,6 +55,7 @@ describe("conversation membership write boundary proposal", () => {
   });
 
   it("removes browser self-join writes while retaining server-only insert capability", async () => {
+    await db.exec("DELETE FROM public.conversation_participants");
     const sql = await proposal();
     await db.exec(sql);
     await db.exec(sql); // Forward proposal is idempotent.
