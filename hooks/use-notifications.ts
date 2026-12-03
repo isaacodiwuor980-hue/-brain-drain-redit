@@ -19,7 +19,13 @@ export function useNotifications() {
       if (!ownerId) return [];
       const stored = await idb.getAllStrict<Notification>(STORE);
       return stored
-        .filter((notification) => notification.localOwnerId === ownerId)
+        .filter((notification) =>
+          notification.localOwnerId === ownerId &&
+          (import.meta.env.DEV || (
+            notification.isDevelopmentSample !== true &&
+            !/^notif-[1-5]$/.test(notification.id)
+          ))
+        )
         .sort((a, b) => b.createdAt - a.createdAt);
     },
   });
@@ -93,6 +99,7 @@ export function useNotifications() {
         const seedData: Notification[] = [
           {
             id: crypto.randomUUID(),
+            isDevelopmentSample: true,
             type: "reply",
             actorName: "Sarah Chen",
             content: "replied to your post in 'AI Safety'",
@@ -102,6 +109,7 @@ export function useNotifications() {
           },
           {
             id: crypto.randomUUID(),
+            isDevelopmentSample: true,
             type: "mention",
             actorName: "Marcus Wright",
             content: "mentioned you in a comment",
@@ -111,6 +119,7 @@ export function useNotifications() {
           },
           {
             id: crypto.randomUUID(),
+            isDevelopmentSample: true,
             type: "reaction",
             actorName: "Elena Rodriguez",
             content: "loved your brain 'Medical Diagnosis'",
@@ -120,6 +129,7 @@ export function useNotifications() {
           },
           {
             id: crypto.randomUUID(),
+            isDevelopmentSample: true,
             type: "brain_run",
             actorName: "Anonymous",
             content: "ran your 'Coffee Recommender' brain",
