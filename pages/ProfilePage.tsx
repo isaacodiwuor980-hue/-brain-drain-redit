@@ -410,8 +410,7 @@ export function ProfilePage() {
             Points, levels, streaks, badges and leaderboards are paused until a server-authoritative contribution ledger and scoring service are available. Historical device values are retained but are not presented as verified reputation.
           </p>
         </div>
-      </div>
-
+ 
       {/* Profile Tabs */}
       <Tabs defaultValue="about" className="w-full">
         <TabsList className="w-full rounded-none border-b border-border/40 bg-background h-14 p-0 overflow-x-auto flex-nowrap scrollbar-none justify-start">
