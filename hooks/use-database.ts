@@ -26,7 +26,8 @@ export function useDatabase() {
 
   const { data: brains = [], isLoading } = useQuery<Brain[]>({
     queryKey,
-    placeholderData: (previous) => previous,
+    // Do not reuse another account's previous result while an owner-specific
+    // Brain query is loading after sign-out/sign-in.
     staleTime: 60_000,
     queryFn: async () => {
       if (!ownerId) return [];
