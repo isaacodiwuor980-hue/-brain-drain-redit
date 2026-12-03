@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useAuth } from "../auth/AuthContext.tsx";
+import { useAuth } from "../auth/AuthContext";
 import { idb } from "@/lib/db";
 export type { Community } from "@/lib/types";
 import type { Community } from "@/lib/types";
