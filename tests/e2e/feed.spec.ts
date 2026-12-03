@@ -38,18 +38,21 @@ test.describe("Home feed", () => {
 
     await expect(page.getByRole("tab", { name: "For You" })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByRole("tab", { name: "Following" })).toBeVisible();
-    await expect(page.locator("main, body")).toContainText(/.+/);
+    await expect(page.locator("main#main-content")).toContainText(/.+/);
     await expect(page.getByRole("alert").filter({ hasText: /latest posts/i })).toHaveCount(0);
 
     expect(failedRequests, `no failed requests in ${browserName}`).toEqual([]);
     expect(consoleErrors, `no console errors in ${browserName}`).toEqual([]);
   });
 
-  test("fits a 360px mobile viewport and keeps the feed usable", async ({ browser }) => {
+  test("fits a 360px mobile viewport and keeps the feed usable", async ({ browser, browserName }) => {
     for (const deviceName of ["Pixel 7", "iPhone 14"]) {
       const context = await browser.newContext({
         viewport: { width: 360, height: 800 },
-        isMobile: true,
+        // Firefox does not implement Playwright's mobile device emulation.
+        // Keep the narrow viewport and touch input there; Chromium/WebKit
+        // additionally exercise mobile viewport semantics.
+        ...(browserName === "firefox" ? {} : { isMobile: true }),
         hasTouch: true,
         userAgent: deviceName === "Pixel 7"
           ? "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36"
@@ -67,7 +70,7 @@ test.describe("Home feed", () => {
         const overflow = await page.evaluate(
           () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
         );
-        expect(overflow, `horizontal overflow on ${deviceName}`).toBeLessThanOrEqual(1);
+        expect(overflow, `horizontal overflow on ${deviceName} in ${browserName}`).toBeLessThanOrEqual(1);
       } finally {
         await context.close();
       }
