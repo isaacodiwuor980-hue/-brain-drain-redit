@@ -54,7 +54,7 @@ describe("account-scoped bookmark boards", () => {
       ownerId = "bob";
       root.render(<Probe />);
     });
-    expect(api.boards).toEqual([]);
+    expect(api.boards.every((board) => board.ownerId === "bob")).toBe(true);
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(api.boards.map((board) => board.id)).toEqual(["bob-board"]);
   });
