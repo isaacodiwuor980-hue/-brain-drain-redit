@@ -59,7 +59,7 @@ export function useNotifications() {
       await idb.putAll(STORE, unread);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [STORE] });
+      void queryClient.invalidateQueries({ queryKey });
     },
   });
 
