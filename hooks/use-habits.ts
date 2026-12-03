@@ -110,7 +110,7 @@ export function useHabits() {
         targetStreak: input.targetStreak ?? 7,
         status: "private",
         authorId: ownerId,
-        authorName: user?.displayName || user?.username || "Anonymous",
+        authorName: user?.displayName || "Anonymous",
         createdAt: Date.now(),
       };
       await idb.put(STORE, habit);
