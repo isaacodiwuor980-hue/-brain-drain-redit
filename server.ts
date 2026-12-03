@@ -5,7 +5,6 @@ import express from "express";
 import path from "path";
 import fs from "node:fs";
 import compression from "compression";
-import { createServer as createViteServer } from "vite";
 import apiApp from "./api-server/src/app";
 import { config } from "./api-server/src/lib/config";
 import { renderDataQualityPage } from "./lib/data-quality-page";
@@ -140,6 +139,10 @@ ${urls.map((u) => `  <url>\n    <loc>${origin}${u.loc}</loc>\n    <lastmod>${u.l
   if (process.env.NODE_ENV !== "production") {
     let vite;
     try {
+      // Vite is a development-only dependency. A static top-level import
+      // forces the production Docker runtime to load it even though this
+      // branch is unreachable after NODE_ENV=production.
+      const { createServer: createViteServer } = await import("vite");
       vite = await createViteServer({ server: { middlewareMode: true }, appType: "spa" });
     } catch (err) {
       // A failed Vite startup makes the dev server useless (every route
