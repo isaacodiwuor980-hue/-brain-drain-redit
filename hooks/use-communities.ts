@@ -150,6 +150,7 @@ export function useCommunities() {
   });
 
   useEffect(() => {
+    if (!import.meta.env.DEV) return;
     const seed = async () => {
       const existing = await idb.getAll(STORE);
       if (existing.length === 0) {
