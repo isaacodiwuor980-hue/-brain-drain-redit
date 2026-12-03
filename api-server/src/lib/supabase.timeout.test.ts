@@ -27,13 +27,13 @@ describe("Supabase request timeout configuration", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const pending = supabase.get("posts");
-    await vi.advanceTimersByTimeAsync(321);
-
-    await expect(pending).rejects.toMatchObject({
+    const rejection = expect(pending).rejects.toMatchObject({
       name: "SupabaseError",
       status: 0,
       message: "Supabase request timed out after 321ms",
     });
+    await vi.advanceTimersByTimeAsync(321);
+    await rejection;
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
@@ -46,7 +46,8 @@ describe("Supabase request timeout configuration", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const pending = supabase.get("posts", { signal: controller.signal });
+    const rejection = expect(pending).rejects.toMatchObject({ name: "AbortError" });
     controller.abort();
-    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    await rejection;
   });
 });
