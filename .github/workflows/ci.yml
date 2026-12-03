@@ -48,7 +48,7 @@ jobs:
         run: npm test
       - name: Dependency security audit
         if: always()
-        run: npm audit --audit-level=high
+        run: npm run security:audit
       - name: Production build
         id: build
         if: always() && steps.install.outcome == 'success'
