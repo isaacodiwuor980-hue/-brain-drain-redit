@@ -7,6 +7,7 @@ const mock = vi.hoisted(() => ({ user: { uid: "alice", id: "alice" }, get: vi.fn
 vi.mock("@/lib/db", () => ({idb: mock}));
 vi.mock("@/lib/analytics", () => ({trackEvent: mock.track}));
 vi.mock("@/components/auth/AuthContext", () => ({useAuth: () => ({user: mock.user})}));
+vi.mock("@/components/auth/AuthContext", () => ({useAuth: () => ({user: mock.user})}));
 import { useComments } from "./use-comments";
 let root: ReturnType<typeof createRoot>, container: HTMLDivElement, client: QueryClient;
 let api: ReturnType<typeof useComments>;
