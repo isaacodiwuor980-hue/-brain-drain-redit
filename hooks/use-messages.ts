@@ -2,7 +2,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { idb } from "@/lib/db";
 import { trackEvent } from "@/lib/analytics";
 import { Conversation, Message } from "@/lib/types";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { useAuth } from "@/components/auth/AuthContext";
 
 const STORES = {
@@ -14,8 +14,14 @@ export function useMessages(activeConversationId?: string) {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const ownerId = user?.uid ?? user?.id ?? null;
-  const conversationsKey = [STORES.CONVERSATIONS, ownerId ?? "signed-out"];
-  const messagesKey = [STORES.MESSAGES, ownerId ?? "signed-out", activeConversationId];
+  const conversationsKey = useMemo(
+    () => [STORES.CONVERSATIONS, ownerId ?? "signed-out"],
+    [ownerId],
+  );
+  const messagesKey = useMemo(
+    () => [STORES.MESSAGES, ownerId ?? "signed-out", activeConversationId],
+    [ownerId, activeConversationId],
+  );
 
   const { data: conversations = [], isLoading: isLoadingConversations } = useQuery({
     queryKey: conversationsKey,
@@ -132,8 +138,8 @@ export function useMessages(activeConversationId?: string) {
           idb.putAllStrict(STORES.MESSAGES, msgs.map((message) => ({ ...message, localOwnerId: ownerId }))),
         ]);
         
-        void queryClient.invalidateQueries({ queryKey: conversationsKey });
-        void queryClient.invalidateQueries({ queryKey: messagesKey });
+        void queryClient.invalidateQueries({ queryKey: [STORES.CONVERSATIONS, ownerId ?? "signed-out"] });
+        void queryClient.invalidateQueries({ queryKey: [STORES.MESSAGES, ownerId ?? "signed-out", activeConversationId] });
       }
     };
     seed();
