@@ -12,10 +12,6 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: dependency-lock-repair-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   repair-and-verify:
     if: github.ref == 'refs/heads/codex/production-readiness-2026-12-02'
@@ -59,6 +55,13 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin codex/production-readiness-2026-12-02
+          local_sha="$(git rev-parse HEAD)"
+          remote_sha="$(git rev-parse origin/codex/production-readiness-2026-12-02)"
+          if [ "$local_sha" != "$remote_sha" ]; then
+            echo "::error::The source branch advanced during validation; refusing to publish a lockfile built against stale source."
+            exit 1
+          fi
           if git diff --quiet -- package-lock.json; then
             echo "Lockfile already matches the manifests and security fixes."
             exit 0
