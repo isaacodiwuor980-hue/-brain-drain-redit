@@ -95,6 +95,14 @@ jobs:
           CI: "true"
           E2E_BASE_URL: http://127.0.0.1:3000
         run: npm run test:e2e
+      - name: Capture browser-test server log
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p test-results
+          if [ -f /tmp/brain-drain-e2e.log ]; then
+            cp /tmp/brain-drain-e2e.log test-results/server.log
+          fi
       - name: Upload browser-test diagnostics
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -103,7 +111,6 @@ jobs:
           path: |
             test-results/
             playwright-report/
-            /tmp/brain-drain-e2e.log
           if-no-files-found: ignore
           retention-days: 7
       - name: Stop production server
