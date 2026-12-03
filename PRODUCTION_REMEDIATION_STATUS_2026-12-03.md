@@ -114,3 +114,16 @@ These features must either be completed with server-enforced authorization and i
 No production rows, personal user content, passwords or API keys were read or changed by these source edits. No live schema migration, account provisioning, data deletion, backup, restore or deployment was performed. The repository source was modified only on the working branch.
 
 **Current gate: NO-GO for production.** The branch has meaningful safety improvements, but the identity lifecycle, actual database authorization, recoverability and several collaborative product services remain unverified or unavailable. This status must not be represented as “everything working” or as a production-readiness certification.
+
+## Additional hardening after the initial status write
+
+- Removed global app-start prefetches of local posts and Brains, which were not keyed by account. Public topics remain prefetched.
+- Hidden the prototype-only live-session banner outside development.
+- Added explicit per-node local ownership markers. Brain save stamps node ownership, snapshots include only nodes beneath a verified owned Brain, detail loads exclude conflicting-owner nodes, and Brain deletion preserves nodes with another explicit owner.
+- Made the production CSP frame-ancestor configuration reject wildcard origins, non-local HTTP origins, credentials and paths. The default is `'self'`; exact HTTPS preview origins must be explicitly configured. The environment example uses a dotenv-safe quoted value.
+- Applied CSP frame ancestors to both the main server and standalone API responses; removed the invalid permissive `X-Frame-Options` value. HSTS is set only for HTTPS requests.
+- Production readiness now requires Firebase project configuration, Supabase connectivity and a reachable identity-map table. It remains a dependency probe, not proof of populated mappings, route authorization, RLS, backup or full product health.
+- Added regression coverage for CSP validation and production readiness, and extended Brain tests for node ownership and account-scoped deletion.
+- Deployment-hook curl calls now fail on HTTP error responses and use bounded retries.
+
+These source changes still require a passing CI run on the latest PR head and real isolated-service verification. They do not close the external P0 gates above.
