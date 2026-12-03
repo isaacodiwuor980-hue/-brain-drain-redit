@@ -7,9 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mock = vi.hoisted(() => ({
   user: { id: "alice", uid: "alice", displayName: "Alice", email: null, photoURL: null } as null | { id: string; uid: string; displayName: string; email: null; photoURL: null },
   getAllByIndex: vi.fn(),
+  getAllStrict: vi.fn(),
   get: vi.fn(),
   getStrict: vi.fn(),
   put: vi.fn(),
+  putStrict: vi.fn(),
   toast: vi.fn(),
   trackEvent: vi.fn(),
 }));
@@ -50,9 +52,11 @@ beforeEach(() => {
   vi.clearAllMocks();
   mock.user = { id: "alice", uid: "alice", displayName: "Alice", email: null, photoURL: null };
   mock.getAllByIndex.mockResolvedValue([ownComment, otherComment, legacyComment]);
+  mock.getAllStrict.mockResolvedValue([ownComment, otherComment, legacyComment]);
   mock.get.mockResolvedValue(undefined);
   mock.getStrict.mockResolvedValue(undefined);
   mock.put.mockResolvedValue(undefined);
+  mock.putStrict.mockResolvedValue(undefined);
   mock.trackEvent.mockResolvedValue(undefined);
 });
 afterEach(async () => {
@@ -81,7 +85,7 @@ describe("local comment ownership", () => {
     await act(async () => {
       await api.addComment({ postId: "post-1", parentId: null, content: "New note", authorName: "Alice" });
     });
-    expect(mock.put).toHaveBeenCalledWith("comments", expect.objectContaining({ authorId: "me", localOwnerId: "alice" }));
+    expect(mock.putStrict).toHaveBeenCalledWith("comments", expect.objectContaining({ authorId: "alice", localOwnerId: "alice" }));
   });
 
   it("does not allow an account to edit another account's local comment", async () => {
