@@ -175,54 +175,7 @@ export function ProfilePage() {
     }
   };
 
-  const copyText = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      const el = document.createElement("textarea");
-      el.value = text;
-      el.setAttribute("readonly", "");
-      el.style.position = "fixed";
-      el.style.left = "-9999px";
-      document.body.appendChild(el);
-      el.select();
-      const copied = document.execCommand("copy");
-      document.body.removeChild(el);
-      return copied;
-    }
-  };
 
-  const getProfileShareUrl = () => `${window.location.origin}/profile?userId=${encodeURIComponent(currentProfile.id)}`;
-
-  const handleShare = async () => {
-    const copied = await copyText(getProfileShareUrl());
-    toast({
-      title: copied ? "Link Copied!" : "Copy unavailable",
-      description: copied ? "Profile link has been copied to your clipboard." : "Clipboard access was blocked by your browser.",
-      variant: copied ? "default" : "destructive",
-    })
-  };
-
-  const handleExternalShare = async () => {
-    const shareData = {
-      title: `${currentProfile.displayName} on Brain Drain`,
-      text: currentProfile.bio,
-      url: getProfileShareUrl(),
-    };
-
-    try {
-      if (navigator.share) {
-        await navigator.share(shareData);
-      } else {
-        await handleShare();
-      }
-    } catch (error) {
-      if ((error as Error)?.name !== "AbortError") {
-        await handleShare();
-      }
-    }
-  };
 
   return (
     <div className="max-w-4xl mx-auto border-x border-border/40 min-h-screen bg-background">
