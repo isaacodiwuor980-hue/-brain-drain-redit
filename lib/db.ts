@@ -782,6 +782,131 @@ export const idb = {
     });
   },
 
+  /** Persist a batch without the best-effort in-memory fallback. */
+  async putAllStrict<T = unknown>(storeName: string, values: T[]): Promise<void> {
+    if (values.length === 0) return;
+    const db = await openDB();
+    return new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(storeName, "readwrite");
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error("Local batch write failed"));
+      tx.onabort = () => reject(tx.error ?? new Error("Local batch write aborted"));
+      const store = tx.objectStore(storeName);
+      for (const value of values) store.put(value);
+    });
+  },
+
+  /** Create a mission and all of its milestones as one durable transaction. */
+  async saveMissionWithMilestones<
+    TMission extends { id: string; localOwnerId?: string },
+    TMilestone extends { id: string; missionId: string; localOwnerId?: string }
+  >(mission: TMission, milestones: TMilestone[], ownerId: string): Promise<void> {
+    if (!ownerId || !mission.id || mission.localOwnerId !== ownerId ||
+        milestones.some((item) => !item.id || item.missionId !== mission.id || item.localOwnerId !== ownerId) ||
+        new Set(milestones.map((item) => item.id)).size !== milestones.length) {
+      throw new Error("Mission ownership or milestone references are invalid.");
+    }
+    const db = await openDB();
+    return new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(["missions", "milestones"], "readwrite");
+      const missions = tx.objectStore("missions");
+      const milestoneStore = tx.objectStore("milestones");
+      let failure: Error | null = null;
+      const abortWith = (error: Error) => {
+        if (failure) return;
+        failure = error;
+        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Mission save failed."));
+      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Mission save aborted."));
+      const existing = missions.get(mission.id);
+      existing.onerror = () => abortWith(existing.error ?? new Error("Could not check mission ID."));
+      existing.onsuccess = () => {
+        if (existing.result !== undefined) {
+          abortWith(new Error("Mission ID already exists."));
+          return;
+        }
+        try {
+          missions.add(mission);
+          for (const milestone of milestones) milestoneStore.add(milestone);
+        } catch (error) {
+          abortWith(error instanceof Error ? error : new Error("Mission save failed."));
+        }
+      };
+    });
+  },
+
+  /** Toggle one owned milestone and recompute its parent progress atomically. */
+  async toggleOwnedMissionMilestone(
+    milestoneId: string,
+    ownerId: string,
+  ): Promise<{ mission: { id: string; localOwnerId?: string; progress: number }; milestone: { id: string; missionId: string; localOwnerId?: string; completed: boolean; completedAt?: number } }> {
+    if (!milestoneId || !ownerId) throw new Error("Milestone and account IDs are required.");
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(["missions", "milestones"], "readwrite");
+      const missionStore = tx.objectStore("missions");
+      const milestoneStore = tx.objectStore("milestones");
+      let failure: Error | null = null;
+      let result: { mission: { id: string; localOwnerId?: string; progress: number }; milestone: { id: string; missionId: string; localOwnerId?: string; completed: boolean; completedAt?: number } } | null = null;
+      const abortWith = (error: Error) => {
+        if (failure) return;
+        failure = error;
+        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+      };
+      tx.oncomplete = () => {
+        if (result) resolve(result);
+        else reject(failure ?? new Error("Milestone update did not commit."));
+      };
+      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Milestone update failed."));
+      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Milestone update aborted."));
+
+      const milestoneRequest = milestoneStore.get(milestoneId);
+      milestoneRequest.onerror = () => abortWith(milestoneRequest.error ?? new Error("Could not read milestone."));
+      milestoneRequest.onsuccess = () => {
+        const previousMilestone = milestoneRequest.result as { id: string; missionId: string; localOwnerId?: string; completed?: boolean; completedAt?: number } | undefined;
+        if (!previousMilestone || previousMilestone.localOwnerId !== ownerId) {
+          abortWith(new Error("Milestone not found for the active account."));
+          return;
+        }
+        const missionRequest = missionStore.get(previousMilestone.missionId);
+        missionRequest.onerror = () => abortWith(missionRequest.error ?? new Error("Could not read mission."));
+        missionRequest.onsuccess = () => {
+          const previousMission = missionRequest.result as { id: string; localOwnerId?: string; progress?: number } | undefined;
+          if (!previousMission || previousMission.localOwnerId !== ownerId) {
+            abortWith(new Error("Mission not found for the active account."));
+            return;
+          }
+          const allRequest = milestoneStore.getAll();
+          allRequest.onerror = () => abortWith(allRequest.error ?? new Error("Could not read milestones."));
+          allRequest.onsuccess = () => {
+            const nextMilestone = {
+              ...previousMilestone,
+              completed: !previousMilestone.completed,
+              completedAt: !previousMilestone.completed ? Date.now() : undefined,
+            };
+            const relevant = (allRequest.result as Array<{ id: string; missionId: string; localOwnerId?: string; completed?: boolean }>)
+              .filter((item) => item.missionId === previousMission.id && item.localOwnerId === ownerId);
+            const nextRelevant = relevant.map((item) => item.id === nextMilestone.id ? nextMilestone : item);
+            const completed = nextRelevant.filter((item) => item.completed).length;
+            const nextMission = {
+              ...previousMission,
+              progress: nextRelevant.length === 0 ? 0 : Math.round((completed / nextRelevant.length) * 100),
+            };
+            try {
+              milestoneStore.put(nextMilestone);
+              missionStore.put(nextMission);
+              result = { mission: nextMission, milestone: nextMilestone };
+            } catch (error) {
+              abortWith(error instanceof Error ? error : new Error("Milestone update failed."));
+            }
+          };
+        };
+      };
+    });
+  },
+
   async put<T = unknown>(storeName: string, value: T): Promise<void> {
     await withStorageFallback(`put(${storeName})`, async () => {
       const db = await openDB();
