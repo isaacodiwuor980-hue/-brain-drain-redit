@@ -1,7 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { idb } from "@/lib/db";
-import { getAnalyticsEvents, trackEvent } from "@/lib/analytics";
-import { rankNotificationsByRelevance } from "@/lib/recommendations";
+import { trackEvent } from "@/lib/analytics";
 import { Notification } from "@/lib/types";
 import { useEffect, useCallback } from "react";
 import { useAuth } from "@/components/auth/AuthContext";
@@ -19,9 +18,9 @@ export function useNotifications() {
     queryFn: async () => {
       if (!ownerId) return [];
       const stored = await idb.getAllStrict<Notification>(STORE);
-      const allNotifications = stored.filter((notification) => notification.localOwnerId === ownerId);
-      const analyticsEvents = await getAnalyticsEvents();
-      return rankNotificationsByRelevance(allNotifications, analyticsEvents);
+      return stored
+        .filter((notification) => notification.localOwnerId === ownerId)
+        .sort((a, b) => b.createdAt - a.createdAt);
     },
   });
 
@@ -143,7 +142,7 @@ export function useNotifications() {
       }
     };
     seed();
-  }, [queryClient, ownerId, queryKey]);
+  }, [queryClient, ownerId]);
 
   return {
     notifications,
