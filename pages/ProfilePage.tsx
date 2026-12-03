@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { Link, useLocation } from "wouter";
-import { ArrowLeft, Settings, MessageSquare, Network, Target, Trophy, Activity, Brain, Star, Smile, BellOff, Calendar, Filter, Search, AtSign, QrCode, Link as LinkIcon, ExternalLink, UserPlus, Share2, Camera } from "lucide-react";
+import { ArrowLeft, Settings, MessageSquare, Network, Target, Activity, Brain, Star, Smile, BellOff, Calendar, Filter, Search, AtSign, QrCode, Link as LinkIcon, ExternalLink, UserPlus, Share2, Camera } from "lucide-react";
 import { useProfile } from "@/hooks/use-profile";
 import { useMissions } from "@/hooks/use-missions";
 import { useAuth } from "@/components/auth/AuthContext";
