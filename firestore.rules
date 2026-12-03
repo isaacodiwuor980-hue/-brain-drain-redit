@@ -78,9 +78,10 @@ service cloud.firestore {
     }
 
     match /user_challenge_attempts/{attemptId} {
+      // Challenge attempts are currently device-local. Never accept client
+      // writes that could be replayed or forged into future rewards.
       allow read: if isSignedIn() && request.auth.uid == resource.data.userId;
-      allow create: if isSignedIn() && request.auth.uid == request.resource.data.userId;
-      allow update, delete: if false;
+      allow write: if false;
     }
 
     match /leaderboards/{leaderboardId} {
