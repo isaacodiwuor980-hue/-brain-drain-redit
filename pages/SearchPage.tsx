@@ -16,6 +16,7 @@ import { BrainDrawer } from "@/components/BrainDrawer";
 import { useUserSearch, useFollowUser } from "@/hooks/use-discover";
 import { safeStorage } from "@/lib/safe-storage";
 import { deleteBrainData } from "@/lib/delete-brain";
+import { useAuth } from "@/components/auth/AuthContext";
 
 export function SearchPage() {
   const search = useSearch();
@@ -43,6 +44,8 @@ export function SearchPage() {
   const inputRef = useRef<HTMLInputElement>(null);
   const [, setLocation] = useLocation();
   const { toast } = useToast();
+  const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
 
   // Search Results State
   const [brains, setBrains] = useState<Brain[]>([]);
@@ -114,8 +117,12 @@ export function SearchPage() {
   };
 
   const exportBrain = (b: Brain) => {
-    if (!window.confirm("Export this browser's local brain? Its ownership may not be verified, and cloud data is not included.")) return;
-    collectLocalBrainExport(b.id).then(exportObj => {
+    if (!ownerId) {
+      toast({ title: "Sign in first", description: "A local Brain export requires an account owner.", variant: "destructive" });
+      return;
+    }
+    if (!window.confirm("Export this account's local Brain? Cloud data and unowned legacy records are excluded.")) return;
+    collectLocalBrainExport(b.id, ownerId).then(exportObj => {
       const blob = new Blob([JSON.stringify(exportObj, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -129,7 +136,8 @@ export function SearchPage() {
   };
 
   const deleteBrain = async (brainId: string) => {
-    const result = await deleteBrainData(brainId);
+    if (!ownerId) throw new Error("Sign in or continue as a guest before deleting a Brain.");
+    const result = await deleteBrainData(brainId, ownerId);
     setBrains(prev => prev.filter(b => b.id !== brainId));
     return result;
   };
