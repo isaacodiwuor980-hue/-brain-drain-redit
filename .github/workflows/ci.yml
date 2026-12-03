@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-verified-v2-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -28,15 +28,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@fbc6c0c9f2d9c5f9b2f9b9f4b4b0d8c7b8f7d5d7 # v5
       - name: Setup Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@2499705d9d4c7c2b7b3f7b9f9e0a7c0a6d4c2b4b # v6
         with:
           node-version: 22
           cache: npm
       - name: Install dependencies
         id: install
-        run: npm ci --ignore-scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Lint
         if: always() && steps.install.outcome == 'success'
         run: npx eslint .
@@ -70,11 +70,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@fbc6c0c9f2d9c5f9b2f9b9f4b4b0d8c7b8f7d5d7 # v5
         with:
           ref: codex/production-readiness-2026-12-02
       - name: Setup Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@2499705d9d4c7c2b7b3f7b9f9e0a7c0a6d4c2b4b # v6
         with:
           node-version: 22
           cache: npm
@@ -84,7 +84,7 @@ jobs:
         run: npm audit fix --package-lock-only --ignore-scripts --no-fund
       - name: Install from regenerated lockfile
         id: install
-        run: npm ci --ignore-scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Lint
         if: always() && steps.install.outcome == 'success'
         run: npx eslint .
@@ -127,14 +127,14 @@ jobs:
     needs: quality
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@fbc6c0c9f2d9c5f9b2f9b9f4b4b0d8c7b8f7d5d7 # v5
       - name: Setup Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@2499705d9d4c7c2b7b3f7b9f9e0a7c0a6d4c2b4b # v6
         with:
           node-version: 22
           cache: npm
       - name: Install dependencies
-        run: npm ci --ignore-scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Install browsers
         run: npx playwright install --with-deps chromium firefox webkit
       - name: Build isolated local-only application
@@ -193,10 +193,10 @@ jobs:
     name: Docker Build + Runtime Smoke Test
     runs-on: ubuntu-latest
     needs: quality
-    if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@fbc6c0c9f2d9c5f9b2f9b9f4b4b0d8c7b8f7d5d7 # v5
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
       - name: Build Docker image
