@@ -51,6 +51,8 @@ beforeEach(async () => {
   root = createRoot(element);
   await act(async () => {
     root.render(<QueryClientProvider client={queryClient}><Probe /></QueryClientProvider>);
+  });
+await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
   });
 });
