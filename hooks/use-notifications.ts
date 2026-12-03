@@ -4,16 +4,22 @@ import { getAnalyticsEvents, trackEvent } from "@/lib/analytics";
 import { rankNotificationsByRelevance } from "@/lib/recommendations";
 import { Notification } from "@/lib/types";
 import { useEffect, useCallback } from "react";
+import { useAuth } from "@/components/auth/AuthContext";
 
 const STORE = "notifications";
 
 export function useNotifications() {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
+  const queryKey = [STORE, ownerId ?? "signed-out"];
 
   const { data: notifications = [], isLoading } = useQuery({
-    queryKey: [STORE],
+    queryKey,
     queryFn: async () => {
-      const allNotifications = await idb.getAll<Notification>(STORE);
+      if (!ownerId) return [];
+      const stored = await idb.getAllStrict<Notification>(STORE);
+      const allNotifications = stored.filter((notification) => notification.localOwnerId === ownerId);
       const analyticsEvents = await getAnalyticsEvents();
       return rankNotificationsByRelevance(allNotifications, analyticsEvents);
     },
@@ -21,8 +27,9 @@ export function useNotifications() {
 
   const { mutateAsync: markAsRead } = useMutation({
     mutationFn: async (id: string) => {
-      const notification = await idb.get<Notification>(STORE, id);
-      if (notification) {
+      if (!ownerId) throw new Error("Sign in or continue as a guest before opening notifications.");
+      const notification = await idb.getStrict<Notification>(STORE, id);
+      if (notification?.localOwnerId === ownerId) {
         await idb.put(STORE, { ...notification, read: true });
         // F5: fire-and-forget the analytics call. Previously this was
         // `await trackEvent(...)` — if the analytics POST failed (network
@@ -41,14 +48,15 @@ export function useNotifications() {
       }
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [STORE] });
+      queryClient.invalidateQueries({ queryKey });
     },
   });
 
   const { mutateAsync: markAllAsRead } = useMutation({
     mutationFn: async () => {
-      const all = await idb.getAll<Notification>(STORE);
-      const unread = all.filter((n) => !n.read).map((n) => ({ ...n, read: true }));
+      if (!ownerId) throw new Error("Sign in or continue as a guest before changing notifications.");
+      const all = await idb.getAllStrict<Notification>(STORE);
+      const unread = all.filter((n) => n.localOwnerId === ownerId && !n.read).map((n) => ({ ...n, read: true }));
       await idb.putAll(STORE, unread);
     },
     onSuccess: () => {
@@ -62,9 +70,11 @@ export function useNotifications() {
    * Previously the only notifications were static seed data — clicking a
    * "reply" notification went to "/" because the seed had no postId.
    */
-  const createNotification = useCallback(async (input: Omit<Notification, "id" | "createdAt" | "read"> & { read?: boolean }) => {
+  const createNotification = useCallback(async (input: Omit<Notification, "id" | "createdAt" | "read" | "localOwnerId"> & { read?: boolean }) => {
+    if (!ownerId) throw new Error("Sign in or continue as a guest before creating notifications.");
     const notif: Notification = {
       ...input,
+      localOwnerId: ownerId,
       id: crypto.randomUUID(),
       createdAt: Date.now(),
       read: input.read ?? false,
@@ -72,15 +82,15 @@ export function useNotifications() {
     await idb.put(STORE, notif);
     queryClient.invalidateQueries({ queryKey: [STORE] });
     return notif.id;
-  }, [queryClient]);
+  }, [queryClient, ownerId]);
 
   // Seed data — includes postId on reply/reaction notifications so
   // click-through takes the user to the actual post (Task 14 fix).
   useEffect(() => {
-    if (!import.meta.env.DEV) return;
+    if (!import.meta.env.DEV || !ownerId) return;
     const seed = async () => {
-      const existing = await idb.getAll(STORE);
-      if (existing.length === 0) {
+      const existing = await idb.getAllStrict<Notification>(STORE);
+      if (!existing.some((notification) => notification.localOwnerId === ownerId)) {
         const seedData: Notification[] = [
           {
             id: "notif-1",
@@ -128,12 +138,12 @@ export function useNotifications() {
           },
         ];
 
-        await idb.putAll(STORE, seedData);
-        queryClient.invalidateQueries({ queryKey: [STORE] });
+        await idb.putAll(STORE, seedData.map((notification) => ({ ...notification, localOwnerId: ownerId })));
+        queryClient.invalidateQueries({ queryKey });
       }
     };
     seed();
-  }, [queryClient]);
+  }, [queryClient, ownerId, queryKey]);
 
   return {
     notifications,
