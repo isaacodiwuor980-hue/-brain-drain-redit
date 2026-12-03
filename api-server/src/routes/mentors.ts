@@ -113,7 +113,7 @@ router.post("/mentors", requireAuth, async (req, res) => {
       res.status(409).json({ error: "Expert has no associated user account" });
       return;
     }
-    if (expert.user_id === req.auth!.uid) {
+    if (expert.user_id === req.mappedUserId!) {
       res.status(400).json({ error: "Cannot mentor yourself" });
       return;
     }
@@ -121,7 +121,7 @@ router.post("/mentors", requireAuth, async (req, res) => {
     await supabase.insert("mentors", {
       expert_id: parsed.data.expertId,
       mentor_user_id: expert.user_id,
-      mentee_user_id: req.auth!.uid,
+      mentee_user_id: req.mappedUserId!,
       topic_id: parsed.data.topicId || null,
       status: "requested",
       goal: parsed.data.goal || null,
@@ -248,7 +248,7 @@ router.post("/mentors/:id/accept", requireAuth, async (req, res) => {
   }
 
   try {
-    const row = await loadAndAuthorize(req.params.id as string, req.auth!.uid, "mentor", req, res);
+    const row = await loadAndAuthorize(req.params.id as string, req.mappedUserId!, "mentor", req, res);
     if (!row) return;
     if (row.status !== "requested") {
       res.status(409).json({ error: "Not in requested state", status: row.status });
@@ -282,7 +282,7 @@ router.post("/mentors/:id/start", requireAuth, async (req, res) => {
   }
 
   try {
-    const row = await loadAndAuthorize(req.params.id as string, req.auth!.uid, "mentor", req, res);
+    const row = await loadAndAuthorize(req.params.id as string, req.mappedUserId!, "mentor", req, res);
     if (!row) return;
     if (row.status !== "accepted") {
       res.status(409).json({ error: "Not in accepted state", status: row.status });
@@ -329,7 +329,7 @@ router.post("/mentors/:id/complete", requireAuth, async (req, res) => {
   }
 
   try {
-    const row = await loadAndAuthorize(req.params.id as string, req.auth!.uid, "either", req, res);
+    const row = await loadAndAuthorize(req.params.id as string, req.mappedUserId!, "either", req, res);
     if (!row) return;
     if (row.status !== "active") {
       res.status(409).json({ error: "Not in active state", status: row.status });
@@ -367,7 +367,7 @@ router.post("/mentors/:id/decline", requireAuth, async (req, res) => {
   }
 
   try {
-    const row = await loadAndAuthorize(req.params.id as string, req.auth!.uid, "mentor", req, res);
+    const row = await loadAndAuthorize(req.params.id as string, req.mappedUserId!, "mentor", req, res);
     if (!row) return;
     if (row.status !== "requested") {
       res.status(409).json({ error: "Not in requested state", status: row.status });
@@ -401,7 +401,7 @@ router.post("/mentors/:id/cancel", requireAuth, async (req, res) => {
   }
 
   try {
-    const row = await loadAndAuthorize(req.params.id as string, req.auth!.uid, "either", req, res);
+    const row = await loadAndAuthorize(req.params.id as string, req.mappedUserId!, "either", req, res);
     if (!row) return;
     if (row.status !== "accepted" && row.status !== "active") {
       res.status(409).json({ error: "Cannot cancel from current state", status: row.status });
