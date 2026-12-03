@@ -26,11 +26,6 @@ export function useBoards(userId: string | undefined) {
       setState({ ownerId: undefined, items: [], isLoading: false });
       return;
     }
-    setState((previous) => ({
-      ownerId: userId,
-      items: previous.ownerId === userId ? previous.items : [],
-      isLoading: true,
-    }));
     try {
       const all = await idb.getAllStrict<Board>("boards");
       const owned = all
