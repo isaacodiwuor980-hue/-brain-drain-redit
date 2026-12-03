@@ -12,7 +12,7 @@ describe("owner-checked local Brain deletion", () => {
   });
 
   it("rejects a missing owner without calling storage", async () => {
-    await expect(deleteBrainData("b1", "")).rejects.toThrow(/account owner/i);
+    await expect(deleteBrainData("b1", "")).rejects.toThrow(/sign in or continue as a guest/i);
     expect(mock.local).not.toHaveBeenCalled();
   });
 
