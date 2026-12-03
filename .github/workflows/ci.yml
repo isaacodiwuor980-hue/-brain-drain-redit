@@ -166,8 +166,8 @@ jobs:
         run: |
           set -euo pipefail
           docker network create brain-drain-smoke
-          docker run -d --name brain-drain-redis --network brain-drain-smoke redis:7-alpine
           trap 'docker rm -f brain-drain-smoke brain-drain-redis >/dev/null 2>&1 || true; docker network rm brain-drain-smoke >/dev/null 2>&1 || true' EXIT
+          docker run -d --name brain-drain-redis --network brain-drain-smoke redis:7-alpine
           for attempt in $(seq 1 15); do
             if docker exec brain-drain-redis redis-cli ping >/dev/null 2>&1; then break; fi
             sleep 1

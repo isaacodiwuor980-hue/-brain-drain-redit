@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { createInMemoryLimiter, createRedisLimiter, createUnavailableLimiter, type RedisLike } from "./rate-limit";
 
 /** Minimal Express-ish request stub. */
-function makeReq(ip = "203.0.113.7") {
-  return { ip, socket: { remoteAddress: ip } } as never;
+function makeReq(ip = "203.0.113.7", originalUrl = "/api/posts") {
+  return { ip, socket: { remoteAddress: ip }, originalUrl, url: originalUrl, path: originalUrl } as never;
 }
 
 /** Chainable response stub with header + status + body accessors. */
@@ -63,6 +63,16 @@ describe("createInMemoryLimiter", () => {
     expect(next).not.toHaveBeenCalled();
     expect(res.getStatus()).toBe(429);
     expect(res.getBody()).toEqual({ error: "Too many requests, please try again later." });
+  });
+
+  it("does not consume a budget for health probes", () => {
+    const limiter = createInMemoryLimiter({ windowMs: 1000, max: 1 });
+    limiter(makeReq("203.0.113.7", "/api/healthz"), makeRes() as never, vi.fn() as never);
+    const res = makeRes();
+    const next = vi.fn();
+    limiter(makeReq(), res as never, next as never);
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(res.getStatus()).toBe(200);
   });
 
   it("keys per-IP so different clients get separate budgets", () => {
@@ -148,6 +158,15 @@ describe("createRedisLimiter", () => {
 });
 
 describe("createUnavailableLimiter", () => {
+  it("bypasses liveness and readiness probes", () => {
+    const limiter = createUnavailableLimiter();
+    const next = vi.fn();
+    const res = makeRes();
+    limiter(makeReq("203.0.113.7", "/api/healthz"), res as never, next as never);
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(res.getStatus()).toBe(200);
+  });
+
   it("fails closed with a retryable 503 and never continues the request", () => {
     const limiter = createUnavailableLimiter();
     const res = makeRes();
@@ -175,6 +194,12 @@ describe("createRateLimiter production policy", () => {
       expect(next).not.toHaveBeenCalled();
       expect(res.getStatus()).toBe(503);
       expect(res.getBody()).toEqual({ error: "Rate limiting service temporarily unavailable" });
+
+      const healthRes = makeRes();
+      const healthNext = vi.fn();
+      await limiter(makeReq("203.0.113.7", "/api/healthz"), healthRes as never, healthNext as never);
+      expect(healthNext).toHaveBeenCalledTimes(1);
+      expect(healthRes.getStatus()).toBe(200);
     } finally {
       vi.unstubAllEnvs();
       vi.resetModules();

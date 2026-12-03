@@ -100,6 +100,7 @@ describe("production readiness gates", () => {
     state.production = false;
     state.projectId = "";
     state.supabaseConfigured = false;
+    state.redisUrl = "";
     const response = await fetch(base + "/api/ready");
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
