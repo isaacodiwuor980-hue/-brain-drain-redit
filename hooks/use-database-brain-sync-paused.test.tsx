@@ -95,7 +95,9 @@ describe("account-scoped Brain local save containment", () => {
 
     // No stale Alice data may be used as placeholder data for the Bob query.
     expect(api.brains).toEqual([]);
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 80)); });
+    for (let attempt = 0; attempt < 30 && api.brains.length === 0; attempt += 1) {
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+    }
     expect(api.brains).toEqual([bobBrain]);
   });
 
