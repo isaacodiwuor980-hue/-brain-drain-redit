@@ -30,8 +30,8 @@ export function useMessages(activeConversationId?: string) {
     queryKey: messagesKey,
     queryFn: async () => {
       if (!ownerId || !activeConversationId) return [];
-      const stored = await idb.getAllByIndex<Message>(STORES.MESSAGES, "conversationId", activeConversationId);
-      return stored.filter((message) => message.localOwnerId === ownerId);
+      const stored = await idb.getAllStrict<Message>(STORES.MESSAGES);
+      return stored.filter((message) => message.conversationId === activeConversationId && message.localOwnerId === ownerId);
     },
     enabled: Boolean(activeConversationId && ownerId),
   });
@@ -41,7 +41,7 @@ export function useMessages(activeConversationId?: string) {
       if (!ownerId) throw new Error("Sign in or continue as a guest before creating a conversation.");
       const existing = await idb.getStrict<Conversation>(STORES.CONVERSATIONS, conversation.id);
       if (existing && existing.localOwnerId !== ownerId) throw new Error("Conversation ID is already in use.");
-      await idb.put(STORES.CONVERSATIONS, { ...conversation, localOwnerId: ownerId });
+      await idb.putStrict(STORES.CONVERSATIONS, { ...conversation, localOwnerId: ownerId });
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: conversationsKey });
@@ -56,14 +56,14 @@ export function useMessages(activeConversationId?: string) {
         throw new Error("Conversation not found for the active account.");
       }
       // These records remain local notes; they are not delivered to other people.
-      await idb.put(STORES.MESSAGES, { ...message, localOwnerId: ownerId });
+      await idb.putStrict(STORES.MESSAGES, { ...message, localOwnerId: ownerId });
       // 2. THEN fetch + update the conversation's lastMessage. Doing this
       //    inside the same mutation (rather than as a separate
       //    addConversation call) avoids the race where the conversation
       //    row isn't yet committed when we try to update it.
       const conversation = existingConversation;
       if (conversation.localOwnerId === ownerId) {
-        await idb.put(STORES.CONVERSATIONS, {
+        await idb.putStrict(STORES.CONVERSATIONS, {
           ...conversation,
           lastMessage: message.content,
           lastMessageAt: message.createdAt,
@@ -128,8 +128,8 @@ export function useMessages(activeConversationId?: string) {
         ];
 
         await Promise.all([
-          idb.putAll(STORES.CONVERSATIONS, convs.map((conversation) => ({ ...conversation, localOwnerId: ownerId }))),
-          idb.putAll(STORES.MESSAGES, msgs.map((message) => ({ ...message, localOwnerId: ownerId }))),
+          idb.putAllStrict(STORES.CONVERSATIONS, convs.map((conversation) => ({ ...conversation, localOwnerId: ownerId }))),
+          idb.putAllStrict(STORES.MESSAGES, msgs.map((message) => ({ ...message, localOwnerId: ownerId }))),
         ]);
         
         void queryClient.invalidateQueries({ queryKey: conversationsKey });
