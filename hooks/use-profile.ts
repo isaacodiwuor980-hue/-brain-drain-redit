@@ -18,8 +18,8 @@ export function useProfile() {
   });
 
   const updateProfileMutation = useMutation({
-    mutationFn: async (newProfile: UserProfile) => {
-      await updateProfileData(newProfile);
+    mutationFn: async (profilePatch: Partial<UserProfile>) => {
+      await updateProfileData(profilePatch);
     }
   });
 
