@@ -10,13 +10,6 @@ const TopicQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 
-const CreateTopicSchema = z.object({
-  id: z.string().min(1).max(80),
-  name: z.string().min(1).max(80),
-  description: z.string().max(500).default(""),
-  category: z.string().max(80).optional(),
-});
-
 interface TopicRow {
   id: string;
   name: string;
@@ -26,7 +19,7 @@ interface TopicRow {
   order: number;
 }
 
-/** Public list of topics (used by the feed/topic chips). */
+/** Public topic catalogue. */
 router.get("/topics", async (req, res) => {
   const parsed = TopicQuerySchema.safeParse(req.query);
   if (!parsed.success) {
@@ -34,7 +27,7 @@ router.get("/topics", async (req, res) => {
     return;
   }
   if (!supabase.isConfigured()) {
-    res.json({ topics: [], source: "degraded" });
+    res.status(503).json({ error: "Topics unavailable" });
     return;
   }
   try {
@@ -43,13 +36,13 @@ router.get("/topics", async (req, res) => {
       limit: parsed.data.limit,
     });
     res.json({
-      topics: rows.map((t) => ({
-        id: t.id,
-        name: t.name,
-        description: t.description,
-        category: t.category,
-        followerCount: t.follower_count,
-        order: t.order,
+      topics: rows.map((topic) => ({
+        id: topic.id,
+        name: topic.name,
+        description: topic.description,
+        category: topic.category,
+        followerCount: topic.follower_count,
+        order: topic.order,
       })),
       source: "supabase",
     });
@@ -62,47 +55,21 @@ router.get("/topics", async (req, res) => {
   }
 });
 
-/** Create a topic (authenticated). The API uses the service role so the
- *  insert bypasses RLS, but we require a valid user token first. */
-router.post("/topics", requireAuth, async (req, res) => {
-  const parsed = CreateTopicSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: "Invalid topic", details: parsed.error.flatten() });
-    return;
-  }
-  if (!supabase.isConfigured()) {
-    res.status(503).json({ error: "Topics not configured" });
-    return;
-  }
-  try {
-    const row = {
-      id: parsed.data.id,
-      name: parsed.data.name,
-      description: parsed.data.description,
-      category: parsed.data.category ?? null,
-    };
-    // Never merge a caller-supplied ID using the service role: another
-    // user's existing topic must not be overwritten on conflict.
-    await supabase.insert("topics", row);
-    res.status(201).json({ topic: { ...row, followerCount: 0 } });
-  } catch (error) {
-    if (error instanceof SupabaseError) {
-      if (error.status === 409) {
-        res.status(409).json({ error: "Topic already exists or conflicts with an existing topic" });
-        return;
-      }
-      res.status(502).json({ error: "Could not create topic" });
-      return;
-    }
-    throw error;
-  }
+/**
+ * Topic creation is paused until a verified server-side owner/moderator model
+ * exists. Authentication alone is not authorization for a global catalogue
+ * write through the service-role client. Existing topics remain readable.
+ */
+router.post("/topics", requireAuth, (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.status(503).json({ error: "Topic creation is temporarily unavailable" });
 });
 
 const FollowTopicSchema = z.object({
-  topicId: z.string().min(1).max(80),
+  topicId: z.string().min(1).max(80).regex(/^[A-Za-z0-9_-]+$/),
 });
 
-/** Follow a topic (authenticated). */
+/** Follow a topic using the verified database identity for the caller. */
 router.post("/topics/follow", requireAuth, requireMappedIdentity, async (req, res) => {
   const parsed = FollowTopicSchema.safeParse(req.body);
   if (!parsed.success) {
