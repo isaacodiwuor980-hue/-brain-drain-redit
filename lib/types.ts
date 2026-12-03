@@ -533,6 +533,8 @@ export interface QuizQuestion {
 
 export interface Reputation {
   id: "me";
+  /** Device-local owner; legacy unowned values are withheld from accounts. */
+  localOwnerId?: string;
   xp: number;
   level: number; // 1-100, calculated from xp
   streak: number; // consecutive active days
@@ -544,6 +546,8 @@ export interface Reputation {
 }
 export interface XPEvent {
   id: string;
+  /** Device-local owner; legacy unowned events are withheld from accounts. */
+  localOwnerId?: string;
   type: "mission_created" | "milestone_completed" | "mission_completed" | "brain_created" | "check_in" | "post_created" | "comment" | "brain_shared" | "vote_bonus";
   xpGained: number;
   description: string;
