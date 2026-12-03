@@ -13,18 +13,20 @@ const mapped="00000000-0000-4000-8000-000000000001";
 beforeEach(()=>{vi.resetAllMocks();db.isConfigured.mockReturnValue(true);db.insert.mockResolvedValue(undefined);db.getOne.mockImplementation(async(table:string)=>table==="user_identity_map"?{supabase_uid:mapped}:null);});
 async function send(brainId?:string){return fetch(`${base}/api/posts`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id:"synthetic-post",topicId:"synthetic-topic",content:"synthetic",audience:"public",...(brainId===undefined?{}:{brainId})})});}
 describe("public post attachment safety (mocked storage)",()=>{
-  it("rejects an unknown or nonpublic brain without writing",async()=>{
-    db.getOne.mockImplementation(async(table:string)=>table==="user_identity_map"?{supabase_uid:mapped}:null); expect((await send("synthetic-private")).status).toBe(400); expect(db.insert).not.toHaveBeenCalled();
-    db.getOne.mockImplementation(async(table:string)=>table==="user_identity_map"?{supabase_uid:mapped}:{id:"synthetic-private",is_public:false}); expect((await send("synthetic-private")).status).toBe(400); expect(db.insert).not.toHaveBeenCalled();
+  it("rejects all Brain attachments until an atomic visibility guard is verified",async()=>{
+    expect((await send("synthetic-private")).status).toBe(503);
+    expect((await send("synthetic-public")).status).toBe(503);
+    expect(db.getOne.mock.calls.every(call=>call[0]==="user_identity_map")).toBe(true);
+    expect(db.insert).not.toHaveBeenCalled();
   });
-  it("allows only a matching explicitly public brain",async()=>{
-    db.getOne.mockImplementation(async(table:string)=>table==="user_identity_map"?{supabase_uid:mapped}:{id:"synthetic-public",is_public:true}); expect((await send("synthetic-public")).status).toBe(201);
-    expect(db.getOne).toHaveBeenCalledWith("brains",expect.objectContaining({filters:{id:"eq.synthetic-public",is_public:"eq.true"}}));
-    expect(db.insert).toHaveBeenCalledWith("posts",expect.objectContaining({brain_id:"synthetic-public"}));
+  it("does not attach a Brain even when the preliminary mock says it is public",async()=>{
+    db.getOne.mockImplementation(async(table:string)=>table==="user_identity_map"?{supabase_uid:mapped}:{id:"synthetic-public",is_public:true}); expect((await send("synthetic-public")).status).toBe(503);
+    expect(db.getOne.mock.calls.every(call=>call[0]==="user_identity_map")).toBe(true);
+    expect(db.insert).not.toHaveBeenCalled();
   });
   it("fails closed on missing metadata and rejects unsafe filters",async()=>{
     db.getOne.mockImplementation(async(table:string)=>{if(table==="user_identity_map") return {supabase_uid:mapped};throw new Error("synthetic-upstream-secret");}); const response=await send("synthetic-public"); expect(response.status).toBe(503); expect(JSON.stringify(await response.json())).not.toContain("synthetic-upstream-secret");expect(db.insert).not.toHaveBeenCalled();
-    expect((await send("a),injected")).status).toBe(400); expect(db.getOne.mock.calls.filter(call=>call[0]==="brains")).toHaveLength(1);
+    expect((await send("a),injected")).status).toBe(400); expect(db.getOne.mock.calls.filter(call=>call[0]==="brains")).toHaveLength(0);
   });
   it("preserves creation without an attachment, without exposing vote fields",async()=>{
     const response=await send(); expect(response.status).toBe(201);
