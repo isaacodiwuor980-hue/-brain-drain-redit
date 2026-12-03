@@ -59,6 +59,8 @@ GRANT INSERT ON TABLE public.conversation_participants TO service_role;
 
 DROP POLICY IF EXISTS "users can send messages as themselves"
   ON public.messages;
+DROP POLICY IF EXISTS "participants can send messages as themselves"
+  ON public.messages;
 CREATE POLICY "participants can send messages as themselves"
   ON public.messages FOR INSERT
   WITH CHECK (
