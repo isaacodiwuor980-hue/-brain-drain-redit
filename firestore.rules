@@ -15,7 +15,7 @@ service cloud.firestore {
     // Helper: only allow known profile fields and reasonable sizes.
     function validProfile() {
       let data = request.resource.data;
-      return data.id is string &&
+      return data.id is string && data.id == userId &&
              data.username is string &&
              data.username.size() > 0 && data.username.size() <= 40 &&
              data.displayName is string && data.displayName.size() <= 80 &&
@@ -29,9 +29,10 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // User profiles: readable by any signed-in user; only the owner writes.
+    // Profile documents contain personal details and are read only by their owner.
+    // Public profile discovery must use the server's explicit public projection.
     match /users/{userId} {
-      allow read: if isSignedIn();
+      allow read: if isOwner(userId);
       allow create: if isOwner(userId) && validProfile();
       allow update: if isOwner(userId) && validProfile();
       allow delete: if isOwner(userId);
@@ -66,14 +67,11 @@ service cloud.firestore {
       allow write: if false; // Managed by Cloud Functions based on triggers
     }
     
+    // Real-time sessions currently use local IndexedDB, not Firestore.
+    // Deny legacy cloud access until server-verified membership, per-field
+    // authorization, message permissions and host-transfer rules are implemented.
     match /realtime_sessions/{sessionId} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null && request.resource.data.hostUserId == request.auth.uid;
-      // No Firestore-backed collaboration client exists in this repository.
-      // Until a field-level collaboration protocol is defined and tested,
-      // participants must not be able to replace the entire session or host.
-      allow update: if isOwner(resource.data.hostUserId) &&
-                       request.resource.data.hostUserId == resource.data.hostUserId;
+      allow read, write: if false;
     }
     
     // Boards & Pins
