@@ -63,6 +63,7 @@ export function useMessages(activeConversationId?: string) {
 
   // Seed data
   useEffect(() => {
+    if (!import.meta.env.DEV) return;
     const seed = async () => {
       const existing = await idb.getAll(STORES.CONVERSATIONS);
       if (existing.length === 0) {
