@@ -26,10 +26,10 @@ REVOKE ALL ON FUNCTION public.handle_new_user() FROM PUBLIC, anon, authenticated
 REVOKE ALL ON FUNCTION public.update_post_comment_count() FROM PUBLIC, anon, authenticated;
 
 -- Pin search_path on functions found by the Supabase security advisor.
-ALTER FUNCTION public.handle_new_user() SET search_path = pg_catalog, public;
-ALTER FUNCTION public.update_post_comment_count() SET search_path = pg_catalog, public;
-ALTER FUNCTION public.touch_updated_at() SET search_path = pg_catalog, public;
-ALTER FUNCTION public.skills_fts_update() SET search_path = pg_catalog, public;
+ALTER FUNCTION public.handle_new_user() SET search_path = pg_catalog, extensions, public;
+ALTER FUNCTION public.update_post_comment_count() SET search_path = pg_catalog, extensions, public;
+ALTER FUNCTION public.touch_updated_at() SET search_path = pg_catalog, extensions, public;
+ALTER FUNCTION public.skills_fts_update() SET search_path = pg_catalog, extensions, public;
 
 -- pgvector is optional in migration 0002. Do not make the whole security
 -- migration fail when semantic search is disabled on a supported install.
@@ -42,7 +42,7 @@ BEGIN
     JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE n.nspname = 'public' AND p.proname = 'match_skills'
   LOOP
-    EXECUTE format('ALTER FUNCTION %s SET search_path = pg_catalog, public', function_signature);
+    EXECUTE format('ALTER FUNCTION %s SET search_path = pg_catalog, extensions, public', function_signature);
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', function_signature);
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role', function_signature);
   END LOOP;
