@@ -69,10 +69,13 @@ export function useMessages(activeConversationId?: string) {
           lastMessageAt: message.createdAt,
         });
       }
-      await trackEvent("message_sent", {
+      // Local message persistence is the source of truth. Analytics is
+      // disabled during the privacy review and must never turn a successful
+      // local write into a reported message-send failure.
+      void trackEvent("message_sent", {
         conversationId: message.conversationId,
         contentLength: message.content.length,
-      });
+      }).catch(() => undefined);
     },
     onSuccess: () => {
       // Invalidate BOTH stores so the Messages page (which reads both)
