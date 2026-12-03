@@ -58,3 +58,6 @@ GRANT SELECT (
   id, username, display_name, bio, avatar_url, category,
   follower_count, following_count, created_at, updated_at
 ) ON TABLE public.profiles TO anon, authenticated;
+
+-- Preserve explicit trusted API access after removing browser/PUBLIC grants.
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.profiles TO service_role;
