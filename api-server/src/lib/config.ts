@@ -71,7 +71,7 @@ function readFrameAncestors(name: string): string[] {
       url.pathname !== "/" ||
       url.search ||
       url.hash ||
-      url.origin !== value.replace(/\\/$/, "")
+      url.origin !== value.replace(/\/$/, "")
     ) {
       throw new Error(`Invalid ${name}: only exact HTTPS origins and localhost HTTP origins are allowed.`);
     }
