@@ -138,6 +138,7 @@ export function useNotifications() {
           },
           {
             id: crypto.randomUUID(),
+            isDevelopmentSample: true,
             type: "reply",
             actorName: "David Kim",
             content: "replied to your comment",
