@@ -4,6 +4,7 @@ import { trackEvent } from "@/lib/analytics";
 import { Comment, Post } from "@/lib/types";
 import { countSourceLinks } from "@/lib/hive-mind";
 import { votingAvailable } from "@/lib/vote-availability";
+import { useAuth } from "@/components/auth/AuthContext";
 
 const STORE = "comments";
 
@@ -26,11 +27,20 @@ export interface CommentWithChildren extends Comment {
 
 export function useComments(postId?: string) {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
+  const queryKey = [STORE, "post", postId, ownerId ?? "signed-out"];
 
   const { data: comments = [], isLoading: isLoadingComments } = useQuery({
-    queryKey: [STORE, "post", postId],
-    queryFn: () => idb.getAllByIndex<Comment>(STORE, "postId", postId as string),
-    enabled: Boolean(postId),
+    queryKey,
+    queryFn: async () => {
+      if (!postId || !ownerId) return [];
+      const records = await idb.getAllByIndex<Comment>(STORE, "postId", postId);
+      // Legacy comments without an owner remain on disk but are withheld
+      // from other accounts until an explicit recovery flow can identify them.
+      return records.filter((comment) => comment.localOwnerId === ownerId);
+    },
+    enabled: Boolean(postId && ownerId),
   });
 
   const buildCommentTree = (sourceComments: Comment[]): CommentWithChildren[] => {
@@ -74,7 +84,7 @@ export function useComments(postId?: string) {
       authorName: string;
       isConfidential?: boolean;
     }) => {
-      const queryKey = [STORE, "post", variables.postId];
+      const queryKey = [STORE, "post", variables.postId, ownerId ?? "signed-out"];
       await queryClient.cancelQueries({ queryKey });
       const previous = queryClient.getQueryData<Comment[]>(queryKey);
       const sourceLinks = countSourceLinks(variables.content);
@@ -85,6 +95,7 @@ export function useComments(postId?: string) {
         content: variables.content,
         authorName: variables.authorName,
         authorId: "me",
+        localOwnerId: ownerId ?? undefined,
         reactions: {},
         createdAt: Date.now(),
         isConfidential: variables.isConfidential,
@@ -107,6 +118,7 @@ export function useComments(postId?: string) {
       authorName: string;
       isConfidential?: boolean;
     }) => {
+      if (!ownerId) throw new Error("Sign in or continue as a guest before replying.");
       const sourceLinks = countSourceLinks(content);
       const newComment: Comment = {
         id: uuidv4(),
@@ -115,6 +127,7 @@ export function useComments(postId?: string) {
         content,
         authorName,
         authorId: "me",
+        localOwnerId: ownerId,
         reactions: {},
         createdAt: Date.now(),
         isConfidential,
@@ -157,7 +170,7 @@ export function useComments(postId?: string) {
       }
     },
     onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: [STORE, "post", variables.postId] });
+      queryClient.invalidateQueries({ queryKey: [STORE, "post", variables.postId, ownerId ?? "signed-out"] });
       queryClient.invalidateQueries({ queryKey: ["posts"] });
     },
   });
@@ -208,8 +221,9 @@ export function useComments(postId?: string) {
       return { previous, queryKey };
     },
     mutationFn: async ({ id, direction, postId: targetPostId }: { id: string; direction: "up" | "down"; postId: string }) => {
-      const comment = await idb.get<Comment>(STORE, id);
-      if (!comment) return;
+      if (!ownerId) throw new Error("Sign in or continue as a guest before reacting to a local comment.");
+      const comment = await idb.getStrict<Comment>(STORE, id);
+      if (!comment || comment.localOwnerId !== ownerId) throw new Error("Comment not found");
 
       const currentVote = comment.myVote ?? null;
       const upvotes = comment.upvotes ?? 0;
@@ -362,15 +376,16 @@ export function useComments(postId?: string) {
    */
   const { mutateAsync: pinReply } = useMutation({
     mutationFn: async ({ id, postId: targetPostId, parentId }: { id: string; postId: string; parentId: string | null }) => {
-      // Un-pin any siblings under the same parent first.
+      if (!ownerId) throw new Error("Sign in or continue as a guest before pinning a local comment.");
+      // Only this account's local replies can be modified.
       const siblings = await idb.getAllByIndex<Comment>(STORE, "postId", targetPostId);
       for (const sib of siblings) {
-        if (sib.parentId === parentId && sib.isPinned && sib.id !== id) {
+        if (sib.localOwnerId === ownerId && sib.parentId === parentId && sib.isPinned && sib.id !== id) {
           await idb.put(STORE, { ...sib, isPinned: false });
         }
       }
-      const target = await idb.get<Comment>(STORE, id);
-      if (target) {
+      const target = await idb.getStrict<Comment>(STORE, id);
+      if (target?.localOwnerId === ownerId) {
         await idb.put(STORE, { ...target, isPinned: !target.isPinned });
       }
       await trackEvent("comment_pinned", { postId: targetPostId, commentId: id, parentId });
@@ -387,8 +402,9 @@ export function useComments(postId?: string) {
    */
   const { mutateAsync: editComment } = useMutation({
     mutationFn: async ({ id, postId: targetPostId, content }: { id: string; postId: string; content: string }) => {
-      const target = await idb.get<Comment>(STORE, id);
-      if (!target) return;
+      if (!ownerId) throw new Error("Sign in or continue as a guest before editing a local comment.");
+      const target = await idb.getStrict<Comment>(STORE, id);
+      if (!target || target.localOwnerId !== ownerId) throw new Error("Comment not found");
       // Fossilized comments are immutable — the 30-day Consensus Summary
       // Block is locked down per the Hive-Mind spec.
       if (target.isFossilized) return;
@@ -411,8 +427,9 @@ export function useComments(postId?: string) {
    */
   const { mutateAsync: deleteComment } = useMutation({
     mutationFn: async ({ id, postId: targetPostId, restore = false }: { id: string; postId: string; restore?: boolean }) => {
-      const target = await idb.get<Comment>(STORE, id);
-      if (!target) return;
+      if (!ownerId) throw new Error("Sign in or continue as a guest before changing a local comment.");
+      const target = await idb.getStrict<Comment>(STORE, id);
+      if (!target || target.localOwnerId !== ownerId) throw new Error("Comment not found");
       // Fossilized comments are immutable — cannot be deleted.
       if (target.isFossilized) return;
       await idb.put(STORE, { ...target, isDeleted: !restore });
@@ -432,7 +449,11 @@ export function useComments(postId?: string) {
 
   // Reject before React Query's optimistic callbacks, IndexedDB or analytics.
   const addComment = (args: { postId: string; parentId: string | null; content: string; authorName: string; isConfidential?: boolean }) =>
-    args.isConfidential ? Promise.reject(new Error("Confidential replies are unavailable")) : addCommentMutation(args);
+    !ownerId
+      ? Promise.reject(new Error("Sign in or continue as a guest before replying."))
+      : args.isConfidential
+        ? Promise.reject(new Error("Confidential replies are unavailable"))
+        : addCommentMutation(args);
 
   return {
     comments,
