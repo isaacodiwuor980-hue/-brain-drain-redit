@@ -162,7 +162,6 @@ export function MissionsPage() {
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState<MissionCategory>("Learning");
   const [targetDate, setTargetDate] = useState("");
-  const [xpReward, setXpReward] = useState("200");
   const [newMilestones, setNewMilestones] = useState<string[]>([""]);
 
   const filteredMissions = missions.filter(m => {
@@ -185,7 +184,7 @@ export function MissionsPage() {
         category,
         status: "active",
         targetDate: targetDate ? new Date(targetDate).getTime() : undefined,
-        xpReward: parseInt(xpReward, 10),
+        xpReward: 0,
         milestones: validMilestones,
         repeatsDaily,
         attachment: buildAttachment(),
@@ -195,7 +194,6 @@ export function MissionsPage() {
       setDescription("");
       setCategory("Learning");
       setTargetDate("");
-      setXpReward("200");
       setNewMilestones([""]);
       setRepeatsDaily(false);
       setAttachmentType("brain");
@@ -283,7 +281,6 @@ export function MissionsPage() {
     setDescription(selectedMission.description);
     setCategory(selectedMission.category);
     setTargetDate(selectedMission.targetDate ? format(selectedMission.targetDate, "yyyy-MM-dd") : "");
-    setXpReward(selectedMission.xpReward.toString());
     setRepeatsDaily(selectedMission.repeatsDaily ?? false);
     const att = selectedMission.attachment;
     if (att) {
@@ -367,18 +364,7 @@ export function MissionsPage() {
                     <Input type="date" value={targetDate} onChange={e => setTargetDate(e.target.value)} />
                   </div>
                 </div>
-                <div className="grid gap-2">
-                  <Label>Potential XP reward (paused)</Label>
-                  <Select value={xpReward} onValueChange={setXpReward}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="50">50 XP - Minor</SelectItem>
-                      <SelectItem value="100">100 XP - Standard</SelectItem>
-                      <SelectItem value="200">200 XP - Major</SelectItem>
-                      <SelectItem value="500">500 XP - Epic</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
+                <p className="text-xs text-muted-foreground" role="status">Points and XP rewards are paused. Completing this pathway records personal progress only.</p>
                 <div className="grid gap-2">
                   <Label>Milestones</Label>
                   {newMilestones.map((m, i) => (
@@ -1081,18 +1067,7 @@ export function MissionsPage() {
                 <Input type="date" value={targetDate} onChange={e => setTargetDate(e.target.value)} />
               </div>
             </div>
-            <div className="grid gap-2">
-              <Label>Potential XP reward (paused)</Label>
-              <Select value={xpReward} onValueChange={setXpReward}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="50">50 XP - Minor</SelectItem>
-                  <SelectItem value="100">100 XP - Standard</SelectItem>
-                  <SelectItem value="200">200 XP - Major</SelectItem>
-                  <SelectItem value="500">500 XP - Epic</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+            <p className="text-xs text-muted-foreground" role="status">XP rewards are paused and cannot be edited. Existing mission data is retained.</p>
 
             {/* Task 2a: Repeats every day toggle */}
             <div className="grid gap-2">
