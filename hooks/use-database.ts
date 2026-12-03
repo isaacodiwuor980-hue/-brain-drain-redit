@@ -172,6 +172,10 @@ async function seedDatabase(ownerId: string) {
     { id: b2n5Id, brain_id: b2Id, node_type: "outcome", result_text: "Home care", next_steps: "Rest, fluids, paracetamol as directed, recheck in 24h." },
   ];
 
-  await idb.putAll("brains", [brain1, brain2]);
-  await idb.putAll("nodes", [...brain1Nodes, ...brain2Nodes]);
+  await idb.putAllStrict("brains", [brain1, brain2]);
+  const ownedNodes = [...brain1Nodes, ...brain2Nodes].map((node) => ({
+    ...node,
+    localOwnerId: ownerId,
+  }));
+  await idb.putAllStrict("nodes", ownedNodes);
 }
