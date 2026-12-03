@@ -16,7 +16,7 @@ it("rejects local self-authorization and charter writes before storage", async (
   m.get.mockClear(); m.put.mockClear();
   await act(async()=>{
     await expect(api.transferStewardship("synthetic")).rejects.toThrow(/temporarily unavailable/i);
-    await expect(api.updateCharter({communityId:"synthetic",mission:"m",scope:"s"})).rejects.toThrow(/paused/i);
+    await expect(api.updateCharter({communityId:"synthetic",mission:"m",scope:"s"})).rejects.toThrow(/temporarily unavailable/i);
   });
   expect(m.get).not.toHaveBeenCalled(); expect(m.put).not.toHaveBeenCalled();
   await act(async()=>root.unmount()); client.clear(); element.remove();
