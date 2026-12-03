@@ -91,16 +91,18 @@ export function useMessages(activeConversationId?: string) {
     const seed = async () => {
       const existing = await idb.getAllStrict<Conversation>(STORES.CONVERSATIONS);
       if (!existing.some((conversation) => conversation.localOwnerId === ownerId)) {
+        const conv1Id = crypto.randomUUID();
+        const conv2Id = crypto.randomUUID();
         const convs: Conversation[] = [
           {
-            id: "conv-1",
+            id: conv1Id,
             participantIds: ["user-1", "user-2"],
             lastMessage: "Hey, how is the brain builder coming along?",
             lastMessageAt: Date.now() - 3600000,
             unreadCount: 1,
           },
           {
-            id: "conv-2",
+            id: conv2Id,
             participantIds: ["user-1", "user-3"],
             lastMessage: "I just shared a new brain with you!",
             lastMessageAt: Date.now() - 7200000,
@@ -110,15 +112,15 @@ export function useMessages(activeConversationId?: string) {
 
         const msgs: Message[] = [
           {
-            id: "msg-1",
-            conversationId: "conv-1",
+            id: crypto.randomUUID(),
+            conversationId: conv1Id,
             senderId: "user-2",
             content: "Hey, how is the brain builder coming along?",
             createdAt: Date.now() - 3600000,
           },
           {
-            id: "msg-2",
-            conversationId: "conv-2",
+            id: crypto.randomUUID(),
+            conversationId: conv2Id,
             senderId: "user-3",
             content: "I just shared a new brain with you!",
             createdAt: Date.now() - 7200000,
