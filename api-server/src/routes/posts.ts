@@ -53,20 +53,12 @@ router.post("/posts", (_req, res, next) => { res.setHeader("Cache-Control", "no-
   const input = parsed.data;
 
   if (input.brainId) {
-    // Posts are currently public; never deliberately attach an unconfirmed or
-    // private brain through this API. Identical errors avoid an existence oracle.
-    // This separate lookup is not atomic with the insert or a visibility change;
-    // direct database writers and existing posts need independent protection.
-    try {
-      const brain = await supabase.getOne<{ id: string; is_public: boolean }>("brains", {
-        select: "id,is_public", filters: { id: `eq.${input.brainId}`, is_public: "eq.true" },
-      });
-      if (!brain || brain.id !== input.brainId || brain.is_public !== true) {
-        res.status(400).json({ error: "Brain attachment unavailable" }); return;
-      }
-    } catch {
-      res.status(503).json({ error: "Brain attachment unavailable" }); return;
-    }
+    // The current visibility check and post insert are separate transactions.
+    // A concurrent privacy change can otherwise attach a now-private Brain.
+    // Keep this capability unavailable until the reviewed database trigger/RPC
+    // is applied and verified against the live schema.
+    res.status(503).json({ error: "Brain attachments temporarily unavailable" });
+    return;
   }
 
   const row = {
