@@ -11,7 +11,7 @@ vi.mock("./config", () => ({
   },
 }));
 
-import { SupabaseError, supabase } from "./supabase";
+import { supabase } from "./supabase";
 
 afterEach(() => {
   vi.useRealTimers();
