@@ -33,7 +33,7 @@ export function useDatabase() {
       const stored = await idb.getAllStrict<Brain & { __cloudMetadataOnly?: boolean }>("brains");
       const localBrains = stored.filter((brain) => brain.localOwnerId === ownerId && !brain.__cloudMetadataOnly);
 
-      if (localBrains.length === 0 && !seedInProgress.has(ownerId)) {
+      if (import.meta.env.DEV && localBrains.length === 0 && !seedInProgress.has(ownerId)) {
         seedInProgress.add(ownerId);
         try {
           const recheck = await idb.getAllStrict<Brain & { __cloudMetadataOnly?: boolean }>("brains");
