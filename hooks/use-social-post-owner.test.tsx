@@ -26,7 +26,7 @@ beforeEach(async()=>{
 afterEach(async()=>{await act(async()=>root.unmount());client.clear();el.remove();});
 describe("post sending on account change",()=>{
   it("does not show previously loaded feed results when connectivity changes to offline",async()=>{
-    client.setQueryData(["posts","foryou",null,"cursor-v1"],{pages:[{posts:[post],hasMore:false}],pageParams:[null]});
+    client.setQueryData(["posts","a","foryou",null,"cursor-v1"],{pages:[{posts:[post],hasMore:false}],pageParams:[null]});
     await act(async()=>{await client.invalidateQueries({queryKey:["posts","foryou",null,"cursor-v1"],refetchType:"none"});});
     m.online=false;
     await act(async()=>root.render(<QueryClientProvider client={client}><Probe/></QueryClientProvider>));
