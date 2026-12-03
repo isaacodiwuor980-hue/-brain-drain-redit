@@ -74,7 +74,7 @@ const CATEGORY_COLORS: Record<string, string> = {
 export function MissionsPage() {
   const [, setLocation] = useLocation();
   const { user } = useAuth();
-  const { missions, milestones, isLoading, createMission, updateMission, completeMission, toggleMilestone, updateMilestone, resetDailyMissions, refresh } = useMissions();
+  const { missions, milestones, isLoading, createMission, updateMission, completeMission, deleteMission, toggleMilestone, updateMilestone, resetDailyMissions, refresh } = useMissions();
   const { reputation } = useReputation();
   // Daily Actions tab renders the user's REAL habits (created via mission
   // milestones), with a working completion toggle — replaces the old
@@ -212,7 +212,7 @@ export function MissionsPage() {
   const handleDeleteConfirm = async () => {
     if (!selectedMissionId) return;
     try {
-      await idb.delete("missions", selectedMissionId);
+      await deleteMission(selectedMissionId);
       setSelectedMissionId(null);
       refresh();
     } catch (error) {
@@ -266,12 +266,12 @@ export function MissionsPage() {
     setIsPostRequestOpen(false);
     setNewRequestTitle("");
     setNewRequestDetails("");
-    toast({ title: "Request posted" });
+    toast({ title: "Saved on this device", description: "This coordination request is local only and has not been shared with a Circle." });
   };
 
   const handleCompleteCoordination = () => {
     setCompleteReqId(null);
-    toast({ title: "Endorsement submitted" });
+    toast({ title: "No endorsement submitted", description: "Coordination endorsements are not connected to a shared service yet." });
   };
 
   const toggleEndorsementTag = (tag: string) => {
