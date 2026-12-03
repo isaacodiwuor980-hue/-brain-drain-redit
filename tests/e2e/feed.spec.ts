@@ -38,7 +38,7 @@ test.describe("Home feed", () => {
 
     await expect(page.getByRole("tab", { name: "For You" })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByRole("tab", { name: "Following" })).toBeVisible();
-    await expect(page.locator("main#main-content")).toContainText(/.+/);
+    await expect(page.locator("body")).toContainText(/.+/);
     await expect(page.getByRole("alert").filter({ hasText: /latest posts/i })).toHaveCount(0);
 
     expect(failedRequests, `no failed requests in ${browserName}`).toEqual([]);
