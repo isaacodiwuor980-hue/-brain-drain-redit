@@ -27,3 +27,4 @@ END $$;
 
 ALTER TABLE public.skills ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.skills FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.skills TO service_role;
