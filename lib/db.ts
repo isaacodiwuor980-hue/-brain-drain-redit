@@ -1009,6 +1009,70 @@ export const idb = {
   },
 
   /** Delete a record without converting storage failures into success. */
+  /** Reset one overdue daily mission and its owned milestones atomically. */
+  async resetOwnedDailyMission(
+    missionId: string,
+    ownerId: string,
+    today: string,
+  ): Promise<boolean> {
+    if (!missionId || !ownerId || !/^\d{4}-\d{2}-\d{2}$/.test(today)) {
+      throw new Error("Mission, account and reset date are required.");
+    }
+    const db = await openDB();
+    return new Promise<boolean>((resolve, reject) => {
+      const tx = db.transaction(["missions", "milestones"], "readwrite");
+      const missionStore = tx.objectStore("missions");
+      const milestoneStore = tx.objectStore("milestones");
+      let failure: Error | null = null;
+      let reset = false;
+      const abortWith = (error: Error) => {
+        if (failure) return;
+        failure = error;
+        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+      };
+      tx.oncomplete = () => resolve(reset);
+      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Daily mission reset failed."));
+      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Daily mission reset aborted."));
+
+      const missionRequest = missionStore.get(missionId);
+      missionRequest.onerror = () => abortWith(missionRequest.error ?? new Error("Could not read daily mission."));
+      missionRequest.onsuccess = () => {
+        const mission = missionRequest.result as {
+          id: string; localOwnerId?: string; repeatsDaily?: boolean;
+          lastDailyReset?: string; progress: number; [key: string]: unknown;
+        } | undefined;
+        if (!mission || mission.localOwnerId !== ownerId) {
+          abortWith(new Error("Daily mission not found for the active account."));
+          return;
+        }
+        if (!mission.repeatsDaily || !mission.lastDailyReset ||
+            mission.lastDailyReset >= today || mission.progress <= 0) {
+          reset = false;
+          return;
+        }
+
+        const milestonesRequest = milestoneStore.getAll();
+        milestonesRequest.onerror = () => abortWith(milestonesRequest.error ?? new Error("Could not read daily milestones."));
+        milestonesRequest.onsuccess = () => {
+          const ownedMilestones = (milestonesRequest.result as Array<{
+            id: string; missionId: string; localOwnerId?: string; completed?: boolean; completedAt?: number;
+          }>).filter((item) => item.missionId === missionId && item.localOwnerId === ownerId);
+          try {
+            for (const milestone of ownedMilestones) {
+              if (milestone.completed || milestone.completedAt !== undefined) {
+                milestoneStore.put({ ...milestone, completed: false, completedAt: undefined });
+              }
+            }
+            missionStore.put({ ...mission, progress: 0, lastDailyReset: today });
+            reset = true;
+          } catch (error) {
+            abortWith(error instanceof Error ? error : new Error("Daily mission reset failed."));
+          }
+        };
+      };
+    });
+  },
+
   async deleteStrict(storeName: string, key: string): Promise<void> {
     const db = await openDB();
     return new Promise<void>((resolve, reject) => {
