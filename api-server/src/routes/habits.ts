@@ -8,29 +8,11 @@
  * until the habits table contract and moderation lifecycle are verified.
  */
 import { Router, type IRouter } from "express";
-import { z } from "zod";
-import { supabase, SupabaseError } from "../lib/supabase";
+import { supabase } from "../lib/supabase";
 import { optionalAuth, requireAuth } from "../middleware/auth";
 import { lookupMappedIdentity, requireMappedIdentity } from "../middleware/identity-map";
 
 const router: IRouter = Router();
-
-const HabitRowSchema = z.object({
-  id: z.string().min(1).max(120).regex(/^[A-Za-z0-9_-]+$/),
-  new_routine: z.string().min(1).max(2000),
-  anchor_habit: z.string().min(1).max(500),
-  timing: z.enum(["before", "after"]),
-  reward: z.string().min(1).max(500),
-  topic: z.string().min(1).max(80),
-  milestone_id: z.string().max(120).nullable().optional(),
-  mission_id: z.string().max(120).nullable().optional(),
-  completion_log: z.array(z.string().max(100)).max(365).default([]),
-  target_streak: z.number().int().min(1).max(365).default(7),
-  author_name: z.string().max(80).default("Anonymous"),
-  status: z.enum(["private", "in_review", "published"]),
-  reviewer_id: z.string().uuid().nullable().optional(),
-  published_at: z.string().datetime().nullable().optional(),
-});
 
 interface HabitRow {
   id: string;
