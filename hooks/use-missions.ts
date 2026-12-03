@@ -163,6 +163,14 @@ export function useMissions() {
     onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
   });
 
+  const deleteMissionMutation = useMutation({
+    mutationFn: async (missionId: string) => {
+      if (!ownerId) throw new Error("Sign in or continue as a guest before deleting a mission.");
+      await idb.deleteMissionWithMilestones(missionId, ownerId);
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
+  });
+
   const resetDailyMissions = useMutation({
     mutationFn: async () => {
       if (!ownerId) return;
@@ -189,6 +197,7 @@ export function useMissions() {
     createMission: createMissionMutation.mutateAsync,
     updateMission: (id: string, changes: Partial<Mission>) => updateMissionMutation.mutateAsync({ id, changes }),
     completeMission: completeMissionMutation.mutateAsync,
+    deleteMission: deleteMissionMutation.mutateAsync,
     toggleMilestone: toggleMilestoneMutation.mutateAsync,
     updateMilestone: (id: string, changes: Partial<Milestone>) => updateMilestoneMutation.mutateAsync({ id, changes }),
     resetDailyMissions: resetDailyMissions.mutateAsync,
