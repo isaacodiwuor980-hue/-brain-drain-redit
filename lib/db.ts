@@ -493,89 +493,152 @@ export function resetDBConnection() {
 }
 
 export const idb = {
-  /** Read brain and node stores in one transaction without storage fallback.
-   * A single-brain export rejects a missing or metadata-only record. */
-  async readBrainExportSnapshot<TBrain extends { id: string; __cloudMetadataOnly?: boolean }, TNode>(brainId?: string): Promise<{ brains: TBrain[]; nodes: TNode[] }> {
+  /**
+   * Read only local brains owned by the requested account and their nodes.
+   * Legacy unowned rows and cloud metadata stubs remain preserved but are
+   * never included in an account export.
+   */
+  async readBrainExportSnapshot<
+    TBrain extends { id: string; localOwnerId?: string; __cloudMetadataOnly?: boolean },
+    TNode extends { brain_id: string },
+  >(ownerId: string, brainId?: string): Promise<{ brains: TBrain[]; nodes: TNode[] }> {
+    if (!ownerId) throw new Error("An account owner is required for brain export.");
     if (brainId !== undefined && (typeof brainId !== "string" || !brainId)) throw new Error("Invalid brain ID");
     const db = await openDB();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(["brains", "nodes"], "readonly");
-      const brains = tx.objectStore("brains");
-      const nodes = tx.objectStore("nodes");
-      const brainRequest = brainId === undefined ? brains.getAll() : brains.get(brainId);
-      const nodeRequest = brainId === undefined ? nodes.getAll() : nodes.index("brain_id").getAll(brainId);
-      let found: TBrain[] = [];
-      let foundNodes: TNode[] = [];
-      brainRequest.onsuccess = () => {
-        found = brainId === undefined ? brainRequest.result as TBrain[] : brainRequest.result === undefined ? [] : [brainRequest.result as TBrain];
-      };
-      nodeRequest.onsuccess = () => { foundNodes = nodeRequest.result as TNode[]; };
+      const brainRequest = tx.objectStore("brains").getAll();
+      const nodeRequest = tx.objectStore("nodes").getAll();
+      let allBrains: TBrain[] = [];
+      let allNodes: TNode[] = [];
+      brainRequest.onsuccess = () => { allBrains = brainRequest.result as TBrain[]; };
+      nodeRequest.onsuccess = () => { allNodes = nodeRequest.result as TNode[]; };
       tx.oncomplete = () => {
-        if (brainId !== undefined && (!found.length || found[0].__cloudMetadataOnly)) {
-          reject(new Error("Complete local brain data is unavailable for export.")); return;
+        const owned = allBrains.filter((brain) => brain.localOwnerId === ownerId && !brain.__cloudMetadataOnly);
+        const selected = brainId === undefined ? owned : owned.filter((brain) => brain.id === brainId);
+        if (brainId !== undefined && selected.length !== 1) {
+          reject(new Error("Complete local brain data is unavailable for this account."));
+          return;
         }
-        resolve({ brains: found, nodes: foundNodes });
+        const selectedIds = new Set(selected.map((brain) => brain.id));
+        const selectedNodes = allNodes.filter((node) => selectedIds.has(node.brain_id));
+        resolve({ brains: selected, nodes: selectedNodes });
       };
       tx.onerror = () => reject(tx.error ?? new Error("Local export read failed"));
       tx.onabort = () => reject(tx.error ?? new Error("Local export read aborted"));
     });
   },
 
-  /** Persist a local-first brain and its nodes atomically. Unlike cache writes,
-   * this must reject when storage is unavailable: no cloud write backs it up. */
-  async saveBrainWithNodes(brain: { id: string }, nodes: Array<{ id: string; brain_id: string }>): Promise<void> {
-    if (!brain.id || nodes.some(n => !n.id || n.brain_id !== brain.id) || new Set(nodes.map(n => n.id)).size !== nodes.length) {
+  /**
+   * Persist a brain and its nodes as one owner-checked transaction.
+   * The owner is a Firebase identity from the active session, not a UUID
+   * chosen by the caller. Cloud stubs and legacy unowned rows cannot be
+   * silently claimed or overwritten.
+   */
+  async saveBrainWithNodes(
+    brain: { id: string; localOwnerId?: string; __cloudMetadataOnly?: boolean },
+    nodes: Array<{ id: string; brain_id: string }>,
+    ownerId: string,
+  ): Promise<void> {
+    if (!ownerId || !brain.id || brain.localOwnerId !== ownerId || brain.__cloudMetadataOnly) {
+      throw new Error("Brain ownership could not be verified for this account.");
+    }
+    if (nodes.some((node) => !node.id || node.brain_id !== brain.id) || new Set(nodes.map((node) => node.id)).size !== nodes.length) {
       throw new Error("Invalid brain or node identifiers");
     }
     const db = await openDB();
     return new Promise<void>((resolve, reject) => {
       const tx = db.transaction(["brains", "nodes"], "readwrite");
-      let failure: unknown;
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not save brain"));
-      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Brain save was aborted"));
+      const brainStore = tx.objectStore("brains");
       const nodeStore = tx.objectStore("nodes");
-      const write = () => {
-        try {
-          // A user save is authoritative local data, never a cloud-only stub.
-          const localBrain = { ...brain } as typeof brain & { __cloudMetadataOnly?: boolean };
-          delete localBrain.__cloudMetadataOnly;
-          tx.objectStore("brains").put(localBrain);
-          for (const node of nodes) nodeStore.put(node);
-        } catch (error) { failure = error; tx.abort(); }
-      };
-      if (nodes.length === 0) { write(); return; }
+      let failure: Error | null = null;
+      let brainChecked = false;
       let remaining = nodes.length;
+      let writeStarted = false;
+      const abortWith = (error: Error) => {
+        if (failure) return;
+        failure = error;
+        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+      };
+      const maybeWrite = () => {
+        if (failure || !brainChecked || remaining !== 0 || writeStarted) return;
+        writeStarted = true;
+        try {
+          brainStore.put({ ...brain });
+          for (const node of nodes) nodeStore.put(node);
+        } catch (error) {
+          abortWith(error instanceof Error ? error : new Error("Could not save brain."));
+        }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not save brain."));
+      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Brain save was aborted."));
+      const existingBrain = brainStore.get(brain.id);
+      existingBrain.onerror = () => abortWith(existingBrain.error ?? new Error("Could not verify brain ownership."));
+      existingBrain.onsuccess = () => {
+        const previous = existingBrain.result as { localOwnerId?: string; __cloudMetadataOnly?: boolean } | undefined;
+        if (previous && (previous.localOwnerId !== ownerId || previous.__cloudMetadataOnly)) {
+          abortWith(new Error("Brain belongs to another or unverified account."));
+          return;
+        }
+        brainChecked = true;
+        maybeWrite();
+      };
+      if (nodes.length === 0) {
+        remaining = 0;
+        return;
+      }
       for (const node of nodes) {
         const request = nodeStore.get(node.id);
+        request.onerror = () => abortWith(request.error ?? new Error("Could not verify node ownership."));
         request.onsuccess = () => {
+          if (failure) return;
           const previous = request.result as { brain_id?: string } | undefined;
           if (previous && previous.brain_id !== brain.id) {
-            failure = new Error("Local node ownership conflict");
-            tx.abort(); return;
+            abortWith(new Error("Local node ownership conflict"));
+            return;
           }
           remaining -= 1;
-          if (remaining === 0) write();
+          maybeWrite();
         };
       }
     });
   },
 
-  /** Delete a brain and its nodes in one durable transaction. */
-  async deleteBrainWithNodes(brainId: string): Promise<void> {
+  /** Delete a brain and its nodes only when the active account owns it. */
+  async deleteBrainWithNodes(brainId: string, ownerId: string): Promise<void> {
+    if (!brainId || !ownerId) throw new Error("Brain and account IDs are required.");
     const db = await openDB();
     return new Promise<void>((resolve, reject) => {
       const tx = db.transaction(["brains", "nodes"], "readwrite");
+      const brainStore = tx.objectStore("brains");
+      const nodeStore = tx.objectStore("nodes");
+      let failure: Error | null = null;
+      const abortWith = (error: Error) => {
+        if (failure) return;
+        failure = error;
+        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+      };
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error ?? new Error("Could not delete brain."));
-      tx.onabort = () => reject(tx.error ?? new Error("Brain deletion was aborted."));
-      tx.objectStore("brains").delete(brainId);
-      const cursor = tx.objectStore("nodes").index("brain_id").openCursor(brainId);
-      cursor.onsuccess = () => {
-        if (cursor.result) {
-          cursor.result.delete();
-          cursor.result.continue();
+      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not delete brain."));
+      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Brain deletion was aborted."));
+      const request = brainStore.get(brainId);
+      request.onerror = () => abortWith(request.error ?? new Error("Could not verify brain ownership."));
+      request.onsuccess = () => {
+        const brain = request.result as { localOwnerId?: string; __cloudMetadataOnly?: boolean } | undefined;
+        if (!brain || brain.localOwnerId !== ownerId || brain.__cloudMetadataOnly) {
+          abortWith(new Error("Brain not found for the active account."));
+          return;
         }
+        brainStore.delete(brainId);
+        const cursor = nodeStore.index("brain_id").openCursor(brainId);
+        cursor.onerror = () => abortWith(cursor.error ?? new Error("Could not delete brain nodes."));
+        cursor.onsuccess = () => {
+          if (cursor.result) {
+            cursor.result.delete();
+            cursor.result.continue();
+          }
+        };
       };
     });
   },
