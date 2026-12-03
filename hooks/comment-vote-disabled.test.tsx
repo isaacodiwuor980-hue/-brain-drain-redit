@@ -3,7 +3,7 @@ import { act, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-const mock = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), track: vi.fn() }));
+const mock = vi.hoisted(() => ({ user: { uid: "alice", id: "alice" }, get: vi.fn(), getAllStrict: vi.fn(), getStrict: vi.fn(), put: vi.fn(), putStrict: vi.fn(), track: vi.fn() }));
 vi.mock("@/lib/db", () => ({idb: mock}));
 vi.mock("@/lib/analytics", () => ({trackEvent: mock.track}));
 import { useComments } from "./use-comments";
@@ -12,7 +12,7 @@ let api: ReturnType<typeof useComments>;
 function Probe() { const value = useComments(); useEffect(() => { api = value; }); return null; }
 beforeEach(async () => {
   (globalThis as typeof globalThis & {IS_REACT_ACT_ENVIRONMENT: boolean}).IS_REACT_ACT_ENVIRONMENT = true;
-  vi.clearAllMocks(); mock.get.mockResolvedValue({id: "c", myVote: null, myHouseVote: false, myMouthVote: false}); mock.put.mockResolvedValue(undefined); mock.track.mockResolvedValue(undefined);
+  vi.clearAllMocks(); mock.get.mockResolvedValue({id: "c", myVote: null, myHouseVote: false, myMouthVote: false}); mock.getAllStrict.mockResolvedValue([]); mock.getStrict.mockResolvedValue(undefined); mock.put.mockResolvedValue(undefined); mock.putStrict.mockResolvedValue(undefined); mock.track.mockResolvedValue(undefined);
   client = new QueryClient({defaultOptions: {mutations: {retry: false}}}); container = document.createElement("div"); document.body.append(container); root = createRoot(container);
   await act(async () => root.render(<QueryClientProvider client={client}><Probe /></QueryClientProvider>));
 });
@@ -20,7 +20,7 @@ afterEach(async () => {await act(async () => root.unmount()); client.clear(); co
 describe("unverified local comment voting", () => {
   it("rejects confidential comments before optimistic mutation or storage", async () => {
     await expect(api.addComment({postId:"p",parentId:null,content:"synthetic private",authorName:"Alice",isConfidential:true})).rejects.toThrow("Confidential replies are unavailable");
-    expect(mock.get).not.toHaveBeenCalled(); expect(mock.put).not.toHaveBeenCalled(); expect(mock.track).not.toHaveBeenCalled();
+    expect(mock.get).not.toHaveBeenCalled(); expect(mock.put).not.toHaveBeenCalled(); expect(mock.putStrict).not.toHaveBeenCalled(); expect(mock.track).not.toHaveBeenCalled();
   });
   it("does not award points for source links when a comment is created", async () => {
     await act(async () => { await api.addComment({postId:"p",parentId:null,content:"see https://example.com",authorName:"Alice"}); });
