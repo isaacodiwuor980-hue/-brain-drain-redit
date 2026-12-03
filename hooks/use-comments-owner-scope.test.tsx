@@ -94,6 +94,6 @@ describe("local comment ownership", () => {
     await act(async () => {
       await expect(api.editComment({ id: "b1", postId: "post-1", content: "hijack" })).rejects.toThrow("Comment not found");
     });
-    expect(mock.put).not.toHaveBeenCalled();
+    expect(mock.putStrict).not.toHaveBeenCalled();
   });
 });
