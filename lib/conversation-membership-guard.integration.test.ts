@@ -108,7 +108,7 @@ describe("conversation membership and messaging authorization proposal", () => {
   });
 
   it("blocks browser self-joins and non-member message sends, while members retain access", async () => {
-    await db.exec("DELETE FROM public.conversation_participants WHERE user_id=$1", [alice]);
+    await db.query("DELETE FROM public.conversation_participants WHERE user_id=$1", [alice]);
     const sql = await proposal();
     await db.exec(sql);
     await db.exec(sql); // Forward proposal is idempotent.
