@@ -23,7 +23,8 @@ BACKUP_FILE="$BACKUP_DIR/brain-drain-postgres-$TIMESTAMP.dump.age"
 TMP_DUMP="$(mktemp "${TMPDIR:-/tmp}/brain-drain-pg-XXXXXX.dump")"
 TMP_ENCRYPTED="$(mktemp "${TMPDIR:-/tmp}/brain-drain-pg-XXXXXX.age")"
 PGPASSFILE="$(mktemp "${TMPDIR:-/tmp}/brain-drain-pgpass-XXXXXX")"
-chmod 600 "$TMP_DUMP" "$TMP_ENCRYPTED" "$PGPASSFILE"
+rm -f -- "$TMP_ENCRYPTED"
+chmod 600 "$TMP_DUMP" "$PGPASSFILE"
 
 cleanup() {
   rm -f -- "$TMP_DUMP" "$TMP_ENCRYPTED" "$PGPASSFILE"
