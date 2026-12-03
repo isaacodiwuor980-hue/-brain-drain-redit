@@ -4,6 +4,10 @@ on:
   push:
     branches:
       - codex/production-readiness-2026-12-02
+    paths:
+      - package.json
+      - package-lock.json
+      - .github/workflows/dependency-lock-repair.yml
 
 permissions:
   contents: write
