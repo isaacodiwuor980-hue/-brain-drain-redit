@@ -250,24 +250,23 @@ export function SettingsPage() {
   };
 
   const handleClearLocalData = async () => {
-    if (!confirm("Clear this browser's local data? This cannot be undone and may remove unsynced work. Your account and cloud data will NOT be deleted.")) return;
+    const ownerId = user?.uid ?? user?.id;
+    if (!ownerId) {
+      toast({ title: "Sign in first", description: "Account-scoped clearing requires an active account.", variant: "destructive" });
+      return;
+    }
+    if (!confirm("Clear only locally stored records that are explicitly owned by this account? Other accounts, unowned legacy records, shared browser settings, sign-in state and cloud data will be preserved.")) return;
     try {
-      // Stop pending activity sends in this tab before wiping its preference.
-      // A browser storage clear also notifies other tabs where supported.
-      window.dispatchEvent(new Event(LOCAL_ANALYTICS_CHANGE));
-      await idb.clearAllStrict();
-      window.dispatchEvent(new Event(LOCAL_ANALYTICS_CHANGE));
-      let browserStorageCleared = true;
-      try { localStorage.clear(); } catch { browserStorageCleared = false; }
-      try { sessionStorage.clear(); } catch { browserStorageCleared = false; }
+      const removed = await idb.clearOwnedLocalData(ownerId);
+      const count = Object.values(removed).reduce((sum, value) => sum + value, 0);
       toast({
-        title: browserStorageCleared ? "Local data cleared" : "Local data partly cleared",
-        description: browserStorageCleared ? "Browser data was cleared. Your account and cloud data were not deleted. Reloading..." : "IndexedDB was cleared, but some browser storage could not be cleared. Your account and cloud data were not deleted.",
-        ...(browserStorageCleared ? {} : { variant: "destructive" as const }),
+        title: "Account-owned local data cleared",
+        description: count
+          ? count + " owned local records were removed. Unowned legacy records and other accounts were preserved."
+          : "No explicitly owned local records were found. Unowned legacy records and other accounts were preserved.",
       });
-      if (browserStorageCleared) setTimeout(() => window.location.reload(), 1000);
     } catch {
-      toast({ title: "Could not clear local data", description: "Browser storage could not be cleared. Your account and cloud data were not deleted.", variant: "destructive" });
+      toast({ title: "Could not clear account data", description: "Browser storage could not complete the account-scoped deletion. No cloud data was changed.", variant: "destructive" });
     }
   };
 
