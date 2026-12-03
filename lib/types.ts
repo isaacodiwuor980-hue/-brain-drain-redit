@@ -549,6 +549,8 @@ export interface XPEvent {
 }
 export interface CircleCheckIn {
   id: string;
+  /** Device-local owner; legacy unowned check-ins are withheld. */
+  localOwnerId?: string;
   circleId: string;
   userId: string;
   message: string;
