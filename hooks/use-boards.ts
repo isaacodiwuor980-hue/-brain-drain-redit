@@ -42,11 +42,6 @@ export function useBoards(userId: string | undefined) {
     let cancelled = false;
     if (!userId) return () => { cancelled = true; };
 
-    setState((previous) => ({
-      ownerId: userId,
-      items: previous.ownerId === userId ? previous.items : [],
-      isLoading: true,
-    }));
     void idb.getAllStrict<Board>("boards").then((all) => {
       if (cancelled) return;
       setState({
