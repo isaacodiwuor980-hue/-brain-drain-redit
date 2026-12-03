@@ -122,18 +122,11 @@ bash scripts/deploy.sh
 curl http://localhost:3000/api/healthz
 ```
 
-## Database migration (Supabase)
+## Database changes and recovery (Supabase)
 
-```bash
-# Apply migration
-psql "$SUPABASE_DB_URL" -f supabase/migrations/0001_initial_schema.sql
+Do not run the historical `0001_initial_schema.sql` or seed commands against an existing project. The live schema and migration ledger require reconciliation first; every migration needs a reviewed, environment-specific plan.
 
-# Apply seed data
-psql "$SUPABASE_DB_URL" -f supabase/seeds/001_seed_data.sql
-
-# Backup before migration
-bash scripts/backup-supabase.sh
-```
+The repository backup helper now requires `BACKUP_AGE_RECIPIENT` and the `age` utility, creates an encrypted PostgreSQL custom-format dump, and does not prune old backups. It is not a full-project backup and has not been tested against a real database or through a restore. See `BACKUP_AND_RESTORE_REVIEW.md` before any backup or recovery operation.
 
 ## Post-deploy verification
 

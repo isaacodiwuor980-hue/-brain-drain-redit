@@ -14,9 +14,16 @@ A backup listing or successful dump does not prove restore works. Prepare an exa
 
 In an approved isolated destination, have an authorized operator verify schema, relevant constraints, row counts and representative **synthetic** workflows, access restrictions and application connections without exposing personal contents. Confirm handling of external services and document what is missing. Record aggregate evidence and exact cleanup scope; do not delete the destination or backups until separately authorized. Restore only specific records into production under a separate approved, visibility-aware recovery plan—never blindly overwrite newer work or privacy choices.
 
-## Existing repository script warning
+## Repository backup script status
 
-`scripts/backup-supabase.sh` is **not a verified production backup or restore procedure**. It invokes `pg_dump` with a database URL as a command argument, writes a local archive that can contain account/content data, excludes ownership and privileges, and automatically deletes older archives beyond its retention count. Its comments suggest restoring with `psql` against the target URL, which could overwrite or conflict with live state. Its scope and recovery completeness are unverified. Do not run it, add credentials to files/chat, rely on it, or execute its restore/deletion commands without a separately reviewed plan and explicit approval.
+`scripts/backup-supabase.sh` has been hardened for **encrypted PostgreSQL-only logical dumps**:
+- Requires an `age` recipient; it refuses to write an unencrypted archive.
+- Parses the connection URL into libpq environment settings and a temporary mode-600 `.pgpass` file, rather than passing the URL/password in `pg_dump` arguments.
+- Uses PostgreSQL custom format and runs `pg_restore --list` to check archive readability before encryption.
+- Writes mode-600 encrypted archives and does not automatically prune older backups.
+- Its automated test uses mocked `pg_dump`, `pg_restore` and `age` binaries. This verifies script behavior, **not** a real database dump, key custody, or a successful restore.
+
+This remains only one component of recovery. It does not back up Supabase Storage objects, Firebase Auth/Firestore, Edge Functions, project settings, secrets or deployment configuration. No live database backup or restore has been performed. Do not run against production until an operator has reviewed the target URL, encryption recipient/key custody, secure destination, retention, and a separate isolated restore plan. Never put the connection URL or private age identity in chat.
 
 ## Stop conditions
 
