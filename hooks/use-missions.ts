@@ -61,8 +61,8 @@ export function useMissions() {
           { id: crypto.randomUUID(), localOwnerId: ownerId, missionId: seedTwo, title: "Launch", completed: false, order: 3 },
         ];
         await Promise.all([
-          idb.putAll("missions", seedMissions),
-          idb.putAll("milestones", seedMilestones),
+          idb.putAllStrict("missions", seedMissions),
+          idb.putAllStrict("milestones", seedMilestones),
         ]);
         return { missions: seedMissions, milestones: seedMilestones };
       }
@@ -74,26 +74,34 @@ export function useMissions() {
   const createMissionMutation = useMutation({
     mutationFn: async (data: Omit<Mission, "id" | "createdAt" | "progress"> & { milestones: string[] }) => {
       if (!ownerId) throw new Error("Sign in or continue as a guest before creating a mission.");
+      const title = data.title.trim();
+      const description = data.description.trim();
+      const milestoneTitles = data.milestones.map((item) => item.trim());
+      if (!title || title.length > 120 || description.length > 2000 ||
+          milestoneTitles.length > 100 || milestoneTitles.some((item) => !item || item.length > 160)) {
+        throw new Error("Enter a mission title, valid description and milestones (up to 100).");
+      }
       const missionId = crypto.randomUUID();
+      const { milestones: _milestoneInput, ...missionFields } = data;
       const newMission: Mission = {
-        ...data,
+        ...missionFields,
         id: missionId,
+        title,
+        description,
         localOwnerId: ownerId,
         createdAt: Date.now(),
         progress: 0,
+        xpReward: 0,
       };
-      const newMilestones: Milestone[] = data.milestones.map((title, index) => ({
+      const newMilestones: Milestone[] = milestoneTitles.map((milestoneTitle, index) => ({
         id: crypto.randomUUID(),
         localOwnerId: ownerId,
         missionId,
-        title,
+        title: milestoneTitle,
         completed: false,
         order: index,
       }));
-      await Promise.all([
-        idb.put("missions", newMission),
-        ...newMilestones.map((milestone) => idb.put("milestones", milestone)),
-      ]);
+      await idb.saveMissionWithMilestones(newMission, newMilestones, ownerId);
     },
     onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
   });
@@ -110,7 +118,27 @@ export function useMissions() {
       if (!ownerId) throw new Error("Sign in or continue as a guest before updating a mission.");
       const mission = await idb.getStrict<Mission>("missions", id);
       if (!mission || mission.localOwnerId !== ownerId) throw new Error("Mission not found.");
-      await idb.put("missions", { ...mission, ...changes, id: mission.id, localOwnerId: ownerId });
+      const allowed = new Set(["title", "description", "category", "status", "targetDate", "repeatsDaily", "lastDailyReset", "attachment"]);
+      if (Object.keys(changes).some((key) => !allowed.has(key))) {
+        throw new Error("Mission identity, progress and reward fields cannot be edited directly.");
+      }
+      const safeChanges: Partial<Mission> = {};
+      if (changes.title !== undefined) {
+        const title = changes.title.trim();
+        if (!title || title.length > 120) throw new Error("Mission title must be 1–120 characters.");
+        safeChanges.title = title;
+      }
+      if (changes.description !== undefined) {
+        if (changes.description.length > 2000) throw new Error("Mission description is too long.");
+        safeChanges.description = changes.description.trim();
+      }
+      if (changes.category !== undefined) safeChanges.category = changes.category;
+      if (changes.status !== undefined) safeChanges.status = changes.status;
+      if (changes.targetDate !== undefined) safeChanges.targetDate = changes.targetDate;
+      if (changes.repeatsDaily !== undefined) safeChanges.repeatsDaily = changes.repeatsDaily;
+      if (changes.lastDailyReset !== undefined) safeChanges.lastDailyReset = changes.lastDailyReset;
+      if (changes.attachment !== undefined) safeChanges.attachment = changes.attachment;
+      await idb.putStrict("missions", { ...mission, ...safeChanges, id: mission.id, localOwnerId: ownerId });
     },
     onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
   });
@@ -118,21 +146,7 @@ export function useMissions() {
   const toggleMilestoneMutation = useMutation({
     mutationFn: async (id: string) => {
       if (!ownerId) throw new Error("Sign in or continue as a guest before updating a milestone.");
-      const milestone = await idb.getStrict<Milestone>("milestones", id);
-      if (!milestone || milestone.localOwnerId !== ownerId) throw new Error("Milestone not found.");
-      const mission = await idb.getStrict<Mission>("missions", milestone.missionId);
-      if (!mission || mission.localOwnerId !== ownerId) throw new Error("Mission not found.");
-
-      const updatedMilestone: Milestone = {
-        ...milestone,
-        localOwnerId: ownerId,
-        completed: !milestone.completed,
-        completedAt: !milestone.completed ? Date.now() : undefined,
-      };
-      await idb.put("milestones", updatedMilestone);
-      const allMilestones = await idb.getAllStrict<Milestone>("milestones");
-      const progress = calculateProgress(mission.id, allMilestones.filter((item) => item.localOwnerId === ownerId));
-      await idb.put("missions", { ...mission, progress });
+      await idb.toggleOwnedMissionMilestone(id, ownerId);
     },
     onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
   });
@@ -144,7 +158,26 @@ export function useMissions() {
       if (!milestone || milestone.localOwnerId !== ownerId) throw new Error("Milestone not found.");
       const mission = await idb.getStrict<Mission>("missions", milestone.missionId);
       if (!mission || mission.localOwnerId !== ownerId) throw new Error("Mission not found.");
-      await idb.put("milestones", { ...milestone, ...changes, id: milestone.id, missionId: milestone.missionId, localOwnerId: ownerId });
+      const allowed = new Set(["title", "order", "notes", "habitId"]);
+      if (Object.keys(changes).some((key) => !allowed.has(key))) {
+        throw new Error("Milestone ownership and completion fields cannot be edited directly.");
+      }
+      const safeChanges: Partial<Milestone> = {};
+      if (changes.title !== undefined) {
+        const title = changes.title.trim();
+        if (!title || title.length > 160) throw new Error("Milestone title must be 1–160 characters.");
+        safeChanges.title = title;
+      }
+      if (changes.order !== undefined) {
+        if (!Number.isInteger(changes.order) || changes.order < 0) throw new Error("Milestone order is invalid.");
+        safeChanges.order = changes.order;
+      }
+      if (changes.notes !== undefined) {
+        if (changes.notes.length > 2000) throw new Error("Milestone notes are too long.");
+        safeChanges.notes = changes.notes.trim();
+      }
+      if (changes.habitId !== undefined) safeChanges.habitId = changes.habitId;
+      await idb.putStrict("milestones", { ...milestone, ...safeChanges, id: milestone.id, missionId: milestone.missionId, localOwnerId: ownerId });
     },
     onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
   });
@@ -158,7 +191,7 @@ export function useMissions() {
       const updated: Mission = mission.repeatsDaily
         ? { ...mission, status: "active", progress: 100, lastDailyReset: today }
         : { ...mission, status: "completed", progress: 100 };
-      await idb.put("missions", updated);
+      await idb.putStrict("missions", updated);
     },
     onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
   });
@@ -184,7 +217,7 @@ export function useMissions() {
         mission.progress > 0,
       );
       for (const mission of toReset) {
-        await idb.put("missions", { ...mission, progress: 0 });
+        await idb.putStrict("missions", { ...mission, progress: 0 });
       }
     },
     onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
