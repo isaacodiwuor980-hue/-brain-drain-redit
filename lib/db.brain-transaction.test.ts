@@ -7,58 +7,100 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("local brain import transaction", () => {
-  it("commits the brain and every node together", async () => {
+const ownedBrain = (id: string, localOwnerId = owner) => ({ id, localOwnerId, title: id });
+const ownedNode = (id: string, brain_id: string) => ({ id, brain_id });
+describe("owner-checked local brain transactions", () => {
+  it("commits the brain and all nodes in one transaction", async () => {
     vi.stubGlobal("indexedDB", new IDBFactory());
-    await idb.saveBrainWithNodes({ id: "b1" }, [{ id: "n1", brain_id: "b1" }, { id: "n2", brain_id: "b1" }]);
-    expect(await idb.get("brains", "b1")).toEqual({ id: "b1" });
-    expect(await idb.get("nodes", "n1")).toEqual({ id: "n1", brain_id: "b1" });
-    expect(await idb.get("nodes", "n2")).toEqual({ id: "n2", brain_id: "b1" });
+    await idb.saveBrainWithNodes(ownedBrain("b1"), [ownedNode("n1", "b1"), ownedNode("n2", "b1")], owner);
+    expect(await idb.get("brains", "b1")).toEqual(ownedBrain("b1"));
+    expect(await idb.get("nodes", "n1")).toEqual(ownedNode("n1", "b1"));
+    expect(await idb.get("nodes", "n2")).toEqual(ownedNode("n2", "b1"));
   });
 
   it("rolls back the brain and earlier nodes if a node cannot be stored", async () => {
     vi.stubGlobal("indexedDB", new IDBFactory());
     const invalid = { id: "bad", brain_id: "b1", cannotClone: () => {} };
-    await expect(idb.saveBrainWithNodes({ id: "b1" }, [{ id: "n1", brain_id: "b1" }, invalid])).rejects.toThrow();
+    await expect(idb.saveBrainWithNodes(ownedBrain("b1"), [ownedNode("n1", "b1"), invalid], owner)).rejects.toThrow();
     expect(await idb.get("brains", "b1")).toBeUndefined();
     expect(await idb.get("nodes", "n1")).toBeUndefined();
   });
 
-  it("rejects a node ID owned by another brain without overwriting either brain", async () => {
+  it("rejects a node ID already owned by another brain", async () => {
     vi.stubGlobal("indexedDB", new IDBFactory());
-    await idb.saveBrainWithNodes({id:"b1"},[{id:"shared",brain_id:"b1"}]);
-    await expect(idb.saveBrainWithNodes({id:"b2"},[{id:"shared",brain_id:"b2"}])).rejects.toThrow(/node.*conflict/i);
-    expect(await idb.get("brains","b2")).toBeUndefined();
-    expect(await idb.get("nodes","shared")).toEqual({id:"shared",brain_id:"b1"});
-  });
-  it("rejects mismatched and duplicate node identifiers without changing records", async () => {
-    vi.stubGlobal("indexedDB", new IDBFactory());
-    await expect(idb.saveBrainWithNodes({id:"b1"},[{id:"x",brain_id:"b2"}])).rejects.toThrow();
-    await expect(idb.saveBrainWithNodes({id:"b1"},[{id:"x",brain_id:"b1"},{id:"x",brain_id:"b1"}])).rejects.toThrow();
-    expect(await idb.get("brains","b1")).toBeUndefined();
+    await idb.saveBrainWithNodes(ownedBrain("b1"), [ownedNode("shared", "b1")], owner);
+    await expect(idb.saveBrainWithNodes(ownedBrain("b2"), [ownedNode("shared", "b2")], owner)).rejects.toThrow(/node.*conflict/i);
+    expect(await idb.get("brains", "b2")).toBeUndefined();
+    expect(await idb.get("nodes", "shared")).toEqual(ownedNode("shared", "b1"));
   });
 
-  it("does not overwrite local edits when cloud metadata is cached", async () => {
+  it("rejects mismatched and duplicate node identifiers without changing records", async () => {
     vi.stubGlobal("indexedDB", new IDBFactory());
-    await idb.put("brains", { id: "b1", title: "Offline edit" });
+    await expect(idb.saveBrainWithNodes(ownedBrain("b1"), [ownedNode("x", "b2")], owner)).rejects.toThrow();
+    await expect(idb.saveBrainWithNodes(ownedBrain("b1"), [ownedNode("x", "b1"), ownedNode("x", "b1")], owner)).rejects.toThrow();
+    expect(await idb.get("brains", "b1")).toBeUndefined();
+  });
+
+  it("rejects unauthenticated, mismatched and forged owners", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    await expect(idb.saveBrainWithNodes(ownedBrain("b1"), [], "")).rejects.toThrow(/ownership/i);
+    await expect(idb.saveBrainWithNodes(ownedBrain("b1", "local-user-b"), [], owner)).rejects.toThrow(/ownership/i);
+    await expect(idb.saveBrainWithNodes(ownedBrain("b1"), [], "local-user-b")).rejects.toThrow(/ownership/i);
+    expect(await idb.get("brains", "b1")).toBeUndefined();
+  });
+
+  it("does not claim a legacy unowned record during a save", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    await idb.putStrict("brains", { id: "legacy", title: "Unowned old record" });
+    await expect(idb.saveBrainWithNodes(ownedBrain("legacy"), [], owner)).rejects.toThrow(/unverified account/i);
+    expect(await idb.get("brains", "legacy")).toEqual({ id: "legacy", title: "Unowned old record" });
+  });
+
+  it("does not overwrite a cloud metadata stub", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    await idb.cacheNewBrains([{ id: "cloud", title: "Public cloud brain" }]);
+    await expect(idb.saveBrainWithNodes(ownedBrain("cloud"), [], owner)).rejects.toThrow(/unverified account/i);
+    expect(await idb.get("brains", "cloud")).toMatchObject({ __cloudMetadataOnly: true });
+  });
+
+  it("does not overwrite another account's local brain", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    await idb.saveBrainWithNodes(ownedBrain("other", "local-user-b"), [], "local-user-b");
+    await expect(idb.saveBrainWithNodes(ownedBrain("other"), [], owner)).rejects.toThrow(/another or unverified account/i);
+    expect(await idb.get("brains", "other")).toEqual(ownedBrain("other", "local-user-b"));
+  });
+
+  it("caches cloud metadata only when it does not overwrite a local record", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    await idb.saveBrainWithNodes(ownedBrain("b1"), [], owner);
+    await idb.put("brains", { ...ownedBrain("b1"), title: "Offline edit" });
     await idb.cacheNewBrains([{ id: "b1", title: "Old cloud" }, { id: "b2", title: "New cloud" }]);
-    expect(await idb.get("brains", "b1")).toEqual({ id: "b1", title: "Offline edit" });
+    expect(await idb.get("brains", "b1")).toEqual({ ...ownedBrain("b1"), title: "Offline edit" });
     expect(await idb.get("brains", "b2")).toEqual({ id: "b2", title: "New cloud", __cloudMetadataOnly: true });
   });
 
-  it("deletes one brain and its nodes without deleting another brain's nodes", async () => {
+  it("deletes only the active account's brain and its nodes", async () => {
     vi.stubGlobal("indexedDB", new IDBFactory());
-    await idb.saveBrainWithNodes({ id: "b1" }, [{ id: "n1", brain_id: "b1" }]);
-    await idb.saveBrainWithNodes({ id: "b2" }, [{ id: "n2", brain_id: "b2" }]);
-    await idb.deleteBrainWithNodes("b1");
+    await idb.saveBrainWithNodes(ownedBrain("b1"), [ownedNode("n1", "b1")], owner);
+    await idb.saveBrainWithNodes(ownedBrain("b2", "local-user-b"), [ownedNode("n2", "b2")], "local-user-b");
+    await expect(idb.deleteBrainWithNodes("b2", owner)).rejects.toThrow(/not found/i);
+    await idb.deleteBrainWithNodes("b1", owner);
     expect(await idb.get("brains", "b1")).toBeUndefined();
     expect(await idb.get("nodes", "n1")).toBeUndefined();
-    expect(await idb.get("nodes", "n2")).toMatchObject({ brain_id: "b2" });
+    expect(await idb.get("nodes", "n2")).toEqual(ownedNode("n2", "b2"));
   });
 
-  it("rejects deletion when storage is blocked", async () => {
+  it("does not delete legacy unowned brains", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    await idb.putStrict("brains", { id: "legacy", title: "Unowned" });
+    await expect(idb.deleteBrainWithNodes("legacy", owner)).rejects.toThrow(/not found/i);
+    expect(await idb.get("brains", "legacy")).toEqual({ id: "legacy", title: "Unowned" });
+  });
+
+  it("rejects blocked storage for save and delete", async () => {
     vi.stubGlobal("indexedDB", undefined);
-    await expect(idb.deleteBrainWithNodes("b1")).rejects.toMatchObject({ name: "SecurityError" });
+    await expect(idb.saveBrainWithNodes(ownedBrain("b1"), [], owner)).rejects.toMatchObject({ name: "SecurityError" });
+    await expect(idb.deleteBrainWithNodes("b1", owner)).rejects.toMatchObject({ name: "SecurityError" });
   });
 
   it("can retry after a synchronous database-open failure", async () => {
@@ -66,11 +108,6 @@ describe("local brain import transaction", () => {
     await expect(openDB()).rejects.toMatchObject({ name: "SecurityError" });
     vi.stubGlobal("indexedDB", new IDBFactory());
     await expect(openDB()).resolves.toBeDefined();
-  });
-
-  it("rejects rather than falsely reporting success when storage is blocked", async () => {
-    vi.stubGlobal("indexedDB", undefined);
-    await expect(idb.saveBrainWithNodes({ id: "b1" }, [])).rejects.toMatchObject({ name: "SecurityError" });
   });
 });
 
