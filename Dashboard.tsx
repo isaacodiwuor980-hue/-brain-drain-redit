@@ -83,6 +83,7 @@ export function Dashboard() {
     // Consume the param either way so a stale id can't re-open later.
     window.history.replaceState({}, "", window.location.pathname);
     if (match) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot URL deep-link synchronization: this resolves an external browser URL into the selected library record.
       setSelectedBrain(match);
       setIsDrawerOpen(true);
     } else {
