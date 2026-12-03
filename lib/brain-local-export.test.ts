@@ -56,7 +56,7 @@ describe("account-scoped local Brain export", () => {
 
   it("requires an authenticated local owner before exporting", async () => {
     vi.stubGlobal("indexedDB", new IDBFactory());
-    await expect(collectLocalBrainExport(undefined, "")).rejects.toThrow(/account/i);
+    await expect(collectLocalBrainExport(undefined, "")).rejects.toThrow(/sign in or continue as a guest/i);
   });
 
   it("rejects blocked local storage instead of returning an empty export", async () => {
