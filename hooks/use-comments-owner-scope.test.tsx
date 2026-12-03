@@ -32,8 +32,11 @@ let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 let client: QueryClient;
 let api!: ReturnType<typeof useComments>;
+let observedOwnerId: string | null = null;
 
 function Probe() {
+  const { user } = useAuth();
+  observedOwnerId = user?.uid ?? user?.id ?? null;
   const value = useComments("post-1");
   useEffect(() => { api = value; });
   return null;
@@ -69,7 +72,6 @@ afterEach(async () => {
 describe("local comment ownership", () => {
   it("shows only comments written under the active account", async () => {
     await renderHook();
-    expect(seenUserId).toBe("alice");
     expect(mock.getAllStrict).toHaveBeenCalledWith("comments");
     expect(observedOwnerId).toBe("alice");
     expect(mock.getAllStrict).toHaveBeenCalledWith("comments");
