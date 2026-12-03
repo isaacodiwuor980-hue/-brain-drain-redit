@@ -508,3 +508,15 @@ However, the current product state remains a mix of server-backed public feed be
 - **Production data:** No rows, user content, secrets, database writes or deployment were accessed or changed during this audit.
 
 The audit should be updated against fresh code, current database metadata and exact CI evidence after each remediation batch. A finding is closed only when the fix, regression test and relevant integration evidence are recorded—not merely when code has been added.
+
+
+## 2026-12-03 remediation update — PR #14
+
+The earlier SEC-03/SEC-04 observations above are historical audit findings. PR #14 now:
+- Uses separate read/write/auth Redis namespaces and atomic Lua-based counters.
+- Fails closed in production if shared Redis is missing or unavailable; in-memory fallback is development-only.
+- Uses a shared Redis client with bounded initial connection and transient reconnect behavior.
+- Keeps liveness/readiness endpoints outside the rate limiter and makes `/api/ready` verify Redis.
+- Passed CI with Redis-backed Docker smoke and Chromium/Firefox/WebKit E2E.
+
+This closes the code-level rate-limit fallback and basic Redis readiness gaps, not production provisioning or operational validation. A production Redis provider/secret, multi-instance load and outage-recovery drill, and actual deployment checks are still required. The readiness endpoint still does not prove every token-verification, RPC, Storage or notification path.

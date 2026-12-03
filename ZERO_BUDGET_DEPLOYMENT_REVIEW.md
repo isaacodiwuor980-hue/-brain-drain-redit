@@ -31,3 +31,8 @@ No hosting account, app-store account, project, paid service or deployment has b
 ## Owner's Netlify answers (not independently verified)
 
 Owner reports a Free plan, GitHub already connected, no Brain Drain Netlify project yet, and a support email exists. Avoid a payment method or upgrade without separate approval. Free-limit exhaustion should pause and notify the owner; do not automatically buy capacity. Disable automatic production deployment and secure any separately approved preview to authorized testers, subject to verifying actual plan capabilities. Wait for the owner to review the final working build before sending invitations. These answers authorize no project creation, connector actions, preview, deployment or external data access. Owner prioritized TSRG validation while live changes remain unapproved.
+
+
+## Production Redis prerequisite
+
+The current API now requires a shared Redis service in production. `REDIS_URL` must be configured identically on every API instance; if it is missing or unreachable, rate-limited API routes return 503 rather than silently falling back to per-instance memory. The in-memory limiter is development-only. A zero-cost deployment assumption is therefore incomplete until a Redis provider, its free-tier limits, persistence/availability characteristics and operating cost are reviewed and approved. Do not deploy the API without this dependency.

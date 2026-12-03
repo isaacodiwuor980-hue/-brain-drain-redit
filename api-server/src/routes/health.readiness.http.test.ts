@@ -6,6 +6,8 @@ const state = vi.hoisted(() => ({
   production: true,
   projectId: "firebase-project",
   supabaseConfigured: true,
+  redisUrl: "redis://redis",
+  checkRedis: vi.fn(),
   get: vi.fn(),
 }));
 vi.mock("../lib/config", () => ({
@@ -14,9 +16,11 @@ vi.mock("../lib/config", () => ({
     get nodeEnv() { return state.production ? "production" : "development"; },
     get firebase() { return { projectId: state.projectId }; },
     get supabase() { return { isConfigured: state.supabaseConfigured }; },
+    get redis() { return { url: state.redisUrl }; },
   },
 }));
 vi.mock("../lib/supabase", () => ({ supabase: { get: state.get } }));
+vi.mock("../lib/rate-limit", () => ({ checkRateLimitStore: state.checkRedis }));
 
 import router from "./health";
 
@@ -38,6 +42,8 @@ beforeEach(() => {
   state.production = true;
   state.projectId = "firebase-project";
   state.supabaseConfigured = true;
+  state.redisUrl = "redis://redis";
+  state.checkRedis.mockResolvedValue(true);
   state.get.mockResolvedValue([]);
 });
 
@@ -81,7 +87,7 @@ describe("production readiness gates", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
       status: "ready",
-      checks: { server: "ok", firebase: "ok", supabase: "ok", identityMap: "ok" },
+      checks: { server: "ok", firebase: "ok", supabase: "ok", identityMap: "ok", redis: "ok" },
     });
     expect(state.get).toHaveBeenNthCalledWith(1, "topics", expect.objectContaining({ limit: 1 }));
     expect(state.get).toHaveBeenNthCalledWith(2, "user_identity_map", expect.objectContaining({
@@ -94,17 +100,41 @@ describe("production readiness gates", () => {
     state.production = false;
     state.projectId = "";
     state.supabaseConfigured = false;
+    state.redisUrl = "";
     const response = await fetch(base + "/api/ready");
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
       status: "ready",
-      checks: { firebase: "skipped", supabase: "skipped", identityMap: "skipped" },
+      checks: { firebase: "skipped", supabase: "skipped", identityMap: "skipped", redis: "skipped" },
+    });
+  });
+
+
+  it("does not report production ready when shared Redis is missing", async () => {
+    state.redisUrl = "";
+    const response = await fetch(base + "/api/ready");
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      status: "not-ready",
+      checks: { redis: "fail" },
+    });
+    expect(state.checkRedis).not.toHaveBeenCalled();
+  });
+
+  it("does not report production ready when Redis cannot be reached", async () => {
+    state.checkRedis.mockResolvedValue(false);
+    const response = await fetch(base + "/api/ready");
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      status: "not-ready",
+      checks: { redis: "fail" },
     });
   });
 
   it("keeps liveness independent from unavailable cloud dependencies", async () => {
     state.projectId = "";
     state.supabaseConfigured = false;
+    state.redisUrl = "";
     const response = await fetch(base + "/api/healthz");
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ status: "ok", supabase: "not-configured" });

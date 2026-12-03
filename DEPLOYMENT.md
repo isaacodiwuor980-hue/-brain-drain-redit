@@ -122,18 +122,15 @@ bash scripts/deploy.sh
 curl http://localhost:3000/api/healthz
 ```
 
-## Database migration (Supabase)
+## Runtime dependencies
 
-```bash
-# Apply migration
-psql "$SUPABASE_DB_URL" -f supabase/migrations/0001_initial_schema.sql
+Production requires a shared Redis service for distributed rate limiting. Set the same `REDIS_URL` on every API instance; missing or unreachable Redis causes rate-limited API routes to fail closed with HTTP 503. The in-memory fallback is development-only. Verify `/api/healthz` for liveness and `/api/ready` for dependency readiness before sending traffic. The readiness endpoint checks Firebase configuration, Supabase and identity-map reachability, and Redis; it is not a substitute for full integration or recovery tests.
 
-# Apply seed data
-psql "$SUPABASE_DB_URL" -f supabase/seeds/001_seed_data.sql
+## Database changes and recovery (Supabase)
 
-# Backup before migration
-bash scripts/backup-supabase.sh
-```
+Do not run the historical `0001_initial_schema.sql` or seed commands against an existing project. The live schema and migration ledger require reconciliation first; every migration needs a reviewed, environment-specific plan.
+
+The repository backup helper now requires `BACKUP_AGE_RECIPIENT` and the `age` utility, creates an encrypted PostgreSQL custom-format dump, and does not prune old backups. It is not a full-project backup and has not been tested against a real database or through a restore. See `BACKUP_AND_RESTORE_REVIEW.md` before any backup or recovery operation.
 
 ## Post-deploy verification
 
@@ -141,7 +138,7 @@ bash scripts/backup-supabase.sh
 # 1. Health
 curl -sf https://your-domain.com/api/healthz | jq
 
-# 2. Readiness
+# 2. Readiness (requires Firebase, Supabase identity mapping and shared Redis)
 curl -sf https://your-domain.com/api/ready | jq
 
 # 3. All routes return 200

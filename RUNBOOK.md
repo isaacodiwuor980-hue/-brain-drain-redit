@@ -11,7 +11,7 @@
 Configure alerts for:
 - **Error rate > 5%** on `/api/*` routes (5-min window)
 - **p(95) latency > 2s** on `/api/feed`
-- **Health check failure** on `/api/healthz` (3 consecutive failures)
+- **Liveness failure** on `/api/healthz` or **readiness failure** on `/api/ready` (3 consecutive failures)
 - **Server restart count** > 5 in 10 minutes (crash loop)
 - **Disk usage** > 80% (analytics JSONL + logs)
 - **Supabase connection errors** > 10 in 1 minute
@@ -23,9 +23,9 @@ Configure alerts for:
 ### SEV-1: App completely down
 
 1. **Acknowledge** the alert within 5 minutes.
-2. **Check health:** `curl -sf https://domain.com/api/healthz`
-   - If 200: the app is up; check DNS / CDN.
-   - If non-200 or timeout: SSH into the server.
+2. **Check liveness and readiness:** `curl -sf https://domain.com/api/healthz` and `curl -sf https://domain.com/api/ready`.
+   - If liveness is 200 but readiness is 503, inspect the readiness checks (Firebase, Supabase, identity map and Redis).
+   - If liveness is non-200 or times out, SSH into the server.
 3. **Check processes:**
    ```bash
    pgrep -af "node dist/server"
@@ -106,7 +106,12 @@ Configure alerts for:
 
 ### Failure: Rate limit (429) on legitimate traffic
 - **Cause:** `RATE_LIMIT_MAX` too low for the traffic level.
-- **Fix:** Increase `RATE_LIMIT_MAX` in `.env` (default 60/min). For multi-instance, switch to Redis-backed rate limiter.
+- **Fix:** Increase `RATE_LIMIT_MAX` in `.env` (default 60/min). Production must keep `REDIS_URL` configured to the same shared Redis service on every API instance.
+
+### Failure: API returns 503 — rate limiting service unavailable
+- **Cause:** Production rate limiting fails closed when `REDIS_URL` is missing, Redis is unreachable, or Redis commands fail.
+- **Check:** `curl -sf https://domain.com/api/ready` and inspect `checks.redis`; verify `REDIS_URL` is present on every API instance, TLS mode and credentials are correct, and the Redis endpoint is reachable from the API network.
+- **Fix:** Restore the shared Redis service or correct its connection settings. The client retries transient disconnects; requests remain 503 until Redis is ready. Do not enable per-instance in-memory fallback in production or disable the fail-closed behavior.
 
 ### Failure: IndexedDB quota exceeded
 - **Cause:** User's browser storage is full (usually from analytics events).

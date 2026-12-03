@@ -47,8 +47,6 @@ const SkillRowSchema = z.object({
   steps: z.array(z.any()).default([]),
   source_brain_id: z.string().nullable().optional(),
   status: z.enum(["private", "in_review", "published"]),
-  reviewer_id: z.string().nullable().optional(),
-  published_at: z.string().nullable().optional(),
 });
 
 /**
@@ -201,7 +199,13 @@ router.put("/v1/skills", requireAuth, async (req, res) => {
   }
   const owner = await verifiedOwner(auth.uid, res);
   if (!owner) return;
-  const row = { ...parsed.data, author_id: owner, updated_at: new Date().toISOString() };
+  const row = {
+    ...parsed.data,
+    author_id: owner,
+    reviewer_id: null,
+    published_at: null,
+    updated_at: new Date().toISOString(),
+  };
   try {
     // Never use merge-duplicates with service-role authority: it could replace
     // another author's row. Insert first, then update only an owned conflict.
