@@ -13,6 +13,7 @@ import { AuthProvider } from "@/components/auth/AuthContext";
 import { Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { Topic } from "@/lib/types";
+import { idb } from "@/lib/db";
 import NotFound from "@/pages/not-found";
 import { reportError } from "@/lib/error-monitor";
 import { safeStorage } from "@/lib/safe-storage";
