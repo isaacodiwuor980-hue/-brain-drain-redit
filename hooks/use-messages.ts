@@ -143,7 +143,7 @@ export function useMessages(activeConversationId?: string) {
       }
     };
     seed();
-  }, [queryClient, ownerId]);
+  }, [queryClient, ownerId, activeConversationId]);
 
   return {
     conversations,
