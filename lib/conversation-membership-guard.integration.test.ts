@@ -96,6 +96,17 @@ describe("conversation membership and messaging authorization proposal", () => {
     expect(rows.rows).toEqual([{user_id:alice},{user_id:bob}]);
   });
 
+  it("shows the baseline membership read policy recursively queries itself", async () => {
+    await db.exec("SET ROLE authenticated");
+    try {
+      await db.query("SELECT set_config('request.jwt.claim.sub', $1, false)", [bob]);
+      await expect(db.query("SELECT user_id FROM public.conversation_participants"))
+        .rejects.toThrow(/infinite recursion detected in policy/);
+    } finally {
+      await db.exec("RESET ROLE");
+    }
+  });
+
   it("blocks browser self-joins and non-member message sends, while members retain access", async () => {
     await db.exec("DELETE FROM public.conversation_participants WHERE user_id=$1", [alice]);
     const sql = await proposal();
