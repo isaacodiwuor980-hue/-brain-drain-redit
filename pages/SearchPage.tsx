@@ -18,17 +18,16 @@ import { safeStorage } from "@/lib/safe-storage";
 import { deleteBrainData } from "@/lib/delete-brain";
 
 export function SearchPage() {
-  // Lazy init from URL `q` param + persisted recent searches — both are
-  // sync, cheap, one-time mount reads (case b: the values won't change
-  // unless the user types/searches), so a lazy useState initializer replaces
-  // the old mount effect without changing behavior.
-  const [query, setQuery] = useState(() => {
-    try {
-      return new URLSearchParams(window.location.search).get("q") ?? "";
-    } catch {
-      return "";
-    }
-  });
+  const search = useSearch();
+  const routeQuery = useMemo(() => {
+    try { return new URLSearchParams(search).get("q") ?? ""; }
+    catch { return ""; }
+  }, [search]);
+  // Draft values are scoped to the current URL. Navigation to a new query
+  // becomes authoritative without a synchronous state update in an effect.
+  const [queryDraft, setQueryDraft] = useState<{ search: string; value: string } | null>(null);
+  const query = queryDraft?.search === search ? queryDraft.value : routeQuery;
+  const setQuery = (value: string) => setQueryDraft({ search, value });
   const [recentSearches, setRecentSearches] = useState<string[]>(() => {
     const saved = safeStorage.getItem("brain-builder-recent-searches");
     if (saved) {
@@ -43,26 +42,7 @@ export function SearchPage() {
   const [activeTab, setActiveTab] = useState("all");
   const inputRef = useRef<HTMLInputElement>(null);
   const [, setLocation] = useLocation();
-  const search = useSearch();
   const { toast } = useToast();
-
-  /**
-   * BUG FIX (dead query param): /profile?userId=<id> was accepted by the
-   * router but ProfilePage only ever reads the CURRENT user from auth — the
-   * "Active Contributors" rail linked to it and every click landed on your
-   * own profile. Those links now point here with a `q` param, so the search
-   * box must follow wouter location changes: wouter does not remount a page
-   * for a search-only change, so a mount-time initializer alone would leave
-   * a stale query when the user clicks a second contributor.
-   */
-  useEffect(() => {
-    try {
-      const q = new URLSearchParams(search).get("q");
-      if (q !== null) setQuery(q);
-    } catch {
-      /* malformed URL — keep the current query */
-    }
-  }, [search]);
 
   // Search Results State
   const [brains, setBrains] = useState<Brain[]>([]);
@@ -184,37 +164,13 @@ export function SearchPage() {
     );
   }, [posts, q]);
 
-  // Suggested people based on authors in posts or topics
+  // Never suggest fabricated people. Real user suggestions must come from
+  // the authenticated server search below.
   const matchingPeople = useMemo(() => {
     if (!q) return [];
-    const peopleMap = new Map<string, { name: string; role: string; count: number }>();
-    
-    // Static curated authors
-    const curated = [
-      { name: "Sarah Connor", role: "AI Researcher" },
-      { name: "John Smith", role: "Frontend Lead" },
-      { name: "Emma Watson", role: "Data Scientist" },
-      { name: "Alice Dev", role: "TypeScript Architect" },
-      { name: "Bob Builder", role: "Distributed Systems" }
-    ];
-
-    curated.forEach(p => {
-      if (p.name.toLowerCase().includes(q) || p.role.toLowerCase().includes(q)) {
-        peopleMap.set(p.name, { name: p.name, role: p.role, count: 5 });
-      }
-    });
-
-    posts.forEach(p => {
-      if (p.authorName && p.authorName.toLowerCase().includes(q)) {
-        if (!peopleMap.has(p.authorName)) {
-          peopleMap.set(p.authorName, { name: p.authorName, role: "Community Member", count: 1 });
-        }
-      }
-    });
-
-    return Array.from(peopleMap.values());
+    const names = new Set(posts.map((post) => post.authorName).filter(Boolean));
+    return Array.from(names).map((name) => ({ name, role: "Contributor", count: 1 }));
   }, [posts, q]);
-
   // Part 2 Task 6: skill search — local IDB (instant) + server API available.
   const matchingSkills = useMemo(() => {
     if (!q) return [];
