@@ -16,7 +16,8 @@
     "lint": "eslint . && npm run typecheck",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "security:audit": "npm audit --audit-level=low"
   },
   "dependencies": {
     "@radix-ui/react-alert-dialog": "^1.1.7",
