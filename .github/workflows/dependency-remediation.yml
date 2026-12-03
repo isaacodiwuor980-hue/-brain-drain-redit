@@ -1,0 +1,56 @@
+name: Dependency remediation
+
+on:
+  push:
+    branches:
+      - codex/production-readiness-2026-12-02
+    paths:
+      - package.json
+      - package-lock.json
+      - .github/workflows/dependency-remediation.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dependency-remediation
+  cancel-in-progress: false
+
+jobs:
+  patch-and-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: codex/production-readiness-2026-12-02
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Apply non-breaking security updates
+        run: npm audit fix
+      - name: Require zero high and critical advisories
+        run: npm audit --audit-level=high
+      - name: Lint
+        run: npx eslint .
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit and integration tests
+        run: npm test
+      - name: Production build
+        run: npm run build
+      - name: Commit verified lockfile
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- package-lock.json; then
+            echo "No lockfile changes required."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          git commit -m "security: update vulnerable transitive dependencies"
+          git push origin HEAD:refs/heads/codex/production-readiness-2026-12-02
