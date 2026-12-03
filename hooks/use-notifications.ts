@@ -2,7 +2,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { idb } from "@/lib/db";
 import { trackEvent } from "@/lib/analytics";
 import { Notification } from "@/lib/types";
-import { useEffect, useCallback } from "react";
+import { useEffect, useCallback, useMemo } from "react";
 import { useAuth } from "@/components/auth/AuthContext";
 
 const STORE = "notifications";
@@ -11,7 +11,7 @@ export function useNotifications() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const ownerId = user?.uid ?? user?.id ?? null;
-  const queryKey = [STORE, ownerId ?? "signed-out"];
+  const queryKey = useMemo(() => [STORE, ownerId ?? "signed-out"], [ownerId]);
 
   const { data: notifications = [], isLoading } = useQuery({
     queryKey,
@@ -81,7 +81,7 @@ export function useNotifications() {
     await idb.putStrict(STORE, notif);
     void queryClient.invalidateQueries({ queryKey });
     return notif.id;
-  }, [queryClient, ownerId]);
+  }, [queryClient, ownerId, queryKey]);
 
   // Seed data — includes postId on reply/reaction notifications so
   // click-through takes the user to the actual post (Task 14 fix).
@@ -138,7 +138,7 @@ export function useNotifications() {
         ];
 
         await idb.putAllStrict(STORE, seedData.map((notification) => ({ ...notification, localOwnerId: ownerId })));
-        queryClient.invalidateQueries({ queryKey });
+        queryClient.invalidateQueries({ queryKey: [STORE, ownerId ?? "signed-out"] });
       }
     };
     seed();
