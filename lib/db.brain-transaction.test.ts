@@ -97,6 +97,52 @@ describe("owner-checked local brain transactions", () => {
     expect(await idb.get("brains", "legacy")).toEqual({ id: "legacy", title: "Unowned" });
   });
 
+  it("clears only explicitly owned local records and their brain nodes", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    await idb.saveBrainWithNodes(ownedBrain("alice-brain"), [ownedNode("alice-node", "alice-brain")], owner);
+    await idb.saveBrainWithNodes(ownedBrain("bob-brain", "local-user-b"), [ownedNode("bob-node", "bob-brain")], "local-user-b");
+    await idb.putStrict("brains", { id: "legacy-brain", title: "Legacy" });
+    await idb.putStrict("nodes", { id: "legacy-node", brain_id: "legacy-brain" });
+    await idb.putStrict("posts", { id: "alice-post", localOwnerId: owner, content: "mine" });
+    await idb.putStrict("posts", { id: "bob-post", localOwnerId: "local-user-b", content: "other" });
+    await idb.putStrict("stories", { id: "alice-story", userId: owner, expiresAt: Date.now() + 1000 });
+    await idb.putStrict("stories", { id: "bob-story", userId: "local-user-b", expiresAt: Date.now() + 1000 });
+    await idb.putStrict("comments", { id: "alice-comment", localOwnerId: owner });
+    await idb.putStrict("comments", { id: "legacy-comment" });
+    await idb.putStrict("habits", { id: "alice-habit", authorId: owner });
+    await idb.putStrict("habits", { id: "bob-habit", authorId: "local-user-b" });
+    await idb.putStrict("reputation", { id: "me", localOwnerId: owner, xp: 10 });
+
+    const result = await idb.clearOwnedLocalData(owner);
+    expect(result.brains).toBe(1);
+    expect(result.nodes).toBe(1);
+    expect(result.posts).toBe(1);
+    expect(result.stories).toBe(1);
+    expect(result.comments).toBe(1);
+    expect(result.habits).toBe(1);
+    expect(result.reputation).toBe(1);
+    expect(await idb.get("brains", "alice-brain")).toBeUndefined();
+    expect(await idb.get("nodes", "alice-node")).toBeUndefined();
+    expect(await idb.get("posts", "alice-post")).toBeUndefined();
+    expect(await idb.get("stories", "alice-story")).toBeUndefined();
+    expect(await idb.get("comments", "alice-comment")).toBeUndefined();
+    expect(await idb.get("habits", "alice-habit")).toBeUndefined();
+    expect(await idb.get("reputation", "me")).toBeUndefined();
+    expect(await idb.get("brains", "bob-brain")).toBeDefined();
+    expect(await idb.get("nodes", "bob-node")).toBeDefined();
+    expect(await idb.get("posts", "bob-post")).toBeDefined();
+    expect(await idb.get("stories", "bob-story")).toBeDefined();
+    expect(await idb.get("habits", "bob-habit")).toBeDefined();
+    expect(await idb.get("brains", "legacy-brain")).toBeDefined();
+    expect(await idb.get("nodes", "legacy-node")).toBeDefined();
+    expect(await idb.get("comments", "legacy-comment")).toBeDefined();
+  });
+
+  it("requires an account owner before clearing local data", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    await expect(idb.clearOwnedLocalData("")).rejects.toThrow(/owner/i);
+  });
+
   it("rejects blocked storage for save and delete", async () => {
     vi.stubGlobal("indexedDB", undefined);
     await expect(idb.saveBrainWithNodes(ownedBrain("b1"), [], owner)).rejects.toMatchObject({ name: "SecurityError" });
