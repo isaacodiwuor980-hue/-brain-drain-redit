@@ -77,6 +77,7 @@ export function useNotifications() {
   // Seed data — includes postId on reply/reaction notifications so
   // click-through takes the user to the actual post (Task 14 fix).
   useEffect(() => {
+    if (!import.meta.env.DEV) return;
     const seed = async () => {
       const existing = await idb.getAll(STORE);
       if (existing.length === 0) {
