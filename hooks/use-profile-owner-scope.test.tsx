@@ -60,12 +60,9 @@ afterEach(async () => {
 
 describe("account-scoped local appearance settings", () => {
   it("reads only the active account's namespaced settings record", async () => {
-    mocks.getStrict.mockResolvedValueOnce({
-      id: "app-settings:alice",
-      localOwnerId: "alice",
-      theme: "dark",
-      notificationsEnabled: false,
-    });
+    mocks.getStrict.mockImplementation(async (_store: string, id: string) => id === "app-settings:alice" ? ({
+      id: "app-settings:alice", localOwnerId: "alice", theme: "dark", notificationsEnabled: false,
+    }) : undefined);
     await mount();
     expect(hook.settings).toMatchObject({ localOwnerId: "alice", theme: "dark" });
     expect(mocks.getStrict).toHaveBeenCalledWith("settings", "app-settings:alice");
