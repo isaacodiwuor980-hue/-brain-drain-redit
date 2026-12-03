@@ -23,7 +23,9 @@ const MOCK_SESSIONS: RealtimeSession[] = [
 export function useActiveSessions() {
   const { data: sessions = [], isLoading } = useQuery({
     queryKey: ["active_realtime_sessions"],
+    enabled: import.meta.env.DEV,
     queryFn: async () => {
+      if (!import.meta.env.DEV) return [];
       const stored = await idb.getAll<RealtimeSession>("realtime_sessions");
       const active = stored.filter(s => s.status === "active");
       if (active.length > 0) return active;
