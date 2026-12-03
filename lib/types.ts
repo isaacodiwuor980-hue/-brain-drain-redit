@@ -458,6 +458,8 @@ export interface MissionAttachment {
 
 export interface Mission {
   id: string;
+  /** Device-local owner; legacy unowned records are retained but withheld. */
+  localOwnerId?: string;
   title: string;
   description: string;
   category: MissionCategory;
@@ -476,6 +478,8 @@ export interface Mission {
 }
 export interface Milestone {
   id: string;
+  /** Device-local owner; legacy unowned records are retained but withheld. */
+  localOwnerId?: string;
   missionId: string;
   title: string;
   completed: boolean;
