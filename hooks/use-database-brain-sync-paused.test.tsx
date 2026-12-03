@@ -51,7 +51,7 @@ beforeEach(async () => {
   await act(async () => {
     root.render(<QueryClientProvider client={client}><Probe /></QueryClientProvider>);
   });
-await act(async () => {
+  await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
   });
 });
@@ -105,8 +105,8 @@ describe("account-scoped Brain local save containment", () => {
     await act(async () => {
       root.render(<QueryClientProvider client={client}><Probe /></QueryClientProvider>);
     });
-await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 30));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
     });
     expect(api.brains).toEqual([]);
     expect(m.getAllStrict).not.toHaveBeenCalled();
