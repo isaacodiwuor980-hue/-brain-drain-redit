@@ -89,8 +89,8 @@ function SmartMedia({ src, alt, isVideo, poster, eager = false }: {
 }
 
 export function StoriesBar() {
-  const { stories, isLoading, markAsViewed, addStory } = useStories();
   const { user } = useAuth();
+  const { stories, isLoading, markAsViewed, addStory } = useStories(user?.id);
   const { toast } = useToast();
   const { brains } = useDatabase();
   
