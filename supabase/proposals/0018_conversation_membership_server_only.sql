@@ -1,27 +1,67 @@
--- LOCAL REVIEW ONLY. Do not apply to a live database until the current
--- schema, grants, migration history, backup/restore and messaging write path
--- have been verified and the exact staging operation has been authorized.
+-- LOCAL REVIEW ONLY. Do not apply to a live database until the actual
+-- conversations/messages schema, grants, role memberships, migration history,
+-- backup/restore and every messaging write path have been reconciled and the
+-- exact staging operation is separately authorized.
 --
--- The original 0001 policy lets any authenticated user insert themselves as a
--- participant in ANY conversation whose ID they know. That is an authorization
--- bypass for private conversations. No current API route in this repository
--- owns conversation membership writes, so this proposal deliberately fails
--- closed for browser roles rather than inventing a client-side join workflow.
+-- The baseline policies have three related defects:
+-- 1. Any authenticated user can add themselves to any conversation by ID.
+-- 2. The membership SELECT policy queries conversation_participants from a
+--    policy on that same table, causing recursive RLS evaluation.
+-- 3. The message INSERT policy checks sender_id but not conversation membership.
 --
--- A future server route may add participants only after checking invitation,
--- conversation ownership/admin authority and membership limits. It must use
--- the service role only on the server and must not trust a client-selected
--- participant UUID. This proposal does not create that route.
+-- This proposal makes membership creation server-only, uses a narrowly scoped
+-- SECURITY DEFINER predicate to test only the current caller's membership, and
+-- requires that membership before a caller can read or send messages. The
+-- predicate never accepts an arbitrary user ID and therefore cannot be used to
+-- probe another person's membership. It does not implement an invite/join API.
 DO $$
 BEGIN
-  IF to_regclass('public.conversation_participants') IS NULL THEN
-    RAISE EXCEPTION 'conversation_participants table missing; proposal stopped';
+  IF to_regclass('public.conversations') IS NULL
+     OR to_regclass('public.conversation_participants') IS NULL
+     OR to_regclass('public.messages') IS NULL THEN
+    RAISE EXCEPTION 'conversation tables missing; proposal stopped';
   END IF;
 END $$;
 
+CREATE OR REPLACE FUNCTION public.is_current_user_conversation_participant(
+  p_conversation_id text
+) RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+SET row_security = off
+AS $function$
+  SELECT EXISTS (
+    SELECT 1
+      FROM public.conversation_participants AS participant
+     WHERE participant.conversation_id = p_conversation_id
+       AND participant.user_id = auth.uid()
+  );
+$function$;
+
+REVOKE ALL ON FUNCTION public.is_current_user_conversation_participant(text)
+  FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.is_current_user_conversation_participant(text)
+  TO authenticated, service_role;
+
+DROP POLICY IF EXISTS "participants can read membership"
+  ON public.conversation_participants;
+CREATE POLICY "participants can read membership"
+  ON public.conversation_participants FOR SELECT
+  USING (public.is_current_user_conversation_participant(conversation_id));
+
 DROP POLICY IF EXISTS "users can insert themselves into a conversation"
   ON public.conversation_participants;
-
 REVOKE INSERT ON TABLE public.conversation_participants
   FROM PUBLIC, anon, authenticated;
 GRANT INSERT ON TABLE public.conversation_participants TO service_role;
+
+DROP POLICY IF EXISTS "users can send messages as themselves"
+  ON public.messages;
+CREATE POLICY "participants can send messages as themselves"
+  ON public.messages FOR INSERT
+  WITH CHECK (
+    auth.uid() = sender_id
+    AND public.is_current_user_conversation_participant(conversation_id)
+  );
