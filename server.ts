@@ -35,16 +35,26 @@ async function startServer() {
   }
 
   // Security headers on ALL responses (SSR pages + API + static).
+  // Preview iframe allowances are development-only. Production allows
+  // same-origin framing and emits a valid X-Frame-Options fallback.
+  const isProduction = process.env.NODE_ENV === "production";
   app.use((_req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
+    if (isProduction) {
+      res.setHeader("X-Frame-Options", "SAMEORIGIN");
+      res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    } else {
+      res.removeHeader("X-Frame-Options");
+      res.removeHeader("Strict-Transport-Security");
+    }
     res.setHeader("Referrer-Policy", "no-referrer");
+    const frameAncestors = isProduction
+      ? "'self'"
+      : "'self' https://*.space-z.ai http://*.space-z.ai http://localhost:* https://localhost:*";
     res.setHeader(
       "Content-Security-Policy",
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors " + config.frameAncestors.join(" ") + ";",
+      `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors ${frameAncestors};`,
     );
-    // HSTS is emitted only on HTTPS requests, including trusted TLS-terminating
-    // proxies, and is not advertised on local HTTP development.
-    if (_req.secure) res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
     res.removeHeader("X-Powered-By");
     next();
   });
