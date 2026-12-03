@@ -2,7 +2,6 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { DailyChallenge, UserChallengeAttempt } from "../lib/extension-types";
 import { idb } from "../lib/db";
 import { useAuth } from "@/components/auth/AuthContext";
-import { userIdOr } from "@/lib/user-data";
 
 const SEED_DAILY_CHALLENGES: DailyChallenge[] = [
   {
@@ -99,21 +98,26 @@ export function useDailyChallenges() {
   const queryClient = useQueryClient();
   // Phase 2: real user ID for challenge attempts.
   const { user } = useAuth();
-  const currentUserId = userIdOr(user);
+  const currentUserId = user?.uid ?? null;
   const todayString = new Date().toISOString().split("T")[0];
 
   const {
     data: challenges = [],
     isLoading: isLoadingChallenges,
   } = useQuery({
-    queryKey: ["daily_challenges", todayString],
+    queryKey: ["daily_challenges", currentUserId ?? "signed-out", todayString],
+    enabled: Boolean(currentUserId),
     queryFn: async () => {
-      const stored = await idb.getAll<DailyChallenge>("daily_challenges");
-      if (stored.length === 0) {
-        await idb.putAll("daily_challenges", SEED_DAILY_CHALLENGES);
-        return SEED_DAILY_CHALLENGES;
-      }
-      return stored;
+      if (!currentUserId) return [];
+      const stored = await idb.getAllStrict<DailyChallenge>("daily_challenges");
+      const owned = stored.filter((challenge) => challenge.localOwnerId === currentUserId);
+      if (owned.length > 0) return owned;
+      const seed = SEED_DAILY_CHALLENGES.map((challenge) => ({
+        ...challenge,
+        localOwnerId: currentUserId,
+      }));
+      await idb.putAllStrict("daily_challenges", seed);
+      return seed;
     },
     staleTime: 1000 * 60 * 5,
   });
@@ -122,9 +126,12 @@ export function useDailyChallenges() {
     data: attempts = [],
     isLoading: isLoadingAttempts,
   } = useQuery({
-    queryKey: ["user_challenge_attempts", currentUserId],
+    queryKey: ["user_challenge_attempts", currentUserId ?? "signed-out"],
+    enabled: Boolean(currentUserId),
     queryFn: async () => {
-      return (await idb.getAll<UserChallengeAttempt>("user_challenge_attempts")).filter(attempt => attempt.userId === currentUserId);
+      if (!currentUserId) return [];
+      return (await idb.getAllStrict<UserChallengeAttempt>("user_challenge_attempts"))
+        .filter((attempt) => attempt.userId === currentUserId);
     },
   });
 
@@ -138,8 +145,9 @@ export function useDailyChallenges() {
       answers: Record<string, string>;
       timeSpentSeconds: number;
     }) => {
-      const challenge = challenges.find((c) => c.id === challengeId);
-      if (!challenge) throw new Error("Challenge not found");
+      if (!currentUserId) throw new Error("Sign in or continue as a guest before submitting a challenge.");
+      const challenge = challenges.find((c) => c.id === challengeId && c.localOwnerId === currentUserId);
+      if (!challenge) throw new Error("Challenge not found for the active account.");
 
       let correctCount = 0;
       challenge.scenarios.forEach((sc) => {
@@ -181,11 +189,18 @@ export function useDailyChallenges() {
   });
 
   const createChallenge = async (challenge: DailyChallenge) => {
-    if (!challenge.title.trim() || challenge.scenarios.length === 0 || challenge.scenarios.some(s => !s.prompt.trim() || s.options.length < 2 || s.options.some(o => !o.label.trim()) || s.options.filter(o => o.isCorrect).length !== 1)) {
-      throw new Error("Add a title, question, at least two answers and exactly one correct answer.");
+    if (!currentUserId) throw new Error("Sign in or continue as a guest before creating a challenge.");
+    if (!challenge.title.trim() || challenge.title.length > 160 || challenge.scenarios.length === 0 ||
+        challenge.scenarios.length > 30 ||
+        challenge.scenarios.some((scenario) => !scenario.prompt.trim() || scenario.prompt.length > 2000 ||
+          scenario.options.length < 2 || scenario.options.length > 8 ||
+          scenario.options.some((option) => !option.label.trim() || option.label.length > 500) ||
+          scenario.options.filter((option) => option.isCorrect).length !== 1)) {
+      throw new Error("Add a title, valid question, 2–8 answers and exactly one correct answer.");
     }
-    await idb.putStrict("daily_challenges", challenge);
-    await queryClient.invalidateQueries({ queryKey: ["daily_challenges"] });
+    const ownedChallenge = { ...challenge, localOwnerId: currentUserId };
+    await idb.putStrict("daily_challenges", ownedChallenge);
+    await queryClient.invalidateQueries({ queryKey: ["daily_challenges", currentUserId] });
   };
 
   return {
