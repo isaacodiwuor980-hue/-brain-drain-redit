@@ -90,6 +90,16 @@ describe("owner-checked local brain transactions", () => {
     expect(await idb.get("nodes", "n2")).toEqual(ownedNode("n2", "b2", owner));
   });
 
+  it("preserves a node with a conflicting explicit owner during Brain deletion", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    await idb.saveBrainWithNodes(ownedBrain("owned"), [ownedNode("owned-node", "owned")], owner);
+    await idb.putStrict("nodes", { id: "foreign-node", brain_id: "owned", localOwnerId: "local-user-b" });
+    await idb.deleteBrainWithNodes("owned", owner);
+    expect(await idb.get("brains", "owned")).toBeUndefined();
+    expect(await idb.get("nodes", "owned-node")).toBeUndefined();
+    expect(await idb.get("nodes", "foreign-node")).toEqual({ id: "foreign-node", brain_id: "owned", localOwnerId: "local-user-b" });
+  });
+
   it("does not delete legacy unowned brains", async () => {
     vi.stubGlobal("indexedDB", new IDBFactory());
     await idb.putStrict("brains", { id: "legacy", title: "Unowned" });
