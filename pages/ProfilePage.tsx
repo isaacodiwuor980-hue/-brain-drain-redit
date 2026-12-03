@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { Link, useLocation } from "wouter";
 import { ArrowLeft, Settings, MessageSquare, Network, Target, Trophy, Activity, Brain, Star, Smile, BellOff, Calendar, Filter, Search, AtSign, QrCode, Link as LinkIcon, ExternalLink, UserPlus, Share2, Camera } from "lucide-react";
 import { useProfile } from "@/hooks/use-profile";
@@ -31,6 +31,10 @@ export function ProfilePage() {
   // Task 13: refs for the hidden file inputs (avatar + cover upload).
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
+  const latestUserIdRef = useRef(user?.uid ?? null);
+  useEffect(() => {
+    latestUserIdRef.current = user?.uid ?? null;
+  }, [user?.uid]);
 
   // Profile images are uploaded to the user's Storage namespace; Firestore
   // stores only the resulting download URL, never a multi-megabyte data URL.
@@ -39,11 +43,13 @@ export function ProfilePage() {
       if (!profile || !user || isGuestUser(user) || user.uid !== profile.id) {
         throw new Error("Sign in with a permanent account before uploading profile images.");
       }
+      const ownerId = user.uid;
       const { uploadProfileImage } = await import("@/lib/firebase-storage");
-      const imageUrl = await uploadProfileImage(user.uid, kind, file);
-      await updateProfile(kind === "avatar"
-        ? { ...profile, avatarUrl: imageUrl }
-        : { ...profile, coverUrl: imageUrl });
+      const imageUrl = await uploadProfileImage(ownerId, kind, file);
+      if (latestUserIdRef.current !== ownerId) {
+        throw new Error("Your account changed during the image upload. The image was not attached to the new account.");
+      }
+      await updateProfile(kind === "avatar" ? { avatarUrl: imageUrl } : { coverUrl: imageUrl });
       toast({ title: "Profile image saved", description: "The image was uploaded to your account." });
     } catch (error) {
       toast({
@@ -76,12 +82,9 @@ export function ProfilePage() {
       return;
     }
     if (actionName === "Invite Others") {
-      // Copy the profile URL to clipboard for sharing
-      void copyText(window.location.href).then((ok) => {
-        toast({
-          title: ok ? "Link copied" : "Couldn't copy",
-          description: ok ? "Share this profile link with others." : "Please copy the URL manually.",
-        });
+      toast({
+        title: "Public profile sharing unavailable",
+        description: "Profile lookup is not enabled for other accounts yet, so this profile cannot be shared as a public page.",
       });
       return;
     }
@@ -128,56 +131,14 @@ export function ProfilePage() {
   const currentProfile = profile;
   const activeMissions = missions.filter((mission) => mission.status === "active");
 
-  const copyText = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      const el = document.createElement("textarea");
-      el.value = text;
-      el.setAttribute("readonly", "");
-      el.style.position = "fixed";
-      el.style.left = "-9999px";
-      document.body.appendChild(el);
-      el.select();
-      const copied = document.execCommand("copy");
-      document.body.removeChild(el);
-      return copied;
-    }
-  };
-
-  const getProfileShareUrl = () => `${window.location.origin}/profile?userId=${encodeURIComponent(currentProfile.id)}`;
-
   const handleShare = async () => {
-    const copied = await copyText(getProfileShareUrl());
     toast({
-      title: copied ? "Link Copied!" : "Copy unavailable",
-      description: copied ? "Profile link has been copied to your clipboard." : "Clipboard access was blocked by your browser.",
-      variant: copied ? "default" : "destructive",
-    })
+      title: "Public profile sharing unavailable",
+      description: "This app build does not yet provide public profile lookup for other users.",
+    });
   };
 
-  const handleExternalShare = async () => {
-    const shareData = {
-      title: `${currentProfile.displayName} on Brain Drain`,
-      text: currentProfile.bio,
-      url: getProfileShareUrl(),
-    };
-
-    try {
-      if (navigator.share) {
-        await navigator.share(shareData);
-      } else {
-        await handleShare();
-      }
-    } catch (error) {
-      if ((error as Error)?.name !== "AbortError") {
-        await handleShare();
-      }
-    }
-  };
-
-
+  const handleExternalShare = handleShare;
 
   return (
     <div className="max-w-4xl mx-auto border-x border-border/40 min-h-screen bg-background">
