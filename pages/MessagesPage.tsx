@@ -219,20 +219,20 @@ export function MessagesPage() {
       {/* List Column */}
       <div className={`w-full md:w-80 lg:w-96 border-r border-border/50 flex flex-col ${activeView === "chat" ? "hidden md:flex" : "flex"}`}>
         <div className="p-4 border-b border-border/50 flex items-center justify-between">
-          <h1 className="text-xl font-bold">Mentor Channels</h1>
+          <h1 className="text-xl font-bold">Local Conversations</h1>
           <Dialog open={isNewChatOpen} onOpenChange={setIsNewChatOpen}>
             <DialogTrigger asChild>
-              <Button size="icon" aria-label="Start new conversation" variant="ghost">
+              <Button size="icon" aria-label="Start local conversation" variant="ghost">
                 <MessageSquarePlus className="w-5 h-5" />
               </Button>
             </DialogTrigger>
             <DialogContent>
               <DialogHeader>
-                <DialogTitle>New Message</DialogTitle>
+                <DialogTitle>New Local Conversation</DialogTitle>
               </DialogHeader>
               <div className="space-y-4 pt-4">
                 <Input 
-                  placeholder="Enter username to message..." 
+                  placeholder="Conversation label (not delivered to a user)" 
                   value={newChatUser}
                   onChange={(e) => setNewChatUser(e.target.value)}
                 />
@@ -388,7 +388,7 @@ export function MessagesPage() {
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center text-muted-foreground">
             <MessageSquarePlus className="w-12 h-12 mb-4 opacity-20" />
-            <p>Select a conversation or start a new one</p>
+            <p>Select a local conversation or create one on this device</p>
           </div>
         )}
       </div>
