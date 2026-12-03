@@ -16,6 +16,14 @@ const generateId = () => crypto.randomUUID();
 // Module-level guard so concurrent `useDatabase` mounts in the same JS
 // context don't both try to seed IDB at once.
 const seedInProgress = new Set<string>();
+const LEGACY_DEVELOPMENT_BRAIN_TITLES = new Set([
+  "Solar Panel Installation Expert",
+  "Medical Triage - Fever Pathway",
+]);
+function isVisibleLocalBrain(brain: Brain): boolean {
+  return import.meta.env.DEV ||
+    (brain.isDevelopmentSample !== true && !LEGACY_DEVELOPMENT_BRAIN_TITLES.has(brain.title));
+}
 
 export function useDatabase() {
   const queryClient = useQueryClient();
@@ -32,13 +40,13 @@ export function useDatabase() {
     queryFn: async () => {
       if (!ownerId) return [];
       const stored = await idb.getAllStrict<Brain & { __cloudMetadataOnly?: boolean }>("brains");
-      const localBrains = stored.filter((brain) => brain.localOwnerId === ownerId && !brain.__cloudMetadataOnly);
+      const localBrains = stored.filter((brain) => brain.localOwnerId === ownerId && !brain.__cloudMetadataOnly && isVisibleLocalBrain(brain));
 
       if (import.meta.env.DEV && localBrains.length === 0 && !seedInProgress.has(ownerId)) {
         seedInProgress.add(ownerId);
         try {
           const recheck = await idb.getAllStrict<Brain & { __cloudMetadataOnly?: boolean }>("brains");
-          if (!recheck.some((brain) => brain.localOwnerId === ownerId && !brain.__cloudMetadataOnly)) {
+          if (!recheck.some((brain) => brain.localOwnerId === ownerId && !brain.__cloudMetadataOnly && isVisibleLocalBrain(brain))) {
             await seedDatabase(ownerId);
           }
         } finally {
@@ -132,6 +140,7 @@ async function seedDatabase(ownerId: string) {
 
   const brain1: Brain = {
     id: b1Id,
+    isDevelopmentSample: true,
     localOwnerId: ownerId,
     title: "Solar Panel Installation Expert",
     category: "Renewable Energy, China Solars, Large Scale",
@@ -157,6 +166,7 @@ async function seedDatabase(ownerId: string) {
 
   const brain2: Brain = {
     id: b2Id,
+    isDevelopmentSample: true,
     localOwnerId: ownerId,
     title: "Medical Triage - Fever Pathway",
     category: "Medical, Primary Care",
@@ -176,6 +186,7 @@ async function seedDatabase(ownerId: string) {
   await idb.putAllStrict("brains", [brain1, brain2]);
   const ownedNodes = [...brain1Nodes, ...brain2Nodes].map((node) => ({
     ...node,
+    isDevelopmentSample: true,
     localOwnerId: ownerId,
   }));
   await idb.putAllStrict("nodes", ownedNodes);
