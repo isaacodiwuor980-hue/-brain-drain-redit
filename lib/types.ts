@@ -63,6 +63,8 @@ export type BrainType = "knowledge" | "method" | "project" | "decision";
 
 export interface Brain {
   id: string;
+  /** Device-local owner; unowned legacy brains are retained but not exposed to accounts. */
+  localOwnerId?: string;
   title: string;
   category: string;
   description: string;
