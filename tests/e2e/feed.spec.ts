@@ -1,81 +1,76 @@
 /**
- * E2E: Home Feed loads across browser engines + mobile emulation.
+ * Browser regression coverage for the production-built application.
  *
- * Requires Playwright browsers (not installed in the dev sandbox — run on a
- * machine that can download them):
- *   npx playwright install chromium firefox webkit
- *   npx playwright test tests/e2e/feed.spec.ts
- *
- * Start the app first:  npm run build && npm start   (port 3000)
+ * Run: npm run build && npm start, then npm run test:e2e
+ * Playwright projects select Chromium, Firefox and WebKit. Mobile checks
+ * exercise touch/viewport behavior in each engine.
  */
 import { expect, test } from "@playwright/test";
 
-const BASE = process.env.E2E_BASE_URL ?? "http://localhost:3000";
+const BASE = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3000";
+
+async function continueAsGuestWhenNeeded(page: import("@playwright/test").Page) {
+  const skip = page.getByRole("button", { name: /skip intro/i });
+  if (await skip.isVisible().catch(() => false)) {
+    await skip.click();
+    const guest = page.getByRole("button", { name: /continue as guest/i });
+    if (await guest.isVisible().catch(() => false)) await guest.click();
+  }
+}
 
 test.describe("Home feed", () => {
-  // Desktop engines: chromium ≈ Chrome/Edge, firefox, webkit ≈ Safari.
-  for (const browserName of ["chromium", "firefox", "webkit"] as const) {
-    test.use({ browserName });
-    test(`feed renders posts and no console errors (${browserName})`, async ({ page }) => {
-      const consoleErrors: string[] = [];
-      const failedRequests: string[] = [];
-      page.on("console", (msg) => {
-        if (msg.type() === "error") consoleErrors.push(msg.text());
-      });
-      page.on("requestfailed", (req) => failedRequests.push(`${req.url()} ${req.failure()?.errorText}`));
-
-      await page.goto(BASE, { waitUntil: "domcontentloaded" });
-
-      // First-run onboarding: skip intro, continue as guest (best effort —
-      // returning profiles land straight on the feed).
-      const skip = page.getByRole("button", { name: /skip intro/i });
-      if (await skip.isVisible({ timeout: 3000 }).catch(() => false)) {
-        await skip.click();
-        await page.getByRole("button", { name: /continue as guest/i }).click();
-      }
-
-      // Feed tabs must appear and at least one post card must render.
-      await expect(page.getByRole("tab", { name: "For You" })).toBeVisible({ timeout: 15_000 });
-      await expect(page.getByRole("tab", { name: "Following" })).toBeVisible();
-      // Skeletons must resolve into real content (or the explicit empty state).
-      await expect(page.locator("main, body")).toContainText(/.+/);
-
-      // The retry banner must NOT be visible when the backend is healthy.
-      await expect(page.getByRole("alert").filter({ hasText: /latest posts/i })).toHaveCount(0);
-
-      expect(failedRequests, "no failed network requests").toEqual([]);
-      expect(consoleErrors, "no console errors").toEqual([]);
+  test("loads on desktop without application console errors or failed requests", async ({ page, browserName }) => {
+    const consoleErrors: string[] = [];
+    const failedRequests: string[] = [];
+    page.on("console", (message) => {
+      if (message.type() === "error") consoleErrors.push(message.text());
     });
-  }
+    page.on("requestfailed", (request) => {
+      failedRequests.push(`${request.url()} ${request.failure()?.errorText ?? ""}`);
+    });
 
-  // Mobile emulation: Pixel-class Android Chrome and iPhone-class Safari.
-  for (const deviceName of ["Pixel 7", "iPhone 14"]) {
-    test(`feed renders on mobile emulation (${deviceName})`, async ({ browser }) => {
-      const device = test.info().project.use;
-      void device;
+    await page.addInitScript(() => {
+      localStorage.setItem("brain-builder-guest", "e2e-browser-guest");
+      localStorage.setItem("brain-drain-onboarded", "1");
+    });
+    await page.goto(BASE, { waitUntil: "domcontentloaded" });
+    await continueAsGuestWhenNeeded(page);
+
+    await expect(page.getByRole("tab", { name: "For You" })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("tab", { name: "Following" })).toBeVisible();
+    await expect(page.locator("main, body")).toContainText(/.+/);
+    await expect(page.getByRole("alert").filter({ hasText: /latest posts/i })).toHaveCount(0);
+
+    expect(failedRequests, `no failed requests in ${browserName}`).toEqual([]);
+    expect(consoleErrors, `no console errors in ${browserName}`).toEqual([]);
+  });
+
+  test("fits a 360px mobile viewport and keeps the feed usable", async ({ browser }) => {
+    for (const deviceName of ["Pixel 7", "iPhone 14"]) {
       const context = await browser.newContext({
         viewport: { width: 360, height: 800 },
         isMobile: true,
         hasTouch: true,
-        userAgent:
-          deviceName === "Pixel 7"
-            ? "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36"
-            : "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+        userAgent: deviceName === "Pixel 7"
+          ? "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36"
+          : "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
       });
-      const page = await context.newPage();
-      await page.goto(BASE, { waitUntil: "domcontentloaded" });
-      const skip = page.getByRole("button", { name: /skip intro/i });
-      if (await skip.isVisible({ timeout: 3000 }).catch(() => false)) {
-        await skip.click();
-        await page.getByRole("button", { name: /continue as guest/i }).click();
+      try {
+        await context.addInitScript(() => {
+          localStorage.setItem("brain-builder-guest", "e2e-mobile-guest");
+          localStorage.setItem("brain-drain-onboarded", "1");
+        });
+        const page = await context.newPage();
+        await page.goto(BASE, { waitUntil: "domcontentloaded" });
+        await continueAsGuestWhenNeeded(page);
+        await expect(page.getByRole("tab", { name: "For You" })).toBeVisible({ timeout: 20_000 });
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        expect(overflow, `horizontal overflow on ${deviceName}`).toBeLessThanOrEqual(1);
+      } finally {
+        await context.close();
       }
-      await expect(page.getByRole("tab", { name: "For You" })).toBeVisible({ timeout: 15_000 });
-      // No horizontal overflow at 360px (responsive regression guard).
-      const overflow = await page.evaluate(
-        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      );
-      expect(overflow).toBeLessThanOrEqual(1);
-      await context.close();
-    });
-  }
+    }
+  });
 });

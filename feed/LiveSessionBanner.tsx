@@ -21,6 +21,9 @@ export function LiveSessionBanner() {
   const currentUserId = userIdOr(user);
   const currentDisplayName = displayNameOr(user);
 
+  // No live-session service is mounted; keep prototype sessions out of production.
+  if (!import.meta.env.DEV) return null;
+
   const handleHostNewSession = async () => {
     triggerHaptic("selection");
     try {

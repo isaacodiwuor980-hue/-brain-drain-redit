@@ -2,10 +2,9 @@ import { idb } from "./db";
 
 export type BrainDeletionResult = { cloud: "paused" };
 
-/** Local records have no verified account owner, so an ID from this device
- * must not be used to delete whichever account's cloud copy happens to match.
- * Local deletion is durable; no cloud request or automatic retry is made. */
-export async function deleteBrainData(brainId: string): Promise<BrainDeletionResult> {
-  await idb.deleteBrainWithNodes(brainId);
+/** Local deletion requires an explicit match to the active account owner. */
+export async function deleteBrainData(brainId: string, ownerId: string): Promise<BrainDeletionResult> {
+  if (!ownerId) throw new Error("Sign in or continue as a guest before deleting a brain.");
+  await idb.deleteBrainWithNodes(brainId, ownerId);
   return { cloud: "paused" };
 }

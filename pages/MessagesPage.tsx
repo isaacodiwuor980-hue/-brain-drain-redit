@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { useLocation } from "wouter";
 import { useMessages } from "@/hooks/use-messages";
 import { useDatabase } from "@/hooks/use-database";
@@ -73,17 +73,6 @@ export function MessagesPage() {
   const { toast } = useToast();
   const [, setLocation] = useLocation();
 
-  // A clock value read in an effect (not during render) so time-relative
-  // fallbacks in the derived conversation/message memos stay pure. Refreshed
-  // on a 60s timer — the only consumers are "1 hour ago" and "fallback
-  // createdAt" display values, so sub-minute staleness is behaviorally
-  // equivalent to the previous per-render Date.now().
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(id);
-  }, []);
-
   // Open a conversation automatically when navigated here with ?conversationId=...
   // (PostCard's "Send to followers" and CommunityPage's Invite/Message buttons
   // all route here after creating a DM so the user lands on the live chat).
@@ -102,38 +91,12 @@ export function MessagesPage() {
     }
   }, []);
 
-  const favoriteBrains = useMemo(() => brains.filter(b => b.isFavorite), [brains]);
-  
-  const combinedConversations: Conversation[] = useMemo(() => {
-    const brainConvs = favoriteBrains.map(b => ({
-      id: `brain-${b.id}`,
-      participantIds: [b.title, "me"],
-      lastMessage: `Automated push: "Post related to ${b.title} highlights new structural gating."`,
-      lastMessageAt: now - 3600000, // Fixed 1 hour ago (was Math.random — flickered every render)
-      unreadCount: 1,
-      isBrain: true
-    }));
-    return [...conversations, ...brainConvs];
-  }, [conversations, favoriteBrains, now]);
-
-  const activeConversation = combinedConversations.find((c) => c.id === activeId);
-  const isBrainChat = activeId?.startsWith("brain-");
-
-  const messages: Message[] = useMemo(() => {
-    if (isBrainChat) {
-      const bTitle = activeConversation?.participantIds[0] || "Brain";
-      return [
-        {
-          id: "sys-1",
-          conversationId: activeId!,
-          senderId: bTitle,
-          content: `System Alert: Post tagged with ${bTitle} updated node constraints. Review cognitive layout.`,
-          createdAt: activeConversation?.lastMessageAt || now
-        }
-      ];
-    }
-    return storedMessages;
-  }, [isBrainChat, storedMessages, activeId, activeConversation, now]);
+  // No automated "brain push" conversations are fabricated. Only locally
+  // stored conversations created on this device appear in this list.
+  const combinedConversations: Conversation[] = conversations;
+  const activeConversation = combinedConversations.find((conversation) => conversation.id === activeId);
+  const isBrainChat = false;
+  const messages: Message[] = storedMessages;
 
   const handleAction = (action: string) => {
     if (action === "Attach Brain/Library") {
@@ -237,24 +200,28 @@ export function MessagesPage() {
   const activeView = activeId ? "chat" : "list";
 
   return (
-    <div className="flex h-full max-h-[100dvh] overflow-hidden">
+    <div className="flex h-full max-h-[100dvh] overflow-hidden flex-col">
+      <div role="status" className="border-b border-border/50 bg-muted/30 px-4 py-2 text-xs text-muted-foreground">
+        Conversations are saved on this device only. They are not delivered to other people or synced to other devices.
+      </div>
+      <div className="flex min-h-0 flex-1 overflow-hidden">
       {/* List Column */}
       <div className={`w-full md:w-80 lg:w-96 border-r border-border/50 flex flex-col ${activeView === "chat" ? "hidden md:flex" : "flex"}`}>
         <div className="p-4 border-b border-border/50 flex items-center justify-between">
-          <h1 className="text-xl font-bold">Mentor Channels</h1>
+          <h1 className="text-xl font-bold">Local Conversations</h1>
           <Dialog open={isNewChatOpen} onOpenChange={setIsNewChatOpen}>
             <DialogTrigger asChild>
-              <Button size="icon" aria-label="Start new conversation" variant="ghost">
+              <Button size="icon" aria-label="Start local conversation" variant="ghost">
                 <MessageSquarePlus className="w-5 h-5" />
               </Button>
             </DialogTrigger>
             <DialogContent>
               <DialogHeader>
-                <DialogTitle>New Message</DialogTitle>
+                <DialogTitle>New Local Conversation</DialogTitle>
               </DialogHeader>
               <div className="space-y-4 pt-4">
                 <Input 
-                  placeholder="Enter username to message..." 
+                  placeholder="Conversation label (not delivered to a user)" 
                   value={newChatUser}
                   onChange={(e) => setNewChatUser(e.target.value)}
                 />
@@ -410,13 +377,14 @@ export function MessagesPage() {
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center text-muted-foreground">
             <MessageSquarePlus className="w-12 h-12 mb-4 opacity-20" />
-            <p>Select a conversation or start a new one</p>
+            <p>Select a local conversation or create one on this device</p>
           </div>
         )}
       </div>
 
+      </div>
       {/* Brain picker — opens when the user taps the BrainCircuit icon in
-          the composer. Replaces the old toast-and-route-away behavior. */}
+          the composer. */}
       <Dialog open={isBrainPickerOpen} onOpenChange={setIsBrainPickerOpen}>
         <DialogContent className="max-w-md rounded-[20px]">
           <DialogHeader>

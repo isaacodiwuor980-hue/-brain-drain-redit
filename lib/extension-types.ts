@@ -39,6 +39,8 @@ export interface ChallengeScenario {
 
 export interface DailyChallenge {
   id: string;
+  /** Device-local owner; legacy unowned challenges are retained but withheld. */
+  localOwnerId?: string;
   dateString: string; // "YYYY-MM-DD"
   title: string;
   description: string;

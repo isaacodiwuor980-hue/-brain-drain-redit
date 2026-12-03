@@ -493,89 +493,161 @@ export function resetDBConnection() {
 }
 
 export const idb = {
-  /** Read brain and node stores in one transaction without storage fallback.
-   * A single-brain export rejects a missing or metadata-only record. */
-  async readBrainExportSnapshot<TBrain extends { id: string; __cloudMetadataOnly?: boolean }, TNode>(brainId?: string): Promise<{ brains: TBrain[]; nodes: TNode[] }> {
+  /**
+   * Read only local brains owned by the requested account and their nodes.
+   * Legacy unowned rows and cloud metadata stubs remain preserved but are
+   * never included in an account export.
+   */
+  async readBrainExportSnapshot<
+    TBrain extends { id: string; title?: string; localOwnerId?: string; __cloudMetadataOnly?: boolean; isDevelopmentSample?: boolean },
+    TNode extends { brain_id: string; localOwnerId?: string },
+  >(ownerId: string, brainId?: string): Promise<{ brains: TBrain[]; nodes: TNode[] }> {
+    if (!ownerId) throw new Error("An account owner is required for brain export.");
     if (brainId !== undefined && (typeof brainId !== "string" || !brainId)) throw new Error("Invalid brain ID");
     const db = await openDB();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(["brains", "nodes"], "readonly");
-      const brains = tx.objectStore("brains");
-      const nodes = tx.objectStore("nodes");
-      const brainRequest = brainId === undefined ? brains.getAll() : brains.get(brainId);
-      const nodeRequest = brainId === undefined ? nodes.getAll() : nodes.index("brain_id").getAll(brainId);
-      let found: TBrain[] = [];
-      let foundNodes: TNode[] = [];
-      brainRequest.onsuccess = () => {
-        found = brainId === undefined ? brainRequest.result as TBrain[] : brainRequest.result === undefined ? [] : [brainRequest.result as TBrain];
-      };
-      nodeRequest.onsuccess = () => { foundNodes = nodeRequest.result as TNode[]; };
+      const brainRequest = tx.objectStore("brains").getAll();
+      const nodeRequest = tx.objectStore("nodes").getAll();
+      let allBrains: TBrain[] = [];
+      let allNodes: TNode[] = [];
+      brainRequest.onsuccess = () => { allBrains = brainRequest.result as TBrain[]; };
+      nodeRequest.onsuccess = () => { allNodes = nodeRequest.result as TNode[]; };
       tx.oncomplete = () => {
-        if (brainId !== undefined && (!found.length || found[0].__cloudMetadataOnly)) {
-          reject(new Error("Complete local brain data is unavailable for export.")); return;
+        const legacySampleTitles = new Set(["Solar Panel Installation Expert", "Medical Triage - Fever Pathway"]);
+        const owned = allBrains.filter((brain) =>
+          brain.localOwnerId === ownerId &&
+          !brain.__cloudMetadataOnly &&
+          brain.isDevelopmentSample !== true &&
+          !legacySampleTitles.has(brain.title ?? "")
+        );
+        const selected = brainId === undefined ? owned : owned.filter((brain) => brain.id === brainId);
+        if (brainId !== undefined && selected.length !== 1) {
+          reject(new Error("Complete local brain data is unavailable for this account."));
+          return;
         }
-        resolve({ brains: found, nodes: foundNodes });
+        const selectedIds = new Set(selected.map((brain) => brain.id));
+        const selectedNodes = allNodes.filter((node) =>
+          selectedIds.has(node.brain_id) && node.localOwnerId === ownerId
+        );
+        resolve({ brains: selected, nodes: selectedNodes });
       };
       tx.onerror = () => reject(tx.error ?? new Error("Local export read failed"));
       tx.onabort = () => reject(tx.error ?? new Error("Local export read aborted"));
     });
   },
 
-  /** Persist a local-first brain and its nodes atomically. Unlike cache writes,
-   * this must reject when storage is unavailable: no cloud write backs it up. */
-  async saveBrainWithNodes(brain: { id: string }, nodes: Array<{ id: string; brain_id: string }>): Promise<void> {
-    if (!brain.id || nodes.some(n => !n.id || n.brain_id !== brain.id) || new Set(nodes.map(n => n.id)).size !== nodes.length) {
+  /**
+   * Persist a brain and its nodes as one owner-checked transaction.
+   * The owner is a Firebase identity from the active session, not a UUID
+   * chosen by the caller. Cloud stubs and legacy unowned rows cannot be
+   * silently claimed or overwritten.
+   */
+  async saveBrainWithNodes(
+    brain: { id: string; localOwnerId?: string; __cloudMetadataOnly?: boolean },
+    nodes: Array<{ id: string; brain_id: string }>,
+    ownerId: string,
+  ): Promise<void> {
+    if (!ownerId || !brain.id || brain.localOwnerId !== ownerId || brain.__cloudMetadataOnly) {
+      throw new Error("Brain ownership could not be verified for this account.");
+    }
+    if (nodes.some((node) => !node.id || node.brain_id !== brain.id) || new Set(nodes.map((node) => node.id)).size !== nodes.length) {
       throw new Error("Invalid brain or node identifiers");
     }
     const db = await openDB();
     return new Promise<void>((resolve, reject) => {
       const tx = db.transaction(["brains", "nodes"], "readwrite");
-      let failure: unknown;
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not save brain"));
-      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Brain save was aborted"));
+      const brainStore = tx.objectStore("brains");
       const nodeStore = tx.objectStore("nodes");
-      const write = () => {
-        try {
-          // A user save is authoritative local data, never a cloud-only stub.
-          const localBrain = { ...brain } as typeof brain & { __cloudMetadataOnly?: boolean };
-          delete localBrain.__cloudMetadataOnly;
-          tx.objectStore("brains").put(localBrain);
-          for (const node of nodes) nodeStore.put(node);
-        } catch (error) { failure = error; tx.abort(); }
-      };
-      if (nodes.length === 0) { write(); return; }
+      let failure: Error | null = null;
+      let brainChecked = false;
       let remaining = nodes.length;
+      let writeStarted = false;
+      const abortWith = (error: Error) => {
+        if (failure) return;
+        failure = error;
+        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+      };
+      const maybeWrite = () => {
+        if (failure || !brainChecked || remaining !== 0 || writeStarted) return;
+        writeStarted = true;
+        try {
+          brainStore.put({ ...brain });
+          for (const node of nodes) nodeStore.put({ ...node, localOwnerId: ownerId });
+        } catch (error) {
+          abortWith(error instanceof Error ? error : new Error("Could not save brain."));
+        }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not save brain."));
+      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Brain save was aborted."));
+      const existingBrain = brainStore.get(brain.id);
+      existingBrain.onerror = () => abortWith(existingBrain.error ?? new Error("Could not verify brain ownership."));
+      existingBrain.onsuccess = () => {
+        const previous = existingBrain.result as { localOwnerId?: string; __cloudMetadataOnly?: boolean } | undefined;
+        if (previous && (previous.localOwnerId !== ownerId || previous.__cloudMetadataOnly)) {
+          abortWith(new Error("Brain belongs to another or unverified account."));
+          return;
+        }
+        brainChecked = true;
+        maybeWrite();
+      };
+      if (nodes.length === 0) {
+        remaining = 0;
+        return;
+      }
       for (const node of nodes) {
         const request = nodeStore.get(node.id);
+        request.onerror = () => abortWith(request.error ?? new Error("Could not verify node ownership."));
         request.onsuccess = () => {
-          const previous = request.result as { brain_id?: string } | undefined;
-          if (previous && previous.brain_id !== brain.id) {
-            failure = new Error("Local node ownership conflict");
-            tx.abort(); return;
+          if (failure) return;
+          const previous = request.result as { brain_id?: string; localOwnerId?: string } | undefined;
+          if (previous && (previous.brain_id !== brain.id || previous.localOwnerId !== ownerId)) {
+            abortWith(new Error("Local node ownership conflict"));
+            return;
           }
           remaining -= 1;
-          if (remaining === 0) write();
+          maybeWrite();
         };
       }
     });
   },
 
-  /** Delete a brain and its nodes in one durable transaction. */
-  async deleteBrainWithNodes(brainId: string): Promise<void> {
+  /** Delete a brain and its nodes only when the active account owns it. */
+  async deleteBrainWithNodes(brainId: string, ownerId: string): Promise<void> {
+    if (!brainId || !ownerId) throw new Error("Brain and account IDs are required.");
     const db = await openDB();
     return new Promise<void>((resolve, reject) => {
       const tx = db.transaction(["brains", "nodes"], "readwrite");
+      const brainStore = tx.objectStore("brains");
+      const nodeStore = tx.objectStore("nodes");
+      let failure: Error | null = null;
+      const abortWith = (error: Error) => {
+        if (failure) return;
+        failure = error;
+        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+      };
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error ?? new Error("Could not delete brain."));
-      tx.onabort = () => reject(tx.error ?? new Error("Brain deletion was aborted."));
-      tx.objectStore("brains").delete(brainId);
-      const cursor = tx.objectStore("nodes").index("brain_id").openCursor(brainId);
-      cursor.onsuccess = () => {
-        if (cursor.result) {
-          cursor.result.delete();
-          cursor.result.continue();
+      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not delete brain."));
+      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Brain deletion was aborted."));
+      const request = brainStore.get(brainId);
+      request.onerror = () => abortWith(request.error ?? new Error("Could not verify brain ownership."));
+      request.onsuccess = () => {
+        const brain = request.result as { localOwnerId?: string; __cloudMetadataOnly?: boolean } | undefined;
+        if (!brain || brain.localOwnerId !== ownerId || brain.__cloudMetadataOnly) {
+          abortWith(new Error("Brain not found for the active account."));
+          return;
         }
+        brainStore.delete(brainId);
+        const cursor = nodeStore.index("brain_id").openCursor(brainId);
+        cursor.onerror = () => abortWith(cursor.error ?? new Error("Could not delete brain nodes."));
+        cursor.onsuccess = () => {
+          if (cursor.result) {
+            const node = cursor.result.value as { localOwnerId?: string };
+            if (node.localOwnerId === ownerId) cursor.result.delete();
+            cursor.result.continue();
+          }
+        };
       };
     });
   },
@@ -719,6 +791,131 @@ export const idb = {
     });
   },
 
+  /** Persist a batch without the best-effort in-memory fallback. */
+  async putAllStrict<T = unknown>(storeName: string, values: T[]): Promise<void> {
+    if (values.length === 0) return;
+    const db = await openDB();
+    return new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(storeName, "readwrite");
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error("Local batch write failed"));
+      tx.onabort = () => reject(tx.error ?? new Error("Local batch write aborted"));
+      const store = tx.objectStore(storeName);
+      for (const value of values) store.put(value);
+    });
+  },
+
+  /** Create a mission and all of its milestones as one durable transaction. */
+  async saveMissionWithMilestones<
+    TMission extends { id: string; localOwnerId?: string },
+    TMilestone extends { id: string; missionId: string; localOwnerId?: string }
+  >(mission: TMission, milestones: TMilestone[], ownerId: string): Promise<void> {
+    if (!ownerId || !mission.id || mission.localOwnerId !== ownerId ||
+        milestones.some((item) => !item.id || item.missionId !== mission.id || item.localOwnerId !== ownerId) ||
+        new Set(milestones.map((item) => item.id)).size !== milestones.length) {
+      throw new Error("Mission ownership or milestone references are invalid.");
+    }
+    const db = await openDB();
+    return new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(["missions", "milestones"], "readwrite");
+      const missions = tx.objectStore("missions");
+      const milestoneStore = tx.objectStore("milestones");
+      let failure: Error | null = null;
+      const abortWith = (error: Error) => {
+        if (failure) return;
+        failure = error;
+        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Mission save failed."));
+      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Mission save aborted."));
+      const existing = missions.get(mission.id);
+      existing.onerror = () => abortWith(existing.error ?? new Error("Could not check mission ID."));
+      existing.onsuccess = () => {
+        if (existing.result !== undefined) {
+          abortWith(new Error("Mission ID already exists."));
+          return;
+        }
+        try {
+          missions.add(mission);
+          for (const milestone of milestones) milestoneStore.add(milestone);
+        } catch (error) {
+          abortWith(error instanceof Error ? error : new Error("Mission save failed."));
+        }
+      };
+    });
+  },
+
+  /** Toggle one owned milestone and recompute its parent progress atomically. */
+  async toggleOwnedMissionMilestone(
+    milestoneId: string,
+    ownerId: string,
+  ): Promise<{ mission: { id: string; localOwnerId?: string; progress: number }; milestone: { id: string; missionId: string; localOwnerId?: string; completed: boolean; completedAt?: number } }> {
+    if (!milestoneId || !ownerId) throw new Error("Milestone and account IDs are required.");
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(["missions", "milestones"], "readwrite");
+      const missionStore = tx.objectStore("missions");
+      const milestoneStore = tx.objectStore("milestones");
+      let failure: Error | null = null;
+      let result: { mission: { id: string; localOwnerId?: string; progress: number }; milestone: { id: string; missionId: string; localOwnerId?: string; completed: boolean; completedAt?: number } } | null = null;
+      const abortWith = (error: Error) => {
+        if (failure) return;
+        failure = error;
+        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+      };
+      tx.oncomplete = () => {
+        if (result) resolve(result);
+        else reject(failure ?? new Error("Milestone update did not commit."));
+      };
+      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Milestone update failed."));
+      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Milestone update aborted."));
+
+      const milestoneRequest = milestoneStore.get(milestoneId);
+      milestoneRequest.onerror = () => abortWith(milestoneRequest.error ?? new Error("Could not read milestone."));
+      milestoneRequest.onsuccess = () => {
+        const previousMilestone = milestoneRequest.result as { id: string; missionId: string; localOwnerId?: string; completed?: boolean; completedAt?: number } | undefined;
+        if (!previousMilestone || previousMilestone.localOwnerId !== ownerId) {
+          abortWith(new Error("Milestone not found for the active account."));
+          return;
+        }
+        const missionRequest = missionStore.get(previousMilestone.missionId);
+        missionRequest.onerror = () => abortWith(missionRequest.error ?? new Error("Could not read mission."));
+        missionRequest.onsuccess = () => {
+          const previousMission = missionRequest.result as { id: string; localOwnerId?: string; progress?: number } | undefined;
+          if (!previousMission || previousMission.localOwnerId !== ownerId) {
+            abortWith(new Error("Mission not found for the active account."));
+            return;
+          }
+          const allRequest = milestoneStore.getAll();
+          allRequest.onerror = () => abortWith(allRequest.error ?? new Error("Could not read milestones."));
+          allRequest.onsuccess = () => {
+            const nextMilestone = {
+              ...previousMilestone,
+              completed: !previousMilestone.completed,
+              completedAt: !previousMilestone.completed ? Date.now() : undefined,
+            };
+            const relevant = (allRequest.result as Array<{ id: string; missionId: string; localOwnerId?: string; completed?: boolean }>)
+              .filter((item) => item.missionId === previousMission.id && item.localOwnerId === ownerId);
+            const nextRelevant = relevant.map((item) => item.id === nextMilestone.id ? nextMilestone : item);
+            const completed = nextRelevant.filter((item) => item.completed).length;
+            const nextMission = {
+              ...previousMission,
+              progress: nextRelevant.length === 0 ? 0 : Math.round((completed / nextRelevant.length) * 100),
+            };
+            try {
+              milestoneStore.put(nextMilestone);
+              missionStore.put(nextMission);
+              result = { mission: nextMission, milestone: nextMilestone };
+            } catch (error) {
+              abortWith(error instanceof Error ? error : new Error("Milestone update failed."));
+            }
+          };
+        };
+      };
+    });
+  },
+
   async put<T = unknown>(storeName: string, value: T): Promise<void> {
     await withStorageFallback(`put(${storeName})`, async () => {
       const db = await openDB();
@@ -759,6 +956,138 @@ export const idb = {
         }
       });
     }, undefined);
+  },
+
+  /** Delete an owned mission and its owned milestones atomically. */
+  async deleteMissionWithMilestones(missionId: string, ownerId: string): Promise<void> {
+    if (!missionId || !ownerId) throw new Error("Mission and owner IDs are required.");
+    const db = await openDB();
+    return new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(["missions", "milestones"], "readwrite");
+      const missionStore = tx.objectStore("missions");
+      const milestoneStore = tx.objectStore("milestones");
+      let failure: Error | null = null;
+      let mission: { id?: string; localOwnerId?: string } | undefined;
+      let milestones: Array<{ id: string; missionId?: string; localOwnerId?: string }> = [];
+      let missionReady = false;
+      let milestonesReady = false;
+
+      const abortWith = (error: Error) => {
+        if (failure) return;
+        failure = error;
+        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+      };
+
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Mission deletion failed."));
+      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Mission deletion was aborted."));
+
+      const missionRequest = missionStore.get(missionId);
+      missionRequest.onerror = () => abortWith(missionRequest.error ?? new Error("Could not read mission."));
+      missionRequest.onsuccess = () => {
+        mission = missionRequest.result;
+        missionReady = true;
+        applyDeletes();
+      };
+
+      const milestonesRequest = milestoneStore.getAll();
+      milestonesRequest.onerror = () => abortWith(milestonesRequest.error ?? new Error("Could not read milestones."));
+      milestonesRequest.onsuccess = () => {
+        milestones = milestonesRequest.result as typeof milestones;
+        milestonesReady = true;
+        applyDeletes();
+      };
+
+      const applyDeletes = () => {
+        if (failure || !missionReady || !milestonesReady) return;
+        if (!mission || mission.localOwnerId !== ownerId) {
+          abortWith(new Error("Mission not found for the active account."));
+          return;
+        }
+        for (const milestone of milestones) {
+          if (milestone.missionId === missionId && milestone.localOwnerId === ownerId) {
+            milestoneStore.delete(milestone.id);
+          }
+        }
+        missionStore.delete(missionId);
+      };
+    });
+  },
+
+  /** Delete a record without converting storage failures into success. */
+  /** Reset one overdue daily mission and its owned milestones atomically. */
+  async resetOwnedDailyMission(
+    missionId: string,
+    ownerId: string,
+    today: string,
+  ): Promise<boolean> {
+    if (!missionId || !ownerId || !/^\d{4}-\d{2}-\d{2}$/.test(today)) {
+      throw new Error("Mission, account and reset date are required.");
+    }
+    const db = await openDB();
+    return new Promise<boolean>((resolve, reject) => {
+      const tx = db.transaction(["missions", "milestones"], "readwrite");
+      const missionStore = tx.objectStore("missions");
+      const milestoneStore = tx.objectStore("milestones");
+      let failure: Error | null = null;
+      let reset = false;
+      const abortWith = (error: Error) => {
+        if (failure) return;
+        failure = error;
+        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+      };
+      tx.oncomplete = () => resolve(reset);
+      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Daily mission reset failed."));
+      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Daily mission reset aborted."));
+
+      const missionRequest = missionStore.get(missionId);
+      missionRequest.onerror = () => abortWith(missionRequest.error ?? new Error("Could not read daily mission."));
+      missionRequest.onsuccess = () => {
+        const mission = missionRequest.result as {
+          id: string; localOwnerId?: string; repeatsDaily?: boolean;
+          lastDailyReset?: string; progress: number; [key: string]: unknown;
+        } | undefined;
+        if (!mission || mission.localOwnerId !== ownerId) {
+          abortWith(new Error("Daily mission not found for the active account."));
+          return;
+        }
+        if (!mission.repeatsDaily || !mission.lastDailyReset ||
+            mission.lastDailyReset >= today || mission.progress <= 0) {
+          reset = false;
+          return;
+        }
+
+        const milestonesRequest = milestoneStore.getAll();
+        milestonesRequest.onerror = () => abortWith(milestonesRequest.error ?? new Error("Could not read daily milestones."));
+        milestonesRequest.onsuccess = () => {
+          const ownedMilestones = (milestonesRequest.result as Array<{
+            id: string; missionId: string; localOwnerId?: string; completed?: boolean; completedAt?: number;
+          }>).filter((item) => item.missionId === missionId && item.localOwnerId === ownerId);
+          try {
+            for (const milestone of ownedMilestones) {
+              if (milestone.completed || milestone.completedAt !== undefined) {
+                milestoneStore.put({ ...milestone, completed: false, completedAt: undefined });
+              }
+            }
+            missionStore.put({ ...mission, progress: 0, lastDailyReset: today });
+            reset = true;
+          } catch (error) {
+            abortWith(error instanceof Error ? error : new Error("Daily mission reset failed."));
+          }
+        };
+      };
+    });
+  },
+
+  async deleteStrict(storeName: string, key: string): Promise<void> {
+    const db = await openDB();
+    return new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(storeName, "readwrite");
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error("Local delete failed"));
+      tx.onabort = () => reject(tx.error ?? new Error("Local delete aborted"));
+      tx.objectStore(storeName).delete(key);
+    });
   },
 
   async delete(storeName: string, key: string): Promise<void> {
@@ -809,6 +1138,76 @@ export const idb = {
         tx.onabort = () => reject(tx.error);
       });
     }, undefined);
+  },
+
+  /**
+   * Delete only records whose explicit local owner matches the active account.
+   * Unowned legacy records, other accounts and shared browser preferences are
+   * deliberately retained. Brain nodes are deleted only with owned parent brains.
+   */
+  async clearOwnedLocalData(ownerId: string): Promise<Record<string, number>> {
+    if (!ownerId) throw new Error("An active account owner is required.");
+    const db = await openDB();
+    const ownerStores = [
+      "brains", "nodes", "posts", "stories", "comments", "conversations",
+      "messages", "notifications", "communities", "checkins", "missions",
+      "milestones", "habits", "xp_events", "reputation",
+    ].filter((name) => db.objectStoreNames.contains(name));
+    if (ownerStores.length === 0) return {};
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(ownerStores, "readwrite");
+      const snapshots = new Map<string, Array<Record<string, unknown>>>();
+      const deleted: Record<string, number> = {};
+      let remaining = ownerStores.length;
+      let failure: Error | null = null;
+      const abortWith = (error: Error) => {
+        if (failure) return;
+        failure = error;
+        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+      };
+
+      tx.oncomplete = () => resolve(deleted);
+      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Account data clear failed."));
+      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Account data clear aborted."));
+
+      for (const name of ownerStores) {
+        const request = tx.objectStore(name).getAll();
+        request.onerror = () => abortWith(request.error ?? new Error("Could not inspect local account data."));
+        request.onsuccess = () => {
+          if (failure) return;
+          snapshots.set(name, request.result as Array<Record<string, unknown>>);
+          remaining -= 1;
+          if (remaining !== 0) return;
+
+          const ownedBrainIds = new Set(
+            (snapshots.get("brains") ?? [])
+              .filter((record) => record.localOwnerId === ownerId && record.__cloudMetadataOnly !== true)
+              .map((record) => String(record.id)),
+          );
+
+          for (const storeName of ownerStores) {
+            const store = tx.objectStore(storeName);
+            const records = snapshots.get(storeName) ?? [];
+            let removed = 0;
+            for (const record of records) {
+              const isOwned =
+                storeName === "nodes"
+                  ? ownedBrainIds.has(String(record.brain_id)) &&
+                    (record.localOwnerId === undefined || record.localOwnerId === ownerId)
+                  : storeName === "habits"
+                    ? record.authorId === ownerId
+                    : storeName === "stories"
+                      ? record.userId === ownerId
+                      : record.localOwnerId === ownerId;
+              if (!isOwned || record.id === undefined) continue;
+              store.delete(record.id as IDBValidKey);
+              removed += 1;
+            }
+            if (removed > 0) deleted[storeName] = removed;
+          }
+        };
+      }
+    });
   },
 
   /** Clear IndexedDB in one transaction; never treat blocked storage as success. */

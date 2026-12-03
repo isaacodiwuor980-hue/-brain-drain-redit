@@ -34,6 +34,9 @@ export function SettingsPage() {
   const { theme, setTheme } = useTheme();
   const { toast } = useToast();
   const { user, profile, updateProfileData, logOut } = useAuth();
+  // Privacy preferences are local to this account on this device. Legacy
+  // unscoped settings are retained but are not copied into a new account.
+  const privacySettingsId = `privacy-settings:${user?.uid ?? "signed-out"}`;
 
   const [savedSettings, setSavedSettings] = useState<SavedSettings>(DEFAULT_SETTINGS);
 
@@ -89,7 +92,7 @@ export function SettingsPage() {
         next.bio = profile.bio || "";
       }
       try {
-        const privacy = await idb.get<Partial<SavedSettings>>("settings", "privacy-settings");
+        const privacy = await idb.getStrict<Partial<SavedSettings>>("settings", privacySettingsId);
         if (privacy) {
           if (typeof privacy.notifications === "boolean") next.notifications = privacy.notifications;
           if (typeof privacy.privateProfile === "boolean") next.privateProfile = privacy.privateProfile;
@@ -108,7 +111,7 @@ export function SettingsPage() {
     return () => {
       cancelled = true;
     };
-  }, [profile, user?.displayName]);
+  }, [profile, user?.displayName, privacySettingsId]);
 
   const handleRefreshData = async () => {
     setIsRefreshing(true);
@@ -170,10 +173,10 @@ export function SettingsPage() {
       // Preserve legacy fields, including an earlier saved-off activity
       // preference, until the separate activity control is explicitly set.
       // These are authoritative local preferences, not a disposable cache.
-      const previous = await idb.getStrict<Record<string, unknown>>("settings", "privacy-settings");
+      const previous = await idb.getStrict<Record<string, unknown>>("settings", privacySettingsId);
       await idb.putStrict("settings", {
         ...previous,
-        id: "privacy-settings",
+        id: privacySettingsId,
         notifications,
         privateProfile,
       });
@@ -231,7 +234,9 @@ export function SettingsPage() {
 
   const handleExportAccountData = async () => {
     try {
-      const data = await collectLocalExport();
+      const ownerId = user?.uid ?? user?.id;
+      if (!ownerId) throw new Error("Sign in or continue as a guest before exporting account-owned local data.");
+      const data = await collectLocalExport(ownerId);
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
@@ -241,31 +246,30 @@ export function SettingsPage() {
       anchor.click();
       anchor.remove();
       URL.revokeObjectURL(url);
-      toast({ title: "Local export ready", description: "Selected browser data only; cloud data and other local stores are not included." });
-    } catch {
-      toast({ title: "Local export failed", description: "Browser data could not be read. No complete export was created.", variant: "destructive" });
+      toast({ title: "Local export ready", description: "Only records with an explicit owner match were included. Unowned legacy records and cloud data were excluded." });
+    } catch (error) {
+      toast({ title: "Local export failed", description: error instanceof Error ? error.message : "Browser data could not be read. No export was created.", variant: "destructive" });
     }
   };
 
   const handleClearLocalData = async () => {
-    if (!confirm("Clear this browser's local data? This cannot be undone and may remove unsynced work. Your account and cloud data will NOT be deleted.")) return;
+    const ownerId = user?.uid ?? user?.id;
+    if (!ownerId) {
+      toast({ title: "Sign in first", description: "Account-scoped clearing requires an active account.", variant: "destructive" });
+      return;
+    }
+    if (!confirm("Clear only locally stored records that are explicitly owned by this account? Other accounts, unowned legacy records, shared browser settings, sign-in state and cloud data will be preserved.")) return;
     try {
-      // Stop pending activity sends in this tab before wiping its preference.
-      // A browser storage clear also notifies other tabs where supported.
-      window.dispatchEvent(new Event(LOCAL_ANALYTICS_CHANGE));
-      await idb.clearAllStrict();
-      window.dispatchEvent(new Event(LOCAL_ANALYTICS_CHANGE));
-      let browserStorageCleared = true;
-      try { localStorage.clear(); } catch { browserStorageCleared = false; }
-      try { sessionStorage.clear(); } catch { browserStorageCleared = false; }
+      const removed = await idb.clearOwnedLocalData(ownerId);
+      const count = Object.values(removed).reduce((sum, value) => sum + value, 0);
       toast({
-        title: browserStorageCleared ? "Local data cleared" : "Local data partly cleared",
-        description: browserStorageCleared ? "Browser data was cleared. Your account and cloud data were not deleted. Reloading..." : "IndexedDB was cleared, but some browser storage could not be cleared. Your account and cloud data were not deleted.",
-        ...(browserStorageCleared ? {} : { variant: "destructive" as const }),
+        title: "Account-owned local data cleared",
+        description: count
+          ? count + " owned local records were removed. Unowned legacy records and other accounts were preserved."
+          : "No explicitly owned local records were found. Unowned legacy records and other accounts were preserved.",
       });
-      if (browserStorageCleared) setTimeout(() => window.location.reload(), 1000);
     } catch {
-      toast({ title: "Could not clear local data", description: "Browser storage could not be cleared. Your account and cloud data were not deleted.", variant: "destructive" });
+      toast({ title: "Could not clear account data", description: "Browser storage could not complete the account-scoped deletion. No cloud data was changed.", variant: "destructive" });
     }
   };
 

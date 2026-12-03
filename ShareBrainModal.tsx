@@ -7,6 +7,7 @@ import { BrainCircuit, X, CheckCircle2, GitFork, Link2, Loader2 } from "lucide-r
 import { Brain, Node } from "@/lib/types";
 import { idb } from "@/lib/db";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/components/auth/AuthContext";
 import { computeConfidence, summarizeBrain } from "@/lib/reasoning-view";
 import { ConfidenceBadge } from "@/components/ui/confidence-badge";
 import { ReasoningTree } from "@/components/ui/reasoning-tree";
@@ -58,6 +59,7 @@ export function ShareBrainModal() {
   const importingRef = useRef(false);
   const [showPreview, setShowPreview] = useState(false);
   const { toast } = useToast();
+  const { user } = useAuth();
 
   const confidence = useMemo(
     () => (decoded ? computeConfidence(decoded.brain, decoded.nodes) : null),
@@ -77,6 +79,11 @@ export function ShareBrainModal() {
 
   const handleImport = async () => {
     if (!decoded) return;
+    const ownerId = user?.uid ?? user?.id;
+    if (!ownerId) {
+      toast({ title: "Sign in first", description: "An imported brain needs an account owner before it can be saved.", variant: "destructive" });
+      return;
+    }
     if (importingRef.current) return;
     importingRef.current = true;
     setIsImporting(true);
@@ -86,6 +93,7 @@ export function ShareBrainModal() {
       const newBrain: Brain = {
         ...decoded.brain,
         id: newBrainId,
+        localOwnerId: ownerId,
         created_at: Date.now(),
         title: decoded.brain.title.endsWith(" (imported)")
           ? decoded.brain.title
@@ -118,7 +126,7 @@ export function ShareBrainModal() {
 
       // Local-first: IDB write is the source of truth for a fork; cloud sync
       // happens later through the normal brain-sync path.
-      await idb.saveBrainWithNodes(newBrain, newNodes);
+      await idb.saveBrainWithNodes(newBrain, newNodes, ownerId);
 
       triggerHaptic("success");
       void trackEvent("brain_forked", {

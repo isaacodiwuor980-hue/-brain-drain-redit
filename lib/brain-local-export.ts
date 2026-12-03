@@ -1,14 +1,13 @@
 import { idb } from "./db";
 import type { Brain, Node } from "./types";
 
-/** Local, unscoped and potentially multi-account; not a cloud backup. */
-export async function collectLocalBrainExport(brainId?: string) {
-  // One strict read transaction: do not produce plausible partial data on a
-  // blocked store or mix the brains and nodes from different local moments.
-  const { brains, nodes } = await idb.readBrainExportSnapshot<Brain, Node>(brainId);
+/** Exports only local brain data owned by the active account; never a backup. */
+export async function collectLocalBrainExport(brainId: string | undefined, ownerId: string) {
+  if (!ownerId) throw new Error("Sign in or continue as a guest before exporting local brains.");
+  const { brains, nodes } = await idb.readBrainExportSnapshot<Brain, Node>(ownerId, brainId);
   return {
     brains,
     nodes,
-    notice: "This export contains browser data, potentially from more than one account. Metadata-only cloud stubs may not contain nodes. It excludes cloud and other local data and is not a complete backup.",
+    notice: "This export contains only local brains owned by the active account on this browser. It excludes cloud data, unowned legacy records and other local stores. It is not a complete backup.",
   };
 }

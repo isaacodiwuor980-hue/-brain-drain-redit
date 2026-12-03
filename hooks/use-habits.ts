@@ -1,9 +1,9 @@
 /**
  * hooks/use-habits.ts — Habits feature client hook.
  *
- * Manages Habit records in IndexedDB (local cache) + syncs to Supabase
- * when a habit is published (so other users can recall it in real time
- * while building their own brains/pathways).
+ * Manages account-scoped Habit records in IndexedDB. Public discovery uses
+ * server-provided published records only; moderation/publication is paused
+ * until server-side identity, schema and moderator authorization are verified.
  *
  * Lifecycle (mirrors skills):
  *   1. Author creates a habit locally (IDB) with status='private'
@@ -15,58 +15,18 @@
  *      via useHabits().searchPublic(query) and insert a habit reference
  *      into their node via NodeEditor's handleInsertHabit.
  *
- * Backed by IndexedDB 'habits' store (local cache) + Supabase
- * 'public.habits' table (published habits only).
+ * Backed by the local IndexedDB 'habits' store. Cloud publication remains
+ * disabled until the deployed public.habits schema is reconciled.
  */
 import { useState, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { idb } from "@/lib/db";
 import { env } from "@/lib/env";
-import { getAuthToken } from "@/lib/auth-token";
 import { useToast } from "@/hooks/use-toast";
 import type { Habit } from "@/lib/types";
+import { useAuth } from "../auth/AuthContext";
 
 const STORE = "habits";
-
-/**
- * Shape matching the Supabase public.habits table row.
- * Snake_case → camelCase conversion happens here.
- */
-interface SupabaseHabitRow {
-  id: string;
-  new_routine: string;
-  anchor_habit: string;
-  timing: "before" | "after";
-  reward: string;
-  topic: string;
-  milestone_id: string | null;
-  mission_id: string | null;
-  completion_log: string[];
-  target_streak: number;
-  author_name: string;
-  status: "private" | "in_review" | "published";
-  reviewer_id: string | null;
-  published_at: string | null;
-}
-
-function toSupabaseRow(habit: Habit): SupabaseHabitRow {
-  return {
-    id: habit.id,
-    new_routine: habit.newRoutine,
-    anchor_habit: habit.anchorHabit,
-    timing: habit.timing,
-    reward: habit.reward,
-    topic: habit.topic,
-    milestone_id: habit.milestoneId ?? null,
-    mission_id: habit.missionId ?? null,
-    completion_log: habit.completionLog,
-    target_streak: habit.targetStreak,
-    author_name: habit.authorName ?? "Anonymous",
-    status: habit.status ?? "private",
-    reviewer_id: habit.reviewerId ?? null,
-    published_at: habit.publishedAt ? new Date(habit.publishedAt).toISOString() : null,
-  };
-}
 
 export interface PublicHabitSearchResult {
   id: string;
@@ -81,7 +41,9 @@ export interface PublicHabitSearchResult {
 
 export function useHabits() {
   const queryClient = useQueryClient();
-  const queryKey = ["habits"];
+  const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
+  const queryKey = ["habits", ownerId ?? "signed-out"];
   const { toast } = useToast();
   const [habitPickerOpen, setHabitPickerOpen] = useState(false);
   const [habitTemplate, setHabitTemplate] = useState<{
@@ -95,11 +57,11 @@ export function useHabits() {
     queryKey,
     staleTime: 30_000,
     queryFn: async () => {
-      try {
-        return await idb.getAll<Habit>(STORE);
-      } catch {
-        return [];
-      }
+      if (!ownerId) return [];
+      const all = await idb.getAllStrict<Habit>(STORE);
+      // Legacy records without a verified owner are retained on disk but
+      // withheld from the active account until an explicit recovery flow.
+      return all.filter((habit) => habit.authorId === ownerId);
     },
   });
 
@@ -131,6 +93,7 @@ export function useHabits() {
       missionId?: string;
       targetStreak?: number;
     }): Promise<Habit> => {
+      if (!ownerId) throw new Error("Sign in or continue as a guest before creating a habit.");
       if (!input.newRoutine.trim() || !input.anchorHabit.trim() || !input.reward.trim()) {
         throw new Error("Fill in all blanks: new routine, anchor habit, and reward.");
       }
@@ -146,9 +109,11 @@ export function useHabits() {
         completionLog: [],
         targetStreak: input.targetStreak ?? 7,
         status: "private",
+        authorId: ownerId,
+        authorName: user?.displayName || "Anonymous",
         createdAt: Date.now(),
       };
-      await idb.put(STORE, habit);
+      await idb.putStrict(STORE, habit);
       return habit;
     },
     onSuccess: (habit) => {
@@ -173,20 +138,21 @@ export function useHabits() {
    */
   const submitForReview = useMutation({
     mutationFn: async (habitId: string): Promise<Habit> => {
-      const existing = await idb.get<Habit>(STORE, habitId);
-      if (!existing) throw new Error("Habit not found");
+      if (!ownerId) throw new Error("Sign in or continue as a guest before submitting a habit.");
+      const existing = await idb.getStrict<Habit>(STORE, habitId);
+      if (!existing || existing.authorId !== ownerId) throw new Error("Habit not found");
       if (existing.status && existing.status !== "private") {
         throw new Error(`Habit is already ${existing.status} — only private habits can be submitted for review.`);
       }
       const updated: Habit = { ...existing, status: "in_review" };
-      await idb.put(STORE, updated);
+      await idb.putStrict(STORE, updated);
       return updated;
     },
     onSuccess: (habit) => {
       void queryClient.invalidateQueries({ queryKey });
       toast({
-        title: "Submitted for review",
-        description: `"${habit.newRoutine}" is now visible to moderators.`,
+        title: "Saved for review",
+        description: `"${habit.newRoutine}" is marked for review on this device only. It has not been sent to a moderation team.`,
       });
     },
     onError: (err: Error) => {
@@ -199,66 +165,16 @@ export function useHabits() {
   });
 
   /**
-   * Approve and publish a habit. Changes status from 'in_review' →
-   * 'published', sets publishedAt + reviewerId, AND upserts the habit
-   * to Supabase so other users can find it via /api/v1/habits/search.
-   *
-   * Only callable by moderators (the UI must gate this).
+   * Publishing is paused until moderation permissions and the deployed
+   * habits schema are verified by the server. Never change a local record
+   * to "published" based on a client-supplied reviewer identity.
    */
   const approveAndPublish = useMutation({
-    mutationFn: async (input: {
-      habitId: string;
-      reviewerId: string;
-    }): Promise<Habit> => {
-      const existing = await idb.get<Habit>(STORE, input.habitId);
-      if (!existing) throw new Error("Habit not found");
-      if (existing.status && existing.status !== "in_review") {
-        throw new Error(`Habit is ${existing.status} — only in_review habits can be approved.`);
-      }
-      const updated: Habit = {
-        ...existing,
-        status: "published",
-        reviewerId: input.reviewerId,
-        publishedAt: Date.now(),
-      };
-      await idb.put(STORE, updated);
-
-      // Sync to Supabase so other users can find this habit in real time.
-      // NOTE: when VITE_API_BASE_URL is empty the URL is same-origin
-      // relative ("/api/v1/habits") — same as api-client.ts — so this
-      // ALWAYS runs in production behind the reverse proxy.
-      try {
-        const token = await getAuthToken().catch(() => null);
-        const response = await fetch(`${env.apiBaseUrl}/api/v1/habits`, {
-          method: "PUT",
-          headers: {
-            "Content-Type": "application/json",
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
-          body: JSON.stringify(toSupabaseRow(updated)),
-        });
-        if (!response.ok) {
-          console.warn(`Habit sync to Supabase failed: ${response.status}`);
-        }
-      } catch (err) {
-        console.warn("Habit sync to Supabase failed (network):", err);
-      }
-
-      return updated;
-    },
-    onSuccess: (habit) => {
-      void queryClient.invalidateQueries({ queryKey });
-      toast({
-        title: "Habit published",
-        description: `"${habit.newRoutine}" is now public and searchable by other users building brains.`,
-      });
+    mutationFn: async (_input: { habitId: string; reviewerId: string }): Promise<Habit> => {
+      throw new Error("Habit publishing is temporarily unavailable until server-side moderation is verified.");
     },
     onError: (err: Error) => {
-      toast({
-        title: "Could not publish",
-        description: err.message,
-        variant: "destructive",
-      });
+      toast({ title: "Could not publish", description: err.message, variant: "destructive" });
     },
   });
 
@@ -268,45 +184,16 @@ export function useHabits() {
    * into their own brain — they can find any published habit by any author.
    */
   const searchPublic = useMutation({
-    mutationFn: async (input: {
-      query: string;
-      topic?: string;
-      limit?: number;
-    }): Promise<PublicHabitSearchResult[]> => {
-      // Server-first search (same-origin when VITE_API_BASE_URL is empty,
-      // exactly like api-client.ts). Falls back to local IDB results when
-      // the server is unreachable so the UI still works offline.
-      const params = new URLSearchParams({ q: input.query });
-      if (input.topic) params.set("topic", input.topic);
-      if (input.limit) params.set("limit", String(input.limit));
-
-      try {
-        const response = await fetch(`${env.apiBaseUrl}/api/v1/habits/search?${params}`);
-        if (!response.ok) {
-          throw new Error(`Search failed: ${response.status}`);
-        }
-        const data = await response.json();
-        return Array.isArray(data.results) ? data.results : [];
-      } catch (err) {
-        console.warn("Public habit search fell back to local results:", err);
-        const local = await idb.getAll<Habit>(STORE);
-        const q = input.query.toLowerCase();
-        return local
-          .filter((h) => h.status === "published")
-          .filter((h) => !q || h.newRoutine.toLowerCase().includes(q) || h.anchorHabit.toLowerCase().includes(q) || h.reward.toLowerCase().includes(q))
-          .filter((h) => !input.topic || h.topic === input.topic)
-          .slice(0, input.limit ?? 20)
-          .map((h) => ({
-            id: h.id,
-            new_routine: h.newRoutine,
-            anchor_habit: h.anchorHabit,
-            timing: h.timing,
-            reward: h.reward,
-            topic: h.topic,
-            target_streak: h.targetStreak,
-            author_name: h.authorName ?? "Anonymous",
-          }));
-      }
+    mutationFn: async (input: { query: string; topic?: string; limit?: number }): Promise<PublicHabitSearchResult[]> => {
+      const query = input.query.trim();
+      if (!query || query.length > 120) throw new Error("Enter a search term up to 120 characters.");
+      const params = new URLSearchParams({ q: query });
+      if (input.limit !== undefined) params.set("limit", String(input.limit));
+      const response = await fetch(env.apiBaseUrl + "/api/v1/habits/search?" + params.toString());
+      if (!response.ok) throw new Error("Habit search is temporarily unavailable.");
+      const data = await response.json() as { results?: PublicHabitSearchResult[] };
+      const results = Array.isArray(data.results) ? data.results : [];
+      return input.topic ? results.filter((habit) => habit.topic === input.topic) : results;
     },
   });
 
@@ -318,8 +205,9 @@ export function useHabits() {
    */
   const markCompletedToday = useMutation({
     mutationFn: async (habitId: string): Promise<Habit | null> => {
-      const existing = await idb.get<Habit>(STORE, habitId);
-      if (!existing) return null;
+      if (!ownerId) throw new Error("Sign in or continue as a guest before updating a habit.");
+      const existing = await idb.getStrict<Habit>(STORE, habitId);
+      if (!existing || existing.authorId !== ownerId) throw new Error("Habit not found");
       const today = new Date().toISOString().slice(0, 10);
       if (existing.completionLog.includes(today)) {
         return existing;
@@ -328,7 +216,7 @@ export function useHabits() {
         ...existing,
         completionLog: [...existing.completionLog, today],
       };
-      await idb.put(STORE, updated);
+      await idb.putStrict(STORE, updated);
       return updated;
     },
     onSuccess: () => {
@@ -339,7 +227,10 @@ export function useHabits() {
   /** Delete a habit (only the author should call this). */
   const deleteHabit = useMutation({
     mutationFn: async (habitId: string): Promise<void> => {
-      await idb.delete(STORE, habitId);
+      if (!ownerId) throw new Error("Sign in or continue as a guest before deleting a habit.");
+      const existing = await idb.getStrict<Habit>(STORE, habitId);
+      if (!existing || existing.authorId !== ownerId) throw new Error("Habit not found");
+      await idb.deleteStrict(STORE, habitId);
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey });

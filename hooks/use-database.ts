@@ -1,7 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "../auth/AuthContext";
 import { idb } from "@/lib/db";
-import { getAnalyticsEvents } from "@/lib/analytics";
-import { rankBrainsByLocalSignals } from "@/lib/recommendations";
 import { Brain, Node, BrainData } from "@/lib/types";
 import { env } from "@/lib/env";
 import { listBrains, isBrainsError } from "@/lib/api/brains";
@@ -16,101 +15,105 @@ const generateId = () => crypto.randomUUID();
 
 // Module-level guard so concurrent `useDatabase` mounts in the same JS
 // context don't both try to seed IDB at once.
-let seedInProgress = false;
+const seedInProgress = new Set<string>();
+const LEGACY_DEVELOPMENT_BRAIN_TITLES = new Set([
+  "Solar Panel Installation Expert",
+  "Medical Triage - Fever Pathway",
+]);
+function isVisibleLocalBrain(brain: Brain): boolean {
+  return import.meta.env.DEV ||
+    (brain.isDevelopmentSample !== true && !LEGACY_DEVELOPMENT_BRAIN_TITLES.has(brain.title));
+}
 
 export function useDatabase() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
+  const queryKey = ["brains", ownerId ?? "signed-out"];
 
   const { data: brains = [], isLoading } = useQuery<Brain[]>({
-    queryKey: ["brains"],
-    placeholderData: (previous) => previous,
+    queryKey,
+    // Do not reuse another account's previous result while an owner-specific
+    // Brain query is loading after sign-out/sign-in.
     staleTime: 60_000,
     queryFn: async () => {
-      const cached = await idb.getAll<Brain>("brains");
+      if (!ownerId) return [];
+      const stored = await idb.getAllStrict<Brain & { __cloudMetadataOnly?: boolean }>("brains");
+      const localBrains = stored.filter((brain) => brain.localOwnerId === ownerId && !brain.__cloudMetadataOnly && isVisibleLocalBrain(brain));
 
-      // Seed starter content on a fresh device. Guard against concurrent
-      // mounts racing to seed — the in-memory flag prevents double-seeding
-      // within the same JS context, and the IDB recheck after acquiring the
-      // flag prevents a parallel mount from inserting duplicate seeds.
-      if (cached.length === 0 && !seedInProgress) {
-        seedInProgress = true;
+      if (import.meta.env.DEV && localBrains.length === 0 && !seedInProgress.has(ownerId)) {
+        seedInProgress.add(ownerId);
         try {
-          const recheck = await idb.getAll<Brain>("brains");
-          if (recheck.length === 0) {
-            await seedDatabase();
+          const recheck = await idb.getAllStrict<Brain & { __cloudMetadataOnly?: boolean }>("brains");
+          if (!recheck.some((brain) => brain.localOwnerId === ownerId && !brain.__cloudMetadataOnly && isVisibleLocalBrain(brain))) {
+            await seedDatabase(ownerId);
           }
         } finally {
-          seedInProgress = false;
+          seedInProgress.delete(ownerId);
         }
       }
-      const localBrains = await idb.getAll<Brain>("brains");
+      const ownedLocalBrains = (await idb.getAllStrict<Brain & { __cloudMetadataOnly?: boolean }>("brains"))
+        .filter((brain) =>
+          brain.localOwnerId === ownerId &&
+          !brain.__cloudMetadataOnly &&
+          isVisibleLocalBrain(brain)
+        );
 
-      // Same-origin API when VITE_API_BASE_URL is empty — see lib/env.ts.
-      if (!env.apiEnabled) {
-        const events = await getAnalyticsEvents();
-        return rankBrainsByLocalSignals(localBrains, events);
-      }
+      if (!env.apiEnabled) return ownedLocalBrains;
 
       try {
-        // Signed-in users see their own brains; guests see public ones.
         const token = await getAuthToken();
         const response = await listBrains({ mine: Boolean(token), limit: 100, authToken: token });
-
-        // Cache cloud brains, preserving any local-only (seeded/offline) brains.
-        if (response.brains.length > 0) {
-          await idb.cacheNewBrains(response.brains);
-        }
-        const merged = mergeCloudWithLocal(response.brains, await idb.getAll<Brain>("brains"));
-        const events = await getAnalyticsEvents();
-        return rankBrainsByLocalSignals(merged, events);
+        // Keep cloud results in the query cache only. Persisting a cloud
+        // stub without a verified device owner would make it look locally owned.
+        // Only server-filtered results and locally owned records are merged.
+        return mergeCloudWithLocal(response.brains, ownedLocalBrains);
       } catch (error) {
         if (isBrainsError(error, 401)) {
-          // Token issue — fall back to public + local.
           try {
             const response = await listBrains({ mine: false, limit: 100 });
-            if (response.brains.length > 0) {
-              await idb.cacheNewBrains(response.brains);
-            }
-            const merged = mergeCloudWithLocal(response.brains, await idb.getAll<Brain>("brains"));
-            const events = await getAnalyticsEvents();
-            return rankBrainsByLocalSignals(merged, events);
+            return mergeCloudWithLocal(response.brains, ownedLocalBrains);
           } catch {
-            // fall through to local
+            return ownedLocalBrains;
           }
         }
-        const events = await getAnalyticsEvents();
-        return rankBrainsByLocalSignals(localBrains, events);
+        return ownedLocalBrains;
       }
     },
   });
-
-  const getBrainData = loadBrainData;
+  const getBrainData = (brainId: string) => {
+    if (!ownerId) return Promise.reject(new Error("Sign in or continue as a guest before opening a brain."));
+    return loadBrainData(brainId, ownerId);
+  };
 
   const saveBrainDataMutation = useMutation({
     mutationFn: async (data: BrainData) => {
       // Local-first data must be committed together; cache-style no-op writes
       // would otherwise report success even when IndexedDB is unavailable.
-      await idb.saveBrainWithNodes(data.brain, data.nodes);
-
-      // This store is not account-scoped and has no server-confirmed version.
-      // Never publish an edit under the account that happens to be signed in.
-      toast({ title: "Saved on this device", description: "Cloud saving is paused. Keep this device's data; this edit is not backed up to the cloud." });
+      if (!ownerId) throw new Error("Sign in or continue as a guest before saving a brain.");
+      const ownedBrain = { ...data.brain, localOwnerId: ownerId };
+      await idb.saveBrainWithNodes(ownedBrain, data.nodes, ownerId);
+      toast({ title: "Saved on this device", description: "This brain is private to the active account on this browser. Cloud saving and backup are paused." });
     },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["brains"] });
+      void queryClient.invalidateQueries({ queryKey });
     },
   });
 
   const deleteBrainMutation = useMutation({
-    mutationFn: deleteBrainData,
+    mutationFn: async (brainId: string) => {
+      if (!ownerId) throw new Error("Sign in or continue as a guest before deleting a brain.");
+      return deleteBrainData(brainId, ownerId);
+    },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["brains"] });
+      void queryClient.invalidateQueries({ queryKey });
     },
   });
 
   const exportData = async () => {
-    const exportObj = await collectLocalBrainExport();
+    if (!ownerId) throw new Error("Sign in or continue as a guest before exporting local brains.");
+    const exportObj = await collectLocalBrainExport(undefined, ownerId);
     const blob = new Blob([JSON.stringify(exportObj, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -127,11 +130,11 @@ export function useDatabase() {
     saveBrainData: saveBrainDataMutation.mutateAsync,
     deleteBrain: deleteBrainMutation.mutateAsync,
     exportData,
-    refresh: () => queryClient.invalidateQueries({ queryKey: ["brains"] }),
+    refresh: () => queryClient.invalidateQueries({ queryKey }),
   };
 }
 
-async function seedDatabase() {
+async function seedDatabase(ownerId: string) {
   const b1Id = generateId();
   const b1n1Id = generateId();
   const b1n2Id = generateId();
@@ -141,6 +144,8 @@ async function seedDatabase() {
 
   const brain1: Brain = {
     id: b1Id,
+    isDevelopmentSample: true,
+    localOwnerId: ownerId,
     title: "Solar Panel Installation Expert",
     category: "Renewable Energy, China Solars, Large Scale",
     description: "Binary diagnostic for mounting, tilt, and wind load decisions for professional installers.",
@@ -165,6 +170,8 @@ async function seedDatabase() {
 
   const brain2: Brain = {
     id: b2Id,
+    isDevelopmentSample: true,
+    localOwnerId: ownerId,
     title: "Medical Triage - Fever Pathway",
     category: "Medical, Primary Care",
     description: "Simple yes/no triage for adult fever to guide next steps (educational only).",
@@ -180,6 +187,11 @@ async function seedDatabase() {
     { id: b2n5Id, brain_id: b2Id, node_type: "outcome", result_text: "Home care", next_steps: "Rest, fluids, paracetamol as directed, recheck in 24h." },
   ];
 
-  await idb.putAll("brains", [brain1, brain2]);
-  await idb.putAll("nodes", [...brain1Nodes, ...brain2Nodes]);
+  await idb.putAllStrict("brains", [brain1, brain2]);
+  const ownedNodes = [...brain1Nodes, ...brain2Nodes].map((node) => ({
+    ...node,
+    isDevelopmentSample: true,
+    localOwnerId: ownerId,
+  }));
+  await idb.putAllStrict("nodes", ownedNodes);
 }

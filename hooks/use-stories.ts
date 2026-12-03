@@ -1,59 +1,64 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Story } from "@/lib/types";
 import { idb } from "@/lib/db";
+import { storiesForOwner } from "@/lib/story-owner-scope";
 
-export function useStories() {
-  const [stories, setStories] = useState<Story[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+interface StoryState {
+  ownerId: string | null;
+  items: Story[];
+}
+
+export function useStories(ownerId?: string) {
+  const activeOwner = ownerId ?? null;
+  const [state, setState] = useState<StoryState>({ ownerId: activeOwner, items: [] });
+  const [isLoading, setIsLoading] = useState(Boolean(activeOwner));
+  const ownerRef = useRef<string | null>(activeOwner);
 
   useEffect(() => {
-    let cancelled = false;
-    const load = async () => {
-      try {
-        const allStories = await idb.getAll<Story>("stories");
-        if (cancelled) return;
-        const now = Date.now();
-        const activeStories = allStories.filter(s => s.expiresAt > now);
-        activeStories.sort((a, b) => {
-          if (a.isViewed === b.isViewed) {
-            return b.createdAt - a.createdAt;
-          }
-          return a.isViewed ? 1 : -1;
-        });
-        if (!cancelled) setStories(activeStories);
-      } catch (e) {
-        console.error("Failed to load stories", e);
-      } finally {
-        if (!cancelled) setIsLoading(false);
-      }
-    };
-    void load();
-    return () => { cancelled = true; };
-  }, []);
+    ownerRef.current = activeOwner;
+  }, [activeOwner]);
 
-  // Keep a loadStories function for addStory + refresh (external callers).
-  const loadStories = async () => {
+  // A previous account's records are never rendered during an account switch,
+  // even while the next account's IndexedDB read is still pending.
+  const stories = state.ownerId === activeOwner && activeOwner ? state.items : [];
+
+  const loadStories = useCallback(async () => {
+    const requestedOwner = activeOwner;
+    if (!requestedOwner) {
+      setState({ ownerId: null, items: [] });
+      setIsLoading(false);
+      return;
+    }
+    setIsLoading(true);
     try {
       const allStories = await idb.getAll<Story>("stories");
-      const now = Date.now();
-      const activeStories = allStories.filter(s => s.expiresAt > now);
+      const activeStories = storiesForOwner(allStories, requestedOwner);
       activeStories.sort((a, b) => {
-        if (a.isViewed === b.isViewed) {
-          return b.createdAt - a.createdAt;
-        }
+        if (a.isViewed === b.isViewed) return b.createdAt - a.createdAt;
         return a.isViewed ? 1 : -1;
       });
-      setStories(activeStories);
-    } catch (e) {
-      console.error("Failed to load stories", e);
+      if (ownerRef.current === requestedOwner) {
+        setState({ ownerId: requestedOwner, items: activeStories });
+      }
+    } catch (error) {
+      if (ownerRef.current === requestedOwner) {
+        setState({ ownerId: requestedOwner, items: [] });
+      }
+      console.error("Failed to load Stories for the active account", error);
+    } finally {
+      if (ownerRef.current === requestedOwner) setIsLoading(false);
     }
-  };
+  }, [activeOwner]);
+
+  useEffect(() => {
+    // The callback awaits IndexedDB before committing owner-scoped state.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadStories();
+  }, [loadStories]);
 
   const addStory = async (storyInput: Omit<Story, "id" | "createdAt" | "expiresAt">) => {
-    // Validate required fields — without this, a story with no userId
-    // or authorName gets persisted and crashes the StoriesBar renderer
-    // (which assumes every story has an authorName).
-    if (!storyInput.userId) throw new Error("userId is required");
+    if (!activeOwner) throw new Error("Sign in before creating a Story.");
+    if (storyInput.userId !== activeOwner) throw new Error("Story owner does not match the active account.");
     if (!storyInput.authorName) throw new Error("authorName is required");
     if (!storyInput.type || (storyInput.type !== "note" && storyInput.type !== "media")) {
       throw new Error('type must be "note" or "media"');
@@ -62,35 +67,29 @@ export function useStories() {
       ...storyInput,
       id: crypto.randomUUID(),
       createdAt: Date.now(),
-      expiresAt: Date.now() + 24 * 60 * 60 * 1000, // 24 hours
-      isViewed: false
+      expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+      isViewed: false,
     };
     await idb.putStrict("stories", newStory);
     await loadStories();
   };
 
   const markAsViewed = useCallback(async (id: string) => {
-    const story = await idb.get<Story>("stories", id);
-    if (story) {
-      await idb.put("stories", { ...story, isViewed: true });
-      // Direct in-place state update WITHOUT re-sorting. The previous
-      // version re-sorted the array which changed index positions and
-      // caused the StoriesBar viewer to jump to a different user's story
-      // when a story was marked as viewed mid-view (audit Task ID 3,
-      // finding A.5). The thumbnail order will update naturally when
-      // `orderedUserIds` recomputes from this updated `stories` array,
-      // but the viewer's `userIdx` stays valid because the array
-      // reference only changes at the updated element — the relative
-      // order of the OTHER elements is preserved.
-      setStories(prev => prev.map(s => s.id === id ? { ...s, isViewed: true } : s));
-    }
-  }, []);
+    if (!activeOwner) return;
+    const story = await idb.getStrict<Story>("stories", id);
+    if (!story || story.userId !== activeOwner) return;
+    const updated = { ...story, isViewed: true };
+    await idb.putStrict("stories", updated);
+    setState((previous) => previous.ownerId === activeOwner
+      ? { ...previous, items: previous.items.map((item) => item.id === id ? updated : item) }
+      : previous);
+  }, [activeOwner]);
 
   return {
     stories,
     isLoading,
     addStory,
     markAsViewed,
-    refresh: loadStories
+    refresh: loadStories,
   };
 }

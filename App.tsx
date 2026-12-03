@@ -12,8 +12,8 @@ import { useRouteAnalytics, useSessionAnalytics } from "@/hooks/use-analytics";
 import { AuthProvider } from "@/components/auth/AuthContext";
 import { Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { Topic } from "@/lib/types";
 import { idb } from "@/lib/db";
-import { Post, Topic, Brain } from "@/lib/types";
 import NotFound from "@/pages/not-found";
 import { reportError } from "@/lib/error-monitor";
 import { safeStorage } from "@/lib/safe-storage";
@@ -75,15 +75,6 @@ function usePrefetch() {
   const queryClient = useQueryClient();
 
   useEffect(() => {
-    // Prefetch posts
-    queryClient.prefetchQuery({
-      queryKey: ["posts"],
-      queryFn: async () => {
-        const allPosts = await idb.getAll<Post>("posts");
-        return allPosts.sort((a, b) => b.createdAt - a.createdAt);
-      }
-    });
-
     // Prefetch topics
     queryClient.prefetchQuery({
       queryKey: ["topics"],
@@ -97,14 +88,6 @@ function usePrefetch() {
       }
     });
 
-    // Prefetch brains
-    queryClient.prefetchQuery({
-      queryKey: ["brains"],
-      queryFn: async () => {
-        const allBrains = await idb.getAll<Brain>("brains");
-        return allBrains;
-      }
-    });
   }, [queryClient]);
 }
 

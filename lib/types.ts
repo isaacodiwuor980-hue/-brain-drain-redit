@@ -63,6 +63,10 @@ export type BrainType = "knowledge" | "method" | "project" | "decision";
 
 export interface Brain {
   id: string;
+  /** Marks seeded preview content; production readers keep it out of user feeds. */
+  isDevelopmentSample?: boolean;
+  /** Device-local owner; unowned legacy brains are retained but not exposed to accounts. */
+  localOwnerId?: string;
   title: string;
   category: string;
   description: string;
@@ -87,6 +91,9 @@ export interface Brain {
 
 export interface Node {
   id: string;
+  isDevelopmentSample?: boolean;
+  /** Device-local owner; nodes without an owner are not treated as editable account data. */
+  localOwnerId?: string;
   brain_id: string;
   node_type: "question" | "outcome";
   question_text?: string;
@@ -112,6 +119,9 @@ export interface Node {
 
 export interface Conversation {
   id: string;
+  isDevelopmentSample?: boolean;
+  /** Local-device owner; legacy unowned conversations are withheld. */
+  localOwnerId?: string;
   participantIds: string[];
   lastMessage: string;
   lastMessageAt: number;
@@ -132,6 +142,9 @@ export interface Conversation {
 
 export interface Message {
   id: string;
+  isDevelopmentSample?: boolean;
+  /** Local-device owner; legacy unowned messages are withheld. */
+  localOwnerId?: string;
   conversationId: string;
   senderId: string;
   content: string;
@@ -140,6 +153,9 @@ export interface Message {
 
 export interface Notification {
   id: string;
+  isDevelopmentSample?: boolean;
+  /** Local-device owner; legacy unowned notifications are withheld. */
+  localOwnerId?: string;
   type: "reply" | "mention" | "reaction" | "brain_run";
   actorName: string;
   content: string;
@@ -154,6 +170,8 @@ export interface Comment {
   parentId: string | null;
   authorName: string;
   authorId?: string;
+  /** Device-local ownership boundary; legacy records without it are withheld. */
+  localOwnerId?: string;
   content: string;
   reactions: Record<string, number>;
   createdAt: number;
@@ -266,6 +284,8 @@ export interface PostEvent {
 
 export interface Post {
   id: string;
+  /** Device-local owner; legacy unowned drafts remain stored but hidden. */
+  localOwnerId?: string;
   userId: string;
   topicId: string;
   title?: string; // Add title for Reddit-style posts
@@ -450,6 +470,9 @@ export interface MissionAttachment {
 
 export interface Mission {
   id: string;
+  isDevelopmentSample?: boolean;
+  /** Device-local owner; legacy unowned records are retained but withheld. */
+  localOwnerId?: string;
   title: string;
   description: string;
   category: MissionCategory;
@@ -468,6 +491,9 @@ export interface Mission {
 }
 export interface Milestone {
   id: string;
+  isDevelopmentSample?: boolean;
+  /** Device-local owner; legacy unowned records are retained but withheld. */
+  localOwnerId?: string;
   missionId: string;
   title: string;
   completed: boolean;
@@ -519,6 +545,8 @@ export interface QuizQuestion {
 
 export interface Reputation {
   id: "me";
+  /** Device-local owner; legacy unowned values are withheld from accounts. */
+  localOwnerId?: string;
   xp: number;
   level: number; // 1-100, calculated from xp
   streak: number; // consecutive active days
@@ -530,6 +558,8 @@ export interface Reputation {
 }
 export interface XPEvent {
   id: string;
+  /** Device-local owner; legacy unowned events are withheld from accounts. */
+  localOwnerId?: string;
   type: "mission_created" | "milestone_completed" | "mission_completed" | "brain_created" | "check_in" | "post_created" | "comment" | "brain_shared" | "vote_bonus";
   xpGained: number;
   description: string;
@@ -537,6 +567,8 @@ export interface XPEvent {
 }
 export interface CircleCheckIn {
   id: string;
+  /** Device-local owner; legacy unowned check-ins are withheld. */
+  localOwnerId?: string;
   circleId: string;
   userId: string;
   message: string;
@@ -614,6 +646,9 @@ export interface PathwayMilestone {
 
 export interface Community {
   id: string;
+  isDevelopmentSample?: boolean;
+  /** Local-device owner for locally managed Circles; not a server membership ID. */
+  localOwnerId?: string;
   name: string;
   description: string;
   image?: string;
@@ -704,6 +739,8 @@ export interface UserProfile {
 }
 
 export interface AppSettings {
+  /** Device-local owner; legacy unowned settings are retained but withheld. */
+  localOwnerId?: string;
   theme: "light" | "dark" | "system";
   notificationsEnabled: boolean;
 }

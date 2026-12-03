@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from "react";
+import { useAuth } from "@/components/auth/AuthContext";
 import {
   useInfiniteQuery,
   useMutation,
@@ -67,6 +68,8 @@ export function shouldSurfaceFeedError(error: unknown): boolean {
 
 export function useSocial(mode: "foryou" | "following" = "foryou", topicId: string | null = null) {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
   const onlineStatus = useOnlineStatus();
   const { toast } = useToast();
 
@@ -78,7 +81,7 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
   const [feedFailed, setFeedFailed] = useState(false);
 
   const query = useInfiniteQuery<FeedPage>({
-    queryKey: ["posts", mode, topicId, "cursor-v1"],
+    queryKey: ["posts", ownerId ?? "signed-out", mode, topicId, "cursor-v1"],
     staleTime: 30_000,
     initialPageParam: null as FeedCursor | null,
     queryFn: async ({ pageParam, signal }) => {
@@ -147,9 +150,12 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
   const addPostMutation = useMutation({
     // Do not insert unverified local drafts into a shared feed cache.
     mutationFn: async (post: Post) => {
-      // Persist the draft without exposing it as a verified feed item.
-      await idb.putStrict("posts", post);
-      await trackEvent("post_created", {
+      if (!ownerId) throw new Error("Sign in or continue as a guest before creating a local post.");
+      // A draft must be bound to the session that is active at its creation.
+      // It is kept out of shared feed caches until the server confirms publication.
+      const ownedPost = { ...post, localOwnerId: ownerId };
+      await idb.putStrict("posts", ownedPost);
+      void trackEvent("post_created", {
         postId: post.id,
         topicId: post.topicId,
         hasBrain: Boolean(post.brainId),
@@ -157,7 +163,7 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
         postType: post.postType || "post",
         mediaCount: post.mediaUrls?.length || 0,
         contentLength: post.content.length,
-      });
+      }).catch(() => undefined);
 
       // Same-origin API when VITE_API_BASE_URL is empty — see lib/env.ts.
       if (!env.apiEnabled) return;

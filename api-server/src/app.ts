@@ -1,7 +1,7 @@
 import express, { type Express } from "express";
 import cors from "cors";
 import pinoHttp from "pino-http";
-import router from "./routes";
+import router from "./routes/index";
 import { logger } from "./lib/logger";
 import { config } from "./lib/config";
 import { createRateLimiter } from "./lib/rate-limit";
@@ -25,14 +25,14 @@ if (/^\d+$/.test(tpRaw)) {
   app.set("trust proxy", tpRaw);
 }
 
-// Baseline security headers for all API responses.
-// X-Frame-Options: ALLOWALL — needed because the space-z.ai preview
-// environment embeds the app in an iframe on a different subdomain.
-// The CSP frame-ancestors directive (set in server.ts) is the authoritative
-// clickjacking control; this legacy header must not block legitimate iframes.
+// API responses are not embeddable documents. Use a valid restrictive
+// framing header in production; development preview framing is controlled by
+// the outer server's environment-specific CSP frame-ancestors directive.
 app.use((_req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("X-Frame-Options", "ALLOWALL");
+  res.setHeader("Content-Security-Policy", `frame-ancestors ${config.frameAncestors.join(" ")};`);
+  if (config.nodeEnv === "production") res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  else res.removeHeader("X-Frame-Options");
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader("X-DNS-Prefetch-Control", "off");
   res.removeHeader("X-Powered-By");

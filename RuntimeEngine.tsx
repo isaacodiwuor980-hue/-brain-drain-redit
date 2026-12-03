@@ -14,6 +14,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useToast } from "@/hooks/use-toast";
 import { trackEvent } from "@/lib/analytics";
 import { triggerHaptic } from "@/lib/device";
+import { useAuth } from "@/components/auth/AuthContext";
 
 interface RuntimeEngineProps {
   brain: Brain | null;
@@ -23,6 +24,8 @@ interface RuntimeEngineProps {
 
 export function RuntimeEngine({ brain, isOpen, onClose }: RuntimeEngineProps) {
   const [, setLocation] = useLocation();
+  const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
   const [nodes, setNodes] = useState<Node[]>([]);
   const [loadState, setLoadState] = useState<{ id: string; error?: string } | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -70,7 +73,7 @@ export function RuntimeEngine({ brain, isOpen, onClose }: RuntimeEngineProps) {
   useEffect(() => {
     if (!brain || !isOpen) return;
     let cancelled = false;
-    loadBrainData(brain.id).then((data) => {
+    loadBrainData(brain.id, ownerId ?? "").then((data) => {
       if (cancelled) return;
       if (!data) throw new Error("Brain data is unavailable on this device.");
       setNodes(data.nodes);
@@ -85,7 +88,7 @@ export function RuntimeEngine({ brain, isOpen, onClose }: RuntimeEngineProps) {
       setLoadState({ id: brain.id, error: error instanceof Error ? error.message : "Could not load brain data." });
     });
     return () => { cancelled = true; };
-  }, [brain, isOpen, loadAttempt]);
+  }, [brain, isOpen, loadAttempt, ownerId]);
 
   const currentNode = nodes.find(n => n.id === currentNodeId);
   // Detect the "brain has no nodes at all" case so we can show a helpful

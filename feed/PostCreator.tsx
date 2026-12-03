@@ -535,7 +535,10 @@ export function PostCreator({
 
   const handleBrainSave = async (data: BrainData) => {
     try {
-      await idb.saveBrainWithNodes(data.brain, data.nodes);
+      const ownerId = user?.uid ?? user?.id;
+      if (!ownerId) throw new Error("Sign in or continue as a guest before attaching a brain.");
+      const ownedBrain = { ...data.brain, localOwnerId: ownerId };
+      await idb.saveBrainWithNodes(ownedBrain, data.nodes, ownerId);
       setAttachedBrainId(data.brain.id);
       setIsWizardOpen(false);
       toast({

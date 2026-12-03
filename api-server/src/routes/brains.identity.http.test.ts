@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import express from "express";
 import type { Server } from "node:http";
-const db = vi.hoisted(() => ({ getOne: vi.fn(), get: vi.fn(), rpc: vi.fn(), delete: vi.fn(), isConfigured: vi.fn(() => true) }));
+const db = vi.hoisted(() => ({ getOne: vi.fn(), get: vi.fn(), rpc: vi.fn(), delete: vi.fn(), deleteMatchingIds: vi.fn(), isConfigured: vi.fn(() => true) }));
 vi.mock("../lib/supabase", () => ({ supabase: db, SupabaseError: class extends Error { constructor(message: string, public status: number, public body?: unknown) { super(message); } } }));
 vi.mock("../middleware/auth", () => ({
   requireAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
@@ -38,7 +38,7 @@ beforeEach(() => {
     if (table === "brains") return brain;
     return null;
   });
-  db.get.mockResolvedValue([]); db.delete.mockResolvedValue(undefined);
+  db.get.mockResolvedValue([]); db.delete.mockResolvedValue(undefined); db.deleteMatchingIds.mockResolvedValue(["brain1"]);
   db.rpc.mockImplementation(async (name: string, args: {p_uid?: string; p_id?: string}) => {
     if (name === "read_brain_detail_v2") return args.p_uid === a ? { brain, nodes: [] } : null;
     return { created: true, nodeCount: 0, brain };
@@ -93,12 +93,18 @@ describe("brain routes with mocked identity and database", () => {
     expect((await remove({...auth("alice"), "x-test-auth-time": "missing"})).status).toBe(403);
     expect((await remove({...auth("alice"), "x-test-auth-time": String(Math.floor(Date.now() / 1000) - 301)})).status).toBe(403);
     expect((await remove({...auth("alice"), "x-test-auth-time": String(Math.floor(Date.now() / 1000) + 60)})).status).toBe(403);
-    expect(db.getOne).not.toHaveBeenCalled(); expect(db.delete).not.toHaveBeenCalled();
+    expect(db.getOne).not.toHaveBeenCalled(); expect(db.delete).not.toHaveBeenCalled(); expect(db.deleteMatchingIds).not.toHaveBeenCalled();
+  });
+  it("does not report a successful delete when ownership changes before the write", async () => {
+    db.deleteMatchingIds.mockResolvedValueOnce([]);
+    const response = await fetch(`${base}/api/brains/brain1`, { method: "DELETE", headers: auth("alice") });
+    expect(response.status).toBe(404);
+    expect(db.deleteMatchingIds).toHaveBeenCalledWith("brains", { id: "brain1", author_id: a });
   });
   it("only deletes for mapped owner and scopes the write", async () => {
     expect((await fetch(`${base}/api/brains/brain1`, { method: "DELETE", headers: auth("bob") })).status).toBe(403);
-    expect(db.delete).not.toHaveBeenCalled();
+    expect(db.deleteMatchingIds).not.toHaveBeenCalled();
     expect((await fetch(`${base}/api/brains/brain1`, { method: "DELETE", headers: auth("alice") })).status).toBe(204);
-    expect(db.delete).toHaveBeenCalledWith("brains", { id: "brain1", author_id: a });
+    expect(db.deleteMatchingIds).toHaveBeenCalledWith("brains", { id: "brain1", author_id: a });
   });
 });

@@ -1,81 +1,145 @@
-# ═══════════════════════════════════════════════════════════════════════════
-# Brain Drain — CI/CD Pipeline
-# ═══════════════════════════════════════════════════════════════════════════
-# On every push/PR: install → lint → typecheck → test → audit → build.
-# On push to main: also build + push Docker image, then deploy (if secrets set).
+# Brain Drain — CI/CD pipeline
 #
-# Required repo secrets (Settings → Secrets and variables → Actions):
-#   - No secrets needed for CI to run. Deploy steps only execute if secrets exist.
+# Every branch and pull request is checked. The repository's default branch
+# is discovered from the GitHub event payload; do not hard-code "main".
+#
+# Automatic staging deployment is disabled unless repository variable
+# ENABLE_STAGING_DEPLOYMENT is explicitly set to "true", and a staging URL
+# and Render deploy hook are configured.
 
 name: CI
 
 on:
   push:
-    branches: [main]
+    branches: ["**"]
   pull_request:
-    branches: [main]
+  workflow_dispatch:
 
-# Cancel in-progress runs on the same branch when a new commit is pushed.
+permissions:
+  contents: read
+
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-verified-v2-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # ── Job 1: Quality gate ─────────────────────────────────────────────────
-  # Runs on every push/PR. Must pass before merge.
   quality:
-    name: Lint + Typecheck + Test + Build
+    name: Lint + Typecheck + Test + Audit + Build
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
           cache: npm
-
       - name: Install dependencies
-        run: npm ci --ignore-scripts
-
+        id: install
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Lint
+        if: always() && steps.install.outcome == 'success'
         run: npx eslint .
-
       - name: Typecheck
+        if: always() && steps.install.outcome == 'success'
         run: npm run typecheck
-
-      - name: Run tests
+      - name: Unit and integration tests
+        if: always() && steps.install.outcome == 'success'
         run: npm test
-
-      - name: Security audit (non-blocking)
-        run: npm audit --audit-level=high || true
-        continue-on-error: true
-
-      - name: Build
+      - name: Dependency security audit
+        if: always()
+        run: npm run security:audit
+      - name: Production build
+        id: build
+        if: always() && steps.install.outcome == 'success'
         run: npm run build
-
       - name: Upload build artifact
-        uses: actions/upload-artifact@v4
+        if: steps.build.outcome == 'success'
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: dist
           path: dist/
           retention-days: 7
 
-  # ── Job 2: Docker build ─────────────────────────────────────────────────
-  # Verifies the Dockerfile builds. Only runs on main branch.
-  docker:
-    name: Docker Build
+
+  e2e:
+    name: Browser E2E (Chromium + Firefox + WebKit)
     runs-on: ubuntu-latest
     needs: quality
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    timeout-minutes: 15
+    timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install browsers
+        run: npx playwright install --with-deps chromium firefox webkit
+      - name: Build isolated local-only application
+        env:
+          NODE_ENV: production
+          VITE_LOCAL_ONLY: "true"
+        run: npm run build
+      - name: Start production server
+        shell: bash
+        run: |
+          set -euo pipefail
+          NODE_ENV=production PORT=3000 VITE_LOCAL_ONLY=true node dist/server.cjs >/tmp/brain-drain-e2e.log 2>&1 &
+          echo $! > /tmp/brain-drain-e2e.pid
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:3000/api/healthz >/tmp/e2e-health.json; then
+              jq -e '.status == "ok"' /tmp/e2e-health.json
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Production server did not start for browser tests."
+          cat /tmp/brain-drain-e2e.log
+          exit 1
+      - name: Run browser tests
+        env:
+          CI: "true"
+          E2E_BASE_URL: http://127.0.0.1:3000
+        run: npm run test:e2e
+      - name: Capture browser-test server log
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p test-results
+          if [ -f /tmp/brain-drain-e2e.log ]; then
+            cp /tmp/brain-drain-e2e.log test-results/server.log
+          fi
+      - name: Upload browser-test diagnostics
+        if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: playwright-results
+          path: |
+            test-results/
+            playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Stop production server
+        if: always()
+        shell: bash
+        run: |
+          if [ -f /tmp/brain-drain-e2e.pid ]; then
+            kill "$(cat /tmp/brain-drain-e2e.pid)" 2>/dev/null || true
+          fi
 
+  docker:
+    name: Docker Build + Runtime Smoke Test
+    runs-on: ubuntu-latest
+    needs: quality
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
-
       - name: Build Docker image
         uses: docker/build-push-action@v6
         with:
@@ -86,41 +150,71 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
           load: true
-
-      - name: Smoke-test the image
+      - name: Smoke-test the container
+        shell: bash
         run: |
-          docker run -d --name smoke -p 3000:3000 \
+          set -euo pipefail
+          docker run -d --name brain-drain-smoke -p 3000:3000 \
             -e NODE_ENV=production -e PORT=3000 \
             brain-drain:ci-${{ github.sha }}
-          sleep 5
-          curl -sf http://localhost:3000/api/healthz | jq -e '.status == "ok"'
-          docker stop smoke || true
+          trap 'docker rm -f brain-drain-smoke >/dev/null 2>&1 || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --show-error http://127.0.0.1:3000/api/healthz >/tmp/health.json; then
+              jq -e '.status == "ok"' /tmp/health.json
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Container did not become healthy within 60 seconds."
+          docker logs brain-drain-smoke
+          exit 1
 
-  # ── Job 3: Deploy (staging) ─────────────────────────────────────────────
-  # Deploy to staging on every push to main. Requires deploy secrets.
-  # Adapt the deploy step to your hosting platform (Render, Railway, Fly, VPS).
   deploy-staging:
-    name: Deploy to Staging
+    name: Deploy + Verify Staging
     runs-on: ubuntu-latest
-    needs: [quality, docker]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [quality, docker, e2e]
+    if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && vars.ENABLE_STAGING_DEPLOYMENT == 'true' && vars.STAGING_BASE_URL != ''
     environment:
       name: staging
-      url: ${{ steps.deploy.outputs.url }}
-    timeout-minutes: 10
+      url: ${{ vars.STAGING_BASE_URL }}
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Deploy
+      - name: Trigger deployment
         id: deploy
         env:
-          # Set RENDER_DEPLOY_HOOK_URL in repo secrets to enable auto-deploy.
           RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+          STAGING_BASE_URL: ${{ vars.STAGING_BASE_URL }}
+        shell: bash
         run: |
+          set -euo pipefail
           if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
-            echo "RENDER_DEPLOY_HOOK_URL not set — skipping deploy."
-            echo "url=https://staging.braindrain.app" >> $GITHUB_OUTPUT
-            exit 0
+            echo "::error::Staging deployment is enabled but RENDER_DEPLOY_HOOK_URL is missing."
+            exit 1
           fi
-          curl -X POST "$RENDER_DEPLOY_HOOK_URL"
-          echo "url=https://staging.braindrain.app" >> $GITHUB_OUTPUT
+          if ! [[ "$STAGING_BASE_URL" =~ ^https:// ]]; then
+            echo "::error::STAGING_BASE_URL must be a valid HTTPS origin."
+            exit 1
+          fi
+          curl --fail --silent --show-error --retry 3 --retry-all-errors \
+            --connect-timeout 10 --max-time 60 -X POST \
+            "$RENDER_DEPLOY_HOOK_URL" --output /tmp/deploy-response.txt
+          echo "url=$STAGING_BASE_URL" >> "$GITHUB_OUTPUT"
+      - name: Verify deployed service readiness
+        env:
+          STAGING_BASE_URL: ${{ vars.STAGING_BASE_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent --show-error --connect-timeout 5 --max-time 10 \
+              "$STAGING_BASE_URL/api/ready" --output /tmp/readiness.json; then
+              if jq -e '.status == "ready" and .checks.supabase == "ok"' /tmp/readiness.json >/dev/null; then
+                echo "Staging API and Supabase readiness check passed."
+                exit 0
+              fi
+            fi
+            sleep 10
+          done
+          echo "::error::Staging did not pass API + Supabase readiness within 10 minutes."
+          if [ -f /tmp/readiness.json ]; then cat /tmp/readiness.json; fi
+          exit 1

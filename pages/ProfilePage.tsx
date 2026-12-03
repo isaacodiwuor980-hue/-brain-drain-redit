@@ -1,14 +1,15 @@
-import { useState, useMemo, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { Link, useLocation } from "wouter";
-import { ArrowLeft, Settings, MessageSquare, Network, Flame, Target, Trophy, Award, Activity, Brain, BookOpen, Compass, Star, Smile, BellOff, Calendar, Filter, Search, AtSign, QrCode, Link as LinkIcon, ExternalLink, UserPlus, Share2, Camera } from "lucide-react";
+import { ArrowLeft, Settings, MessageSquare, Network, Target, Activity, Brain, Star, Smile, BellOff, Calendar, Filter, Search, AtSign, QrCode, Link as LinkIcon, ExternalLink, UserPlus, Share2, Camera } from "lucide-react";
 import { useProfile } from "@/hooks/use-profile";
-import { useReputation } from "@/hooks/use-reputation";
 import { useMissions } from "@/hooks/use-missions";
+import { useAuth } from "@/components/auth/AuthContext";
+import { isGuestUser } from "@/lib/user-data";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
+import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
@@ -16,23 +17,12 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { EditProfileModal } from "@/profile/EditProfileModal";
-import { ProfileJourneyChart } from "@/profile/ProfileJourneyChart";
-import { LeaderboardModal } from "@/profile/LeaderboardModal";
 import { ProfileNote } from "@/profile/ProfileNote";
 import { UserProfile } from "@/lib/types";
 
-function getLevelTitle(level: number) {
-  if (level <= 5) return "Initiate";
-  if (level <= 15) return "Explorer";
-  if (level <= 30) return "Architect";
-  if (level <= 50) return "Specialist";
-  if (level <= 75) return "Master";
-  return "Legend";
-}
-
 export function ProfilePage() {
   const { profile, isLoading: profileLoading, updateProfile } = useProfile();
-  const { reputation, xpEvents, isLoading: repLoading } = useReputation();
+  const { user } = useAuth();
   const { missions, isLoading: missionsLoading } = useMissions();
   const { toast } = useToast();
   const [, setLocation] = useLocation();
@@ -42,30 +32,35 @@ export function ProfilePage() {
   // Task 13: refs for the hidden file inputs (avatar + cover upload).
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
+  const latestUserIdRef = useRef(user?.uid ?? null);
+  useEffect(() => {
+    latestUserIdRef.current = user?.uid ?? null;
+  }, [user?.uid]);
 
-  // Task 13: handle avatar/cover image upload. Reads the file as a data URL
-  // (local-first — no server upload needed) and persists it on the profile.
+  // Profile images are uploaded to the user's Storage namespace; Firestore
+  // stores only the resulting download URL, never a multi-megabyte data URL.
   const handleImageUpload = async (file: File, kind: "avatar" | "cover") => {
-    if (file.size > 2 * 1024 * 1024) {
-      toast({ title: "Image too large", description: "Please choose an image under 2MB.", variant: "destructive" });
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const dataUrl = reader.result as string;
-      try {
-        if (!profile) throw new Error("Your profile is not available yet.");
-        if (kind === "avatar") {
-          await updateProfile({ ...profile, avatarUrl: dataUrl });
-        } else {
-          await updateProfile({ ...profile, coverUrl: dataUrl });
-        }
-      } catch {
-        toast({ title: "Image not saved", description: "Could not save your profile image. Please try again.", variant: "destructive" });
+    try {
+      if (!profile || !user || isGuestUser(user) || user.uid !== profile.id) {
+        throw new Error("Sign in with a permanent account before uploading profile images.");
       }
-    };
-    reader.readAsDataURL(file);
+      const ownerId = user.uid;
+      const { uploadProfileImage } = await import("@/lib/firebase-storage");
+      const imageUrl = await uploadProfileImage(ownerId, kind, file);
+      if (latestUserIdRef.current !== ownerId) {
+        throw new Error("Your account changed during the image upload. The image was not attached to the new account.");
+      }
+      await updateProfile(kind === "avatar" ? { avatarUrl: imageUrl } : { coverUrl: imageUrl });
+      toast({ title: "Profile image saved", description: "The image was uploaded to your account." });
+    } catch (error) {
+      toast({
+        title: "Image not saved",
+        description: error instanceof Error ? error.message : "Could not upload your profile image. Please try again.",
+        variant: "destructive",
+      });
+    }
   };
+
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
   const [statusEmoji, setStatusEmoji] = useState("😎");
@@ -74,41 +69,11 @@ export function ProfilePage() {
 
   const searchParams = new URLSearchParams(window.location.search);
   const targetUserId = searchParams.get("userId");
-  const isCurrentUser = !targetUserId || targetUserId === "me" || (profile && targetUserId === profile.id);
+  const isCurrentUser = !targetUserId || targetUserId === "me" || Boolean(profile && targetUserId === profile.id);
 
-  // BUG FIX (React error #310 — "Rendered more hooks than during the previous
-  // render"): the early return for the loading state was previously ABOVE
-  // these two useMemo calls. When profileLoading flipped from true → false,
-  // the component suddenly called 2 MORE hooks → React error #310 → the
-  // RouteErrorBoundary caught it and redirected the user to the home feed.
-  // That's why /profile always bounced back to "/". The fix: call ALL hooks
-  // unconditionally, THEN do the early return.
-  //
-  // BUG FIX: useMemo the profile so Math.random values (follower/following
-  // counts for other users) are stable per userId — otherwise they flicker
-  // to different numbers on every re-render.
-  const currentProfile = useMemo(() => {
-    if (isCurrentUser) {
-      return profile || {
-        id: "current-user",
-        username: "@brainarchitect",
-        displayName: "Brain Builder",
-        bio: "Exploring the limits of logic graphs and social knowledge. Building tools for thought.",
-        followerCount: 1042,
-        followingCount: 350
-      };
-    }
-    return {
-      id: targetUserId || "other",
-      username: `@user_${(targetUserId || "anon").substring(0, 5)}`,
-      displayName: `User ${(targetUserId || "Anon").substring(0, 5)}`,
-      bio: "A fellow knowledge explorer in the network.",
-      // eslint-disable-next-line react-hooks/purity -- Math.random() inside useMemo generates stable mock follower count per targetUserId (deps include targetUserId); moving to state would flash a different number on userId change.
-      followerCount: Math.floor(Math.random() * 500) + 10,
-      // eslint-disable-next-line react-hooks/purity -- Math.random() inside useMemo generates stable mock following count per targetUserId (deps include targetUserId); moving to state would flash a different number on userId change.
-      followingCount: Math.floor(Math.random() * 200) + 5
-    };
-  }, [isCurrentUser, profile, targetUserId]);
+  // The profile route only has an authenticated self profile. A different
+  // query-string user ID is not evidence that a public profile was fetched.
+
 
   const handleAction = (actionName: string) => {
     // Route actions to real behavior where possible.
@@ -118,12 +83,9 @@ export function ProfilePage() {
       return;
     }
     if (actionName === "Invite Others") {
-      // Copy the profile URL to clipboard for sharing
-      void copyText(window.location.href).then((ok) => {
-        toast({
-          title: ok ? "Link copied" : "Couldn't copy",
-          description: ok ? "Share this profile link with others." : "Please copy the URL manually.",
-        });
+      toast({
+        title: "Public profile sharing unavailable",
+        description: "Profile lookup is not enabled for other accounts yet, so this profile cannot be shared as a public page.",
       });
       return;
     }
@@ -146,100 +108,38 @@ export function ProfilePage() {
     });
   };
 
-  const copyText = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      const el = document.createElement("textarea");
-      el.value = text;
-      el.setAttribute("readonly", "");
-      el.style.position = "fixed";
-      el.style.left = "-9999px";
-      document.body.appendChild(el);
-      el.select();
-      const copied = document.execCommand("copy");
-      document.body.removeChild(el);
-      return copied;
-    }
-  };
 
-  const getProfileShareUrl = () => `${window.location.origin}/profile?userId=${encodeURIComponent(currentProfile.id)}`;
 
-  const handleShare = async () => {
-    const copied = await copyText(getProfileShareUrl());
-    toast({
-      title: copied ? "Link Copied!" : "Copy unavailable",
-      description: copied ? "Profile link has been copied to your clipboard." : "Clipboard access was blocked by your browser.",
-      variant: copied ? "default" : "destructive",
-    })
-  };
 
-  const handleExternalShare = async () => {
-    const shareData = {
-      title: `${currentProfile.displayName} on Brain Drain`,
-      text: currentProfile.bio,
-      url: getProfileShareUrl(),
-    };
 
-    try {
-      if (navigator.share) {
-        await navigator.share(shareData);
-      } else {
-        await handleShare();
-      }
-    } catch (error) {
-      if ((error as Error)?.name !== "AbortError") {
-        await handleShare();
-      }
-    }
-  };
-
-  // BUG FIX: useMemo the reputation fallback so Math.random values
-  // (level/streak for other users) are stable per userId.
-  const currentRep = useMemo(() => reputation || {
-    id: "me",
-    xp: 0,
-    level: isCurrentUser ? 1 :
-      // eslint-disable-next-line react-hooks/purity -- Math.random() inside useMemo generates stable mock level per targetUserId (deps include isCurrentUser); moving to state would flash a different level on userId change.
-      Math.floor(Math.random() * 20) + 5,
-    streak: isCurrentUser ? 0 :
-      // eslint-disable-next-line react-hooks/purity -- Math.random() inside useMemo generates stable mock streak per targetUserId (deps include isCurrentUser); moving to state would flash a different streak on userId change.
-      Math.floor(Math.random() * 10),
-    lastActiveDate: "",
-    totalMissionsCompleted: 0,
-    totalBrainsCreated: 0,
-    totalCheckIns: 0,
-    badges: [] as string[],
-  }, [reputation, isCurrentUser]);
-  const safeBadges = currentRep.badges ?? [];
-
-  // Early return for the loading state — MUST be after ALL hooks (see the
-  // React error #310 fix above).
-  if (profileLoading || repLoading || missionsLoading) {
+  // All hooks execute before these guards. Profile data is not fabricated
+  // for arbitrary IDs; only the authenticated account's profile is supported.
+  if (profileLoading || missionsLoading) {
     return <div className="p-6 text-center text-muted-foreground animate-pulse">Loading profile...</div>;
   }
+  if (!profile || !isCurrentUser) {
+    return (
+      <div className="max-w-xl mx-auto p-8 text-center space-y-3" role="status">
+        <h1 className="text-xl font-semibold">Profile unavailable</h1>
+        <p className="text-sm text-muted-foreground">
+          Public profile lookup is not enabled yet. This view does not display sample users or invented activity.
+        </p>
+        <Button variant="outline" onClick={() => setLocation("/")}>Return to Home</Button>
+      </div>
+    );
+  }
 
-  const activeMissions = missions.filter(m => m.status === "active");
-  const xpForNextLevel = 200;
-  const currentLevelXp = currentRep.xp % xpForNextLevel;
-  const progressPercent = (currentLevelXp / xpForNextLevel) * 100;
+  const currentProfile = profile;
+  const activeMissions = missions.filter((mission) => mission.status === "active");
 
-  const topicProgress = [
-    { title: "Neuroscience Basics", progress: 85, color: "bg-blue-500", icon: Activity },
-    { title: "Cognitive Psychology", progress: 60, color: "bg-purple-500", icon: BookOpen },
-    { title: "Logic Systems", progress: 40, color: "bg-emerald-500", icon: Network },
-    { title: "Computational Models", progress: 25, color: "bg-orange-500", icon: Brain },
-  ];
+  const handleShare = async () => {
+    toast({
+      title: "Public profile sharing unavailable",
+      description: "This app build does not yet provide public profile lookup for other users.",
+    });
+  };
 
-  const journeyChartData = [
-    { name: 'Jan', neuroscience: 10, psychology: 15, logic: 5, models: 0 },
-    { name: 'Feb', neuroscience: 25, psychology: 20, logic: 10, models: 5 },
-    { name: 'Mar', neuroscience: 40, psychology: 35, logic: 15, models: 10 },
-    { name: 'Apr', neuroscience: 55, psychology: 45, logic: 20, models: 15 },
-    { name: 'May', neuroscience: 70, psychology: 50, logic: 30, models: 20 },
-    { name: 'Jun', neuroscience: 85, psychology: 60, logic: 40, models: 25 },
-  ];
+  const handleExternalShare = handleShare;
 
   return (
     <div className="max-w-4xl mx-auto border-x border-border/40 min-h-screen bg-background">
@@ -253,7 +153,7 @@ export function ProfilePage() {
         </button>
         <div className="min-w-0">
           <h2 className="text-lg font-extrabold text-foreground leading-tight truncate">{currentProfile.displayName}</h2>
-          <span className="text-xs text-muted-foreground font-medium">Level {currentRep.level} • {currentProfile.followerCount.toLocaleString()} followers</span>
+          <span className="text-xs text-muted-foreground font-medium">Your profile</span>
         </div>
       </div>
 
@@ -368,13 +268,9 @@ export function ProfilePage() {
             </div>
           )}
 
-          <div className="flex items-center gap-4 text-sm text-muted-foreground pt-1">
-            <span className="flex items-center gap-1 hover:underline cursor-pointer transition-colors" onClick={() => handleAction("Following List")}>
-              <span className="font-bold text-foreground">{currentProfile.followingCount.toLocaleString()}</span> <span className="text-muted-foreground font-medium">following</span>
-            </span>
-            <span className="flex items-center gap-1 hover:underline cursor-pointer transition-colors" onClick={() => handleAction("Followers List")}>
-              <span className="font-bold text-foreground">{currentProfile.followerCount.toLocaleString()}</span> <span className="text-muted-foreground font-medium">followers</span>
-            </span>
+          <p className="text-xs text-muted-foreground pt-1" role="status">
+            Follower and following counts are unavailable until the server profile directory is enabled.
+          </p>
                     <div className="flex flex-wrap gap-2 pt-1 items-center">
             {isCurrentUser ? (
               <>
@@ -434,7 +330,7 @@ export function ProfilePage() {
                         </div>
                         <Switch checked={isBusy} onCheckedChange={setIsBusy} />
                       </div>
-                      <Button className="w-full" onClick={() => toast({ title: "Status Updated" })}>Save Status</Button>
+                      <Button className="w-full" onClick={() => toast({ title: "Status preview only", description: "This status has not been published or synchronized." })}>Save Status</Button>
                     </div>
                   </DialogContent>
                 </Dialog>
@@ -509,53 +405,13 @@ export function ProfilePage() {
           <p role="status" className="text-sm text-muted-foreground mt-3">Activity is temporarily unavailable while account ownership and visibility are verified. Existing device data has not been deleted.</p>
         </div>
 
-        {/* Reputation Panel */}
-        <div className="bg-card border rounded-[16px] p-6 mb-8 shadow-sm">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-4">
-              <div className="w-16 h-16 rounded-full border-4 border-primary flex items-center justify-center bg-primary/10">
-                <span className="text-2xl font-bold text-primary">{currentRep.level}</span>
-              </div>
-              <div>
-                <h3 className="font-semibold text-lg flex items-center gap-2">
-                  Level {currentRep.level} — {getLevelTitle(currentRep.level)}
-                </h3>
-                <div className="flex items-center gap-2 mt-1">
-                  <Badge variant="secondary" className="bg-orange-500/10 text-orange-500 hover:bg-orange-500/20">
-                    <Flame className="w-3 h-3 mr-1" /> {currentRep.streak} day streak
-                  </Badge>
-                </div>
-              </div>
-            </div>
-          </div>
-          
-          <div className="space-y-2 mb-6">
-            <div className="flex justify-between text-sm">
-              <span className="text-muted-foreground">XP Progress</span>
-              <span className="font-medium">{currentLevelXp} / {xpForNextLevel} XP</span>
-            </div>
-            <Progress value={progressPercent} className="h-2" />
-          </div>
-
-          {safeBadges.length > 0 && (
-            <div>
-              <h4 className="text-sm font-medium mb-2 text-muted-foreground">Earned Badges</h4>
-              <div className="flex flex-wrap gap-2">
-                {safeBadges.map(badge => (
-                  <Badge key={badge} variant="outline" className="bg-primary/5 border-primary/20">
-                    <Award className="w-3 h-3 mr-1 text-primary" /> {badge}
-                  </Badge>
-                ))}
-              </div>
-            </div>
-          )}
+        <div className="bg-card border rounded-[16px] p-6 mb-8 shadow-sm" role="status">
+          <h3 className="font-semibold text-lg">Contribution record</h3>
+          <p className="text-sm text-muted-foreground mt-2">
+            Points, levels, streaks, badges and leaderboards are paused until a server-authoritative contribution ledger and scoring service are available. Historical device values are retained but are not presented as verified reputation.
+          </p>
         </div>
-
-        <div className="mb-8">
-          <LeaderboardModal />
-        </div>
-      </div>
-
+ 
       {/* Profile Tabs */}
       <Tabs defaultValue="about" className="w-full">
         <TabsList className="w-full rounded-none border-b border-border/40 bg-background h-14 p-0 overflow-x-auto flex-nowrap scrollbar-none justify-start">
@@ -684,38 +540,11 @@ export function ProfilePage() {
         </TabsContent>
 
         <TabsContent value="journey" className="p-6 m-0 space-y-6">
-          <div className="flex justify-between items-center bg-primary/5 border border-primary/20 rounded-[16px] p-4">
-            <div>
-              <h3 className="font-semibold text-lg text-primary">Topic Progress</h3>
-              <p className="text-sm text-muted-foreground">Visually track your learning journey across various subjects.</p>
-            </div>
-            <Compass className="w-8 h-8 text-primary/50" />
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {topicProgress.map((topic, i) => (
-              <div key={i} className="border bg-card rounded-[16px] p-5 hover:border-primary/50 transition-colors shadow-sm">
-                <div className="flex justify-between items-start mb-4">
-                   <div className="flex items-center gap-3">
-                     <div className={`p-2 rounded-[16px] bg-background border shadow-sm`}>
-                       <topic.icon className={`w-5 h-5 ${topic.color.replace('bg-', 'text-')}`} />
-                     </div>
-                     <span className="font-medium text-base">{topic.title}</span>
-                   </div>
-                   <span className="font-bold text-sm bg-accent px-2 py-1 rounded-md">{topic.progress}%</span>
-                </div>
-                <div className="h-2.5 w-full bg-secondary rounded-full overflow-hidden">
-                  <div className={`h-full ${topic.color} rounded-full transition-all duration-1000 ease-in-out`} style={{ width: `${topic.progress}%` }} />
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="bg-card border rounded-[16px] p-6 mt-6 shadow-sm">
-            <h3 className="font-semibold text-lg mb-4">Progression Timeline</h3>
-            <div className="h-80 w-full">
-              <ProfileJourneyChart data={journeyChartData} />
-            </div>
+          <div className="rounded-xl border border-dashed p-6" role="status">
+            <h3 className="font-semibold">Learning history unavailable</h3>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Verified topic-level progress and cross-device learning history are not connected yet. Sample percentages and fabricated timelines have been removed.
+            </p>
           </div>
         </TabsContent>
 
@@ -782,34 +611,11 @@ export function ProfilePage() {
             </div>
           </div>
           
-          {xpEvents.length === 0 ? (
-            <div className="p-12 text-center text-muted-foreground border-b">
-              <Activity className="w-12 h-12 mx-auto mb-4 opacity-50" />
-              <p>No activity yet.</p>
-            </div>
-          ) : (
-            <div className="divide-y">
-              {xpEvents.map(event => (
-                <div key={event.id} className="p-6 flex items-start gap-4 hover:bg-accent/5 transition-colors cursor-pointer" onClick={() => handleAction("View Activity Details")}>
-                  <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-                    <Trophy className="w-5 h-5 text-primary" />
-                  </div>
-                  <div className="flex-1 min-w-0 space-y-1">
-                    <p className="text-sm font-medium">{event.description}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {new Date(event.createdAt).toLocaleDateString()} at {new Date(event.createdAt).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
-                    </p>
-                  </div>
-                  <div className="shrink-0 text-sm font-bold text-green-500 bg-green-500/10 px-2 py-1 rounded">
-                    +{event.xpGained} XP
-                  </div>
-                </div>
-              ))}
-              <div className="p-6 text-center">
-                <Button variant="outline" className="rounded-full">Load More Activity</Button>
-              </div>
-            </div>
-          )}
+          <div className="p-10 text-center text-muted-foreground border-b" role="status">
+            <Activity className="w-12 h-12 mx-auto mb-4 opacity-50" />
+            <p>Verified activity is unavailable.</p>
+            <p className="mt-2 text-sm">Historical device-only points and activity values are retained but are not shown as verified contributions.</p>
+          </div>
         </TabsContent>
 
         <TabsContent value="mentions" className="p-0 m-0">

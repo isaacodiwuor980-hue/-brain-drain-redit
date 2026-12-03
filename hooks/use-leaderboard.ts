@@ -110,6 +110,9 @@ export function useLeaderboard(timeframe: LeaderboardTimeframe = "weekly", metri
   } = useQuery({
     queryKey: ["leaderboard", leaderboardId],
     queryFn: async () => {
+      // No server-authoritative leaderboard service is mounted. Never present
+      // persisted sample/demo rankings as real users in production.
+      if (!import.meta.env.DEV) return [];
       const stored = await idb.get<Leaderboard>("leaderboards", leaderboardId);
       if (stored) return stored;
 

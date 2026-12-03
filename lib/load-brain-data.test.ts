@@ -3,65 +3,87 @@ import { IDBFactory } from "fake-indexeddb";
 import { idb, resetDBConnection } from "./db";
 import type { Brain, Node } from "./types";
 
+const owner = "local-user-a";
 const mocks = vi.hoisted(() => ({ getBrain: vi.fn(), getAuthToken: vi.fn(), apiEnabled: true }));
 vi.mock("./env", () => ({ env: { get apiEnabled() { return mocks.apiEnabled; } } }));
 vi.mock("./auth-token", () => ({ getAuthToken: mocks.getAuthToken }));
 vi.mock("./api/brains", () => ({ getBrain: mocks.getBrain }));
 import { loadBrainData } from "./load-brain-data";
 
-const brain: Brain = { id: "b1", title: "Remote", category: "", description: "", created_at: 1, root_node_id: "n1" };
+const remoteBrain: Brain = { id: "b1", title: "Remote", category: "", description: "", created_at: 1, root_node_id: "n1" };
+const localBrain: Brain = { ...remoteBrain, localOwnerId: owner, title: "Local edit" };
 const node: Node = { id: "n1", brain_id: "b1", node_type: "outcome", result_text: "Done" };
+const ownedNode: Node = { ...node, localOwnerId: owner };
 
 beforeEach(() => {
   vi.stubGlobal("indexedDB", new IDBFactory());
   mocks.apiEnabled = true;
   mocks.getAuthToken.mockReset().mockResolvedValue("token");
-  mocks.getBrain.mockReset().mockResolvedValue({ brain, nodes: [node], source: "test" });
+  mocks.getBrain.mockReset().mockResolvedValue({ brain: remoteBrain, nodes: [node], source: "test" });
 });
 afterEach(() => { resetDBConnection(); vi.unstubAllGlobals(); });
 
-describe("cloud brain hydration", () => {
-  it("loads a marked cloud stub with authentication and caches its nodes", async () => {
-    await idb.cacheNewBrains([brain]);
-    const result = await loadBrainData("b1");
+describe("owner-checked Brain detail loading", () => {
+  it("loads a public cloud detail without copying it into the editable local store", async () => {
+    await idb.cacheNewBrains([remoteBrain]);
+    const result = await loadBrainData("b1", owner);
     expect(mocks.getBrain).toHaveBeenCalledWith("b1", undefined, "token");
-    expect(result).toEqual({ brain, nodes: [node] });
-    expect(await loadBrainData("b1")).toEqual(result);
-    expect(mocks.getBrain).toHaveBeenCalledTimes(1);
-  });
-
-  it("keeps local edits made while the cloud request is pending", async () => {
-    await idb.cacheNewBrains([brain]);
-    let resolve!: (value: unknown) => void;
-    mocks.getBrain.mockReturnValue(new Promise((r) => { resolve = r; }));
-    const pending = loadBrainData("b1");
-    await vi.waitFor(() => expect(mocks.getBrain).toHaveBeenCalled());
-    const edited = { ...brain, title: "Local edit" };
-    const localNode = { ...node, result_text: "Local" };
-    await idb.saveBrainWithNodes(edited, [localNode]);
-    resolve({ brain, nodes: [node] });
-    expect(await pending).toEqual({ brain: edited, nodes: [localNode] });
-  });
-
-  it("fails without changing the stub when network fetch fails", async () => {
-    await idb.cacheNewBrains([brain]);
-    mocks.getBrain.mockRejectedValue(new Error("offline"));
-    await expect(loadBrainData("b1")).rejects.toThrow("offline");
+    expect(result).toEqual({ brain: remoteBrain, nodes: [node] });
     expect(await idb.get("brains", "b1")).toMatchObject({ __cloudMetadataOnly: true });
     expect(await idb.getAllByIndex("nodes", "brain_id", "b1")).toEqual([]);
   });
 
-  it("does not overwrite a node belonging to another brain", async () => {
-    await idb.cacheNewBrains([brain]);
-    await idb.put("nodes", { ...node, brain_id: "other" });
-    await expect(loadBrainData("b1")).rejects.toThrow();
-    expect(await idb.get("nodes", "n1")).toMatchObject({ brain_id: "other" });
-    expect(await idb.get("brains", "b1")).toMatchObject({ __cloudMetadataOnly: true });
+  it("prefers a verified local edit created while the cloud request is pending", async () => {
+    let resolve!: (value: unknown) => void;
+    mocks.getBrain.mockReturnValue(new Promise((done) => { resolve = done; }));
+    const pending = loadBrainData("b1", owner);
+    await vi.waitFor(() => expect(mocks.getBrain).toHaveBeenCalled());
+    const localNode = { ...node, result_text: "Local result" };
+    await idb.saveBrainWithNodes(localBrain, [{ ...localNode, localOwnerId: owner }], owner);
+    resolve({ brain: remoteBrain, nodes: [node] });
+    expect(await pending).toEqual({ brain: localBrain, nodes: [{ ...localNode, localOwnerId: owner }] });
   });
 
-  it("does not fetch or overwrite an existing local brain", async () => {
-    await idb.saveBrainWithNodes(brain, [node]);
-    expect(await loadBrainData("b1")).toEqual({ brain, nodes: [node] });
+  it("does not read another account's or an unowned local record", async () => {
+    await idb.putStrict("brains", { ...localBrain, localOwnerId: "local-user-b", title: "Other account secret" });
+    mocks.getBrain.mockRejectedValue(new Error("offline"));
+    await expect(loadBrainData("b1", owner)).rejects.toThrow("offline");
+    expect(await idb.get("brains", "b1")).toMatchObject({ title: "Other account secret", localOwnerId: "local-user-b" });
+  });
+
+  it("keeps cloud metadata unchanged when the network fails", async () => {
+    await idb.cacheNewBrains([remoteBrain]);
+    mocks.getBrain.mockRejectedValue(new Error("offline"));
+    await expect(loadBrainData("b1", owner)).rejects.toThrow("offline");
+    expect(await idb.get("brains", "b1")).toMatchObject({ __cloudMetadataOnly: true });
+    expect(await idb.getAllByIndex("nodes", "brain_id", "b1")).toEqual([]);
+  });
+
+  it("does not use an unowned legacy local record as account ownership proof", async () => {
+    await idb.putStrict("brains", { ...remoteBrain, title: "Legacy unowned secret" });
+    mocks.getBrain.mockRejectedValue(new Error("offline"));
+    await expect(loadBrainData("b1", owner)).rejects.toThrow("offline");
+    expect(await idb.get("brains", "b1")).toMatchObject({ title: "Legacy unowned secret" });
+  });
+
+  it("returns only nodes owned by the active account for a local Brain", async () => {
+    await idb.putStrict("brains", localBrain);
+    await idb.putStrict("nodes", ownedNode);
+    await idb.putStrict("nodes", { ...node, id: "foreign-node", localOwnerId: "local-user-b" });
+    await idb.putStrict("nodes", { ...node, id: "legacy-node", localOwnerId: undefined });
+    const result = await loadBrainData("b1", owner);
+    expect(result).toEqual({ brain: localBrain, nodes: [ownedNode] });
+    expect(mocks.getBrain).not.toHaveBeenCalled();
+  });
+
+  it("returns an owned local brain without a cloud request", async () => {
+    await idb.saveBrainWithNodes(localBrain, [ownedNode], owner);
+    expect(await loadBrainData("b1", owner)).toEqual({ brain: localBrain, nodes: [ownedNode] });
+    expect(mocks.getBrain).not.toHaveBeenCalled();
+  });
+
+  it("requires an active account owner", async () => {
+    await expect(loadBrainData("b1", "")).rejects.toThrow(/sign in or continue as a guest/i);
     expect(mocks.getBrain).not.toHaveBeenCalled();
   });
 });

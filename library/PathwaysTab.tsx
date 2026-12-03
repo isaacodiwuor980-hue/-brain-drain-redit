@@ -38,7 +38,6 @@ export function PathwaysTab() {
         description,
         category,
         brainIds: selectedBrains,
-        authorId: "me"
       });
       toast({ title: "Pathway created", description: "Your new knowledge pathway has been saved." });
       setIsCreateOpen(false);

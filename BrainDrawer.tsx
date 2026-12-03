@@ -25,6 +25,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SelectGr
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { SkillExtractModal, type ExtractMode } from "./SkillExtractModal";
 import { Sparkles, Rocket } from "lucide-react";
+import { useAuth } from "@/components/auth/AuthContext";
 
 interface BrainDrawerProps {
   brain: Brain | null;
@@ -59,13 +60,15 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
   const [branchProtectionDisabled, setBranchProtectionDisabled] = useState(false);
   const { toast } = useToast();
+  const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
   
   const { branches, versions, pullRequests, activeBranch, createBranch, switchBranch, deleteBranch, createTag } = useBrainRepo(brain?.id || "");
 
   useEffect(() => {
     if (!brain || !isOpen) return;
     let cancelled = false;
-    loadBrainData(brain.id).then((data) => {
+    loadBrainData(brain.id, ownerId ?? "").then((data) => {
       if (cancelled) return;
       if (!data) throw new Error("Brain data is unavailable on this device.");
       setNodes(data.nodes);
@@ -74,7 +77,7 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
       if (!cancelled) setLoadState({ id: brain.id, error: error instanceof Error ? error.message : "Could not load brain data." });
     });
     return () => { cancelled = true; };
-  }, [brain, isOpen, loadAttempt]);
+  }, [brain, isOpen, loadAttempt, ownerId]);
 
   if (!brain) return null;
   const dataReady = loadState?.id === brain.id && !loadState.error;

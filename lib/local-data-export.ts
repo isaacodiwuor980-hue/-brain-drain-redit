@@ -1,17 +1,84 @@
 import { idb } from "./db";
+import type { Brain, Node, Reputation } from "./types";
 
-// This deliberately retains the previous export selection and is not an
-// account-scoped backup. Cloud, other browser stores, and unlisted IDB stores
-// are excluded. Fail rather than represent an unreadable store as empty.
-export const LOCAL_EXPORT_STORES = ["profile", "settings", "posts", "topics", "brains", "nodes", "missions", "milestones", "comments", "conversations", "messages", "notifications", "communities", "checkins", "pathways", "books", "analytics_events"] as const;
-export async function collectLocalExport() {
+/** Stores containing an explicit local owner field; unowned rows are excluded. */
+export const LOCAL_EXPORT_STORES = [
+  "missions",
+  "milestones",
+  "comments",
+  "conversations",
+  "messages",
+  "notifications",
+  "communities",
+  "checkins",
+  "habits",
+  "xp_events",
+] as const;
+
+type OwnerRecord = { id?: string; localOwnerId?: string; authorId?: string; isDevelopmentSample?: boolean; title?: string; description?: string; missionId?: string; conversationId?: string };
+
+/**
+ * Export the supported owner-scoped browser records for the active account.
+ * Legacy records without ownership markers are retained but excluded.
+ * This is not a complete account export or backup.
+ */
+export async function collectLocalExport(ownerId: string) {
+  if (!ownerId) throw new Error("An active account owner is required for local export.");
   const data: Record<string, unknown[]> = {};
-  for (const store of LOCAL_EXPORT_STORES) data[store] = await idb.getAllStrict(store);
+
+  const { brains, nodes } = await idb.readBrainExportSnapshot<Brain, Node>(ownerId);
+  data.brains = brains;
+  data.nodes = nodes;
+
+  const developmentMissionIds = new Set<string>();
+  const legacySampleMissionTitles = new Set(["Master React Architecture", "Build a SaaS Product"]);
+  const legacySampleCommunityIds = new Set(["c1", "c2", "c3", "c4", "c5"]);
+  const legacySampleConversationIds = new Set(["conv-1", "conv-2"]);
+
+  for (const store of LOCAL_EXPORT_STORES) {
+    const records = await idb.getAllStrict<OwnerRecord & Record<string, unknown>>(store);
+    const owned = records.filter((record) =>
+      store === "habits" ? record.authorId === ownerId : record.localOwnerId === ownerId
+    );
+
+    if (store === "missions") {
+      for (const record of owned) {
+        if (
+          record.isDevelopmentSample === true ||
+          legacySampleMissionTitles.has(String(record.title ?? "")) ||
+          String(record.description ?? "").startsWith("Development sample:")
+        ) {
+          if (typeof record.id === "string") developmentMissionIds.add(record.id);
+        }
+      }
+    }
+
+    data[store] = owned.filter((record) => {
+      if (record.isDevelopmentSample === true) return false;
+      if (store === "missions") {
+        return !legacySampleMissionTitles.has(String(record.title ?? "")) &&
+          !String(record.description ?? "").startsWith("Development sample:");
+      }
+      if (store === "milestones") return !developmentMissionIds.has(String(record.missionId ?? ""));
+      if (store === "communities") return !legacySampleCommunityIds.has(String(record.id ?? ""));
+      if (store === "conversations") return !legacySampleConversationIds.has(String(record.id ?? ""));
+      if (store === "messages") {
+        return !["msg-1", "msg-2"].includes(String(record.id ?? "")) &&
+          !legacySampleConversationIds.has(String(record.conversationId ?? ""));
+      }
+      if (store === "notifications") return !/^notif-[1-5]$/.test(String(record.id ?? ""));
+      return true;
+    });
+  }
+
+  const reputation = await idb.getStrict<Reputation>("reputation", "me");
+  data.reputation = reputation?.localOwnerId === ownerId ? [reputation] : [];
+
   return {
     exportedAt: new Date().toISOString(),
-    scope: "selected-local-browser-stores-only",
-    notice: "This is not a complete account export. Cloud data, other browser storage and unlisted local stores are not included. Local data may include more than one account.",
-    includedStores: [...LOCAL_EXPORT_STORES],
+    scope: "active-account-owned-local-records-only",
+    notice: "This export contains only supported local records with an explicit owner match for the active account. It excludes unowned legacy data, cloud data, posts, private settings and unlisted stores. It is not a complete account export or backup.",
+    includedStores: ["brains", "nodes", ...LOCAL_EXPORT_STORES, "reputation"],
     data,
   };
 }

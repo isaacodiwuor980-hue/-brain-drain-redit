@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from "react";
-import { Search as SearchIcon, Clock, X, BrainCircuit, Hash, User, MessageSquare, ArrowRight, Play, Eye, Sparkles } from "lucide-react";
+import { Search as SearchIcon, Clock, X, BrainCircuit, Hash, MessageSquare, ArrowRight, Play, Eye } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -7,28 +7,28 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { trackEvent } from "@/lib/analytics";
 import { idb } from "@/lib/db";
 import { collectLocalBrainExport } from "@/lib/brain-local-export";
-import { Brain, Topic, Post, SkillEntry } from "@/lib/types";
+import { Brain, Topic, Post } from "@/lib/types";
 import { useLocation, useSearch } from "wouter";
 import { useToast } from "@/hooks/use-toast";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { RuntimeEngine } from "@/components/RuntimeEngine";
 import { BrainDrawer } from "@/components/BrainDrawer";
-import { useUserSearch, useFollowUser } from "@/hooks/use-discover";
+import { useUserSearch } from "@/hooks/use-discover";
 import { safeStorage } from "@/lib/safe-storage";
 import { deleteBrainData } from "@/lib/delete-brain";
+import { useAuth } from "@/components/auth/AuthContext";
 
 export function SearchPage() {
-  // Lazy init from URL `q` param + persisted recent searches — both are
-  // sync, cheap, one-time mount reads (case b: the values won't change
-  // unless the user types/searches), so a lazy useState initializer replaces
-  // the old mount effect without changing behavior.
-  const [query, setQuery] = useState(() => {
-    try {
-      return new URLSearchParams(window.location.search).get("q") ?? "";
-    } catch {
-      return "";
-    }
-  });
+  const search = useSearch();
+  const routeQuery = useMemo(() => {
+    try { return new URLSearchParams(search).get("q") ?? ""; }
+    catch { return ""; }
+  }, [search]);
+  // Draft values are scoped to the current URL. Navigation to a new query
+  // becomes authoritative without a synchronous state update in an effect.
+  const [queryDraft, setQueryDraft] = useState<{ search: string; value: string } | null>(null);
+  const query = queryDraft?.search === search ? queryDraft.value : routeQuery;
+  const setQuery = (value: string) => setQueryDraft({ search, value });
   const [recentSearches, setRecentSearches] = useState<string[]>(() => {
     const saved = safeStorage.getItem("brain-builder-recent-searches");
     if (saved) {
@@ -38,31 +38,14 @@ export function SearchPage() {
         return [];
       }
     }
-    return ["Artificial Intelligence", "React", "System Design", "Node.js"];
+    return [];
   });
   const [activeTab, setActiveTab] = useState("all");
   const inputRef = useRef<HTMLInputElement>(null);
   const [, setLocation] = useLocation();
-  const search = useSearch();
   const { toast } = useToast();
-
-  /**
-   * BUG FIX (dead query param): /profile?userId=<id> was accepted by the
-   * router but ProfilePage only ever reads the CURRENT user from auth — the
-   * "Active Contributors" rail linked to it and every click landed on your
-   * own profile. Those links now point here with a `q` param, so the search
-   * box must follow wouter location changes: wouter does not remount a page
-   * for a search-only change, so a mount-time initializer alone would leave
-   * a stale query when the user clicks a second contributor.
-   */
-  useEffect(() => {
-    try {
-      const q = new URLSearchParams(search).get("q");
-      if (q !== null) setQuery(q);
-    } catch {
-      /* malformed URL — keep the current query */
-    }
-  }, [search]);
+  const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
 
   // Search Results State
   const [brains, setBrains] = useState<Brain[]>([]);
@@ -70,12 +53,8 @@ export function SearchPage() {
   const [posts] = useState<Post[]>([]);
   const [isLoading, setIsLoading] = useState(false);
 
-  // Cached skills may contain private brain-derived steps and lack account scoping.
-  const [skills] = useState<SkillEntry[]>([]);
-
   // Phase 4 — server-side user search (fires when query is 3+ chars).
   const userSearch = useUserSearch(query);
-  const followMutation = useFollowUser();
 
   // Runtime engine / Drawer modal state
   const [engineBrain, setEngineBrain] = useState<Brain | null>(null);
@@ -134,8 +113,12 @@ export function SearchPage() {
   };
 
   const exportBrain = (b: Brain) => {
-    if (!window.confirm("Export this browser's local brain? Its ownership may not be verified, and cloud data is not included.")) return;
-    collectLocalBrainExport(b.id).then(exportObj => {
+    if (!ownerId) {
+      toast({ title: "Sign in first", description: "A local Brain export requires an account owner.", variant: "destructive" });
+      return;
+    }
+    if (!window.confirm("Export this account's local Brain? Cloud data and unowned legacy records are excluded.")) return;
+    collectLocalBrainExport(b.id, ownerId).then(exportObj => {
       const blob = new Blob([JSON.stringify(exportObj, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -149,7 +132,8 @@ export function SearchPage() {
   };
 
   const deleteBrain = async (brainId: string) => {
-    const result = await deleteBrainData(brainId);
+    if (!ownerId) throw new Error("Sign in or continue as a guest before deleting a Brain.");
+    const result = await deleteBrainData(brainId, ownerId);
     setBrains(prev => prev.filter(b => b.id !== brainId));
     return result;
   };
@@ -184,47 +168,9 @@ export function SearchPage() {
     );
   }, [posts, q]);
 
-  // Suggested people based on authors in posts or topics
-  const matchingPeople = useMemo(() => {
-    if (!q) return [];
-    const peopleMap = new Map<string, { name: string; role: string; count: number }>();
-    
-    // Static curated authors
-    const curated = [
-      { name: "Sarah Connor", role: "AI Researcher" },
-      { name: "John Smith", role: "Frontend Lead" },
-      { name: "Emma Watson", role: "Data Scientist" },
-      { name: "Alice Dev", role: "TypeScript Architect" },
-      { name: "Bob Builder", role: "Distributed Systems" }
-    ];
 
-    curated.forEach(p => {
-      if (p.name.toLowerCase().includes(q) || p.role.toLowerCase().includes(q)) {
-        peopleMap.set(p.name, { name: p.name, role: p.role, count: 5 });
-      }
-    });
 
-    posts.forEach(p => {
-      if (p.authorName && p.authorName.toLowerCase().includes(q)) {
-        if (!peopleMap.has(p.authorName)) {
-          peopleMap.set(p.authorName, { name: p.authorName, role: "Community Member", count: 1 });
-        }
-      }
-    });
-
-    return Array.from(peopleMap.values());
-  }, [posts, q]);
-
-  // Part 2 Task 6: skill search — local IDB (instant) + server API available.
-  const matchingSkills = useMemo(() => {
-    if (!q) return [];
-    return skills.filter((s) => {
-      const text = `${s.id} ${s.title} ${s.domain} ${s.make ?? ""} ${s.model ?? ""} ${s.part ?? ""} ${s.authorName} ${s.steps.map(st => st.action).join(" ")}`.toLowerCase();
-      return text.includes(q);
-    }).slice(0, 20);
-  }, [skills, q]);
-
-  const totalResults = matchingTopics.length + matchingBrains.length + matchingPosts.length + matchingPeople.length + matchingSkills.length;
+  const totalResults = matchingTopics.length + matchingBrains.length + matchingPosts.length + (userSearch.data?.length ?? 0);
 
   return (
     <div className="max-w-3xl mx-auto p-4 sm:p-6 min-h-screen">
@@ -318,12 +264,9 @@ export function SearchPage() {
             <TabsTrigger value="posts" className="rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold data-[state=active]:border-b-[3px] data-[state=active]:border-primary h-full px-5 text-sm text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
               Posts ({matchingPosts.length})
             </TabsTrigger>
-            <TabsTrigger value="people" className="rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold data-[state=active]:border-b-[3px] data-[state=active]:border-primary h-full px-5 text-sm text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
-              People ({matchingPeople.length})
-            </TabsTrigger>
             {/* Part 2 Task 6: Skills tab — searches the skill store (local IDB + server API) */}
             <TabsTrigger value="skills" className="rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold data-[state=active]:border-b-[3px] data-[state=active]:border-primary h-full px-5 text-sm text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
-              Skills ({matchingSkills.length})
+              Skills (paused)
             </TabsTrigger>
           </TabsList>
 
@@ -467,38 +410,6 @@ export function SearchPage() {
                   </div>
                 )}
 
-                {/* Matching People Section */}
-                {matchingPeople.length > 0 && (
-                  <div className="space-y-3">
-                    <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-                      <User className="w-3.5 h-3.5 text-primary" /> People ({matchingPeople.length})
-                    </h3>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {matchingPeople.map(person => (
-                        <div 
-                          key={person.name}
-                          onClick={() => setLocation(`/profile?userId=${encodeURIComponent(person.name)}`)}
-                          className="flex items-center justify-between p-3 rounded-2xl bg-card/40 border border-border/40 hover:border-border/80 hover:bg-muted/20 transition-all cursor-pointer"
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <Avatar className="w-9 h-9">
-                              <AvatarFallback className="text-xs bg-primary/10 text-primary font-bold">
-                                {(person.name || "?").slice(0, 2).toUpperCase()}
-                              </AvatarFallback>
-                            </Avatar>
-                            <div className="truncate">
-                              <h4 className="text-sm font-bold text-foreground truncate">{person.name}</h4>
-                              <p className="text-xs text-muted-foreground truncate">{person.role}</p>
-                            </div>
-                          </div>
-                          <Button size="sm" variant="ghost" className="h-7 text-xs rounded-full">
-                            View
-                          </Button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
               </TabsContent>
 
               {/* BRAINS TAB */}
@@ -617,7 +528,7 @@ export function SearchPage() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {userSearch.data.map((user) => (
                         <div key={user.id} className="flex items-center justify-between p-4 rounded-2xl bg-card/40 border border-border/40 hover:border-border/80 hover:bg-muted/20 transition-all">
-                          <div className="flex items-center gap-3 min-w-0 cursor-pointer flex-1" onClick={() => setLocation(`/profile?userId=${encodeURIComponent(user.id)}`)}>
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
                             <Avatar className="w-10 h-10">
                               <AvatarImage src={user.avatarUrl ?? undefined} alt={user.displayName} />
                               <AvatarFallback className="text-sm bg-primary/10 text-primary font-bold">
@@ -626,11 +537,12 @@ export function SearchPage() {
                             </Avatar>
                             <div className="truncate">
                               <h4 className="text-sm font-bold text-foreground truncate">{user.displayName}</h4>
-                              <p className="text-xs text-muted-foreground truncate">@{user.username} · {user.followerCount} followers</p>
+                              <p className="text-xs text-muted-foreground truncate">@{user.username}</p>
+                              <p className="text-[11px] text-muted-foreground">Public profile details are not available in this version.</p>
                             </div>
                           </div>
-                          <Button size="sm" variant="outline" className="h-8 text-xs rounded-full border-border/60 ml-2" disabled={followMutation.isPending} onClick={() => followMutation.mutate(user.id)}>
-                            Follow
+                          <Button size="sm" variant="outline" className="h-8 text-xs rounded-full border-border/60 ml-2" disabled title="Following is temporarily unavailable">
+                            Follow paused
                           </Button>
                         </div>
                       ))}
@@ -643,85 +555,13 @@ export function SearchPage() {
                   </div>
                 )}
 
-                {/* Local suggestions (from seeded posts) */}
-                {matchingPeople.length > 0 && (
-                  <div>
-                    <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">
-                      Suggested people
-                    </h4>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {matchingPeople.map(person => (
-                        <div key={person.name} onClick={() => setLocation(`/profile?userId=${encodeURIComponent(person.name)}`)} className="flex items-center justify-between p-4 rounded-2xl bg-card/40 border border-border/40 hover:border-border/80 hover:bg-muted/20 transition-all cursor-pointer">
-                          <div className="flex items-center gap-3 min-w-0">
-                            <Avatar className="w-10 h-10">
-                              <AvatarFallback className="text-sm bg-primary/10 text-primary font-bold">
-                                {(person.name || "?").slice(0, 2).toUpperCase()}
-                              </AvatarFallback>
-                            </Avatar>
-                            <div className="truncate">
-                              <h4 className="text-sm font-bold text-foreground truncate">{person.name}</h4>
-                              <p className="text-xs text-muted-foreground truncate">{person.role}</p>
-                            </div>
-                          </div>
-                          <Button size="sm" variant="outline" className="h-8 text-xs rounded-full border-border/60">
-                            Profile
-                          </Button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
 
-                {query.trim().length < 3 && matchingPeople.length === 0 && (
-                  <div className="text-center py-8 text-sm text-muted-foreground">
-                    Type at least 3 characters to search for users by username.
-                  </div>
-                )}
               </TabsContent>
 
-              {/* Part 2 Task 6: Skills tab — shows skill store results */}
               <TabsContent value="skills" className="space-y-3 mt-0">
-                {matchingSkills.length === 0 ? (
-                  <div className="py-8 text-center text-sm text-muted-foreground">
-                    No skills found. Publish skills from your brain library.
-                  </div>
-                ) : (
-                  matchingSkills.map((skill) => (
-                    <div
-                      key={skill.id}
-                      className="p-4 rounded-2xl bg-card/40 border border-border/40 hover:border-border/80 hover:bg-muted/20 transition-all"
-                    >
-                      <div className="flex items-start justify-between gap-3 mb-2">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 mb-1">
-                            <Sparkles className="w-4 h-4 text-primary shrink-0" />
-                            <h4 className="text-sm font-bold text-foreground truncate">{skill.title}</h4>
-                          </div>
-                          <p className="text-[10px] font-mono text-muted-foreground">{skill.id}</p>
-                        </div>
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
-                          skill.status === "published" ? "bg-emerald-500/15 text-emerald-600" :
-                          skill.status === "in_review" ? "bg-amber-500/15 text-amber-600" :
-                          "bg-muted text-muted-foreground"
-                        }`}>
-                          {skill.status}
-                        </span>
-                      </div>
-                      <p className="text-xs text-muted-foreground mb-2">
-                        By {skill.authorName}{skill.authorYearsExperience ? ` · ${skill.authorYearsExperience}y exp` : ""}
-                      </p>
-                      {skill.steps.length > 0 && (
-                        <div className="space-y-1 mt-2 pt-2 border-t border-border/30">
-                          <p className="text-[10px] font-mono uppercase text-muted-foreground">Step 1:</p>
-                          <p className="text-xs text-foreground/80">{skill.steps[0].action}</p>
-                          {skill.steps[0].tool && (
-                            <p className="text-[10px] text-muted-foreground">Tool: {skill.steps[0].tool}</p>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  ))
-                )}
+                <p role="status" className="py-8 text-center text-sm text-muted-foreground">
+                  Skill search is paused until account ownership and public visibility can be verified.
+                </p>
               </TabsContent>
             </div>
           )}

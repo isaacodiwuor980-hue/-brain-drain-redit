@@ -9,5 +9,6 @@ it("does not automatically expose, overwrite or erase unscoped legacy drafts",()
   expect(source).toContain("window.confirm");
   expect(source).not.toContain('title: "Draft saved"');
   expect(source).not.toContain('idb.getAll<Post>("posts")');
-  expect(source).toContain('idb.saveBrainWithNodes(data.brain, data.nodes)');
+  expect(source).toContain("localOwnerId: ownerId");
+  expect(source).toContain("idb.saveBrainWithNodes(ownedBrain, data.nodes, ownerId)");
 });

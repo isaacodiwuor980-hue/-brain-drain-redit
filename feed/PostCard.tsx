@@ -91,7 +91,7 @@ export function PostCard({
   const [, setLocation] = useLocation();
   const currentUserId = "me";
   const { profile, updateProfile } = useProfile();
-  const { boards, createBoard, addPin } = useBoards(currentUserId);
+  const { boards, createBoard, addPin } = useBoards(profile?.id ?? undefined);
   const { addXPEvent } = useReputation();
   const { addPost } = useSocial();
   const { communities } = useCommunities();
