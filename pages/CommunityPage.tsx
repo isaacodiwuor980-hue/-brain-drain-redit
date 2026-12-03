@@ -409,6 +409,9 @@ export function CommunityPage() {
 
   return (
     <div className="p-6 md:p-10 max-w-6xl mx-auto space-y-8">
+      <div role="status" className="rounded-xl border border-border/50 bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
+        Circles, membership changes, check-ins and requests are stored on this device only. Other members cannot see them until server-side Circle services are enabled.
+      </div>
       <Tabs defaultValue="connections" className="w-full">
         <TabsList aria-label="Community sections" className="mb-6 grid w-full grid-cols-2 md:grid-cols-3 max-w-2xl mx-auto">
           <TabsTrigger value="civilization" className="gap-2"><Users className="w-4 h-4"/> Civilization</TabsTrigger>
