@@ -79,7 +79,7 @@ export function useNotifications() {
       read: input.read ?? false,
     };
     await idb.put(STORE, notif);
-    queryClient.invalidateQueries({ queryKey: [STORE] });
+    void queryClient.invalidateQueries({ queryKey });
     return notif.id;
   }, [queryClient, ownerId]);
 
@@ -92,7 +92,7 @@ export function useNotifications() {
       if (!existing.some((notification) => notification.localOwnerId === ownerId)) {
         const seedData: Notification[] = [
           {
-            id: "notif-1",
+            id: crypto.randomUUID(),
             type: "reply",
             actorName: "Sarah Chen",
             content: "replied to your post in 'AI Safety'",
@@ -101,7 +101,7 @@ export function useNotifications() {
             createdAt: Date.now() - 1000 * 60 * 5,
           },
           {
-            id: "notif-2",
+            id: crypto.randomUUID(),
             type: "mention",
             actorName: "Marcus Wright",
             content: "mentioned you in a comment",
@@ -110,7 +110,7 @@ export function useNotifications() {
             createdAt: Date.now() - 1000 * 60 * 60,
           },
           {
-            id: "notif-3",
+            id: crypto.randomUUID(),
             type: "reaction",
             actorName: "Elena Rodriguez",
             content: "loved your brain 'Medical Diagnosis'",
@@ -119,7 +119,7 @@ export function useNotifications() {
             createdAt: Date.now() - 1000 * 60 * 60 * 2,
           },
           {
-            id: "notif-4",
+            id: crypto.randomUUID(),
             type: "brain_run",
             actorName: "Anonymous",
             content: "ran your 'Coffee Recommender' brain",
@@ -127,7 +127,7 @@ export function useNotifications() {
             createdAt: Date.now() - 1000 * 60 * 60 * 5,
           },
           {
-            id: "notif-5",
+            id: crypto.randomUUID(),
             type: "reply",
             actorName: "David Kim",
             content: "replied to your comment",
