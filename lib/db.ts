@@ -761,6 +761,62 @@ export const idb = {
     }, undefined);
   },
 
+  /** Delete an owned mission and its owned milestones atomically. */
+  async deleteMissionWithMilestones(missionId: string, ownerId: string): Promise<void> {
+    if (!missionId || !ownerId) throw new Error("Mission and owner IDs are required.");
+    const db = await openDB();
+    return new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(["missions", "milestones"], "readwrite");
+      const missionStore = tx.objectStore("missions");
+      const milestoneStore = tx.objectStore("milestones");
+      let failure: Error | null = null;
+      let mission: { id?: string; localOwnerId?: string } | undefined;
+      let milestones: Array<{ id: string; missionId?: string; localOwnerId?: string }> = [];
+      let missionReady = false;
+      let milestonesReady = false;
+
+      const abortWith = (error: Error) => {
+        if (failure) return;
+        failure = error;
+        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+      };
+
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Mission deletion failed."));
+      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Mission deletion was aborted."));
+
+      const missionRequest = missionStore.get(missionId);
+      missionRequest.onerror = () => abortWith(missionRequest.error ?? new Error("Could not read mission."));
+      missionRequest.onsuccess = () => {
+        mission = missionRequest.result;
+        missionReady = true;
+        applyDeletes();
+      };
+
+      const milestonesRequest = milestoneStore.getAll();
+      milestonesRequest.onerror = () => abortWith(milestonesRequest.error ?? new Error("Could not read milestones."));
+      milestonesRequest.onsuccess = () => {
+        milestones = milestonesRequest.result as typeof milestones;
+        milestonesReady = true;
+        applyDeletes();
+      };
+
+      const applyDeletes = () => {
+        if (failure || !missionReady || !milestonesReady) return;
+        if (!mission || mission.localOwnerId !== ownerId) {
+          abortWith(new Error("Mission not found for the active account."));
+          return;
+        }
+        for (const milestone of milestones) {
+          if (milestone.missionId === missionId && milestone.localOwnerId === ownerId) {
+            milestoneStore.delete(milestone.id);
+          }
+        }
+        missionStore.delete(missionId);
+      };
+    });
+  },
+
   async delete(storeName: string, key: string): Promise<void> {
     await withStorageFallback(`delete(${storeName})`, async () => {
       const db = await openDB();
