@@ -8,13 +8,13 @@ afterEach(() => {
 });
 
 const ownedBrain = (id: string, localOwnerId = owner) => ({ id, localOwnerId, title: id });
-const ownedNode = (id: string, brain_id: string) => ({ id, brain_id });
+const ownedNode = (id: string, brain_id: string, localOwnerId = owner) => ({ id, brain_id, localOwnerId });
 describe("owner-checked local brain transactions", () => {
   it("commits the brain and all nodes in one transaction", async () => {
     vi.stubGlobal("indexedDB", new IDBFactory());
     await idb.saveBrainWithNodes(ownedBrain("b1"), [ownedNode("n1", "b1"), ownedNode("n2", "b1")], owner);
     expect(await idb.get("brains", "b1")).toEqual(ownedBrain("b1"));
-    expect(await idb.get("nodes", "n1")).toEqual(ownedNode("n1", "b1"));
+    expect(await idb.get("nodes", "n1")).toEqual(ownedNode("n1", "b1", owner));
     expect(await idb.get("nodes", "n2")).toEqual(ownedNode("n2", "b1"));
   });
 
@@ -31,7 +31,7 @@ describe("owner-checked local brain transactions", () => {
     await idb.saveBrainWithNodes(ownedBrain("b1"), [ownedNode("shared", "b1")], owner);
     await expect(idb.saveBrainWithNodes(ownedBrain("b2"), [ownedNode("shared", "b2")], owner)).rejects.toThrow(/node.*conflict/i);
     expect(await idb.get("brains", "b2")).toBeUndefined();
-    expect(await idb.get("nodes", "shared")).toEqual(ownedNode("shared", "b1"));
+    expect(await idb.get("nodes", "shared")).toEqual(ownedNode("shared", "b1", owner));
   });
 
   it("rejects mismatched and duplicate node identifiers without changing records", async () => {
@@ -87,7 +87,7 @@ describe("owner-checked local brain transactions", () => {
     await idb.deleteBrainWithNodes("b1", owner);
     expect(await idb.get("brains", "b1")).toBeUndefined();
     expect(await idb.get("nodes", "n1")).toBeUndefined();
-    expect(await idb.get("nodes", "n2")).toEqual(ownedNode("n2", "b2"));
+    expect(await idb.get("nodes", "n2")).toEqual(ownedNode("n2", "b2", owner));
   });
 
   it("does not delete legacy unowned brains", async () => {
