@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from "react";
-import { Search as SearchIcon, Clock, X, BrainCircuit, Hash, MessageSquare, ArrowRight, Play, Eye, Sparkles } from "lucide-react";
+import { Search as SearchIcon, Clock, X, BrainCircuit, Hash, MessageSquare, ArrowRight, Play, Eye } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -7,13 +7,13 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { trackEvent } from "@/lib/analytics";
 import { idb } from "@/lib/db";
 import { collectLocalBrainExport } from "@/lib/brain-local-export";
-import { Brain, Topic, Post, SkillEntry } from "@/lib/types";
+import { Brain, Topic, Post } from "@/lib/types";
 import { useLocation, useSearch } from "wouter";
 import { useToast } from "@/hooks/use-toast";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { RuntimeEngine } from "@/components/RuntimeEngine";
 import { BrainDrawer } from "@/components/BrainDrawer";
-import { useUserSearch, useFollowUser } from "@/hooks/use-discover";
+import { useUserSearch } from "@/hooks/use-discover";
 import { safeStorage } from "@/lib/safe-storage";
 import { deleteBrainData } from "@/lib/delete-brain";
 import { useAuth } from "@/components/auth/AuthContext";
@@ -53,12 +53,8 @@ export function SearchPage() {
   const [posts] = useState<Post[]>([]);
   const [isLoading, setIsLoading] = useState(false);
 
-  // Cached skills may contain private brain-derived steps and lack account scoping.
-  const [skills] = useState<SkillEntry[]>([]);
-
   // Phase 4 — server-side user search (fires when query is 3+ chars).
   const userSearch = useUserSearch(query);
-  const followMutation = useFollowUser();
 
   // Runtime engine / Drawer modal state
   const [engineBrain, setEngineBrain] = useState<Brain | null>(null);
@@ -174,7 +170,7 @@ export function SearchPage() {
 
 
 
-  const totalResults = matchingTopics.length + matchingBrains.length + matchingPosts.length + matchingSkills.length;
+  const totalResults = matchingTopics.length + matchingBrains.length + matchingPosts.length + (userSearch.data?.length ?? 0);
 
   return (
     <div className="max-w-3xl mx-auto p-4 sm:p-6 min-h-screen">
@@ -270,7 +266,7 @@ export function SearchPage() {
             </TabsTrigger>
             {/* Part 2 Task 6: Skills tab — searches the skill store (local IDB + server API) */}
             <TabsTrigger value="skills" className="rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold data-[state=active]:border-b-[3px] data-[state=active]:border-primary h-full px-5 text-sm text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
-              Skills ({matchingSkills.length})
+              Skills (paused)
             </TabsTrigger>
           </TabsList>
 
@@ -562,50 +558,11 @@ export function SearchPage() {
 
               </TabsContent>
 
-              {/* Part 2 Task 6: Skills tab — shows skill store results */}
               <TabsContent value="skills" className="space-y-3 mt-0">
-                {matchingSkills.length === 0 ? (
-                  <div className="py-8 text-center text-sm text-muted-foreground">
-                    No skills found. Publish skills from your brain library.
-                  </div>
-                ) : (
-                  matchingSkills.map((skill) => (
-                    <div
-                      key={skill.id}
-                      className="p-4 rounded-2xl bg-card/40 border border-border/40 hover:border-border/80 hover:bg-muted/20 transition-all"
-                    >
-                      <div className="flex items-start justify-between gap-3 mb-2">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 mb-1">
-                            <Sparkles className="w-4 h-4 text-primary shrink-0" />
-                            <h4 className="text-sm font-bold text-foreground truncate">{skill.title}</h4>
-                          </div>
-                          <p className="text-[10px] font-mono text-muted-foreground">{skill.id}</p>
-                        </div>
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
-                          skill.status === "published" ? "bg-emerald-500/15 text-emerald-600" :
-                          skill.status === "in_review" ? "bg-amber-500/15 text-amber-600" :
-                          "bg-muted text-muted-foreground"
-                        }`}>
-                          {skill.status}
-                        </span>
-                      </div>
-                      <p className="text-xs text-muted-foreground mb-2">
-                        By {skill.authorName}{skill.authorYearsExperience ? ` · ${skill.authorYearsExperience}y exp` : ""}
-                      </p>
-                      {skill.steps.length > 0 && (
-                        <div className="space-y-1 mt-2 pt-2 border-t border-border/30">
-                          <p className="text-[10px] font-mono uppercase text-muted-foreground">Step 1:</p>
-                          <p className="text-xs text-foreground/80">{skill.steps[0].action}</p>
-                          {skill.steps[0].tool && (
-                            <p className="text-[10px] text-muted-foreground">Tool: {skill.steps[0].tool}</p>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  ))
-                )}
-              </TabsContent>
+                <p role="status" className="py-8 text-center text-sm text-muted-foreground">
+                  Skill search is paused until account ownership and public visibility can be verified.
+                </p>
+              </TabsContent></TabsContent>
             </div>
           )}
         </Tabs>
