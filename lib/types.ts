@@ -1276,6 +1276,9 @@ export interface NodeSkillReference {
  */
 export interface Habit {
   id: string;
+  /** Device-local author identity; legacy unowned habits remain hidden. */
+  authorId?: string;
+  authorName?: string;
   /** The new routine being installed (user fills this in). */
   newRoutine: string;
   /** The existing anchor habit that acts as the cue/trigger. */
