@@ -53,6 +53,67 @@ jobs:
           path: dist/
           retention-days: 7
 
+  e2e:
+    name: Browser E2E (Chromium + Firefox + WebKit)
+    runs-on: ubuntu-latest
+    needs: quality
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+      - name: Install browsers
+        run: npx playwright install --with-deps chromium firefox webkit
+      - name: Build isolated local-only application
+        env:
+          NODE_ENV: production
+          VITE_LOCAL_ONLY: "true"
+        run: npm run build
+      - name: Start production server
+        shell: bash
+        run: |
+          set -euo pipefail
+          NODE_ENV=production PORT=3000 VITE_LOCAL_ONLY=true node dist/server.cjs >/tmp/brain-drain-e2e.log 2>&1 &
+          echo $! > /tmp/brain-drain-e2e.pid
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:3000/api/healthz >/tmp/e2e-health.json; then
+              jq -e '.status == "ok"' /tmp/e2e-health.json
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Production server did not start for browser tests."
+          cat /tmp/brain-drain-e2e.log
+          exit 1
+      - name: Run browser tests
+        env:
+          CI: "true"
+          E2E_BASE_URL: http://127.0.0.1:3000
+        run: npm run test:e2e
+      - name: Upload browser-test diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: playwright-results
+          path: |
+            test-results/
+            playwright-report/
+            /tmp/brain-drain-e2e.log
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Stop production server
+        if: always()
+        shell: bash
+        run: |
+          if [ -f /tmp/brain-drain-e2e.pid ]; then
+            kill "$(cat /tmp/brain-drain-e2e.pid)" 2>/dev/null || true
+          fi
+
   docker:
     name: Docker Build + Runtime Smoke Test
     runs-on: ubuntu-latest
