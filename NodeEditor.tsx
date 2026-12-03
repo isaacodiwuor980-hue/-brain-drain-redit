@@ -11,6 +11,7 @@ import { useToast } from "@/hooks/use-toast";
 import { BrainIssue, validateBrain } from "@/lib/brain-validator";
 import { useSkills } from "@/hooks/use-skills";
 import { useHabits } from "@/hooks/use-habits";
+import { useAuth } from "@/components/auth/AuthContext";
 import { idb } from "@/lib/db";
 
 const NEW_Q = "__new_q__";
@@ -28,6 +29,7 @@ interface NodeEditorProps {
 
 export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId, brainTitle = "" }: NodeEditorProps) {
   const { toast } = useToast();
+  const { user } = useAuth();
   const [activeNodeId, setActiveNodeId] = useState<string | null>(
     nodes.length > 0 ? nodes[0].id : null
   );
@@ -142,8 +144,15 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
       toast({ title: "Fill in all blanks", description: "Complete the habit-loop template.", variant: "destructive" });
       return;
     }
+    const ownerId = user?.uid ?? user?.id;
+    if (!ownerId) {
+      toast({ title: "Sign in first", description: "A habit must have an account owner before it can be saved.", variant: "destructive" });
+      return;
+    }
     const newHabit = {
       id: crypto.randomUUID(),
+      authorId: ownerId,
+      authorName: user?.displayName || user?.username || "Anonymous",
       newRoutine: habitTemplate.newRoutine.trim(),
       anchorHabit: habitTemplate.anchorHabit.trim(),
       timing: habitTemplate.timing,
