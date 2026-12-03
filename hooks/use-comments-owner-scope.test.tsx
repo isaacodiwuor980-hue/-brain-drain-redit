@@ -36,9 +36,8 @@ let observedOwnerId: string | null = null;
 
 function Probe() {
   const { user } = useAuth();
-  observedOwnerId = user?.uid ?? user?.id ?? null;
   const value = useComments("post-1");
-  useEffect(() => { api = value; });
+  useEffect(() => { observedOwnerId = user?.uid ?? user?.id ?? null; api = value; });
   return null;
 }
 async function renderHook() {
@@ -72,9 +71,9 @@ afterEach(async () => {
 describe("local comment ownership", () => {
   it("shows only comments written under the active account", async () => {
     await renderHook();
-    expect(mock.getAllStrict).toHaveBeenCalledWith("comments");
     expect(observedOwnerId).toBe("alice");
     expect(mock.getAllStrict).toHaveBeenCalledWith("comments");
+    expect(await mock.getAllStrict.mock.results[0]?.value).toEqual([ownComment, otherComment, legacyComment]);
     expect(api.comments.map((comment) => comment.id)).toEqual(["a1"]);
   });
 
