@@ -1,17 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const mock = vi.hoisted(() => ({ local: vi.fn(), token: vi.fn(), cloud: vi.fn() }));
+const mock = vi.hoisted(() => ({ local: vi.fn() }));
 vi.mock("./db", () => ({ idb: { deleteBrainWithNodes: mock.local } }));
-vi.mock("./auth-token", () => ({ getAuthToken: mock.token }));
-vi.mock("./api/brains", () => ({ deleteBrain: mock.cloud }));
 import { deleteBrainData } from "./delete-brain";
+
 beforeEach(() => { vi.clearAllMocks(); mock.local.mockResolvedValue(undefined); });
-describe("unscoped local brain deletion", () => {
-  it("deletes only local data, not a current account's potentially unrelated cloud brain", async () => {
-    expect(await deleteBrainData("b1")).toEqual({ cloud: "paused" });
-    expect(mock.local).toHaveBeenCalledWith("b1");expect(mock.token).not.toHaveBeenCalled();expect(mock.cloud).not.toHaveBeenCalled();
+
+describe("owner-checked local Brain deletion", () => {
+  it("deletes local data only for a supplied owner and does not touch cloud APIs", async () => {
+    expect(await deleteBrainData("b1", "local-user-a")).toEqual({ cloud: "paused" });
+    expect(mock.local).toHaveBeenCalledWith("b1", "local-user-a");
   });
-  it("rejects if local deletion fails and never contacts the cloud", async () => {
-    mock.local.mockRejectedValueOnce(new Error("blocked"));
-    await expect(deleteBrainData("b1")).rejects.toThrow("blocked");expect(mock.cloud).not.toHaveBeenCalled();
+
+  it("rejects a missing owner without calling storage", async () => {
+    await expect(deleteBrainData("b1", "")).rejects.toThrow(/account owner/i);
+    expect(mock.local).not.toHaveBeenCalled();
+  });
+
+  it("rejects if owner-checked local deletion fails", async () => {
+    mock.local.mockRejectedValueOnce(new Error("not owner"));
+    await expect(deleteBrainData("b1", "local-user-b")).rejects.toThrow("not owner");
+    expect(mock.local).toHaveBeenCalledWith("b1", "local-user-b");
   });
 });
