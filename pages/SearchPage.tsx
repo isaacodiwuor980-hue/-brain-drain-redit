@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from "react";
-import { Search as SearchIcon, Clock, X, BrainCircuit, Hash, User, MessageSquare, ArrowRight, Play, Eye, Sparkles } from "lucide-react";
+import { Search as SearchIcon, Clock, X, BrainCircuit, Hash, MessageSquare, ArrowRight, Play, Eye, Sparkles } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -268,9 +268,6 @@ export function SearchPage() {
             <TabsTrigger value="posts" className="rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold data-[state=active]:border-b-[3px] data-[state=active]:border-primary h-full px-5 text-sm text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
               Posts ({matchingPosts.length})
             </TabsTrigger>
-            <TabsTrigger value="people" className="rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold data-[state=active]:border-b-[3px] data-[state=active]:border-primary h-full px-5 text-sm text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
-              People ({matchingPeople.length})
-            </TabsTrigger>
             {/* Part 2 Task 6: Skills tab — searches the skill store (local IDB + server API) */}
             <TabsTrigger value="skills" className="rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold data-[state=active]:border-b-[3px] data-[state=active]:border-primary h-full px-5 text-sm text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
               Skills ({matchingSkills.length})
@@ -417,38 +414,6 @@ export function SearchPage() {
                   </div>
                 )}
 
-                {/* Matching People Section */}
-                {matchingPeople.length > 0 && (
-                  <div className="space-y-3">
-                    <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-                      <User className="w-3.5 h-3.5 text-primary" /> People ({matchingPeople.length})
-                    </h3>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {matchingPeople.map(person => (
-                        <div 
-                          key={person.name}
-                          onClick={() => setLocation(`/profile?userId=${encodeURIComponent(person.name)}`)}
-                          className="flex items-center justify-between p-3 rounded-2xl bg-card/40 border border-border/40 hover:border-border/80 hover:bg-muted/20 transition-all cursor-pointer"
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <Avatar className="w-9 h-9">
-                              <AvatarFallback className="text-xs bg-primary/10 text-primary font-bold">
-                                {(person.name || "?").slice(0, 2).toUpperCase()}
-                              </AvatarFallback>
-                            </Avatar>
-                            <div className="truncate">
-                              <h4 className="text-sm font-bold text-foreground truncate">{person.name}</h4>
-                              <p className="text-xs text-muted-foreground truncate">{person.role}</p>
-                            </div>
-                          </div>
-                          <Button size="sm" variant="ghost" className="h-7 text-xs rounded-full">
-                            View
-                          </Button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
               </TabsContent>
 
               {/* BRAINS TAB */}
