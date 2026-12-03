@@ -66,6 +66,16 @@ jobs:
     name: Browser E2E (Chromium + Firefox + WebKit)
     runs-on: ubuntu-24.04
     needs: quality
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -82,12 +92,13 @@ jobs:
         env:
           NODE_ENV: production
           VITE_LOCAL_ONLY: "true"
+          REDIS_URL: redis://127.0.0.1:6379
         run: npm run build
       - name: Start production server
         shell: bash
         run: |
           set -euo pipefail
-          NODE_ENV=production PORT=3000 VITE_LOCAL_ONLY=true node dist/server.cjs >/tmp/brain-drain-e2e.log 2>&1 &
+          NODE_ENV=production PORT=3000 VITE_LOCAL_ONLY=true REDIS_URL=redis://127.0.0.1:6379 node dist/server.cjs >/tmp/brain-drain-e2e.log 2>&1 &
           echo $! > /tmp/brain-drain-e2e.pid
           for attempt in $(seq 1 30); do
             if curl --fail --silent http://127.0.0.1:3000/api/healthz >/tmp/e2e-health.json; then
@@ -154,19 +165,30 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          docker run -d --name brain-drain-smoke -p 3000:3000 \
+          docker network create brain-drain-smoke
+          trap 'docker rm -f brain-drain-smoke brain-drain-redis >/dev/null 2>&1 || true; docker network rm brain-drain-smoke >/dev/null 2>&1 || true' EXIT
+          docker run -d --name brain-drain-redis --network brain-drain-smoke redis:7-alpine
+          for attempt in $(seq 1 15); do
+            if docker exec brain-drain-redis redis-cli ping >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          docker exec brain-drain-redis redis-cli ping
+          docker run -d --name brain-drain-smoke --network brain-drain-smoke -p 3000:3000 \
             -e NODE_ENV=production -e PORT=3000 \
+            -e REDIS_URL=redis://brain-drain-redis:6379 \
+            -e VITE_LOCAL_ONLY=true \
             brain-drain:ci-${{ github.sha }}
-          trap 'docker rm -f brain-drain-smoke >/dev/null 2>&1 || true' EXIT
           for attempt in $(seq 1 30); do
             if curl --fail --silent --show-error http://127.0.0.1:3000/api/healthz >/tmp/health.json; then
               jq -e '.status == "ok"' /tmp/health.json
+              curl --fail --silent --show-error http://127.0.0.1:3000/api/feed >/tmp/feed.json
               exit 0
             fi
             sleep 2
           done
           echo "::error::Container did not become healthy within 60 seconds."
           docker logs brain-drain-smoke
+          docker logs brain-drain-redis
           exit 1
 
   deploy-staging:

@@ -118,3 +118,19 @@ it("fails closed on mapping lookup failure without exposing upstream details", a
   expect(JSON.stringify(await res.json())).not.toContain("private identity data");
   expect(mock.insert).not.toHaveBeenCalled();
 });
+
+it("does not trust client-supplied reviewer metadata", async () => {
+  const res = await put("alice", {
+    ...payload,
+    status: "in_review",
+    reviewer_id: "forged-reviewer",
+    published_at: "2026-01-01T00:00:00.000Z",
+  });
+  expect(res.status).toBe(200);
+  expect(mock.insert).toHaveBeenCalledWith("skills", expect.objectContaining({
+    author_id: aliceId,
+    status: "in_review",
+    reviewer_id: null,
+    published_at: null,
+  }));
+});

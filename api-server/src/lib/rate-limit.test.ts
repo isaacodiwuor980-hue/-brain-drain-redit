@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { createInMemoryLimiter, createRedisLimiter, type RedisLike } from "./rate-limit";
+import { createInMemoryLimiter, createRedisLimiter, createUnavailableLimiter, type RedisLike } from "./rate-limit";
 
 /** Minimal Express-ish request stub. */
-function makeReq(ip = "203.0.113.7") {
-  return { ip, socket: { remoteAddress: ip } } as never;
+function makeReq(ip = "203.0.113.7", originalUrl = "/api/posts") {
+  return { ip, socket: { remoteAddress: ip }, originalUrl, url: originalUrl, path: originalUrl } as never;
 }
 
 /** Chainable response stub with header + status + body accessors. */
@@ -63,6 +63,16 @@ describe("createInMemoryLimiter", () => {
     expect(next).not.toHaveBeenCalled();
     expect(res.getStatus()).toBe(429);
     expect(res.getBody()).toEqual({ error: "Too many requests, please try again later." });
+  });
+
+  it("does not consume a budget for health probes", () => {
+    const limiter = createInMemoryLimiter({ windowMs: 1000, max: 1 });
+    limiter(makeReq("203.0.113.7", "/api/healthz"), makeRes() as never, vi.fn() as never);
+    const res = makeRes();
+    const next = vi.fn();
+    limiter(makeReq(), res as never, next as never);
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(res.getStatus()).toBe(200);
   });
 
   it("keys per-IP so different clients get separate budgets", () => {
@@ -144,5 +154,55 @@ describe("createRedisLimiter", () => {
     await expect(limiter(makeReq(), makeRes() as never, vi.fn() as never)).rejects.toThrow(
       "Redis rate-limit lookup failed",
     );
+  });
+});
+
+describe("createUnavailableLimiter", () => {
+  it("bypasses liveness and readiness probes", () => {
+    const limiter = createUnavailableLimiter();
+    const next = vi.fn();
+    const res = makeRes();
+    limiter(makeReq("203.0.113.7", "/api/healthz"), res as never, next as never);
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(res.getStatus()).toBe(200);
+  });
+
+  it("fails closed with a retryable 503 and never continues the request", () => {
+    const limiter = createUnavailableLimiter();
+    const res = makeRes();
+    const next = vi.fn();
+    limiter(makeReq(), res as never, next as never);
+    expect(next).not.toHaveBeenCalled();
+    expect(res.getStatus()).toBe(503);
+    expect(res.getBody()).toEqual({ error: "Rate limiting service temporarily unavailable" });
+    expect(res.headers["Retry-After"]).toBe("5");
+    expect(res.headers["Cache-Control"]).toBe("no-store");
+  });
+});
+
+describe("createRateLimiter production policy", () => {
+  it("fails closed when production has no shared Redis configuration", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("REDIS_URL", "");
+    vi.resetModules();
+    try {
+      const { createRateLimiter } = await import("./rate-limit");
+      const limiter = createRateLimiter({ windowMs: 1000, max: 2 });
+      const res = makeRes();
+      const next = vi.fn();
+      await limiter(makeReq(), res as never, next as never);
+      expect(next).not.toHaveBeenCalled();
+      expect(res.getStatus()).toBe(503);
+      expect(res.getBody()).toEqual({ error: "Rate limiting service temporarily unavailable" });
+
+      const healthRes = makeRes();
+      const healthNext = vi.fn();
+      await limiter(makeReq("203.0.113.7", "/api/healthz"), healthRes as never, healthNext as never);
+      expect(healthNext).toHaveBeenCalledTimes(1);
+      expect(healthRes.getStatus()).toBe(200);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
   });
 });
