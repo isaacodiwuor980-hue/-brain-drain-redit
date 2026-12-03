@@ -44,7 +44,7 @@ function useCheckins() {
       if (!ownerId) throw new Error("Sign in or continue as a guest before creating a check-in.");
       const existing = await idb.getStrict<CircleCheckIn>("checkins", checkin.id);
       if (existing && existing.localOwnerId !== ownerId) throw new Error("Check-in ID is already in use.");
-      await idb.put("checkins", { ...checkin, localOwnerId: ownerId });
+      await idb.putStrict("checkins", { ...checkin, localOwnerId: ownerId });
     },
     onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
   });
