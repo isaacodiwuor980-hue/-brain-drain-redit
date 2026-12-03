@@ -63,6 +63,8 @@ export type BrainType = "knowledge" | "method" | "project" | "decision";
 
 export interface Brain {
   id: string;
+  /** Marks seeded preview content; production readers keep it out of user feeds. */
+  isDevelopmentSample?: boolean;
   /** Device-local owner; unowned legacy brains are retained but not exposed to accounts. */
   localOwnerId?: string;
   title: string;
@@ -89,6 +91,7 @@ export interface Brain {
 
 export interface Node {
   id: string;
+  isDevelopmentSample?: boolean;
   /** Device-local owner; nodes without an owner are not treated as editable account data. */
   localOwnerId?: string;
   brain_id: string;
@@ -116,6 +119,7 @@ export interface Node {
 
 export interface Conversation {
   id: string;
+  isDevelopmentSample?: boolean;
   /** Local-device owner; legacy unowned conversations are withheld. */
   localOwnerId?: string;
   participantIds: string[];
@@ -138,6 +142,7 @@ export interface Conversation {
 
 export interface Message {
   id: string;
+  isDevelopmentSample?: boolean;
   /** Local-device owner; legacy unowned messages are withheld. */
   localOwnerId?: string;
   conversationId: string;
@@ -148,6 +153,7 @@ export interface Message {
 
 export interface Notification {
   id: string;
+  isDevelopmentSample?: boolean;
   /** Local-device owner; legacy unowned notifications are withheld. */
   localOwnerId?: string;
   type: "reply" | "mention" | "reaction" | "brain_run";
@@ -464,6 +470,7 @@ export interface MissionAttachment {
 
 export interface Mission {
   id: string;
+  isDevelopmentSample?: boolean;
   /** Device-local owner; legacy unowned records are retained but withheld. */
   localOwnerId?: string;
   title: string;
@@ -484,6 +491,7 @@ export interface Mission {
 }
 export interface Milestone {
   id: string;
+  isDevelopmentSample?: boolean;
   /** Device-local owner; legacy unowned records are retained but withheld. */
   localOwnerId?: string;
   missionId: string;
@@ -638,6 +646,7 @@ export interface PathwayMilestone {
 
 export interface Community {
   id: string;
+  isDevelopmentSample?: boolean;
   /** Local-device owner for locally managed Circles; not a server membership ID. */
   localOwnerId?: string;
   name: string;
