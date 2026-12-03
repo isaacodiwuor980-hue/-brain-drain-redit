@@ -6,7 +6,7 @@ import { collectLocalBrainExport } from "./brain-local-export";
 const alice = "local-user-a";
 const bob = "local-user-b";
 const brain = (id: string, owner = alice, title = id) => ({ id, localOwnerId: owner, title });
-const node = (id: string, brain_id: string) => ({ id, brain_id });
+const node = (id: string, brain_id: string, localOwnerId = alice) => ({ id, brain_id, localOwnerId });
 
 afterEach(() => { resetDBConnection(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
