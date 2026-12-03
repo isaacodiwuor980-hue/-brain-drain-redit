@@ -54,7 +54,11 @@ export function useDatabase() {
         }
       }
       const ownedLocalBrains = (await idb.getAllStrict<Brain & { __cloudMetadataOnly?: boolean }>("brains"))
-        .filter((brain) => brain.localOwnerId === ownerId && !brain.__cloudMetadataOnly);
+        .filter((brain) =>
+          brain.localOwnerId === ownerId &&
+          !brain.__cloudMetadataOnly &&
+          isVisibleLocalBrain(brain)
+        );
 
       if (!env.apiEnabled) return ownedLocalBrains;
 
