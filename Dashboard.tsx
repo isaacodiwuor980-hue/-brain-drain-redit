@@ -13,10 +13,13 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Search, Plus, Network, Share, Download, PlayCircle } from "lucide-react";
 import { collectLocalBrainExport } from "@/lib/brain-local-export";
 import { SampleBrainLibrary } from "@/components/ui/SampleBrainLibrary";
+import { useAuth } from "@/components/auth/AuthContext";
 
 export function Dashboard() {
   const { brains, isLoading, saveBrainData, deleteBrain, exportData, getBrainData, refresh } = useDatabase();
   const { toast } = useToast();
+  const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
   const [searchQuery, setSearchQuery] = useState("");
   
   // Modals & Drawers state
@@ -295,8 +298,12 @@ export function Dashboard() {
         onUpdated={refresh}
         onFork={(b) => { setIsDrawerOpen(false); openForkDialog(b); }}
         onExport={(b) => {
-          if (!window.confirm("Export this browser's local brain? Its ownership may not be verified, and cloud data is not included.")) return;
-          collectLocalBrainExport(b.id).then(exportObj => {
+          if (!ownerId) {
+            toast({ title: "Sign in first", description: "A local Brain export requires an account owner.", variant: "destructive" });
+            return;
+          }
+          if (!window.confirm("Export this account's local Brain? Cloud data and unowned legacy records are excluded.")) return;
+          collectLocalBrainExport(b.id, ownerId).then(exportObj => {
             const blob = new Blob([JSON.stringify(exportObj, null, 2)], { type: "application/json" });
             const url = URL.createObjectURL(blob);
             const a = document.createElement("a");
