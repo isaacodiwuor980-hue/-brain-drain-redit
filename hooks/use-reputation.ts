@@ -31,8 +31,8 @@ export function useReputation() {
 
   // No authoritative score ledger exists yet. Explicitly reject writes instead
   // of persisting unowned or misleading XP/streak changes in local storage.
-  const addXPEvent = async (_type: XPEvent["type"], _xpGained: number, _description: string): Promise<void> => {
-    throw new Error("Points temporarily unavailable");
+  const addXPEvent = async (type: XPEvent["type"], _xpGained: number, _description: string): Promise<void> => {
+    throw new Error(type === "vote_bonus" ? "Vote rewards unavailable" : "Points temporarily unavailable");
   };
   const updateStreak = async (): Promise<void> => {
     throw new Error("Streak changes temporarily unavailable");
