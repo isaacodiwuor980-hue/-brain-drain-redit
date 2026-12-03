@@ -36,6 +36,51 @@ function readList(name: string, fallback: string[] = []): string[] {
     .filter(Boolean);
 }
 
+/**
+ * Parse exact CSP frame-ancestor origins. Wildcards, credentials, paths,
+ * query strings and non-local HTTP origins are rejected. An explicitly
+ * empty value is invalid rather than silently widening the policy.
+ */
+function readFrameAncestors(name: string): string[] {
+  const raw = process.env[name];
+  if (raw === undefined) return ["'self'"];
+  if (!raw.trim()) throw new Error(`Invalid ${name}: expected 'self' and/or exact origins.`);
+
+  const values = raw.split(",").map((value) => value.trim());
+  if (values.some((value) => !value)) {
+    throw new Error(`Invalid ${name}: empty frame ancestor.`);
+  }
+
+  const parsed = values.map((value) => {
+    if (value === "'self'") return value;
+    if (value.includes("*")) throw new Error(`Invalid ${name}: wildcard origins are not allowed.`);
+
+    let url: URL;
+    try {
+      url = new URL(value);
+    } catch {
+      throw new Error(`Invalid ${name}: each value must be 'self' or an exact origin.`);
+    }
+
+    const localHttp = url.protocol === "http:" &&
+      (url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]");
+    if (
+      (url.protocol !== "https:" && !localHttp) ||
+      url.username ||
+      url.password ||
+      url.pathname !== "/" ||
+      url.search ||
+      url.hash ||
+      url.origin !== value.replace(/\\/$/, "")
+    ) {
+      throw new Error(`Invalid ${name}: only exact HTTPS origins and localhost HTTP origins are allowed.`);
+    }
+    return url.origin;
+  });
+
+  return [...new Set(parsed)];
+}
+
 // B-10 fix: previously config.ts threw at import-time when PORT was unset,
 // which crashed the server before server.ts's documented 3000 fallback could
 // run (server.ts has its own fallback, but it imports apiApp → config.ts
@@ -54,6 +99,7 @@ export const config = {
   isProduction: readString("NODE_ENV", "development") === "production",
   logLevel: readString("LOG_LEVEL", "info"),
   corsOrigins: readList("CORS_ORIGIN"),
+  frameAncestors: readFrameAncestors("CSP_FRAME_ANCESTORS"),
   bodyLimit: readString("BODY_LIMIT", "256kb"),
   // S-1 fix: Express `trust proxy` setting. Behind a reverse proxy (Render,
   // Railway, Fly, nginx, Cloud Run), set TRUST_PROXY_HOPS to the number of
