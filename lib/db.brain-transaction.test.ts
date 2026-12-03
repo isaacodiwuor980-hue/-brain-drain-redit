@@ -83,7 +83,7 @@ describe("owner-checked local brain transactions", () => {
   it("deletes only the active account's brain and its nodes", async () => {
     vi.stubGlobal("indexedDB", new IDBFactory());
     await idb.saveBrainWithNodes(ownedBrain("b1"), [ownedNode("n1", "b1")], owner);
-    await idb.saveBrainWithNodes(ownedBrain("b2", "local-user-b"), [ownedNode("n2", "b2")], "local-user-b");
+    await idb.saveBrainWithNodes(ownedBrain("b2", "local-user-b"), [ownedNode("n2", "b2", "local-user-b")], "local-user-b");
     await expect(idb.deleteBrainWithNodes("b2", owner)).rejects.toThrow(/not found/i);
     await idb.deleteBrainWithNodes("b1", owner);
     expect(await idb.get("brains", "b1")).toBeUndefined();
