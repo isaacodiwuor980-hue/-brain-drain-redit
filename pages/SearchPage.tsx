@@ -532,7 +532,7 @@ export function SearchPage() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {userSearch.data.map((user) => (
                         <div key={user.id} className="flex items-center justify-between p-4 rounded-2xl bg-card/40 border border-border/40 hover:border-border/80 hover:bg-muted/20 transition-all">
-                          <div className="flex items-center gap-3 min-w-0 cursor-pointer flex-1" onClick={() => setLocation(`/profile?userId=${encodeURIComponent(user.id)}`)}>
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
                             <Avatar className="w-10 h-10">
                               <AvatarImage src={user.avatarUrl ?? undefined} alt={user.displayName} />
                               <AvatarFallback className="text-sm bg-primary/10 text-primary font-bold">
@@ -541,11 +541,12 @@ export function SearchPage() {
                             </Avatar>
                             <div className="truncate">
                               <h4 className="text-sm font-bold text-foreground truncate">{user.displayName}</h4>
-                              <p className="text-xs text-muted-foreground truncate">@{user.username} · {user.followerCount} followers</p>
+                              <p className="text-xs text-muted-foreground truncate">@{user.username}</p>
+                              <p className="text-[11px] text-muted-foreground">Public profile details are not available in this version.</p>
                             </div>
                           </div>
-                          <Button size="sm" variant="outline" className="h-8 text-xs rounded-full border-border/60 ml-2" disabled={followMutation.isPending} onClick={() => followMutation.mutate(user.id)}>
-                            Follow
+                          <Button size="sm" variant="outline" className="h-8 text-xs rounded-full border-border/60 ml-2" disabled title="Following is temporarily unavailable">
+                            Follow paused
                           </Button>
                         </div>
                       ))}
