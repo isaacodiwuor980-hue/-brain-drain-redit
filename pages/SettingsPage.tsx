@@ -34,6 +34,9 @@ export function SettingsPage() {
   const { theme, setTheme } = useTheme();
   const { toast } = useToast();
   const { user, profile, updateProfileData, logOut } = useAuth();
+  // Privacy preferences are local to this account on this device. Legacy
+  // unscoped settings are retained but are not copied into a new account.
+  const privacySettingsId = `privacy-settings:${user?.uid ?? "signed-out"}`;
 
   const [savedSettings, setSavedSettings] = useState<SavedSettings>(DEFAULT_SETTINGS);
 
@@ -89,7 +92,7 @@ export function SettingsPage() {
         next.bio = profile.bio || "";
       }
       try {
-        const privacy = await idb.get<Partial<SavedSettings>>("settings", "privacy-settings");
+        const privacy = await idb.getStrict<Partial<SavedSettings>>("settings", privacySettingsId);
         if (privacy) {
           if (typeof privacy.notifications === "boolean") next.notifications = privacy.notifications;
           if (typeof privacy.privateProfile === "boolean") next.privateProfile = privacy.privateProfile;
@@ -108,7 +111,7 @@ export function SettingsPage() {
     return () => {
       cancelled = true;
     };
-  }, [profile, user?.displayName]);
+  }, [profile, user?.displayName, privacySettingsId]);
 
   const handleRefreshData = async () => {
     setIsRefreshing(true);
@@ -170,10 +173,10 @@ export function SettingsPage() {
       // Preserve legacy fields, including an earlier saved-off activity
       // preference, until the separate activity control is explicitly set.
       // These are authoritative local preferences, not a disposable cache.
-      const previous = await idb.getStrict<Record<string, unknown>>("settings", "privacy-settings");
+      const previous = await idb.getStrict<Record<string, unknown>>("settings", privacySettingsId);
       await idb.putStrict("settings", {
         ...previous,
-        id: "privacy-settings",
+        id: privacySettingsId,
         notifications,
         privateProfile,
       });
