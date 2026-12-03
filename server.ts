@@ -20,7 +20,7 @@ async function startServer() {
   // Keep Express IP and secure-request interpretation tied to configured
   // trusted proxy hops; never trust arbitrary forwarded headers.
   const trustProxy = config.trustProxy;
-  if (/^\\d+$/.test(trustProxy)) app.set("trust proxy", Number(trustProxy));
+  if (/^[0-9]+$/.test(trustProxy)) app.set("trust proxy", Number(trustProxy));
   else if (trustProxy === "true" || trustProxy === "false") app.set("trust proxy", trustProxy === "true");
   else if (trustProxy) app.set("trust proxy", trustProxy);
 
