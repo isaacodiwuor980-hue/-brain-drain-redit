@@ -102,38 +102,12 @@ export function MessagesPage() {
     }
   }, []);
 
-  const favoriteBrains = useMemo(() => brains.filter(b => b.isFavorite), [brains]);
-  
-  const combinedConversations: Conversation[] = useMemo(() => {
-    const brainConvs = favoriteBrains.map(b => ({
-      id: `brain-${b.id}`,
-      participantIds: [b.title, "me"],
-      lastMessage: `Automated push: "Post related to ${b.title} highlights new structural gating."`,
-      lastMessageAt: now - 3600000, // Fixed 1 hour ago (was Math.random — flickered every render)
-      unreadCount: 1,
-      isBrain: true
-    }));
-    return [...conversations, ...brainConvs];
-  }, [conversations, favoriteBrains, now]);
-
-  const activeConversation = combinedConversations.find((c) => c.id === activeId);
-  const isBrainChat = activeId?.startsWith("brain-");
-
-  const messages: Message[] = useMemo(() => {
-    if (isBrainChat) {
-      const bTitle = activeConversation?.participantIds[0] || "Brain";
-      return [
-        {
-          id: "sys-1",
-          conversationId: activeId!,
-          senderId: bTitle,
-          content: `System Alert: Post tagged with ${bTitle} updated node constraints. Review cognitive layout.`,
-          createdAt: activeConversation?.lastMessageAt || now
-        }
-      ];
-    }
-    return storedMessages;
-  }, [isBrainChat, storedMessages, activeId, activeConversation, now]);
+  // No automated "brain push" conversations are fabricated. Only locally
+  // stored conversations created on this device appear in this list.
+  const combinedConversations: Conversation[] = conversations;
+  const activeConversation = combinedConversations.find((conversation) => conversation.id === activeId);
+  const isBrainChat = false;
+  const messages: Message[] = storedMessages;
 
   const handleAction = (action: string) => {
     if (action === "Attach Brain/Library") {
@@ -237,7 +211,11 @@ export function MessagesPage() {
   const activeView = activeId ? "chat" : "list";
 
   return (
-    <div className="flex h-full max-h-[100dvh] overflow-hidden">
+    <div className="flex h-full max-h-[100dvh] overflow-hidden flex-col">
+      <div role="status" className="border-b border-border/50 bg-muted/30 px-4 py-2 text-xs text-muted-foreground">
+        Conversations are saved on this device only. They are not delivered to other people or synced to other devices.
+      </div>
+      <div className="flex min-h-0 flex-1 overflow-hidden">
       {/* List Column */}
       <div className={`w-full md:w-80 lg:w-96 border-r border-border/50 flex flex-col ${activeView === "chat" ? "hidden md:flex" : "flex"}`}>
         <div className="p-4 border-b border-border/50 flex items-center justify-between">
@@ -415,8 +393,9 @@ export function MessagesPage() {
         )}
       </div>
 
+      </div>
       {/* Brain picker — opens when the user taps the BrainCircuit icon in
-          the composer. Replaces the old toast-and-route-away behavior. */}
+          the composer. */}
       <Dialog open={isBrainPickerOpen} onOpenChange={setIsBrainPickerOpen}>
         <DialogContent className="max-w-md rounded-[20px]">
           <DialogHeader>
