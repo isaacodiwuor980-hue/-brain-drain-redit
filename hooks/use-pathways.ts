@@ -2,7 +2,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Pathway, PathwayMilestone, Post } from "../lib/types";
 import { idb } from "@/lib/db";
 import { trackEvent } from "@/lib/analytics";
-import { useAuth } from "../auth/AuthContext.tsx";
+import { useAuth } from "../auth/AuthContext";
 
 type NewPathway = Pick<Pathway, "title" | "description" | "category" | "brainIds">;
 
