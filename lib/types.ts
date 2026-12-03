@@ -154,6 +154,8 @@ export interface Comment {
   parentId: string | null;
   authorName: string;
   authorId?: string;
+  /** Device-local ownership boundary; legacy records without it are withheld. */
+  localOwnerId?: string;
   content: string;
   reactions: Record<string, number>;
   createdAt: number;
