@@ -535,8 +535,8 @@ export function PostCreator({
 
   const handleBrainSave = async (data: BrainData) => {
     try {
-      if (!user?.uid && !user?.id) throw new Error("Sign in or continue as a guest before attaching a brain.");
-      const ownerId = user.uid ?? user.id;
+      const ownerId = user?.uid ?? user?.id;
+      if (!ownerId) throw new Error("Sign in or continue as a guest before attaching a brain.");
       const ownedBrain = { ...data.brain, localOwnerId: ownerId };
       await idb.saveBrainWithNodes(ownedBrain, data.nodes, ownerId);
       setAttachedBrainId(data.brain.id);
