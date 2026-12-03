@@ -13,7 +13,7 @@ const m = vi.hoisted(() => ({
   user: null as null | { id: string; uid: string; displayName: string; username: string; email: null; photoURL: null },
 }));
 vi.mock("@/lib/db", () => ({ idb: { getAllStrict: m.getAllStrict, saveBrainWithNodes: m.save } }));
-vi.mock("../auth/AuthContext.tsx", () => ({ useAuth: () => ({ user: m.user }) }));
+vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ user: m.user }) }));
 vi.mock("@/lib/auth-token", () => ({ getAuthToken: vi.fn().mockResolvedValue("different-account-token") }));
 vi.mock("@/lib/api/brains", () => ({ listBrains: vi.fn().mockResolvedValue({ brains: [] }), saveBrain: m.saveCloud, isBrainsError: () => false }));
 vi.mock("@/lib/brain-merge", () => ({ mergeCloudWithLocal: (_cloud: unknown[], local: unknown[]) => local }));
