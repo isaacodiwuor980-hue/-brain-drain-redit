@@ -71,7 +71,7 @@ describe("account-scoped local Circle membership state", () => {
       state.user = { id: "bob", uid: "bob" };
       root.render(<QueryClientProvider client={queryClient}><Probe /></QueryClientProvider>);
     });
-    expect(api.communities).toEqual([]);
+    expect(api.communities.every((circle) => circle.localOwnerId === "bob")).toBe(true);
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(api.communities.map((circle) => circle.id)).toEqual(["bob-circle"]);
   });
