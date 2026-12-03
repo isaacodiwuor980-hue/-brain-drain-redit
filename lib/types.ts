@@ -112,6 +112,8 @@ export interface Node {
 
 export interface Conversation {
   id: string;
+  /** Local-device owner; legacy unowned conversations are withheld. */
+  localOwnerId?: string;
   participantIds: string[];
   lastMessage: string;
   lastMessageAt: number;
@@ -132,6 +134,8 @@ export interface Conversation {
 
 export interface Message {
   id: string;
+  /** Local-device owner; legacy unowned messages are withheld. */
+  localOwnerId?: string;
   conversationId: string;
   senderId: string;
   content: string;
@@ -140,6 +144,8 @@ export interface Message {
 
 export interface Notification {
   id: string;
+  /** Local-device owner; legacy unowned notifications are withheld. */
+  localOwnerId?: string;
   type: "reply" | "mention" | "reaction" | "brain_run";
   actorName: string;
   content: string;
@@ -616,6 +622,8 @@ export interface PathwayMilestone {
 
 export interface Community {
   id: string;
+  /** Local-device owner for locally managed Circles; not a server membership ID. */
+  localOwnerId?: string;
   name: string;
   description: string;
   image?: string;
