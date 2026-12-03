@@ -28,7 +28,7 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("profile image upload", () => {
   it("uploads an allowed image under the active user's profile path and returns its URL", async () => {
-    const file = new File(["image-bytes"], "avatar.png", { type: "image/png" });
+    const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01])], "avatar.png", { type: "image/png" });
     const url = await uploadProfileImage("firebase-user_123", "avatar", file);
 
     expect(mocks.getStorage).toHaveBeenCalledOnce();
@@ -42,7 +42,7 @@ describe("profile image upload", () => {
   });
 
   it("rejects an invalid owner before contacting Firebase", async () => {
-    const file = new File(["image-bytes"], "avatar.png", { type: "image/png" });
+    const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01])], "avatar.png", { type: "image/png" });
     await expect(uploadProfileImage("bad/user", "avatar", file)).rejects.toThrow(/authenticated user/i);
     expect(mocks.uploadBytes).not.toHaveBeenCalled();
   });
@@ -50,6 +50,12 @@ describe("profile image upload", () => {
   it("rejects SVG and other non-raster MIME types", async () => {
     const file = new File(["<svg/>"], "avatar.svg", { type: "image/svg+xml" });
     await expect(uploadProfileImage("firebase-user", "avatar", file)).rejects.toThrow(/JPEG, PNG or WebP/i);
+    expect(mocks.uploadBytes).not.toHaveBeenCalled();
+  });
+
+  it("rejects a spoofed image MIME type when the file signature does not match", async () => {
+    const fakePng = new File(["not an image"], "avatar.png", { type: "image/png" });
+    await expect(uploadProfileImage("firebase-user", "avatar", fakePng)).rejects.toThrow(/content does not match/i);
     expect(mocks.uploadBytes).not.toHaveBeenCalled();
   });
 
