@@ -110,11 +110,16 @@ export function useDailyChallenges() {
     queryFn: async () => {
       if (!currentUserId) return [];
       const stored = await idb.getAllStrict<DailyChallenge>("daily_challenges");
-      const owned = stored.filter((challenge) => challenge.localOwnerId === currentUserId);
+      const owned = stored.filter((challenge) =>
+        challenge.localOwnerId === currentUserId && challenge.dateString === todayString
+      );
       if (owned.length > 0) return owned;
       const seed = SEED_DAILY_CHALLENGES.map((challenge) => ({
         ...challenge,
+        id: crypto.randomUUID(),
         localOwnerId: currentUserId,
+        dateString: todayString,
+        rewardXp: 0,
       }));
       await idb.putAllStrict("daily_challenges", seed);
       return seed;
@@ -198,7 +203,13 @@ export function useDailyChallenges() {
           scenario.options.filter((option) => option.isCorrect).length !== 1)) {
       throw new Error("Add a title, valid question, 2–8 answers and exactly one correct answer.");
     }
-    const ownedChallenge = { ...challenge, localOwnerId: currentUserId };
+    const ownedChallenge = {
+      ...challenge,
+      id: crypto.randomUUID(),
+      localOwnerId: currentUserId,
+      rewardXp: 0,
+      createdAt: Date.now(),
+    };
     await idb.putStrict("daily_challenges", ownedChallenge);
     await queryClient.invalidateQueries({ queryKey: ["daily_challenges", currentUserId] });
   };
