@@ -22,6 +22,7 @@ vi.mock("@/lib/hive-mind", () => ({ countSourceLinks: () => 0 }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: mock.toast }) }));
 
 import { useComments } from "./use-comments";
+import { useAuth } from "../auth/AuthContext.tsx";
 
 const ownComment = { id: "a1", postId: "post-1", parentId: null, content: "own", authorName: "Alice", authorId: "me", localOwnerId: "alice", reactions: {}, createdAt: 1 };
 const otherComment = { ...ownComment, id: "b1", content: "other", localOwnerId: "bob" };
@@ -68,6 +69,8 @@ afterEach(async () => {
 describe("local comment ownership", () => {
   it("shows only comments written under the active account", async () => {
     await renderHook();
+    expect(seenUserId).toBe("alice");
+    expect(mock.getAllStrict).toHaveBeenCalledWith("comments");
     expect(api.comments.map((comment) => comment.id)).toEqual(["a1"]);
   });
 
