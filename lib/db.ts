@@ -521,7 +521,9 @@ export const idb = {
           return;
         }
         const selectedIds = new Set(selected.map((brain) => brain.id));
-        const selectedNodes = allNodes.filter((node) => selectedIds.has(node.brain_id));
+        const selectedNodes = allNodes.filter((node) =>
+          selectedIds.has(node.brain_id) && node.localOwnerId === ownerId
+        );
         resolve({ brains: selected, nodes: selectedNodes });
       };
       tx.onerror = () => reject(tx.error ?? new Error("Local export read failed"));
@@ -565,7 +567,7 @@ export const idb = {
         writeStarted = true;
         try {
           brainStore.put({ ...brain });
-          for (const node of nodes) nodeStore.put(node);
+          for (const node of nodes) nodeStore.put({ ...node, localOwnerId: ownerId });
         } catch (error) {
           abortWith(error instanceof Error ? error : new Error("Could not save brain."));
         }
@@ -593,8 +595,8 @@ export const idb = {
         request.onerror = () => abortWith(request.error ?? new Error("Could not verify node ownership."));
         request.onsuccess = () => {
           if (failure) return;
-          const previous = request.result as { brain_id?: string } | undefined;
-          if (previous && previous.brain_id !== brain.id) {
+          const previous = request.result as { brain_id?: string; localOwnerId?: string } | undefined;
+          if (previous && (previous.brain_id !== brain.id || previous.localOwnerId !== ownerId)) {
             abortWith(new Error("Local node ownership conflict"));
             return;
           }
@@ -635,7 +637,8 @@ export const idb = {
         cursor.onerror = () => abortWith(cursor.error ?? new Error("Could not delete brain nodes."));
         cursor.onsuccess = () => {
           if (cursor.result) {
-            cursor.result.delete();
+            const node = cursor.result.value as { localOwnerId?: string };
+            if (node.localOwnerId === ownerId) cursor.result.delete();
             cursor.result.continue();
           }
         };
