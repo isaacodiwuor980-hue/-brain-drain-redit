@@ -25,7 +25,7 @@ export function useProfile() {
 
   const updateSettingsMutation = useMutation({
     mutationFn: async (newSettings: AppSettings) => {
-      await idb.put("settings", { ...newSettings, id: DEFAULT_SETTINGS_ID });
+      await idb.putStrict("settings", { ...newSettings, id: DEFAULT_SETTINGS_ID });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["settings"] });
