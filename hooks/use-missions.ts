@@ -1,26 +1,38 @@
+import { useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Mission, Milestone } from "../lib/types";
+import { useAuth } from "@/components/auth/AuthContext";
+import type { Mission, Milestone } from "../lib/types";
 import { idb } from "../lib/db";
 
 export function useMissions() {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
+  const queryKey = ["missionsData", ownerId ?? "signed-out"];
 
   const { data: { missions = [], milestones = [] } = {}, isLoading } = useQuery({
-    queryKey: ["missionsData"],
+    queryKey,
     queryFn: async () => {
-      const [allMissions, allMilestones] = await Promise.all([
-        idb.getAll<Mission>("missions"),
-        idb.getAll<Milestone>("milestones")
+      if (!ownerId) return { missions: [], milestones: [] };
+      const [storedMissions, storedMilestones] = await Promise.all([
+        idb.getAllStrict<Mission>("missions"),
+        idb.getAllStrict<Milestone>("milestones"),
       ]);
+      const ownedMissions = storedMissions.filter((mission) => mission.localOwnerId === ownerId);
+      const missionIds = new Set(ownedMissions.map((mission) => mission.id));
+      const ownedMilestones = storedMilestones.filter(
+        (milestone) => milestone.localOwnerId === ownerId && missionIds.has(milestone.missionId),
+      );
 
-      if (allMissions.length === 0) {
-        if (!import.meta.env.DEV) return { missions: [], milestones: allMilestones };
-        // Seed initial data
+      if (ownedMissions.length === 0 && import.meta.env.DEV) {
+        const seedOne = crypto.randomUUID();
+        const seedTwo = crypto.randomUUID();
         const seedMissions: Mission[] = [
           {
-            id: "seed-1",
+            id: seedOne,
+            localOwnerId: ownerId,
             title: "Master React Architecture",
-            description: "Deep dive into advanced React patterns and architecture",
+            description: "Development sample: explore advanced React patterns.",
             category: "Learning",
             status: "active",
             progress: 0,
@@ -28,180 +40,146 @@ export function useMissions() {
             createdAt: Date.now(),
           },
           {
-            id: "seed-2",
+            id: seedTwo,
+            localOwnerId: ownerId,
             title: "Build a SaaS Product",
-            description: "From concept to first paying customer",
+            description: "Development sample: progress from concept to a tested MVP.",
             category: "Business",
             status: "active",
             progress: 0,
             xpReward: 500,
             createdAt: Date.now(),
-          }
+          },
         ];
-
         const seedMilestones: Milestone[] = [
-          { id: "m1", missionId: "seed-1", title: "Learn Design Patterns", completed: false, order: 0 },
-          { id: "m2", missionId: "seed-1", title: "Build complex project", completed: false, order: 1 },
-          { id: "m3", missionId: "seed-1", title: "Write technical blog post", completed: false, order: 2 },
-          { id: "m4", missionId: "seed-2", title: "Market Research", completed: false, order: 0 },
-          { id: "m5", missionId: "seed-2", title: "MVP Development", completed: false, order: 1 },
-          { id: "m6", missionId: "seed-2", title: "Beta Testing", completed: false, order: 2 },
-          { id: "m7", missionId: "seed-2", title: "Launch", completed: false, order: 3 }
+          { id: crypto.randomUUID(), localOwnerId: ownerId, missionId: seedOne, title: "Learn Design Patterns", completed: false, order: 0 },
+          { id: crypto.randomUUID(), localOwnerId: ownerId, missionId: seedOne, title: "Build a complex project", completed: false, order: 1 },
+          { id: crypto.randomUUID(), localOwnerId: ownerId, missionId: seedOne, title: "Write a technical post", completed: false, order: 2 },
+          { id: crypto.randomUUID(), localOwnerId: ownerId, missionId: seedTwo, title: "Market Research", completed: false, order: 0 },
+          { id: crypto.randomUUID(), localOwnerId: ownerId, missionId: seedTwo, title: "MVP Development", completed: false, order: 1 },
+          { id: crypto.randomUUID(), localOwnerId: ownerId, missionId: seedTwo, title: "Beta Testing", completed: false, order: 2 },
+          { id: crypto.randomUUID(), localOwnerId: ownerId, missionId: seedTwo, title: "Launch", completed: false, order: 3 },
         ];
-
         await Promise.all([
           idb.putAll("missions", seedMissions),
           idb.putAll("milestones", seedMilestones),
         ]);
-
         return { missions: seedMissions, milestones: seedMilestones };
       }
-      return { missions: allMissions, milestones: allMilestones };
-    }
+
+      return { missions: ownedMissions, milestones: ownedMilestones };
+    },
   });
 
   const createMissionMutation = useMutation({
     mutationFn: async (data: Omit<Mission, "id" | "createdAt" | "progress"> & { milestones: string[] }) => {
+      if (!ownerId) throw new Error("Sign in or continue as a guest before creating a mission.");
       const missionId = crypto.randomUUID();
       const newMission: Mission = {
         ...data,
         id: missionId,
+        localOwnerId: ownerId,
         createdAt: Date.now(),
         progress: 0,
       };
-
       const newMilestones: Milestone[] = data.milestones.map((title, index) => ({
         id: crypto.randomUUID(),
+        localOwnerId: ownerId,
         missionId,
         title,
         completed: false,
         order: index,
       }));
-
       await Promise.all([
         idb.put("missions", newMission),
-        ...newMilestones.map(m => idb.put("milestones", m))
+        ...newMilestones.map((milestone) => idb.put("milestones", milestone)),
       ]);
-
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["missionsData"] });
-    }
-  });
-
-  const updateMissionMutation = useMutation({
-    mutationFn: async ({ id, changes }: { id: string, changes: Partial<Mission> }) => {
-      const mission = await idb.get<Mission>("missions", id);
-      if (!mission) return;
-
-      const updatedMission = { ...mission, ...changes };
-      await idb.put("missions", updatedMission);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["missionsData"] });
-    }
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
   });
 
   const calculateProgress = (missionId: string, allMilestones: Milestone[]) => {
-    const relevantMilestones = allMilestones.filter(m => m.missionId === missionId);
-    if (relevantMilestones.length === 0) return 0;
-    const completed = relevantMilestones.filter(m => m.completed).length;
-    return Math.round((completed / relevantMilestones.length) * 100);
+    const relevant = allMilestones.filter((milestone) => milestone.missionId === missionId && milestone.localOwnerId === ownerId);
+    if (relevant.length === 0) return 0;
+    const completed = relevant.filter((milestone) => milestone.completed).length;
+    return Math.round((completed / relevant.length) * 100);
   };
+
+  const updateMissionMutation = useMutation({
+    mutationFn: async ({ id, changes }: { id: string; changes: Partial<Mission> }) => {
+      if (!ownerId) throw new Error("Sign in or continue as a guest before updating a mission.");
+      const mission = await idb.getStrict<Mission>("missions", id);
+      if (!mission || mission.localOwnerId !== ownerId) throw new Error("Mission not found.");
+      await idb.put("missions", { ...mission, ...changes, id: mission.id, localOwnerId: ownerId });
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
+  });
 
   const toggleMilestoneMutation = useMutation({
     mutationFn: async (id: string) => {
-      const milestone = await idb.get<Milestone>("milestones", id);
-      if (!milestone) return;
+      if (!ownerId) throw new Error("Sign in or continue as a guest before updating a milestone.");
+      const milestone = await idb.getStrict<Milestone>("milestones", id);
+      if (!milestone || milestone.localOwnerId !== ownerId) throw new Error("Milestone not found.");
+      const mission = await idb.getStrict<Mission>("missions", milestone.missionId);
+      if (!mission || mission.localOwnerId !== ownerId) throw new Error("Mission not found.");
 
       const updatedMilestone: Milestone = {
         ...milestone,
+        localOwnerId: ownerId,
         completed: !milestone.completed,
         completedAt: !milestone.completed ? Date.now() : undefined,
       };
-
       await idb.put("milestones", updatedMilestone);
-      
-      const allUpdatedMilestones = await idb.getAll<Milestone>("milestones");
-      const missionId = milestone.missionId;
-      const mission = await idb.get<Mission>("missions", missionId);
-      
-      if (mission) {
-        const newProgress = calculateProgress(missionId, allUpdatedMilestones);
-        await idb.put("missions", { ...mission, progress: newProgress });
-        
-      }
+      const allMilestones = await idb.getAllStrict<Milestone>("milestones");
+      const progress = calculateProgress(mission.id, allMilestones.filter((item) => item.localOwnerId === ownerId));
+      await idb.put("missions", { ...mission, progress });
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["missionsData"] });
-    }
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
   });
 
   const updateMilestoneMutation = useMutation({
     mutationFn: async ({ id, changes }: { id: string; changes: Partial<Milestone> }) => {
-      const milestone = await idb.get<Milestone>("milestones", id);
-      if (!milestone) return;
-      await idb.put("milestones", { ...milestone, ...changes });
+      if (!ownerId) throw new Error("Sign in or continue as a guest before editing a milestone.");
+      const milestone = await idb.getStrict<Milestone>("milestones", id);
+      if (!milestone || milestone.localOwnerId !== ownerId) throw new Error("Milestone not found.");
+      const mission = await idb.getStrict<Mission>("missions", milestone.missionId);
+      if (!mission || mission.localOwnerId !== ownerId) throw new Error("Mission not found.");
+      await idb.put("milestones", { ...milestone, ...changes, id: milestone.id, missionId: milestone.missionId, localOwnerId: ownerId });
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["missionsData"] });
-    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
   });
 
   const completeMissionMutation = useMutation({
     mutationFn: async (id: string) => {
-      const mission = await idb.get<Mission>("missions", id);
-      if (!mission) return;
-
+      if (!ownerId) throw new Error("Sign in or continue as a guest before completing a mission.");
+      const mission = await idb.getStrict<Mission>("missions", id);
+      if (!mission || mission.localOwnerId !== ownerId) throw new Error("Mission not found.");
       const today = new Date().toISOString().split("T")[0];
-
-      if (mission.repeatsDaily) {
-        // Daily-repeat missions: mark today as the last-completed day,
-        // and set progress to 100 for today. The daily reset
-        // check (below) will reset progress to 0 on the next day so the
-        // user can complete it again.
-        const updatedMission: Mission = {
-          ...mission,
-          status: "active", // stays active — it repeats
-          progress: 100,
-          lastDailyReset: today,
-        };
-        await idb.put("missions", updatedMission);
-      } else {
-        // Normal mission: mark completed permanently.
-        const updatedMission: Mission = {
-          ...mission,
-          status: "completed",
-          progress: 100
-        };
-        await idb.put("missions", updatedMission);
-      }
+      const updated: Mission = mission.repeatsDaily
+        ? { ...mission, status: "active", progress: 100, lastDailyReset: today }
+        : { ...mission, status: "completed", progress: 100 };
+      await idb.put("missions", updated);
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["missionsData"] });
-    }
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
   });
 
-  /**
-   * Daily reset: for any mission with repeatsDaily=true whose lastDailyReset
-   * is before today, reset progress to 0 so the user can complete it again.
-   * This runs on every query (cheap — IDB getAll + filtered write) and is
-   * idempotent (only writes when a reset is actually needed).
-   */
   const resetDailyMissions = useMutation({
     mutationFn: async () => {
+      if (!ownerId) return;
       const today = new Date().toISOString().split("T")[0];
-      const allMissions = await idb.getAll<Mission>("missions");
-      const toReset = allMissions.filter(
-        (m) => m.repeatsDaily && m.lastDailyReset && m.lastDailyReset < today && m.progress > 0,
+      const allMissions = await idb.getAllStrict<Mission>("missions");
+      const toReset = allMissions.filter((mission) =>
+        mission.localOwnerId === ownerId &&
+        mission.repeatsDaily &&
+        mission.lastDailyReset &&
+        mission.lastDailyReset < today &&
+        mission.progress > 0,
       );
-      for (const m of toReset) {
-        await idb.put("missions", { ...m, progress: 0 });
+      for (const mission of toReset) {
+        await idb.put("missions", { ...mission, progress: 0 });
       }
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["missionsData"] });
-    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
   });
 
   return {
@@ -214,6 +192,6 @@ export function useMissions() {
     toggleMilestone: toggleMilestoneMutation.mutateAsync,
     updateMilestone: (id: string, changes: Partial<Milestone>) => updateMilestoneMutation.mutateAsync({ id, changes }),
     resetDailyMissions: resetDailyMissions.mutateAsync,
-    refresh: () => queryClient.invalidateQueries({ queryKey: ["missionsData"] })
+    refresh: () => queryClient.invalidateQueries({ queryKey }),
   };
 }
