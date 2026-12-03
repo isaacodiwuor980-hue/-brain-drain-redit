@@ -75,6 +75,28 @@ describe("account-scoped Brain local save containment", () => {
     expect(m.saveCloud).not.toHaveBeenCalled();
   });
 
+  it("hides the previous account's Brain results immediately during account switching", async () => {
+    const bobBrain = { ...data.brain, id: "bob-brain", localOwnerId: "bob" };
+    m.getAllStrict.mockImplementation(async () => {
+      if (m.user?.uid === "bob") {
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        return [bobBrain];
+      }
+      return [ownedBrain];
+    });
+
+    expect(api.brains).toEqual([ownedBrain]);
+    await act(async () => {
+      m.user = { id: "bob", uid: "bob", displayName: "Bob", username: "bob", email: null, photoURL: null };
+      root.render(<QueryClientProvider client={client}><Probe /></QueryClientProvider>);
+    });
+
+    // No stale Alice data may be used as placeholder data for the Bob query.
+    expect(api.brains).toEqual([]);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 80)); });
+    expect(api.brains).toEqual([bobBrain]);
+  });
+
   it("does not read local Brains without an active account", async () => {
     await act(async () => root.unmount());
     m.user = null;
