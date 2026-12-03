@@ -215,7 +215,7 @@ export function useMissions() {
         mission.progress > 0,
       );
       for (const mission of toReset) {
-        await idb.putStrict("missions", { ...mission, progress: 0 });
+        await idb.resetOwnedDailyMission(mission.id, ownerId, today);
       }
     },
     onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
