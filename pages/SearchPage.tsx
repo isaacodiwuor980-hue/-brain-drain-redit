@@ -562,7 +562,7 @@ export function SearchPage() {
                 <p role="status" className="py-8 text-center text-sm text-muted-foreground">
                   Skill search is paused until account ownership and public visibility can be verified.
                 </p>
-              </TabsContent></TabsContent>
+              </TabsContent>
             </div>
           )}
         </Tabs>
