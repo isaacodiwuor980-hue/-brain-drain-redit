@@ -29,7 +29,7 @@ export function useNotifications() {
       if (!ownerId) throw new Error("Sign in or continue as a guest before opening notifications.");
       const notification = await idb.getStrict<Notification>(STORE, id);
       if (notification?.localOwnerId === ownerId) {
-        await idb.put(STORE, { ...notification, read: true });
+        await idb.putStrict(STORE, { ...notification, read: true });
         // F5: fire-and-forget the analytics call. Previously this was
         // `await trackEvent(...)` — if the analytics POST failed (network
         // error, 502, etc.), the entire mutation rejected, onError fired,
@@ -37,7 +37,7 @@ export function useNotifications() {
         // stayed "unread" in the UI even though IDB had it marked read.
         // Analytics is best-effort; the read-state write is the source of
         // truth and must not be coupled to telemetry success.
-        trackEvent("notification_opened", {
+        void trackEvent("notification_opened", {
           notificationId: id,
           type: notification.type,
           hadPostId: Boolean(notification.postId),
@@ -56,7 +56,7 @@ export function useNotifications() {
       if (!ownerId) throw new Error("Sign in or continue as a guest before changing notifications.");
       const all = await idb.getAllStrict<Notification>(STORE);
       const unread = all.filter((n) => n.localOwnerId === ownerId && !n.read).map((n) => ({ ...n, read: true }));
-      await idb.putAll(STORE, unread);
+      await idb.putAllStrict(STORE, unread);
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey });
@@ -78,7 +78,7 @@ export function useNotifications() {
       createdAt: Date.now(),
       read: input.read ?? false,
     };
-    await idb.put(STORE, notif);
+    await idb.putStrict(STORE, notif);
     void queryClient.invalidateQueries({ queryKey });
     return notif.id;
   }, [queryClient, ownerId]);
@@ -137,7 +137,7 @@ export function useNotifications() {
           },
         ];
 
-        await idb.putAll(STORE, seedData.map((notification) => ({ ...notification, localOwnerId: ownerId })));
+        await idb.putAllStrict(STORE, seedData.map((notification) => ({ ...notification, localOwnerId: ownerId })));
         queryClient.invalidateQueries({ queryKey });
       }
     };
