@@ -26,7 +26,7 @@ printf '%s\\n' "$@" > "$BACKUP_TEST_ARGS"
 printf '%s' "$PGPASSFILE" > "$BACKUP_TEST_PASSFILE"
 [[ "$PGSSLMODE" == "require" ]]
 [[ "$(stat -c '%a' "$PGPASSFILE")" == "600" ]]
-grep -F 'db.example.test:5432:postgres:postgres:p@ss\\:word' "$PGPASSFILE" >/dev/null
+grep -F 'db.example.test:5432:postgres:postgres:p@ss\:word' "$PGPASSFILE" >/dev/null
 for arg in "$@"; do
   case "$arg" in --file=*) output="${arg#--file=}" ;; esac
 done
