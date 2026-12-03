@@ -7,6 +7,7 @@ import fs from "node:fs";
 import compression from "compression";
 import { createServer as createViteServer } from "vite";
 import apiApp from "./api-server/src/app";
+import { config } from "./api-server/src/lib/config";
 import { renderDataQualityPage } from "./lib/data-quality-page";
 import { isPrivateBuildArtifact } from "./lib/static-artifact-policy";
 import { initSentry, captureException, sentryRequestHandler, sentryErrorHandler } from "./api-server/src/lib/sentry";
@@ -16,6 +17,13 @@ async function startServer() {
   initSentry();
 
   const app = express();
+  // Keep Express IP and secure-request interpretation tied to configured
+  // trusted proxy hops; never trust arbitrary forwarded headers.
+  const trustProxy = config.trustProxy;
+  if (/^\\d+$/.test(trustProxy)) app.set("trust proxy", Number(trustProxy));
+  else if (trustProxy === "true" || trustProxy === "false") app.set("trust proxy", trustProxy === "true");
+  else if (trustProxy) app.set("trust proxy", trustProxy);
+
   // F1: Read PORT from env (matching api-server/src/lib/config.ts validation)
   // with a 3000 fallback so local `node dist/server.cjs` still works without
   // an env var. Previously this was hardcoded to 3000, which broke PaaS
@@ -29,13 +37,14 @@ async function startServer() {
   // Security headers on ALL responses (SSR pages + API + static).
   app.use((_req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("X-Frame-Options", "ALLOWALL");
     res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader(
       "Content-Security-Policy",
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self' https://*.space-z.ai http://*.space-z.ai http://localhost:* https://localhost:*;",
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors " + config.frameAncestors.join(" ") + ";",
     );
-    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    // HSTS is emitted only on HTTPS requests, including trusted TLS-terminating
+    // proxies, and is not advertised on local HTTP development.
+    if (_req.secure) res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
     res.removeHeader("X-Powered-By");
     next();
   });
