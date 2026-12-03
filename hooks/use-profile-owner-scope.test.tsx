@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   updateProfileData: vi.fn(),
 }));
 vi.mock("@/lib/db", () => ({ idb: { getStrict: mocks.getStrict, putStrict: mocks.putStrict } }));
-vi.mock("../auth/AuthContext.tsx", () => ({
+vi.mock("../auth/AuthContext", () => ({
   useAuth: () => ({
     user: mocks.user,
     profile: null,
