@@ -3,7 +3,6 @@ import { useLocation } from "wouter";
 import { useMissions } from "@/hooks/use-missions";
 import { useHabits } from "@/hooks/use-habits";
 import { computeCategoryStats, computeCompletionRate } from "@/lib/mission-stats";
-import { useReputation } from "@/hooks/use-reputation";
 import { useDatabase } from "@/hooks/use-database";
 import { MissionCategory, MissionAttachment } from "@/lib/types";
 import { format } from "date-fns";
@@ -75,7 +74,6 @@ export function MissionsPage() {
   const [, setLocation] = useLocation();
   const { user } = useAuth();
   const { missions, milestones, isLoading, createMission, updateMission, completeMission, deleteMission, toggleMilestone, updateMilestone, resetDailyMissions, refresh } = useMissions();
-  const { reputation } = useReputation();
   // Daily Actions tab renders the user's REAL habits (created via mission
   // milestones), with a working completion toggle — replaces the old
   // hardcoded demo row whose "Complete" button did nothing.
@@ -228,7 +226,6 @@ export function MissionsPage() {
         description,
         category,
         targetDate: targetDate ? new Date(targetDate).getTime() : undefined,
-        xpReward: parseInt(xpReward, 10),
         repeatsDaily,
         attachment: buildAttachment(),
       });
@@ -325,9 +322,7 @@ export function MissionsPage() {
           </div>
           <div>
             <h1 className="font-bold text-xl leading-none tracking-tight">Pathway Infrastructure</h1>
-            {reputation && (
-              <p className="text-sm text-muted-foreground mt-1">Level {reputation.level} • {reputation.xp} XP</p>
-            )}
+            <p className="text-sm text-muted-foreground mt-1">Personal pathways · saved on this device</p>
           </div>
         </div>
         <div className="flex gap-2">
@@ -790,11 +785,12 @@ export function MissionsPage() {
           <div className="max-w-4xl mx-auto space-y-6">
             <h2 className="text-2xl font-bold tracking-tight">Accountability</h2>
             <Card className="p-6">
-              <p className="text-muted-foreground">Track your streaks, commitments, and verify your progress with the community.</p>
+              <p className="text-muted-foreground">Review the commitments and milestones you have completed on this device. Community verification and shared accountability are not connected.</p>
               <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="p-6 border rounded-[16px] bg-accent/5 text-center">
-                  <h3 className="text-4xl font-bold text-primary mb-2">{reputation?.streak ?? 0}</h3>
-                  <p className="text-sm text-muted-foreground font-medium uppercase tracking-wider">Day Streak</p>
+                  <h3 className="text-lg font-semibold mb-2">Not tracked</h3>
+                  <p className="text-sm text-muted-foreground font-medium uppercase tracking-wider">Verified Streak</p>
+                  <p className="text-xs text-muted-foreground mt-1">Automatic streak scoring is paused.</p>
                 </div>
                 <div className="p-6 border rounded-[16px] bg-accent/5 text-center">
                   <h3 className="text-4xl font-bold text-green-500 mb-2">{completionRate}%</h3>
@@ -1030,12 +1026,9 @@ export function MissionsPage() {
             <Card className="p-6">
               <p className="text-muted-foreground">View your overall evolution across all active systems and domains.</p>
               <div className="mt-8 space-y-6">
-                <div>
-                  <div className="flex justify-between mb-2">
-                    <span className="font-semibold">Builder Level</span>
-                    <span className="text-muted-foreground">Level {reputation?.level ?? 1} • {reputation?.xp ?? 0} XP</span>
-                  </div>
-                  <p className="text-xs text-muted-foreground">Points and automatic streak changes are temporarily paused.</p>
+                <div className="rounded-lg border border-dashed p-4" role="status">
+                  <p className="font-semibold">Points and levels are paused</p>
+                  <p className="mt-1 text-sm text-muted-foreground">This screen shows your own saved mission and milestone completion only. It does not award XP or calculate a public reputation score.</p>
                 </div>
                 {categoryStats.length === 0 ? (
                   <p className="text-sm text-muted-foreground">No missions yet — create a pathway to start tracking domain progress.</p>
