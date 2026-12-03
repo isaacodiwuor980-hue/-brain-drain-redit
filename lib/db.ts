@@ -499,7 +499,7 @@ export const idb = {
    * never included in an account export.
    */
   async readBrainExportSnapshot<
-    TBrain extends { id: string; localOwnerId?: string; __cloudMetadataOnly?: boolean },
+    TBrain extends { id: string; title?: string; localOwnerId?: string; __cloudMetadataOnly?: boolean; isDevelopmentSample?: boolean },
     TNode extends { brain_id: string; localOwnerId?: string },
   >(ownerId: string, brainId?: string): Promise<{ brains: TBrain[]; nodes: TNode[] }> {
     if (!ownerId) throw new Error("An account owner is required for brain export.");
@@ -514,7 +514,13 @@ export const idb = {
       brainRequest.onsuccess = () => { allBrains = brainRequest.result as TBrain[]; };
       nodeRequest.onsuccess = () => { allNodes = nodeRequest.result as TNode[]; };
       tx.oncomplete = () => {
-        const owned = allBrains.filter((brain) => brain.localOwnerId === ownerId && !brain.__cloudMetadataOnly);
+        const legacySampleTitles = new Set(["Solar Panel Installation Expert", "Medical Triage - Fever Pathway"]);
+        const owned = allBrains.filter((brain) =>
+          brain.localOwnerId === ownerId &&
+          !brain.__cloudMetadataOnly &&
+          brain.isDevelopmentSample !== true &&
+          !legacySampleTitles.has(brain.title ?? "")
+        );
         const selected = brainId === undefined ? owned : owned.filter((brain) => brain.id === brainId);
         if (brainId !== undefined && selected.length !== 1) {
           reject(new Error("Complete local brain data is unavailable for this account."));
