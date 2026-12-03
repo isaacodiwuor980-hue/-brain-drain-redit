@@ -4,7 +4,7 @@ import { trackEvent } from "@/lib/analytics";
 import { Comment, Post } from "@/lib/types";
 import { countSourceLinks } from "@/lib/hive-mind";
 import { votingAvailable } from "@/lib/vote-availability";
-import { useAuth } from "../auth/AuthContext.tsx";
+import { useAuth } from "../auth/AuthContext";
 
 const STORE = "comments";
 
