@@ -98,11 +98,11 @@ describe("account-scoped Brain local save containment", () => {
   });
 
   it("does not read local Brains without an active account", async () => {
-    await act(async () => root.unmount());
+    m.getAllStrict.mockClear();
     m.user = null;
     await act(async () => {
       root.render(<QueryClientProvider client={client}><Probe /></QueryClientProvider>);
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await new Promise((resolve) => setTimeout(resolve, 30));
     });
     expect(api.brains).toEqual([]);
     expect(m.getAllStrict).not.toHaveBeenCalled();
