@@ -500,7 +500,7 @@ export const idb = {
    */
   async readBrainExportSnapshot<
     TBrain extends { id: string; localOwnerId?: string; __cloudMetadataOnly?: boolean },
-    TNode extends { brain_id: string },
+    TNode extends { brain_id: string; localOwnerId?: string },
   >(ownerId: string, brainId?: string): Promise<{ brains: TBrain[]; nodes: TNode[] }> {
     if (!ownerId) throw new Error("An account owner is required for brain export.");
     if (brainId !== undefined && (typeof brainId !== "string" || !brainId)) throw new Error("Invalid brain ID");
