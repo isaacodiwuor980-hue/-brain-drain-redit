@@ -65,6 +65,9 @@ export function NotificationsPage() {
   return (
     <div className="max-w-3xl mx-auto h-full flex flex-col bg-background">
       {/* Sticky Header with blurred background */}
+      <div role="status" className="border-b border-border/50 bg-muted/30 px-4 py-2 text-xs text-muted-foreground">
+        Notifications are stored on this device only. Server delivery and cross-device synchronization are not enabled.
+      </div>
       <div className="sticky top-0 z-10 bg-background/80 backdrop-blur-xl border-b border-border/40 pb-0">
         <div className="px-4 py-3 flex items-center justify-between">
           <h1 className="text-xl font-extrabold tracking-tight text-foreground">Notifications</h1>
@@ -101,7 +104,7 @@ export function NotificationsPage() {
               </div>
               <h3 className="font-bold text-lg text-foreground">You're all caught up</h3>
               <p className="text-sm text-muted-foreground leading-relaxed">
-                When someone replies to your posts, mentions you, or runs your brains, you'll see it here.
+                Only device-local notifications appear here until server-side notification delivery is enabled.
               </p>
               <Button
                 variant="outline"
