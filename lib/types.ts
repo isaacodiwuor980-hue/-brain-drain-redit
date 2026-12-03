@@ -730,6 +730,8 @@ export interface UserProfile {
 }
 
 export interface AppSettings {
+  /** Device-local owner; legacy unowned settings are retained but withheld. */
+  localOwnerId?: string;
   theme: "light" | "dark" | "system";
   notificationsEnabled: boolean;
 }
