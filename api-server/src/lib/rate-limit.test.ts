@@ -160,3 +160,24 @@ describe("createUnavailableLimiter", () => {
     expect(res.headers["Cache-Control"]).toBe("no-store");
   });
 });
+
+describe("createRateLimiter production policy", () => {
+  it("fails closed when production has no shared Redis configuration", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("REDIS_URL", "");
+    vi.resetModules();
+    try {
+      const { createRateLimiter } = await import("./rate-limit");
+      const limiter = createRateLimiter({ windowMs: 1000, max: 2 });
+      const res = makeRes();
+      const next = vi.fn();
+      await limiter(makeReq(), res as never, next as never);
+      expect(next).not.toHaveBeenCalled();
+      expect(res.getStatus()).toBe(503);
+      expect(res.getBody()).toEqual({ error: "Rate limiting service temporarily unavailable" });
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+});
