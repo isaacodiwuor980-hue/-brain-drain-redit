@@ -7,6 +7,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const owner = "local-user-a";
 const ownedBrain = (id: string, localOwnerId = owner) => ({ id, localOwnerId, title: id });
 const ownedNode = (id: string, brain_id: string, localOwnerId = owner) => ({ id, brain_id, localOwnerId });
 describe("owner-checked local brain transactions", () => {
