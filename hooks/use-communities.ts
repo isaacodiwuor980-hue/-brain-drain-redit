@@ -19,7 +19,13 @@ export function useCommunities() {
     queryFn: async () => {
       if (!ownerId) return [];
       const stored = await idb.getAllStrict<Community>(STORE);
-      return stored.filter((community) => community.localOwnerId === ownerId);
+      return stored.filter((community) =>
+        community.localOwnerId === ownerId &&
+        (import.meta.env.DEV || (
+          community.isDevelopmentSample !== true &&
+          !["c1", "c2", "c3", "c4", "c5"].includes(community.id)
+        ))
+      );
     },
   });
 
@@ -103,11 +109,11 @@ export function useCommunities() {
       const existing = await idb.getAllStrict<Community>(STORE);
       if (existing.some((community) => community.localOwnerId === ownerId)) return;
       const seedData: Community[] = [
-        { id: crypto.randomUUID(), name: "AI Safety", description: "Development sample: AI safety and alignment.", memberCount: 0, active: true, icon: "shield", privacy: "public", joinStatus: "not_member", tags: ["ai", "safety", "alignment"] },
-        { id: crypto.randomUUID(), name: "Medical Diagnosis", description: "Development sample: diagnostic reasoning.", memberCount: 0, active: true, icon: "stethoscope", privacy: "restricted", joinStatus: "not_member", tags: ["medical", "health", "diagnosis"] },
-        { id: crypto.randomUUID(), name: "Game Dev", description: "Development sample: game logic.", memberCount: 0, active: false, icon: "gamepad", privacy: "public", joinStatus: "not_member", tags: ["gamedev", "logic", "design"] },
-        { id: crypto.randomUUID(), name: "Philosophy", description: "Development sample: epistemology and ontology.", memberCount: 0, active: true, icon: "book", privacy: "public", joinStatus: "not_member", tags: ["philosophy", "epistemology"] },
-        { id: crypto.randomUUID(), name: "Founders Circle", description: "Development sample: private founder discussion.", memberCount: 0, active: true, icon: "shield", privacy: "private", joinStatus: "not_member", tags: ["startups", "founders"] },
+        { id: crypto.randomUUID(), isDevelopmentSample: true, name: "AI Safety", description: "Development sample: AI safety and alignment.", memberCount: 0, active: true, icon: "shield", privacy: "public", joinStatus: "not_member", tags: ["ai", "safety", "alignment"] },
+        { id: crypto.randomUUID(), isDevelopmentSample: true, name: "Medical Diagnosis", description: "Development sample: diagnostic reasoning.", memberCount: 0, active: true, icon: "stethoscope", privacy: "restricted", joinStatus: "not_member", tags: ["medical", "health", "diagnosis"] },
+        { id: crypto.randomUUID(), isDevelopmentSample: true, name: "Game Dev", description: "Development sample: game logic.", memberCount: 0, active: false, icon: "gamepad", privacy: "public", joinStatus: "not_member", tags: ["gamedev", "logic", "design"] },
+        { id: crypto.randomUUID(), isDevelopmentSample: true, name: "Philosophy", description: "Development sample: epistemology and ontology.", memberCount: 0, active: true, icon: "book", privacy: "public", joinStatus: "not_member", tags: ["philosophy", "epistemology"] },
+        { id: crypto.randomUUID(), isDevelopmentSample: true, name: "Founders Circle", description: "Development sample: private founder discussion.", memberCount: 0, active: true, icon: "shield", privacy: "private", joinStatus: "not_member", tags: ["startups", "founders"] },
       ];
       if (cancelled) return;
       await idb.putAllStrict(STORE, seedData.map((community) => ({ ...community, localOwnerId: ownerId, createdBy: ownerId })));
