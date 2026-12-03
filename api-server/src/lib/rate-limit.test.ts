@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createInMemoryLimiter, createRedisLimiter, type RedisLike } from "./rate-limit";
+import { createInMemoryLimiter, createRedisLimiter, createUnavailableLimiter, type RedisLike } from "./rate-limit";
 
 /** Minimal Express-ish request stub. */
 function makeReq(ip = "203.0.113.7") {
@@ -144,5 +144,19 @@ describe("createRedisLimiter", () => {
     await expect(limiter(makeReq(), makeRes() as never, vi.fn() as never)).rejects.toThrow(
       "Redis rate-limit lookup failed",
     );
+  });
+});
+
+describe("createUnavailableLimiter", () => {
+  it("fails closed with a retryable 503 and never continues the request", () => {
+    const limiter = createUnavailableLimiter();
+    const res = makeRes();
+    const next = vi.fn();
+    limiter(makeReq(), res as never, next as never);
+    expect(next).not.toHaveBeenCalled();
+    expect(res.getStatus()).toBe(503);
+    expect(res.getBody()).toEqual({ error: "Rate limiting service temporarily unavailable" });
+    expect(res.headers["Retry-After"]).toBe("5");
+    expect(res.headers["Cache-Control"]).toBe("no-store");
   });
 });

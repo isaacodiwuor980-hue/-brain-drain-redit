@@ -36,10 +36,19 @@ function reject(res: Response) {
   res.status(429).json({ error: "Too many requests, please try again later." });
 }
 
+/** Production must not silently downgrade a fleet-wide limit to per-instance memory. */
+export function createUnavailableLimiter(): RateLimiter {
+  return (_req, res, _next) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Retry-After", "5");
+    res.status(503).json({ error: "Rate limiting service temporarily unavailable" });
+  };
+}
+
 /**
- * Per-instance in-memory fixed-window counter. Used when REDIS_URL is unset
- * AND as the fail-over when Redis is unreachable, so a Redis outage never
- * takes the API down (the guarantee weakens to per-instance, but stays up).
+ * Per-instance in-memory fixed-window counter. Development-only fallback.
+ * Production uses a shared Redis budget and fails closed if Redis is absent
+ * or unavailable, rather than silently weakening limits across instances.
  *
  * Exported for direct unit testing.
  */
@@ -152,13 +161,14 @@ export function createAtomicRedisLimiter(
 
 /**
  * Factory used by app.ts. Picks Redis (lazy-init, dynamic import so the
- * `ioredis` dep is only required when REDIS_URL is set) and falls back to
- * the in-memory limiter if Redis is unreachable on ANY request.
+ * `ioredis` dep is only required when REDIS_URL is set). Development may use
+ * an in-memory fallback; production fails closed when shared Redis is absent
+ * or unavailable.
  */
 export function createRateLimiter(opts: RateLimitOptions): RateLimiter {
-  const memory = createInMemoryLimiter(opts);
+  const fallback = config.isProduction ? createUnavailableLimiter() : createInMemoryLimiter(opts);
   const redisUrl = config.redis.url;
-  if (!redisUrl) return memory;
+  if (!redisUrl) return fallback;
 
   // Lazy: connect on first request so server boot never blocks on Redis.
   let clientPromise: Promise<import("ioredis").default | null> | null = null;
@@ -172,12 +182,15 @@ export function createRateLimiter(opts: RateLimitOptions): RateLimiter {
           maxRetriesPerRequest: 1,
           enableOfflineQueue: false,
           lazyConnect: true,
+          connectTimeout: 2_000,
+          commandTimeout: 2_000,
+          retryStrategy: () => null,
         });
         await redis.connect();
         return redis;
       } catch {
-        // Dep missing, URL bad, or connect failed — permanently degrade to
-        // in-memory for this process. A later restart retries.
+        // Dep missing, URL bad, or connect failed. The runtime fallback is
+        // environment-sensitive: memory in development, 503 in production.
         return null;
       }
     })();
@@ -186,13 +199,13 @@ export function createRateLimiter(opts: RateLimitOptions): RateLimiter {
 
   return async function rateLimit(req, res, next) {
     const client = await getClient();
-    if (!client) return memory(req, res, next);
+    if (!client) return fallback(req, res, next);
     const primary = createAtomicRedisLimiter(client, opts);
     try {
       await primary(req, res, next);
     } catch {
-      // Redis failed mid-request — degrade to in-memory for this one call.
-      await memory(req, res, next);
+      // Redis failed mid-request — use only the environment-safe fallback.
+      await fallback(req, res, next);
     }
   };
 }
