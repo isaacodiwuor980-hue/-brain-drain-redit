@@ -28,6 +28,7 @@ describe("RLS initplan optimization migration", () => {
           FOR SELECT TO public
           USING (current_setting('request.jwt.claim.role', true) = 'anon');
       `);
+      await db.exec("GRANT SELECT ON public.policy_test TO authenticated");
       const before = await db.query("SELECT count(*)::int AS count FROM pg_policies WHERE schemaname='public' AND tablename='policy_test'");
       await db.exec(migration);
       const after = await db.query("SELECT count(*)::int AS count FROM pg_policies WHERE schemaname='public' AND tablename='policy_test'");
