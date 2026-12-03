@@ -66,6 +66,16 @@ describe("owner-checked Brain detail loading", () => {
     expect(await idb.get("brains", "b1")).toMatchObject({ title: "Legacy unowned secret" });
   });
 
+  it("returns only nodes owned by the active account for a local Brain", async () => {
+    await idb.putStrict("brains", localBrain);
+    await idb.putStrict("nodes", ownedNode);
+    await idb.putStrict("nodes", { ...node, id: "foreign-node", localOwnerId: "local-user-b" });
+    await idb.putStrict("nodes", { ...node, id: "legacy-node", localOwnerId: undefined });
+    const result = await loadBrainData("b1", owner);
+    expect(result).toEqual({ brain: localBrain, nodes: [ownedNode] });
+    expect(mocks.getBrain).not.toHaveBeenCalled();
+  });
+
   it("returns an owned local brain without a cloud request", async () => {
     await idb.saveBrainWithNodes(localBrain, [ownedNode], owner);
     expect(await loadBrainData("b1", owner)).toEqual({ brain: localBrain, nodes: [ownedNode] });
