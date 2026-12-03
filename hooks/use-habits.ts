@@ -113,7 +113,7 @@ export function useHabits() {
         authorName: user?.displayName || "Anonymous",
         createdAt: Date.now(),
       };
-      await idb.put(STORE, habit);
+      await idb.putStrict(STORE, habit);
       return habit;
     },
     onSuccess: (habit) => {
@@ -145,7 +145,7 @@ export function useHabits() {
         throw new Error(`Habit is already ${existing.status} — only private habits can be submitted for review.`);
       }
       const updated: Habit = { ...existing, status: "in_review" };
-      await idb.put(STORE, updated);
+      await idb.putStrict(STORE, updated);
       return updated;
     },
     onSuccess: (habit) => {
@@ -216,7 +216,7 @@ export function useHabits() {
         ...existing,
         completionLog: [...existing.completionLog, today],
       };
-      await idb.put(STORE, updated);
+      await idb.putStrict(STORE, updated);
       return updated;
     },
     onSuccess: () => {
@@ -230,7 +230,7 @@ export function useHabits() {
       if (!ownerId) throw new Error("Sign in or continue as a guest before deleting a habit.");
       const existing = await idb.getStrict<Habit>(STORE, habitId);
       if (!existing || existing.authorId !== ownerId) throw new Error("Habit not found");
-      await idb.delete(STORE, habitId);
+      await idb.deleteStrict(STORE, habitId);
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey });
