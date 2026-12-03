@@ -139,8 +139,9 @@ ${urls.map((u) => `  <url>\n    <loc>${origin}${u.loc}</loc>\n    <lastmod>${u.l
   if (process.env.NODE_ENV !== "production") {
     let vite;
     try {
-      // Vite is a development-only dependency. Load it lazily so the
-      // production runtime can prune devDependencies without crashing.
+      // Vite is a development-only dependency. A static top-level import
+      // forces the production Docker runtime to load it even though this
+      // branch is unreachable after NODE_ENV=production.
       const { createServer: createViteServer } = await import("vite");
       vite = await createViteServer({ server: { middlewareMode: true }, appType: "spa" });
     } catch (err) {
