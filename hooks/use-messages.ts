@@ -28,7 +28,14 @@ export function useMessages(activeConversationId?: string) {
     queryFn: async () => {
       if (!ownerId) return [];
       const stored = await idb.getAllStrict<Conversation>(STORES.CONVERSATIONS);
-      return stored.filter((conversation) => conversation.localOwnerId === ownerId);
+      return stored.filter((conversation) =>
+        conversation.localOwnerId === ownerId &&
+        (import.meta.env.DEV || (
+          conversation.isDevelopmentSample !== true &&
+          conversation.id !== "conv-1" &&
+          conversation.id !== "conv-2"
+        ))
+      );
     },
   });
 
@@ -37,7 +44,15 @@ export function useMessages(activeConversationId?: string) {
     queryFn: async () => {
       if (!ownerId || !activeConversationId) return [];
       const stored = await idb.getAllStrict<Message>(STORES.MESSAGES);
-      return stored.filter((message) => message.conversationId === activeConversationId && message.localOwnerId === ownerId);
+      return stored.filter((message) =>
+        message.conversationId === activeConversationId &&
+        message.localOwnerId === ownerId &&
+        (import.meta.env.DEV || (
+          message.isDevelopmentSample !== true &&
+          message.id !== "msg-1" &&
+          message.id !== "msg-2"
+        ))
+      );
     },
     enabled: Boolean(activeConversationId && ownerId),
   });
@@ -102,6 +117,7 @@ export function useMessages(activeConversationId?: string) {
         const convs: Conversation[] = [
           {
             id: conv1Id,
+            isDevelopmentSample: true,
             participantIds: ["user-1", "user-2"],
             lastMessage: "Hey, how is the brain builder coming along?",
             lastMessageAt: Date.now() - 3600000,
@@ -109,6 +125,7 @@ export function useMessages(activeConversationId?: string) {
           },
           {
             id: conv2Id,
+            isDevelopmentSample: true,
             participantIds: ["user-1", "user-3"],
             lastMessage: "I just shared a new brain with you!",
             lastMessageAt: Date.now() - 7200000,
@@ -119,6 +136,7 @@ export function useMessages(activeConversationId?: string) {
         const msgs: Message[] = [
           {
             id: crypto.randomUUID(),
+            isDevelopmentSample: true,
             conversationId: conv1Id,
             senderId: "user-2",
             content: "Hey, how is the brain builder coming along?",
@@ -126,6 +144,7 @@ export function useMessages(activeConversationId?: string) {
           },
           {
             id: crypto.randomUUID(),
+            isDevelopmentSample: true,
             conversationId: conv2Id,
             senderId: "user-3",
             content: "I just shared a new brain with you!",
