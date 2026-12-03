@@ -477,7 +477,8 @@ export function CommentThread({
 
   return (
     <div className="pt-4">
-      <p className="text-xs text-muted-foreground mb-3">Confidential replies are unavailable. Existing confidential replies remain stored but are hidden here.</p>
+      <p className="text-xs text-muted-foreground mb-2">Confidential replies are unavailable. Existing confidential replies remain stored but are hidden here.</p>
+      <p role="status" className="text-xs text-muted-foreground mb-3">Replies are saved on this device only. They are not shared with other readers while server comments are unavailable.</p>
       {/* Sort toggle */}
       {visibleComments.length > 1 && (
         <div className="flex items-center justify-end mb-2">
