@@ -39,13 +39,16 @@ jobs:
       - name: Lint
         run: npx eslint .
       - name: Typecheck
+        if: always()
         run: npm run typecheck
       - name: Unit and integration tests
+        if: always()
         run: npm test
       - name: Dependency security audit
         if: always()
         run: npm audit --audit-level=high
       - name: Production build
+        if: always()
         run: npm run build
       - name: Upload build artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
