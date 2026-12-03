@@ -38,7 +38,7 @@ export function SearchPage() {
         return [];
       }
     }
-    return ["Artificial Intelligence", "React", "System Design", "Node.js"];
+    return [];
   });
   const [activeTab, setActiveTab] = useState("all");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -172,23 +172,9 @@ export function SearchPage() {
     );
   }, [posts, q]);
 
-  // Never suggest fabricated people. Real user suggestions must come from
-  // the authenticated server search below.
-  const matchingPeople = useMemo(() => {
-    if (!q) return [];
-    const names = new Set(posts.map((post) => post.authorName).filter(Boolean));
-    return Array.from(names).map((name) => ({ name, role: "Contributor", count: 1 }));
-  }, [posts, q]);
-  // Part 2 Task 6: skill search — local IDB (instant) + server API available.
-  const matchingSkills = useMemo(() => {
-    if (!q) return [];
-    return skills.filter((s) => {
-      const text = `${s.id} ${s.title} ${s.domain} ${s.make ?? ""} ${s.model ?? ""} ${s.part ?? ""} ${s.authorName} ${s.steps.map(st => st.action).join(" ")}`.toLowerCase();
-      return text.includes(q);
-    }).slice(0, 20);
-  }, [skills, q]);
 
-  const totalResults = matchingTopics.length + matchingBrains.length + matchingPosts.length + matchingPeople.length + matchingSkills.length;
+
+  const totalResults = matchingTopics.length + matchingBrains.length + matchingPosts.length + matchingSkills.length;
 
   return (
     <div className="max-w-3xl mx-auto p-4 sm:p-6 min-h-screen">
@@ -607,40 +593,7 @@ export function SearchPage() {
                   </div>
                 )}
 
-                {/* Local suggestions (from seeded posts) */}
-                {matchingPeople.length > 0 && (
-                  <div>
-                    <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">
-                      Suggested people
-                    </h4>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {matchingPeople.map(person => (
-                        <div key={person.name} onClick={() => setLocation(`/profile?userId=${encodeURIComponent(person.name)}`)} className="flex items-center justify-between p-4 rounded-2xl bg-card/40 border border-border/40 hover:border-border/80 hover:bg-muted/20 transition-all cursor-pointer">
-                          <div className="flex items-center gap-3 min-w-0">
-                            <Avatar className="w-10 h-10">
-                              <AvatarFallback className="text-sm bg-primary/10 text-primary font-bold">
-                                {(person.name || "?").slice(0, 2).toUpperCase()}
-                              </AvatarFallback>
-                            </Avatar>
-                            <div className="truncate">
-                              <h4 className="text-sm font-bold text-foreground truncate">{person.name}</h4>
-                              <p className="text-xs text-muted-foreground truncate">{person.role}</p>
-                            </div>
-                          </div>
-                          <Button size="sm" variant="outline" className="h-8 text-xs rounded-full border-border/60">
-                            Profile
-                          </Button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
 
-                {query.trim().length < 3 && matchingPeople.length === 0 && (
-                  <div className="text-center py-8 text-sm text-muted-foreground">
-                    Type at least 3 characters to search for users by username.
-                  </div>
-                )}
               </TabsContent>
 
               {/* Part 2 Task 6: Skills tab — shows skill store results */}
