@@ -14,6 +14,11 @@ type CachedBrain = Brain & { __cloudMetadataOnly?: boolean };
 export async function loadBrainData(brainId: string, ownerId: string): Promise<BrainData | null> {
   if (!ownerId) throw new Error("Sign in or continue as a guest before opening a local brain.");
   const brain = await idb.getStrict<CachedBrain>("brains", brainId);
+  const isLegacyDevelopmentSample = brain?.title === "Solar Panel Installation Expert" ||
+    brain?.title === "Medical Triage - Fever Pathway";
+  if (!import.meta.env.DEV && (brain?.isDevelopmentSample === true || isLegacyDevelopmentSample)) {
+    throw new Error("Development sample Brains are not available in production.");
+  }
   if (brain && !brain.__cloudMetadataOnly && brain.localOwnerId === ownerId) {
     const nodes = (await idb.getAllStrict<Node>("nodes"))
       .filter((node) => node.brain_id === brainId && node.localOwnerId === ownerId);
@@ -32,7 +37,10 @@ export async function loadBrainData(brainId: string, ownerId: string): Promise<B
   // A local edit may complete while this network request is in flight.
   // Recheck ownership after the await so stale cloud data never wins.
   const latestLocal = await idb.getStrict<CachedBrain>("brains", brainId);
-  if (latestLocal && !latestLocal.__cloudMetadataOnly && latestLocal.localOwnerId === ownerId) {
+  if (latestLocal && !latestLocal.__cloudMetadataOnly && latestLocal.localOwnerId === ownerId &&
+      (import.meta.env.DEV || (latestLocal.isDevelopmentSample !== true &&
+        latestLocal.title !== "Solar Panel Installation Expert" &&
+        latestLocal.title !== "Medical Triage - Fever Pathway"))) {
     const localNodes = (await idb.getAllStrict<Node>("nodes"))
       .filter((node) => node.brain_id === brainId && node.localOwnerId === ownerId);
     return { brain: latestLocal, nodes: localNodes };
