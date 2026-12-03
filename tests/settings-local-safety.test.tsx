@@ -25,7 +25,7 @@ describe("settings local data controls", () => {
     const confirm = vi.fn().mockReturnValue(false); vi.stubGlobal("confirm", confirm);
     const clear = [...container.querySelectorAll("button")].find(button => button.textContent?.includes("Clear local browser data"));
     await act(async () => clear?.click());
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("cloud data will NOT be deleted"));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("cloud data will be preserved"));
     expect(mock.clearAllStrict).not.toHaveBeenCalled();
   });
   it("explains browser-only activity and unimplemented profile controls", async () => {
