@@ -153,13 +153,16 @@ export function useComments(postId?: string) {
         // will be reconciled on the next refetch.
       }
 
-      await trackEvent("comment_created", {
+      // Local comment persistence is authoritative in this mode. Analytics
+      // is disabled during privacy remediation and must not turn a successful
+      // local write into a failed/rolled-back UI mutation.
+      void trackEvent("comment_created", {
         postId: targetPostId,
         isReply: Boolean(parentId),
         contentLength: content.length,
         isConfidential,
         sourceLinks,
-      });
+      }).catch(() => undefined);
 
       return newComment;
     },
