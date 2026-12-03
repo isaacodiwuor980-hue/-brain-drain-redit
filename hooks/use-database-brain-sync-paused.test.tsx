@@ -10,7 +10,7 @@ const m = vi.hoisted(() => ({
   save: vi.fn(),
   saveCloud: vi.fn(),
   toast: vi.fn(),
-  user: { id: "test-user", uid: "test-user", displayName: "Test", username: "test", email: null, photoURL: null },
+  user: null as null | { id: string; uid: string; displayName: string; username: string; email: null; photoURL: null },
 }));
 vi.mock("@/lib/db", () => ({ idb: { getAllStrict: m.getAllStrict, saveBrainWithNodes: m.save } }));
 vi.mock("@/components/auth/AuthContext", () => ({ useAuth: () => ({ user: m.user }) }));
