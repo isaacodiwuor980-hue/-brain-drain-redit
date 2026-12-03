@@ -122,6 +122,10 @@ bash scripts/deploy.sh
 curl http://localhost:3000/api/healthz
 ```
 
+## Runtime dependencies
+
+Production requires a shared Redis service for distributed rate limiting. Set the same `REDIS_URL` on every API instance; missing or unreachable Redis causes rate-limited API routes to fail closed with HTTP 503. The in-memory fallback is development-only. Verify `/api/healthz` for liveness and `/api/ready` for dependency readiness before sending traffic. The readiness endpoint checks Firebase configuration, Supabase and identity-map reachability, and Redis; it is not a substitute for full integration or recovery tests.
+
 ## Database changes and recovery (Supabase)
 
 Do not run the historical `0001_initial_schema.sql` or seed commands against an existing project. The live schema and migration ledger require reconciliation first; every migration needs a reviewed, environment-specific plan.
@@ -134,7 +138,7 @@ The repository backup helper now requires `BACKUP_AGE_RECIPIENT` and the `age` u
 # 1. Health
 curl -sf https://your-domain.com/api/healthz | jq
 
-# 2. Readiness
+# 2. Readiness (requires Firebase, Supabase identity mapping and shared Redis)
 curl -sf https://your-domain.com/api/ready | jq
 
 # 3. All routes return 200

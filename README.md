@@ -59,7 +59,7 @@ See [`.env.example`](.env.example) for the full list with descriptions. Key vari
 - `FIREBASE_PROJECT_ID` — auth token verification
 - `CORS_ORIGIN` — comma-separated allowed origins
 - `MAINTENANCE_MODE` — `true` returns 503 on all routes except health
-- `REDIS_URL` — when set, the rate limiter shares its budget across all instances via Redis and falls back to per-instance in-memory if Redis is unreachable; unset → in-memory only. Authentication is Firebase (Google popup + email/password); the unused email-OTP scaffolding was removed.
+- `REDIS_URL` — required in production; all API instances must use the same shared Redis endpoint for atomic, distributed rate limits. Missing/unreachable Redis fails closed with 503; in-memory fallback is development-only. `/api/healthz` is liveness and `/api/ready` checks Redis plus cloud dependencies. Authentication is Firebase (Google popup + email/password); the unused email-OTP scaffolding was removed.
 
 ## Architecture
 
@@ -75,7 +75,7 @@ See [`.env.example`](.env.example) for the full list with descriptions. Key vari
 ┌───────────────▼─────────────────────────────────────────┐
 │  Express 5 Server (server.ts → dist/server.cjs)         │
 │  ├── Security headers (CSP, HSTS, X-Frame-Options)      │
-│  ├── Rate limiting (in-memory, per-IP)                  │
+│  ├── Rate limiting (shared Redis in prod; memory in dev)│
 │  ├── /api/* routes (Zod validation + requireAuth)       │
 │  ├── SSR routes (/verify/:userId, /brain/:brainId)      │
 │  └── Static dist/ serving (production)                  │
@@ -114,7 +114,7 @@ Small habits that prevent 90% of the incidents this app has ever had:
 - **New API routes** go in `api-server/src/routes/`, get zod validation + a rate-limit tier, and return JSON errors via the shared helpers (`lib/http-errors.ts`) — never leak stack traces.
 - **Local-first writes** must always succeed offline: wrap cloud sync in try/catch, log ONE compact line (`…deferred: <message>`), keep the IDB copy (see `hooks/use-social.ts` pattern).
 - **Never register a service worker** — stale SWs caused the historical "preview disappears / blank page" incidents. `/sw-killer.js` actively unregisters them; leave it in `index.html`.
-- **Restart recipe** (dev and prod are the same shape): `npm run build`, then `node dist/server.cjs`. Verify with `curl localhost:3000/api/healthz` → 200 before calling it deployed.
+- **Restart recipe** (dev and prod are the same shape): `npm run build`, then `node dist/server.cjs`. Verify `curl localhost:3000/api/healthz` → 200 (liveness) and `curl localhost:3000/api/ready` → 200 (readiness; requires Firebase, Supabase identity mapping and Redis) before calling it deployed.
 
 ## Operations
 
