@@ -14,10 +14,12 @@ beforeAll(async () => {
     CREATE ROLE authenticated;
     CREATE ROLE service_role BYPASSRLS;
     CREATE SCHEMA auth;
+    GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
     CREATE FUNCTION auth.uid() RETURNS uuid
       LANGUAGE sql STABLE AS $$
         SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
       $$;
+    GRANT EXECUTE ON FUNCTION auth.uid() TO anon, authenticated, service_role;
     CREATE TABLE public.conversation_participants (
       conversation_id text NOT NULL,
       user_id uuid NOT NULL,
@@ -28,6 +30,13 @@ beforeAll(async () => {
     CREATE POLICY "users can insert themselves into a conversation"
       ON public.conversation_participants FOR INSERT
       WITH CHECK (auth.uid() = user_id);
+    CREATE POLICY "participants can read membership"
+      ON public.conversation_participants FOR SELECT
+      USING (auth.uid() = user_id OR EXISTS (
+        SELECT 1 FROM public.conversation_participants p
+        WHERE p.conversation_id = conversation_participants.conversation_id
+          AND p.user_id = auth.uid()
+      ));
   `);
 }, 30000);
 
