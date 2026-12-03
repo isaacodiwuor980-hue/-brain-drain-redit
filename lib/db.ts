@@ -1122,7 +1122,8 @@ export const idb = {
             for (const record of records) {
               const isOwned =
                 storeName === "nodes"
-                  ? ownedBrainIds.has(String(record.brain_id))
+                  ? ownedBrainIds.has(String(record.brain_id)) &&
+                    (record.localOwnerId === undefined || record.localOwnerId === ownerId)
                   : storeName === "habits"
                     ? record.authorId === ownerId
                     : storeName === "stories"
