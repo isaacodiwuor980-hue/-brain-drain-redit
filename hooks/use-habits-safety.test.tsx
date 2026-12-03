@@ -8,8 +8,8 @@ const mock = vi.hoisted(() => ({
   user: { id: "alice", uid: "alice", displayName: "Alice", username: "alice", email: null, photoURL: null } as null | { id: string; uid: string; displayName: string; username: string; email: null; photoURL: null },
   getAllStrict: vi.fn(),
   getStrict: vi.fn(),
-  put: vi.fn(),
-  delete: vi.fn(),
+  putStrict: vi.fn(),
+  deleteStrict: vi.fn(),
   toast: vi.fn(),
 }));
 vi.mock("@/lib/db", () => ({ idb: mock }));
@@ -53,8 +53,8 @@ beforeEach(() => {
   mock.user = { id: "alice", uid: "alice", displayName: "Alice", username: "alice", email: null, photoURL: null };
   mock.getAllStrict.mockResolvedValue([aliceHabit, bobHabit, legacyHabit]);
   mock.getStrict.mockResolvedValue(aliceHabit);
-  mock.put.mockResolvedValue(undefined);
-  mock.delete.mockResolvedValue(undefined);
+  mock.putStrict.mockResolvedValue(undefined);
+  mock.deleteStrict.mockResolvedValue(undefined);
 });
 afterEach(async () => {
   if (root) await act(async () => root.unmount());
@@ -84,7 +84,7 @@ describe("account-scoped local habits and publishing controls", () => {
     await act(async () => {
       await api.createHabit({ newRoutine: "Walk", anchorHabit: "Lunch", timing: "after", reward: "Fresh air", topic: "health" });
     });
-    expect(mock.put).toHaveBeenCalledWith("habits", expect.objectContaining({ authorId: "alice", status: "private" }));
+    expect(mock.putStrict).toHaveBeenCalledWith("habits", expect.objectContaining({ authorId: "alice", status: "private" }));
   });
 
   it("does not publish a habit from an untrusted client reviewer", async () => {
@@ -94,7 +94,7 @@ describe("account-scoped local habits and publishing controls", () => {
         .rejects.toThrow("server-side moderation is verified");
     });
     expect(mock.getStrict).not.toHaveBeenCalled();
-    expect(mock.put).not.toHaveBeenCalled();
+    expect(mock.putStrict).not.toHaveBeenCalled();
   });
 
   it("does not fall back to cached local published records when public search is unavailable", async () => {
