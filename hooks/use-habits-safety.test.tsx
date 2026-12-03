@@ -115,6 +115,6 @@ describe("account-scoped local habits and publishing controls", () => {
     await act(async () => {
       await expect(api.markCompletedToday("bob-habit")).rejects.toThrow("Habit not found");
     });
-    expect(mock.put).not.toHaveBeenCalled();
+    expect(mock.putStrict).not.toHaveBeenCalled();
   });
 });
