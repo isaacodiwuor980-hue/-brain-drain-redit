@@ -34,16 +34,22 @@ jobs:
         run: npm audit fix --package-lock-only --ignore-scripts --no-fund
 
       - name: Install from regenerated lockfile
+        id: install
         run: npm ci --ignore-scripts
       - name: Lint
+        if: always() && steps.install.outcome == 'success'
         run: npx eslint .
       - name: Typecheck
+        if: always() && steps.install.outcome == 'success'
         run: npm run typecheck
       - name: Unit and integration tests
+        if: always() && steps.install.outcome == 'success'
         run: npm test
       - name: Dependency security audit
+        if: always() && steps.install.outcome == 'success'
         run: npm audit --audit-level=high
       - name: Production build
+        if: always() && steps.install.outcome == 'success'
         run: npm run build
 
       # Publish the exact lockfile that was installed and validated above.
