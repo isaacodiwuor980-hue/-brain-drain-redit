@@ -88,7 +88,7 @@ describe("owner-checked local brain transactions", () => {
     await idb.deleteBrainWithNodes("b1", owner);
     expect(await idb.get("brains", "b1")).toBeUndefined();
     expect(await idb.get("nodes", "n1")).toBeUndefined();
-    expect(await idb.get("nodes", "n2")).toEqual(ownedNode("n2", "b2", owner));
+    expect(await idb.get("nodes", "n2")).toEqual(ownedNode("n2", "b2", "local-user-b"));
   });
 
   it("preserves a node with a conflicting explicit owner during Brain deletion", async () => {
