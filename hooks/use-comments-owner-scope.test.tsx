@@ -16,7 +16,7 @@ const mock = vi.hoisted(() => ({
   trackEvent: vi.fn(),
 }));
 vi.mock("@/lib/db", () => ({ idb: mock }));
-vi.mock("@/components/auth/AuthContext", () => ({ useAuth: () => ({ user: mock.user }) }));
+vi.mock("../auth/AuthContext.tsx", () => ({ useAuth: () => ({ user: mock.user }) }));
 vi.mock("@/lib/analytics", () => ({ trackEvent: mock.trackEvent }));
 vi.mock("@/lib/hive-mind", () => ({ countSourceLinks: () => 0 }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: mock.toast }) }));
