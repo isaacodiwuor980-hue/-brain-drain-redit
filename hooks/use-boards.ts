@@ -45,10 +45,7 @@ export function useBoards(userId: string | undefined) {
 
   useEffect(() => {
     let cancelled = false;
-    if (!userId) {
-      setState({ ownerId: undefined, items: [], isLoading: false });
-      return () => { cancelled = true; };
-    }
+    if (!userId) return () => { cancelled = true; };
 
     setState((previous) => ({
       ownerId: userId,
