@@ -152,7 +152,7 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
     const newHabit = {
       id: crypto.randomUUID(),
       authorId: ownerId,
-      authorName: user?.displayName || user?.username || "Anonymous",
+      authorName: user?.displayName || "Anonymous",
       newRoutine: habitTemplate.newRoutine.trim(),
       anchorHabit: habitTemplate.anchorHabit.trim(),
       timing: habitTemplate.timing,
