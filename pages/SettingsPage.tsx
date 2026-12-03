@@ -231,7 +231,9 @@ export function SettingsPage() {
 
   const handleExportAccountData = async () => {
     try {
-      const data = await collectLocalExport();
+      const ownerId = user?.uid ?? user?.id;
+      if (!ownerId) throw new Error("Sign in or continue as a guest before exporting account-owned local data.");
+      const data = await collectLocalExport(ownerId);
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
@@ -241,9 +243,9 @@ export function SettingsPage() {
       anchor.click();
       anchor.remove();
       URL.revokeObjectURL(url);
-      toast({ title: "Local export ready", description: "Selected browser data only; cloud data and other local stores are not included." });
-    } catch {
-      toast({ title: "Local export failed", description: "Browser data could not be read. No complete export was created.", variant: "destructive" });
+      toast({ title: "Local export ready", description: "Only records with an explicit owner match were included. Unowned legacy records and cloud data were excluded." });
+    } catch (error) {
+      toast({ title: "Local export failed", description: error instanceof Error ? error.message : "Browser data could not be read. No export was created.", variant: "destructive" });
     }
   };
 
