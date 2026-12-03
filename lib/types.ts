@@ -276,6 +276,8 @@ export interface PostEvent {
 
 export interface Post {
   id: string;
+  /** Device-local owner; legacy unowned drafts remain stored but hidden. */
+  localOwnerId?: string;
   userId: string;
   topicId: string;
   title?: string; // Add title for Reddit-style posts
