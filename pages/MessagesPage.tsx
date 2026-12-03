@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { useLocation } from "wouter";
 import { useMessages } from "@/hooks/use-messages";
 import { useDatabase } from "@/hooks/use-database";
@@ -72,17 +72,6 @@ export function MessagesPage() {
   const [isSending, setIsSending] = useState(false);
   const { toast } = useToast();
   const [, setLocation] = useLocation();
-
-  // A clock value read in an effect (not during render) so time-relative
-  // fallbacks in the derived conversation/message memos stay pure. Refreshed
-  // on a 60s timer — the only consumers are "1 hour ago" and "fallback
-  // createdAt" display values, so sub-minute staleness is behaviorally
-  // equivalent to the previous per-render Date.now().
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(id);
-  }, []);
 
   // Open a conversation automatically when navigated here with ?conversationId=...
   // (PostCard's "Send to followers" and CommunityPage's Invite/Message buttons
