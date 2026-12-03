@@ -36,7 +36,7 @@ beforeEach(async () => {
   root = createRoot(element);
   await act(async () => {
     root.render(<Probe />);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 30));
   });
 });
 afterEach(async () => {
@@ -72,6 +72,7 @@ describe("account-scoped bookmark boards", () => {
     expect(store.putStrict).toHaveBeenCalledWith("boards", expect.objectContaining({
       ownerId: "alice", name: "Reading list",
     }));
+    store.getStrict.mockResolvedValueOnce({ id: boardId, ownerId: "alice", name: "Reading list", createdAt: 3 });
     await act(async () => { await api.addPin(boardId, "post-1"); });
     expect(store.putStrict).toHaveBeenLastCalledWith("pins", expect.objectContaining({
       boardId, postId: "post-1", ownerId: "alice",
