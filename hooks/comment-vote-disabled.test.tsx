@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mock = vi.hoisted(() => ({ user: { uid: "alice", id: "alice" }, get: vi.fn(), getAllStrict: vi.fn(), getStrict: vi.fn(), put: vi.fn(), putStrict: vi.fn(), track: vi.fn() }));
 vi.mock("@/lib/db", () => ({idb: mock}));
 vi.mock("@/lib/analytics", () => ({trackEvent: mock.track}));
+vi.mock("@/components/auth/AuthContext", () => ({useAuth: () => ({user: mock.user})}));
 import { useComments } from "./use-comments";
 let root: ReturnType<typeof createRoot>, container: HTMLDivElement, client: QueryClient;
 let api: ReturnType<typeof useComments>;
@@ -24,12 +25,12 @@ describe("unverified local comment voting", () => {
   });
   it("does not award points for source links when a comment is created", async () => {
     await act(async () => { await api.addComment({postId:"p",parentId:null,content:"see https://example.com",authorName:"Alice"}); });
-    expect(mock.put.mock.calls.some(([store]) => store === "reputation" || store === "xp_events")).toBe(false);
+    expect(mock.putStrict.mock.calls.some(([store]) => store === "reputation" || store === "xp_events")).toBe(false);
   });
   it("rejects all vote actions before mutation, storage or analytics", async () => {
     await expect(api.voteComment({id:"c", postId:"p", direction:"up"})).rejects.toThrow("Voting temporarily unavailable");
     await expect(api.voteHouse({id:"c", postId:"p"})).rejects.toThrow("Voting temporarily unavailable");
     await expect(api.voteMouth({id:"c", postId:"p"})).rejects.toThrow("Voting temporarily unavailable");
-    expect(mock.get).not.toHaveBeenCalled(); expect(mock.put).not.toHaveBeenCalled(); expect(mock.track).not.toHaveBeenCalled();
+    expect(mock.get).not.toHaveBeenCalled(); expect(mock.put).not.toHaveBeenCalled(); expect(mock.putStrict).not.toHaveBeenCalled(); expect(mock.track).not.toHaveBeenCalled();
   });
 });
