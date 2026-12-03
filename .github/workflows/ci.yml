@@ -62,65 +62,6 @@ jobs:
           retention-days: 7
 
 
-  dependency-repair:
-    name: Repair and verify npm lockfile (remediation branch only)
-    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/production-readiness-2026-12-02'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          ref: codex/production-readiness-2026-12-02
-      - name: Setup Node.js
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: 22
-          cache: npm
-      - name: Regenerate npm lockfile
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-      - name: Apply non-breaking security updates
-        run: npm audit fix --package-lock-only --ignore-scripts --no-fund
-      - name: Install from regenerated lockfile
-        id: install
-        run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Lint
-        if: always() && steps.install.outcome == 'success'
-        run: npx eslint .
-      - name: Typecheck
-        if: always() && steps.install.outcome == 'success'
-        run: npm run typecheck
-      - name: Unit and integration tests
-        if: always() && steps.install.outcome == 'success'
-        run: npm test
-      - name: Dependency security audit
-        if: always() && steps.install.outcome == 'success'
-        run: npm run security:audit
-      - name: Production build
-        if: always() && steps.install.outcome == 'success'
-        run: npm run build
-      - name: Commit regenerated lockfile
-        shell: bash
-        run: |
-          set -euo pipefail
-          git fetch origin codex/production-readiness-2026-12-02
-          local_sha="$(git rev-parse HEAD)"
-          remote_sha="$(git rev-parse origin/codex/production-readiness-2026-12-02)"
-          if [ "$local_sha" != "$remote_sha" ]; then
-            echo "::error::The source branch advanced during validation; refusing to publish a stale lockfile."
-            exit 1
-          fi
-          if git diff --quiet -- package-lock.json; then
-            echo "Lockfile already matches the manifests and verified dependency tree."
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package-lock.json
-          git commit -m "chore(deps): regenerate and audit npm lockfile"
-          git push origin HEAD:codex/production-readiness-2026-12-02
-
   e2e:
     name: Browser E2E (Chromium + Firefox + WebKit)
     runs-on: ubuntu-latest
