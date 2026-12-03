@@ -52,14 +52,14 @@ export function useDatabase() {
       try {
         const token = await getAuthToken();
         const response = await listBrains({ mine: Boolean(token), limit: 100, authToken: token });
-        if (response.brains.length > 0) await idb.cacheNewBrains(response.brains);
+        // Keep cloud results in the query cache only. Persisting a cloud
+        // stub without a verified device owner would make it look locally owned.
         // Only server-filtered results and locally owned records are merged.
         return mergeCloudWithLocal(response.brains, ownedLocalBrains);
       } catch (error) {
         if (isBrainsError(error, 401)) {
           try {
             const response = await listBrains({ mine: false, limit: 100 });
-            if (response.brains.length > 0) await idb.cacheNewBrains(response.brains);
             return mergeCloudWithLocal(response.brains, ownedLocalBrains);
           } catch {
             return ownedLocalBrains;
@@ -69,7 +69,10 @@ export function useDatabase() {
       }
     },
   });
-  const getBrainData = loadBrainData;
+  const getBrainData = (brainId: string) => {
+    if (!ownerId) return Promise.reject(new Error("Sign in or continue as a guest before opening a brain."));
+    return loadBrainData(brainId, ownerId);
+  };
 
   const saveBrainDataMutation = useMutation({
     mutationFn: async (data: BrainData) => {
@@ -91,7 +94,7 @@ export function useDatabase() {
       return deleteBrainData(brainId, ownerId);
     },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["brains"] });
+      void queryClient.invalidateQueries({ queryKey });
     },
   });
 
