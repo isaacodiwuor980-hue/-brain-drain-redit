@@ -32,6 +32,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
   // Room changes. Guarded by the saved charter value, so typing in the
   // draft does not trigger a reset (community.charter is unchanged until save).
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- synchronize edit drafts when the selected persisted Circle changes; typing does not mutate the source charter.
     setMissionDraft(community?.charter?.mission ?? "");
     setScopeDraft(community?.charter?.scope ?? "");
   }, [communityId, community?.charter?.mission, community?.charter?.scope]);
