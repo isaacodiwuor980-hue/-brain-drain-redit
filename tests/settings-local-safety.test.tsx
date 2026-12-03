@@ -2,12 +2,12 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-const mock = vi.hoisted(() => ({ toast: vi.fn(), get: vi.fn(async () => undefined), getAllStrict: vi.fn(), clearAllStrict: vi.fn(), getLocalAnalyticsControl: vi.fn(async () => ({enabled:true,epoch:0})), setLocalAnalyticsEnabled: vi.fn(async (_value: boolean) => undefined), clearLocalAnalytics: vi.fn(async () => undefined) }));
+const mock = vi.hoisted(() => ({ toast: vi.fn(), get: vi.fn(async () => undefined), getAllStrict: vi.fn(), clearAllStrict: vi.fn(), clearOwnedLocalData: vi.fn(), getLocalAnalyticsControl: vi.fn(async () => ({enabled:true,epoch:0})), setLocalAnalyticsEnabled: vi.fn(async (_value: boolean) => undefined), clearLocalAnalytics: vi.fn(async () => undefined) }));
 vi.mock("@/lib/db", () => ({ idb: mock }));
 vi.mock("@/lib/local-analytics-control", () => ({ getLocalAnalyticsControl: mock.getLocalAnalyticsControl, setLocalAnalyticsEnabled: mock.setLocalAnalyticsEnabled, clearLocalAnalytics: mock.clearLocalAnalytics, LOCAL_ANALYTICS_CHANGE: "test-activity-change" }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: mock.toast }) }));
 vi.mock("@/lib/theme", () => ({ useTheme: () => ({ theme: "light", setTheme: vi.fn() }) }));
-vi.mock("@/components/auth/AuthContext", () => ({ useAuth: () => ({ user: null, profile: null, updateProfileData: vi.fn(), logOut: vi.fn() }) }));
+vi.mock("@/components/auth/AuthContext", () => ({ useAuth: () => ({ user: { uid: "local-user-a" }, profile: null, updateProfileData: vi.fn(), logOut: vi.fn() }) }));
 import { SettingsPage } from "../pages/SettingsPage";
 let container: HTMLDivElement, root: ReturnType<typeof createRoot>;
 beforeEach(() => {
@@ -51,8 +51,8 @@ describe("settings local data controls", () => {
   it("reports failure rather than claiming data was cleared", async () => {
     await act(async () => root.render(<SettingsPage />));
     await act(async () => container.querySelector<HTMLButtonElement>("#advanced > button")?.click());
-    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true)); mock.clearAllStrict.mockRejectedValueOnce(new Error("blocked"));
+    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true)); mock.clearOwnedLocalData.mockRejectedValueOnce(new Error("blocked"));
     await act(async () => [...container.querySelectorAll("button")].find(button => button.textContent?.includes("Clear local browser data"))?.click());
-    expect(mock.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Could not clear local data", variant: "destructive" }));
+    expect(mock.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Could not clear account data", variant: "destructive" }));
   });
 });
