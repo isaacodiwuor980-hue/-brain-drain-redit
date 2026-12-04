@@ -93,24 +93,3 @@ $function$;
 REVOKE ALL ON FUNCTION public.mark_story_view_v1(text,uuid)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.mark_story_view_v1(text,uuid) TO service_role;
-
-     OR p_viewer_id IS NULL THEN
-    RAISE EXCEPTION 'Invalid Story view' USING ERRCODE = '22023';
-  END IF;
-
-  IF NOT EXISTS (
-    SELECT 1 FROM public.stories
-    WHERE id=p_story_id AND expires_at > now() AND visibility='public'
-  ) THEN
-    RAISE EXCEPTION 'Story unavailable' USING ERRCODE = 'P0002';
-  END IF;
-
-  INSERT INTO public.story_views(story_id,viewer_id)
-  VALUES(p_story_id,p_viewer_id)
-  ON CONFLICT(story_id,viewer_id) DO NOTHING;
-END;
-$function$;
-
-REVOKE ALL ON FUNCTION public.mark_story_view_v1(text,uuid)
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.mark_story_view_v1(text,uuid) TO service_role;
