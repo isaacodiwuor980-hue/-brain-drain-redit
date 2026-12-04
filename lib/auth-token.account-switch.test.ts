@@ -1,33 +1,59 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const state = vi.hoisted(() => ({ currentUser: null as null | {uid:string; getIdToken:(force?:boolean)=>Promise<string>} }));
-vi.mock("./firebase-auth", () => ({auth: state}));
-import { getAuthSession, getAuthToken } from "./auth-token";
 
-describe("token acquisition during account changes", () => {
-  beforeEach(() => { state.currentUser = null; });
-  it.each([false, true])("does not return a previous account token after switch (force=%s)", async force => {
-    let finish!: (value:string)=>void;
-    const getIdToken=vi.fn(() => new Promise<string>(resolve => {finish=resolve;}));
-    state.currentUser={uid:"a",getIdToken};
-    const pending=getAuthToken(force);
-    await vi.waitFor(() => expect(getIdToken).toHaveBeenCalled());
-    state.currentUser={uid:"b",getIdToken:vi.fn().mockResolvedValue("token-b")};
-    finish("token-a");
-    await expect(pending).resolves.toBeNull();
-    expect(getIdToken).toHaveBeenCalledWith(force);
+const mock = vi.hoisted(() => ({
+  session: null as null | { uid: string; token: string },
+  changed: vi.fn(),
+  getSession: vi.fn(),
+  getToken: vi.fn(),
+  onChanged: vi.fn(),
+}));
+
+vi.mock("./supabase-auth", () => ({
+  getAuthSession: async () => mock.getSession(),
+  getAuthToken: async () => mock.getToken(),
+  onAuthChanged: (callback: (session: unknown) => void) => mock.onChanged(callback),
+}));
+
+import { getAuthSession, getAuthToken, onAuthChanged } from "./auth-token";
+
+beforeEach(() => {
+  mock.session = null;
+  mock.getSession.mockReset();
+  mock.getToken.mockReset();
+  mock.onChanged.mockReset();
+});
+
+describe("Supabase Auth token acquisition", () => {
+  it("returns the current account UUID and token from one session", async () => {
+    mock.session = { uid: "00000000-0000-4000-8000-000000000001", token: "session-a" };
+    mock.getSession.mockImplementation(async () => mock.session);
+    mock.getToken.mockImplementation(async () => mock.session?.token ?? null);
+    await expect(getAuthSession()).resolves.toEqual(mock.session);
+    await expect(getAuthToken()).resolves.toBe("session-a");
   });
-  it("rejects a session if the user signs out before token acquisition completes", async () => {
-    let finish!: (value:string)=>void;
-    const getIdToken=vi.fn(() => new Promise<string>(resolve=>{finish=resolve;}));
-    state.currentUser={uid:"a",getIdToken};
-    const pending=getAuthSession();
-    await vi.waitFor(()=>expect(getIdToken).toHaveBeenCalled());
-    state.currentUser=null; finish("token-a");
-    await expect(pending).resolves.toBeNull();
+  it("does not reuse a previous account token after the session changes", async () => {
+    mock.session = { uid: "00000000-0000-4000-8000-000000000001", token: "session-a" };
+    mock.getSession.mockImplementation(async () => mock.session);
+    mock.getToken.mockImplementation(async () => mock.session?.token ?? null);
+    await expect(getAuthToken()).resolves.toBe("session-a");
+    mock.session = { uid: "00000000-0000-4000-8000-000000000002", token: "session-b" };
+    await expect(getAuthToken()).resolves.toBe("session-b");
+    await expect(getAuthSession()).resolves.toEqual(mock.session);
   });
-  it("returns the token only while the same Firebase user remains current", async () => {
-    state.currentUser={uid:"a",getIdToken:vi.fn().mockResolvedValue("token-a")};
-    await expect(getAuthToken()).resolves.toBe("token-a");
-    await expect(getAuthSession()).resolves.toEqual({uid:"a",token:"token-a"});
+  it("returns null after sign-out", async () => {
+    mock.getSession.mockResolvedValue(null);
+    mock.getToken.mockResolvedValue(null);
+    await expect(getAuthSession()).resolves.toBeNull();
+    await expect(getAuthToken()).resolves.toBeNull();
+  });
+  it("forwards auth state updates from the Supabase session listener", async () => {
+    let listener: ((session: unknown) => void) | undefined;
+    mock.onChanged.mockImplementation((callback: (session: unknown) => void) => { listener = callback; return () => undefined; });
+    const observed: boolean[] = [];
+    const unsubscribe = await onAuthChanged(value => observed.push(value));
+    listener?.({ user: { id: "00000000-0000-4000-8000-000000000001" } });
+    listener?.(null);
+    expect(observed).toEqual([true, false]);
+    unsubscribe();
   });
 });
