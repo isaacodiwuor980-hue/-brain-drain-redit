@@ -1,4 +1,4 @@
-import { Router, type IRouter, type RequestHandler } from "express";
+import { Router, type IRouter, type Request, type RequestHandler } from "express";
 import { z } from "zod";
 import { supabase, SupabaseError } from "../lib/supabase";
 import { config } from "../lib/config";
@@ -217,7 +217,7 @@ router.get("/feed", (_req, res, next) => { res.setHeader("Cache-Control", "no-st
  * cannot be verified, the caller falls back to chronological ordering.
  */
 async function fetchTsrgFeedPage(
-  req: Express.Request,
+  req: Request,
   topic: string | undefined,
   limit: number,
   offset: number,
