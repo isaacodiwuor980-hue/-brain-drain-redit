@@ -148,12 +148,12 @@ describe("conversation membership and messaging authorization proposal", () => {
       await db.exec("RESET ROLE");
     }
 
-    // An anonymous browser has no matching participant policy and cannot
-    // invoke the membership helper. Public read policies must still return
-    // empty results rather than failing on a missing function grant.
+    // An anonymous browser has no private-schema usage or helper EXECUTE.
     await db.exec("SET ROLE anon");
     try {
       await db.query("SELECT set_config('request.jwt.claim.sub', '', false)");
+      await expect(db.query("SELECT private.is_current_user_conversation_participant('private-conversation')"))
+        .rejects.toMatchObject({code:"42501"});
       expect((await db.query("SELECT id FROM public.conversations")).rows).toEqual([]);
       expect((await db.query("SELECT user_id FROM public.conversation_participants")).rows).toEqual([]);
       expect((await db.query("SELECT id FROM public.messages")).rows).toEqual([]);
