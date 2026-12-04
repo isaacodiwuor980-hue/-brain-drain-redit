@@ -110,15 +110,35 @@ router.post("/posts", (_req, res, next) => { res.setHeader("Cache-Control", "no-
   }
 });
 
-/**
- * Legacy writer is intentionally unavailable: it cannot establish mapped
- * identity, enforce recent sign-in, handle idempotent retries or hide counts.
- * No client header or feature flag can enable it. This API gate does not
- * prevent direct database or privileged-function writes.
- */
-router.post("/posts/:id/react", requireAuth, (_req, res) => {
-  res.setHeader("Cache-Control", "no-store");
-  res.status(503).json({ error: "Voting temporarily unavailable" });
+/** Server-authorized atomic post vote/repost mutation. Vote totals and voter identities are never returned. */
+const WeightedReactSchema = z.object({
+  reactionType: z.enum(["upvote", "downvote", "repost"]),
+  tier: z.enum(["mouth", "lunch", "house", "life"]).optional(),
+}).strict().refine(value => value.reactionType === "repost" ? value.tier === undefined : value.tier !== undefined);
+
+router.post("/posts/:id/react", (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); }, requireAuth, async (req, res) => {
+  const parsed = WeightedReactSchema.safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: "Invalid reaction", details: parsed.error.flatten() }); return; }
+  const postId = String(req.params.id ?? "");
+  if (!/^[A-Za-z0-9_-]{1,120}$/.test(postId)) { res.status(400).json({ error: "Invalid post id" }); return; }
+  if (!supabase.isConfigured()) { res.status(503).json({ error: "Reaction service unavailable" }); return; }
+  try {
+    const result = await supabase.rpc<{ targetType: string; targetId: string; active: boolean; reactionType: string | null; tier: string | null }>("toggle_weighted_reaction", {
+      p_user_id: req.auth!.uid, p_target_type: "post", p_target_id: postId,
+      p_direction: parsed.data.reactionType, p_tier: parsed.data.tier ?? null,
+    });
+    if (!result || result.targetType !== "post" || result.targetId !== postId || typeof result.active !== "boolean") {
+      res.status(502).json({ error: "Reaction result could not be verified" }); return;
+    }
+    res.json({ postId, active: result.active, reactionType: result.reactionType, tier: result.tier });
+  } catch (error) {
+    if (error instanceof SupabaseError) {
+      if (error.status === 404) { res.status(404).json({ error: "Post not found" }); return; }
+      if (error.status === 400 || error.status === 422) { res.status(400).json({ error: "Invalid reaction" }); return; }
+      res.status(503).json({ error: "Reaction service temporarily unavailable" }); return;
+    }
+    throw error;
+  }
 });
 
 /** Unmounted legacy implementation retained solely for synthetic regression
