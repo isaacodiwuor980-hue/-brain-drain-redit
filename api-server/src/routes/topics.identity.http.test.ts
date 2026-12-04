@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import express from "express";
 import type { Server } from "node:http";
-const db = vi.hoisted(() => ({ insert: vi.fn(), getOne: vi.fn(), isConfigured: vi.fn(() => true) }));
+const db = vi.hoisted(() => ({ insert: vi.fn(), isConfigured: vi.fn(() => true) }));
 vi.mock("../lib/supabase", () => ({ supabase: db, SupabaseError: class extends Error {} }));
 vi.mock("../middleware/auth", () => ({ requireAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
   const subject = req.headers.authorization?.replace("Bearer ", "");
@@ -19,25 +19,21 @@ beforeAll(async () => {
 afterAll(async () => { await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve())); });
 beforeEach(() => {
   vi.clearAllMocks(); db.isConfigured.mockReturnValue(true); db.insert.mockResolvedValue(undefined);
-  db.getOne.mockImplementation(async (_table: string, opts: { filters: Record<string, string> }) => {
-    if (opts.filters.firebase_subject === "eq.alice") return { supabase_uid: a };
-    if (opts.filters.firebase_subject === "eq.bob") return { supabase_uid: b };
-    return null;
-  });
+
 });
 async function follow(user: string, userId?: string) { return fetch(`${base}/api/topics/follow`, { method: "POST", headers: { authorization: `Bearer ${user}`, "content-type": "application/json" }, body: JSON.stringify({ topicId: "coding", userId }) }); }
 describe("topic follow mapped identity (mocked auth and storage)", () => {
-  it("writes the mapped UUID", async () => {
-    expect((await follow("alice")).status).toBe(204);
+  it("writes the authenticated Supabase UUID", async () => {
+    expect((await follow(a)).status).toBe(204);
     expect(db.insert).toHaveBeenCalledWith("topic_followers", { topic_id: "coding", user_id: a }, "resolution=merge-duplicates");
   });
-  it("rejects unmapped subjects before writing", async () => {
-    const response = await follow("unknown");
-    expect(response.status).toBe(403); expect(await response.json()).toEqual({ error: "Identity mapping required" });
+  it("rejects malformed identities before writing", async () => {
+    const response = await follow("not-a-uuid");
+    expect(response.status).toBe(403); expect(await response.json()).toEqual({ error: "Authenticated Supabase user required" });
     expect(db.insert).not.toHaveBeenCalled();
   });
   it("does not let a caller follow on behalf of another account", async () => {
-    expect((await follow("bob", a)).status).toBe(204);
+    expect((await follow(b, a)).status).toBe(204);
     expect(db.insert).toHaveBeenCalledWith("topic_followers", { topic_id: "coding", user_id: b }, "resolution=merge-duplicates");
   });
   it("fails closed on lookup errors", async () => {
