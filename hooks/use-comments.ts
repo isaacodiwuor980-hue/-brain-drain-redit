@@ -202,7 +202,7 @@ export function useComments(postId?: string) {
       const session = await getAuthSession().catch(() => null);
       if (env.apiEnabled && session?.uid === ownerId && session.token) {
         try {
-          const response = await createPostComment(targetPostId, { content, parentId }, session.token);
+          const response = await createPostComment(targetPostId, { id: newComment.id, content, parentId }, session.token);
           newComment = {
             ...response.comment,
             reactions: {},

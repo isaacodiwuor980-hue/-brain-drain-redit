@@ -73,7 +73,7 @@ describe("Firebase comment routes", () => {
     const response = await fetch(`${baseUrl}/api/posts/post-1/comments`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer verified-token" },
-      body: JSON.stringify({ content: "A shared reply", parentId: null }),
+      body: JSON.stringify({ id: "comment-1", content: "A shared reply", parentId: null }),
     });
     expect(response.status).toBe(201);
     const [, , saved, token] = store.create.mock.calls[0];
@@ -90,7 +90,7 @@ describe("Firebase comment routes", () => {
     const response = await fetch(`${baseUrl}/api/posts/post-1/comments`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer verified-token" },
-      body: JSON.stringify({ content: "Unsafe", parentId: null, authorId: "attacker" }),
+      body: JSON.stringify({ id: "comment-2", content: "Unsafe", parentId: null, authorId: "attacker" }),
     });
     expect(response.status).toBe(400);
     expect(store.create).not.toHaveBeenCalled();

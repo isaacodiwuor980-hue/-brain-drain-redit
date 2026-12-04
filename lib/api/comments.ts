@@ -28,7 +28,7 @@ export async function listPostComments(
 
 export async function createPostComment(
   postId: string,
-  input: { content: string; parentId: string | null },
+  input: { id: string; content: string; parentId: string | null },
   authToken: string,
 ): Promise<{ comment: SharedComment }> {
   const response = await api.post<{ comment: SharedComment }>(

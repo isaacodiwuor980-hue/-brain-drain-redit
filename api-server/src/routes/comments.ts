@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { z } from "zod";
 import { createFirestoreDocument, listFirestoreSubcollection, patchFirestoreDocument, FirestoreRestError } from "../lib/firestore-rest";
@@ -31,6 +30,7 @@ function sendFirestoreError(res: Response, error: unknown, fallback: string) {
 }
 
 const CreateCommentSchema = z.object({
+  id: z.string().regex(SAFE_ID),
   content: z.string().trim().min(1).max(10_000),
   parentId: z.string().regex(SAFE_ID).nullable(),
 }).strict();
@@ -102,7 +102,7 @@ router.post("/posts/:postId/comments", requireAuth, async (req, res) => {
   if (!user?.uid) { res.status(401).json({ error: "Authentication required" }); return; }
   const content = parsed.data.content;
   const authorName = (user.displayName || user.email?.split("@")[0] || "Member").trim().slice(0, 80) || "Member";
-  const commentId = randomUUID();
+  const commentId = parsed.data.id;
   const doc: CommentDocument = {
     postId,
     parentId: parsed.data.parentId,
