@@ -1,0 +1,99 @@
+import { useMemo } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ApiError } from "@/lib/api-client";
+import { getAuthToken } from "@/lib/auth-token";
+import { getWeightedVoteState, setWeightedVote } from "@/lib/api/weighted-votes";
+import type { WeightedVoteDirection, WeightedVoteState, WeightedVoteTier } from "@/lib/api/weighted-votes";
+import { weightedPostVotingAvailable } from "@/lib/weighted-vote-availability";
+import { useAuth } from "@/components/auth/AuthContext";
+import { useOnlineStatus } from "@/hooks/use-online-status";
+import { useToast } from "@/hooks/use-toast";
+
+export function weightedVoteQueryKey(ownerId: string | null, postId: string) {
+  return ["weighted-vote", ownerId ?? "signed-out", "post", postId] as const;
+}
+
+function operationId(): string {
+  if (typeof crypto === "undefined" || typeof crypto.randomUUID !== "function") {
+    throw new Error("Secure operation IDs are unavailable in this browser.");
+  }
+  return crypto.randomUUID();
+}
+
+/**
+ * Server-authoritative vote state for one post. Local IndexedDB reaction
+ * snapshots are never used as the source of truth. Every write carries the
+ * last server revision and a unique operation ID for safe replay.
+ */
+export function useWeightedPostVote(postId: string) {
+  const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const { toast } = useToast();
+  const online = useOnlineStatus();
+  const ownerId = user?.uid ?? user?.id ?? null;
+  const queryKey = useMemo(() => weightedVoteQueryKey(ownerId, postId), [ownerId, postId]);
+  const enabled = Boolean(ownerId && online === "online" && weightedPostVotingAvailable());
+
+  const query = useQuery<WeightedVoteState>({
+    queryKey,
+    queryFn: async ({ signal }) => {
+      const token = await getAuthToken();
+      if (!token) throw new Error("Authentication required.");
+      return getWeightedVoteState("post", postId, token, signal);
+    },
+    enabled,
+    staleTime: 20_000,
+    retry: false,
+    refetchOnWindowFocus: true,
+  });
+
+  const mutation = useMutation({
+    mutationFn: async (input: { direction: WeightedVoteDirection | null; tier: WeightedVoteTier | null }) => {
+      if (!ownerId || !enabled) throw new Error("Weighted voting is unavailable.");
+      const token = await getAuthToken();
+      if (!token) throw new Error("Authentication required.");
+      const current = queryClient.getQueryData<WeightedVoteState>(queryKey) ??
+        await getWeightedVoteState("post", postId, token);
+      if (current.status !== "ready") {
+        throw new Error("This post's existing vote needs review before it can be changed.");
+      }
+      return setWeightedVote("post", postId, {
+        ...input,
+        expectedRevision: current.revision,
+        operationId: operationId(),
+      }, token);
+    },
+    onSuccess: (result) => {
+      queryClient.setQueryData<WeightedVoteState>(queryKey, {
+        targetType: "post",
+        targetId: postId,
+        revision: result.revision,
+        status: "ready",
+        reaction: result.direction && result.tier
+          ? { direction: result.direction, tier: result.tier }
+          : null,
+      });
+    },
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 409) {
+        void queryClient.invalidateQueries({ queryKey, exact: true });
+      }
+      toast({
+        title: "Vote not updated",
+        description: error instanceof Error ? error.message : "The server did not confirm the vote.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  return {
+    state: query.data,
+    isLoading: enabled && query.isLoading,
+    isFetching: query.isFetching,
+    isSubmitting: mutation.isPending,
+    isAvailable: enabled && !query.isError,
+    isNeedsReview: query.data?.status === "needs_review",
+    submit: mutation.mutateAsync,
+    refresh: query.refetch,
+  };
+}
