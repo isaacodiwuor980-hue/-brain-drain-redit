@@ -16,6 +16,7 @@ import { useAuth } from "@/components/auth/AuthContext";
 import { userIdOr, displayNameOr } from "@/lib/user-data";
 import type { FeedMode } from "@/lib/recommendations";
 import { selectChronologicalHomePosts } from "@/lib/home-feed-chronological";
+import { selectRankedHomePosts } from "@/lib/home-feed-ranked";
 import { triggerHaptic } from "@/lib/device";
 import { useToast } from "@/hooks/use-toast";
 import { QuickDecision } from "@/components/ui/quick-decision";
@@ -49,7 +50,7 @@ export function HomeFeed() {
   // B3: activeFeed must live ABOVE useSocial — the Following tab now drives
   // a real server query (mode=following) instead of only re-ranking locally.
   const [activeFeed, setActiveFeed] = useState<FeedMode>("foryou");
-  const { posts, isLoading, addPost, reactToPost, feedFailed, refetchFeed, fetchNextPage, hasNextPage, isFetchingNextPage } = useSocial(activeFeed, null);
+  const { posts, isLoading, addPost, reactToPost, feedFailed, refetchFeed, fetchNextPage, hasNextPage, isFetchingNextPage, ranking: serverRanking } = useSocial(activeFeed, null);
   const { topics } = useTopics();
   const { communities } = useCommunities();
   const [location, setLocation] = useLocation();
@@ -252,8 +253,10 @@ export function HomeFeed() {
       if (raw) hiddenIds = JSON.parse(raw) as string[];
     } catch { /* ignore */ }
     const visiblePosts = hiddenIds.length > 0 ? posts.filter(p => !hiddenIds.includes(p.id)) : posts;
-    return selectChronologicalHomePosts(visiblePosts, selectedTopicId, postId, displayLimit);
-  }, [posts, selectedTopicId, displayLimit, location]);
+    return serverRanking === "tsrg_live_v1"
+      ? selectRankedHomePosts(visiblePosts, selectedTopicId, postId, displayLimit)
+      : selectChronologicalHomePosts(visiblePosts, selectedTopicId, postId, displayLimit);
+  }, [posts, selectedTopicId, postId, displayLimit, location, serverRanking]);
 
   if (isLoading) {
     // PHASE 1/3 — the old loading state was a wall of skeletons: on Slow 3G
