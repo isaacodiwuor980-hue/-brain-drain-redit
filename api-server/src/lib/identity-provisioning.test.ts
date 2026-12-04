@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
@@ -19,6 +19,11 @@ import { provisionFirebaseIdentity } from "./identity-provisioning";
 
 const subject = "firebaseSubject_123";
 const mappedId = "00000000-0000-4000-8000-000000000001";
+
+beforeEach(() => {
+  mocks.rpc.mockResolvedValue(mappedId);
+  mocks.config.supabase.isConfigured = true;
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
