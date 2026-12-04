@@ -36,6 +36,7 @@ let server: Server;
 let base: string;
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01]);
 const authHeaders = { authorization: "Bearer verified-firebase-token", "content-type": "image/png" };
+const appFetch = globalThis.fetch.bind(globalThis);
 
 beforeAll(async () => {
   const app = express();
@@ -61,7 +62,7 @@ describe("Supabase profile-media upload", () => {
     const upstream = vi.fn().mockResolvedValue(new Response(JSON.stringify({ Key: "profile-media/object" }), { status: 200 }));
     vi.stubGlobal("fetch", upstream);
 
-    const response = await fetch(`${base}/api/me/profile-image/avatar`, {
+    const response = await appFetch(`${base}/api/me/profile-image/avatar`, {
       method: "POST",
       headers: authHeaders,
       body: png,
@@ -82,7 +83,7 @@ describe("Supabase profile-media upload", () => {
   it("does not accept a client-selected owner path", async () => {
     const upstream = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", upstream);
-    const response = await fetch(`${base}/api/me/profile-image/cover?userId=someone-else`, {
+    const response = await appFetch(`${base}/api/me/profile-image/cover?userId=someone-else`, {
       method: "POST",
       headers: authHeaders,
       body: png,
@@ -96,7 +97,7 @@ describe("Supabase profile-media upload", () => {
     const upstream = vi.fn();
     vi.stubGlobal("fetch", upstream);
     const spoofed = new TextEncoder().encode("not a png");
-    const response = await fetch(`${base}/api/me/profile-image/avatar`, {
+    const response = await appFetch(`${base}/api/me/profile-image/avatar`, {
       method: "POST",
       headers: authHeaders,
       body: spoofed,
@@ -109,11 +110,11 @@ describe("Supabase profile-media upload", () => {
   it("rejects an invalid image kind and unauthenticated requests", async () => {
     const upstream = vi.fn();
     vi.stubGlobal("fetch", upstream);
-    const invalid = await fetch(`${base}/api/me/profile-image/other`, {
+    const invalid = await appFetch(`${base}/api/me/profile-image/other`, {
       method: "POST", headers: authHeaders, body: png,
     });
     expect(invalid.status).toBe(400);
-    const unauthenticated = await fetch(`${base}/api/me/profile-image/avatar`, {
+    const unauthenticated = await appFetch(`${base}/api/me/profile-image/avatar`, {
       method: "POST", headers: { "content-type": "image/png" }, body: png,
     });
     expect(unauthenticated.status).toBe(401);
@@ -122,14 +123,14 @@ describe("Supabase profile-media upload", () => {
 
   it("fails closed when storage is not configured or upstream rejects the upload", async () => {
     state.isConfigured = false;
-    const unavailable = await fetch(`${base}/api/me/profile-image/avatar`, {
+    const unavailable = await appFetch(`${base}/api/me/profile-image/avatar`, {
       method: "POST", headers: authHeaders, body: png,
     });
     expect(unavailable.status).toBe(503);
 
     state.isConfigured = true;
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("sensitive storage detail", { status: 500 })));
-    const rejected = await fetch(`${base}/api/me/profile-image/avatar`, {
+    const rejected = await appFetch(`${base}/api/me/profile-image/avatar`, {
       method: "POST", headers: authHeaders, body: png,
     });
     expect(rejected.status).toBe(502);
