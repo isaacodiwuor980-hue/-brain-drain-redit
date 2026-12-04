@@ -27,7 +27,6 @@ export interface LiveTsrgRankedCandidate extends LiveTsrgCandidate {
   ambiguousVoteCount: number;
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const HALF_LIFE_MS = 72 * 60 * 60 * 1000;
 const WINDOW_SIZE = 10;
 const AUTHOR_CAP = 2;
