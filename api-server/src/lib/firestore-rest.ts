@@ -213,3 +213,27 @@ export async function patchFirestoreDocument<T extends Record<string, unknown>>(
   });
   return toDocument<T>(document);
 }
+
+
+/** Read a single document using the caller's Firebase ID token and Firestore Rules. */
+export async function getFirestoreDocument<T extends Record<string, unknown>>(
+  documentPath: string,
+  token: string,
+): Promise<FirestoreDocument<T>> {
+  const path = encodePath(documentPath);
+  const document = await requestJson<FirestoreWireDocument>(`${firestoreRoot()}/${path}`, token, {
+    method: "GET",
+  });
+  return toDocument<T>(document);
+}
+
+/** Delete only the addressed document; Firestore Rules decide whether the caller owns it. */
+export async function deleteFirestoreDocument(
+  documentPath: string,
+  token: string,
+): Promise<void> {
+  const path = encodePath(documentPath);
+  await requestJson<FirestoreWireDocument>(`${firestoreRoot()}/${path}`, token, {
+    method: "DELETE",
+  });
+}
