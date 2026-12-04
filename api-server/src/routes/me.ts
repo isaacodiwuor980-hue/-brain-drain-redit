@@ -11,6 +11,7 @@ interface ProfileRow {
   display_name: string;
   bio: string;
   avatar_url: string | null;
+  cover_url: string | null;
   follower_count: number;
   following_count: number;
 }
@@ -22,6 +23,7 @@ function toProfile(row: ProfileRow) {
     displayName: row.display_name,
     bio: row.bio,
     avatarUrl: row.avatar_url,
+    coverUrl: row.cover_url,
     followerCount: row.follower_count,
     followingCount: row.following_count,
   };
@@ -29,7 +31,7 @@ function toProfile(row: ProfileRow) {
 
 async function readProfile(uid: string): Promise<ProfileRow | null> {
   return supabase.getOne<ProfileRow>("profiles", {
-    select: "id,username,display_name,bio,avatar_url,follower_count,following_count",
+    select: "id,username,display_name,bio,avatar_url,cover_url,follower_count,following_count",
     filters: { id: `eq.${uid}` },
   });
 }
@@ -73,6 +75,7 @@ const UpdateProfileSchema = z.object({
   displayName: z.string().trim().min(1).max(80).optional(),
   bio: z.string().max(500).optional(),
   avatarUrl: z.string().url().max(2000).nullable().optional(),
+  coverUrl: z.string().url().max(2000).nullable().optional(),
 }).strict().refine(value => Object.keys(value).length > 0, "At least one profile field is required");
 
 router.patch("/me", (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); }, requireAuth, async (req, res) => {
@@ -84,10 +87,11 @@ router.patch("/me", (_req, res, next) => { res.setHeader("Cache-Control", "no-st
   try {
     const uid = req.auth!.uid;
     await getOrCreateProfile(uid, req.auth?.displayName, req.auth?.photoURL);
-    const changes: Partial<Pick<ProfileRow, "display_name" | "bio" | "avatar_url">> = {};
+    const changes: Partial<Pick<ProfileRow, "display_name" | "bio" | "avatar_url" | "cover_url">> = {};
     if (parsed.data.displayName !== undefined) changes.display_name = parsed.data.displayName;
     if (parsed.data.bio !== undefined) changes.bio = parsed.data.bio;
     if (parsed.data.avatarUrl !== undefined) changes.avatar_url = parsed.data.avatarUrl;
+    if (parsed.data.coverUrl !== undefined) changes.cover_url = parsed.data.coverUrl;
     await supabase.update("profiles", { id: uid }, changes);
     const profile = await readProfile(uid);
     if (!profile) { res.status(503).json({ error: "Profile update could not be confirmed" }); return; }
