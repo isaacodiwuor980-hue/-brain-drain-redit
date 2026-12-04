@@ -21,7 +21,11 @@ BEGIN
   END IF;
 END $$;
 
-CREATE OR REPLACE FUNCTION public.is_current_user_conversation_participant(
+CREATE SCHEMA IF NOT EXISTS private AUTHORIZATION postgres;
+REVOKE ALL ON SCHEMA private FROM PUBLIC, anon;
+GRANT USAGE ON SCHEMA private TO authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION private.is_current_user_conversation_participant(
   p_conversation_id text
 ) RETURNS boolean
 LANGUAGE sql
@@ -38,16 +42,16 @@ AS $function$
   );
 $function$;
 
-REVOKE ALL ON FUNCTION public.is_current_user_conversation_participant(text)
+REVOKE ALL ON FUNCTION private.is_current_user_conversation_participant(text)
   FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.is_current_user_conversation_participant(text)
+GRANT EXECUTE ON FUNCTION private.is_current_user_conversation_participant(text)
   TO authenticated, service_role;
 
 DROP POLICY IF EXISTS "participants can read membership"
   ON public.conversation_participants;
 CREATE POLICY "participants can read membership"
   ON public.conversation_participants FOR SELECT TO authenticated
-  USING (public.is_current_user_conversation_participant(conversation_id));
+  USING (private.is_current_user_conversation_participant(conversation_id));
 
 DROP POLICY IF EXISTS "users can insert themselves into a conversation"
   ON public.conversation_participants;
