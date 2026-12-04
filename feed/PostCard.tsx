@@ -40,7 +40,7 @@ import { useSocial } from "@/hooks/use-social";
 import { useCommunities } from "@/hooks/use-communities";
 import { useMessages } from "@/hooks/use-messages";
 import { useOnlineStatus } from "@/hooks/use-online-status";
-import { useAuth } from "@/components/auth/AuthContext";
+import { useAuth } from "@/auth/AuthContext";
 import { isGuestUser } from "@/lib/user-data";
 import { votingAvailable } from "@/lib/vote-availability";
 
