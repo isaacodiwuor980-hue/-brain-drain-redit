@@ -300,7 +300,7 @@ export function useComments(postId?: string) {
       if (user && !isGuestUser(user)) {
         const session = await getAuthSession();
         if (!session?.token || session.uid !== user.uid) throw new Error("Your Supabase session is unavailable.");
-        await api.patch("/api/comments/" + encodeURIComponent(id), { content }, { headers: { Authorization: "Bearer " + session.token } });
+        await api.request("/api/comments/" + encodeURIComponent(id), { method: "PATCH", json: { content }, headers: { Authorization: "Bearer " + session.token } });
         return;
       }
       const target = await idb.getStrict<Comment>(STORE, id);
