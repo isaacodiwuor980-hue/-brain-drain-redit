@@ -144,6 +144,7 @@ export const config = {
     weightedAgreementEnabled: readBoolean("SUPABASE_WEIGHTED_AGREEMENT_ENABLED", false),
     tsrgLiveEnabled: readBoolean("SUPABASE_TSRG_LIVE_ENABLED", false),
     followingEnabled: readBoolean("SUPABASE_FOLLOWING_ENABLED", false),
+    sharedStoriesEnabled: readBoolean("SUPABASE_SHARED_STORIES_ENABLED", false),
   },
 } as const;
 
