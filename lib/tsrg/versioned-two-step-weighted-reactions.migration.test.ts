@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { readFile } from "node:fs/promises";
 
@@ -49,6 +49,12 @@ beforeAll(async () => {
     "utf8",
   ));
 }, 30000);
+
+beforeEach(async () => {
+  await db.query("DELETE FROM public.weighted_vote_operations");
+  await db.query("DELETE FROM public.weighted_vote_revisions");
+  await db.query("DELETE FROM public.reactions");
+});
 
 afterAll(async () => {
   await db?.close();
