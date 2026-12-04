@@ -54,12 +54,18 @@ export function useComments(postId?: string) {
 
       let localComments: Comment[] = [];
       if (ownerId) {
-        const records = await idb.getAllStrict<Comment>(STORE);
-        // Legacy comments without an owner remain on disk but are withheld
-        // from other accounts until an explicit recovery flow can identify them.
-        localComments = records.filter((comment) =>
-          comment.postId === postId && comment.localOwnerId === ownerId,
-        );
+        try {
+          const records = await idb.getAllStrict<Comment>(STORE);
+          // Legacy comments without an owner remain on disk but are withheld
+          // from other accounts until an explicit recovery flow can identify them.
+          localComments = records.filter((comment) =>
+            comment.postId === postId && comment.localOwnerId === ownerId,
+          );
+        } catch (error) {
+          // A blocked device store must not prevent public/shared threads from
+          // loading. In local-only mode, preserve the storage error.
+          if (!env.apiEnabled || !env.features.sharedComments) throw error;
+        }
       }
 
       // The browser setting is only an enablement hint. The API additionally
