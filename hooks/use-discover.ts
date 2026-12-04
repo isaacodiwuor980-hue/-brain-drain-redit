@@ -82,6 +82,9 @@ function useSetFollowState(following: boolean) {
   const mutation = useMutation({
     mutationFn: async (targetUserId: string) => {
       if (guest) throw new Error("Sign in to manage follows");
+      if (!env.apiEnabled || !env.features.followingFeed) {
+        throw new Error("Following is not enabled on this deployment.");
+      }
       const token = await getAuthToken();
       if (!token) throw new Error("Not authenticated");
       const res = await fetch("/api/discover/follow", {
@@ -128,7 +131,7 @@ export function useUnfollowUser() {
 export function useFollowingUsers() {
   const { user } = useAuth();
   const guest = isGuest(user);
-  return useQuery<UserSearchResult[]>({
+  const query = useQuery<UserSearchResult[]>({
     queryKey: ["following", user?.uid ?? user?.id ?? "signed-out"],
     queryFn: async () => {
       if (guest) return [];
@@ -153,6 +156,10 @@ export function useFollowingUsers() {
     retry: false,
     enabled: !guest && env.apiEnabled && env.features.followingFeed,
   });
+  return {
+    ...query,
+    isFeatureEnabled: !guest && env.apiEnabled && env.features.followingFeed,
+  };
 }
 
 /** Phase 4 — debounced username search. Requires 3+ chars. */
