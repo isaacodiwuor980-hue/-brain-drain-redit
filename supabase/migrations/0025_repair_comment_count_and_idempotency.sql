@@ -384,8 +384,11 @@ BEGIN
 END;
 $$;
 
+-- The old server-generated-ID function is deliberately retired. New writes
+-- must use the stable-ID idempotent function so uncertain responses can be
+-- reconciled without creating duplicate comments.
 REVOKE ALL ON FUNCTION public.create_post_comment(uuid,text,text,text)
-  FROM PUBLIC, anon, authenticated;
+  FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.create_post_comment_idempotent(uuid,text,text,text,text)
   FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.edit_post_comment(uuid,text,text)
@@ -397,7 +400,6 @@ REVOKE ALL ON FUNCTION public.restore_post_comment(uuid,text)
 REVOKE ALL ON FUNCTION public.toggle_post_comment_pin(uuid,text)
   FROM PUBLIC, anon, authenticated;
 
-GRANT EXECUTE ON FUNCTION public.create_post_comment(uuid,text,text,text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.create_post_comment_idempotent(uuid,text,text,text,text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.edit_post_comment(uuid,text,text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.delete_post_comment(uuid,text) TO service_role;
