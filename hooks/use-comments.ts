@@ -296,7 +296,13 @@ export function useComments(postId?: string) {
    */
   const { mutateAsync: editComment } = useMutation({
     mutationFn: async ({ id, postId: targetPostId, content }: { id: string; postId: string; content: string }) => {
-      if (!ownerId) throw new Error("Sign in or continue as a guest before editing a local comment.");
+      if (!ownerId) throw new Error("Sign in or continue as a guest before editing a comment.");
+      if (user && !isGuestUser(user)) {
+        const session = await getAuthSession();
+        if (!session?.token || session.uid !== user.uid) throw new Error("Your Supabase session is unavailable.");
+        await api.patch("/api/comments/" + encodeURIComponent(id), { content }, { headers: { Authorization: "Bearer " + session.token } });
+        return;
+      }
       const target = await idb.getStrict<Comment>(STORE, id);
       if (!target || target.localOwnerId !== ownerId) throw new Error("Comment not found");
       // Fossilized comments are immutable — the 30-day Consensus Summary
