@@ -60,6 +60,7 @@ export const env = {
     sharedComments: readBoolean("VITE_ENABLE_SHARED_COMMENTS", false),
     weightedVoting: readBoolean("VITE_ENABLE_WEIGHTED_VOTING", false),
     followingFeed: readBoolean("VITE_ENABLE_FOLLOWING_FEED", false),
+    sharedStories: readBoolean("VITE_ENABLE_SHARED_STORIES", false),
     experimentalTsrgFeed: readBoolean("VITE_EXPERIMENTAL_TSRG_FEED", false),
     tsrgLive: readBoolean("VITE_ENABLE_TSRG_LIVE", false),
   },
