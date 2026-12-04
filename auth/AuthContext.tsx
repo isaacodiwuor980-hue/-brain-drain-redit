@@ -8,6 +8,9 @@ import { Label } from "@/components/ui/label";
 import { BrainCircuit, UserRound, Mail, Lock, User as UserIcon, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { OnboardingTour } from "@/components/onboarding/OnboardingTour";
+import { api } from "@/lib/api-client";
+import { getAuthSession } from "@/lib/auth-token";
+import { getSession, onAuthChanged, signInWithOAuth, signInWithPassword, signUpWithPassword, signOut, type SupabaseAuthSession } from "@/lib/supabase-auth";
 
 interface AuthContextType {
   user: AppUser | null;
@@ -22,7 +25,6 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType>({} as AuthContextType);
-
 const GUEST_STORAGE_KEY = "brain-builder-guest";
 const GUEST_PROFILE_ID = "guest-profile";
 const ONBOARDED_KEY = "brain-drain-onboarded";
@@ -30,7 +32,7 @@ const ONBOARDED_KEY = "brain-drain-onboarded";
 function makeGuestProfile(uid: string): UserProfile {
   return {
     id: uid,
-    username: `guest_${uid.substring(6, 11)}`,
+    username: "guest_" + uid.substring(6, 11),
     displayName: "Guest Builder",
     bio: "Exploring the limits of logic graphs and social knowledge.",
     followerCount: 0,
@@ -38,557 +40,222 @@ function makeGuestProfile(uid: string): UserProfile {
   };
 }
 
-function loadFirebaseServices() {
-  return Promise.all([
-    import("@/lib/firebase-auth"),
-    import("firebase/auth"),
-  ]).then(([firebase, authApi]) => ({
-    auth: firebase.auth,
-    onAuthStateChanged: authApi.onAuthStateChanged,
-    signInWithPopup: authApi.signInWithPopup,
-    GoogleAuthProvider: authApi.GoogleAuthProvider,
-    signOut: authApi.signOut,
-    // Email/password providers (Phase 2)
-    createUserWithEmailAndPassword: authApi.createUserWithEmailAndPassword,
-    signInWithEmailAndPassword: authApi.signInWithEmailAndPassword,
-    updateProfile: authApi.updateProfile,
-  }));
-}
-
-let firebaseServicesPromise: ReturnType<typeof loadFirebaseServices> | null = null;
-let firestoreServicesPromise: ReturnType<typeof loadFirestoreServices> | null = null;
-
-function getFirebaseServices() {
-  if (!firebaseServicesPromise) firebaseServicesPromise = loadFirebaseServices();
-  return firebaseServicesPromise;
-}
-
-function loadFirestoreServices() {
-  return Promise.all([
-    import("@/lib/firebase-firestore"),
-    import("firebase/firestore"),
-  ]).then(([firebase, firestoreApi]) => ({
-    db: firebase.db,
-    doc: firestoreApi.doc,
-    getDoc: firestoreApi.getDoc,
-    setDoc: firestoreApi.setDoc,
-  }));
-}
-
-function getFirestoreServices() {
-  if (!firestoreServicesPromise) firestoreServicesPromise = loadFirestoreServices();
-  return firestoreServicesPromise;
-}
-
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AppUser | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [signingIn, setSigningIn] = useState(false);
-  // useRef for the firebase auth unsubscribe function — shared between the
-  // mount effect and the signIn handler so signIn can check whether
-  // onAuthStateChanged has already been set up before subscribing.
-  // Also holds `guestSessionActiveRef` so signIn can disable the guest
-  // session immediately when a real user signs in (B.8 fix — prevents the
-  // theoretical race where restoreGuestSession's async IDB read resolves
-  // after the real user is already signed in, overwriting them with the
-  // guest profile).
-  const unsubscribeRef = useRef<(() => void) | undefined>(undefined);
-  const guestSessionActiveRef = useRef<boolean>(false);
-  // Invalidates asynchronous profile work whenever the authenticated session
-  // changes; a stale read must never populate a different user's profile.
-  const authGenerationRef = useRef(0);
-  const providerMountedRef = useRef(false);
   const [showOnboarding, setShowOnboarding] = useState<boolean>(() => {
-    try {
-      return !localStorage.getItem(ONBOARDED_KEY);
-    } catch {
-      // localStorage may throw in private mode / sandboxed iframes — default
-      // to showing onboarding in that case.
-      return true;
-    }
+    try { return !localStorage.getItem(ONBOARDED_KEY); } catch { return true; }
   });
+  const generationRef = useRef(0);
+  const mountedRef = useRef(false);
   const { toast } = useToast();
 
   const finishOnboarding = () => {
-    try {
-      localStorage.setItem(ONBOARDED_KEY, "1");
-    } catch {
-      // Ignore storage write failures (private mode / quota).
-    }
+    try { localStorage.setItem(ONBOARDED_KEY, "1"); } catch { /* Local preference only. */ }
     setShowOnboarding(false);
   };
 
-  useEffect(() => {
-    let isMounted = true;
-    providerMountedRef.current = true;
-    let guestId: string | null = null;
-    try {
-      guestId = localStorage.getItem(GUEST_STORAGE_KEY);
-    } catch {
-      // localStorage unavailable — proceed as if there were no guest session.
-      guestId = null;
-    }
-    let guestSessionActive = Boolean(guestId);
-    guestSessionActiveRef.current = guestSessionActive;
-
-    const restoreGuestSession = async (uid: string) => {
-      const guestUser: AppUser = { id: uid, uid, displayName: "Guest Builder", email: null, photoURL: null };
-      let guestProfile = makeGuestProfile(uid);
-      try {
-        const localProfile = await idb.get<UserProfile>("profile", GUEST_PROFILE_ID);
-        guestProfile = localProfile || guestProfile;
-      } catch {
-        // Local profile storage is best-effort.
-      }
-      if (!isMounted || !guestSessionActive || !guestSessionActiveRef.current) return;
-      setUser(guestUser);
-      setProfile(guestProfile);
-      setLoading(false);
+  const applySession = async (session: SupabaseAuthSession) => {
+    const generation = ++generationRef.current;
+    const metadata = session.user.user_metadata ?? {};
+    const displayName = metadata.display_name ?? metadata.full_name ?? metadata.name;
+    const photoURL = metadata.avatar_url ?? metadata.picture;
+    const appUser: AppUser = {
+      id: session.user.id,
+      uid: session.user.id,
+      displayName: typeof displayName === "string" ? displayName : (session.user.email?.split("@")[0] || "Member"),
+      email: session.user.email ?? null,
+      photoURL: typeof photoURL === "string" ? photoURL : null,
     };
+    setUser(appUser);
+    setLoading(false);
+    try {
+      const response = await api.get<{ uid: string; profile: UserProfile }>("/api/me", {
+        headers: { Authorization: "Bearer " + session.access_token },
+        cache: "no-store",
+      });
+      if (!mountedRef.current || generationRef.current !== generation || response.uid !== session.user.id) return;
+      setProfile(response.profile);
+    } catch {
+      if (!mountedRef.current || generationRef.current !== generation) return;
+      setProfile({
+        id: session.user.id,
+        username: "member_" + session.user.id.replace(/-/g, "").slice(0, 12),
+        displayName: appUser.displayName || "Member",
+        bio: "",
+        avatarUrl: appUser.photoURL || undefined,
+        followerCount: 0,
+        followingCount: 0,
+      });
+      toast({
+        title: "Profile temporarily unavailable",
+        description: "Your Supabase session is active, but profile data could not be loaded. Retry from your profile when the connection returns.",
+      });
+    }
+  };
 
-    const handleAuthFailure = (error: unknown) => {
-      if (!isMounted) return;
-      console.error("Firebase auth initialization failed:", error);
-      if (guestId && guestSessionActiveRef.current) {
-        guestSessionActive = true;
-        void restoreGuestSession(guestId);
-      } else if (isMounted) {
+  const restoreGuest = async (guestId: string) => {
+    const generation = ++generationRef.current;
+    const guestUser: AppUser = { id: guestId, uid: guestId, displayName: "Guest Builder", email: null, photoURL: null };
+    let guestProfile = makeGuestProfile(guestId);
+    try {
+      const localProfile = await idb.get<UserProfile>("profile", GUEST_PROFILE_ID);
+      guestProfile = localProfile || guestProfile;
+    } catch { /* Guest profile cache is optional. */ }
+    if (!mountedRef.current || generationRef.current !== generation) return;
+    setUser(guestUser);
+    setProfile(guestProfile);
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    mountedRef.current = true;
+    let active = true;
+    const unsubscribe = onAuthChanged(session => {
+      if (!active) return;
+      if (session) {
+        try { localStorage.removeItem(GUEST_STORAGE_KEY); } catch { /* Best-effort cleanup. */ }
+        void applySession(session);
+      } else {
+        generationRef.current += 1;
         setUser(null);
         setProfile(null);
         setLoading(false);
       }
-      toast({
-        title: "Authentication unavailable",
-        description: "You can continue as a guest while sign-in reconnects.",
-      });
-    };
+    });
 
-    const initializeAuth = async () => {
+    void (async () => {
       try {
-        const services = await getFirebaseServices();
-        if (!isMounted) return;
-
-        unsubscribeRef.current = services.onAuthStateChanged(
-          services.auth,
-          async (currentUser) => {
-            if (!isMounted) return;
-            const generation = ++authGenerationRef.current;
-            const stillCurrent = () => isMounted && authGenerationRef.current === generation && services.auth.currentUser === currentUser;
-
-            if (currentUser) {
-              guestSessionActive = false;
-              guestSessionActiveRef.current = false;
-              const appUser: AppUser = {
-                id: currentUser.uid,
-                uid: currentUser.uid,
-                displayName: currentUser.displayName,
-                email: currentUser.email,
-                photoURL: currentUser.photoURL,
-              };
-              setUser(appUser);
-              setProfile(null);
-              setLoading(false);
-
-              try {
-                const firestore = await getFirestoreServices();
-                if (!stillCurrent()) return;
-                const userDocRef = firestore.doc(firestore.db, "users", currentUser.uid);
-                const userDoc = await firestore.getDoc(userDocRef);
-                if (!stillCurrent()) return;
-                if (userDoc.exists()) {
-                  setProfile(userDoc.data() as UserProfile);
-                } else {
-                  const newProfile: UserProfile = {
-                    id: currentUser.uid,
-                    username: currentUser.email?.split("@")[0] || `user_${currentUser.uid.substring(0, 5)}`,
-                    displayName: currentUser.displayName || "New Builder",
-                    bio: "Exploring the limits of logic graphs and social knowledge.",
-                    avatarUrl: currentUser.photoURL || undefined,
-                    followerCount: 0,
-                    followingCount: 0,
-                  };
-                  await firestore.setDoc(userDocRef, newProfile);
-                  if (!stillCurrent()) return;
-                  setProfile(newProfile);
-                }
-              } catch (error: unknown) {
-                if (!stillCurrent()) return;
-                console.error("Error fetching/creating profile:", error);
-                setProfile({
-                  id: currentUser.uid,
-                  username: currentUser.email?.split("@")[0] || "builder",
-                  displayName: currentUser.displayName || "Builder",
-                  bio: "",
-                  avatarUrl: currentUser.photoURL || undefined,
-                  followerCount: 0,
-                  followingCount: 0,
-                });
-                toast({ title: "Profile Sync Issue", description: "Using a temporary profile. Changes may not be saved until the connection is restored." });
-              }
-              if (stillCurrent()) setLoading(false);
-            } else if (guestId && guestSessionActiveRef.current) {
-              guestSessionActive = true;
-              await restoreGuestSession(guestId);
-            } else {
-              setUser(null);
-              setProfile(null);
-              setLoading(false);
-            }
-          },
-          handleAuthFailure,
-        );
-      } catch (error: unknown) {
-        handleAuthFailure(error);
+        const session = await getSession();
+        if (!active) return;
+        if (session) {
+          try { localStorage.removeItem(GUEST_STORAGE_KEY); } catch { /* Best-effort cleanup. */ }
+          await applySession(session);
+          return;
+        }
+        let guestId: string | null = null;
+        try { guestId = localStorage.getItem(GUEST_STORAGE_KEY); } catch { /* Storage unavailable. */ }
+        if (guestId) await restoreGuest(guestId);
+        else if (active) { setUser(null); setProfile(null); setLoading(false); }
+      } catch (error) {
+        if (!active) return;
+        setUser(null);
+        setProfile(null);
+        setLoading(false);
+        toast({
+          title: "Authentication service unavailable",
+          description: error instanceof Error ? error.message : "Could not verify your Supabase session. Retry sign-in when the connection returns.",
+          variant: "destructive",
+        });
       }
-    };
+    })();
 
-    // PERFORMANCE: if the user has a guest session, skip firebase
-    // initialization on mount. Firebase auth (~200KB gzipped) is only
-    // needed when the user actually clicks "Sign in with Google" —
-    // loading it eagerly on every app boot delays first paint for guest
-    // users who will never sign in. The guest session is restored
-    // below; if the user later clicks "Sign in", the `signIn` function
-    // loads firebase on demand and `onAuthStateChanged` is set up at
-    // that point.
-    //
-    // If there's no guest session, we DO initialize firebase on mount
-    // because the user might have a stale signed-in session that
-    // `onAuthStateChanged` would restore.
-    if (guestId) {
-      // Guest session active — restore it and skip firebase init.
-      void restoreGuestSession(guestId);
-    } else {
-      // No guest session — initialize firebase to check for a real session.
-      void initializeAuth();
-    }
-
-    // SL-LOAD FIX: cap the loading screen at 2.5s. If Firebase auth
-    // hasn't resolved by then (network blocked, ad-blocker, slow CDN,
-    // offline, etc.), fall back to a fresh guest session so the user
-    // is NEVER stuck on a blank "Loading..." screen. The real auth
-    // state, when it eventually resolves, will replace the guest.
-    const loadingFallbackMs = 2500;
-    const loadingFallback = window.setTimeout(() => {
-      if (!isMounted) return;
-      setLoading((currentlyLoading) => {
-        if (!currentlyLoading) return false;
-        // Mark a fresh guest so subsequent boots skip firebase init
-        // entirely (until the user explicitly signs in).
-        const freshGuestId = `guest-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-        try { localStorage.setItem(GUEST_STORAGE_KEY, freshGuestId); } catch { /* ignore */ }
-        guestSessionActive = true;
-        guestSessionActiveRef.current = true;
-        void restoreGuestSession(freshGuestId);
-        // Don't toast — silent fallback. The user doesn't need to know
-        // they're on a guest session; if firebase later resolves with
-        // a real session, it'll swap in seamlessly.
-        return false;
-      });
-    }, loadingFallbackMs);
     return () => {
-      isMounted = false;
-      providerMountedRef.current = false;
-      authGenerationRef.current += 1;
-      window.clearTimeout(loadingFallback);
-      unsubscribeRef.current?.();
-      unsubscribeRef.current = undefined;
+      active = false;
+      mountedRef.current = false;
+      generationRef.current += 1;
+      unsubscribe();
     };
   }, [toast]);
 
-  const ensureAuthListener = (services: Awaited<ReturnType<typeof getFirebaseServices>>) => {
-    if (!providerMountedRef.current || unsubscribeRef.current) return;
-    {
-        unsubscribeRef.current = services.onAuthStateChanged(
-          services.auth,
-          async (currentUser) => {
-            if (!providerMountedRef.current) return;
-            const generation = ++authGenerationRef.current;
-            const stillCurrent = () => providerMountedRef.current && authGenerationRef.current === generation && services.auth.currentUser === currentUser;
-            if (currentUser) {
-              const appUser: AppUser = {
-                id: currentUser.uid,
-                uid: currentUser.uid,
-                displayName: currentUser.displayName,
-                email: currentUser.email,
-                photoURL: currentUser.photoURL,
-              };
-              setUser(appUser);
-              setProfile(null);
-              try {
-                const firestore = await getFirestoreServices();
-                if (!stillCurrent()) return;
-                const userDocRef = firestore.doc(firestore.db, "users", currentUser.uid);
-                const userDoc = await firestore.getDoc(userDocRef);
-                if (!stillCurrent()) return;
-                if (userDoc.exists()) {
-                  setProfile(userDoc.data() as UserProfile);
-                } else {
-                  const newProfile: UserProfile = {
-                    id: currentUser.uid,
-                    username: currentUser.email?.split("@")[0] || `user_${currentUser.uid.substring(0, 5)}`,
-                    displayName: currentUser.displayName || "New Builder",
-                    bio: "Exploring the limits of logic graphs and social knowledge.",
-                    avatarUrl: currentUser.photoURL || undefined,
-                    followerCount: 0,
-                    followingCount: 0,
-                  };
-                  await firestore.setDoc(userDocRef, newProfile);
-                  if (stillCurrent()) setProfile(newProfile);
-                }
-              } catch {
-                if (stillCurrent()) {
-                  setProfile({
-                    id: currentUser.uid,
-                    username: currentUser.email?.split("@")[0] || "builder",
-                    displayName: currentUser.displayName || "Builder",
-                    bio: "",
-                    avatarUrl: currentUser.photoURL || undefined,
-                    followerCount: 0,
-                    followingCount: 0,
-                  });
-                }
-              }
-            } else {
-              // currentUser === null — sign-out event. Clear state so the
-              // UI returns to the sign-in screen immediately (B.1 fix).
-              setUser(null);
-              setProfile(null);
-              setLoading(false);
-            }
-          },
-          (error: unknown) => {
-            // Error callback — firebase auth errors after sign-in (token
-            // refresh failure, network) are surfaced instead of silently
-            // dropped (B.1 fix).
-            console.error("onAuthStateChanged error:", error);
-            if (providerMountedRef.current) {
-              toast({
-                title: "Authentication error",
-                description: "Your session may have expired. Please sign in again.",
-                variant: "destructive",
-              });
-            }
-          },
-        );
-      }
-  };
-
   const signIn = async () => {
     setSigningIn(true);
-    // Disable the guest session immediately so restoreGuestSession's
-    // async IDB read can't overwrite the real user after sign-in (B.8 fix).
-    guestSessionActiveRef.current = false;
     try {
-      const services = await getFirebaseServices();
-      await services.signInWithPopup(services.auth, new services.GoogleAuthProvider());
-      try {
-        localStorage.removeItem(GUEST_STORAGE_KEY);
-      } catch {
-        // Ignore — best-effort cleanup of the guest marker.
-      }
-      // After a successful sign-in, set up onAuthStateChanged so we
-      // continue tracking the auth state (the mount effect skipped
-      // firebase init because the user was a guest). Without this,
-      // the user would be signed in but the AuthContext wouldn't
-      // observe future auth changes (sign-out, token refresh, etc.).
-      // We guard with `!unsubscribeRef.current` so we don't double-subscribe if
-      // the mount effect already set it up (e.g. user had no guest
-      // session and firebase init already ran).
-      ensureAuthListener(services);
-    } catch (error: unknown) {
-      console.error("Error signing in", error);
-      const code = (error as { code?: string })?.code;
-      const blocked = code === "auth/popup-blocked" || code === "auth/cancelled-popup-request" || code === "auth/popup-closed-by-user";
-      const message = error instanceof Error ? error.message : String(error);
-      toast({
-        title: "Sign-in Failed",
-        description: blocked
-          ? "The sign-in popup was blocked or closed. You can continue as a guest instead."
-          : message || "Could not sign in. You can continue as a guest instead.",
-        variant: "destructive",
-      });
-    } finally {
+      signInWithOAuth("google");
+    } catch (error) {
+      toast({ title: "Sign-in failed", description: error instanceof Error ? error.message : "Could not start Google sign-in.", variant: "destructive" });
       setSigningIn(false);
     }
   };
-
-  // ── Phase 2: Email/password sign-in + sign-up ──────────────────────
-  // These use Firebase's createUserWithEmailAndPassword + signInWithEmailAndPassword.
-  // The onAuthStateChanged listener (set up in the mount effect) picks up the
-  // signed-in user and populates `user` + `profile` state — same as Google sign-in.
 
   const signInWithEmail = async (email: string, password: string) => {
     setSigningIn(true);
-    guestSessionActiveRef.current = false;
     try {
-      const services = await getFirebaseServices();
-      await services.signInWithEmailAndPassword(services.auth, email.trim(), password);
-      try {
-        localStorage.removeItem(GUEST_STORAGE_KEY);
-      } catch {
-        // Best-effort cleanup.
-      }
-      // Subscribe to auth state changes if not already subscribed (same
-      // rationale as the Google signIn — see comment there).
-      ensureAuthListener(services);
-    } catch (error: unknown) {
-      console.error("Email sign-in failed:", error);
-      // Firebase error codes: auth/invalid-credential, auth/user-not-found,
-      // auth/wrong-password, auth/too-many-requests, auth/user-disabled
-      const code = (error as { code?: string })?.code || "";
-      let message = "Could not sign in. Check your email and password.";
-      if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found") {
-        message = "Invalid email or password.";
-      } else if (code === "auth/too-many-requests") {
-        message = "Too many attempts. Try again later or reset your password.";
-      } else if (code === "auth/user-disabled") {
-        message = "This account has been disabled.";
-      } else if (code === "auth/invalid-email") {
-        message = "That doesn't look like a valid email address.";
-      }
-      toast({
-        title: "Sign-in failed",
-        description: message,
-        variant: "destructive",
-      });
-      throw new Error(message, { cause: error });
-    } finally {
-      setSigningIn(false);
-    }
+      const session = await signInWithPassword(email.trim(), password);
+      try { localStorage.removeItem(GUEST_STORAGE_KEY); } catch { /* Best effort. */ }
+      await applySession(session);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Could not sign in.";
+      toast({ title: "Sign-in failed", description: message, variant: "destructive" });
+      throw error;
+    } finally { setSigningIn(false); }
   };
 
   const signUpWithEmail = async (email: string, password: string, displayName: string) => {
     setSigningIn(true);
-    guestSessionActiveRef.current = false;
     try {
-      const services = await getFirebaseServices();
-      const cred = await services.createUserWithEmailAndPassword(services.auth, email.trim(), password);
-      // Set the display name on the newly-created user.
-      if (cred.user && displayName.trim()) {
-        await services.updateProfile(cred.user, { displayName: displayName.trim() });
+      const result = await signUpWithPassword(email.trim(), password, displayName.trim());
+      if (result.session) {
+        try { localStorage.removeItem(GUEST_STORAGE_KEY); } catch { /* Best effort. */ }
+        await applySession(result.session);
+        toast({ title: "Account created", description: "Welcome, " + displayName.trim() + "!" });
+      } else {
+        toast({ title: "Confirm your email", description: "Your account was created. Check your inbox to confirm the address, then sign in." });
       }
-      try {
-        localStorage.removeItem(GUEST_STORAGE_KEY);
-      } catch {
-        // Best-effort cleanup.
-      }
-      // The onAuthStateChanged listener will pick up the new user.
-      ensureAuthListener(services);
-      toast({
-        title: "Account created",
-        description: `Welcome, ${displayName.trim()}! Your account is ready.`,
-      });
-    } catch (error: unknown) {
-      console.error("Email sign-up failed:", error);
-      const code = (error as { code?: string })?.code || "";
-      let message = "Could not create account. Please try again.";
-      if (code === "auth/email-already-in-use") {
-        message = "An account with this email already exists. Try signing in instead.";
-      } else if (code === "auth/invalid-email") {
-        message = "That doesn't look like a valid email address.";
-      } else if (code === "auth/weak-password") {
-        message = "Password is too weak. Use at least 6 characters.";
-      }
-      toast({
-        title: "Sign-up failed",
-        description: message,
-        variant: "destructive",
-      });
-      throw new Error(message, { cause: error });
-    } finally {
-      setSigningIn(false);
-    }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Could not create account.";
+      toast({ title: "Sign-up failed", description: message, variant: "destructive" });
+      throw error;
+    } finally { setSigningIn(false); }
   };
 
   const continueAsGuest = async () => {
-    const generation = ++authGenerationRef.current;
-    const guestId = `guest-${crypto.randomUUID().substring(0, 8)}`;
-    try {
-      localStorage.setItem(GUEST_STORAGE_KEY, guestId);
-    } catch (error: unknown) {
-      console.error("Failed to persist guest marker in localStorage", error);
-      // Continue anyway — the in-memory user/profile are set below.
-    }
+    const guestId = "guest-" + crypto.randomUUID().slice(0, 12);
+    try { localStorage.setItem(GUEST_STORAGE_KEY, guestId); } catch { /* In-memory guest remains usable. */ }
     const guestUser: AppUser = { id: guestId, uid: guestId, displayName: "Guest Builder", email: null, photoURL: null };
     const guestProfile = makeGuestProfile(guestId);
-    try {
-      await idb.put("profile", { ...guestProfile, id: GUEST_PROFILE_ID });
-    } catch (error: unknown) {
-      console.error("Failed to persist guest profile", error);
-    }
-    if (!providerMountedRef.current || authGenerationRef.current !== generation) return;
+    try { await idb.put("profile", { ...guestProfile, id: GUEST_PROFILE_ID }); } catch { /* Optional local cache. */ }
+    generationRef.current += 1;
     setUser(guestUser);
     setProfile(guestProfile);
+    setLoading(false);
+    finishOnboarding();
   };
 
   const logOut = async () => {
-    authGenerationRef.current += 1;
-    guestSessionActiveRef.current = false;
+    const guest = user ? isGuestUser(user) : false;
     try {
-      try {
-        localStorage.removeItem(GUEST_STORAGE_KEY);
-      } catch {
-        // Best-effort cleanup of the guest marker.
-      }
-      if (user && isGuestUser(user)) {
-        setUser(null);
-        setProfile(null);
-        return;
-      }
-      // For signed-in (firebase) users: sign out from firebase, then
-      // explicitly clear React state. The signIn handler's
-      // onAuthStateChanged listener only handles the `currentUser`
-      // case (no `else` branch), so relying on it to fire with `null`
-      // after signOut would leave the UI stuck on the authenticated
-      // view. We clear state here so the user sees the sign-in screen
-      // immediately.
-      const services = await getFirebaseServices();
-      await services.signOut(services.auth);
+      if (!guest) await signOut();
+      try { localStorage.removeItem(GUEST_STORAGE_KEY); } catch { /* Best effort. */ }
+      generationRef.current += 1;
       setUser(null);
       setProfile(null);
       setLoading(false);
-      // Unsubscribe before dropping the reference to avoid duplicate listeners.
-      unsubscribeRef.current?.();
-      unsubscribeRef.current = undefined;
-    } catch (error: unknown) {
-      console.error("Error signing out", error);
-      const message = error instanceof Error ? error.message : String(error);
-      toast({ title: "Sign-out Failed", description: message || "Could not sign out.", variant: "destructive" });
+    } catch (error) {
+      toast({ title: "Sign-out failed", description: error instanceof Error ? error.message : "Could not sign out.", variant: "destructive" });
     }
   };
 
   const updateProfileData = async (data: Partial<UserProfile>) => {
     if (!user || !profile) throw new Error("Your profile is not available yet. Please try again.");
-    const updatedProfile = { ...profile, ...data };
-    const generation = authGenerationRef.current;
-    const stillCurrent = () => providerMountedRef.current && authGenerationRef.current === generation;
-    try {
-      if (isGuestUser(user)) {
-        await idb.putStrict("profile", { ...updatedProfile, id: GUEST_PROFILE_ID });
-      } else {
-        const firestore = await getFirestoreServices();
-        if (!stillCurrent()) throw new Error("Your session changed before the profile could be saved.");
-        await firestore.setDoc(firestore.doc(firestore.db, "users", user.uid), updatedProfile, { merge: true });
-      }
-      if (!stillCurrent()) throw new Error("Your session changed during the profile save; its result may be uncertain.");
-      setProfile(updatedProfile);
-    } catch (error: unknown) {
-      console.error("Error updating profile", error);
-      throw error;
+    if (isGuestUser(user)) {
+      const updated = { ...profile, ...data };
+      await idb.putStrict("profile", { ...updated, id: GUEST_PROFILE_ID });
+      setProfile(updated);
+      return;
     }
+    const session = await getAuthSession();
+    if (!session?.token || session.uid !== user.uid) throw new Error("Your Supabase session expired. Sign in again.");
+    const payload = {
+      ...(data.displayName !== undefined ? { displayName: data.displayName } : {}),
+      ...(data.bio !== undefined ? { bio: data.bio } : {}),
+      ...(data.avatarUrl !== undefined ? { avatarUrl: data.avatarUrl ?? null } : {}),
+    };
+    const response = await api.request<{ uid: string; profile: UserProfile }>("/api/me", {
+      method: "PATCH",
+      headers: { Authorization: "Bearer " + session.token },
+      json: payload,
+    });
+    if (response.uid !== user.uid) throw new Error("Profile response did not match the active account.");
+    setProfile(response.profile);
   };
 
   if (loading) {
-    // SL-LOAD FIX: don't render a blank "Loading..." screen — show a
-    // branded splash that matches the app's theme. The 2.5s timeout
-    // above guarantees this is replaced by the app (or sign-in screen)
-    // quickly even if Firebase is unreachable.
     return (
       <div className="h-screen w-full flex flex-col items-center justify-center bg-background gap-4">
-        <div className="relative">
-          <BrainCircuit className="w-12 h-12 text-primary animate-pulse" />
-        </div>
+        <BrainCircuit className="w-12 h-12 text-primary animate-pulse" />
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="w-3 h-3 animate-spin" />
           <span>Warming up your brain…</span>
@@ -603,27 +270,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         <OnboardingTour
           onFinish={finishOnboarding}
           onTrySample={async () => {
-            // Flag the app to open a sample brain once the guest lands.
-            try {
-              sessionStorage.setItem("brain-drain-open-sample", "1");
-            } catch {
-              // ignore storage errors (private mode)
-            }
+            try { sessionStorage.setItem("brain-drain-open-sample", "1"); } catch { /* Ignore storage errors. */ }
             finishOnboarding();
             await continueAsGuest();
           }}
         />
       );
     }
-    return (
-      <SignInScreen
-        signingIn={signingIn}
-        onGoogleSignIn={signIn}
-        onEmailSignIn={signInWithEmail}
-        onEmailSignUp={signUpWithEmail}
-        onContinueAsGuest={continueAsGuest}
-      />
-    );
+    return <SignInScreen signingIn={signingIn} onGoogleSignIn={signIn} onEmailSignIn={signInWithEmail} onEmailSignUp={signUpWithEmail} onContinueAsGuest={continueAsGuest} />;
   }
 
   return (
@@ -634,7 +288,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 }
 
 export const useAuth = () => useContext(AuthContext);
-
 // ── Phase 2: Sign-in screen with email/password + Google + Guest ──────────
 //
 // Extracted as a separate component so the form state (email, password,
@@ -694,10 +347,9 @@ function SignInScreen({
         <h1 className="text-2xl font-bold mb-2">Welcome to Brain Drain</h1>
         <p className="text-sm font-semibold text-primary mb-1">The Next Human LLM</p>
         <p className="text-muted-foreground mb-6 text-sm leading-relaxed">
-          A human knowledge engine where experts drain their reasoning into
-          structured decision brains. Readers vote every comment up or down
-          and classify it House or Mouth — the strongest reasoning rises
-          into a living consensus library.
+          A human knowledge network where people share reasoning, build knowledge and
+          strengthen discussions with four weighted perspectives: Mouth, Lunch,
+          House and Life. Readers can add threaded replies and help useful ideas rise.
         </p>
         <p className="text-xs text-muted-foreground/70 italic mb-6">
           This is not a social feed. It's a living library of expert knowledge.
