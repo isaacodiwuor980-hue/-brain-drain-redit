@@ -7,31 +7,17 @@
  *   PUT    /api/v1/skills              — upsert a skill (used when publishing)
  *   DELETE /api/v1/skills/:id          — delete a skill (only author or moderator)
  *
- * All writes require Firebase auth. Reads of published skills are public.
+ * All writes require Supabase Auth. Reads of published skills are public.
  * Reads of private/in_review skills require the requester to be the author.
  */
-import { Router, type IRouter, type Response } from "express";
+import { Router, type IRouter } from "express";
 import { z } from "zod";
 import { supabase, SupabaseError } from "../lib/supabase";
 import { logger } from "../lib/logger";
 import { optionalAuth, requireAuth } from "../middleware/auth";
-import { lookupMappedIdentity } from "../middleware/identity-map";
 import type { VerifiedAuth } from "../lib/supabase-auth";
 
 const router: IRouter = Router();
-
-// Firebase subjects and Supabase UUIDs are different identity domains.
-async function verifiedOwner(subject: string, res: Response): Promise<string | null> {
-  try {
-    const uid = await lookupMappedIdentity(subject);
-    if (!uid) { res.set("Cache-Control", "no-store").status(403).json({ error: "Identity mapping required" }); return null; }
-    return uid.toLowerCase();
-  } catch {
-    res.set("Cache-Control", "no-store").status(503).json({ error: "Identity service unavailable" });
-    return null;
-  }
-}
-
 
 const SkillRowSchema = z.object({
   id: z.string().min(1).max(120).regex(/^[A-Za-z0-9_-]+$/),
@@ -119,7 +105,7 @@ router.get("/v1/skills/:id", optionalAuth, async (req, res) => {
     // Private/in_review skills require the requester to be the author.
     const auth: VerifiedAuth | undefined = req.auth;
     if (!auth) { res.status(403).json({ error: "Not authorized to view this skill" }); return; }
-    const owner = await verifiedOwner(auth.uid, res);
+    const owner = auth.uid.toLowerCase();
     if (!owner) return;
     if (owner !== skill.author_id?.toLowerCase()) {
       res.status(403).json({ error: "Not authorized to view this skill" }); return;
