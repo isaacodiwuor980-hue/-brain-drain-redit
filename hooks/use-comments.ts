@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { idb } from "@/lib/db";
 import { trackEvent } from "@/lib/analytics";
 import { Comment, Post } from "@/lib/types";
+import { mergeCommentSources } from "@/lib/comment-source";
 import { countSourceLinks } from "@/lib/hive-mind";
 import { votingAvailable } from "@/lib/vote-availability";
 import { env } from "@/lib/env";
@@ -75,19 +76,7 @@ export function useComments(postId?: string) {
       const authToken = await getAuthToken().catch(() => null);
       try {
         const shared = await listPostComments(postId, authToken, signal);
-        const sharedComments: Comment[] = shared.comments.map((comment) => ({
-          ...comment,
-          reactions: {},
-          deliveryState: "shared",
-          isConfidential: false,
-        }));
-        const sharedIds = new Set(sharedComments.map((comment) => comment.id));
-        // Keep older owner-scoped drafts visible, but never duplicate a
-        // stable ID already confirmed by Supabase.
-        const deviceOnly = localComments.filter((comment) =>
-          !sharedIds.has(comment.id) && comment.isConfidential !== true,
-        );
-        return [...sharedComments, ...deviceOnly];
+        return mergeCommentSources(shared.comments, localComments, ownerId);
       } catch (error) {
         // Local mode is a permitted fallback only when the server explicitly
         // says the feature is disabled. Network errors, auth failures and 5xx
