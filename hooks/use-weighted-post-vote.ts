@@ -3,14 +3,18 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api-client";
 import { getAuthToken } from "@/lib/auth-token";
 import { getWeightedVoteState, setWeightedVote } from "@/lib/api/weighted-votes";
-import type { WeightedVoteDirection, WeightedVoteState, WeightedVoteTier } from "@/lib/api/weighted-votes";
+import type { WeightedVoteDirection, WeightedVoteState, WeightedVoteTargetType, WeightedVoteTier } from "@/lib/api/weighted-votes";
 import { weightedPostVotingAvailable } from "@/lib/weighted-vote-availability";
 import { useAuth } from "@/components/auth/AuthContext";
 import { useOnlineStatus } from "@/hooks/use-online-status";
 import { useToast } from "@/hooks/use-toast";
 
-export function weightedVoteQueryKey(ownerId: string | null, postId: string) {
-  return ["weighted-vote", ownerId ?? "signed-out", "post", postId] as const;
+export function weightedVoteQueryKey(
+  ownerId: string | null,
+  targetId: string,
+  targetType: WeightedVoteTargetType = "post",
+) {
+  return ["weighted-vote", ownerId ?? "signed-out", targetType, targetId] as const;
 }
 
 function operationId(): string {
@@ -21,17 +25,20 @@ function operationId(): string {
 }
 
 /**
- * Server-authoritative vote state for one post. Local IndexedDB reaction
- * snapshots are never used as the source of truth. Every write carries the
- * last server revision and a unique operation ID for safe replay.
+ * Server-authoritative weighted vote state for either a post or comment.
+ * Local IndexedDB snapshots are never used as the source of truth. Every
+ * write carries the last server revision and a unique operation ID.
  */
-export function useWeightedPostVote(postId: string) {
+export function useWeightedVoteTarget(targetType: WeightedVoteTargetType, targetId: string) {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const { toast } = useToast();
   const online = useOnlineStatus();
   const ownerId = user?.uid ?? user?.id ?? null;
-  const queryKey = useMemo(() => weightedVoteQueryKey(ownerId, postId), [ownerId, postId]);
+  const queryKey = useMemo(
+    () => weightedVoteQueryKey(ownerId, targetId, targetType),
+    [ownerId, targetId, targetType],
+  );
   const enabled = Boolean(ownerId && online === "online" && weightedPostVotingAvailable());
 
   const query = useQuery<WeightedVoteState>({
@@ -39,7 +46,7 @@ export function useWeightedPostVote(postId: string) {
     queryFn: async ({ signal }) => {
       const token = await getAuthToken();
       if (!token) throw new Error("Authentication required.");
-      return getWeightedVoteState("post", postId, token, signal);
+      return getWeightedVoteState(targetType, targetId, token, signal);
     },
     enabled,
     staleTime: 20_000,
@@ -53,11 +60,11 @@ export function useWeightedPostVote(postId: string) {
       const token = await getAuthToken();
       if (!token) throw new Error("Authentication required.");
       const current = queryClient.getQueryData<WeightedVoteState>(queryKey) ??
-        await getWeightedVoteState("post", postId, token);
+        await getWeightedVoteState(targetType, targetId, token);
       if (current.status !== "ready") {
-        throw new Error("This post's existing vote needs review before it can be changed.");
+        throw new Error("This item's existing vote needs review before it can be changed.");
       }
-      return setWeightedVote("post", postId, {
+      return setWeightedVote(targetType, targetId, {
         ...input,
         expectedRevision: current.revision,
         operationId: operationId(),
@@ -65,8 +72,8 @@ export function useWeightedPostVote(postId: string) {
     },
     onSuccess: (result) => {
       queryClient.setQueryData<WeightedVoteState>(queryKey, {
-        targetType: "post",
-        targetId: postId,
+        targetType,
+        targetId,
         revision: result.revision,
         status: "ready",
         reaction: result.direction && result.tier
@@ -96,4 +103,12 @@ export function useWeightedPostVote(postId: string) {
     submit: mutation.mutateAsync,
     refresh: query.refetch,
   };
+}
+
+export function useWeightedPostVote(postId: string) {
+  return useWeightedVoteTarget("post", postId);
+}
+
+export function useWeightedCommentVote(commentId: string) {
+  return useWeightedVoteTarget("comment", commentId);
 }
