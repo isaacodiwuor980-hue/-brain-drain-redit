@@ -34,10 +34,8 @@ import { triggerHaptic } from "@/lib/device";
 import { Comment } from "@/lib/types";
 import { useWeightedCommentVote } from "@/hooks/use-weighted-post-vote";
 import type { WeightedVoteDirection, WeightedVoteTier } from "@/lib/api/weighted-votes";
-import { weightedPostVotingAvailable } from "@/lib/weighted-vote-availability";
 import { useOnlineStatus } from "@/hooks/use-online-status";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { computeCommentRank } from "@/lib/hive-mind";
 import { useAuth } from "@/components/auth/AuthContext";
 import { displayNameOr, userIdOr } from "@/lib/user-data";
 import { visibleCommentsWhilePrivacyUnverified } from "@/lib/confidential-comment-safety";
@@ -48,7 +46,7 @@ interface CommentThreadProps {
   currentUserId?: string;
 }
 
-type SortMode = "gravity" | "newest" | "top" | "controversial" | "qa";
+type SortMode = "newest" | "qa";
 
 function CommentVoteControls({ commentId }: { commentId: string }) {
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -199,7 +197,6 @@ export function CommentThread({
   postAuthorId,
   currentUserId: currentUserIdProp,
 }: CommentThreadProps) {
-  const votesEnabled = weightedPostVotingAvailable();
   // Phase 2: real user identity. Falls back to "me" for guest mode.
   const { user } = useAuth();
   const currentUserId = currentUserIdProp ?? userIdOr(user);
@@ -255,40 +252,14 @@ export function CommentThread({
   // buildCommentTree order (pinned-first, newest).
   const sortedRoots = useMemo(() => {
     const sorted = [...tree];
-    if (!votesEnabled && sortMode !== "qa") {
-      // Avoid inferring cached vote totals through rank while voting is paused.
-      sorted.sort((a, b) => b.createdAt - a.createdAt);
-    } else if (sortMode === "gravity") {
-      sorted.sort((a, b) => computeCommentRank(b) - computeCommentRank(a));
-    } else if (sortMode === "newest") {
-      sorted.sort((a, b) => b.createdAt - a.createdAt);
-    } else if (sortMode === "top") {
-      // Top = highest net upvotes (upvotes - downvotes). Reddit parity.
-      sorted.sort((a, b) => {
-        const aNet = (a.upvotes ?? 0) - (a.downvotes ?? 0);
-        const bNet = (b.upvotes ?? 0) - (b.downvotes ?? 0);
-        return bNet - aNet;
-      });
-    } else if (sortMode === "controversial") {
-      // High total votes + close to a 50/50 up/down split (Reddit's
-      // algorithm: more people cared AND the crowd is split).
-      sorted.sort((a, b) => {
-        const aUp = a.upvotes ?? 0, aDown = a.downvotes ?? 0;
-        const bUp = b.upvotes ?? 0, bDown = b.downvotes ?? 0;
-        const aTotal = aUp + aDown, bTotal = bUp + bDown;
-        if (aTotal === 0 && bTotal === 0) return 0;
-        if (aTotal === 0) return 1;
-        if (bTotal === 0) return -1;
-        const aRatio = Math.min(aUp, aDown) / Math.max(aUp, aDown);
-        const bRatio = Math.min(bUp, bDown) / Math.max(bUp, bDown);
-        return (bRatio * bTotal) - (aRatio * aTotal);
-      });
-    } else if (sortMode === "qa") {
+    if (sortMode === "qa") {
       // Q&A = threads with more answers float up.
       sorted.sort((a, b) => b.children.length - a.children.length);
+    } else {
+      sorted.sort((a, b) => b.createdAt - a.createdAt);
     }
     return sorted;
-  }, [tree, sortMode, votesEnabled]);
+  }, [tree, sortMode]);
 
   // Now safe to early-return — all hooks above have been called.
   if (isLoadingComments) {
@@ -557,16 +528,14 @@ export function CommentThread({
     <div className="pt-4">
       <p className="text-xs text-muted-foreground mb-2">Confidential replies are unavailable. Existing confidential replies remain stored but are hidden here.</p>
       <p role="status" className="text-xs text-muted-foreground mb-3">Replies marked “Device only” are visible only on this device. Shared replies are stored on the server when the shared-comments service is enabled.</p>
-      {/* Sort toggle */}
+      {/* Sort only by data currently available to the comment reader. Vote-based
+          aggregate sorts return only when the server exposes a reviewed aggregate. */}
       {visibleComments.length > 1 && (
         <div className="flex items-center justify-end mb-2">
           <div className="inline-flex items-center gap-1 text-[12px] text-muted-foreground">
             <ArrowDownUp className="w-3.5 h-3.5" />
             <span className="font-medium">Sort:</span>
-            <button type="button" disabled={!votesEnabled} title={!votesEnabled ? "Vote-based sorting temporarily unavailable" : undefined} onClick={() => setSortMode("gravity")} className={`px-2 py-0.5 rounded-full font-semibold transition-colors ${sortMode === "gravity" ? "bg-foreground/10 text-foreground" : "hover:bg-muted/50 hover:text-foreground"}`}>Gravity</button>
             <button type="button" onClick={() => setSortMode("newest")} className={`px-2 py-0.5 rounded-full font-semibold transition-colors ${sortMode === "newest" ? "bg-foreground/10 text-foreground" : "hover:bg-muted/50 hover:text-foreground"}`}>Newest</button>
-            <button type="button" disabled={!votesEnabled} title={!votesEnabled ? "Vote-based sorting temporarily unavailable" : undefined} onClick={() => setSortMode("top")} className={`px-2 py-0.5 rounded-full font-semibold transition-colors ${sortMode === "top" ? "bg-foreground/10 text-foreground" : "hover:bg-muted/50 hover:text-foreground"}`}>Top</button>
-            <button type="button" disabled={!votesEnabled} title={!votesEnabled ? "Vote-based sorting temporarily unavailable" : undefined} onClick={() => setSortMode("controversial")} className={`px-2 py-0.5 rounded-full font-semibold transition-colors ${sortMode === "controversial" ? "bg-foreground/10 text-foreground" : "hover:bg-muted/50 hover:text-foreground"}`}>Controversial</button>
             <button type="button" onClick={() => setSortMode("qa")} className={`px-2 py-0.5 rounded-full font-semibold transition-colors ${sortMode === "qa" ? "bg-foreground/10 text-foreground" : "hover:bg-muted/50 hover:text-foreground"}`}>Q&A</button>
           </div>
         </div>
