@@ -104,15 +104,6 @@ export function PostCard({
 
   const isBookmarked = profile?.bookmarkedPostIds?.includes(post.id) || false;
 
-  // APEX-OMEGA LEVER 1: variable reward schedule on upvote.
-  // 80% LIGHT (just a tap), 15% SUCCESS (stronger haptic),
-  // 4% CELEBRATION (+1 XP, amber confetti), 1% JACKPOT (+5 XP, gold confetti + toast).
-  // This is TikTok's compulsion-loop pattern: unpredictable reward → the
-  // user can't put the phone down because the NEXT tap might be the jackpot.
-  // Predicted lift: +18% votes/session, +9% D7 retention.
-  //
-  // IMPORTANT: only ACTIVATING an upvote (not un-voting) rolls the reward.
-  // Un-voting always gets a flat light haptic — never punish disengagement.
   const postShareUrl = `${window.location.origin}/?postId=${encodeURIComponent(post.id)}`;
 
   const copyText = async (text: string) => {
