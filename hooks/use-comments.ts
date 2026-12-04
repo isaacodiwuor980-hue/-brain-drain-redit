@@ -5,6 +5,9 @@ import { Comment, Post } from "@/lib/types";
 import { countSourceLinks } from "@/lib/hive-mind";
 import { votingAvailable } from "@/lib/vote-availability";
 import { useAuth } from "../auth/AuthContext";
+import { isGuestUser } from "@/lib/user-data";
+import { getAuthSession } from "@/lib/auth-token";
+import { api } from "@/lib/api-client";
 
 const STORE = "comments";
 
@@ -34,10 +37,17 @@ export function useComments(postId?: string) {
   const { data: comments = [], isLoading: isLoadingComments } = useQuery({
     queryKey,
     queryFn: async () => {
-      if (!postId || !ownerId) return [];
+      if (!postId || !ownerId || !user) return [];
+      if (!isGuestUser(user)) {
+        const session = await getAuthSession();
+        if (!session?.token || session.uid !== user.uid) throw new Error("Your Supabase session is unavailable.");
+        const response = await api.get<{ comments: Comment[] }>("/api/posts/" + encodeURIComponent(postId) + "/comments", {
+          headers: { Authorization: "Bearer " + session.token },
+          cache: "no-store",
+        });
+        return response.comments;
+      }
       const records = await idb.getAllStrict<Comment>(STORE);
-      // Legacy comments without an owner remain on disk but are withheld
-      // from other accounts until an explicit recovery flow can identify them.
       return records.filter((comment) => comment.postId === postId && comment.localOwnerId === ownerId);
     },
     enabled: Boolean(postId && ownerId),
@@ -119,6 +129,17 @@ export function useComments(postId?: string) {
       isConfidential?: boolean;
     }) => {
       if (!ownerId) throw new Error("Sign in or continue as a guest before replying.");
+      if (isConfidential) throw new Error("Confidential replies are unavailable");
+      if (user && !isGuestUser(user)) {
+        const session = await getAuthSession();
+        if (!session?.token || session.uid !== user.uid) throw new Error("Your Supabase session is unavailable.");
+        const response = await api.post<{ comment: Comment }>(
+          "/api/posts/" + encodeURIComponent(targetPostId) + "/comments",
+          { parentId, content },
+          { headers: { Authorization: "Bearer " + session.token } },
+        );
+        return response.comment;
+      }
       const sourceLinks = countSourceLinks(content);
       const newComment: Comment = {
         id: uuidv4(),
