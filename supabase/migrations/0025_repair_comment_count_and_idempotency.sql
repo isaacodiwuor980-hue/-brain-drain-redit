@@ -79,6 +79,12 @@ CREATE INDEX IF NOT EXISTS idx_comments_active_post
   ON public.comments(post_id)
   WHERE deleted_at IS NULL;
 
+-- Force all comment writes through the ownership-checked RPCs above.
+-- Reads retain the existing RLS/public-comment policy; no browser role or the
+-- API service role can bypass the atomic lifecycle functions with direct DML.
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER
+  ON TABLE public.comments FROM PUBLIC, anon, authenticated, service_role;
+
 -- Keep the legacy server-generated ID signature, but rely exclusively on the
 -- trigger for comment_count. New clients should use the idempotent function.
 CREATE OR REPLACE FUNCTION public.create_post_comment(
