@@ -172,6 +172,8 @@ export interface Comment {
   authorId?: string;
   /** Device-local ownership boundary; legacy records without it are withheld. */
   localOwnerId?: string;
+  /** Shared comment delivery state; uncertain writes are never auto-replayed. */
+  deliveryState?: "shared" | "device_only" | "pending_verification";
   content: string;
   reactions: Record<string, number>;
   createdAt: number;
