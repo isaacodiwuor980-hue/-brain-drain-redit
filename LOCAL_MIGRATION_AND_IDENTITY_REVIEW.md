@@ -128,3 +128,21 @@ This confirms route-level mapping controls exist; it does not establish that Fir
 7. **Release verification.** CI runs triggered for the weighted-reaction commits were cancelled, so the newest patch has not yet received a completed green pipeline. Complete typecheck, unit/integration tests, build, Docker smoke, browser E2E, migrations-from-empty and re-apply/rollback checks. The staging feature flags remain off until this evidence exists.
 
 This is an evidence-based status note, not a production approval. No feature flags were enabled, no production data was changed, and no user data was deleted.
+
+
+### Additional DB perimeter fixes (0031 and 0032)
+
+A second staging review of public table grants found that the legacy public-profile SELECT grant also exposed columns that should never be part of a public profile projection: `salt`, `phone_hash`, `email_hash`, `personal_details` and `family`. The application API selected only public display fields, but the database grant was broader than the API contract.
+
+The following migrations were applied to **BRAIN-DRAIN-STAGING** and committed in this branch:
+
+| Migration | Staging version | Change | Verification |
+| --- | --- | --- | --- |
+| `0031_restrict_public_profile_columns` | `20261204145221` | Replaces blanket profile grants with an explicit public display-column allowlist. | Sensitive column privileges were false for `anon` and `authenticated`; approved public display columns stayed readable; service-role access stayed intact. |
+| `0032_api_only_public_schema_access` | `20261204145444` | Revokes `public` schema usage and all table/sequence privileges from browser roles; establishes matching default privileges for future objects created by the migration owner. Grants schema usage to `service_role`. | `anon_public_usage=false`, `authenticated_public_usage=false`, `service_public_usage=true`; service-role reads of profiles and writes to posts, mentors and recall events were confirmed. |
+
+The active browser data client is `lib/api-client.ts`, which calls the same-origin application API. Static code search found no browser use of `supabase.from(...)`; `api-server/src/lib/supabase.ts` is the application component that talks directly to PostgREST with the server-only service-role key. Consequently, direct browser access to the public schema is not part of the intended application contract. Migration 0031 is defense-in-depth for approved profile projections if a future migration re-introduces schema access; migration 0032 enforces the API-only boundary now.
+
+The staging profile table had no user records during this audit; the finding is a grant/policy exposure, not evidence that populated user hashes or private attributes were actually read. Service-role grants and selected API paths were verified after 0032, but this is not a substitute for a deployed API integration smoke test.
+
+The staging migration ledger now contains the applied sequence through `0032_api_only_public_schema_access`. These four forward migrations (0029–0032) are mirrored under `supabase/migrations/` in this release branch. None has been applied to production.
