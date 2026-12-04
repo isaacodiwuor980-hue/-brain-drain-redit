@@ -29,7 +29,7 @@ function operationId(): string {
  * Local IndexedDB snapshots are never used as the source of truth. Every
  * write carries the last server revision and a unique operation ID.
  */
-export function useWeightedVoteTarget(targetType: WeightedVoteTargetType, targetId: string) {
+export function useWeightedVoteTarget(targetType: WeightedVoteTargetType, targetId: string, active = true) {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const { toast } = useToast();
@@ -39,7 +39,7 @@ export function useWeightedVoteTarget(targetType: WeightedVoteTargetType, target
     () => weightedVoteQueryKey(ownerId, targetId, targetType),
     [ownerId, targetId, targetType],
   );
-  const enabled = Boolean(ownerId && online === "online" && weightedPostVotingAvailable());
+  const enabled = Boolean(active && ownerId && online === "online" && weightedPostVotingAvailable());
 
   const query = useQuery<WeightedVoteState>({
     queryKey,
@@ -109,6 +109,8 @@ export function useWeightedPostVote(postId: string) {
   return useWeightedVoteTarget("post", postId);
 }
 
-export function useWeightedCommentVote(commentId: string) {
-  return useWeightedVoteTarget("comment", commentId);
+export function useWeightedCommentVote(commentId: string, active = false) {
+  // Comment threads can contain many replies. Fetch the own-state only when
+  // the reader opens that reply's vote control, avoiding one request per row.
+  return useWeightedVoteTarget("comment", commentId, active);
 }
