@@ -1,0 +1,136 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import express from "express";
+import type { Server } from "node:http";
+
+const state = vi.hoisted(() => ({
+  followingEnabled: true,
+  featureEnabled: true,
+  mappedUser: "00000000-0000-4000-8000-000000000001",
+  rpc: vi.fn(),
+}));
+
+vi.mock("../lib/config", () => ({
+  config: { features: { get followingEnabled() { return state.followingEnabled; } } },
+}));
+
+vi.mock("../lib/supabase", () => ({
+  supabase: { isConfigured: () => true, rpc: state.rpc },
+  SupabaseError: class SupabaseError extends Error {
+    constructor(message: string, public status: number, public body?: unknown) {
+      super(message);
+    }
+  },
+}));
+
+vi.mock("../middleware/auth", () => ({
+  requireAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
+    if (!req.header("x-firebase-subject")) {
+      res.status(401).json({ error: "Authentication required" });
+      return;
+    }
+    req.auth = { uid: req.header("x-firebase-subject")! };
+    next();
+  },
+}));
+
+vi.mock("../middleware/identity-map", () => ({
+  requireMappedIdentity(req: express.Request, res: express.Response, next: express.NextFunction) {
+    if (!state.mappedUser) {
+      res.status(403).json({ error: "Identity mapping required" });
+      return;
+    }
+    (req as express.Request & { mappedUserId?: string }).mappedUserId = state.mappedUser;
+    next();
+  },
+}));
+
+vi.mock("../middleware/server-feature-flag", () => ({
+  requireServerFeature(name: string) {
+    return (_req: express.Request, res: express.Response, next: express.NextFunction) => {
+      if (name !== "following_feed_v1" || !state.featureEnabled) {
+        res.status(404).json({ error: "Feature unavailable" });
+        return;
+      }
+      next();
+    };
+  },
+}));
+
+import router from "./discover";
+
+const mappedUser = "00000000-0000-4000-8000-000000000001";
+const targetUser = "00000000-0000-4000-8000-000000000002";
+let server: Server;
+let baseUrl = "";
+
+beforeAll(async () => {
+  const app = express();
+  app.use(express.json());
+  app.use("/api", router);
+  await new Promise<void>((resolve) => { server = app.listen(0, "127.0.0.1", resolve); });
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("No test server port");
+  baseUrl = `http://127.0.0.1:${address.port}`;
+});
+
+afterAll(async () => {
+  await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  state.followingEnabled = true;
+  state.featureEnabled = true;
+  state.mappedUser = mappedUser;
+  state.rpc.mockResolvedValue({ followerId: mappedUser, followingId: targetUser, isFollowing: true });
+});
+
+async function request(headers: Record<string,string>, body: unknown) {
+  return fetch(`${baseUrl}/api/discover/follow`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  });
+}
+
+describe("UUID-native follow API", () => {
+  it("requires both the deployment and database feature gates", async () => {
+    state.followingEnabled = false;
+    expect((await request({ "x-firebase-subject": "alice" }, { userId: targetUser })).status).toBe(404);
+    state.followingEnabled = true;
+    state.featureEnabled = false;
+    expect((await request({ "x-firebase-subject": "alice" }, { userId: targetUser })).status).toBe(404);
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it("requires authentication and mapped Supabase identity", async () => {
+    expect((await request({}, { userId: targetUser })).status).toBe(401);
+    state.mappedUser = "";
+    expect((await request({ "x-firebase-subject": "alice" }, { userId: targetUser })).status).toBe(403);
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it("writes a desired-state follow with mapped caller identity", async () => {
+    const response = await request({ "x-firebase-subject": "alice" }, { userId: targetUser });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ userId: targetUser, isFollowing: true });
+    expect(state.rpc).toHaveBeenCalledWith("set_user_follow_v1", {
+      p_follower_id: mappedUser,
+      p_following_id: targetUser,
+      p_follow: true,
+    });
+  });
+
+  it("rejects malformed target IDs and never calls the database", async () => {
+    expect((await request({ "x-firebase-subject": "alice" }, { userId: "alice" })).status).toBe(400);
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it("maps an unavailable target without leaking database internals", async () => {
+    const SupabaseError = (await import("../lib/supabase")).SupabaseError;
+    state.rpc.mockRejectedValueOnce(new SupabaseError("missing", 400, JSON.stringify({ code: "P0002" })));
+    const response = await request({ "x-firebase-subject": "alice" }, { userId: targetUser });
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ code: "FOLLOW_TARGET_UNAVAILABLE" });
+  });
+});
