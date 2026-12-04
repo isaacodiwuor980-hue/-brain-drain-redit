@@ -7,9 +7,13 @@ import { readFile, readdir } from "node:fs/promises";
 // exercises only the explicitly supported non-semantic path, not real Supabase.
 async function freshDb() {
   const db = new PGlite({ extensions: { pgcrypto } });
-  await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+  await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;
     CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);
-    CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT NULL::uuid $$;`);
+    CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $ SELECT NULL::uuid $;
+    CREATE SCHEMA storage;
+    CREATE TABLE storage.buckets(id text PRIMARY KEY, name text NOT NULL, public boolean NOT NULL DEFAULT false, file_size_limit bigint, allowed_mime_types text[]);
+    CREATE TABLE storage.objects(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bucket_id text, name text NOT NULL);
+    CREATE FUNCTION storage.foldername(text) RETURNS text[] LANGUAGE sql IMMUTABLE AS $ SELECT string_to_array($1, '/') $;`);
   return db;
 }
 async function migrations() {
@@ -23,7 +27,7 @@ describe("complete local migration chain (no vector)", () => {
       for (const { name, sql } of await migrations()) {
         try { await db.exec(sql); } catch (e) { throw new Error(`Migration ${name} failed`, { cause: e }); }
       }
-      expect((await db.query("SELECT to_regclass('public.tiered_post_votes') AS votes")).rows).toEqual([{ votes: "tiered_post_votes" }]);
+      expect((await db.query("SELECT to_regclass('public.tiered_post_votes') AS votes, to_regclass('public.user_identity_map') AS identity_map")).rows).toEqual([{ votes: "tiered_post_votes", identity_map: "user_identity_map" }]);
     } finally { await db.close(); }
   }, 60000);
   it("re-applies the additive foundation migrations on the complete schema", async () => {
@@ -37,7 +41,7 @@ describe("complete local migration chain (no vector)", () => {
       for (const { name, sql } of files.filter(f => /^000[5-9]|^001[01]/.test(f.name))) {
         try { await db.exec(sql); } catch (e) { throw new Error(`Re-apply ${name} failed`, { cause: e }); }
       }
-      expect((await db.query("SELECT to_regclass('public.tiered_post_votes') AS votes")).rows).toEqual([{ votes: "tiered_post_votes" }]);
+      expect((await db.query("SELECT to_regclass('public.tiered_post_votes') AS votes, to_regclass('public.user_identity_map') AS identity_map")).rows).toEqual([{ votes: "tiered_post_votes", identity_map: "user_identity_map" }]);
     } finally { await db.close(); }
   }, 60000);
 });
