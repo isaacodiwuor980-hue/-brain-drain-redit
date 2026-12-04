@@ -101,7 +101,8 @@ export function FindFriendsFromGmail() {
                     <Button
                       size="sm"
                       variant="outline"
-                      disabled={followMutation.isPending}
+                      disabled={!followMutation.isFeatureEnabled || followMutation.isPending}
+                      title={!followMutation.isFeatureEnabled ? "Following is not enabled on this deployment yet" : undefined}
                       onClick={() => followMutation.mutate(match.id)}
                     >
                       {followMutation.isPending && followMutation.variables === match.id ? (
