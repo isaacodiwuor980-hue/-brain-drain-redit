@@ -5,6 +5,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { getAuthToken } from "@/lib/auth-token";
 import { useAuth } from "@/components/auth/AuthContext";
+import { env } from "@/lib/env";
 
 export interface SuggestedUser {
   id: string;
@@ -78,7 +79,7 @@ function useSetFollowState(following: boolean) {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const guest = isGuest(user);
-  return useMutation({
+  const mutation = useMutation({
     mutationFn: async (targetUserId: string) => {
       if (guest) throw new Error("Sign in to manage follows");
       const token = await getAuthToken();
@@ -107,7 +108,10 @@ function useSetFollowState(following: boolean) {
       queryClient.invalidateQueries({ queryKey: ["user-search"] });
       queryClient.invalidateQueries({ queryKey: ["following"] });
     },
-  });
+  });  return {
+    ...mutation,
+    isFeatureEnabled: env.apiEnabled && env.features.followingFeed,
+  };
 }
 
 /** Follow a user. Invalidates discover and feed queries on success. */
@@ -147,7 +151,7 @@ export function useFollowingUsers() {
     },
     staleTime: 30_000,
     retry: false,
-    enabled: !guest,
+    enabled: !guest && env.apiEnabled && env.features.followingFeed,
   });
 }
 
