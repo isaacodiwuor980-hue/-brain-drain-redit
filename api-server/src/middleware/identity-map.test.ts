@@ -60,7 +60,7 @@ describe("Firebase-to-Supabase identity lookup", () => {
 
   it("attaches only a mapped UUID before allowing protected work", async () => {
     db.getOne.mockResolvedValue({ supabase_uid: mappedId });
-    const { req, res, next } = context("firebaseSubject_123");
+    const { req, res, next, status } = context("firebaseSubject_123");
     await requireMappedIdentity(req, res, next);
     expect(req.mappedUserId).toBe(mappedId);
     expect(next).toHaveBeenCalledOnce();
@@ -84,7 +84,7 @@ describe("Firebase-to-Supabase identity lookup", () => {
 
   it("returns a sanitized 503 during identity-service failure", async () => {
     db.getOne.mockRejectedValue(new Error("do not leak database host or query"));
-    const { req, res, next } = context("firebaseSubject_123");
+    const { req, res, next, status, json } = context("firebaseSubject_123");
     await requireMappedIdentity(req, res, next);
     expect(status).toHaveBeenCalledWith(503);
     expect(json).toHaveBeenCalledWith({ error: "Identity service unavailable" });
