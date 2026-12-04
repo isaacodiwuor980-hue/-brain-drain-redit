@@ -68,7 +68,6 @@ interface PostCardProps {
 
 export function PostCard({
   post,
-  onReact,
   topicName,
   authorName = "Anonymous",
   authorAvatar,
