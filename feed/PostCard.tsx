@@ -36,7 +36,6 @@ import { useLocation } from "wouter";
 import { useProfile } from "@/hooks/use-profile";
 import { useBoards } from "@/hooks/use-boards";
 import { triggerHaptic } from "@/lib/device";
-import { useReputation } from "@/hooks/use-reputation";
 import { useSocial } from "@/hooks/use-social";
 import { useCommunities } from "@/hooks/use-communities";
 import { useMessages } from "@/hooks/use-messages";
@@ -85,7 +84,6 @@ export function PostCard({
   const [isShareToOpen, setIsShareToOpen] = useState(false);
   const [shareToRecipient, setShareToRecipient] = useState(""); // follower username
   const [pendingVoteDirection, setPendingVoteDirection] = useState<WeightedVoteDirection | null>(null);
-  const [voteOrigin, setVoteOrigin] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
 
   const { toast } = useToast();
   const offline = useOnlineStatus() === "offline";
@@ -95,7 +93,6 @@ export function PostCard({
   const currentUserId = "me";
   const { profile, updateProfile } = useProfile();
   const { boards, createBoard, addPin } = useBoards(profile?.id ?? undefined);
-  const { addXPEvent } = useReputation();
   const { addPost } = useSocial();
   const { communities } = useCommunities();
   const { addConversation, addMessage } = useMessages();
@@ -103,66 +100,6 @@ export function PostCard({
   const isDownvoted = weightedVote.state?.reaction?.direction === "downvote";
 
   const isBookmarked = profile?.bookmarkedPostIds?.includes(post.id) || false;
-
-  // APEX-OMEGA LEVER 1: variable reward schedule on upvote.
-  // 80% LIGHT (just a tap), 15% SUCCESS (stronger haptic),
-  // 4% CELEBRATION (+1 XP, amber confetti), 1% JACKPOT (+5 XP, gold confetti + toast).
-  // This is TikTok's compulsion-loop pattern: unpredictable reward → the
-  // user can't put the phone down because the NEXT tap might be the jackpot.
-  // Predicted lift: +18% votes/session, +9% D7 retention.
-  //
-  // IMPORTANT: only ACTIVATING an upvote (not un-voting) rolls the reward.
-  // Un-voting always gets a flat light haptic — never punish disengagement.
-  const rollUpvoteReward = (originX: number, originY: number, isActivating: boolean) => {
-    if (!isActivating) {
-      triggerHaptic("light");
-      return;
-    }
-    const roll = Math.random();
-    if (roll < 0.01) {
-      // JACKPOT — 1% of activating upvotes.
-      triggerHaptic("success");
-      // PERF-002: dynamic import — only loads confetti when actually needed.
-      import("@/lib/confetti").then(({ spawnJackpotBurst }) => {
-        spawnJackpotBurst(originX, originY);
-      }).catch(() => {});
-      toast({
-        title: "JACKPOT! +5 XP bonus vote",
-        description: "Lucky upvote — share the moment!",
-        duration: 2000,
-      });
-      addXPEvent("vote_bonus", 5, "Lucky jackpot upvote").catch(() => {});
-      trackEvent("vote_reward", { tier: "jackpot", postId: post.id }).catch(() => {});
-    } else if (roll < 0.05) {
-      // CELEBRATION — 4%. Small amber burst + 1 XP.
-      triggerHaptic("success");
-      import("@/lib/confetti").then(({ spawnCelebrationBurst }) => {
-        spawnCelebrationBurst(originX, originY);
-      }).catch(() => {});
-      toast({ title: "+1 XP bonus vote", duration: 1200 });
-      addXPEvent("vote_bonus", 1, "Celebration upvote").catch(() => {});
-      trackEvent("vote_reward", { tier: "celebration", postId: post.id }).catch(() => {});
-    } else if (roll < 0.20) {
-      // SUCCESS — 15%. Stronger haptic, no particles.
-      triggerHaptic("success");
-      trackEvent("vote_reward", { tier: "success", postId: post.id }).catch(() => {});
-    } else {
-      // LIGHT — 80%. Default.
-      triggerHaptic("light");
-      // PERF-002: inlined capability check — avoids loading confetti module
-      // for the 80% tier. If motion is suppressed, upgrade the haptic.
-      const nav = navigator;
-      const reducedMotion =
-        typeof window !== "undefined" &&
-        typeof window.matchMedia === "function" &&
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const saveData = typeof nav.connection?.saveData === "boolean" ? nav.connection.saveData : false;
-      if (reducedMotion || saveData) {
-        triggerHaptic("medium");
-      }
-      trackEvent("vote_reward", { tier: "light", postId: post.id }).catch(() => {});
-    }
-  };
 
   const postShareUrl = `${window.location.origin}/?postId=${encodeURIComponent(post.id)}`;
 
@@ -652,7 +589,6 @@ export function PostCard({
                 disabled={!votesEnabled || offline} title={!votesEnabled ? "Voting temporarily unavailable" : offline ? "Connect to vote" : undefined}
                 className={`gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation ${isUpvoted ? "text-rose-500 bg-rose-500/10" : "text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10"}`}
                 onClick={(e) => {
-                  setVoteOrigin({ x: e.clientX, y: e.clientY });
                   setPendingVoteDirection("upvote");
                 }}
               >
@@ -826,7 +762,7 @@ export function PostCard({
                     try {
                       await weightedVote.submit({ direction: pendingVoteDirection, tier: tier as WeightedVoteTier });
                       if (pendingVoteDirection === "upvote") {
-                        rollUpvoteReward(voteOrigin.x, voteOrigin.y, true);
+                        triggerHaptic("success");
                       } else {
                         triggerHaptic("light");
                       }
