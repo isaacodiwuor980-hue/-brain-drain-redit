@@ -25,7 +25,7 @@ describe("shared comments API client", () => {
     expect(apiMock.post).toHaveBeenCalledWith(
       "/api/posts/post-1/comments",
       { content: "hello", parentId: null },
-      { headers: { Authorization: "Bearer firebase-token" } },
+      { headers: { Authorization: "Bearer firebase-token" }, retries: 0 },
     );
   });
 

@@ -7,7 +7,7 @@ import type { Post } from "../lib/types";
 const m=vi.hoisted(()=>({session:vi.fn(),putStrict:vi.fn(),getAll:vi.fn(),create:vi.fn(),queue:vi.fn(),toast:vi.fn(),track:vi.fn(),online:true}));
 vi.mock("../lib/db",()=>({idb:{getAll:m.getAll,putStrict:m.putStrict}}));
 vi.mock("../lib/auth-token",()=>({getAuthSession:m.session,getAuthToken:vi.fn()}));
-vi.mock("../lib/api/feed",()=>({fetchFeed:vi.fn().mockResolvedValue({posts:[],hasMore:false}),createPost:m.create,toCreatePostInput:(post:Post)=>({id:post.id}),reactToPost:vi.fn(),isApiError:()=>false}));
+vi.mock("../lib/api/feed",async(importOriginal)=>{const actual=await importOriginal<typeof import("../lib/api/feed")>();return {...actual,fetchFeed:vi.fn().mockResolvedValue({posts:[],hasMore:false}),createPost:m.create,reactToPost:vi.fn(),isApiError:()=>false};});
 vi.mock("../lib/offline-sync",()=>({queueOfflineAction:m.queue}));
 vi.mock("../lib/analytics",()=>({trackEvent:m.track}));
 vi.mock("./use-online-status",()=>({useOnlineStatus:()=>m.online ? "online" : "offline"}));
@@ -133,6 +133,6 @@ describe("post sending on account change",()=>{
   it("sends only when both checks match the post owner",async()=>{
     m.session.mockResolvedValue({uid:"a",token:"token-a"});
     await act(async()=>{await api.addPost(post);});
-    expect(m.create).toHaveBeenCalledWith({id:"p"},"token-a");
+    expect(m.create).toHaveBeenCalledWith(expect.objectContaining({id:"p",topicId:"t",content:"synthetic",audience:"public"}),"token-a");
   });
 });
