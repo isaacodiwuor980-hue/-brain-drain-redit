@@ -28,7 +28,7 @@ const comment = {
 
 describe("Supabase shared comment client", () => {
   it("uses no-store, no-retry reads and includes only the optional Firebase bearer token", async () => {
-    mock.get.mockResolvedValue({ comments: [comment], source: "supabase" });
+    mock.get.mockResolvedValue({ comments: [{ ...comment, postId: "post/1" }], source: "supabase" });
     await listPostComments("post/1", "firebase-id-token");
     expect(mock.get).toHaveBeenCalledWith(
       "/api/posts/post%2F1/comments",
@@ -63,7 +63,7 @@ describe("Supabase shared comment client", () => {
 
   it("uses PATCH, DELETE and explicit POST lifecycle calls without retry options", async () => {
     mock.request.mockResolvedValue({ comment });
-    mock.post.mockResolvedValue({ commentId: "comment-1", isPinned: true });
+    mock.post.mockResolvedValueOnce({ comment }).mockResolvedValueOnce({ commentId: "comment-1", isPinned: true });
 
     await editPostComment("comment-1", "Edited", "firebase-id-token");
     expect(mock.request).toHaveBeenNthCalledWith(1, "/api/comments/comment-1", expect.objectContaining({
