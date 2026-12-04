@@ -135,6 +135,13 @@ export const config = {
   firebase: {
     projectId: readString("FIREBASE_PROJECT_ID"),
   },
+  // Collaborative Supabase features are opt-in only. Keep disabled until
+  // database migrations, identity mapping, backup/recovery and all writers
+  // have been verified for the target environment.
+  features: {
+    sharedCommentsEnabled: readBoolean("SUPABASE_SHARED_COMMENTS_ENABLED", false),
+    weightedAgreementEnabled: readBoolean("SUPABASE_WEIGHTED_AGREEMENT_ENABLED", false),
+  },
 } as const;
 
 export type Config = typeof config;
