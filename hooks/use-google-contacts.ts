@@ -14,64 +14,11 @@ import { useToast } from "@/hooks/use-toast";
 import { getOrCreateSalt, sha256Hex, type ContactMatch } from "./use-contact-sync";
 
 async function fetchGoogleContactEmailHashes(): Promise<string[]> {
-  const [{ auth }, { GoogleAuthProvider, signInWithPopup }] = await Promise.all([
-    import("@/lib/firebase-auth"),
-    import("firebase/auth"),
-  ]);
-
-  const provider = new GoogleAuthProvider();
-  provider.addScope("https://www.googleapis.com/auth/contacts.readonly");
-  provider.setCustomParameters({ prompt: "consent" });
-
-  const userCredential = await signInWithPopup(auth, provider);
-  const credential = GoogleAuthProvider.credentialFromResult(userCredential);
-  if (!credential?.accessToken) {
-    throw new Error(
-      "Could not get Google access token. Please re-authenticate and grant contacts permission.",
-    );
-  }
-  const accessToken = credential.accessToken;
-
-  const emails: string[] = [];
-  let pageToken: string | undefined = undefined;
-  const MAX_PAGES = 5; // 5 pages × 2000 = 10,000 contacts max
-
-  for (let page = 0; page < MAX_PAGES; page++) {
-    const url = new URL("https://people.googleapis.com/v1/people/me/connections");
-    url.searchParams.set("personFields", "emailAddresses");
-    url.searchParams.set("pageSize", "2000");
-    if (pageToken) url.searchParams.set("pageToken", pageToken);
-    const res = await fetch(url.toString(), {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-    if (!res.ok) {
-      const errText = await res.text();
-      throw new Error(`People API error (${res.status}): ${errText.slice(0, 200)}`);
-    }
-    const data = await res.json();
-    for (const conn of data.connections ?? []) {
-      for (const emailObj of conn.emailAddresses ?? []) {
-        if (typeof emailObj.value === "string") {
-          emails.push(emailObj.value.toLowerCase().trim());
-        }
-      }
-    }
-    pageToken = data.nextPageToken;
-    if (!pageToken) break;
-  }
-
-  if (emails.length === 0) {
-    throw new Error("Your Google account has no contacts with email addresses");
-  }
-
-  const salt = getOrCreateSalt();
-  const hashes: string[] = [];
-  for (const email of emails) {
-    hashes.push(await sha256Hex(email + salt));
-  }
-  return hashes;
+  // Contact discovery is temporarily gated until a Supabase-native Google
+  // identity-linking flow can request contacts.readonly without switching the
+  // active account or creating a second application identity.
+  throw new Error("Google Contacts permission is not connected to your Supabase account yet. Contact discovery will return when secure account linking is available.");
 }
-
 export function useGoogleContacts() {
   const { user } = useAuth();
   const { toast } = useToast();
