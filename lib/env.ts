@@ -58,6 +58,7 @@ export const env = {
     notifications: readBoolean("VITE_ENABLE_NOTIFICATIONS", true),
     social: readBoolean("VITE_ENABLE_SOCIAL_FEATURES", true),
     sharedComments: readBoolean("VITE_ENABLE_SHARED_COMMENTS", false),
+    weightedVoting: readBoolean("VITE_ENABLE_WEIGHTED_VOTING", false),
     experimentalTsrgFeed: readBoolean("VITE_EXPERIMENTAL_TSRG_FEED", false),
   },
   performance: {
