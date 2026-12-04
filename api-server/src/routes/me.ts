@@ -7,7 +7,7 @@ import { mappedIdentity } from "../middleware/identity-map";
 const router: IRouter = Router();
 
 const PROFILE_SELECT =
-  "id,username,display_name,bio,avatar_url,category,pinned_details,personal_details,family,tags,follower_count,following_count";
+  "id,username,display_name,bio,avatar_url,cover_url,category,pinned_details,personal_details,family,tags,follower_count,following_count";
 
 interface ProfileRow {
   id: string;
@@ -15,6 +15,7 @@ interface ProfileRow {
   display_name: string;
   bio: string;
   avatar_url: string | null;
+  cover_url: string | null;
   category: string | null;
   pinned_details: string | null;
   personal_details: UserProfileJson;
@@ -35,6 +36,7 @@ const ProfilePatchSchema = z.object({
   displayName: z.string().trim().min(1).max(80).optional(),
   bio: z.string().max(1000).optional(),
   avatarUrl: z.string().url().max(2000).refine(value => value.startsWith("https://"), "Avatar URL must use HTTPS").nullable().optional(),
+  coverUrl: z.string().url().max(2000).refine(value => value.startsWith("https://"), "Cover URL must use HTTPS").nullable().optional(),
   category: z.enum(categories).nullable().optional(),
   pinnedDetails: z.string().max(1000).nullable().optional(),
   personalDetails: z.object({
@@ -66,6 +68,7 @@ function serializeProfile(row: ProfileRow) {
     displayName: row.display_name,
     bio: row.bio,
     avatarUrl: row.avatar_url || undefined,
+    coverUrl: row.cover_url || undefined,
     category: row.category || undefined,
     pinnedDetails: row.pinned_details || undefined,
     personalDetails: row.personal_details || {},
@@ -165,6 +168,7 @@ router.patch("/me/profile", (_req, res, next) => {
   if (input.displayName !== undefined) changes.display_name = input.displayName;
   if (input.bio !== undefined) changes.bio = input.bio;
   if (input.avatarUrl !== undefined) changes.avatar_url = input.avatarUrl;
+  if (input.coverUrl !== undefined) changes.cover_url = input.coverUrl;
   if (input.category !== undefined) changes.category = input.category;
   if (input.pinnedDetails !== undefined) changes.pinned_details = input.pinnedDetails;
   if (input.personalDetails !== undefined) changes.personal_details = input.personalDetails;
