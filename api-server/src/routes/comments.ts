@@ -233,6 +233,9 @@ router.post(
         authorName: profile?.display_name?.trim() || req.auth?.displayName || "Member",
         authorAvatar: profile?.avatar_url ?? undefined,
         reactions: {},
+        deliveryState: "shared",
+        isOwn: true,
+        isConfidential: false,
         isOptimistic: false,
       };
       res.status(result.replayed === true ? 200 : 201).json({ comment });
