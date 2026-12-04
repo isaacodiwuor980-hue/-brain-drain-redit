@@ -9,7 +9,6 @@ import type { InfiniteData } from "@tanstack/react-query";
 import { idb } from "../lib/db";
 import { trackEvent } from "../lib/analytics";
 import { Post } from "../lib/types";
-import { togglePostReaction } from "../lib/post-votes";
 import {
   createPost as createPostApi,
   fetchFeed,
@@ -18,7 +17,7 @@ import {
   isApiError,
 } from "../lib/api/feed";
 import { ApiError } from "../lib/api-client";
-import { getAuthSession, getAuthToken } from "../lib/auth-token";
+import { getAuthSession } from "../lib/auth-token";
 import { env } from "../lib/env";
 import { queueOfflineAction } from "../lib/offline-sync";
 import { orderLiveFeed } from "../lib/tsrg/live-feed-gate";
