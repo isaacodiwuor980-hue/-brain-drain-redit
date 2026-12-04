@@ -1,4 +1,4 @@
--- Reference SQL for migration 0030_server_only_conversation_membership.
+-- Reference policy SQL for migrations 0030 and 0033 (conversation membership hardening).
 -- Applied to BRAIN-DRAIN-STAGING as Supabase migration version 20261204144724.
 -- Production remains unverified and must receive this as a separately reviewed
 -- forward migration only after production schema and backup checks.
@@ -31,7 +31,7 @@ CREATE OR REPLACE FUNCTION private.is_current_user_conversation_participant(
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
-SET search_path = pg_catalog, public
+SET search_path = pg_catalog, public, auth
 SET row_security = off
 AS $function$
   SELECT EXISTS (
@@ -67,5 +67,7 @@ CREATE POLICY "participants can send messages as themselves"
   ON public.messages FOR INSERT TO authenticated
   WITH CHECK (
     auth.uid() = sender_id
-    AND public.is_current_user_conversation_participant(conversation_id)
+    AND private.is_current_user_conversation_participant(conversation_id)
   );
+
+DROP FUNCTION IF EXISTS public.is_current_user_conversation_participant(text);
