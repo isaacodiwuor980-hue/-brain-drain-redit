@@ -187,3 +187,10 @@ The remaining gap is client integration: `hooks/use-stories.ts` still reads/writ
 The upload endpoint previously trusted the caller-supplied `Content-Type` header when choosing the storage extension. It now validates file signatures for JPEG, PNG, WebP, GIF, MP4, WebM and PDF before accepting bytes. Unit coverage was added for valid signatures, MIME spoofing and truncated payloads in `api-server/src/routes/stories-media-validation.test.ts`. The latest CI run must complete to verify that test in the repository.
 
 The server route deletes associated media best-effort when an owner deletes a Story, but no scheduled retention worker currently removes expired Story rows or orphaned uploads. A production release still needs a tested client/API integration, server-derived owner mapping for rendering the signed-in user's tray, expiry/orphan cleanup, signed-URL/media failure handling, and cross-device browser tests. Keep `shared_stories_v1=false` until those are complete.
+
+
+### Message RLS init-plan optimization (0035)
+
+The Supabase performance advisor reported that the message INSERT policy evaluated `auth.uid()` and the current-membership helper for each candidate row. Migration `0035_optimize_message_membership_rls_initplan` was applied to staging as version `20261204151050` and committed in this branch. Its policy uses scalar subqueries around both functions so PostgreSQL can evaluate them as statement init plans. A repeat performance-advisor scan no longer reported `auth_rls_initplan`; only unused-index INFO notices remained. Those index notices are not actionable on a staging database with near-zero application traffic and should be revisited against real production query telemetry rather than dropping potentially useful indexes prematurely.
+
+The current CI run for the Stories type fixes and migration correction passed lint and TypeScript at the last check; unit/integration tests were still executing. Migration 0035 itself has not yet been covered by a completed clean migration-chain run on the final branch head.
