@@ -145,28 +145,60 @@ async function refreshSession(session: SupabaseAuthSession): Promise<SupabaseAut
   return refreshInFlight;
 }
 
-async function consumeOAuthCallback(): Promise<SupabaseAuthSession | null> {
-  if (typeof window === "undefined" || !window.location.hash.includes("access_token=")) return null;
-  const params = new URLSearchParams(window.location.hash.slice(1));
-  const accessToken = params.get("access_token");
-  const refreshToken = params.get("refresh_token");
-  if (!accessToken || !refreshToken) return null;
-  const expiresIn = Number(params.get("expires_in") ?? 3600);
-  const user = await authRequest<SupabaseAuthUser>("user", { accessToken });
-  const duration = Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn : 3600;
-  const session: SupabaseAuthSession = {
-    access_token: accessToken,
-    refresh_token: refreshToken,
-    token_type: params.get("token_type") ?? "bearer",
-    expires_in: duration,
-    expires_at: Math.floor(Date.now() / 1000) + duration,
-    user,
-  };
-  persistSession(session);
-  window.history.replaceState({}, document.title, `${window.location.pathname}${window.location.search}`);
-  return session;
+const PKCE_VERIFIER_KEY = "brain-drain-supabase-pkce-verifier-v1";
+
+function base64UrlEncode(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
+async function createPkcePair(): Promise<{ verifier: string; challenge: string }> {
+  const random = new Uint8Array(32);
+  crypto.getRandomValues(random);
+  const verifier = base64UrlEncode(random);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  return { verifier, challenge: base64UrlEncode(new Uint8Array(digest)) };
+}
+
+function cleanAuthCallbackUrl(): void {
+  const url = new URL(window.location.href);
+  url.searchParams.delete("code");
+  url.searchParams.delete("error");
+  url.searchParams.delete("error_description");
+  url.searchParams.delete("error_code");
+  url.searchParams.delete("provider_token");
+  url.searchParams.delete("provider_refresh_token");
+  window.history.replaceState({}, document.title, url.pathname + url.search + url.hash);
+}
+
+async function consumeOAuthCallback(): Promise<SupabaseAuthSession | null> {
+  if (typeof window === "undefined") return null;
+  const params = new URLSearchParams(window.location.search);
+  const code = params.get("code");
+  const authError = params.get("error_description") || params.get("error");
+  if (authError) {
+    cleanAuthCallbackUrl();
+    try { window.sessionStorage.removeItem(PKCE_VERIFIER_KEY); } catch { /* Best-effort cleanup. */ }
+    throw new SupabaseAuthError(authError, 401, "oauth_denied");
+  }
+  if (!code) return null;
+
+  let verifier: string | null = null;
+  try { verifier = window.sessionStorage.getItem(PKCE_VERIFIER_KEY); } catch { /* Storage unavailable. */ }
+  cleanAuthCallbackUrl();
+  try { window.sessionStorage.removeItem(PKCE_VERIFIER_KEY); } catch { /* Best-effort cleanup. */ }
+  if (!verifier) throw new SupabaseAuthError("This sign-in attempt cannot be verified in this browser. Start again.", 400, "pkce_verifier_missing");
+
+  const payload = await authRequest<AuthPayload>("token?grant_type=pkce", {
+    method: "POST",
+    body: { auth_code: code, code_verifier: verifier },
+  });
+  const session = normalizeSession(payload);
+  if (!session) throw new SupabaseAuthError("The sign-in code did not return a valid session.", 502, "pkce_exchange_invalid");
+  persistSession(session);
+  return session;
+}
 export async function getSession(): Promise<SupabaseAuthSession | null> {
   let session = (await consumeOAuthCallback()) ?? readStoredSession();
   if (!session) return null;
@@ -232,9 +264,17 @@ export async function signUpWithPassword(email: string, password: string, displa
   return { user: payload.user ?? null, session };
 }
 
-export function signInWithOAuth(provider: "google"): void {
+export async function signInWithOAuth(provider: "google"): Promise<void> {
   const { url } = configuration();
-  const query = new URLSearchParams({ provider, redirect_to: window.location.origin });
+  const { verifier, challenge } = await createPkcePair();
+  try { window.sessionStorage.setItem(PKCE_VERIFIER_KEY, verifier); }
+  catch { throw new SupabaseAuthError("Secure sign-in storage is unavailable in this browser.", 0, "pkce_storage_unavailable"); }
+  const query = new URLSearchParams({
+    provider,
+    redirect_to: window.location.origin,
+    code_challenge: challenge,
+    code_challenge_method: "s256",
+  });
   window.location.assign(`${url}/auth/v1/authorize?${query.toString()}`);
 }
 
