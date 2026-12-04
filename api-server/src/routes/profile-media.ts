@@ -86,7 +86,7 @@ router.post(
 
       const url = `${baseUrl}/storage/v1/object/public/profile-media/${objectPath}`;
       res.status(201).json({ url, kind });
-    } catch (error) {
+    } catch {
       req.log?.warn?.({ kind, aborted: controller.signal.aborted }, "Profile image storage unavailable");
       res.status(502).json({ error: "Profile image upload could not be confirmed" });
     } finally {
