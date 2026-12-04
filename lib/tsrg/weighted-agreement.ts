@@ -1,15 +1,18 @@
 /**
- * Isolated arithmetic prototype, not connected to voting or feed ranking.
+ * Weighted agreement arithmetic used by the server-side TSRG ranking baseline.
  *
- * Tier weights affect the weighted agreement share, but do not pretend that
- * one high-tier vote is several independent people. The Wilson-style
- * lower-bound heuristic uses Kish effective sample size:
+ * Tier confidence is mapped to the product's stated scale:
+ *   mouth = 0.00, lunch = 0.33, house = 0.67, life = 1.00.
  *
+ * A Mouth reaction is a zero-weight expression, not evidence for or against
+ * the claim. It is still validated and participates in voter de-duplication.
+ * Higher tiers alter evidence weight, never the number of independent people.
+ *
+ * The Wilson-style lower bound uses Kish effective sample size:
  *   n_eff = (sum(weight)^2 / sum(weight^2)) * dampening
  *
- * This prevents a single Life vote from being counted as four independent
- * observations. It is still not calibrated for truth, correlated voters,
- * authority, Sybil resistance, or a 95% factual-confidence claim.
+ * This is a ranking heuristic only. It is not calibrated factual confidence,
+ * a truth classifier, or a substitute for independent authority verification.
  */
 export type AgreementTier = "mouth" | "lunch" | "house" | "life";
 export type AgreementVote = {
@@ -21,17 +24,22 @@ export type AgreementVote = {
   trust: number;
 };
 
-const WEIGHTS: Record<AgreementTier, number> = { mouth: 1, lunch: 2, house: 3, life: 4 };
+const WEIGHTS: Record<AgreementTier, number> = {
+  mouth: 0,
+  lunch: 1 / 3,
+  house: 2 / 3,
+  life: 1,
+};
 const Z = 1.96;
 
 export interface AgreementEstimate {
   positiveWeight: number;
   negativeWeight: number;
-  /** Share of weighted points in agreement, in the range 0 to 1. */
+  /** Share of positive weighted points, in the range 0 to 1. */
   weightedShare: number;
   /** Wilson-style lower-bound heuristic, not probability of truth. */
   lowerBound: number;
-  /** Number of distinct voter identities in the supplied, trusted input. */
+  /** Number of distinct valid voter identities, including zero-weight Mouth votes. */
   voteCount: number;
   /** Kish effective sample size after the caller-supplied dampening factor. */
   effectiveSampleSize: number;
@@ -43,10 +51,14 @@ export interface AgreementEstimate {
  * provides a reviewed dampening factor; this function performs no brigade
  * detection or authority verification.
  *
- * An empty set has no estimate, not zero percent agreement. Invalid input
- * throws rather than silently fabricating a score.
+ * Empty input, or input containing only Mouth reactions, has no weighted
+ * evidence and returns null. Invalid input throws rather than fabricating a
+ * score or treating an unknown tier as evidence.
  */
-export function estimateWeightedAgreement(votes: readonly AgreementVote[], dampening = 1): AgreementEstimate | null {
+export function estimateWeightedAgreement(
+  votes: readonly AgreementVote[],
+  dampening = 1,
+): AgreementEstimate | null {
   if (!Number.isFinite(dampening) || dampening <= 0 || dampening > 1) {
     throw new RangeError("Dampening must be greater than zero and at most one");
   }
@@ -54,6 +66,7 @@ export function estimateWeightedAgreement(votes: readonly AgreementVote[], dampe
   let positiveWeight = 0;
   let negativeWeight = 0;
   let sumSquaredWeight = 0;
+  let voteCount = 0;
   const voterIds = new Set<string>();
 
   for (const vote of votes) {
@@ -72,22 +85,22 @@ export function estimateWeightedAgreement(votes: readonly AgreementVote[], dampe
     }
 
     voterIds.add(vote.voterId);
+    voteCount += 1;
+
     const weight = WEIGHTS[vote.tier] * vote.trust;
-    if (!Number.isFinite(weight) || weight <= 0) throw new RangeError("Invalid vote weight");
+    if (!Number.isFinite(weight) || weight < 0) {
+      throw new RangeError("Invalid vote weight");
+    }
+    if (weight === 0) continue;
+
     if (vote.direction === "agree") positiveWeight += weight;
     else negativeWeight += weight;
     sumSquaredWeight += weight * weight;
   }
 
-  if (votes.length === 0) return null;
-
   const totalWeight = positiveWeight + negativeWeight;
-  if (
-    !Number.isFinite(totalWeight) ||
-    !Number.isFinite(sumSquaredWeight) ||
-    totalWeight <= 0 ||
-    sumSquaredWeight <= 0
-  ) {
+  if (voteCount === 0 || totalWeight === 0) return null;
+  if (!Number.isFinite(totalWeight) || !Number.isFinite(sumSquaredWeight) || sumSquaredWeight <= 0) {
     throw new RangeError("Weighted volume out of range");
   }
 
@@ -113,7 +126,7 @@ export function estimateWeightedAgreement(votes: readonly AgreementVote[], dampe
     negativeWeight,
     weightedShare,
     lowerBound: Math.max(0, Math.min(1, lowerBound)),
-    voteCount: votes.length,
+    voteCount,
     effectiveSampleSize,
   };
 }
