@@ -28,6 +28,7 @@ const profileRow = {
   display_name: "Firebase Name",
   bio: "",
   avatar_url: "https://cdn.example/avatar.png",
+  cover_url: null,
   category: null,
   pinned_details: null,
   personal_details: {},
@@ -117,13 +118,14 @@ describe("Supabase-backed profile endpoints", () => {
     const res = await fetch(`${base}/api/me/profile`, {
       method: "PATCH",
       headers: { ...auth, "content-type": "application/json" },
-      body: JSON.stringify({ displayName: "New Display Name", bio: "A short bio", followerCount: 999 }),
+      body: JSON.stringify({ displayName: "New Display Name", bio: "A short bio", coverUrl: "https://cdn.example/cover.webp", followerCount: 999 }),
     });
     expect(res.status).toBe(200);
     expect((await res.json()).profile.displayName).toBe("New Display Name");
     expect(mock.update).toHaveBeenCalledWith("profiles", { id: mappedId }, expect.objectContaining({
       display_name: "New Display Name",
       bio: "A short bio",
+      cover_url: "https://cdn.example/cover.webp",
     }));
     expect(JSON.stringify(mock.update.mock.calls)).not.toContain("follower_count");
   });
