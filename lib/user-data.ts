@@ -1,6 +1,8 @@
 import { idb } from "@/lib/db";
+import { api } from "@/lib/api-client";
+import { getAuthToken } from "@/lib/auth-token";
 
-// A minimal user shape shared by real Firebase users and local guest users.
+// A minimal user shape shared by authenticated Supabase users and local guest users.
 export interface AppUser {
   id: string;
   uid: string;
@@ -50,88 +52,49 @@ export interface PersonalityTestData {
 
 const PT_SETTINGS_ID = "personality-test";
 
-function loadFirestoreServices() {
-  return Promise.all([
-    import("@/lib/firebase-firestore"),
-    import("firebase/firestore"),
-  ]).then(([firebase, firestore]) => ({
-    db: firebase.db,
-    doc: firestore.doc,
-    getDoc: firestore.getDoc,
-    setDoc: firestore.setDoc,
-  }));
+async function syncPersonalityProgress(token: string, local: PersonalityTestData | null): Promise<PersonalityTestData | null> {
+  const headers = { Authorization: "Bearer " + token };
+  const remote = await api.get<PersonalityTestData | null>("/api/personality-progress", { headers, cache: "no-store" });
+  if (remote && (!local || remote.updatedAt > local.updatedAt)) {
+    await idb.put("settings", { ...remote, id: PT_SETTINGS_ID });
+    return remote;
+  }
+  if (local && (!remote || local.updatedAt > remote.updatedAt)) {
+    await api.request<PersonalityTestData>("/api/personality-progress", {
+      method: "PUT", headers, json: { answers: local.answers, isCompleted: local.isCompleted },
+    });
+  }
+  return local ?? remote;
 }
 
-let firestoreServicesPromise: ReturnType<typeof loadFirestoreServices> | null = null;
-
-function getFirestoreServices() {
-  if (!firestoreServicesPromise) firestoreServicesPromise = loadFirestoreServices();
-  return firestoreServicesPromise;
-}
-
-/**
- * Loads personality test progress. Checks local IndexedDB cache first for
- * instantaneous load (0ms), and syncs with Firestore in the background for signed-in users.
- */
+/** Loads personality progress from the local cache and reconciles it with the authenticated account. */
 export async function loadPersonalityTest(user: AppUser): Promise<PersonalityTestData | null> {
   const local = await idb.get<PersonalityTestData & { id: string }>("settings", PT_SETTINGS_ID);
-  
-  if (isGuestUser(user)) {
-    return local || null;
+  if (isGuestUser(user)) return local || null;
+  const cached = local ? { answers: local.answers, isCompleted: local.isCompleted, updatedAt: local.updatedAt } : null;
+  const token = await getAuthToken();
+  if (!token) {
+    if (cached) return cached;
+    throw new Error("Your Supabase session is unavailable. Sign in again to load personality progress.");
   }
-
-  // If local cache is fresh, return it immediately
-  if (local) {
-    // Background refresh from Firestore without blocking UI
-    void (async () => {
-      try {
-        const services = await getFirestoreServices();
-        const snap = await services.getDoc(services.doc(services.db, "personality_tests", user.uid));
-        if (snap.exists()) {
-          const remote = snap.data() as PersonalityTestData;
-          if (remote.updatedAt > (local.updatedAt || 0)) {
-            await idb.put("settings", { ...remote, id: PT_SETTINGS_ID });
-          }
-        }
-      } catch (err) {
-        console.warn("Background personality test sync failed", err);
-      }
-    })();
-
-    return local;
+  if (cached) {
+    void syncPersonalityProgress(token, cached).catch(error => { console.warn("Personality progress sync deferred", error); });
+    return cached;
   }
-
-  try {
-    const services = await getFirestoreServices();
-    const snap = await services.getDoc(services.doc(services.db, "personality_tests", user.uid));
-    if (snap.exists()) {
-      const data = snap.data() as PersonalityTestData;
-      await idb.put("settings", { ...data, id: PT_SETTINGS_ID });
-      return data;
-    }
-    return null;
-  } catch (err) {
-    console.warn("Failed to fetch personality test from Firestore, checking local", err);
-    return local || null;
-  }
+  const remote = await syncPersonalityProgress(token, null);
+  if (remote) await idb.put("settings", { ...remote, id: PT_SETTINGS_ID });
+  return remote;
 }
 
-/**
- * Saves personality test progress. Writes to local IndexedDB immediately
- * for instant 0ms UI feedback, then syncs to Firestore asynchronously.
- */
+/** Saves locally first; cloud failures remain visible so the UI can report pending synchronization. */
 export async function savePersonalityTest(user: AppUser, data: PersonalityTestData): Promise<void> {
-  // Always write locally first for immediate responsiveness
   await idb.put("settings", { ...data, id: PT_SETTINGS_ID });
-
-  if (isGuestUser(user)) {
-    return;
-  }
-
-  try {
-    const services = await getFirestoreServices();
-    await services.setDoc(services.doc(services.db, "personality_tests", user.uid), data, { merge: true });
-  } catch (err) {
-    console.warn("Failed to sync personality test to Firestore", err);
-  }
+  if (isGuestUser(user)) return;
+  const token = await getAuthToken();
+  if (!token) throw new Error("Your local progress is saved, but your Supabase session is unavailable.");
+  await api.request<PersonalityTestData>("/api/personality-progress", {
+    method: "PUT",
+    headers: { Authorization: "Bearer " + token },
+    json: { answers: data.answers, isCompleted: data.isCompleted },
+  });
 }
