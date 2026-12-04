@@ -45,7 +45,7 @@ export function ProfilePage() {
         throw new Error("Sign in with a permanent account before uploading profile images.");
       }
       const ownerId = user.uid;
-      const { uploadProfileImage } = await import("@/lib/firebase-storage");
+      const { uploadProfileImage } = await import("@/lib/supabase-storage");
       const imageUrl = await uploadProfileImage(ownerId, kind, file);
       if (latestUserIdRef.current !== ownerId) {
         throw new Error("Your account changed during the image upload. The image was not attached to the new account.");
