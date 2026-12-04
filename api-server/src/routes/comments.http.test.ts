@@ -151,6 +151,9 @@ describe("Supabase shared comment routes", () => {
       content: "A sourced response",
       myVote: "up",
       myVoteTier: "house",
+      isOwn: true,
+      isPostAuthor: false,
+      deliveryState: "shared",
       reactions: {},
     });
     expect(body.comments[0]).not.toHaveProperty("upvotes");
