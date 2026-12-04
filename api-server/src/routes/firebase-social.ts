@@ -155,6 +155,13 @@ router.get("/feed", (_req, res, next) => { res.setHeader("Cache-Control", "no-st
     return;
   }
 
+  // Local-only / isolated Docker mode deliberately exercises the app without
+  // external Firebase credentials. Production never silently falls back.
+  if (config.localOnly) {
+    res.json({ posts: [], hasMore: false, nextCursor: null, source: "local-only" });
+    return;
+  }
+
   const cursor: FeedCursor | null = cursorId && cursorCreatedAt ? { id: cursorId, createdAt: cursorCreatedAt } : null;
   const orderBy = [
     { field: { fieldPath: "createdAt" }, direction: "DESCENDING" },

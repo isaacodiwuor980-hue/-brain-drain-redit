@@ -97,6 +97,7 @@ export const config = {
   port,
   nodeEnv: readString("NODE_ENV", "development"),
   isProduction: readString("NODE_ENV", "development") === "production",
+  localOnly: readBoolean("VITE_LOCAL_ONLY", false),
   logLevel: readString("LOG_LEVEL", "info"),
   corsOrigins: readList("CORS_ORIGIN"),
   frameAncestors: readFrameAncestors("CSP_FRAME_ANCESTORS"),
