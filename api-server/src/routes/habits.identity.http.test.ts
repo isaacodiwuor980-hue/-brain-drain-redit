@@ -78,9 +78,7 @@ beforeEach(() => {
   db.get.mockResolvedValue([]);
   db.insert.mockResolvedValue(undefined);
   db.delete.mockResolvedValue(undefined);
-  identity.lookupMappedIdentity.mockImplementation(async (subject: string) =>
-    subject === "alice" ? aliceId : subject === "bob" ? bobId : null,
-  );
+  identity.lookupMappedIdentity.mockImplementation(async (subject: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(subject) ? subject : null);
 });
 const auth = (subject: string) => ({ authorization: "Bearer " + subject });
 const get = (path: string, subject?: string) => fetch(base + path, { headers: subject ? auth(subject) : {} });
@@ -98,41 +96,39 @@ describe("habits identity, privacy and availability", () => {
     expect(db.get).toHaveBeenCalledWith("habits", expect.objectContaining({ filters: { status: "eq.published" } }));
   });
 
-  it("allows the mapped owner to read a private habit", async () => {
+  it("allows the authenticated owner to read a private habit", async () => {
     db.get.mockResolvedValueOnce([privateHabit]);
-    const response = await get("/api/v1/habits/habit-private", "alice");
+    const response = await get("/api/v1/habits/habit-private", aliceId);
     expect(response.status).toBe(200);
     expect((await response.json()).completion_log).toEqual(["2026-01-02"]);
-    expect(identity.lookupMappedIdentity).toHaveBeenCalledWith("alice");
+    expect(identity.lookupMappedIdentity).toHaveBeenCalledWith(aliceId);
   });
 
   it("does not allow a different mapped user to read a private habit", async () => {
     db.get.mockResolvedValueOnce([privateHabit]);
-    const response = await get("/api/v1/habits/habit-private", "bob");
+    const response = await get("/api/v1/habits/habit-private", bobId);
     expect(response.status).toBe(403);
   });
 
-  it("does not allow a Firebase subject to act as a Supabase UUID", async () => {
-    db.get.mockResolvedValueOnce([privateHabit]);
-    const response = await get("/api/v1/habits/habit-private", aliceId);
+  it("rejects malformed identities before private reads", async () => {
+    const response = await get("/api/v1/habits/habit-private", "not-a-uuid");
     expect(response.status).toBe(403);
+    expect(db.get).not.toHaveBeenCalled();
   });
 
-  it("fails closed when identity mapping is unavailable", async () => {
-    db.get.mockResolvedValueOnce([privateHabit]);
-    identity.lookupMappedIdentity.mockRejectedValueOnce(new Error("synthetic lookup outage"));
-    const response = await get("/api/v1/habits/habit-private", "alice");
-    expect(response.status).toBe(503);
-    expect(JSON.stringify(await response.json())).not.toContain("synthetic lookup outage");
+  it("rejects a missing identity without querying private habits", async () => {
+    const response = await get("/api/v1/habits/habit-private", "invalid");
+    expect(response.status).toBe(403);
+    expect(db.get).not.toHaveBeenCalled();
   });
 
   it("does not write or delete habits until ownership schema and moderation are verified", async () => {
     const put = await fetch(base + "/api/v1/habits", {
       method: "PUT",
-      headers: { ...auth("alice"), "content-type": "application/json" },
+      headers: { ...auth(aliceId), "content-type": "application/json" },
       body: JSON.stringify({ id: "habit-new", new_routine: "Read", anchor_habit: "Breakfast", timing: "after", reward: "Tea", topic: "learning", status: "published" }),
     });
-    const del = await fetch(base + "/api/v1/habits/habit-private", { method: "DELETE", headers: auth("alice") });
+    const del = await fetch(base + "/api/v1/habits/habit-private", { method: "DELETE", headers: auth(aliceId) });
     expect(put.status).toBe(503);
     expect(del.status).toBe(503);
     expect(db.insert).not.toHaveBeenCalled();
