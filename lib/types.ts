@@ -169,7 +169,12 @@ export interface Comment {
   postId: string;
   parentId: string | null;
   authorName: string;
+  authorAvatar?: string;
   authorId?: string;
+  /** Set by the server from the authenticated Firebase-to-Supabase mapping. */
+  isOwnComment?: boolean;
+  /** Set by the server when the current viewer owns the parent post. */
+  viewerIsPostAuthor?: boolean;
   /** Device-local ownership boundary; legacy records without it are withheld. */
   localOwnerId?: string;
   content: string;
