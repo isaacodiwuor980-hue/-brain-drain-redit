@@ -41,6 +41,8 @@ import { useSocial } from "@/hooks/use-social";
 import { useCommunities } from "@/hooks/use-communities";
 import { useMessages } from "@/hooks/use-messages";
 import { useOnlineStatus } from "@/hooks/use-online-status";
+import { useAuth } from "@/components/auth/AuthContext";
+import { isGuestUser } from "@/lib/user-data";
 import { votingAvailable } from "@/lib/vote-availability";
 
 // Duplicate-post/Room and direct-message delivery are not verified.
@@ -58,7 +60,7 @@ const BrainChatRuntime = lazy(() =>
 
 interface PostCardProps {
   post: Post;
-  onReact: (postId: string, type: string) => void;
+  onReact: (postId: string, type: "upvote" | "downvote" | "repost", tier?: "mouth" | "lunch" | "house" | "life") => void;
   topicName?: string;
   authorName?: string;
   authorAvatar?: string;
@@ -87,12 +89,14 @@ export function PostCard({
 
   const { toast } = useToast();
   const offline = useOnlineStatus() === "offline";
-  const votesEnabled = votingAvailable();
+  const { user } = useAuth();
+  const votesEnabled = votingAvailable() && Boolean(user && !isGuestUser(user) && !offline);
   const [, setLocation] = useLocation();
-  const currentUserId = "me";
+  const isUpvoted = votesEnabled && post.myVote?.direction === "upvote";
+  const isDownvoted = votesEnabled && post.myVote?.direction === "downvote";
+  const selectedVoteTier = post.myVote?.tier ?? null;
   const { profile, updateProfile } = useProfile();
   const { boards, createBoard, addPin } = useBoards(profile?.id ?? undefined);
-  const { addXPEvent } = useReputation();
   const { addPost } = useSocial();
   const { communities } = useCommunities();
   const { addConversation, addMessage } = useMessages();
@@ -114,57 +118,6 @@ export function PostCard({
   //
   // IMPORTANT: only ACTIVATING an upvote (not un-voting) rolls the reward.
   // Un-voting always gets a flat light haptic — never punish disengagement.
-  const rollUpvoteReward = (originX: number, originY: number, isActivating: boolean) => {
-    if (!isActivating) {
-      triggerHaptic("light");
-      return;
-    }
-    const roll = Math.random();
-    if (roll < 0.01) {
-      // JACKPOT — 1% of activating upvotes.
-      triggerHaptic("success");
-      // PERF-002: dynamic import — only loads confetti when actually needed.
-      import("@/lib/confetti").then(({ spawnJackpotBurst }) => {
-        spawnJackpotBurst(originX, originY);
-      }).catch(() => {});
-      toast({
-        title: "JACKPOT! +5 XP bonus vote",
-        description: "Lucky upvote — share the moment!",
-        duration: 2000,
-      });
-      addXPEvent("vote_bonus", 5, "Lucky jackpot upvote").catch(() => {});
-      trackEvent("vote_reward", { tier: "jackpot", postId: post.id }).catch(() => {});
-    } else if (roll < 0.05) {
-      // CELEBRATION — 4%. Small amber burst + 1 XP.
-      triggerHaptic("success");
-      import("@/lib/confetti").then(({ spawnCelebrationBurst }) => {
-        spawnCelebrationBurst(originX, originY);
-      }).catch(() => {});
-      toast({ title: "+1 XP bonus vote", duration: 1200 });
-      addXPEvent("vote_bonus", 1, "Celebration upvote").catch(() => {});
-      trackEvent("vote_reward", { tier: "celebration", postId: post.id }).catch(() => {});
-    } else if (roll < 0.20) {
-      // SUCCESS — 15%. Stronger haptic, no particles.
-      triggerHaptic("success");
-      trackEvent("vote_reward", { tier: "success", postId: post.id }).catch(() => {});
-    } else {
-      // LIGHT — 80%. Default.
-      triggerHaptic("light");
-      // PERF-002: inlined capability check — avoids loading confetti module
-      // for the 80% tier. If motion is suppressed, upgrade the haptic.
-      const nav = navigator;
-      const reducedMotion =
-        typeof window !== "undefined" &&
-        typeof window.matchMedia === "function" &&
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const saveData = typeof nav.connection?.saveData === "boolean" ? nav.connection.saveData : false;
-      if (reducedMotion || saveData) {
-        triggerHaptic("medium");
-      }
-      trackEvent("vote_reward", { tier: "light", postId: post.id }).catch(() => {});
-    }
-  };
-
   const postShareUrl = `${window.location.origin}/?postId=${encodeURIComponent(post.id)}`;
 
   const copyText = async (text: string) => {
@@ -646,38 +599,62 @@ export function PostCard({
             </div>
 
             <div className="flex items-center justify-between sm:justify-start sm:gap-4 mt-3 text-muted-foreground pt-1 flex-wrap">
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-label={!votesEnabled ? "Voting temporarily unavailable" : offline ? "Upvote requires internet" : "Upvote"} aria-pressed={isUpvoted}
-                disabled={!votesEnabled || offline} title={!votesEnabled ? "Voting temporarily unavailable" : offline ? "Connect to vote" : undefined}
-                className={`gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation ${isUpvoted ? "text-rose-500 bg-rose-500/10" : "text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10"}`}
-                onClick={(e) => {
-                  // APEX-OMEGA LEVER 1: variable reward on ACTIVATING upvote only.
-                  // Pass the click coordinates so confetti can spawn from the
-                  // user's finger, not the screen center — feels magical.
-                  rollUpvoteReward(e.clientX, e.clientY, !isUpvoted);
-                  onReact(post.id, "upvote");
-                }}
-              >
-                <ArrowBigUp className={`w-4 h-4 ${isUpvoted ? "fill-current" : ""}`} />
-              </Button>
+              <DropdownMenu>
+  <DropdownMenuTrigger asChild>
+    <Button
+      variant="ghost"
+      size="sm"
+      aria-label={!votesEnabled ? "Weighted voting unavailable" : isUpvoted ? "Change or remove your Life, House, Lunch or Mouth vote" : "Choose a weighted agreement tier"}
+      aria-pressed={isUpvoted}
+      disabled={!votesEnabled}
+      title={!votesEnabled ? (offline ? "Connect and sign in to vote" : "Sign in with Supabase to vote") : selectedVoteTier ? "Your vote: " + selectedVoteTier : "Choose a voting tier"}
+      className={`gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 ${isUpvoted ? "text-rose-500 bg-rose-500/10" : "text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10"}`}
+    >
+      <ArrowBigUp className={`w-4 h-4 ${isUpvoted ? "fill-current" : ""}`} />
+      {selectedVoteTier && isUpvoted ? <span className="text-[10px] uppercase">{selectedVoteTier}</span> : null}
+    </Button>
+  </DropdownMenuTrigger>
+  <DropdownMenuContent align="start" className="w-60 rounded-xl">
+    <div className="px-2 py-1.5 text-xs text-muted-foreground">How strongly do you agree?</div>
+    <DropdownMenuItem onSelect={() => onReact(post.id, "upvote", "life")}>
+      <span className="font-semibold">Life · 100%</span><span className="ml-auto text-xs text-muted-foreground">Strongest</span>
+    </DropdownMenuItem>
+    <DropdownMenuItem onSelect={() => onReact(post.id, "upvote", "house")}>
+      <span className="font-semibold">House · 75%</span>
+    </DropdownMenuItem>
+    <DropdownMenuItem onSelect={() => onReact(post.id, "upvote", "lunch")}>
+      <span className="font-semibold">Lunch · 50%</span>
+    </DropdownMenuItem>
+    <DropdownMenuItem onSelect={() => onReact(post.id, "upvote", "mouth")}>
+      <span className="font-semibold">Mouth · 25%</span><span className="ml-auto text-xs text-muted-foreground">Word of mouth</span>
+    </DropdownMenuItem>
+  </DropdownMenuContent>
+</DropdownMenu>
 
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-label={!votesEnabled ? "Voting temporarily unavailable" : offline ? "Downvote requires internet" : "Downvote"} aria-pressed={isDownvoted}
-                disabled={!votesEnabled || offline} title={!votesEnabled ? "Voting temporarily unavailable" : offline ? "Connect to vote" : undefined}
-                className={`gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation ${isDownvoted ? "text-red-400 bg-red-400/10" : "text-muted-foreground hover:text-red-400 hover:bg-red-400/10"}`}
-                onClick={() => {
-                  triggerHaptic("light");
-                  onReact(post.id, "downvote");
-                }}
-              >
-                <ArrowBigDown className={`w-4 h-4 ${isDownvoted ? "fill-current" : ""}`} />
-              </Button>
-
-              {/* If it is a Question post, provide direct "Answer" action button */}
+<DropdownMenu>
+  <DropdownMenuTrigger asChild>
+    <Button
+      variant="ghost"
+      size="sm"
+      aria-label={!votesEnabled ? "Weighted voting unavailable" : isDownvoted ? "Change or remove your disagreement tier" : "Choose a disagreement tier"}
+      aria-pressed={isDownvoted}
+      disabled={!votesEnabled}
+      title={!votesEnabled ? (offline ? "Connect and sign in to vote" : "Sign in with Supabase to vote") : selectedVoteTier && isDownvoted ? "Your vote: " + selectedVoteTier : "Choose disagreement strength"}
+      className={`gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 ${isDownvoted ? "text-red-400 bg-red-400/10" : "text-muted-foreground hover:text-red-400 hover:bg-red-400/10"}`}
+    >
+      <ArrowBigDown className={`w-4 h-4 ${isDownvoted ? "fill-current" : ""}`} />
+      {selectedVoteTier && isDownvoted ? <span className="text-[10px] uppercase">{selectedVoteTier}</span> : null}
+    </Button>
+  </DropdownMenuTrigger>
+  <DropdownMenuContent align="start" className="w-60 rounded-xl">
+    <div className="px-2 py-1.5 text-xs text-muted-foreground">How strongly do you disagree?</div>
+    <DropdownMenuItem onSelect={() => onReact(post.id, "downvote", "life")}>Life · 100%</DropdownMenuItem>
+    <DropdownMenuItem onSelect={() => onReact(post.id, "downvote", "house")}>House · 75%</DropdownMenuItem>
+    <DropdownMenuItem onSelect={() => onReact(post.id, "downvote", "lunch")}>Lunch · 50%</DropdownMenuItem>
+    <DropdownMenuItem onSelect={() => onReact(post.id, "downvote", "mouth")}>Mouth · 25%</DropdownMenuItem>
+  </DropdownMenuContent>
+</DropdownMenu>
+{/* If it is a Question post, provide direct "Answer" action button */}
               {post.postType === "question" && (
                 <Button
                   variant="ghost"
