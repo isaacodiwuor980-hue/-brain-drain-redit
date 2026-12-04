@@ -96,6 +96,7 @@ async function getOrCreateProfile(req: Express.Request): Promise<ProfileRow> {
     display_name: req.auth?.displayName?.trim().slice(0, 80) || "New Builder",
     bio: "",
     avatar_url: safeAvatar,
+    cover_url: null,
     category: null,
     pinned_details: null,
     personal_details: {},
