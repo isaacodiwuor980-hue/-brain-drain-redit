@@ -177,9 +177,7 @@ export async function verifyFirebaseToken(token: string | undefined | null): Pro
   const signingInput = new TextEncoder().encode(decoded.signingInput);
   const signature = new Uint8Array(decoded.signature.byteLength);
   signature.set(decoded.signature);
-  let valid = false;
-  try { valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", publicKey, signature, signingInput); }
-  catch { throw new FirebaseAuthTokenError(); }
+  const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", publicKey, signature, signingInput);
   if (!valid) throw new FirebaseAuthTokenError();
   return verifyClaims(decoded.payload);
 }
