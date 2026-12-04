@@ -18,6 +18,7 @@ import { clearLocalAnalytics, getLocalAnalyticsControl, LOCAL_ANALYTICS_CHANGE, 
 import { PeopleYouMayKnow } from "@/feed/PeopleYouMayKnow";
 import { FindFriendsFromContacts } from "@/feed/FindFriendsFromContacts";
 import { FindFriendsFromGmail } from "@/feed/FindFriendsFromGmail";
+import { FollowingList } from "@/feed/FollowingList";
 
 interface SavedSettings {
   displayName: string;
@@ -379,6 +380,7 @@ export function SettingsPage() {
                 <PeopleYouMayKnow />
                 <FindFriendsFromContacts />
                 <FindFriendsFromGmail />
+                <FollowingList />
               </CardContent>
             </Card>
           </section>
