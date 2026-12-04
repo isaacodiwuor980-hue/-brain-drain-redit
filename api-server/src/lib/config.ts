@@ -139,6 +139,7 @@ export const config = {
   // database migrations, identity mapping, backup/recovery and all writers
   // have been verified for the target environment.
   features: {
+    identityProvisioningEnabled: readBoolean("SUPABASE_IDENTITY_PROVISIONING_ENABLED", false),
     sharedCommentsEnabled: readBoolean("SUPABASE_SHARED_COMMENTS_ENABLED", false),
     weightedAgreementEnabled: readBoolean("SUPABASE_WEIGHTED_AGREEMENT_ENABLED", false),
   },
