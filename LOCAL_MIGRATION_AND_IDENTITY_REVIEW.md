@@ -176,3 +176,14 @@ Migration `0034_shared_stories_and_private_media` was then applied to staging as
 - `mark_story_view_v1(text,uuid)` is `SECURITY DEFINER`, owned by `postgres`, and executable only by `service_role` among application roles.
 
 This is database groundwork only. There is no complete server-side Stories create/list/delete/upload API, no cross-device client integration, no expiry cleanup job, and no migration of local IndexedDB Stories. Do not enable the flag or advertise shared Stories until the full service, authorization, media lifecycle, cleanup and E2E tests are complete.
+
+
+### Stories API integration status correction and media validation
+
+A focused source review refined the Stories status above. The release branch **does contain and mount** `api-server/src/routes/stories.ts`, which implements feature-gated server endpoints for media upload/delete, public Story list, Story creation, view tracking and owner-only deletion. Those endpoints require Firebase authentication and the mapped Supabase UUID for writes. This corrects the earlier shorthand that described server-side Stories APIs as absent.
+
+The remaining gap is client integration: `hooks/use-stories.ts` still reads/writes IndexedDB only, and `feed/StoriesBar.tsx` stores image/PDF attachments as local data URLs and tells users that Stories are device-only. It does not call the server endpoints, upload binary media, or merge shared Stories from other users. The server's environment flag and database flag both remain off.
+
+The upload endpoint previously trusted the caller-supplied `Content-Type` header when choosing the storage extension. It now validates file signatures for JPEG, PNG, WebP, GIF, MP4, WebM and PDF before accepting bytes. Unit coverage was added for valid signatures, MIME spoofing and truncated payloads in `api-server/src/routes/stories-media-validation.test.ts`. The latest CI run must complete to verify that test in the repository.
+
+The server route deletes associated media best-effort when an owner deletes a Story, but no scheduled retention worker currently removes expired Story rows or orphaned uploads. A production release still needs a tested client/API integration, server-derived owner mapping for rendering the signed-in user's tray, expiry/orphan cleanup, signed-URL/media failure handling, and cross-device browser tests. Keep `shared_stories_v1=false` until those are complete.
