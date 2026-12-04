@@ -819,7 +819,7 @@ export function PostCard({
               ] as const).map(([tier, label, description]) => (
                 <Button
                   key={tier}
-                  block
+                  className="w-full h-auto justify-between py-3"
                   variant="outline"
                   className="h-auto justify-between py-3"
                   disabled={!votesEnabled || weightedVote.isSubmitting}
