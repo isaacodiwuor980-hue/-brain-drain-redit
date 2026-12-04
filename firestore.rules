@@ -152,6 +152,45 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    match /stories/{storyId} {
+      // Stories are public only until their server-owned expiry timestamp.
+      allow get, list: if resource.data.isPublic == true
+        && resource.data.expiresAt is int
+        && resource.data.expiresAt > request.time.toMillis();
+
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasAll([
+          'authorId', 'userId', 'authorName', 'type', 'content',
+          'createdAt', 'expiresAt', 'isPublic', 'attachments'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'authorId', 'userId', 'authorName', 'authorAvatar', 'type',
+          'content', 'mediaUrl', 'mediaType', 'createdAt', 'expiresAt',
+          'isPublic', 'attachments'
+        ])
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.authorName is string
+        && request.resource.data.authorName.size() > 0
+        && request.resource.data.authorName.size() <= 80
+        && request.resource.data.type in ['note', 'media']
+        && request.resource.data.content is string
+        && request.resource.data.content.size() <= 2000
+        && request.resource.data.createdAt is int
+        && request.resource.data.expiresAt is int
+        && request.resource.data.expiresAt > request.time.toMillis()
+        && request.resource.data.expiresAt <= request.time.toMillis() + 86400000
+        && request.resource.data.isPublic == true
+        && request.resource.data.attachments is list
+        && request.resource.data.attachments.size() <= 10
+        && (!('authorAvatar' in request.resource.data) || (request.resource.data.authorAvatar is string && request.resource.data.authorAvatar.size() <= 2048))
+        && (!('mediaUrl' in request.resource.data) || (request.resource.data.mediaUrl is string && request.resource.data.mediaUrl.size() <= 2048))
+        && (!('mediaType' in request.resource.data) || request.resource.data.mediaType in ['image', 'video']);
+
+      allow update: if false;
+      allow delete: if request.auth != null && resource.data.authorId == request.auth.uid;
+    }
+
     // Default deny for anything not explicitly matched below.
     match /{document=**} {
       allow read, write: if false;

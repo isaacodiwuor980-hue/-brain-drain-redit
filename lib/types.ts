@@ -779,7 +779,7 @@ export interface LibraryBook {
   createdAt: number;
 }
 
-export interface Story {
+export interface Story {\n  deliveryState?: "shared" | "device_only" | "pending_verification";\n  isPublic?: boolean;
   id: string;
   userId: string;
   authorName: string;
