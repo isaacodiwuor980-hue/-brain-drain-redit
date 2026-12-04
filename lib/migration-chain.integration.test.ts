@@ -25,7 +25,7 @@ describe("complete local migration chain (no vector)", () => {
     const db = await freshDb();
     try {
       for (const { name, sql } of await migrations()) {
-        try { await db.exec(sql); } catch (e) { throw new Error(`Migration ${name} failed`, { cause: e }); }
+        try { await db.exec(sql); } catch (e) { throw new Error(`Migration ${name} failed: ${e instanceof Error ? e.message : String(e)}`, { cause: e }); }
       }
       expect((await db.query("SELECT to_regclass('public.tiered_post_votes') AS votes, to_regclass('public.user_identity_map') AS identity_map")).rows).toEqual([{ votes: "tiered_post_votes", identity_map: "user_identity_map" }]);
       expect((await db.query("SELECT count(*)::int AS mapping_rows FROM public.user_identity_map")).rows).toEqual([{ mapping_rows: 0 }]);
@@ -37,11 +37,11 @@ describe("complete local migration chain (no vector)", () => {
     try {
       const files = await migrations();
       for (const { name, sql } of files) {
-        try { await db.exec(sql); } catch (e) { throw new Error(`Migration ${name} failed`, { cause: e }); }
+        try { await db.exec(sql); } catch (e) { throw new Error(`Migration ${name} failed: ${e instanceof Error ? e.message : String(e)}`, { cause: e }); }
       }
       // 0001 uses unconditional CREATE POLICY. Do not replay 0007: it predates 0023's read-only map grant and would restore service_role write access.
       for (const { name, sql } of files.filter(f => /^000[5689]|^001[01]/.test(f.name))) {
-        try { await db.exec(sql); } catch (e) { throw new Error(`Re-apply ${name} failed`, { cause: e }); }
+        try { await db.exec(sql); } catch (e) { throw new Error(`Re-apply ${name} failed: ${e instanceof Error ? e.message : String(e)}`, { cause: e }); }
       }
       expect((await db.query("SELECT to_regclass('public.tiered_post_votes') AS votes, to_regclass('public.user_identity_map') AS identity_map")).rows).toEqual([{ votes: "tiered_post_votes", identity_map: "user_identity_map" }]);
       expect((await db.query("SELECT count(*)::int AS mapping_rows FROM public.user_identity_map")).rows).toEqual([{ mapping_rows: 0 }]);
