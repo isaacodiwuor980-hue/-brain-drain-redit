@@ -126,6 +126,15 @@ router.post(
   requireServerFeature("following_feed_v1"),
   async (req, res) => {
     const targetUserId = typeof req.body?.userId === "string" ? req.body.userId : "";
+    const desiredFollowing = req.body?.following === undefined ? true : req.body.following;
+    if (Object.keys(req.body ?? {}).some((key) => !["userId", "following"].includes(key))) {
+      res.status(400).json({ error: "Invalid follow request", code: "INVALID_FOLLOW_REQUEST" });
+      return;
+    }
+    if (typeof desiredFollowing !== "boolean") {
+      res.status(400).json({ error: "Invalid follow state", code: "INVALID_FOLLOW_STATE" });
+      return;
+    }
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetUserId)) {
       res.status(400).json({ error: "Invalid follow target", code: "INVALID_FOLLOW_TARGET" });
       return;
@@ -134,18 +143,18 @@ router.post(
       const result = await supabase.rpc<unknown>("set_user_follow_v1", {
         p_follower_id: req.mappedUserId,
         p_following_id: targetUserId,
-        p_follow: true,
+        p_follow: desiredFollowing,
       });
       if (
         !result || typeof result !== "object" || Array.isArray(result) ||
         (result as Record<string, unknown>).followerId !== req.mappedUserId ||
         (result as Record<string, unknown>).followingId !== targetUserId ||
-        (result as Record<string, unknown>).isFollowing !== true
+        (result as Record<string, unknown>).isFollowing !== desiredFollowing
       ) {
         res.status(503).json({ error: "Follow result unavailable" });
         return;
       }
-      res.status(200).json({ userId: targetUserId, isFollowing: true });
+      res.status(200).json({ userId: targetUserId, isFollowing: desiredFollowing });
     } catch (error) {
       if (error instanceof SupabaseError && typeof error.body === "string") {
         try {
