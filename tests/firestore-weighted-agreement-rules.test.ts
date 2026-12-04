@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const rules = readFileSync(fileURLToPath(new URL("../../firestore.rules", import.meta.url)), "utf8");
+const rules = readFileSync(fileURLToPath(new URL("../firestore.rules", import.meta.url)), "utf8");
 
 describe("Firestore private weighted agreement rules", () => {
   it("allows only the owner to get a post position and denies list/update", () => {
