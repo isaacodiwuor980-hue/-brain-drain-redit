@@ -174,6 +174,10 @@ export interface Comment {
   localOwnerId?: string;
   /** Shared comment delivery state; uncertain writes are never auto-replayed. */
   deliveryState?: "shared" | "device_only" | "pending_verification";
+  /** Server-derived ownership permissions for shared Supabase comments. */
+  isOwn?: boolean;
+  isPostAuthor?: boolean;
+  myVoteTier?: "mouth" | "lunch" | "house" | "life";
   content: string;
   reactions: Record<string, number>;
   createdAt: number;
