@@ -6,8 +6,10 @@ const db = vi.hoisted(() => ({
   getOne: vi.fn(),
 }));
 const provision = vi.hoisted(() => ({ provisionFirebaseIdentity: vi.fn() }));
+const settings = vi.hoisted(() => ({ features: { identityProvisioningEnabled: true } }));
 vi.mock("../lib/supabase", () => ({ supabase: db }));
 vi.mock("../lib/identity-provisioning", () => provision);
+vi.mock("../lib/config", () => ({ config: settings }));
 
 import { lookupMappedIdentity, requireMappedIdentity } from "./identity-map";
 
