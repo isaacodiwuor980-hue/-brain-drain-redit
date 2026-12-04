@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const mock = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), request: vi.fn() }));
-vi.mock("../api-client", () => ({ api: mock }));
+vi.mock("../api-client", () => ({
+  api: mock,
+  ApiError: class MockApiError extends Error {
+    constructor(message: string, public status: number, public body?: unknown) {
+      super(message);
+    }
+  },
+}));
 
 import { ApiError } from "../api-client";
 import {
