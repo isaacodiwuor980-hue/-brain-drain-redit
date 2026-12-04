@@ -254,8 +254,6 @@ export function useComments(postId?: string) {
 
   const voteComment = (args: { id: string; postId: string; direction: "up" | "down"; tier?: "mouth" | "lunch" | "house" | "life" }) =>
     votingAvailable() ? voteCommentMutation({ ...args, tier: args.tier ?? "mouth" }) : Promise.reject(new Error("Voting temporarily unavailable"));
-  const voteHouse = (args: { id: string; postId: string }) => voteCommentMutation({ ...args, direction: "up", tier: "house" });
-  const voteMouth = (args: { id: string; postId: string }) => voteCommentMutation({ ...args, direction: "up", tier: "mouth" });
   /**
    * Pin a single reply per thread — the post author anchors the "definitive"
    * answer that drives long-running engagement. Pinning a new reply in a
@@ -368,8 +366,6 @@ export function useComments(postId?: string) {
     buildCommentTree,
     addComment,
     voteComment,
-    voteHouse,
-    voteMouth,
     pinReply,
     editComment,
     deleteComment,
