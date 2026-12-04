@@ -94,17 +94,13 @@ export function PostCard({
   const isUpvoted = votesEnabled && post.myVote?.direction === "upvote";
   const isDownvoted = votesEnabled && post.myVote?.direction === "downvote";
   const selectedVoteTier = post.myVote?.tier ?? null;
+  const currentUserId = user?.uid ?? user?.id ?? "guest";
   const { profile, updateProfile } = useProfile();
   const { boards, createBoard, addPin } = useBoards(profile?.id ?? undefined);
   const { addPost } = useSocial();
   const { communities } = useCommunities();
   const { addConversation, addMessage } = useMessages();
-  const isUpvoted = votesEnabled && Boolean(
-    post.userReactions?.upvote?.includes(currentUserId) ||
-    post.userReactions?.like?.includes(currentUserId) ||
-    post.userReactions?.love?.includes(currentUserId),
-  );
-  const isDownvoted = votesEnabled && (post.userReactions?.downvote?.includes(currentUserId) || false);
+
 
   const isBookmarked = profile?.bookmarkedPostIds?.includes(post.id) || false;
 
