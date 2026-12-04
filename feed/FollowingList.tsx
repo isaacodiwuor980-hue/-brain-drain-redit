@@ -4,7 +4,7 @@ import { useFollowingUsers, useUnfollowUser } from "@/hooks/use-discover";
 import { Loader2, UserMinus, Users } from "lucide-react";
 
 export function FollowingList() {
-  const { data = [], isLoading, error } = useFollowingUsers();
+  const { data = [], isLoading, error, isFeatureEnabled } = useFollowingUsers();
   const unfollow = useUnfollowUser();
   const errorCode = (error as (Error & { code?: string }) | null)?.code;
   const errorStatus = (error as (Error & { status?: number }) | null)?.status;
@@ -20,6 +20,10 @@ export function FollowingList() {
         <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin" /> Loading your Following list…
         </div>
+      ) : !isFeatureEnabled ? (
+        <p role="status" className="py-3 text-sm text-muted-foreground">
+          Following management is not enabled on this deployment yet.
+        </p>
       ) : error ? (
         <p role="status" className="py-3 text-sm text-muted-foreground">
           {errorCode === "FEATURE_DISABLED" || errorStatus === 404
