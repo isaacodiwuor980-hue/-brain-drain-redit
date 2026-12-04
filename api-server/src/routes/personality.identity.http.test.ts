@@ -16,28 +16,28 @@ afterAll(async () => { await new Promise<void>((resolve, reject) => server.close
 beforeEach(() => {
   vi.clearAllMocks(); db.isConfigured.mockReturnValue(true); db.insert.mockResolvedValue(undefined);
   db.getOne.mockImplementation(async (table: string, opts: { filters: Record<string, string> }) => {
-    if (table === "user_identity_map") return opts.filters.firebase_subject === "eq.alice" ? { supabase_uid: a } : opts.filters.firebase_subject === "eq.bob" ? { supabase_uid: b } : null;
+    
     if (table === "personality_results" && opts.filters.user_id === `eq.${a}`) return { id: "a-result", extraversion: "3", agreeableness: "3", conscientiousness: "3", neuroticism: "3", openness: "3", test_version: "bfi-10", created_at: "2025-01-01" };
     return null;
   });
 });
 const headers = (user: string) => ({ authorization: `Bearer ${user}`, "content-type": "application/json" });
 const responses = { e1: 3, e2r: 3, a1: 3, a2r: 3, c1: 3, c2r: 3, n1: 3, n2r: 3, o1: 3, o2r: 3 };
-describe("personality mapped identity (mocked auth and storage)", () => {
-  it("stores results for the mapped user", async () => {
-    expect((await fetch(`${base}/api/personality/submit`, { method: "POST", headers: headers("alice"), body: JSON.stringify({ responses, userId: b }) })).status).toBe(200);
+describe("personality Supabase user identity (mocked auth and storage)", () => {
+  it("stores results for the authenticated user", async () => {
+    expect((await fetch(`${base}/api/personality/submit`, { method: "POST", headers: headers(a), body: JSON.stringify({ responses, userId: b }) })).status).toBe(200);
     expect(db.insert).toHaveBeenCalledWith("personality_results", expect.objectContaining({ user_id: a }));
   });
-  it("rejects unmapped users without reading or writing results", async () => {
+  it("rejects unauthenticated users without reading or writing results", async () => {
     for (const [path, method] of [["/personality", "GET"], ["/personality/submit", "POST"]] as const) {
-      const r = await fetch(`${base}/api${path}`, { method, headers: headers("unknown"), ...(method === "POST" ? { body: JSON.stringify({ responses }) } : {}) });
-      expect(r.status).toBe(403); expect(await r.json()).toEqual({ error: "Identity mapping required" });
+      const r = await fetch(`${base}/api${path}`, { method, headers: headers("not-a-uuid"), ...(method === "POST" ? { body: JSON.stringify({ responses }) } : {}) });
+      expect(r.status).toBe(403); expect(await r.json()).toEqual({ error: "Authenticated Supabase user required" });
     }
-    expect(db.insert).not.toHaveBeenCalled(); expect(db.getOne.mock.calls.every(c => c[0] === "user_identity_map")).toBe(true);
+    expect(db.insert).not.toHaveBeenCalled(); expect(db.getOne).not.toHaveBeenCalled();
   });
   it("scopes each result read to the caller and does not expose another user", async () => {
     const own = await fetch(`${base}/api/personality`, { headers: headers("alice") }); expect((await own.json()).id).toBe("a-result");
-    const other = await fetch(`${base}/api/personality?userId=${a}`, { headers: headers("bob") }); expect(await other.json()).toBeNull();
+    const other = await fetch(`${base}/api/personality?userId=${a}`, { headers: headers(b) }); expect(await other.json()).toBeNull();
     expect(db.getOne).toHaveBeenCalledWith("personality_results", expect.objectContaining({ filters: { user_id: `eq.${b}` } }));
   });
 });
