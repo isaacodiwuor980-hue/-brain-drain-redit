@@ -4,6 +4,7 @@ import type { Server } from "node:http";
 
 const state = vi.hoisted(() => ({
   enabled: true,
+  dbFlagEnabled: true,
   configured: true,
   get: vi.fn(),
   getOne: vi.fn(),
@@ -84,11 +85,13 @@ afterAll(async () => {
 beforeEach(() => {
   vi.clearAllMocks();
   state.enabled = true;
+  state.dbFlagEnabled = true;
   state.configured = true;
   state.mappedId = mappedUser;
   state.lookup.mockResolvedValue(mappedUser);
   state.getOne.mockImplementation(async (table: string) => {
-    if (table === "posts") return post;
+    if (table === "server_feature_flags") return { enabled: state.dbFlagEnabled };
+    if (table === "posts") return { ...post, user_id: "00000000-0000-4000-8000-000000000002" };
     if (table === "profiles") return { id: mappedUser, display_name: "Mapped Member", avatar_url: "https://example.test/avatar.png" };
     return null;
   });
@@ -116,11 +119,21 @@ beforeEach(() => {
 });
 
 describe("Supabase shared comment routes", () => {
-  it("keeps shared comments disabled by default and returns 503 before querying Supabase", async () => {
+  it("keeps shared comments disabled when the deployment gate is off", async () => {
     state.enabled = false;
     const response = await fetch(`${baseUrl}/api/posts/post-1/comments`);
-    expect(response.status).toBe(503);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ code: "FEATURE_DISABLED" });
     expect(state.getOne).not.toHaveBeenCalled();
+    expect(state.get).not.toHaveBeenCalled();
+  });
+
+  it("keeps shared comments disabled when the database gate is off", async () => {
+    state.dbFlagEnabled = false;
+    const response = await fetch(`${baseUrl}/api/posts/post-1/comments`);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ code: "FEATURE_DISABLED" });
+    expect(state.getOne).toHaveBeenCalledTimes(1);
     expect(state.get).not.toHaveBeenCalled();
   });
 
