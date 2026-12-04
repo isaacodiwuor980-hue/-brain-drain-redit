@@ -34,7 +34,7 @@ export async function createPostComment(
   const response = await api.post<{ comment: SharedComment }>(
     `/api/posts/${encodeURIComponent(postId)}/comments`,
     input,
-    { headers: { Authorization: `Bearer ${authToken}` } },
+    { headers: { Authorization: `Bearer ${authToken}` }, retries: 0 },
   );
   if (!response?.comment || response.comment.postId !== postId) {
     throw new Error("Invalid shared comment response");

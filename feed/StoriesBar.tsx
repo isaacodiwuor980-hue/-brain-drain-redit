@@ -335,7 +335,7 @@ export function StoriesBar() {
       setSelectedBrainId("none");
       setPublishPublic(false);
       if (savedStory.deliveryState === "shared") {
-        toast({ title: "Story shared", description: "Your public Story is available to other people for 24 hours." });
+        toast({ title: "Story shared", description: "Your public Story is visible in the feed for 24 hours; uploaded files remain accessible by their public download links until deleted." });
       } else if (savedStory.deliveryState === "pending_verification") {
         toast({ title: "Story pending verification", description: "The connection was interrupted after sending. It was not sent again. Check the Story before retrying." });
       } else {
@@ -472,10 +472,10 @@ export function StoriesBar() {
             <div className="space-y-2">
               <Label>What's on your mind?</Label>
               <textarea aria-label="Note text" value={noteContent} onChange={e => setNoteContent(e.target.value)} placeholder="Share a note..." maxLength={2000} rows={4} className="w-full rounded-md border bg-background p-3 text-sm" />
-              <p className="text-xs text-muted-foreground">Stories expire after 24 hours. Attachments are stored on this device unless you explicitly choose public sharing.</p>
+              <p className="text-xs text-muted-foreground">Story entries leave the feed after 24 hours. Public uploads use bearer download links and are not automatically deleted yet; only share files you are comfortable making publicly accessible.</p>
               <label className="flex items-start gap-2 rounded-lg border p-3 text-sm cursor-pointer">
                 <input type="checkbox" checked={publishPublic} onChange={(event) => setPublishPublic(event.target.checked)} className="mt-0.5" />
-                <span><strong>Share this Story publicly</strong><span className="block text-xs text-muted-foreground">Anyone with access to the Stories feed can view this Story and its attachments for 24 hours. Your name and profile photo are included.</span></span>
+                <span><strong>Share this Story publicly</strong><span className="block text-xs text-muted-foreground">Anyone can view this Story and open its uploaded media. The Story entry expires after 24 hours, but uploaded files are not automatically deleted yet. Your name and profile photo are included.</span></span>
               </label>
             </div>
             <div className="space-y-3 rounded-xl border p-3">

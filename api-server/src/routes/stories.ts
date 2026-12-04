@@ -58,6 +58,29 @@ interface StoryDocument extends Record<string, unknown> {
   attachments: Array<z.infer<typeof AttachmentSchema>>;
 }
 
+function isPublicStoryMediaUrl(value: string, ownerId: string, storyId: string): boolean {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.hostname !== "firebasestorage.googleapis.com") return false;
+    const objectMarker = "/o/";
+    const markerIndex = url.pathname.indexOf(objectMarker);
+    if (markerIndex < 0) return false;
+    const objectPath = decodeURIComponent(url.pathname.slice(markerIndex + objectMarker.length));
+    return objectPath.startsWith(`stories/${ownerId}/${storyId}/`);
+  } catch {
+    return false;
+  }
+}
+
+function isSafeStoryLink(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
 function safeStory(id: string, data: Record<string, unknown>) {
   if (
     data.isPublic !== true ||
@@ -69,6 +92,7 @@ function safeStory(id: string, data: Record<string, unknown>) {
     typeof data.expiresAt !== "number" ||
     data.expiresAt <= Date.now()
   ) return null;
+  if (typeof data.mediaUrl === "string" && !isPublicStoryMediaUrl(data.mediaUrl, data.authorId, id)) return null;
   const attachments = Array.isArray(data.attachments) ? data.attachments.filter((item) => {
     if (!item || typeof item !== "object" || Array.isArray(item)) return false;
     const attachment = item as Record<string, unknown>;
@@ -76,7 +100,12 @@ function safeStory(id: string, data: Record<string, unknown>) {
       && typeof attachment.kind === "string"
       && ["image", "file", "html", "link", "text", "video"].includes(attachment.kind)
       && typeof attachment.url === "string"
-      && attachment.url.length <= 4096;
+      && attachment.url.length <= 4096
+      && (attachment.kind === "link"
+        ? isSafeStoryLink(attachment.url)
+        : ["image", "file", "video"].includes(attachment.kind)
+          ? isPublicStoryMediaUrl(attachment.url, data.authorId as string, id)
+          : true);
   }) : [];
   return {
     id,
@@ -139,7 +168,7 @@ router.post("/stories", requireAuth, async (req, res) => {
     } else if (["image", "file", "video"].includes(attachment.kind)) {
       try {
         const url = new URL(attachment.url);
-        if (url.protocol !== "https:" || url.hostname !== storageHost || !url.pathname.includes("/o/stories%2F")) {
+        if (!isPublicStoryMediaUrl(attachment.url, user.uid, parsed.data.id) || url.hostname !== storageHost) {
           res.status(400).json({ error: "Media must use this application's Firebase Storage uploads" }); return;
         }
       } catch {
@@ -148,6 +177,9 @@ router.post("/stories", requireAuth, async (req, res) => {
     }
   }
 
+  if (parsed.data.mediaUrl && !isPublicStoryMediaUrl(parsed.data.mediaUrl, user.uid, parsed.data.id)) {
+    res.status(400).json({ error: "Media must be uploaded to this Story's Firebase Storage folder." }); return;
+  }
   const now = Date.now();
   const data: StoryDocument = {
     authorId: user.uid,
