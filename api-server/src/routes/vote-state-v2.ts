@@ -8,7 +8,6 @@ import { requireServerFeature } from "../middleware/server-feature-flag";
 
 const router: IRouter = Router();
 const SafeId = z.string().min(1).max(120).regex(/^[A-Za-z0-9_-]+$/);
-const TargetType = z.enum(["post", "comment"]);
 const Direction = z.enum(["upvote", "downvote"]);
 const Tier = z.enum(["mouth", "lunch", "house", "life"]);
 
