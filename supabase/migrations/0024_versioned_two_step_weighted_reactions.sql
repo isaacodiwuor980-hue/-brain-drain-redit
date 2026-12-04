@@ -130,7 +130,13 @@ BEGIN
       AND user_id = p_user_id
       AND reaction_type IN ('upvote', 'downvote');
 
-  IF v_count > 1 OR (v_count = 1 AND v_source IS DISTINCT FROM 'explicit_choice') THEN
+  IF v_count > 1 OR (
+    v_count = 1 AND (
+      v_source IS DISTINCT FROM 'explicit_choice'
+      OR v_tier IS NULL
+      OR v_tier NOT IN ('mouth', 'lunch', 'house', 'life')
+    )
+  ) THEN
     RETURN jsonb_build_object(
       'targetType', p_target_type,
       'targetId', p_target_id,
@@ -265,7 +271,13 @@ BEGIN
       AND user_id = p_user_id
       AND reaction_type IN ('upvote', 'downvote');
 
-  IF v_existing_count > 1 OR (v_existing_count = 1 AND v_existing_source IS DISTINCT FROM 'explicit_choice') THEN
+  IF v_existing_count > 1 OR (
+    v_existing_count = 1 AND (
+      v_existing_source IS DISTINCT FROM 'explicit_choice'
+      OR v_existing_tier IS NULL
+      OR v_existing_tier NOT IN ('mouth', 'lunch', 'house', 'life')
+    )
+  ) THEN
     RAISE EXCEPTION 'Existing vote requires review' USING ERRCODE = '23514';
   END IF;
 
@@ -273,7 +285,7 @@ BEGIN
   -- Either change requires a separate removal operation before selection.
   IF v_existing_count = 1
      AND p_desired_direction IS NOT NULL
-     AND (v_existing_direction <> p_desired_direction OR v_existing_tier <> p_desired_tier) THEN
+     AND (v_existing_direction IS DISTINCT FROM p_desired_direction OR v_existing_tier IS DISTINCT FROM p_desired_tier) THEN
     RAISE EXCEPTION 'Remove your current position before selecting another' USING ERRCODE = '23514';
   END IF;
 
