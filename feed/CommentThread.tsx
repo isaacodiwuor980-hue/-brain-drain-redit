@@ -20,8 +20,6 @@ import {
   ArrowDownUp,
   ArrowBigUp,
   ArrowBigDown,
-  Landmark,
-  Users,
   Link as LinkIcon,
 } from "lucide-react";
 import {
@@ -34,10 +32,13 @@ import {
 import { formatDistanceToNow } from "date-fns";
 import { triggerHaptic } from "@/lib/device";
 import { Comment } from "@/lib/types";
+import { useWeightedCommentVote } from "@/hooks/use-weighted-post-vote";
+import type { WeightedVoteDirection, WeightedVoteTier } from "@/lib/api/weighted-votes";
+import { weightedPostVotingAvailable } from "@/lib/weighted-vote-availability";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { computeCommentRank } from "@/lib/hive-mind";
 import { useAuth } from "@/components/auth/AuthContext";
 import { displayNameOr, userIdOr } from "@/lib/user-data";
-import { votingAvailable } from "@/lib/vote-availability";
 import { visibleCommentsWhilePrivacyUnverified } from "@/lib/confidential-comment-safety";
 
 interface CommentThreadProps {
@@ -47,6 +48,113 @@ interface CommentThreadProps {
 }
 
 type SortMode = "gravity" | "newest" | "top" | "controversial" | "qa";
+
+function CommentVoteControls({ commentId }: { commentId: string }) {
+  const vote = useWeightedCommentVote(commentId);
+  const [pendingDirection, setPendingDirection] = useState<WeightedVoteDirection | null>(null);
+  const current = vote.state?.reaction ?? null;
+
+  return (
+    <>
+      <div className="flex items-center gap-0.5 rounded-full bg-muted/30 py-0.5 px-0.5">
+        <Button
+          variant="ghost"
+          size="sm"
+          className={`h-6 w-6 p-0 rounded-full active:scale-90 ${current?.direction === "upvote" ? "text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20" : "text-muted-foreground hover:text-emerald-500 hover:bg-emerald-500/10"}`}
+          onClick={() => { triggerHaptic("light"); setPendingDirection("upvote"); }}
+          aria-label="Support comment"
+          disabled={!vote.isAvailable || vote.isSubmitting}
+          aria-pressed={current?.direction === "upvote"}
+          title={!vote.isAvailable ? "Weighted voting is temporarily unavailable" : undefined}
+        >
+          <ArrowBigUp className={`w-3.5 h-3.5 ${current?.direction === "upvote" ? "fill-current" : ""}`} />
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          className={`h-6 w-6 p-0 rounded-full active:scale-90 ${current?.direction === "downvote" ? "text-red-500 bg-red-500/10 hover:bg-red-500/20" : "text-muted-foreground hover:text-red-500 hover:bg-red-500/10"}`}
+          onClick={() => { triggerHaptic("light"); setPendingDirection("downvote"); }}
+          aria-label="Challenge comment"
+          disabled={!vote.isAvailable || vote.isSubmitting}
+          aria-pressed={current?.direction === "downvote"}
+          title={!vote.isAvailable ? "Weighted voting is temporarily unavailable" : undefined}
+        >
+          <ArrowBigDown className={`w-3.5 h-3.5 ${current?.direction === "downvote" ? "fill-current" : ""}`} />
+        </Button>
+      </div>
+      <Dialog open={pendingDirection !== null} onOpenChange={(open) => { if (!open) setPendingDirection(null); }}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{pendingDirection === "upvote" ? "Support this reply" : "Challenge this reply"}</DialogTitle>
+            <DialogDescription>
+              Choose Mouth, Lunch, House or Life. Remove your current position before changing its direction or tier.
+            </DialogDescription>
+          </DialogHeader>
+          {vote.isNeedsReview ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              This reply's legacy vote needs reconciliation. No new position can be submitted.
+            </p>
+          ) : current ? (
+            <div className="space-y-3">
+              <p className="text-sm text-muted-foreground">
+                Your current position is {current.direction} at the {current.tier} tier.
+              </p>
+              <Button
+                className="w-full"
+                variant="outline"
+                disabled={vote.isSubmitting}
+                onClick={async () => {
+                  try {
+                    await vote.submit({ direction: null, tier: null });
+                    setPendingDirection(null);
+                  } catch {
+                    // The vote hook presents the server-confirmed failure.
+                  }
+                }}
+              >
+                {vote.isSubmitting ? "Removing…" : "Remove current position"}
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {([
+                ["mouth", "Mouth", "Lightest-weight signal"],
+                ["lunch", "Lunch", "Moderate-weight signal"],
+                ["house", "House", "Strong-weight signal"],
+                ["life", "Life", "Highest-weight signal"],
+              ] as const).map(([tier, title, description]) => (
+                <Button
+                  key={tier}
+                  className="w-full h-auto justify-between py-3"
+                  variant="outline"
+                  disabled={!pendingDirection || !vote.isAvailable || vote.isSubmitting}
+                  onClick={async () => {
+                    if (!pendingDirection) return;
+                    try {
+                      await vote.submit({ direction: pendingDirection, tier: tier as WeightedVoteTier });
+                      triggerHaptic("success");
+                      setPendingDirection(null);
+                    } catch {
+                      // The vote hook presents the server-confirmed failure.
+                    }
+                  }}
+                >
+                  <span className="flex flex-col items-start">
+                    <span className="font-semibold">{title}</span>
+                    <span className="text-xs text-muted-foreground">{description}</span>
+                  </span>
+                </Button>
+              ))}
+            </div>
+          )}
+          {!vote.isAvailable && !vote.isLoading ? (
+            <p className="text-xs text-muted-foreground">Weighted voting is not enabled for this deployment.</p>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
 
 /**
  * CommentThread — unified thread (4-river system removed).
@@ -75,7 +183,7 @@ export function CommentThread({
   postAuthorId,
   currentUserId: currentUserIdProp,
 }: CommentThreadProps) {
-  const votesEnabled = votingAvailable();
+  const votesEnabled = weightedPostVotingAvailable();
   // Phase 2: real user identity. Falls back to "me" for guest mode.
   const { user } = useAuth();
   const currentUserId = currentUserIdProp ?? userIdOr(user);
@@ -86,9 +194,6 @@ export function CommentThread({
     isLoadingComments,
     buildCommentTree,
     addComment,
-    voteComment,
-    voteHouse,
-    voteMouth,
     pinReply,
     editComment,
     deleteComment,
@@ -346,53 +451,7 @@ export function CommentThread({
             <div className="flex items-center justify-between pt-1.5 pb-0.5 -ml-2 gap-2">
               <div className="flex items-center gap-1.5 flex-wrap">
                 {/* Vote controls omit visible totals; this is not an API privacy boundary. */}
-                <div className="flex items-center gap-0.5 rounded-full bg-muted/30 py-0.5 px-0.5">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className={`h-6 w-6 p-0 rounded-full active:scale-90 ${votesEnabled && node.myVote === "up" ? "text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20" : "text-muted-foreground hover:text-emerald-500 hover:bg-emerald-500/10"}`}
-                    onClick={() => { triggerHaptic("light"); void voteComment({ id: node.id, direction: "up", postId }).catch((e) => toast({ title: "Couldn't vote", description: e instanceof Error ? e.message : "", variant: "destructive" })); }}
-                    aria-label={votesEnabled ? "Upvote" : "Voting temporarily unavailable"}
-                    disabled={!votesEnabled}
-                    title={!votesEnabled ? "Voting temporarily unavailable" : undefined}
-                    aria-pressed={votesEnabled && node.myVote === "up"}
-                  >
-                    <ArrowBigUp className={`w-3.5 h-3.5 ${votesEnabled && node.myVote === "up" ? "fill-current" : ""}`} />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className={`h-6 w-6 p-0 rounded-full active:scale-90 ${votesEnabled && node.myVote === "down" ? "text-red-500 bg-red-500/10 hover:bg-red-500/20" : "text-muted-foreground hover:text-red-500 hover:bg-red-500/10"}`}
-                    onClick={() => { triggerHaptic("light"); void voteComment({ id: node.id, direction: "down", postId }).catch((e) => toast({ title: "Couldn't vote", description: e instanceof Error ? e.message : "", variant: "destructive" })); }}
-                    aria-label={votesEnabled ? "Downvote" : "Voting temporarily unavailable"}
-                    disabled={!votesEnabled}
-                    title={!votesEnabled ? "Voting temporarily unavailable" : undefined}
-                    aria-pressed={votesEnabled && node.myVote === "down"}
-                  >
-                    <ArrowBigDown className={`w-3.5 h-3.5 ${votesEnabled && node.myVote === "down" ? "fill-current" : ""}`} />
-                  </Button>
-                </div>
-                {/* House / Mouth classification votes — rivers made emergent:
-                    readers classify each comment instead of the author
-                    declaring a stream at entry. Mutually exclusive. */}
-                <Button variant="ghost" size="sm" className={`h-7 px-2 gap-1.5 rounded-full transition-all active:scale-90 ${votesEnabled && node.myHouseVote ? "text-indigo-500 bg-indigo-500/10 hover:bg-indigo-500/20" : "text-muted-foreground hover:text-indigo-500 hover:bg-muted/50"}`}
-                  disabled={!votesEnabled}
-                  title={votesEnabled ? "House view — institutional / verifiable evidence" : "Voting temporarily unavailable"}
-                  onClick={() => { triggerHaptic("light"); void voteHouse({ id: node.id, postId }).catch((e) => toast({ title: "Couldn't vote", description: e instanceof Error ? e.message : "", variant: "destructive" })); }}
-                  aria-label="House view vote"
-                  aria-pressed={votesEnabled && !!node.myHouseVote}
-                >
-                  <Landmark className="w-3.5 h-3.5" />
-                </Button>
-                <Button variant="ghost" size="sm" className={`h-7 px-2 gap-1.5 rounded-full transition-all active:scale-90 ${votesEnabled && node.myMouthVote ? "text-orange-500 bg-orange-500/10 hover:bg-orange-500/20" : "text-muted-foreground hover:text-orange-500 hover:bg-muted/50"}`}
-                  disabled={!votesEnabled}
-                  title={votesEnabled ? "Word of mouth — crowd sentiment / lived experience" : "Voting temporarily unavailable"}
-                  onClick={() => { triggerHaptic("light"); void voteMouth({ id: node.id, postId }).catch((e) => toast({ title: "Couldn't vote", description: e instanceof Error ? e.message : "", variant: "destructive" })); }}
-                  aria-label="Word of mouth vote"
-                  aria-pressed={votesEnabled && !!node.myMouthVote}
-                >
-                  <Users className="w-3.5 h-3.5" />
-                </Button>
+                <CommentVoteControls commentId={node.id} />
                 <Button variant="ghost" size="sm" className="h-7 px-2.5 text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-full active:scale-90"
                   onClick={() => { triggerHaptic("selection"); setReplyToId(isReplying ? null : node.id); setIsConfidentialReply(false); if (isEditing) cancelEdit(); }}>
                   <MessageCircle className="w-3.5 h-3.5" />
@@ -481,7 +540,7 @@ export function CommentThread({
   return (
     <div className="pt-4">
       <p className="text-xs text-muted-foreground mb-2">Confidential replies are unavailable. Existing confidential replies remain stored but are hidden here.</p>
-      <p role="status" className="text-xs text-muted-foreground mb-3">Replies are saved on this device only. They are not shared with other readers while server comments are unavailable.</p>
+      <p role="status" className="text-xs text-muted-foreground mb-3">Replies marked “Device only” are visible only on this device. Shared replies are stored on the server when the shared-comments service is enabled.</p>
       {/* Sort toggle */}
       {visibleComments.length > 1 && (
         <div className="flex items-center justify-end mb-2">
