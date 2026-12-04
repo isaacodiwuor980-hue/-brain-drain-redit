@@ -28,6 +28,7 @@ describe("settings local data controls", () => {
     expect(section?.querySelector('[data-testid="people-you-may-know"]')).not.toBeNull();
     expect(section?.querySelector('[data-testid="contact-discovery"]')).not.toBeNull();
     expect(section?.querySelector('[data-testid="gmail-discovery"]')).not.toBeNull();
+    expect(section?.querySelector('[data-testid="following-list"]')).not.toBeNull();
   });
   it("discloses local-only scope and cancels destructive clear when declined", async () => {
     await act(async () => root.render(<SettingsPage />));
