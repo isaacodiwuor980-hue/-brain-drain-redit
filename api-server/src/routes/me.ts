@@ -1,10 +1,11 @@
 import { Router, type IRouter } from "express";
 import { requireAuth } from "../middleware/auth";
-import { mappedIdentity } from "../middleware/identity-map";
+import { requireMappedIdentity } from "../middleware/identity-map";
 
 const router: IRouter = Router();
-// Only expose the caller's mapped UUID; do not fall back to a guessed ID.
-router.get("/me", (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); }, requireAuth, mappedIdentity(401), (req, res) => {
+// A verified Firebase account without an approved Supabase mapping is
+// authenticated but not authorized for Supabase-owned resources (403).
+router.get("/me", (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); }, requireAuth, requireMappedIdentity, (req, res) => {
   res.json({ uid: req.mappedUserId, mapped: true });
 });
 export default router;
