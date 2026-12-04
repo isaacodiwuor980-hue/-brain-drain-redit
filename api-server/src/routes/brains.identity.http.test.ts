@@ -28,16 +28,7 @@ beforeAll(async () => {
 afterAll(async () => { await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve())); });
 beforeEach(() => {
   vi.clearAllMocks(); db.isConfigured.mockReturnValue(true);
-  db.getOne.mockImplementation(async (table: string, options: { filters: Record<string, string> }) => {
-    if (table === "user_identity_map") {
-      if (options.filters.firebase_subject === "eq.alice") return { supabase_uid: a };
-      if (options.filters.firebase_subject === "eq.bob") return { supabase_uid: b };
-      if (options.filters.firebase_subject === "eq.unavailable") throw new Error("db");
-      return null;
-    }
-    if (table === "brains") return brain;
-    return null;
-  });
+  db.getOne.mockImplementation(async (table: string) => table === "brains" ? brain : null);
   db.get.mockResolvedValue([]); db.delete.mockResolvedValue(undefined); db.deleteMatchingIds.mockResolvedValue(["brain1"]);
   db.rpc.mockImplementation(async (name: string, args: {p_uid?: string; p_id?: string}) => {
     if (name === "read_brain_detail_v2") return args.p_uid === a ? { brain, nodes: [] } : null;
@@ -47,17 +38,17 @@ beforeEach(() => {
 const auth = (user: string) => ({ authorization: `Bearer ${user}` });
 async function save(user: string) { return fetch(`${base}/api/brains`, { method: "POST", headers: { ...auth(user), "content-type": "application/json" }, body: JSON.stringify({ brain: { id: "brain1", title: "Private" }, nodes: [] }) }); }
 describe("brain routes with mocked identity and database", () => {
-  it("pauses full-snapshot save even for mapped accounts", async () => {
-    expect((await save("alice")).status).toBe(503);
-    expect((await save("unknown")).status).toBe(503);
+  it("pauses full-snapshot save even for authenticated accounts", async () => {
+    expect((await save(a)).status).toBe(503);
+    expect((await save("not-a-uuid")).status).toBe(403);
     expect(db.rpc).not.toHaveBeenCalled();
     expect(db.getOne).not.toHaveBeenCalled();
   });
-  it("scopes private list to the mapped UUID", async () => {
-    const response = await fetch(`${base}/api/brains?mine=true`, { headers: auth("alice") });
+  it("scopes private list to the authenticated Supabase UUID", async () => {
+    const response = await fetch(`${base}/api/brains?mine=true`, { headers: auth(a) });
     expect(response.status).toBe(200);
     expect(db.get).toHaveBeenCalledWith("brains", expect.objectContaining({ filters: { author_id: `eq.${a}` } }));
-    expect((await fetch(`${base}/api/brains?mine=true`, { headers: auth("unknown") })).status).toBe(403);
+    expect((await fetch(`${base}/api/brains?mine=true`, { headers: auth("not-a-uuid") })).status).toBe(403);
   });
   it("does not return mismatched rows from a privileged list query", async () => {
     db.get.mockResolvedValueOnce([brain, {...brain, id:"public", is_public:true}]);
@@ -65,13 +56,13 @@ describe("brain routes with mocked identity and database", () => {
     expect(guest.status).toBe(502);
     expect(JSON.stringify(await guest.json())).not.toContain("Private");
     db.get.mockResolvedValueOnce([brain, {...brain, id:"other", author_id:b}]);
-    const owner = await fetch(`${base}/api/brains?mine=true`, {headers:auth("alice")});
+    const owner = await fetch(`${base}/api/brains?mine=true`, {headers:auth(a)});
     expect(owner.status).toBe(502);
     expect(JSON.stringify(await owner.json())).not.toContain("Private");
   });
   it("allows owner private read and blocks another user and guest", async () => {
-    expect((await fetch(`${base}/api/brains/brain1`, { headers: auth("alice") })).status).toBe(200);
-    expect((await fetch(`${base}/api/brains/brain1`, { headers: auth("bob") })).status).toBe(404);
+    expect((await fetch(`${base}/api/brains/brain1`, { headers: auth(a) })).status).toBe(200);
+    expect((await fetch(`${base}/api/brains/brain1`, { headers: auth(b) })).status).toBe(404);
     expect((await fetch(`${base}/api/brains/brain1`)).status).toBe(404);
   });
   it("uses the public-only atomic detail lookup for a guest", async () => {
@@ -90,21 +81,21 @@ describe("brain routes with mocked identity and database", () => {
   it("requires recent sign-in before brain deletion or any database lookup", async () => {
     const remove = (headers: Record<string, string>) => fetch(`${base}/api/brains/brain1`, {method: "DELETE", headers});
     expect((await remove({})).status).toBe(401);
-    expect((await remove({...auth("alice"), "x-test-auth-time": "missing"})).status).toBe(403);
-    expect((await remove({...auth("alice"), "x-test-auth-time": String(Math.floor(Date.now() / 1000) - 301)})).status).toBe(403);
-    expect((await remove({...auth("alice"), "x-test-auth-time": String(Math.floor(Date.now() / 1000) + 60)})).status).toBe(403);
+    expect((await remove({...auth(a), "x-test-auth-time": "missing"})).status).toBe(403);
+    expect((await remove({...auth(a), "x-test-auth-time": String(Math.floor(Date.now() / 1000) - 301)})).status).toBe(403);
+    expect((await remove({...auth(a), "x-test-auth-time": String(Math.floor(Date.now() / 1000) + 60)})).status).toBe(403);
     expect(db.getOne).not.toHaveBeenCalled(); expect(db.delete).not.toHaveBeenCalled(); expect(db.deleteMatchingIds).not.toHaveBeenCalled();
   });
   it("does not report a successful delete when ownership changes before the write", async () => {
     db.deleteMatchingIds.mockResolvedValueOnce([]);
-    const response = await fetch(`${base}/api/brains/brain1`, { method: "DELETE", headers: auth("alice") });
+    const response = await fetch(`${base}/api/brains/brain1`, { method: "DELETE", headers: auth(a) });
     expect(response.status).toBe(404);
     expect(db.deleteMatchingIds).toHaveBeenCalledWith("brains", { id: "brain1", author_id: a });
   });
-  it("only deletes for mapped owner and scopes the write", async () => {
-    expect((await fetch(`${base}/api/brains/brain1`, { method: "DELETE", headers: auth("bob") })).status).toBe(403);
+  it("only deletes for authenticated owner and scopes the write", async () => {
+    expect((await fetch(`${base}/api/brains/brain1`, { method: "DELETE", headers: auth(b) })).status).toBe(403);
     expect(db.deleteMatchingIds).not.toHaveBeenCalled();
-    expect((await fetch(`${base}/api/brains/brain1`, { method: "DELETE", headers: auth("alice") })).status).toBe(204);
+    expect((await fetch(`${base}/api/brains/brain1`, { method: "DELETE", headers: auth(a) })).status).toBe(204);
     expect(db.deleteMatchingIds).toHaveBeenCalledWith("brains", { id: "brain1", author_id: a });
   });
 });
