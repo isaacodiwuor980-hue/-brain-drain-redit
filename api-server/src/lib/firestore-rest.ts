@@ -102,16 +102,15 @@ function toDocument<T extends Record<string, unknown>>(document: FirestoreWireDo
 
 async function requestJson<T>(
   url: string,
-  token: string,
+  token: string | undefined,
   init: RequestInit,
 ): Promise<T> {
-  if (!token) throw new FirestoreRestError(401, "Authentication required");
   let response: Response;
   try {
     response = await fetch(url, {
       ...init,
       headers: {
-        Authorization: `Bearer ${token}`,
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
         "Content-Type": "application/json",
         ...init.headers,
       },
@@ -148,6 +147,30 @@ export async function listFirestoreSubcollection<T extends Record<string, unknow
         from: [{ collectionId }],
         orderBy: [{ field: { fieldPath: "createdAt" }, direction: "ASCENDING" }],
         limit,
+      },
+    }),
+  });
+  return result.filter((row) => row.document).map((row) => toDocument<T>(row.document!));
+}
+
+
+export async function queryFirestoreCollection<T extends Record<string, unknown>>(
+  collectionId: string,
+  structuredQuery: Record<string, unknown>,
+  token?: string,
+  parentDocumentPath?: string,
+): Promise<Array<FirestoreDocument<T>>> {
+  if (!/^[A-Za-z0-9_-]{1,100}$/.test(collectionId)) {
+    throw new FirestoreRestError(400, "Invalid Firestore collection");
+  }
+  const parentPath = parentDocumentPath ? `/${encodePath(parentDocumentPath)}` : "";
+  const url = `${firestoreRoot()}${parentPath}:runQuery`;
+  const result = await requestJson<Array<{ document?: FirestoreWireDocument }>>(url, token, {
+    method: "POST",
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId }],
+        ...structuredQuery,
       },
     }),
   });
