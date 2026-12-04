@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
   featureEnabled: true,
   mappedUser: "00000000-0000-4000-8000-000000000001",
   rpc: vi.fn(),
+  get: vi.fn(),
 }));
 
 vi.mock("../lib/config", () => ({
@@ -14,7 +15,7 @@ vi.mock("../lib/config", () => ({
 }));
 
 vi.mock("../lib/supabase", () => ({
-  supabase: { isConfigured: () => true, rpc: state.rpc },
+  supabase: { isConfigured: () => true, rpc: state.rpc, get: state.get },
   SupabaseError: class SupabaseError extends Error {
     constructor(message: string, public status: number, public body?: unknown) {
       super(message);
@@ -83,6 +84,17 @@ beforeEach(() => {
   state.featureEnabled = true;
   state.mappedUser = mappedUser;
   state.rpc.mockResolvedValue({ followerId: mappedUser, followingId: targetUser, isFollowing: true });
+  state.get.mockImplementation(async (table: string, options?: { filters?: Record<string, string> }) => {
+    if (table === "user_follows") return [{ following_id: targetUser }];
+    if (table === "profiles") return [{
+      id: targetUser,
+      username: "followed-person",
+      display_name: "Followed Person",
+      avatar_url: null,
+      follower_count: 7,
+    }];
+    return [];
+  });
 });
 
 async function request(headers: Record<string,string>, body: unknown) {
@@ -119,6 +131,53 @@ describe("UUID-native follow API", () => {
       p_following_id: targetUser,
       p_follow: true,
     });
+  });
+
+  it("requires both gates and a mapped identity for Following list reads", async () => {
+    state.followingEnabled = false;
+    const disabled = await fetch(`${baseUrl}/api/discover/following`, {
+      headers: { "x-firebase-subject": "alice" },
+    });
+    expect(disabled.status).toBe(404);
+    expect(state.get).not.toHaveBeenCalled();
+
+    state.followingEnabled = true;
+    state.featureEnabled = false;
+    const dbDisabled = await fetch(`${baseUrl}/api/discover/following`, {
+      headers: { "x-firebase-subject": "alice" },
+    });
+    expect(dbDisabled.status).toBe(404);
+    expect(state.get).not.toHaveBeenCalled();
+
+    state.featureEnabled = true;
+    state.mappedUser = "";
+    const unmapped = await fetch(`${baseUrl}/api/discover/following`, {
+      headers: { "x-firebase-subject": "alice" },
+    });
+    expect(unmapped.status).toBe(403);
+    expect(state.get).not.toHaveBeenCalled();
+  });
+
+  it("lists only accounts followed by the mapped caller", async () => {
+    const response = await fetch(`${baseUrl}/api/discover/following`, {
+      headers: { "x-firebase-subject": "alice" },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({
+      following: [{
+        id: targetUser,
+        username: "followed-person",
+        displayName: "Followed Person",
+        avatarUrl: null,
+        followerCount: 7,
+      }],
+      source: "supabase",
+    });
+    expect(state.get).toHaveBeenNthCalledWith(1, "user_follows", expect.objectContaining({
+      filters: { follower_id: `eq.${mappedUser}` },
+      limit: 501,
+    }));
   });
 
   it("supports desired-state unfollow through the same RPC", async () => {
