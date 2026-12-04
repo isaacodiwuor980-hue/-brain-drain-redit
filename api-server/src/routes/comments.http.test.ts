@@ -36,17 +36,7 @@ vi.mock("../middleware/auth", () => ({
   },
 }));
 
-vi.mock("../middleware/identity-map", () => ({
-  async lookupMappedIdentity(subject: string) {
-    return mock.maps.get(subject) ?? null;
-  },
-  requireMappedIdentity(req: express.Request, res: express.Response, next: express.NextFunction) {
-    const mapped = req.auth?.uid ? mock.maps.get(req.auth.uid) : null;
-    if (!mapped) { res.status(403).json({ error: "Identity mapping required" }); return; }
-    req.mappedUserId = mapped;
-    next();
-  },
-}));
+
 
 import router from "./comments";
 
