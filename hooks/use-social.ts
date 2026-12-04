@@ -21,7 +21,6 @@ import { ApiError } from "../lib/api-client";
 import { getAuthSession, getAuthToken } from "../lib/auth-token";
 import { env } from "../lib/env";
 import { queueOfflineAction } from "../lib/offline-sync";
-import { orderLiveFeed } from "../lib/tsrg/live-feed-gate";
 import { useOnlineStatus } from "./use-online-status";
 import { useToast } from "./use-toast";
 import { mayStartVote } from "../lib/online-vote-policy";
@@ -43,6 +42,7 @@ interface FeedPage {
   posts: Post[];
   hasMore: boolean;
   nextCursor?: FeedCursor | null;
+  ranking?: "chronological" | "tsrg_live_v1" | "chronological_fallback";
 }
 
 /**
@@ -90,7 +90,7 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
       // apiEnabled: empty base URL means SAME-ORIGIN (production serves /api
       // from this host) — see lib/env.ts. Local-only builds set VITE_LOCAL_ONLY=1.
       if (!env.apiEnabled) {
-        return { posts: [], hasMore: false };
+        return { posts: [], hasMore: false, ranking: "chronological" as const };
       }
 
       // Reset failure flag at the start of each attempt.
@@ -98,7 +98,14 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
       try {
         // B10: forward React Query's signal so switching modes/topics
         // cancels the in-flight request instead of racing it.
-        const response = await fetchFeed({ mode, topic: topicId, limit: PAGE_SIZE, cursor, signal });
+        const response = await fetchFeed({
+          mode,
+          topic: topicId,
+          limit: PAGE_SIZE,
+          cursor,
+          ranking: mode === "foryou" && env.features.tsrgLive ? "tsrg" : undefined,
+          signal,
+        });
         // Cloud fetch succeeded — clear any previously-surfaced failure.
         setFeedFailed(false);
         // Do not rewrite the unscoped device cache from a feed read. It may
@@ -108,9 +115,9 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
           // cache is the For-You universe (cold-start seeds, demo posts and
           // everything ever cached); merging it here would show content from
           // people the user does not follow.
-          return { posts: hideCachedVoteDetailsV1(response.posts), hasMore: response.hasMore, nextCursor: response.nextCursor };
+          return { posts: hideCachedVoteDetailsV1(response.posts), hasMore: response.hasMore, nextCursor: response.nextCursor, ranking: response.ranking ?? "chronological" };
         }
-        return { posts: hideCachedVoteDetailsV1(response.posts), hasMore: response.hasMore, nextCursor: response.nextCursor };
+        return { posts: hideCachedVoteDetailsV1(response.posts), hasMore: response.hasMore, nextCursor: response.nextCursor, ranking: response.ranking ?? "chronological" };
       } catch (error) {
         // Cached posts cannot establish current visibility or ownership.
         // Preserve them on device but do not render them as feed results.
@@ -144,7 +151,10 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
     }
     // Shared local cache may contain another account's old selection and vote
     // totals. Hide those fields while the server-confirmed read is gated.
-    return hideCachedVoteDetailsV1(orderLiveFeed(out, mode, false, query.dataUpdatedAt));
+    // Every page is ordered by the server. Chronological fallback pages
+    // are already newest-first; TSRG pages preserve their window rank order.
+    // Re-sorting here would erase the server's ranking decision.
+    return hideCachedVoteDetailsV1(out);
   }, [query.data, query.dataUpdatedAt, mode, onlineStatus]);
 
   const addPostMutation = useMutation({
