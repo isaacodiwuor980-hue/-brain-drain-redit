@@ -5,7 +5,9 @@ const db = vi.hoisted(() => ({
   isConfigured: vi.fn(() => true),
   getOne: vi.fn(),
 }));
+const provision = vi.hoisted(() => ({ provisionFirebaseIdentity: vi.fn() }));
 vi.mock("../lib/supabase", () => ({ supabase: db }));
+vi.mock("../lib/identity-provisioning", () => provision);
 
 import { lookupMappedIdentity, requireMappedIdentity } from "./identity-map";
 
@@ -25,6 +27,7 @@ function context(subject?: string) {
 afterEach(() => {
   vi.clearAllMocks();
   db.isConfigured.mockReturnValue(true);
+  provision.provisionFirebaseIdentity.mockResolvedValue(mappedId);
 });
 
 describe("Firebase-to-Supabase identity lookup", () => {
@@ -67,8 +70,19 @@ describe("Firebase-to-Supabase identity lookup", () => {
     expect(status).not.toHaveBeenCalled();
   });
 
-  it("blocks unmapped and signed-out callers without calling next", async () => {
+  it("provisions a verified Firebase subject when no mapping exists", async () => {
     db.getOne.mockResolvedValue(null);
+    const { req, res, next, status } = context("first-login-firebase-user");
+    await requireMappedIdentity(req, res, next);
+    expect(provision.provisionFirebaseIdentity).toHaveBeenCalledWith("first-login-firebase-user");
+    expect(req.mappedUserId).toBe(mappedId);
+    expect(next).toHaveBeenCalledOnce();
+    expect(status).not.toHaveBeenCalled();
+  });
+
+  it("blocks an unmapped caller when provisioning cannot return a UUID", async () => {
+    db.getOne.mockResolvedValue(null);
+    provision.provisionFirebaseIdentity.mockResolvedValueOnce(null);
     const unmapped = context("unlinked-firebase-account");
     await requireMappedIdentity(unmapped.req, unmapped.res, unmapped.next);
     expect(unmapped.status).toHaveBeenCalledWith(403);
