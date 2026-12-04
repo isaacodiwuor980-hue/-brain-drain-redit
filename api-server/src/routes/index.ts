@@ -3,6 +3,7 @@ import healthRouter from "./health";
 import eventsRouter from "./events";
 import recommendationsRouter from "./recommendations";
 import clientErrorsRouter from "./client-errors";
+import firebaseSocialRouter from "./firebase-social";
 import feedRouter from "./feed";
 import feedPrivacyRouter from "./feed-privacy";
 import postsRouter from "./posts";
@@ -33,6 +34,7 @@ router.use(eventsRouter);
 // The analytics-store helpers it used are still available for internal callers.
 router.use(recommendationsRouter);
 router.use(clientErrorsRouter);
+router.use(firebaseSocialRouter);
 router.use(feedRouter);
 router.use(feedPrivacyRouter);
 router.use(postsRouter);
