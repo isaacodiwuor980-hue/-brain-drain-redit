@@ -84,3 +84,47 @@ The user supplied a handoff from an earlier workspace based on worklog and a rep
 The original handoff contradicted itself about owner types; the user subsequently supplied the other agent's correction. That agent reports that its historical November 5 OpenAPI export shows `skills` and `habits` owner and reviewer columns as UUID and `updated_at` as timestamptz. The export itself was not supplied here, so this is a **reported historical observation**, not independently verified or current database evidence; OpenAPI alone does not establish foreign keys or RLS. Repository migration 0002 has no `skills.author_id` and defines `reviewer_id` as TEXT, and habits has no migration. TypeScript `string` does not establish the database type. Do not presume current types or Firebase-subject semantics. The historical no-users probe is time-limited and does not authorize reset or deletion.
 
 Local Git comparison to base `ef324da` confirms 0001 is unchanged, while 0002 and 0004 were edited on this branch. A previous user instruction said 0001/0002 might be restored if live tables exist; do not assume the repository base exactly matches the SQL actually pasted, or silently restore/replace an applied migration. Until the operator supplies reviewed schema and migration history, treat 0001/0002 as potentially applied/immutable and reconcile through an explicit forward-migration plan. 0004 and later application status is likewise unknown. An identity map is defined in local migration 0007, but the current branch contains no provisioner that creates corresponding auth.users and mappings; it cannot alone fix missing FK targets. The requested identity enforcement mode is also not implemented. `LIVE_SCHEMA_SNAPSHOT.md` remains absent. No database was accessed or changed here.
+
+
+## 2026-12-04 staging verification addendum
+
+This dated addendum supersedes the earlier statements above that no Supabase environment had been accessed and that the current migration history was unknown. A read-only inspection was performed against the connected **BRAIN-DRAIN-STAGING** project `gscuwaoyipuujkbvdefr`. No production database changes were made.
+
+### Staging migration history and data state
+
+The live `supabase_migrations.schema_migrations` ledger confirms that migrations `0019` through `0028` are recorded as applied. After this inspection, the following forward migrations were applied to staging and committed in this branch:
+
+| Migration | Staging version | Change | Verification |
+| --- | --- | --- | --- |
+| `0029_revoke_browser_grants_from_server_tables` | `20261204144611` | Revokes all `PUBLIC`, `anon` and `authenticated` table privileges from `analytics_events`, `brain_scores`, `mission_scores`, `post_scores` and `user_topic_affinity`. | Verified browser SELECT/INSERT privileges are false; existing `service_role` SELECT/INSERT privileges remain true. |
+| `0030_server_only_conversation_membership` | `20261204144724` | Removes participant self-join, fixes recursive membership SELECT, and requires current conversation membership for message INSERT. | Verified policies, function owner/ACL, and participant INSERT privileges in PostgreSQL. |
+
+The security helper `public.is_current_user_conversation_participant(text)` is `SECURITY DEFINER`, owned by `postgres`, pinned to `search_path = pg_catalog, public`, and has row security disabled only inside the helper. Its function ACL grants execution to `authenticated` and `service_role`, not `anon` or `PUBLIC`. The participant read policy applies only to `authenticated`; the message insertion policy requires both `auth.uid() = sender_id` and a current membership check. The service role remains able to create memberships for a future trusted invite API.
+
+Before migration 0030, staging had zero rows in `conversations`, `conversation_participants` and `messages`; therefore no user messages were modified. The product's current `MessagesPage` and `use-messages` implementation is local IndexedDB only, explicitly states that messages are not delivered or synced, and has no mounted cloud messaging route. This database hardening does not implement cloud messaging or invitations.
+
+All public tables returned by the staging schema inspection had RLS enabled. The live staging feature flags for weighted votes, shared comments, live TSRG and following were all disabled at inspection time and remain disabled. The staging `profiles`, `posts`, `comments`, `reactions`, `user_identity_map`, `user_follows`, weighted vote tables and conversation tables had no user content to exercise multi-user flows. The public topic catalogue contained seed rows. Staging is consequently useful for schema/policy verification but does not provide real account data for end-to-end release validation.
+
+### Identity and route status from current branch
+
+The previous route inventory is stale. Static inspection of the current release branch shows mapped Supabase UUID ownership on the primary protected routes:
+
+- `posts.ts`, `experts.ts`, `onboarding.ts`, `mentors.ts`, `recall.ts`, `topics.ts`, `discover.ts`, `vote-state-v2.ts` and `comments.ts` resolve the caller through the trusted identity map or a route-level mapped-identity guard before using Supabase-owned identifiers.
+- `me.ts` uses the same identity resolver but intentionally returns 401 for an unmapped identity while other routes return 403; status consistency remains a small API cleanup.
+- `skills.ts` performs explicit identity-map lookup for private ownership and writes; publishing remains paused. Staging confirms `skills.author_id` is nullable UUID and `reviewer_id` is text. The route must continue to reject unverified reviewer or publication claims.
+- `habits.ts` keeps private reads behind identity mapping and writes fail-closed. The staging public schema inspection returned no `habits` table, so its live endpoints remain unavailable until the table contract and deployment are reconciled.
+- Public feed reads remain anonymous-capable. Follow-based feed/discovery requires a verified mapped UUID and disabled server feature flags. Live TSRG is explicitly opt-in at both deployment and database layers.
+
+This confirms route-level mapping controls exist; it does not establish that Firebase-to-Supabase provisioning is enabled, tested with Firebase ID tokens, or operational in the deployed API. Staging had zero identity-map entries and zero mapped profiles. Identity provisioning and first-login recovery remain a release gate until the Firebase Admin configuration, deployed environment variables, and multi-user sign-in sequence are tested.
+
+### Remaining release blockers
+
+1. **Real identity provisioning and data ownership.** Verify Firebase ID-token validation, the shadow Supabase Auth-user creation/recovery path, profile bootstrap, uniqueness and recovery after partially completed provisioning. Test two independent Firebase accounts end-to-end. Do not derive Supabase UUIDs from Firebase UIDs or link by email.
+2. **Post/comment/vote integration.** The new post create route uses mapped identity; ordinary legacy reaction writes are deliberately unavailable. Weighted vote APIs are implemented behind disabled gates. Shared comments are implemented behind disabled gates; the client comment-weighted reaction path is not complete. Validate idempotency, retries, edit/delete/restore, parent-thread ownership and actual UI integration before enabling.
+3. **TSRG semantics and pagination.** The corrected weighted scale is Mouth 0.00, Lunch 0.33, House 0.67, Life 1.00. The server ranker currently scores one fetched candidate page, not a globally materialized ranking across the entire feed. It is a ranking heuristic, not a truth detector or proven anti-Sybil system. Do not enable until ranking/cursor stability, scale/load behavior, vote aggregation completeness, brigading, block/mute/moderation and independent-user tests pass.
+4. **Cloud messaging.** The UI is local-only. The server-only participant membership policy is now hardened, but there is no cloud conversation/create/invite/send/list route or cross-device UI. Build these as an end-to-end feature before advertising delivered messages.
+5. **Account lifecycle.** Export, deletion, retention and erasure across Supabase Auth, profiles, posts, media/storage, reactions, comments, logs and analytics remain unimplemented or unverified.
+6. **Production parity and recovery.** The production project `reemwkxwtchqsjjmtjuh` could not be inspected because its SQL/advisor requests timed out or reported the project hibernated. Do not assume it contains the same migrations or policies as staging. Verify the production migration ledger, schema, grants, policies and function ACLs, then run backup/PITR and restore rehearsal before any rollout.
+7. **Release verification.** CI runs triggered for the weighted-reaction commits were cancelled, so the newest patch has not yet received a completed green pipeline. Complete typecheck, unit/integration tests, build, Docker smoke, browser E2E, migrations-from-empty and re-apply/rollback checks. The staging feature flags remain off until this evidence exists.
+
+This is an evidence-based status note, not a production approval. No feature flags were enabled, no production data was changed, and no user data was deleted.
