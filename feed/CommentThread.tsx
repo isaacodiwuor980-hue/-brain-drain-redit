@@ -84,6 +84,8 @@ export function CommentThread({
   const {
     comments,
     isLoadingComments,
+    commentsError,
+    refetchComments,
     buildCommentTree,
     addComment,
     voteComment,
@@ -173,6 +175,14 @@ export function CommentThread({
   if (isLoadingComments) {
     return <div className="p-4 text-sm text-muted-foreground text-center">Loading replies...</div>;
   }
+  if (commentsError) {
+    return (
+      <div className="p-4 text-sm text-muted-foreground text-center space-y-2" role="alert">
+        <p>Replies could not be loaded. Your discussion has not been changed.</p>
+        <Button variant="outline" size="sm" onClick={() => void refetchComments()}>Retry</Button>
+      </div>
+    );
+  }
 
   const handleSubmit = async (e: React.FormEvent, parentId: string | null, body?: string) => {
     e.preventDefault();
@@ -258,11 +268,12 @@ export function CommentThread({
   };
 
   const canPin = (node: CommentWithChildren) =>
-    postAuthorId === currentUserId && node.parentId !== null && !node.isOptimistic && !node.isFossilized;
+    (node.viewerIsPostAuthor ?? (postAuthorId === currentUserId)) &&
+    node.parentId !== null && !node.isOptimistic && !node.isFossilized;
 
   const canEditOrDelete = (node: CommentWithChildren) =>
     !node.isOptimistic && !node.isFossilized &&
-    (node.authorId === currentUserId || (!node.authorId && node.authorName === currentDisplayName));
+    (node.isOwnComment ?? (node.authorId === currentUserId || (!node.authorId && node.authorName === currentDisplayName)));
 
   const COLLAPSE_DEPTH = 3;
 
