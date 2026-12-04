@@ -215,184 +215,47 @@ export function useComments(postId?: string) {
    * field (the "me" user).
    */
   const { mutateAsync: voteCommentMutation } = useMutation({
-    onMutate: async ({ id, direction, postId: targetPostId }) => {
-      // Optimistic UI — update the cache instantly so the user sees
-      // their vote register with zero latency. If the mutation fails,
-      // onMutate's snapshot is restored. This matches Reddit's vote
-      // feel (instant response, no flash).
-      const queryKey = [STORE, "post", targetPostId] as const;
+    onMutate: async ({ id, direction, tier, postId: targetPostId }) => {
+      const queryKey = [STORE, "post", targetPostId, ownerId ?? "signed-out"] as const;
       await queryClient.cancelQueries({ queryKey });
       const previous = queryClient.getQueryData<Comment[]>(queryKey);
-      if (previous) {
-        queryClient.setQueryData<Comment[]>(queryKey, (old = []) =>
-          old.map((c) => {
-            if (c.id !== id) return c;
-            const currentVote = c.myVote ?? null;
-            const upvotes = c.upvotes ?? 0;
-            const downvotes = c.downvotes ?? 0;
-            if (direction === "up") {
-              if (currentVote === "up") return { ...c, upvotes: Math.max(0, upvotes - 1), myVote: null };
-              if (currentVote === "down") return { ...c, downvotes: Math.max(0, downvotes - 1), upvotes: upvotes + 1, myVote: "up" as const };
-              return { ...c, upvotes: upvotes + 1, myVote: "up" as const };
-            } else {
-              if (currentVote === "down") return { ...c, downvotes: Math.max(0, downvotes - 1), myVote: null };
-              if (currentVote === "up") return { ...c, upvotes: Math.max(0, upvotes - 1), downvotes: downvotes + 1, myVote: "down" as const };
-              return { ...c, downvotes: downvotes + 1, myVote: "down" as const };
-            }
-          }),
-        );
-      }
+      queryClient.setQueryData<Comment[]>(queryKey, (old = []) => old.map(comment => {
+        if (comment.id !== id) return comment;
+        const same = comment.myVote === direction && comment.myVoteTier === tier;
+        return { ...comment, myVote: same ? null : direction, myVoteTier: same ? undefined : tier };
+      }));
       return { previous, queryKey };
     },
-    mutationFn: async ({ id, direction, postId: targetPostId }: { id: string; direction: "up" | "down"; postId: string }) => {
-      if (!ownerId) throw new Error("Sign in or continue as a guest before reacting to a local comment.");
+    mutationFn: async ({ id, direction, tier, postId: targetPostId }: {
+      id: string; postId: string; direction: "up" | "down"; tier: "mouth" | "lunch" | "house" | "life";
+    }) => {
+      if (!ownerId) throw new Error("Sign in or continue as a guest before reacting.");
+      if (user && !isGuestUser(user)) {
+        const session = await getAuthSession();
+        if (!session?.token || session.uid !== user.uid) throw new Error("Your Supabase session is unavailable.");
+        await api.post("/api/comments/" + encodeURIComponent(id) + "/react", {
+          reactionType: direction === "up" ? "upvote" : "downvote", tier,
+        }, { headers: { Authorization: "Bearer " + session.token } });
+        return;
+      }
       const comment = await idb.getStrict<Comment>(STORE, id);
-      if (!comment || comment.localOwnerId !== ownerId) throw new Error("Comment not found");
-
-      const currentVote = comment.myVote ?? null;
-      const upvotes = comment.upvotes ?? 0;
-      const downvotes = comment.downvotes ?? 0;
-
-      let newUpvotes = upvotes;
-      let newDownvotes = downvotes;
-      let newMyVote: "up" | "down" | null;
-
-      if (direction === "up") {
-        if (currentVote === "up") {
-          newUpvotes = Math.max(0, upvotes - 1);
-          newMyVote = null;
-        } else if (currentVote === "down") {
-          newDownvotes = Math.max(0, downvotes - 1);
-          newUpvotes = upvotes + 1;
-          newMyVote = "up";
-        } else {
-          newUpvotes = upvotes + 1;
-          newMyVote = "up";
-        }
-      } else {
-        if (currentVote === "down") {
-          newDownvotes = Math.max(0, downvotes - 1);
-          newMyVote = null;
-        } else if (currentVote === "up") {
-          newUpvotes = Math.max(0, upvotes - 1);
-          newDownvotes = downvotes + 1;
-          newMyVote = "down";
-        } else {
-          newDownvotes = downvotes + 1;
-          newMyVote = "down";
-        }
-      }
-
-      await idb.putStrict(STORE, {
-        ...comment,
-        upvotes: newUpvotes,
-        downvotes: newDownvotes,
-        myVote: newMyVote,
-      });
-      void trackEvent("comment_reaction", {
-        postId: targetPostId,
-        commentId: id,
-        reactionType: direction,
-        active: newMyVote !== null,
-      }).catch(() => undefined);
+      if (!comment || comment.localOwnerId !== ownerId) throw new Error("Comment not found for the active guest session.");
+      const same = comment.myVote === direction && comment.myVoteTier === tier;
+      await idb.putStrict(STORE, { ...comment, myVote: same ? null : direction, myVoteTier: same ? undefined : tier });
+      void trackEvent("comment_reaction", { postId: targetPostId, commentId: id, reactionType: direction, tier, active: !same }).catch(() => undefined);
     },
-    onError: (_err, _vars, context) => {
-      // Rollback on failure.
-      if (context?.previous !== undefined && context.queryKey) {
-        queryClient.setQueryData(context.queryKey, context.previous);
-      }
+    onError: (_error, _vars, context) => {
+      if (context?.previous !== undefined && context.queryKey) queryClient.setQueryData(context.queryKey, context.previous);
     },
     onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: [STORE, "post", variables.postId] });
+      queryClient.invalidateQueries({ queryKey: [STORE, "post", variables.postId, ownerId ?? "signed-out"] });
     },
   });
 
-  /**
-   * Classification votes — replace the 4-river author self-selection with
-   * reader votes. The community classifies each comment as either:
-   *  - "house" → House view: institutional / verifiable evidence
-   *              (facts, official sources, expert consensus)
-   *  - "mouth" → Word of mouth: crowd sentiment / lived experience
-   *
-   * Mutually exclusive (voting one clears the other), toggle-off on
-   * re-click, optimistic cache update (same instant feel as voteComment).
-   */
-  const { mutateAsync: voteClassification } = useMutation({
-    onMutate: async ({ id, classification, postId: targetPostId }) => {
-      const queryKey = [STORE, "post", targetPostId] as const;
-      await queryClient.cancelQueries({ queryKey });
-      const previous = queryClient.getQueryData<Comment[]>(queryKey);
-      if (previous) {
-        queryClient.setQueryData<Comment[]>(queryKey, (old = []) =>
-          old.map((c) => {
-            if (c.id !== id) return c;
-            const isHouse = classification === "house";
-            const active = isHouse ? (c.myHouseVote ?? false) : (c.myMouthVote ?? false);
-            if (isHouse) {
-              return {
-                ...c,
-                houseVotes: Math.max(0, (c.houseVotes ?? 0) + (active ? -1 : 1)),
-                myHouseVote: !active,
-                mouthVotes: !active && (c.myMouthVote ?? false) ? Math.max(0, (c.mouthVotes ?? 0) - 1) : (c.mouthVotes ?? 0),
-                myMouthVote: !active ? false : c.myMouthVote,
-              };
-            }
-            return {
-              ...c,
-              mouthVotes: Math.max(0, (c.mouthVotes ?? 0) + (active ? -1 : 1)),
-              myMouthVote: !active,
-              houseVotes: !active && (c.myHouseVote ?? false) ? Math.max(0, (c.houseVotes ?? 0) - 1) : (c.houseVotes ?? 0),
-              myHouseVote: !active ? false : c.myHouseVote,
-            };
-          }),
-        );
-      }
-      return { previous, queryKey };
-    },
-    mutationFn: async ({ id, classification, postId: targetPostId }: { id: string; classification: "house" | "mouth"; postId: string }) => {
-      if (!ownerId) throw new Error("Sign in or continue as a guest before classifying a local comment.");
-      const comment = await idb.getStrict<Comment>(STORE, id);
-      if (!comment || comment.localOwnerId !== ownerId) throw new Error("Comment not found for the active account.");
-      const isHouse = classification === "house";
-      const active = isHouse ? (comment.myHouseVote ?? false) : (comment.myMouthVote ?? false);
-      const next: Comment = { ...comment };
-      if (isHouse) {
-        next.houseVotes = Math.max(0, (comment.houseVotes ?? 0) + (active ? -1 : 1));
-        next.myHouseVote = !active;
-        if (!active && (comment.myMouthVote ?? false)) {
-          next.mouthVotes = Math.max(0, (comment.mouthVotes ?? 0) - 1);
-          next.myMouthVote = false;
-        }
-      } else {
-        next.mouthVotes = Math.max(0, (comment.mouthVotes ?? 0) + (active ? -1 : 1));
-        next.myMouthVote = !active;
-        if (!active && (comment.myHouseVote ?? false)) {
-          next.houseVotes = Math.max(0, (comment.houseVotes ?? 0) - 1);
-          next.myHouseVote = false;
-        }
-      }
-      await idb.putStrict(STORE, next);
-      void trackEvent("comment_classified", { postId: targetPostId, commentId: id, classification, active: !active }).catch(() => undefined);
-    },
-    onError: (_err, _vars, context) => {
-      if (context?.previous !== undefined && context.queryKey) {
-        queryClient.setQueryData(context.queryKey, context.previous);
-      }
-    },
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: [STORE, "post", variables.postId] });
-    },
-  });
-
-  // The old local vote fields are neither account-scoped nor synchronized;
-  // do not run optimistic mutations or analytics while voting is disabled.
-  const voteComment = (args: { id: string; postId: string; direction: "up" | "down" }) =>
-    votingAvailable() ? voteCommentMutation(args) : Promise.reject(new Error("Voting temporarily unavailable"));
-  const voteHouse = (args: { id: string; postId: string }) =>
-    votingAvailable() ? voteClassification({ ...args, classification: "house" as const }) : Promise.reject(new Error("Voting temporarily unavailable"));
-  const voteMouth = (args: { id: string; postId: string }) =>
-    votingAvailable() ? voteClassification({ ...args, classification: "mouth" as const }) : Promise.reject(new Error("Voting temporarily unavailable"));
-
+  const voteComment = (args: { id: string; postId: string; direction: "up" | "down"; tier?: "mouth" | "lunch" | "house" | "life" }) =>
+    votingAvailable() ? voteCommentMutation({ ...args, tier: args.tier ?? "mouth" }) : Promise.reject(new Error("Voting temporarily unavailable"));
+  const voteHouse = (args: { id: string; postId: string }) => voteCommentMutation({ ...args, direction: "up", tier: "house" });
+  const voteMouth = (args: { id: string; postId: string }) => voteCommentMutation({ ...args, direction: "up", tier: "mouth" });
   /**
    * Pin a single reply per thread — the post author anchors the "definitive"
    * answer that drives long-running engagement. Pinning a new reply in a
