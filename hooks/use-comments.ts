@@ -216,7 +216,16 @@ export function useComments(postId?: string) {
         }
       }
 
-      await idb.putStrict(STORE, newComment);
+      if (newComment.deliveryState === "shared") {
+        // The server has confirmed the write. A blocked local cache must not
+        // turn a successful shared reply into a failed mutation; the next
+        // query can retrieve it again from Firestore.
+        await idb.putStrict(STORE, newComment).catch(() => undefined);
+      } else {
+        // Device-only and uncertain drafts must be durable locally before
+        // the UI can report that the draft was retained.
+        await idb.putStrict(STORE, newComment);
+      }
       try {
         const post = await idb.get<Post>("posts", targetPostId);
         if (post && (post.localOwnerId === ownerId || post.userId === ownerId)) {
