@@ -61,7 +61,8 @@ export function PeopleYouMayKnow() {
               size="sm"
               variant="outline"
               className="mt-2 w-full"
-              disabled={followMutation.isPending}
+              disabled={!followMutation.isFeatureEnabled || followMutation.isPending}
+              title={!followMutation.isFeatureEnabled ? "Following is not enabled on this deployment yet" : undefined}
               onClick={() => followMutation.mutate(user.id)}
             >
               {followMutation.isPending && followMutation.variables === user.id ? (
