@@ -59,7 +59,7 @@ const BrainChatRuntime = lazy(() =>
 
 interface PostCardProps {
   post: Post;
-  onReact: (postId: string, type: "upvote" | "downvote" | "repost", tier?: "mouth" | "lunch" | "house" | "life") => void;
+  onReact: (postId: string, type: "upvote" | "downvote" | "repost", tier?: "mouth" | "lunch" | "house" | "life") => void | Promise<unknown>;
   topicName?: string;
   authorName?: string;
   authorAvatar?: string;
@@ -95,6 +95,12 @@ export function PostCard({
   const isDownvoted = votesEnabled && post.myVote?.direction === "downvote";
   const selectedVoteTier = post.myVote?.tier ?? null;
   const currentUserId = user?.uid ?? user?.id ?? "guest";
+  const handleWeightedVote = async (direction: "upvote" | "downvote", tier: "mouth" | "lunch" | "house" | "life") => {
+    try { await onReact(post.id, direction, tier); }
+    catch (error) {
+      toast({ title: "Vote not saved", description: error instanceof Error ? error.message : "The vote could not be confirmed. Check your connection and retry.", variant: "destructive" });
+    }
+  };
   const { profile, updateProfile } = useProfile();
   const { boards, createBoard, addPin } = useBoards(profile?.id ?? undefined);
   const { addPost } = useSocial();
@@ -602,16 +608,16 @@ export function PostCard({
   </DropdownMenuTrigger>
   <DropdownMenuContent align="start" className="w-60 rounded-xl">
     <div className="px-2 py-1.5 text-xs text-muted-foreground">How strongly do you agree?</div>
-    <DropdownMenuItem onSelect={() => onReact(post.id, "upvote", "life")}>
+    <DropdownMenuItem onSelect={() => void handleWeightedVote("upvote", "life")}>
       <span className="font-semibold">Life · 100%</span><span className="ml-auto text-xs text-muted-foreground">Strongest</span>
     </DropdownMenuItem>
-    <DropdownMenuItem onSelect={() => onReact(post.id, "upvote", "house")}>
+    <DropdownMenuItem onSelect={() => void handleWeightedVote("upvote", "house")}>
       <span className="font-semibold">House · 75%</span>
     </DropdownMenuItem>
-    <DropdownMenuItem onSelect={() => onReact(post.id, "upvote", "lunch")}>
+    <DropdownMenuItem onSelect={() => void handleWeightedVote("upvote", "lunch")}>
       <span className="font-semibold">Lunch · 50%</span>
     </DropdownMenuItem>
-    <DropdownMenuItem onSelect={() => onReact(post.id, "upvote", "mouth")}>
+    <DropdownMenuItem onSelect={() => void handleWeightedVote("upvote", "mouth")}>
       <span className="font-semibold">Mouth · 25%</span><span className="ml-auto text-xs text-muted-foreground">Word of mouth</span>
     </DropdownMenuItem>
   </DropdownMenuContent>
@@ -634,10 +640,10 @@ export function PostCard({
   </DropdownMenuTrigger>
   <DropdownMenuContent align="start" className="w-60 rounded-xl">
     <div className="px-2 py-1.5 text-xs text-muted-foreground">How strongly do you disagree?</div>
-    <DropdownMenuItem onSelect={() => onReact(post.id, "downvote", "life")}>Life · 100%</DropdownMenuItem>
-    <DropdownMenuItem onSelect={() => onReact(post.id, "downvote", "house")}>House · 75%</DropdownMenuItem>
-    <DropdownMenuItem onSelect={() => onReact(post.id, "downvote", "lunch")}>Lunch · 50%</DropdownMenuItem>
-    <DropdownMenuItem onSelect={() => onReact(post.id, "downvote", "mouth")}>Mouth · 25%</DropdownMenuItem>
+    <DropdownMenuItem onSelect={() => void handleWeightedVote("downvote", "life")}>Life · 100%</DropdownMenuItem>
+    <DropdownMenuItem onSelect={() => void handleWeightedVote("downvote", "house")}>House · 75%</DropdownMenuItem>
+    <DropdownMenuItem onSelect={() => void handleWeightedVote("downvote", "lunch")}>Lunch · 50%</DropdownMenuItem>
+    <DropdownMenuItem onSelect={() => void handleWeightedVote("downvote", "mouth")}>Mouth · 25%</DropdownMenuItem>
   </DropdownMenuContent>
 </DropdownMenu>
 {/* If it is a Question post, provide direct "Answer" action button */}
