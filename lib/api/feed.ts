@@ -7,6 +7,7 @@ export interface FeedResponse {
   hasMore: boolean;
   source: string;
   nextCursor?: FeedCursor | null;
+  ranking?: "chronological" | "tsrg_live_v1" | "chronological_fallback";
 }
 
 /**
@@ -25,6 +26,7 @@ export interface FeedParams {
   limit?: number;
   offset?: number;
   cursor?: FeedCursor | null;
+  ranking?: "tsrg";
   signal?: AbortSignal;
 }
 
@@ -49,6 +51,7 @@ function normalizeFeedPosts<T extends { posts: { postType?: string }[] }>(respon
 export async function fetchFeed(params: FeedParams = {}): Promise<FeedResponse> {
   const query = new URLSearchParams();
   if (params.mode) query.set("mode", params.mode);
+  if (params.ranking) query.set("ranking", params.ranking);
   if (params.topic) query.set("topic", params.topic);
   if (params.limit) query.set("limit", String(params.limit));
   if (params.offset && params.cursor) throw new Error("Cannot combine feed offset and cursor");
