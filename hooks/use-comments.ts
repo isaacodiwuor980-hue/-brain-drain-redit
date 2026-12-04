@@ -5,8 +5,19 @@ import { Comment, Post } from "@/lib/types";
 import { countSourceLinks } from "@/lib/hive-mind";
 import { votingAvailable } from "@/lib/vote-availability";
 import { useAuth } from "../auth/AuthContext";
+import { api } from "@/lib/api-client";
+import { getAuthSession } from "@/lib/auth-token";
+import { isGuestUser } from "@/lib/user-data";
 
 const STORE = "comments";
+
+async function commentAuthHeaders(expectedUid: string): Promise<Record<string, string>> {
+  const session = await getAuthSession();
+  if (!session?.token || session.uid !== expectedUid) {
+    throw new Error("Your sign-in changed or expired. Sign in again before changing this discussion.");
+  }
+  return { Authorization: "Bearer " + session.token };
+}
 
 /** Bind every thread cache operation to the active post and account. */
 export function commentQueryKey(postId: string | undefined, ownerId: string | null | undefined) {
@@ -39,10 +50,17 @@ export function useComments(postId?: string) {
   const { data: comments = [], isLoading: isLoadingComments } = useQuery({
     queryKey,
     queryFn: async () => {
-      if (!postId || !ownerId) return [];
+      if (!postId || !ownerId || !user) return [];
+      if (!isGuestUser(user)) {
+        const headers = await commentAuthHeaders(user.uid);
+        const response = await api.get<{ comments: Comment[] }>("/api/posts/" + encodeURIComponent(postId) + "/comments", {
+          headers,
+          cache: "no-store",
+        });
+        return response.comments;
+      }
       const records = await idb.getAllStrict<Comment>(STORE);
-      // Legacy comments without an owner remain on disk but are withheld
-      // from other accounts until an explicit recovery flow can identify them.
+      // Guest comments remain browser-local and scoped to this guest identity.
       return records.filter((comment) => comment.postId === postId && comment.localOwnerId === ownerId);
     },
     enabled: Boolean(postId && ownerId),
@@ -123,7 +141,16 @@ export function useComments(postId?: string) {
       authorName: string;
       isConfidential?: boolean;
     }) => {
-      if (!ownerId) throw new Error("Sign in or continue as a guest before replying.");
+      if (!ownerId || !user) throw new Error("Sign in or continue as a guest before replying.");
+      if (isConfidential) throw new Error("Confidential replies are unavailable until private comment storage is implemented.");
+      if (!isGuestUser(user)) {
+        const headers = await commentAuthHeaders(user.uid);
+        const response = await api.post<{ comment: Comment }>("/api/posts/" + encodeURIComponent(targetPostId) + "/comments", {
+          parentId,
+          content,
+        }, { headers });
+        return response.comment;
+      }
       const sourceLinks = countSourceLinks(content);
       const newComment: Comment = {
         id: uuidv4(),
@@ -385,7 +412,12 @@ export function useComments(postId?: string) {
    */
   const { mutateAsync: pinReply } = useMutation({
     mutationFn: async ({ id, postId: targetPostId, parentId }: { id: string; postId: string; parentId: string | null }) => {
-      if (!ownerId) throw new Error("Sign in or continue as a guest before pinning a local comment.");
+      if (!ownerId || !user) throw new Error("Sign in or continue as a guest before pinning a reply.");
+      if (!isGuestUser(user)) {
+        const headers = await commentAuthHeaders(user.uid);
+        await api.post("/api/comments/" + encodeURIComponent(id) + "/pin", {}, { headers });
+        return;
+      }
       // Only this account's local replies can be modified.
       const siblings = (await idb.getAllStrict<Comment>(STORE)).filter((comment) => comment.postId === targetPostId);
       for (const sib of siblings) {
@@ -411,7 +443,16 @@ export function useComments(postId?: string) {
    */
   const { mutateAsync: editComment } = useMutation({
     mutationFn: async ({ id, postId: targetPostId, content }: { id: string; postId: string; content: string }) => {
-      if (!ownerId) throw new Error("Sign in or continue as a guest before editing a local comment.");
+      if (!ownerId || !user) throw new Error("Sign in or continue as a guest before editing a comment.");
+      if (!isGuestUser(user)) {
+        const headers = await commentAuthHeaders(user.uid);
+        await api.request("/api/comments/" + encodeURIComponent(id), {
+          method: "PATCH",
+          json: { content },
+          headers,
+        });
+        return;
+      }
       const target = await idb.getStrict<Comment>(STORE, id);
       if (!target || target.localOwnerId !== ownerId) throw new Error("Comment not found");
       // Fossilized comments are immutable — the 30-day Consensus Summary
@@ -436,7 +477,16 @@ export function useComments(postId?: string) {
    */
   const { mutateAsync: deleteComment } = useMutation({
     mutationFn: async ({ id, postId: targetPostId, restore = false }: { id: string; postId: string; restore?: boolean }) => {
-      if (!ownerId) throw new Error("Sign in or continue as a guest before changing a local comment.");
+      if (!ownerId || !user) throw new Error("Sign in or continue as a guest before changing a comment.");
+      if (!isGuestUser(user)) {
+        const headers = await commentAuthHeaders(user.uid);
+        if (restore) {
+          await api.post("/api/comments/" + encodeURIComponent(id) + "/restore", {}, { headers });
+        } else {
+          await api.request("/api/comments/" + encodeURIComponent(id), { method: "DELETE", headers });
+        }
+        return;
+      }
       const target = await idb.getStrict<Comment>(STORE, id);
       if (!target || target.localOwnerId !== ownerId) throw new Error("Comment not found");
       // Fossilized comments are immutable — cannot be deleted.
