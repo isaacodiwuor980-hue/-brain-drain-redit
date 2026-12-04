@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NextFunction, Request, Response } from "express";
 
-const mock = vi.hoisted(() => ({ verify: vi.fn(), warn: vi.fn(), error: vi.fn(), UpstreamError: class extends Error {} }));
-vi.mock("../lib/firebase-auth", () => ({ extractBearerToken: () => "synthetic-token", verifyFirebaseToken: mock.verify, FirebaseAuthUpstreamError: mock.UpstreamError }));
+const mock = vi.hoisted(() => ({ verify: vi.fn(), warn: vi.fn(), error: vi.fn(), UpstreamError: class extends Error {}, ConfigurationError: class extends Error {} }));
+vi.mock("../lib/firebase-auth", () => ({ extractBearerToken: () => "synthetic-token", verifyFirebaseToken: mock.verify, FirebaseAuthUpstreamError: mock.UpstreamError, FirebaseAuthConfigurationError: mock.ConfigurationError }));
 vi.mock("../lib/logger", () => ({ logger: { warn: mock.warn, error: mock.error } }));
 import { optionalAuth, requireAuth } from "./auth";
 
@@ -24,7 +24,7 @@ describe("authentication error log privacy", () => {
     else expect(next).toHaveBeenCalledOnce();
   });
   it("never logs configuration error details", async () => {
-    mock.verify.mockRejectedValue(new Error("Unsupported token algorithm: synthetic-sensitive-token"));
+    mock.verify.mockRejectedValue(new mock.ConfigurationError("synthetic-sensitive-token"));
     const { req, res, next } = setup(); await requireAuth(req, res, next);
     expect(res.status).toHaveBeenCalledWith(500);
     expect(mock.error.mock.calls[0][0]).not.toHaveProperty("err");
