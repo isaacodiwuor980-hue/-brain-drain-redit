@@ -4,7 +4,9 @@ import type { Server } from "node:http";
 
 const state = vi.hoisted(() => ({
   tsrgEnabled: true,
+  followingEnabled: true,
   databaseFlag: true,
+  followingFlag: true,
   configured: true,
   mappedUser: "00000000-0000-4000-8000-000000000001",
   get: vi.fn(),
@@ -15,6 +17,7 @@ vi.mock("../lib/config", () => ({
   config: {
     features: {
       get tsrgLiveEnabled() { return state.tsrgEnabled; },
+      get followingEnabled() { return state.followingEnabled; },
     },
   },
 }));
@@ -107,17 +110,26 @@ afterAll(async () => {
 beforeEach(() => {
   vi.clearAllMocks();
   state.tsrgEnabled = true;
+  state.followingEnabled = true;
   state.databaseFlag = true;
+  state.followingFlag = true;
   state.configured = true;
   state.mappedUser = mappedUid;
 
-  state.getOne.mockImplementation(async (table: string) => {
-    if (table === "server_feature_flags") return { enabled: state.databaseFlag };
+  state.getOne.mockImplementation(async (table: string, options: { filters?: Record<string, string> }) => {
+    if (table === "server_feature_flags") {
+      return { enabled: options.filters?.name === "eq.following_feed_v1" ? state.followingFlag : state.databaseFlag };
+    }
     return null;
   });
 
   state.get.mockImplementation(async (table: string, options: { filters?: Record<string, string> }) => {
-    if (table === "posts") return posts;
+    if (table === "user_follows") return [{ following_id: posts[1].user_id }];
+    if (table === "posts") {
+      const requested = options.filters?.user_id;
+      if (requested?.startsWith("in.(")) return posts.filter(row => requested.includes(row.user_id));
+      return posts;
+    }
     if (table === "reactions") {
       if (options.filters?.reaction_type === "eq.repost") return [];
       return votes();
@@ -203,5 +215,64 @@ describe("TSRG live feed integration (mocked Supabase HTTP boundary)", () => {
     expect(response.status).toBe(503);
     expect(state.getOne).not.toHaveBeenCalled();
     expect(state.get).not.toHaveBeenCalled();
+  });
+
+  it("keeps Following disabled unless both server rollout gates are enabled", async () => {
+    state.followingEnabled = false;
+    const disabledByEnv = await fetch(`${baseUrl}/api/feed?mode=following`, {
+      headers: { "x-firebase-subject": "synthetic-firebase-subject" },
+    });
+    expect(disabledByEnv.status).toBe(404);
+    expect(state.get).not.toHaveBeenCalled();
+
+    state.followingEnabled = true;
+    state.followingFlag = false;
+    const disabledByDatabase = await fetch(`${baseUrl}/api/feed?mode=following`, {
+      headers: { "x-firebase-subject": "synthetic-firebase-subject" },
+    });
+    expect(disabledByDatabase.status).toBe(404);
+    expect(state.get).not.toHaveBeenCalled();
+  });
+
+  it("requires a verified mapped account for Following", async () => {
+    const unauthenticated = await fetch(`${baseUrl}/api/feed?mode=following`);
+    expect(unauthenticated.status).toBe(401);
+    const { lookupMappedIdentity } = await import("../middleware/identity-map");
+    vi.mocked(lookupMappedIdentity).mockResolvedValueOnce(null);
+    const unmapped = await fetch(`${baseUrl}/api/feed?mode=following`, {
+      headers: { "x-firebase-subject": "synthetic-firebase-subject" },
+    });
+    expect(unmapped.status).toBe(403);
+    expect(state.get).not.toHaveBeenCalledWith("user_follows", expect.anything());
+  });
+
+  it("serves only posts authored by UUIDs in the mapped user's follow graph", async () => {
+    const response = await fetch(`${baseUrl}/api/feed?mode=following&limit=10`, {
+      headers: { "x-firebase-subject": "synthetic-firebase-subject" },
+    });
+    const body = await response.json() as { posts: Array<{ id: string }>; source: string };
+    expect(response.status).toBe(200);
+    expect(body.source).toBe("following");
+    expect(body.posts.map(row => row.id)).toEqual(["older-supported"]);
+    expect(state.get).toHaveBeenCalledWith("user_follows", expect.objectContaining({
+      filters: { follower_id: `eq.${mappedUid}` },
+      limit: 501,
+    }));
+    expect(state.get).toHaveBeenCalledWith("posts", expect.objectContaining({
+      filters: expect.objectContaining({ user_id: `in.("${posts[1].user_id}")` }),
+    }));
+  });
+
+  it("fails closed instead of silently truncating a large follow graph", async () => {
+    state.get.mockImplementation(async (table: string) => {
+      if (table === "user_follows") return Array.from({ length: 501 }, (_, index) => ({
+        following_id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+      }));
+      return [];
+    });
+    const response = await fetch(`${baseUrl}/api/feed?mode=following`, {
+      headers: { "x-firebase-subject": "synthetic-firebase-subject" },
+    });
+    expect(response.status).toBe(503);
   });
 });
