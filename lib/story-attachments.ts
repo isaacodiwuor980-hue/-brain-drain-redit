@@ -1,4 +1,4 @@
-/** The story store is local-only; limit attachments to avoid exhausting quota. */
+/** Story attachments are kept small enough for offline-first local drafts and Firebase Storage uploads. */
 export const STORY_FILE_LIMIT = 1024 * 1024;
 export const STORY_TEXT_LIMIT = 10_000;
 export function safeStoryLink(input: string): string | null {
