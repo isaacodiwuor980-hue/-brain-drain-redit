@@ -401,6 +401,11 @@ export function CommentThread({
           <div className="flex-1 pb-2 min-w-0">
             <div className="flex items-baseline justify-between gap-2">
               <span className="font-semibold text-[14px] hover:underline cursor-pointer truncate">{node.authorName}</span>
+              {node.deliveryState === "shared" ? (
+                <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[9px] font-semibold text-primary">Shared</span>
+              ) : (
+                <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[9px] font-semibold text-muted-foreground">Device only</span>
+              )}
               <span className="text-[12px] text-muted-foreground ml-2 shrink-0">
                 {formatDistanceToNow(node.createdAt, { addSuffix: true }).replace('about ', '').replace(' minutes', 'm').replace(' hours', 'h').replace(' days', 'd')}
                 {node.editedAt && <span className="italic text-[10px] ml-1">· edited</span>}
