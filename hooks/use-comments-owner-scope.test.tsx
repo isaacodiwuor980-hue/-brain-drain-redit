@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mock = vi.hoisted(() => ({
-  user: { id: "alice", uid: "alice", displayName: "Alice", email: null, photoURL: null } as null | { id: string; uid: string; displayName: string; email: null; photoURL: null },
+  user: { id: "guest-alice", uid: "guest-alice", displayName: "Alice", email: null, photoURL: null } as null | { id: string; uid: string; displayName: string; email: null; photoURL: null },
   getAllByIndex: vi.fn(),
   getAllStrict: vi.fn(),
   get: vi.fn(),
@@ -24,8 +24,8 @@ vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: mock.toast }) })
 import { useComments } from "./use-comments";
 import { useAuth } from "../auth/AuthContext";
 
-const ownComment = { id: "a1", postId: "post-1", parentId: null, content: "own", authorName: "Alice", authorId: "me", localOwnerId: "alice", reactions: {}, createdAt: 1 };
-const otherComment = { ...ownComment, id: "b1", content: "other", localOwnerId: "bob" };
+const ownComment = { id: "a1", postId: "post-1", parentId: null, content: "own", authorName: "Alice", authorId: "me", localOwnerId: "guest-alice", reactions: {}, createdAt: 1 };
+const otherComment = { ...ownComment, id: "b1", content: "other", localOwnerId: "guest-bob" };
 const legacyComment = { ...ownComment, id: "legacy", content: "legacy", localOwnerId: undefined };
 
 let container: HTMLDivElement;
@@ -55,7 +55,7 @@ async function renderHook() {
 beforeEach(() => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.clearAllMocks();
-  mock.user = { id: "alice", uid: "alice", displayName: "Alice", email: null, photoURL: null };
+  mock.user = { id: "guest-alice", uid: "guest-alice", displayName: "Alice", email: null, photoURL: null };
   mock.getAllByIndex.mockResolvedValue([ownComment, otherComment, legacyComment]);
   mock.getAllStrict.mockResolvedValue([ownComment, otherComment, legacyComment]);
   mock.get.mockResolvedValue(undefined);
@@ -73,7 +73,7 @@ afterEach(async () => {
 describe("local comment ownership", () => {
   it("shows only comments written under the active account", async () => {
     await renderHook();
-    expect(observedOwnerId).toBe("alice");
+    expect(observedOwnerId).toBe("guest-alice");
     expect(mock.getAllStrict).toHaveBeenCalledWith("comments");
     expect(await mock.getAllStrict.mock.results[0]?.value).toEqual([ownComment, otherComment, legacyComment]);
     expect(api.comments.map((comment) => comment.id)).toEqual(["a1"]);
@@ -83,7 +83,7 @@ describe("local comment ownership", () => {
     await renderHook();
     expect(api.comments.map((comment) => comment.id)).toEqual(["a1"]);
     await act(async () => root.unmount());
-    mock.user = { id: "bob", uid: "bob", displayName: "Bob", email: null, photoURL: null };
+    mock.user = { id: "guest-bob", uid: "guest-bob", displayName: "Bob", email: null, photoURL: null };
     await renderHook();
     expect(api.comments.map((comment) => comment.id)).toEqual(["b1"]);
   });
@@ -93,7 +93,7 @@ describe("local comment ownership", () => {
     await act(async () => {
       await api.addComment({ postId: "post-1", parentId: null, content: "New note", authorName: "Alice" });
     });
-    expect(mock.putStrict).toHaveBeenCalledWith("comments", expect.objectContaining({ authorId: "alice", localOwnerId: "alice" }));
+    expect(mock.putStrict).toHaveBeenCalledWith("comments", expect.objectContaining({ authorId: "alice", localOwnerId: "guest-alice" }));
   });
 
   it("does not allow an account to edit another account's local comment", async () => {
