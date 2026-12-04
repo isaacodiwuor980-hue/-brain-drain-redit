@@ -1,4 +1,4 @@
-import { Router, type IRouter, type Request, type Response } from "express";
+import express, { Router, type IRouter, type Request, type Response } from "express";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { config } from "../lib/config";
@@ -159,6 +159,10 @@ router.post(
   requireSharedStories,
   requireAuth,
   requireMappedIdentity,
+  express.raw({
+    type: ["image/jpeg", "image/png", "image/webp", "image/gif", "video/mp4", "video/webm", "application/pdf"],
+    limit: MAX_MEDIA_BYTES,
+  }),
   async (req, res) => {
     const mimeType = req.header("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "";
     const extension = ALLOWED_MEDIA.get(mimeType);
