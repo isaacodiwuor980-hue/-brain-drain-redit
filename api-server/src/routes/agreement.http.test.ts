@@ -27,6 +27,7 @@ vi.mock("../middleware/auth", () => ({
   },
 }));
 
+import { FirestoreRestError } from "../lib/firestore-rest";
 import router from "./agreement";
 
 let server: Server;
@@ -48,9 +49,7 @@ afterAll(async () => {
 });
 
 function missingDocument() {
-  const error = new Error("not found") as Error & { status: number };
-  error.status = 404;
-  return error;
+  return new FirestoreRestError(404, "not found");
 }
 function pathUrl(kind: "post" | "comment" = "post") {
   return kind === "post"
