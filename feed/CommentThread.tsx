@@ -449,10 +449,7 @@ export function CommentThread({
           <div className="inline-flex items-center gap-1 text-[12px] text-muted-foreground">
             <ArrowDownUp className="w-3.5 h-3.5" />
             <span className="font-medium">Sort:</span>
-            <button type="button" disabled={!votesEnabled} title={!votesEnabled ? "Vote-based sorting temporarily unavailable" : undefined} onClick={() => setSortMode("gravity")} className={`px-2 py-0.5 rounded-full font-semibold transition-colors ${sortMode === "gravity" ? "bg-foreground/10 text-foreground" : "hover:bg-muted/50 hover:text-foreground"}`}>Gravity</button>
             <button type="button" onClick={() => setSortMode("newest")} className={`px-2 py-0.5 rounded-full font-semibold transition-colors ${sortMode === "newest" ? "bg-foreground/10 text-foreground" : "hover:bg-muted/50 hover:text-foreground"}`}>Newest</button>
-            <button type="button" disabled={!votesEnabled} title={!votesEnabled ? "Vote-based sorting temporarily unavailable" : undefined} onClick={() => setSortMode("top")} className={`px-2 py-0.5 rounded-full font-semibold transition-colors ${sortMode === "top" ? "bg-foreground/10 text-foreground" : "hover:bg-muted/50 hover:text-foreground"}`}>Top</button>
-            <button type="button" disabled={!votesEnabled} title={!votesEnabled ? "Vote-based sorting temporarily unavailable" : undefined} onClick={() => setSortMode("controversial")} className={`px-2 py-0.5 rounded-full font-semibold transition-colors ${sortMode === "controversial" ? "bg-foreground/10 text-foreground" : "hover:bg-muted/50 hover:text-foreground"}`}>Controversial</button>
             <button type="button" onClick={() => setSortMode("qa")} className={`px-2 py-0.5 rounded-full font-semibold transition-colors ${sortMode === "qa" ? "bg-foreground/10 text-foreground" : "hover:bg-muted/50 hover:text-foreground"}`}>Q&A</button>
           </div>
         </div>
