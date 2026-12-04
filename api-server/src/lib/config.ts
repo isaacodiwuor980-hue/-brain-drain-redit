@@ -134,6 +134,7 @@ export const config = {
   },
   firebase: {
     projectId: readString("FIREBASE_PROJECT_ID"),
+    firestoreDatabaseId: readString("FIRESTORE_DATABASE_ID", "ai-studio-braindrain-fa38fe84-a1c3-483f-a331-8a47eef695ef"),
   },
 } as const;
 
