@@ -23,8 +23,9 @@ export interface UserSearchResult {
   followerCount: number;
 }
 
-function isGuest(user: { id: string } | null): boolean {
-  return !user || user.id.startsWith("guest-");
+function isGuest(user: { id?: string; uid?: string } | null | undefined): boolean {
+  const id = user?.id ?? user?.uid;
+  return !id || id.startsWith("guest-") || id.startsWith("guest:");
 }
 
 /** Phase 3 — users who follow the same topics, ranked by overlap. */
