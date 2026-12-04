@@ -145,7 +145,7 @@ The active browser data client is `lib/api-client.ts`, which calls the same-orig
 
 The staging profile table had no user records during this audit; the finding is a grant/policy exposure, not evidence that populated user hashes or private attributes were actually read. Service-role grants and selected API paths were verified after 0032, but this is not a substitute for a deployed API integration smoke test.
 
-The staging migration ledger now contains the applied sequence through `0034_shared_stories_and_private_media`. Forward migrations 0029–0034 are mirrored under `supabase/migrations/` in this release branch. None has been applied to production.
+The staging migration ledger now contains the applied sequence through `0035_optimize_message_membership_rls_initplan`. Forward migrations 0029–0035 are mirrored under `supabase/migrations/` in this release branch. None has been applied to production.
 
 
 ### Conversation guard exposure cleanup (0033)
@@ -160,7 +160,7 @@ Migration `0033_move_conversation_guard_to_private_schema` was applied to stagin
 - The conversation participant SELECT and message INSERT policies now reference the private helper.
 - The exposed-schema advisor no longer reports `authenticated_security_definer_function_executable`. Remaining staging security-advisor notices are INFO-level `rls_enabled_no_policy` findings for intentionally server-only tables with no client policies; they are not access warnings because browser roles have no `public` schema USAGE.
 
-Migrations 0029–0034 are present in this branch. The current reference SQL and integration fixture were updated to match the private-schema policy. The PGlite regression fixture still requires its latest CI run to complete before the change is considered verified in the repository. Production remains untouched and unverified.
+Migrations 0029–0035 are present in this branch. The current reference SQL and integration fixture were updated to match the private-schema policy. The PGlite regression fixture still requires its latest CI run to complete before the change is considered verified in the repository. Production remains untouched and unverified.
 
 
 ### Stories schema foundation and migration numbering repair (0034)
