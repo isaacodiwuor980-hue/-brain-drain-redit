@@ -141,14 +141,6 @@ router.get("/feed", (_req, res, next) => { res.setHeader("Cache-Control", "no-st
   const { mode, topic, limit, offset, cursorId, cursorCreatedAt, ranking } = parsed.data;
   const cursor = cursorId && cursorCreatedAt ? {id:cursorId,createdAt:cursorCreatedAt} : null;
 
-  // The legacy follow graph stores text subjects while posts are UUID-owned.
-  // No verified binding or graph provenance exists, so neither a guessed join
-  // nor a shared cache is safe. Do not silently present an empty feed as valid.
-  if (mode === "following") {
-    res.status(503).json({ error: "Following feed is unavailable while account identity is being verified" });
-    return;
-  }
-
   if (!supabase.isConfigured()) {
     res.json({ posts: [], hasMore: false, source: "degraded" });
     return;
@@ -158,6 +150,65 @@ router.get("/feed", (_req, res, next) => { res.setHeader("Cache-Control", "no-st
   // no-store header also prevents compliant intermediaries from caching them.
 
   try {
+    if (mode === "following") {
+      if (!config.features.followingEnabled) {
+        res.status(404).json({ error: "Following is disabled", code: "FEATURE_DISABLED" });
+        return;
+      }
+      if (!req.auth?.uid) {
+        res.status(401).json({ error: "Authentication required", code: "AUTH_REQUIRED" });
+        return;
+      }
+      const feature = await supabase.getOne<{ enabled: boolean }>("server_feature_flags", {
+        select: "enabled",
+        filters: { name: "eq.following_feed_v1" },
+      });
+      if (feature?.enabled !== true) {
+        res.status(404).json({ error: "Following is disabled", code: "FEATURE_DISABLED" });
+        return;
+      }
+      const mappedUserId = await lookupMappedIdentity(req.auth.uid);
+      if (!mappedUserId) {
+        res.status(403).json({ error: "Identity mapping required", code: "IDENTITY_MAPPING_REQUIRED" });
+        return;
+      }
+      const follows = await supabase.get<{ following_id: string }>("user_follows", {
+        select: "following_id",
+        filters: { follower_id: `eq.${mappedUserId}` },
+        limit: 501,
+      });
+      if (follows.length > 500) {
+        res.status(503).json({ error: "Following graph exceeds supported size", code: "FOLLOW_GRAPH_TOO_LARGE" });
+        return;
+      }
+      const followedIds = follows.map((row) => row.following_id);
+      if (followedIds.some((id) =>
+        typeof id !== "string" ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+      )) {
+        res.status(502).json({ error: "Following data unavailable", code: "FOLLOW_GRAPH_INVALID" });
+        return;
+      }
+      const uniqueFollowedIds = [...new Set(followedIds)];
+      if (uniqueFollowedIds.length === 0) {
+        res.json({ posts: [], hasMore: false, nextCursor: null, source: "following", ranking: "chronological" });
+        return;
+      }
+      const followingPage = await fetchFeedPage(
+        "following", topic, limit, offset, uniqueFollowedIds, false, cursor,
+      );
+      const followingPosts = await renderFeedPosts(followingPage);
+      res.header("X-Feed-Cache", "MISS");
+      res.json({
+        posts: followingPosts,
+        hasMore: followingPage.hasMore,
+        nextCursor: followingPage.nextCursor,
+        source: "following",
+        ranking: "chronological",
+      });
+      return;
+    }
+
     if (
       ranking === "tsrg" &&
       mode === "foryou" &&
