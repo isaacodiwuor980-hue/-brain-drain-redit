@@ -794,7 +794,7 @@ export function PostCard({
                 Remove it before selecting another position.
               </p>
               <Button
-                block
+                className="w-full"
                 variant="outline"
                 disabled={weightedVote.isSubmitting}
                 onClick={async () => {
@@ -821,7 +821,6 @@ export function PostCard({
                   key={tier}
                   className="w-full h-auto justify-between py-3"
                   variant="outline"
-                  className="h-auto justify-between py-3"
                   disabled={!votesEnabled || weightedVote.isSubmitting}
                   onClick={async () => {
                     if (!pendingVoteDirection) return;
