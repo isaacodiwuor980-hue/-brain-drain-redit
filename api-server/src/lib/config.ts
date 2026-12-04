@@ -142,6 +142,7 @@ export const config = {
     identityProvisioningEnabled: readBoolean("SUPABASE_IDENTITY_PROVISIONING_ENABLED", false),
     sharedCommentsEnabled: readBoolean("SUPABASE_SHARED_COMMENTS_ENABLED", false),
     weightedAgreementEnabled: readBoolean("SUPABASE_WEIGHTED_AGREEMENT_ENABLED", false),
+    tsrgLiveEnabled: readBoolean("SUPABASE_TSRG_LIVE_ENABLED", false),
   },
 } as const;
 
