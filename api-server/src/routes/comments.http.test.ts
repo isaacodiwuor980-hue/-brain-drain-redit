@@ -24,13 +24,13 @@ vi.mock("../lib/supabase", () => ({
 }));
 vi.mock("../middleware/auth", () => ({
   requireAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
-    const subject = req.headers.authorization?.replace(/^Bearer\\s+/, "");
+    const subject = req.headers.authorization?.replace(/^Bearer\s+/, "");
     if (!subject) { res.status(401).json({ error: "Authentication required" }); return; }
     req.auth = { uid: subject } as express.Request["auth"];
     next();
   },
   optionalAuth(req: express.Request, _res: express.Response, next: express.NextFunction) {
-    const subject = req.headers.authorization?.replace(/^Bearer\\s+/, "");
+    const subject = req.headers.authorization?.replace(/^Bearer\s+/, "");
     if (subject) req.auth = { uid: subject } as express.Request["auth"];
     next();
   },
@@ -73,13 +73,13 @@ beforeEach(() => {
   mock.isConfigured.mockReturnValue(true);
   mock.getOne.mockImplementation(async (table: string, options: { filters?: Record<string, string> }) => {
     if (table === "user_identity_map") {
-      const subject = options.filters?.firebase_subject?.replace(/^eq\\./, "") ?? "";
+      const subject = options.filters?.firebase_subject?.replace(/^eq\./, "") ?? "";
       const id = mock.maps.get(subject);
       return id ? { supabase_uid: id } : null;
     }
     if (table === "posts") return { id: "post-1", user_id: alice };
     if (table === "profiles") {
-      const id = options.filters?.id?.replace(/^eq\\./, "") ?? "";
+      const id = options.filters?.id?.replace(/^eq\./, "") ?? "";
       return mock.profiles.find(profile => profile.id === id) ?? null;
     }
     return null;
