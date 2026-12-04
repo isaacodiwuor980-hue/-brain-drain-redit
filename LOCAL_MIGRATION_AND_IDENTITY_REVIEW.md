@@ -146,3 +146,18 @@ The active browser data client is `lib/api-client.ts`, which calls the same-orig
 The staging profile table had no user records during this audit; the finding is a grant/policy exposure, not evidence that populated user hashes or private attributes were actually read. Service-role grants and selected API paths were verified after 0032, but this is not a substitute for a deployed API integration smoke test.
 
 The staging migration ledger now contains the applied sequence through `0032_api_only_public_schema_access`. These four forward migrations (0029–0032) are mirrored under `supabase/migrations/` in this release branch. None has been applied to production.
+
+
+### Conversation guard exposure cleanup (0033)
+
+The Supabase security advisor initially reported one warning because the RLS membership predicate was a `SECURITY DEFINER` function located in the exposed `public` schema. The authenticated database role needed EXECUTE for policy evaluation, but this left an unnecessary RPC-shaped surface in the exposed schema even though 0032 had already revoked browser schema usage.
+
+Migration `0033_move_conversation_guard_to_private_schema` was applied to staging as version `20261204145827`. It moves the helper to `private.is_current_user_conversation_participant(text)`, moves both membership policies to that helper, and drops the old public function. Verified results:
+
+- `anon` has no USAGE on `private` and cannot execute the helper.
+- `authenticated` and `service_role` have the narrowly required private-schema USAGE; authenticated EXECUTE is used by the RLS policy only.
+- The public helper is absent and the private helper exists.
+- The conversation participant SELECT and message INSERT policies now reference the private helper.
+- The exposed-schema advisor no longer reports `authenticated_security_definer_function_executable`. Remaining staging security-advisor notices are INFO-level `rls_enabled_no_policy` findings for intentionally server-only tables with no client policies; they are not access warnings because browser roles have no `public` schema USAGE.
+
+Migrations 0029–0033 are present in this branch. The current reference SQL and integration fixture were updated to match the private-schema policy. The PGlite regression fixture still requires its latest CI run to complete before the change is considered verified in the repository. Production remains untouched and unverified.
