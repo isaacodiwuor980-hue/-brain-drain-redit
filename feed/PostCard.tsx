@@ -651,10 +651,6 @@ export function PostCard({
                 aria-label="Reposting temporarily unavailable"
                 disabled title="Reposting remains disabled until a dedicated server-side repost transaction is released."
                 className="gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation text-muted-foreground hover:text-emerald-500 hover:bg-emerald-500/10"
-                onClick={() => {
-                  triggerHaptic("medium");
-                  onReact(post.id, "repost");
-                }}
               >
                 <Repeat className="w-4 h-4" aria-hidden />
                 <span className="text-[13px] font-normal tabular-nums">{post.repostCount || post.reactions?.repost || 0}</span>
