@@ -110,6 +110,84 @@ router.get("/discover/follower-count", requireAuth, requireMappedIdentity, async
   }
 });
 
+/** Return only the current caller's followed public profile projections. */
+router.get(
+  "/discover/following",
+  (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
+  (req, res, next) => {
+    if (!config.features.followingEnabled) {
+      res.status(404).json({ error: "Following is disabled", code: "FEATURE_DISABLED" });
+      return;
+    }
+    next();
+  },
+  requireAuth,
+  requireMappedIdentity,
+  requireServerFeature("following_feed_v1"),
+  async (req, res) => {
+    if (!supabase.isConfigured()) {
+      res.status(503).json({ error: "Following service unavailable", code: "FOLLOWING_BACKEND_UNAVAILABLE" });
+      return;
+    }
+    try {
+      const rows = await supabase.get<{ following_id: string }>("user_follows", {
+        select: "following_id",
+        filters: { follower_id: `eq.${req.mappedUserId}` },
+        order: { column: "created_at", ascending: false },
+        limit: 501,
+      });
+      if (rows.length > 500 || rows.some((row) =>
+        typeof row.following_id !== "string" ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(row.following_id)
+      )) {
+        res.status(503).json({ error: "Following list unavailable", code: "FOLLOWING_LIST_UNAVAILABLE" });
+        return;
+      }
+      const ids = [...new Set(rows.map((row) => row.following_id))];
+      if (ids.length === 0) {
+        res.json({ following: [], source: "supabase" });
+        return;
+      }
+      const idFilter = `in.(${ids.map((id) => `"${id}"`).join(",")})`;
+      const profiles = await supabase.get<{
+        id: string;
+        username: string;
+        display_name: string | null;
+        avatar_url: string | null;
+        follower_count: number;
+      }>("profiles", {
+        select: "id,username,display_name,avatar_url,follower_count",
+        filters: { id: idFilter },
+        limit: ids.length,
+      });
+      const profileById = new Map(profiles.map((profile) => [profile.id, profile]));
+      const following = ids.flatMap((id) => {
+        const profile = profileById.get(id);
+        if (!profile) return [];
+        if (
+          typeof profile.username !== "string" ||
+          !Number.isSafeInteger(profile.follower_count) ||
+          profile.follower_count < 0
+        ) return [];
+        return [{
+          id: profile.id,
+          username: profile.username,
+          displayName: profile.display_name?.trim() || profile.username,
+          avatarUrl: profile.avatar_url,
+          followerCount: profile.follower_count,
+        }];
+      });
+      if (following.length !== ids.length) {
+        res.status(503).json({ error: "Following list unavailable", code: "FOLLOWING_LIST_INCOMPLETE" });
+        return;
+      }
+      res.json({ following, source: "supabase" });
+    } catch {
+      res.status(503).json({ error: "Following list unavailable", code: "FOLLOWING_LIST_UNAVAILABLE" });
+    }
+  },
+);
+
 /** Desired-state follow write over the UUID-native graph. */
 router.post(
   "/discover/follow",
