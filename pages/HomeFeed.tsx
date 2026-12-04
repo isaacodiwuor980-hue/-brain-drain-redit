@@ -256,7 +256,7 @@ export function HomeFeed() {
     return serverRanking === "tsrg_live_v1"
       ? selectRankedHomePosts(visiblePosts, selectedTopicId, postId, displayLimit)
       : selectChronologicalHomePosts(visiblePosts, selectedTopicId, postId, displayLimit);
-  }, [posts, selectedTopicId, postId, displayLimit, location, serverRanking]);
+  }, [posts, selectedTopicId, displayLimit, location, serverRanking]);
 
   if (isLoading) {
     // PHASE 1/3 — the old loading state was a wall of skeletons: on Slow 3G
