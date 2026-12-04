@@ -52,11 +52,11 @@ export function useComments(postId?: string) {
   const { data: commentsQuery = { comments: [], source: "unavailable" as const }, isLoading: isLoadingComments } = useQuery<CommentsQueryData>({
     queryKey,
     queryFn: async () => {
-      if (!postId || !ownerId) return { comments: [], source: "unavailable" as const };
+      if (!postId) return { comments: [], source: "unavailable" as const };
       const records = await idb.getAllStrict<Comment>(STORE).catch(() => []);
       // Existing unsent work is retained and visible only to the account that created it.
       const localComments = records
-        .filter((comment) => comment.postId === postId && comment.localOwnerId === ownerId)
+        .filter((comment) => comment.postId === postId && Boolean(ownerId) && comment.localOwnerId === ownerId)
         .map((comment) => ({
           ...comment,
           deliveryState: comment.deliveryState ?? "device_only" as const,
@@ -68,7 +68,7 @@ export function useComments(postId?: string) {
 
       try {
         const session = await getAuthSession().catch(() => null);
-        const token = session?.uid === ownerId ? session.token : null;
+        const token = ownerId && session?.uid === ownerId ? session.token : null;
         // Shared public comments can be read anonymously. Firestore Rules
         // verify that their parent post is public before returning any rows.
         const response = await listPostComments(postId, token);
@@ -96,7 +96,7 @@ export function useComments(postId?: string) {
         };
       }
     },
-    enabled: Boolean(postId && ownerId),
+    enabled: Boolean(postId),
   });
   const comments = commentsQuery.comments;
   const commentsSource = commentsQuery.source;
@@ -480,7 +480,7 @@ export function useComments(postId?: string) {
       const cached = queryClient.getQueryData<CommentsQueryData>(commentQueryKey(targetPostId, ownerId))
         ?.comments.find((comment) => comment.id === id);
       const stored = await idb.getStrict<Comment>(STORE, id).catch(() => undefined);
-      const target = stored?.localOwnerId === ownerId ? stored : cached;
+      const target = cached?.deliveryState === "shared" ? cached : stored?.localOwnerId === ownerId ? stored : cached;
       if (!target || target.authorId !== ownerId) throw new Error("Comment not found");
       if (target.isFossilized) throw new Error("This reply is locked and cannot be edited.");
 
