@@ -1,7 +1,9 @@
 import { Router, type IRouter } from "express";
 import { supabase, SupabaseError } from "../lib/supabase";
+import { config } from "../lib/config";
 import { requireAuth } from "../middleware/auth";
 import { requireMappedIdentity } from "../middleware/identity-map";
+import { requireServerFeature } from "../middleware/server-feature-flag";
 
 const router: IRouter = Router();
 
@@ -108,11 +110,62 @@ router.get("/discover/follower-count", requireAuth, requireMappedIdentity, async
   }
 });
 
-/** Following writes remain paused until the graph and ownership policies are reconciled. */
-router.post("/discover/follow", requireAuth, (_req, res) => {
-  res.setHeader("Cache-Control", "no-store");
-  res.status(503).json({ error: "Follow service unavailable" });
-});
+/** Desired-state follow write over the UUID-native graph. */
+router.post(
+  "/discover/follow",
+  (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
+  (req, res, next) => {
+    if (!config.features.followingEnabled) {
+      res.status(404).json({ error: "Following is disabled", code: "FEATURE_DISABLED" });
+      return;
+    }
+    next();
+  },
+  requireAuth,
+  requireMappedIdentity,
+  requireServerFeature("following_feed_v1"),
+  async (req, res) => {
+    const targetUserId = typeof req.body?.userId === "string" ? req.body.userId : "";
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetUserId)) {
+      res.status(400).json({ error: "Invalid follow target", code: "INVALID_FOLLOW_TARGET" });
+      return;
+    }
+    try {
+      const result = await supabase.rpc<unknown>("set_user_follow_v1", {
+        p_follower_id: req.mappedUserId,
+        p_following_id: targetUserId,
+        p_follow: true,
+      });
+      if (
+        !result || typeof result !== "object" || Array.isArray(result) ||
+        (result as Record<string, unknown>).followerId !== req.mappedUserId ||
+        (result as Record<string, unknown>).followingId !== targetUserId ||
+        (result as Record<string, unknown>).isFollowing !== true
+      ) {
+        res.status(503).json({ error: "Follow result unavailable" });
+        return;
+      }
+      res.status(200).json({ userId: targetUserId, isFollowing: true });
+    } catch (error) {
+      if (error instanceof SupabaseError && typeof error.body === "string") {
+        try {
+          const body = JSON.parse(error.body) as { code?: string };
+          if (body.code === "P0002") {
+            res.status(404).json({ error: "Follow account unavailable", code: "FOLLOW_TARGET_UNAVAILABLE" });
+            return;
+          }
+          if (body.code === "22023") {
+            res.status(400).json({ error: "Invalid follow request", code: "INVALID_FOLLOW_REQUEST" });
+            return;
+          }
+        } catch {
+          // Never echo an untrusted Supabase response body.
+        }
+      }
+      res.status(503).json({ error: "Follow service unavailable", code: "FOLLOW_SERVICE_UNAVAILABLE" });
+    }
+  },
+);
 
 /** Public username search reads public profile projections, not caller-owned records. */
 router.get("/discover/search-users", async (req, res) => {
