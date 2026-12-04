@@ -21,6 +21,37 @@ const ALLOWED_MEDIA = new Map([
   ["application/pdf", "pdf"],
 ]);
 
+/**
+ * Verify the uploaded bytes match the declared media type. Content-Type is
+ * client-controlled, so never persist an upload based on the header alone.
+ */
+export function hasValidStoryMediaSignature(bytes: Buffer, mimeType: string): boolean {
+  if (!Buffer.isBuffer(bytes) || bytes.length < 4) return false;
+  switch (mimeType) {
+    case "image/jpeg":
+      return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+    case "image/png":
+      return bytes.length >= 8 &&
+        bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    case "image/webp":
+      return bytes.length >= 12 &&
+        bytes.toString("ascii", 0, 4) === "RIFF" &&
+        bytes.toString("ascii", 8, 12) === "WEBP";
+    case "image/gif":
+      return bytes.length >= 6 &&
+        (bytes.toString("ascii", 0, 6) === "GIF87a" || bytes.toString("ascii", 0, 6) === "GIF89a");
+    case "video/mp4":
+      return bytes.length >= 12 && bytes.toString("ascii", 4, 8) === "ftyp";
+    case "video/webm":
+      return bytes.length >= 4 &&
+        bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3;
+    case "application/pdf":
+      return bytes.length >= 5 && bytes.toString("ascii", 0, 5) === "%PDF-";
+    default:
+      return false;
+  }
+}
+
 const StoryAttachmentSchema = z.object({
   id: z.string().uuid(),
   kind: z.enum(["image", "video", "file", "html", "link", "text"]),
@@ -167,8 +198,8 @@ router.post(
     const mimeType = req.header("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "";
     const extension = ALLOWED_MEDIA.get(mimeType);
     const body = req.body;
-    if (!extension || !Buffer.isBuffer(body) || body.length < 1 || body.length > MAX_MEDIA_BYTES) {
-      res.status(400).json({ error: "Choose a supported image, video or PDF up to 10 MB.", code: "INVALID_STORY_MEDIA" });
+    if (!extension || !Buffer.isBuffer(body) || body.length < 1 || body.length > MAX_MEDIA_BYTES || !hasValidStoryMediaSignature(body, mimeType)) {
+      res.status(400).json({ error: "Choose a valid JPG, PNG, WebP, GIF, MP4, WebM or PDF file up to 10 MB.", code: "INVALID_STORY_MEDIA" });
       return;
     }
 
