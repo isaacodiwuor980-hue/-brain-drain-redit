@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, ReactNode } fro
 import { UserProfile } from "@/lib/types";
 import { AppUser, isGuestUser } from "@/lib/user-data";
 import { idb } from "@/lib/db";
+import { api } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -56,28 +57,28 @@ function loadFirebaseServices() {
 }
 
 let firebaseServicesPromise: ReturnType<typeof loadFirebaseServices> | null = null;
-let firestoreServicesPromise: ReturnType<typeof loadFirestoreServices> | null = null;
 
 function getFirebaseServices() {
   if (!firebaseServicesPromise) firebaseServicesPromise = loadFirebaseServices();
   return firebaseServicesPromise;
 }
 
-function loadFirestoreServices() {
-  return Promise.all([
-    import("@/lib/firebase-firestore"),
-    import("firebase/firestore"),
-  ]).then(([firebase, firestoreApi]) => ({
-    db: firebase.db,
-    doc: firestoreApi.doc,
-    getDoc: firestoreApi.getDoc,
-    setDoc: firestoreApi.setDoc,
-  }));
+interface FirebaseProfileSource {
+  uid: string;
+  displayName: string | null;
+  photoURL: string | null;
+  getIdToken: () => Promise<string>;
 }
 
-function getFirestoreServices() {
-  if (!firestoreServicesPromise) firestoreServicesPromise = loadFirestoreServices();
-  return firestoreServicesPromise;
+/** Firebase supplies the verified token; Supabase owns the profile record. */
+async function loadSupabaseProfile(currentUser: FirebaseProfileSource): Promise<UserProfile> {
+  const token = await currentUser.getIdToken();
+  const response = await api.get<{ profile: UserProfile }>("/api/me/profile", {
+    headers: { Authorization: `Bearer ${token}` },
+    retries: 1,
+    timeoutMs: 10_000,
+  });
+  return response.profile;
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
