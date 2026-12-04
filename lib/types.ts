@@ -309,6 +309,8 @@ export interface Post {
   brainId?: string; // Optional link to a brain
   reactions: Record<string, number>; // e.g. { "upvote": 10, "downvote": 1 }
   userReactions?: Record<string, string[]>; // e.g. { "upvote": ["user1"], "downvote": ["user2"] }
+  /** Signed-in viewer's own private vote; never contains other voters or totals. */
+  myVote?: { direction: "upvote" | "downvote"; tier: "mouth" | "lunch" | "house" | "life" } | null;
   commentCount: number;
   repostCount?: number;
   createdAt: number;
