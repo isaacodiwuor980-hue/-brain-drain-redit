@@ -52,7 +52,7 @@ DECLARE
   v_existing boolean := false;
   v_target_exists boolean := false;
 BEGIN
-  IF p_user_id IS NULL OR p_target_id IS NULL OR p_target_id = '' OR
+  IF p_user_id IS NULL OR p_target_type IS NULL OR p_target_id IS NULL OR p_target_id = '' OR
      p_target_type NOT IN ('post', 'comment') THEN
     RAISE EXCEPTION 'Invalid reaction target' USING ERRCODE = '22023';
   END IF;
