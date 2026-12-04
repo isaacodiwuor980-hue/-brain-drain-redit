@@ -18,6 +18,32 @@ service firebase.storage {
       allow delete: if isOwner() && imageKind in ['avatar', 'cover'];
     }
 
+    // Public Story media is written only by the matching Firebase Auth user.
+    // Download URLs are public bearer links, so only public Story attachments
+    // may be read through this path; private files never belong here.
+    match /stories/{userId}/{storyId}/{fileName} {
+      function isStoryOwner() {
+        return request.auth != null && request.auth.uid == userId;
+      }
+
+      allow read: if resource.metadata.ownerId == userId
+        && resource.metadata.storyId == storyId
+        && resource.metadata.visibility == 'public';
+
+      allow create, update: if isStoryOwner()
+        && request.resource != null
+        && request.resource.metadata.ownerId == userId
+        && request.resource.metadata.storyId == storyId
+        && request.resource.metadata.visibility == 'public'
+        && request.resource.size > 0
+        && request.resource.size <= 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp|gif)|application/pdf');
+
+      allow delete: if isStoryOwner()
+        && resource.metadata.ownerId == userId
+        && resource.metadata.storyId == storyId;
+    }
+
     // Everything else remains private and unavailable to client access.
     match /{allPaths=**} {
       allow read, write: if false;
