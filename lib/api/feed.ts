@@ -113,24 +113,24 @@ export async function createPost(
 
 export interface ReactionResponse {
   postId: string;
-  reactions: { upvote: number; downvote: number; repost: number };
+  active: boolean;
+  reactionType: "upvote" | "downvote" | "repost" | null;
+  tier: "mouth" | "lunch" | "house" | "life" | null;
 }
 
-/** Toggles a reaction on a post. Requires a valid auth token. */
+/** Atomically switches, changes or removes a private weighted reaction. */
 export async function reactToPost(
   postId: string,
   reactionType: "upvote" | "downvote" | "repost",
   authToken?: string | null,
+  tier?: "mouth" | "lunch" | "house" | "life",
 ): Promise<ReactionResponse> {
   return api.post<ReactionResponse>(
     `/api/posts/${encodeURIComponent(postId)}/react`,
-    { reactionType },
-    {
-      headers: authToken ? { Authorization: `Bearer ${authToken}` } : undefined,
-    },
+    { reactionType, ...(tier ? { tier } : {}) },
+    { headers: authToken ? { Authorization: `Bearer ${authToken}` } : undefined },
   );
 }
-
 export function isApiError(error: unknown, status?: number): error is ApiError {
   return error instanceof ApiError && (status === undefined || error.status === status);
 }
