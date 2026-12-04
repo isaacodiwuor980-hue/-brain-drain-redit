@@ -57,7 +57,9 @@ const now = Date.parse("2026-12-04T12:00:00.000Z");
 function post(id: string, createdMinutesAgo: number) {
   return {
     id,
-    user_id: "00000000-0000-4000-8000-000000000099",
+    user_id: id === "older-supported"
+      ? "00000000-0000-4000-8000-000000000099"
+      : "00000000-0000-4000-8000-000000000098",
     topic_id: "topic-a",
     content: id,
     tags: [],
@@ -210,9 +212,9 @@ describe("TSRG live feed integration (mocked Supabase HTTP boundary)", () => {
       .toEqual(["recent-disagreed", "older-supported"]);
   });
 
-  it("does not request TSRG for following mode", async () => {
+  it("requires authentication for Following and does not query the graph for guests", async () => {
     const response = await fetch(`${baseUrl}/api/feed?mode=following&ranking=tsrg`);
-    expect(response.status).toBe(503);
+    expect(response.status).toBe(401);
     expect(state.getOne).not.toHaveBeenCalled();
     expect(state.get).not.toHaveBeenCalled();
   });
