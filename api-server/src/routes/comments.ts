@@ -123,6 +123,17 @@ router.delete("/comments/:commentId", (_req, res, next) => { res.setHeader("Cach
   }
 });
 
+router.post("/comments/:commentId/restore", requireAuth, async (req, res) => {
+  const commentId = CommentId.safeParse(req.params.commentId);
+  if (!commentId.success) { res.status(400).json({ error: "Invalid comment id" }); return; }
+  try {
+    const restored = await supabase.rpc<Record<string, unknown>>("restore_post_comment", { p_user_id: req.auth!.uid, p_comment_id: commentId.data });
+    res.json({ comment: restored });
+  } catch (error) {
+    if (error instanceof SupabaseError) { res.status(error.status === 403 ? 403 : 404).json({ error: "Comment could not be restored" }); return; }
+    throw error;
+  }
+});
 router.post("/comments/:commentId/pin", requireAuth, async (req, res) => {
   const commentId = CommentId.safeParse(req.params.commentId);
   if (!commentId.success) { res.status(400).json({ error: "Invalid comment id" }); return; }
