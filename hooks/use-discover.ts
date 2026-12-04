@@ -105,6 +105,7 @@ function useSetFollowState(following: boolean) {
       queryClient.invalidateQueries({ queryKey: ["discover"] });
       queryClient.invalidateQueries({ queryKey: ["feed"] });
       queryClient.invalidateQueries({ queryKey: ["user-search"] });
+      queryClient.invalidateQueries({ queryKey: ["following"] });
     },
   });
 }
