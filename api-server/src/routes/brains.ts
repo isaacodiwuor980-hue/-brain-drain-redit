@@ -3,7 +3,7 @@ import { z } from "zod";
 import { supabase, SupabaseError } from "../lib/supabase";
 import { optionalAuth, requireAuth } from "../middleware/auth";
 import { requireRecentAuthentication } from "../middleware/recent-auth";
-import { lookupMappedIdentity, requireMappedIdentity } from "../middleware/identity-map";
+import { requireMappedIdentity } from "../middleware/identity-map";
 
 const router: IRouter = Router();
 
@@ -93,20 +93,14 @@ router.get("/brains", optionalAuth, async (req, res) => {
 
   const { limit, offset, mine } = parsed.data;
   const filters: Record<string, string> = {};
-  let mappedOwner: string | null = null;
+  let viewerUserId: string | null = null;
   if (mine) {
     if (!req.auth) {
       res.status(401).json({ error: "Authentication required" });
       return;
     }
-    try {
-      const mapped = await lookupMappedIdentity(req.auth.uid);
-      if (!mapped) { res.status(403).json({ error: "Identity mapping required" }); return; }
-      mappedOwner = mapped;
-      filters.author_id = `eq.${mapped}`;
-    } catch {
-      res.status(503).json({ error: "Identity service unavailable" }); return;
-    }
+    viewerUserId = req.auth.uid;
+    filters.author_id = `eq.${req.auth.uid}`;
   } else {
     filters.is_public = "eq.true";
   }
@@ -120,7 +114,7 @@ router.get("/brains", optionalAuth, async (req, res) => {
     });
     // This query uses a privileged client; never trust a malformed upstream
     // result to have obeyed the requested visibility/owner filter.
-    if (rows.some(row => mine ? row.author_id?.toLowerCase() !== mappedOwner?.toLowerCase() : row.is_public !== true)) {
+    if (rows.some(row => mine ? row.author_id?.toLowerCase() !== viewerUserId?.toLowerCase() : row.is_public !== true)) {
       res.set("Cache-Control", "no-store").status(502).json({ error: "Brains unavailable" }); return;
     }
     res.set("Cache-Control", "no-store").json({
@@ -155,10 +149,7 @@ router.get("/brains/:id", (_req, res, next) => { res.setHeader("Cache-Control", 
     type Detail = { brain: BrainRow; nodes: BrainNodeRow[] };
     let detail = await supabase.rpc<Detail | null>("read_brain_detail_v2", { p_id: id, p_uid: null });
     if (!detail && req.auth) {
-      let mapped: string | null;
-      try { mapped = await lookupMappedIdentity(req.auth.uid); }
-      catch { res.status(503).json({ error: "Identity service unavailable" }); return; }
-      if (mapped) detail = await supabase.rpc<Detail | null>("read_brain_detail_v2", { p_id: id, p_uid: mapped });
+      detail = await supabase.rpc<Detail | null>("read_brain_detail_v2", { p_id: id, p_uid: req.auth.uid });
     }
     if (!detail) { res.status(404).json({ error: "Brain not found" }); return; }
     res.json({ brain: toClientBrain(detail.brain), nodes: detail.nodes.map(toClientNode), source: "supabase" });
