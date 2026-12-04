@@ -242,6 +242,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ...(data.displayName !== undefined ? { displayName: data.displayName } : {}),
       ...(data.bio !== undefined ? { bio: data.bio } : {}),
       ...(data.avatarUrl !== undefined ? { avatarUrl: data.avatarUrl ?? null } : {}),
+      ...(data.coverUrl !== undefined ? { coverUrl: data.coverUrl ?? null } : {}),
     };
     const response = await api.request<{ uid: string; profile: UserProfile }>("/api/me", {
       method: "PATCH",
