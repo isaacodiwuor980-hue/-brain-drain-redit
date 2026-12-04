@@ -4,6 +4,9 @@ import { trackEvent } from "@/lib/analytics";
 import { Comment, Post } from "@/lib/types";
 import { countSourceLinks } from "@/lib/hive-mind";
 import { votingAvailable } from "@/lib/vote-availability";
+import { env } from "@/lib/env";
+import { getAuthToken } from "@/lib/auth-token";
+import { isSharedCommentsFeatureDisabled, listPostComments } from "@/lib/api/comments";
 import { useAuth } from "../auth/AuthContext";
 
 const STORE = "comments";
@@ -36,16 +39,50 @@ export function useComments(postId?: string) {
   const ownerId = user?.uid ?? user?.id ?? null;
   const queryKey = commentQueryKey(postId, ownerId);
 
-  const { data: comments = [], isLoading: isLoadingComments } = useQuery({
+  const { data: comments = [], isLoading: isLoadingComments } = useQuery<Comment[]>({
     queryKey,
-    queryFn: async () => {
-      if (!postId || !ownerId) return [];
-      const records = await idb.getAllStrict<Comment>(STORE);
-      // Legacy comments without an owner remain on disk but are withheld
-      // from other accounts until an explicit recovery flow can identify them.
-      return records.filter((comment) => comment.postId === postId && comment.localOwnerId === ownerId);
+    queryFn: async ({ signal }) => {
+      if (!postId) return [];
+
+      let localComments: Comment[] = [];
+      if (ownerId) {
+        const records = await idb.getAllStrict<Comment>(STORE);
+        // Legacy comments without an owner remain on disk but are withheld
+        // from other accounts until an explicit recovery flow can identify them.
+        localComments = records.filter((comment) =>
+          comment.postId === postId && comment.localOwnerId === ownerId,
+        );
+      }
+
+      // The browser setting is only an enablement hint. The API additionally
+      // requires its server environment gate and database feature flag.
+      if (!env.apiEnabled || !env.features.sharedComments) return localComments;
+
+      const authToken = await getAuthToken().catch(() => null);
+      try {
+        const shared = await listPostComments(postId, authToken, signal);
+        const sharedComments: Comment[] = shared.comments.map((comment) => ({
+          ...comment,
+          reactions: {},
+          deliveryState: "shared",
+          isConfidential: false,
+        }));
+        const sharedIds = new Set(sharedComments.map((comment) => comment.id));
+        // Keep older owner-scoped drafts visible, but never duplicate a
+        // stable ID already confirmed by Supabase.
+        const deviceOnly = localComments.filter((comment) =>
+          !sharedIds.has(comment.id) && comment.isConfidential !== true,
+        );
+        return [...sharedComments, ...deviceOnly];
+      } catch (error) {
+        // Local mode is a permitted fallback only when the server explicitly
+        // says the feature is disabled. Network errors, auth failures and 5xx
+        // must remain visible as errors rather than masquerading as sync.
+        if (isSharedCommentsFeatureDisabled(error)) return localComments;
+        throw error;
+      }
     },
-    enabled: Boolean(postId && ownerId),
+    enabled: Boolean(postId && (ownerId || (env.apiEnabled && env.features.sharedComments))),
   });
 
   const buildCommentTree = (sourceComments: Comment[]): CommentWithChildren[] => {
