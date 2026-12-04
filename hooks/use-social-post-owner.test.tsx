@@ -107,8 +107,6 @@ describe("post sending on account change",()=>{
     expect(m.queue).toHaveBeenCalledWith("create_post",{postId:"p"},"a");
   });
   it.each([
-    { title:"synthetic title" },
-    { postType:"question" as const, questionDetails:"synthetic details" },
     { postType:"answer" as const, answeredPostId:"question" },
     { communityId:"room" },
     { roomId:"room" },
@@ -121,6 +119,16 @@ describe("post sending on account change",()=>{
     expect(m.putStrict).toHaveBeenCalledWith("posts",{...full,localOwnerId:"a"});
     expect(m.create).not.toHaveBeenCalled();
     expect(m.queue).toHaveBeenCalledWith("create_post",{postId:"p"},"a");
+  });
+  it.each([
+    { title:"synthetic title" },
+    { postType:"question" as const, questionDetails:"synthetic details" },
+  ])("publishes supported title/question fields without dropping them: %o",async(fields)=>{
+    m.session.mockResolvedValue({uid:"a",token:"token-a"});
+    const full={...post,...fields};
+    await act(async()=>{await api.addPost(full);});
+    expect(m.create).toHaveBeenCalledTimes(1);
+    expect(m.create.mock.calls[0][0]).toMatchObject(fields);
   });
   it("sends only when both checks match the post owner",async()=>{
     m.session.mockResolvedValue({uid:"a",token:"token-a"});
