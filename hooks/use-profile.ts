@@ -4,8 +4,8 @@ import { UserProfile, AppSettings } from "@/lib/types";
 import { useAuth } from "../auth/AuthContext";
 
 /**
- * Profile documents are provided by Firebase Auth/Firestore. Browser-only
- * appearance preferences are scoped to the active Firebase/guest identity.
+ * Profile documents are provided by Supabase Auth and the Supabase API. Browser-only
+ * appearance preferences are scoped to the active Supabase/guest identity.
  * Legacy unowned preferences are left on disk and are not assigned to the
  * next account that signs in on this browser.
  */
