@@ -43,9 +43,15 @@ export function runSimulation(users = 20_000) {
   }
   latencies.sort((a, b) => a - b);
   const observations = (users - errors) * 10;
+  // Five equal-weight Life positions with four supporting and one
+  // dissenting produce a literal 80% weighted share under the current
+  // Mouth=0, Lunch=1/3, House=2/3, Life=1 product scale.
   const agreement = estimateWeightedAgreement([
     { voterId: "synthetic-voter-1", direction: "agree", tier: "life", trust: 1 },
-    { voterId: "synthetic-voter-2", direction: "disagree", tier: "mouth", trust: 1 },
+    { voterId: "synthetic-voter-2", direction: "agree", tier: "life", trust: 1 },
+    { voterId: "synthetic-voter-3", direction: "agree", tier: "life", trust: 1 },
+    { voterId: "synthetic-voter-4", direction: "agree", tier: "life", trust: 1 },
+    { voterId: "synthetic-voter-5", direction: "disagree", tier: "life", trust: 1 },
   ]);
   return {
     users, candidatesPerUser: posts.length, slots: 10, errors, observations,
