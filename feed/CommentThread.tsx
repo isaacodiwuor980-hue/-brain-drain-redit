@@ -83,6 +83,8 @@ export function CommentThread({
 
   const {
     comments,
+    commentsSource,
+    deviceOnlyCommentCount,
     isLoadingComments,
     buildCommentTree,
     addComment,
@@ -258,7 +260,7 @@ export function CommentThread({
   };
 
   const canPin = (node: CommentWithChildren) =>
-    postAuthorId === currentUserId && node.parentId !== null && !node.isOptimistic && !node.isFossilized;
+    postAuthorId === currentUserId && node.parentId !== null && !node.isOptimistic && !node.isFossilized && node.deliveryState !== "shared";
 
   const canEditOrDelete = (node: CommentWithChildren) =>
     !node.isOptimistic && !node.isFossilized &&
@@ -309,6 +311,8 @@ export function CommentThread({
               <span className="text-[12px] text-muted-foreground ml-2 shrink-0">
                 {formatDistanceToNow(node.createdAt, { addSuffix: true }).replace('about ', '').replace(' minutes', 'm').replace(' hours', 'h').replace(' days', 'd')}
                 {node.editedAt && <span className="italic text-[10px] ml-1">· edited</span>}
+                {node.deliveryState === "device_only" && <span className="italic text-[10px] ml-1 text-muted-foreground">· device-only</span>}
+                {node.deliveryState === "pending_verification" && <span className="italic text-[10px] ml-1 text-amber-600">· pending verification</span>}
               </span>
             </div>
 
@@ -478,7 +482,13 @@ export function CommentThread({
   return (
     <div className="pt-4">
       <p className="text-xs text-muted-foreground mb-2">Confidential replies are unavailable. Existing confidential replies remain stored but are hidden here.</p>
-      <p role="status" className="text-xs text-muted-foreground mb-3">Replies are saved on this device only. They are not shared with other readers while server comments are unavailable.</p>
+      <p role="status" className="text-xs text-muted-foreground mb-3">
+        {commentsSource === "shared"
+          ? `Replies are shared for this public post.${deviceOnlyCommentCount ? ` ${deviceOnlyCommentCount} device-only or pending reply(ies) are visible only here.` : ""}`
+          : commentsSource === "device_only"
+            ? "The shared thread could not be loaded. Replies saved here remain on this device and are not automatically sent."
+            : "Replies are currently unavailable from shared storage. New replies may remain on this device only."}
+      </p>
       {/* Sort toggle */}
       {visibleComments.length > 1 && (
         <div className="flex items-center justify-end mb-2">

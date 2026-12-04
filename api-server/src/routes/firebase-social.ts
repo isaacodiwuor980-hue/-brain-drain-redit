@@ -26,7 +26,9 @@ const CreatePostSchema = z.object({
     endsAt: z.number().int().positive().optional(),
     location: z.string().max(200).optional(),
   }).strict().optional(),
-  mediaUrls: z.array(z.string().url().max(2000)).max(10).optional(),
+  mediaUrls: z.array(z.string().url().max(2000).refine((value) => value.startsWith("https://"))).max(10).optional(),
+  brainId: z.string().regex(SAFE_ID).optional(),
+  createdAt: z.number().int().positive().optional(),
 }).strict();
 
 const FeedQuerySchema = z.object({
@@ -110,6 +112,7 @@ router.post("/posts", requireAuth, async (req, res) => {
   if (user.uid.length > 128 || !SAFE_ID.test(parsed.data.id)) { res.status(400).json({ error: "Invalid post identity" }); return; }
 
   const input = parsed.data;
+  if (input.brainId) { res.status(503).json({ error: "Brain attachments are not available on the Firebase publishing path yet." }); return; }
   const authorName = (user.displayName || user.email?.split("@")[0] || "Member").trim().slice(0, 80) || "Member";
   const data: FirestorePost = {
     authorId: user.uid,
