@@ -133,6 +133,6 @@ describe("post sending on account change",()=>{
   it("sends only when both checks match the post owner",async()=>{
     m.session.mockResolvedValue({uid:"a",token:"token-a"});
     await act(async()=>{await api.addPost(post);});
-    expect(m.create).toHaveBeenCalledWith({id:"p"},"token-a");
+    expect(m.create).toHaveBeenCalledWith(expect.objectContaining({id:"p",topicId:"t",content:"synthetic",audience:"public"}),"token-a");
   });
 });
