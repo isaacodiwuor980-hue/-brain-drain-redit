@@ -41,7 +41,8 @@ import { useSocial } from "@/hooks/use-social";
 import { useCommunities } from "@/hooks/use-communities";
 import { useMessages } from "@/hooks/use-messages";
 import { useOnlineStatus } from "@/hooks/use-online-status";
-import { votingAvailable } from "@/lib/vote-availability";
+import { useWeightedPostVote } from "@/hooks/use-weighted-post-vote";
+import type { WeightedVoteDirection, WeightedVoteTier } from "@/lib/api/weighted-votes";
 
 // Duplicate-post/Room and direct-message delivery are not verified.
 const UNSAFE_POST_SHARING_ENABLED = false;
@@ -84,10 +85,13 @@ export function PostCard({
   // Task 4: "Share to" picker state
   const [isShareToOpen, setIsShareToOpen] = useState(false);
   const [shareToRecipient, setShareToRecipient] = useState(""); // follower username
+  const [pendingVoteDirection, setPendingVoteDirection] = useState<WeightedVoteDirection | null>(null);
+  const [voteOrigin, setVoteOrigin] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
 
   const { toast } = useToast();
   const offline = useOnlineStatus() === "offline";
-  const votesEnabled = votingAvailable();
+  const weightedVote = useWeightedPostVote(post.id);
+  const votesEnabled = weightedVote.isAvailable && !offline;
   const [, setLocation] = useLocation();
   const currentUserId = "me";
   const { profile, updateProfile } = useProfile();
@@ -96,12 +100,8 @@ export function PostCard({
   const { addPost } = useSocial();
   const { communities } = useCommunities();
   const { addConversation, addMessage } = useMessages();
-  const isUpvoted = votesEnabled && Boolean(
-    post.userReactions?.upvote?.includes(currentUserId) ||
-    post.userReactions?.like?.includes(currentUserId) ||
-    post.userReactions?.love?.includes(currentUserId),
-  );
-  const isDownvoted = votesEnabled && (post.userReactions?.downvote?.includes(currentUserId) || false);
+  const isUpvoted = weightedVote.state?.reaction?.direction === "upvote";
+  const isDownvoted = weightedVote.state?.reaction?.direction === "downvote";
 
   const isBookmarked = profile?.bookmarkedPostIds?.includes(post.id) || false;
 
@@ -653,11 +653,8 @@ export function PostCard({
                 disabled={!votesEnabled || offline} title={!votesEnabled ? "Voting temporarily unavailable" : offline ? "Connect to vote" : undefined}
                 className={`gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation ${isUpvoted ? "text-rose-500 bg-rose-500/10" : "text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10"}`}
                 onClick={(e) => {
-                  // APEX-OMEGA LEVER 1: variable reward on ACTIVATING upvote only.
-                  // Pass the click coordinates so confetti can spawn from the
-                  // user's finger, not the screen center — feels magical.
-                  rollUpvoteReward(e.clientX, e.clientY, !isUpvoted);
-                  onReact(post.id, "upvote");
+                  setVoteOrigin({ x: e.clientX, y: e.clientY });
+                  setPendingVoteDirection("upvote");
                 }}
               >
                 <ArrowBigUp className={`w-4 h-4 ${isUpvoted ? "fill-current" : ""}`} />
@@ -669,9 +666,9 @@ export function PostCard({
                 aria-label={!votesEnabled ? "Voting temporarily unavailable" : offline ? "Downvote requires internet" : "Downvote"} aria-pressed={isDownvoted}
                 disabled={!votesEnabled || offline} title={!votesEnabled ? "Voting temporarily unavailable" : offline ? "Connect to vote" : undefined}
                 className={`gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation ${isDownvoted ? "text-red-400 bg-red-400/10" : "text-muted-foreground hover:text-red-400 hover:bg-red-400/10"}`}
-                onClick={() => {
-                  triggerHaptic("light");
-                  onReact(post.id, "downvote");
+                onClick={(e) => {
+                  setVoteOrigin({ x: e.clientX, y: e.clientY });
+                  setPendingVoteDirection("downvote");
                 }}
               >
                 <ArrowBigDown className={`w-4 h-4 ${isDownvoted ? "fill-current" : ""}`} />
@@ -716,8 +713,8 @@ export function PostCard({
               <Button
                 variant="ghost"
                 size="sm"
-                aria-label={!votesEnabled ? "Reposting temporarily unavailable" : offline ? "Repost requires internet" : `Repost · ${post.repostCount || post.reactions?.repost || 0}`}
-                disabled={!votesEnabled || offline} title={!votesEnabled ? "Reposting temporarily unavailable" : offline ? "Connect to repost" : undefined}
+                aria-label="Reposting temporarily unavailable"
+                disabled title="Reposting remains disabled until a dedicated server-side repost transaction is released."
                 className="gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation text-muted-foreground hover:text-emerald-500 hover:bg-emerald-500/10"
                 onClick={() => {
                   triggerHaptic("medium");
@@ -777,6 +774,85 @@ export function PostCard({
           </div>
         </div>
       </Card>
+
+      <Dialog open={pendingVoteDirection !== null} onOpenChange={(open) => { if (!open) setPendingVoteDirection(null); }}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{pendingVoteDirection === "upvote" ? "Support this post" : "Challenge this post"}</DialogTitle>
+            <DialogDescription>
+              Choose the weight of your position. A position must be removed before its direction or tier can change.
+            </DialogDescription>
+          </DialogHeader>
+          {weightedVote.isNeedsReview ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              The existing vote needs reconciliation. No new vote can be submitted.
+            </p>
+          ) : weightedVote.state?.reaction ? (
+            <div className="space-y-3">
+              <p className="text-sm text-muted-foreground">
+                Your current position is {weightedVote.state.reaction.direction} at the {weightedVote.state.reaction.tier} tier.
+                Remove it before selecting another position.
+              </p>
+              <Button
+                block
+                variant="outline"
+                disabled={weightedVote.isSubmitting}
+                onClick={async () => {
+                  try {
+                    await weightedVote.submit({ direction: null, tier: null });
+                    setPendingVoteDirection(null);
+                  } catch {
+                    // The hook reports the server-confirmed failure.
+                  }
+                }}
+              >
+                {weightedVote.isSubmitting ? "Removing…" : "Remove current position"}
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {([
+                ["mouth", "Mouth", "Lightest-weight signal"],
+                ["lunch", "Lunch", "Moderate-weight signal"],
+                ["house", "House", "Strong-weight signal"],
+                ["life", "Life", "Highest-weight signal"],
+              ] as const).map(([tier, label, description]) => (
+                <Button
+                  key={tier}
+                  block
+                  variant="outline"
+                  className="h-auto justify-between py-3"
+                  disabled={!votesEnabled || weightedVote.isSubmitting}
+                  onClick={async () => {
+                    if (!pendingVoteDirection) return;
+                    try {
+                      await weightedVote.submit({ direction: pendingVoteDirection, tier: tier as WeightedVoteTier });
+                      if (pendingVoteDirection === "upvote") {
+                        rollUpvoteReward(voteOrigin.x, voteOrigin.y, true);
+                      } else {
+                        triggerHaptic("light");
+                      }
+                      setPendingVoteDirection(null);
+                    } catch {
+                      // The hook reports the server-confirmed failure.
+                    }
+                  }}
+                >
+                  <span className="flex flex-col items-start">
+                    <span className="font-semibold">{label}</span>
+                    <span className="text-xs text-muted-foreground">{description}</span>
+                  </span>
+                  <span className="text-xs text-muted-foreground capitalize">{tier}</span>
+                </Button>
+              ))}
+            </div>
+          )}
+          <div className="text-xs text-muted-foreground">
+            {weightedVote.isLoading ? "Checking your current position…" : ""}
+            {!weightedVote.isAvailable && !weightedVote.isLoading ? "Weighted voting is not enabled for this deployment." : ""}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={!!selectedImage} onOpenChange={(open) => !open && setSelectedImage(null)}>
         <DialogContent className="max-w-4xl p-0 overflow-hidden bg-transparent border-none shadow-none flex justify-center items-center">
