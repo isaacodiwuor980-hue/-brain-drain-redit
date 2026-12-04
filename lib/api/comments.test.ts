@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const mock = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), request: vi.fn() }));
 vi.mock("../api-client", () => ({ api: mock }));
 
+import { ApiError } from "../api-client";
 import {
+  isSharedCommentsFeatureDisabled,
   createPostComment,
   deletePostComment,
   editPostComment,
@@ -27,6 +29,21 @@ const comment = {
 };
 
 describe("Supabase shared comment client", () => {
+  it("allows local fallback only for the explicit feature-disabled response", () => {
+    expect(isSharedCommentsFeatureDisabled(new ApiError("disabled", 404, {
+      error: "Shared comments are disabled",
+      code: "FEATURE_DISABLED",
+    }))).toBe(true);
+    expect(isSharedCommentsFeatureDisabled(new ApiError("post missing", 404, {
+      error: "Post not found",
+      code: "POST_NOT_FOUND",
+    }))).toBe(false);
+    expect(isSharedCommentsFeatureDisabled(new ApiError("backend unavailable", 503, {
+      code: "COMMENT_BACKEND_UNAVAILABLE",
+    }))).toBe(false);
+    expect(isSharedCommentsFeatureDisabled(new Error("Network failure"))).toBe(false);
+  });
+
   it("uses no-store, no-retry reads and includes only the optional Firebase bearer token", async () => {
     mock.get.mockResolvedValue({ comments: [{ ...comment, postId: "post/1" }], source: "supabase" });
     await listPostComments("post/1", "firebase-id-token");
