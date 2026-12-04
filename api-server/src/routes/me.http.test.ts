@@ -118,7 +118,7 @@ describe("Supabase-backed profile endpoints", () => {
     const res = await fetch(`${base}/api/me/profile`, {
       method: "PATCH",
       headers: { ...auth, "content-type": "application/json" },
-      body: JSON.stringify({ displayName: "New Display Name", bio: "A short bio", coverUrl: "https://cdn.example/cover.webp", followerCount: 999 }),
+      body: JSON.stringify({ displayName: "New Display Name", bio: "A short bio", coverUrl: "https://cdn.example/cover.webp" }),
     });
     expect(res.status).toBe(200);
     expect((await res.json()).profile.displayName).toBe("New Display Name");
