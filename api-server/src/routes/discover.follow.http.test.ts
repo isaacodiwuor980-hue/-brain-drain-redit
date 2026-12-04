@@ -84,7 +84,7 @@ beforeEach(() => {
   state.featureEnabled = true;
   state.mappedUser = mappedUser;
   state.rpc.mockResolvedValue({ followerId: mappedUser, followingId: targetUser, isFollowing: true });
-  state.get.mockImplementation(async (table: string, options?: { filters?: Record<string, string> }) => {
+  state.get.mockImplementation(async (table: string, _options?: { filters?: Record<string, string> }) => {
     if (table === "user_follows") return [{ following_id: targetUser }];
     if (table === "profiles") return [{
       id: targetUser,
