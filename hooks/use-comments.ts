@@ -5,8 +5,21 @@ import { Comment, Post } from "@/lib/types";
 import { countSourceLinks } from "@/lib/hive-mind";
 import { votingAvailable } from "@/lib/vote-availability";
 import { useAuth } from "../auth/AuthContext";
+import { getAuthSession } from "@/lib/auth-token";
+import { env } from "@/lib/env";
+import { ApiError } from "@/lib/api-client";
+import { listPostComments, createPostComment, updatePostComment } from "@/lib/api/comments";
 
 const STORE = "comments";
+
+export interface CommentsQueryData {
+  comments: Comment[];
+  source: "shared" | "device_only" | "unavailable";
+}
+
+function isUncertainWrite(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 0 || error.status >= 500);
+}
 
 /** Bind every thread cache operation to the active post and account. */
 export function commentQueryKey(postId: string | undefined, ownerId: string | null | undefined) {
@@ -36,17 +49,58 @@ export function useComments(postId?: string) {
   const ownerId = user?.uid ?? user?.id ?? null;
   const queryKey = commentQueryKey(postId, ownerId);
 
-  const { data: comments = [], isLoading: isLoadingComments } = useQuery({
+  const { data: commentsQuery = { comments: [], source: "unavailable" as const }, isLoading: isLoadingComments } = useQuery<CommentsQueryData>({
     queryKey,
     queryFn: async () => {
-      if (!postId || !ownerId) return [];
-      const records = await idb.getAllStrict<Comment>(STORE);
-      // Legacy comments without an owner remain on disk but are withheld
-      // from other accounts until an explicit recovery flow can identify them.
-      return records.filter((comment) => comment.postId === postId && comment.localOwnerId === ownerId);
+      if (!postId || !ownerId) return { comments: [], source: "unavailable" as const };
+      const records = await idb.getAllStrict<Comment>(STORE).catch(() => []);
+      // Existing unsent work is retained and visible only to the account that created it.
+      const localComments = records
+        .filter((comment) => comment.postId === postId && comment.localOwnerId === ownerId)
+        .map((comment) => ({
+          ...comment,
+          deliveryState: comment.deliveryState ?? "device_only" as const,
+        }));
+
+      if (!env.apiEnabled) {
+        return { comments: localComments, source: localComments.length ? "device_only" as const : "unavailable" as const };
+      }
+
+      try {
+        const session = await getAuthSession().catch(() => null);
+        const token = session?.uid === ownerId ? session.token : null;
+        // Shared public comments can be read anonymously. Firestore Rules
+        // verify that their parent post is public before returning any rows.
+        const response = await listPostComments(postId, token);
+        const sharedComments: Comment[] = response.comments
+          .filter((comment) => comment.isConfidential !== true)
+          .map((comment) => ({
+            ...comment,
+            reactions: {},
+            localOwnerId: comment.authorId === ownerId ? ownerId : undefined,
+            deliveryState: "shared" as const,
+          }));
+        const sharedIds = new Set(sharedComments.map((comment) => comment.id));
+        return {
+          comments: [
+            ...sharedComments,
+            ...localComments.filter((comment) => !sharedIds.has(comment.id)),
+          ],
+          source: "shared" as const,
+        };
+      } catch {
+        // Never discard or auto-replay local drafts when the cloud is unavailable.
+        return {
+          comments: localComments,
+          source: localComments.length ? "device_only" as const : "unavailable" as const,
+        };
+      }
     },
     enabled: Boolean(postId && ownerId),
   });
+  const comments = commentsQuery.comments;
+  const commentsSource = commentsQuery.source;
+  const deviceOnlyCommentCount = comments.filter((comment) => comment.deliveryState !== "shared").length;
 
   const buildCommentTree = (sourceComments: Comment[]): CommentWithChildren[] => {
     const commentMap: Record<string, CommentWithChildren> = {};
@@ -91,7 +145,7 @@ export function useComments(postId?: string) {
     }) => {
       const queryKey = commentQueryKey(variables.postId, ownerId);
       await queryClient.cancelQueries({ queryKey });
-      const previous = queryClient.getQueryData<Comment[]>(queryKey);
+      const previous = queryClient.getQueryData<CommentsQueryData>(queryKey);
       const sourceLinks = countSourceLinks(variables.content);
       const optimisticComment: Comment = {
         id: `optimistic-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -107,7 +161,10 @@ export function useComments(postId?: string) {
         isOptimistic: true,
         sourceLinks,
       };
-      queryClient.setQueryData<Comment[]>(queryKey, (old = []) => [...old, optimisticComment]);
+      queryClient.setQueryData<CommentsQueryData>(queryKey, (old) => ({
+        comments: [...(old?.comments ?? []), optimisticComment],
+        source: old?.source ?? "device_only",
+      }));
       return { previous, queryKey };
     },
     mutationFn: async ({
@@ -124,51 +181,62 @@ export function useComments(postId?: string) {
       isConfidential?: boolean;
     }) => {
       if (!ownerId) throw new Error("Sign in or continue as a guest before replying.");
+      if (isConfidential) throw new Error("Confidential replies are unavailable");
       const sourceLinks = countSourceLinks(content);
-      const newComment: Comment = {
+      const createdAt = Date.now();
+      let newComment: Comment = {
         id: uuidv4(),
         postId: targetPostId,
         parentId,
         content,
         authorName,
-        authorId: ownerId ?? "me",
+        authorId: ownerId,
         localOwnerId: ownerId,
         reactions: {},
-        createdAt: Date.now(),
-        isConfidential,
+        createdAt,
+        isConfidential: false,
         sourceLinks,
+        deliveryState: "device_only",
       };
-      await idb.putStrict(STORE, newComment);
 
-      // Increment the post's commentCount. This is a denormalized counter
-      // — if it fails (rare IDB error), the comment is already persisted
-      // so we must NOT let this failure trigger onError (which would
-      // roll back the optimistic cache and hide the comment from the UI).
-      // Wrap in its own try/catch so the mutation still succeeds (B.4 fix).
+      const session = await getAuthSession().catch(() => null);
+      if (env.apiEnabled && session?.uid === ownerId && session.token) {
+        try {
+          const response = await createPostComment(targetPostId, { content, parentId }, session.token);
+          newComment = {
+            ...response.comment,
+            reactions: {},
+            localOwnerId: ownerId,
+            deliveryState: "shared",
+          };
+        } catch (error) {
+          // A timeout/server failure may happen after Firestore committed.
+          // Keep the exact local copy for review and never auto-retry it.
+          newComment.deliveryState = isUncertainWrite(error) ? "pending_verification" : "device_only";
+        }
+      }
+
+      await idb.putStrict(STORE, newComment);
       try {
         const post = await idb.get<Post>("posts", targetPostId);
-        if (post) {
+        if (post && (post.localOwnerId === ownerId || post.userId === ownerId)) {
           await idb.putStrict("posts", {
             ...post,
-            commentCount: (post.commentCount || 0) + 1,
+            commentCount: Math.max(0, post.commentCount || 0) + 1,
           });
         }
       } catch {
-        // Best-effort — the comment is already saved; the counter
-        // will be reconciled on the next refetch.
+        // The comment itself is already persisted; a local counter is optional.
       }
 
-      // Local comment persistence is authoritative in this mode. Analytics
-      // is disabled during privacy remediation and must not turn a successful
-      // local write into a failed/rolled-back UI mutation.
       void trackEvent("comment_created", {
         postId: targetPostId,
         isReply: Boolean(parentId),
         contentLength: content.length,
-        isConfidential,
+        isConfidential: false,
         sourceLinks,
+        deliveryState: newComment.deliveryState,
       }).catch(() => undefined);
-
       return newComment;
     },
     onError: (_err, _variables, context) => {
@@ -200,31 +268,27 @@ export function useComments(postId?: string) {
    */
   const { mutateAsync: voteCommentMutation } = useMutation({
     onMutate: async ({ id, direction, postId: targetPostId }) => {
-      // Optimistic UI — update the cache instantly so the user sees
-      // their vote register with zero latency. If the mutation fails,
-      // onMutate's snapshot is restored. This matches Reddit's vote
-      // feel (instant response, no flash).
       const queryKey = commentQueryKey(targetPostId, ownerId);
       await queryClient.cancelQueries({ queryKey });
-      const previous = queryClient.getQueryData<Comment[]>(queryKey);
+      const previous = queryClient.getQueryData<CommentsQueryData>(queryKey);
       if (previous) {
-        queryClient.setQueryData<Comment[]>(queryKey, (old = []) =>
-          old.map((c) => {
-            if (c.id !== id) return c;
-            const currentVote = c.myVote ?? null;
-            const upvotes = c.upvotes ?? 0;
-            const downvotes = c.downvotes ?? 0;
+        queryClient.setQueryData<CommentsQueryData>(queryKey, (old) => !old ? old : ({
+          ...old,
+          comments: old.comments.map((comment) => {
+            if (comment.id !== id) return comment;
+            const currentVote = comment.myVote ?? null;
+            const upvotes = comment.upvotes ?? 0;
+            const downvotes = comment.downvotes ?? 0;
             if (direction === "up") {
-              if (currentVote === "up") return { ...c, upvotes: Math.max(0, upvotes - 1), myVote: null };
-              if (currentVote === "down") return { ...c, downvotes: Math.max(0, downvotes - 1), upvotes: upvotes + 1, myVote: "up" as const };
-              return { ...c, upvotes: upvotes + 1, myVote: "up" as const };
-            } else {
-              if (currentVote === "down") return { ...c, downvotes: Math.max(0, downvotes - 1), myVote: null };
-              if (currentVote === "up") return { ...c, upvotes: Math.max(0, upvotes - 1), downvotes: downvotes + 1, myVote: "down" as const };
-              return { ...c, downvotes: downvotes + 1, myVote: "down" as const };
+              if (currentVote === "up") return { ...comment, upvotes: Math.max(0, upvotes - 1), myVote: null };
+              if (currentVote === "down") return { ...comment, downvotes: Math.max(0, downvotes - 1), upvotes: upvotes + 1, myVote: "up" as const };
+              return { ...comment, upvotes: upvotes + 1, myVote: "up" as const };
             }
+            if (currentVote === "down") return { ...comment, downvotes: Math.max(0, downvotes - 1), myVote: null };
+            if (currentVote === "up") return { ...comment, upvotes: Math.max(0, upvotes - 1), downvotes: downvotes + 1, myVote: "down" as const };
+            return { ...comment, downvotes: downvotes + 1, myVote: "down" as const };
           }),
-        );
+        }));
       }
       return { previous, queryKey };
     },
@@ -305,31 +369,32 @@ export function useComments(postId?: string) {
     onMutate: async ({ id, classification, postId: targetPostId }) => {
       const queryKey = commentQueryKey(targetPostId, ownerId);
       await queryClient.cancelQueries({ queryKey });
-      const previous = queryClient.getQueryData<Comment[]>(queryKey);
+      const previous = queryClient.getQueryData<CommentsQueryData>(queryKey);
       if (previous) {
-        queryClient.setQueryData<Comment[]>(queryKey, (old = []) =>
-          old.map((c) => {
-            if (c.id !== id) return c;
+        queryClient.setQueryData<CommentsQueryData>(queryKey, (old) => !old ? old : ({
+          ...old,
+          comments: old.comments.map((comment) => {
+            if (comment.id !== id) return comment;
             const isHouse = classification === "house";
-            const active = isHouse ? (c.myHouseVote ?? false) : (c.myMouthVote ?? false);
+            const active = isHouse ? (comment.myHouseVote ?? false) : (comment.myMouthVote ?? false);
             if (isHouse) {
               return {
-                ...c,
-                houseVotes: Math.max(0, (c.houseVotes ?? 0) + (active ? -1 : 1)),
+                ...comment,
+                houseVotes: Math.max(0, (comment.houseVotes ?? 0) + (active ? -1 : 1)),
                 myHouseVote: !active,
-                mouthVotes: !active && (c.myMouthVote ?? false) ? Math.max(0, (c.mouthVotes ?? 0) - 1) : (c.mouthVotes ?? 0),
-                myMouthVote: !active ? false : c.myMouthVote,
+                mouthVotes: !active && (comment.myMouthVote ?? false) ? Math.max(0, (comment.mouthVotes ?? 0) - 1) : (comment.mouthVotes ?? 0),
+                myMouthVote: !active ? false : comment.myMouthVote,
               };
             }
             return {
-              ...c,
-              mouthVotes: Math.max(0, (c.mouthVotes ?? 0) + (active ? -1 : 1)),
+              ...comment,
+              mouthVotes: Math.max(0, (comment.mouthVotes ?? 0) + (active ? -1 : 1)),
               myMouthVote: !active,
-              houseVotes: !active && (c.myHouseVote ?? false) ? Math.max(0, (c.houseVotes ?? 0) - 1) : (c.houseVotes ?? 0),
-              myHouseVote: !active ? false : c.myHouseVote,
+              houseVotes: !active && (comment.myHouseVote ?? false) ? Math.max(0, (comment.houseVotes ?? 0) - 1) : (comment.houseVotes ?? 0),
+              myHouseVote: !active ? false : comment.myHouseVote,
             };
           }),
-        );
+        }));
       }
       return { previous, queryKey };
     },
@@ -411,18 +476,25 @@ export function useComments(postId?: string) {
    */
   const { mutateAsync: editComment } = useMutation({
     mutationFn: async ({ id, postId: targetPostId, content }: { id: string; postId: string; content: string }) => {
-      if (!ownerId) throw new Error("Sign in or continue as a guest before editing a local comment.");
-      const target = await idb.getStrict<Comment>(STORE, id);
-      if (!target || target.localOwnerId !== ownerId) throw new Error("Comment not found");
-      // Fossilized comments are immutable — the 30-day Consensus Summary
-      // Block is locked down per the Hive-Mind spec.
-      if (target.isFossilized) return;
-      await idb.putStrict(STORE, {
-        ...target,
-        content,
-        editedAt: Date.now(),
-      });
-      await trackEvent("comment_edited", { postId: targetPostId, commentId: id });
+      if (!ownerId) throw new Error("Sign in or continue as a guest before editing a reply.");
+      const cached = queryClient.getQueryData<CommentsQueryData>(commentQueryKey(targetPostId, ownerId))
+        ?.comments.find((comment) => comment.id === id);
+      const stored = await idb.getStrict<Comment>(STORE, id).catch(() => undefined);
+      const target = stored?.localOwnerId === ownerId ? stored : cached;
+      if (!target || target.authorId !== ownerId) throw new Error("Comment not found");
+      if (target.isFossilized) throw new Error("This reply is locked and cannot be edited.");
+
+      if (target.deliveryState === "shared") {
+        const session = await getAuthSession().catch(() => null);
+        if (session?.uid !== ownerId || !session.token) throw new Error("Sign in again to edit this shared reply.");
+        const response = await updatePostComment(targetPostId, id, { content }, session.token);
+        const updated = { ...response.comment, reactions: {}, localOwnerId: ownerId, deliveryState: "shared" as const };
+        await idb.putStrict(STORE, updated).catch(() => undefined);
+      } else {
+        if (!stored || stored.localOwnerId !== ownerId) throw new Error("Device-only reply is not available on this device.");
+        await idb.putStrict(STORE, { ...target, content, editedAt: Date.now(), deliveryState: target.deliveryState ?? "device_only" });
+      }
+      await trackEvent("comment_edited", { postId: targetPostId, commentId: id }).catch(() => undefined);
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: commentQueryKey(variables.postId, ownerId), exact: true });
@@ -436,13 +508,25 @@ export function useComments(postId?: string) {
    */
   const { mutateAsync: deleteComment } = useMutation({
     mutationFn: async ({ id, postId: targetPostId, restore = false }: { id: string; postId: string; restore?: boolean }) => {
-      if (!ownerId) throw new Error("Sign in or continue as a guest before changing a local comment.");
-      const target = await idb.getStrict<Comment>(STORE, id);
-      if (!target || target.localOwnerId !== ownerId) throw new Error("Comment not found");
-      // Fossilized comments are immutable — cannot be deleted.
-      if (target.isFossilized) return;
-      await idb.putStrict(STORE, { ...target, isDeleted: !restore });
-      await trackEvent("comment_deleted", { postId: targetPostId, commentId: id, restored: restore });
+      if (!ownerId) throw new Error("Sign in or continue as a guest before changing a reply.");
+      const cached = queryClient.getQueryData<CommentsQueryData>(commentQueryKey(targetPostId, ownerId))
+        ?.comments.find((comment) => comment.id === id);
+      const stored = await idb.getStrict<Comment>(STORE, id).catch(() => undefined);
+      const target = stored?.localOwnerId === ownerId ? stored : cached;
+      if (!target || target.authorId !== ownerId) throw new Error("Comment not found");
+      if (target.isFossilized) throw new Error("This reply is locked and cannot be deleted.");
+
+      if (target.deliveryState === "shared") {
+        const session = await getAuthSession().catch(() => null);
+        if (session?.uid !== ownerId || !session.token) throw new Error("Sign in again to change this shared reply.");
+        const response = await updatePostComment(targetPostId, id, { isDeleted: !restore }, session.token);
+        const updated = { ...response.comment, reactions: {}, localOwnerId: ownerId, deliveryState: "shared" as const };
+        await idb.putStrict(STORE, updated).catch(() => undefined);
+      } else {
+        if (!stored || stored.localOwnerId !== ownerId) throw new Error("Device-only reply is not available on this device.");
+        await idb.putStrict(STORE, { ...target, isDeleted: !restore, deliveryState: target.deliveryState ?? "device_only" });
+      }
+      await trackEvent("comment_deleted", { postId: targetPostId, commentId: id, restored: restore }).catch(() => undefined);
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: commentQueryKey(variables.postId, ownerId), exact: true });
@@ -466,6 +550,8 @@ export function useComments(postId?: string) {
 
   return {
     comments,
+    commentsSource,
+    deviceOnlyCommentCount,
     isLoadingComments,
     buildCommentTree,
     addComment,
