@@ -7,6 +7,9 @@ vi.mock("@/lib/db", () => ({ idb: mock }));
 vi.mock("@/lib/local-analytics-control", () => ({ getLocalAnalyticsControl: mock.getLocalAnalyticsControl, setLocalAnalyticsEnabled: mock.setLocalAnalyticsEnabled, clearLocalAnalytics: mock.clearLocalAnalytics, LOCAL_ANALYTICS_CHANGE: "test-activity-change" }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: mock.toast }) }));
 vi.mock("@/lib/theme", () => ({ useTheme: () => ({ theme: "light", setTheme: vi.fn() }) }));
+vi.mock("@/feed/PeopleYouMayKnow", () => ({ PeopleYouMayKnow: () => <div data-testid="people-you-may-know">People you may know</div> }));
+vi.mock("@/feed/FindFriendsFromContacts", () => ({ FindFriendsFromContacts: () => <div data-testid="contact-discovery">Find friends from contacts</div> }));
+vi.mock("@/feed/FindFriendsFromGmail", () => ({ FindFriendsFromGmail: () => <div data-testid="gmail-discovery">Find Gmail friends</div> }));
 vi.mock("@/components/auth/AuthContext", () => ({ useAuth: () => ({ user: { uid: "local-user-a" }, profile: null, updateProfileData: vi.fn(), logOut: vi.fn() }) }));
 import { SettingsPage } from "../pages/SettingsPage";
 let container: HTMLDivElement, root: ReturnType<typeof createRoot>;
@@ -16,6 +19,15 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe("settings local data controls", () => {
+  it("places people and contact discovery in Settings", async () => {
+    await act(async () => root.render(<SettingsPage />));
+    const section = container.querySelector<HTMLElement>("#discovery");
+    expect(section).not.toBeNull();
+    expect(section?.textContent).toContain("Discover people");
+    expect(section?.querySelector('[data-testid="people-you-may-know"]')).not.toBeNull();
+    expect(section?.querySelector('[data-testid="contact-discovery"]')).not.toBeNull();
+    expect(section?.querySelector('[data-testid="gmail-discovery"]')).not.toBeNull();
+  });
   it("discloses local-only scope and cancels destructive clear when declined", async () => {
     await act(async () => root.render(<SettingsPage />));
     const advanced = container.querySelector<HTMLButtonElement>("#advanced > button");
