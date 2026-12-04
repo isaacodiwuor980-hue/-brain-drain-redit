@@ -33,7 +33,7 @@ export interface PersonalityTestData {
   updatedAt: number;
 }
 
-const PT_SETTINGS_ID = "personality-test";
+const personalitySettingsId = (uid: string) => `personality-test:${uid}`;
 const BFI10_KEYS = ["e1", "e2r", "a1", "a2r", "c1", "c2r", "n1", "n2r", "o1", "o2r"] as const;
 
 function isCompleteBfi10(data: PersonalityTestData): boolean {
@@ -80,14 +80,15 @@ async function loadRemotePersonality(user: AppUser): Promise<PersonalityTestData
  * Partial answers remain device-local so an offline session never loses work.
  */
 export async function loadPersonalityTest(user: AppUser): Promise<PersonalityTestData | null> {
-  const local = await idb.get<PersonalityTestData & { id: string }>("settings", PT_SETTINGS_ID);
+  const settingsId = personalitySettingsId(user.uid);
+  const local = await idb.get<PersonalityTestData & { id: string }>("settings", settingsId);
   if (isGuestUser(user)) return local || null;
 
   const refresh = async () => {
     try {
       const remote = await loadRemotePersonality(user);
       if (remote && remote.updatedAt > (local?.updatedAt || 0)) {
-        await idb.put("settings", { ...remote, id: PT_SETTINGS_ID });
+        await idb.put("settings", { ...remote, id: settingsId });
       }
       return remote;
     } catch (error) {
@@ -103,7 +104,7 @@ export async function loadPersonalityTest(user: AppUser): Promise<PersonalityTes
 
   const remote = await refresh();
   if (remote) {
-    await idb.put("settings", { ...remote, id: PT_SETTINGS_ID });
+    await idb.put("settings", { ...remote, id: settingsId });
     return remote;
   }
   return null;
@@ -114,7 +115,8 @@ export async function loadPersonalityTest(user: AppUser): Promise<PersonalityTes
  * then submitted to the Supabase API using the current Firebase ID token.
  */
 export async function savePersonalityTest(user: AppUser, data: PersonalityTestData): Promise<void> {
-  await idb.put("settings", { ...data, id: PT_SETTINGS_ID });
+  const settingsId = personalitySettingsId(user.uid);
+  await idb.put("settings", { ...data, id: settingsId });
   if (isGuestUser(user) || !isCompleteBfi10(data)) return;
 
   try {
