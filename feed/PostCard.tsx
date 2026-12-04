@@ -588,7 +588,7 @@ export function PostCard({
                 aria-label={!votesEnabled ? "Voting temporarily unavailable" : offline ? "Upvote requires internet" : "Upvote"} aria-pressed={isUpvoted}
                 disabled={!votesEnabled || offline} title={!votesEnabled ? "Voting temporarily unavailable" : offline ? "Connect to vote" : undefined}
                 className={`gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation ${isUpvoted ? "text-rose-500 bg-rose-500/10" : "text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10"}`}
-                onClick={(e) => {
+                onClick={() => {
                   setPendingVoteDirection("upvote");
                 }}
               >
@@ -601,8 +601,7 @@ export function PostCard({
                 aria-label={!votesEnabled ? "Voting temporarily unavailable" : offline ? "Downvote requires internet" : "Downvote"} aria-pressed={isDownvoted}
                 disabled={!votesEnabled || offline} title={!votesEnabled ? "Voting temporarily unavailable" : offline ? "Connect to vote" : undefined}
                 className={`gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation ${isDownvoted ? "text-red-400 bg-red-400/10" : "text-muted-foreground hover:text-red-400 hover:bg-red-400/10"}`}
-                onClick={(e) => {
-                  setVoteOrigin({ x: e.clientX, y: e.clientY });
+                onClick={() => {
                   setPendingVoteDirection("downvote");
                 }}
               >
