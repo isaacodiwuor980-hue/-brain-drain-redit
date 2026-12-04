@@ -121,6 +121,31 @@ describe("UUID-native follow API", () => {
     });
   });
 
+  it("supports desired-state unfollow through the same RPC", async () => {
+    state.rpc.mockResolvedValueOnce({ followerId: mappedUser, followingId: targetUser, isFollowing: false });
+    const response = await request({ "x-firebase-subject": "alice" }, {
+      userId: targetUser,
+      following: false,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ userId: targetUser, isFollowing: false });
+    expect(state.rpc).toHaveBeenCalledWith("set_user_follow_v1", {
+      p_follower_id: mappedUser,
+      p_following_id: targetUser,
+      p_follow: false,
+    });
+  });
+
+  it("rejects invalid follow states and unknown body fields", async () => {
+    expect((await request({ "x-firebase-subject": "alice" }, {
+      userId: targetUser, following: "false",
+    })).status).toBe(400);
+    expect((await request({ "x-firebase-subject": "alice" }, {
+      userId: targetUser, admin: true,
+    })).status).toBe(400);
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
   it("rejects malformed target IDs and never calls the database", async () => {
     expect((await request({ "x-firebase-subject": "alice" }, { userId: "alice" })).status).toBe(400);
     expect(state.rpc).not.toHaveBeenCalled();
