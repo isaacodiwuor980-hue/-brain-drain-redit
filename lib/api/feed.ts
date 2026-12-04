@@ -112,6 +112,7 @@ export async function createPost(
 ): Promise<{ post: Post }> {
   return api.post<{ post: Post }>("/api/posts", input, {
     headers: authToken ? { Authorization: `Bearer ${authToken}` } : undefined,
+    retries: 0,
   });
 }
 
