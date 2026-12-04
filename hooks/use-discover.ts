@@ -72,14 +72,14 @@ export function useFollowerCount() {
   });
 }
 
-/** Follow a user. Invalidates discover queries on success. */
-export function useFollowUser() {
+/** Server-owned, desired-state follow mutation shared by follow/unfollow UI. */
+function useSetFollowState(following: boolean) {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const guest = isGuest(user);
   return useMutation({
     mutationFn: async (targetUserId: string) => {
-      if (guest) throw new Error("Sign in to follow users");
+      if (guest) throw new Error("Sign in to manage follows");
       const token = await getAuthToken();
       if (!token) throw new Error("Not authenticated");
       const res = await fetch("/api/discover/follow", {
@@ -88,16 +88,34 @@ export function useFollowUser() {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ userId: targetUserId }),
+        body: JSON.stringify({ userId: targetUserId, following }),
       });
-      if (!res.ok && res.status !== 204) {
-        throw new Error(`Failed to follow user (status ${res.status})`);
+      if (!res.ok) {
+        const payload = await res.json().catch(() => null) as { error?: string } | null;
+        throw new Error(payload?.error || `Failed to update follow state (status ${res.status})`);
       }
+      const result = await res.json() as { userId?: string; isFollowing?: boolean };
+      if (result.userId !== targetUserId || result.isFollowing !== following) {
+        throw new Error("Follow state was not confirmed by the server.");
+      }
+      return result;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["discover"] });
+      queryClient.invalidateQueries({ queryKey: ["feed"] });
+      queryClient.invalidateQueries({ queryKey: ["user-search"] });
     },
   });
+}
+
+/** Follow a user. Invalidates discover and feed queries on success. */
+export function useFollowUser() {
+  return useSetFollowState(true);
+}
+
+/** Unfollow a user. Uses the same server-authoritative desired-state RPC. */
+export function useUnfollowUser() {
+  return useSetFollowState(false);
 }
 
 /** Phase 4 — debounced username search. Requires 3+ chars. */
