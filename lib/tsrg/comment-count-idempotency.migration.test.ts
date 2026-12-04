@@ -30,6 +30,8 @@ beforeAll(async () => {
       deleted_at timestamptz,
       is_pinned boolean NOT NULL DEFAULT false
     );
+    CREATE INDEX comments_parent_idx ON public.comments(parent_id);
+    CREATE INDEX idx_comments_parent_id ON public.comments(parent_id);
     INSERT INTO auth.users VALUES ('${alice}'), ('${bob}');
     INSERT INTO public.posts(id,user_id) VALUES ('post-1','${alice}');
 
@@ -96,6 +98,16 @@ async function lifecycleRpc(
 }
 
 describe("Supabase comment counter and idempotency repair (synthetic PGlite only)", () => {
+  it("removes the duplicate parent_id index while retaining the base index", async () => {
+    const indexes = await db.query<{ indexname: string }>(`
+      SELECT indexname FROM pg_indexes
+      WHERE schemaname='public' AND tablename='comments'
+        AND indexname IN ('comments_parent_idx', 'idx_comments_parent_id')
+      ORDER BY indexname
+    `);
+    expect(indexes.rows).toEqual([{ indexname: "comments_parent_idx" }]);
+  });
+
   it("counts a new stable-ID comment once and replays it without duplication", async () => {
     const first = await createComment("comment-1", null, "Root comment");
     expect(first).toMatchObject({ id: "comment-1", replayed: false, isDeleted: false });
