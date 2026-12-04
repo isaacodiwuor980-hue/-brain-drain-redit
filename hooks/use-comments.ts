@@ -512,7 +512,7 @@ export function useComments(postId?: string) {
       const cached = queryClient.getQueryData<CommentsQueryData>(commentQueryKey(targetPostId, ownerId))
         ?.comments.find((comment) => comment.id === id);
       const stored = await idb.getStrict<Comment>(STORE, id).catch(() => undefined);
-      const target = stored?.localOwnerId === ownerId ? stored : cached;
+      const target = cached?.deliveryState === "shared" ? cached : stored?.localOwnerId === ownerId ? stored : cached;
       if (!target || target.authorId !== ownerId) throw new Error("Comment not found");
       if (target.isFossilized) throw new Error("This reply is locked and cannot be deleted.");
 

@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { z } from "zod";
 import { createFirestoreDocument, queryFirestoreCollection, FirestoreRestError } from "../lib/firestore-rest";
