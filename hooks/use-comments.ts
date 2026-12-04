@@ -327,10 +327,13 @@ export function useComments(postId?: string) {
     mutationFn: async ({ id, postId: targetPostId, restore = false }: { id: string; postId: string; restore?: boolean }) => {
       if (!ownerId) throw new Error("Sign in or continue as a guest before changing a comment.");
       if (user && !isGuestUser(user)) {
-        if (restore) throw new Error("Deleted server comments cannot be restored yet.");
         const session = await getAuthSession();
         if (!session?.token || session.uid !== user.uid) throw new Error("Your Supabase session is unavailable.");
-        await api.request("/api/comments/" + encodeURIComponent(id), { method: "DELETE", headers: { Authorization: "Bearer " + session.token } });
+        if (restore) {
+          await api.post("/api/comments/" + encodeURIComponent(id) + "/restore", {}, { headers: { Authorization: "Bearer " + session.token } });
+        } else {
+          await api.request("/api/comments/" + encodeURIComponent(id), { method: "DELETE", headers: { Authorization: "Bearer " + session.token } });
+        }
         return;
       }
       const target = await idb.getStrict<Comment>(STORE, id);
