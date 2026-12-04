@@ -69,7 +69,7 @@ function decodeToken(token: string): DecodedToken {
   } catch { throw new FirebaseAuthTokenError(); }
   const signature = base64UrlDecode(parts[2]);
   if (!isRecord(header) || !isRecord(payload) || signature.length === 0) throw new FirebaseAuthTokenError();
-  if (header.alg !== "RS256") throw new FirebaseAuthTokenError();
+  if (header.alg !== "RS256") throw new FirebaseAuthTokenError("Unsupported token algorithm");
   if (header.typ !== undefined && header.typ !== "JWT") throw new FirebaseAuthTokenError();
   if (typeof header.kid !== "string" || header.kid.length < 1 || header.kid.length > 256 || !/^[A-Za-z0-9_-]+$/.test(header.kid)) {
     throw new FirebaseAuthTokenError();
@@ -137,7 +137,7 @@ async function fetchPublicKey(kid: string): Promise<CryptoKey> {
   const refreshed = keyCache.get(kid);
   if (!refreshed || refreshed.expiresAt <= Date.now()) {
     keyCache.delete(kid);
-    throw new FirebaseAuthTokenError();
+    throw new FirebaseAuthTokenError("Firebase public key not found");
   }
   return refreshed.key;
 }
@@ -146,8 +146,8 @@ function verifyClaims(payload: Record<string, unknown>): VerifiedAuth {
   const now = Math.floor(Date.now() / 1000);
   const projectId = config.firebase.projectId;
   if (!projectId) throw new FirebaseAuthConfigurationError();
-  if (payload.aud !== projectId) throw new FirebaseAuthTokenError();
-  if (payload.iss !== `https://securetoken.google.com/${projectId}`) throw new FirebaseAuthTokenError();
+  if (payload.aud !== projectId) throw new FirebaseAuthTokenError("Token audience does not match the Firebase project");
+  if (payload.iss !== `https://securetoken.google.com/${projectId}`) throw new FirebaseAuthTokenError("Token issuer does not match the Firebase project");
   if (typeof payload.sub !== "string" || payload.sub.length < 1 || payload.sub.length > 128 || !/^[A-Za-z0-9_-]+$/.test(payload.sub)) {
     throw new FirebaseAuthTokenError();
   }
@@ -155,8 +155,8 @@ function verifyClaims(payload: Record<string, unknown>): VerifiedAuth {
   const expiresAt = payload.exp;
   if (!Number.isSafeInteger(issuedAt) || (issuedAt as number) <= 0 ||
       !Number.isSafeInteger(expiresAt) || (expiresAt as number) <= 0) throw new FirebaseAuthTokenError();
-  if ((expiresAt as number) + ALLOWED_CLOCK_SKEW_SECONDS < now) throw new FirebaseAuthTokenError();
-  if ((issuedAt as number) - ALLOWED_CLOCK_SKEW_SECONDS > now) throw new FirebaseAuthTokenError();
+  if ((expiresAt as number) + ALLOWED_CLOCK_SKEW_SECONDS < now) throw new FirebaseAuthTokenError("Token has expired");
+  if ((issuedAt as number) - ALLOWED_CLOCK_SKEW_SECONDS > now) throw new FirebaseAuthTokenError("Token issued in the future");
   const authTime = payload.auth_time;
   return {
     uid: payload.sub,
@@ -178,7 +178,7 @@ export async function verifyFirebaseToken(token: string | undefined | null): Pro
   const signature = new Uint8Array(decoded.signature.byteLength);
   signature.set(decoded.signature);
   const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", publicKey, signature, signingInput);
-  if (!valid) throw new FirebaseAuthTokenError();
+  if (!valid) throw new FirebaseAuthTokenError("Invalid token signature");
   return verifyClaims(decoded.payload);
 }
 
