@@ -231,160 +231,62 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
   });
 
   const reactToPostMutation = useMutation({
-    // APEX FIX (BUG #3): add onMutate for INSTANT optimistic UI feedback.
-    // Previously the user clicked "upvote", saw NOTHING happen for ~200ms
-    // (until mutationFn completed + onSuccess invalidated), then the count
-    // updated. That's a "slow vote" feel. Now the cache updates synchronously
-    // and the IDB write happens in the background.
-    onMutate: async ({ postId, reactionType }) => {
-      // The feed query keys are ["posts", mode, topicId] for every combo —
-      // invalidate the partial ["posts"] prefix so all variants update.
-      // GUARD: getQueriesData({queryKey:["posts"]}) is a PREFIX match, so it
-      // ALSO returns any other ["posts", ...] query whose data is NOT an
-      // InfiniteData (e.g. a single-post detail lookup). The setQueryData
-      // updater below must skip those — calling old.pages.map on a non-infinite
-      // shape throws "Cannot read properties of undefined (reading 'map')",
-      // which aborts onMutate mid-flight so mutationFn never runs and the vote
-      // silently never persists. This was the root cause of votes not working.
+    onMutate: async ({ postId, reactionType, tier }) => {
       const allPostQueries = queryClient.getQueriesData<InfiniteData<FeedPage>>({ queryKey: ["posts"] });
       const snapshots = allPostQueries.map(([key, data]) => ({ key, data }));
-
-      // Cancel in-flight refetches so they don't clobber our optimistic update.
       await queryClient.cancelQueries({ queryKey: ["posts"] });
-
-      // Optimistically apply the toggle to every cached INFINITE post list.
-      // Non-infinite ["posts",...] queries (detail lookups etc.) are skipped:
-      // their shape carries no `pages`, and toggling them needs a different
-      // updater — touching them here would throw and abort the whole mutation.
       for (const [key] of allPostQueries) {
-        queryClient.setQueryData<InfiniteData<FeedPage>>(key, (old) => {
-          if (!old || !Array.isArray(old.pages)) return old;
+        queryClient.setQueryData<InfiniteData<FeedPage>>(key, old => {
+          if (!old || !Array.isArray(old.pages) || reactionType === "repost") return old;
           return {
             ...old,
-            pages: old.pages.map((page) => ({
+            pages: old.pages.map(page => ({
               ...page,
-              posts: page.posts.map((p) =>
-                p.id === postId ? togglePostReaction(p, reactionType).post : p,
-              ),
+              posts: page.posts.map(post => {
+                if (post.id !== postId) return post;
+                const sameVote = post.myVote?.direction === reactionType && post.myVote?.tier === tier;
+                return { ...post, myVote: sameVote ? null : { direction: reactionType, tier } };
+              }),
             })),
           };
         });
       }
       return { snapshots };
     },
-    mutationFn: async ({ postId, reactionType }: { postId: string; reactionType: string }) => {
-      const post = await idb.get<Post>("posts", postId);
-      if (!post) {
-        // APEX-OMEGA R2: post not in IDB — throw a typed error so onError
-        // knows to roll back the optimistic update. If we just `return`,
-        // the cache shows voted but no local record exists → reload loses
-        // the vote.
-        const e = new Error("POST_NOT_FOUND");
-        (e as unknown as { shouldRollback: boolean }).shouldRollback = true;
-        throw e;
-      }
-
-      // Optimistic local toggle.
-      const result = togglePostReaction(post, reactionType);
-
-      try {
-        await idb.putStrict("posts", result.post);
-      } catch (idbErr) {
-        // APEX-OMEGA R2: IDB write failed — local state is unknown. Tag
-        // the error so onError rolls back. The UI must NOT show "voted"
-        // when the persistence layer rejected the write.
-        const e = new Error(`IDB_WRITE_FAILED: ${(idbErr as Error).message}`);
-        (e as unknown as { shouldRollback: boolean }).shouldRollback = true;
-        throw e;
-      }
-
-      // Vote is durably saved locally. Everything below is best-effort —
-      // analytics failures and network failures must NOT roll back the
-      // vote, because the user's intent IS persisted in IDB and will
-      // sync later. We swallow these errors so onError never sees them.
-      trackEvent("post_reaction", {
-        postId,
-        reactionType,
-        active: result.active,
-      }).catch(() => {
-        // Analytics failure — silently ignore. The vote is saved.
-      });
-
-      // Same-origin API when VITE_API_BASE_URL is empty — see lib/env.ts.
-      if (!env.apiEnabled) return;
-
+    mutationFn: async ({ postId, reactionType, tier }: {
+      postId: string;
+      reactionType: "upvote" | "downvote" | "repost";
+      tier?: "mouth" | "lunch" | "house" | "life";
+    }) => {
+      if (!env.apiEnabled) throw new Error("Voting requires the authenticated Supabase API.");
       const session = await getAuthSession();
-      const token = session?.token;
-      // GUEST FIX: same contract as addPost — no session, no cloud write,
-      // no offline-queue entry. The vote stays in IDB either way.
-      if (!session) return;
-      if (!token) {
-        queueOfflineAction("post_reaction", { postId, reactionType }, session.uid);
-        return;
-      }
-      try {
-        if (reactionType === "upvote" || reactionType === "downvote" || reactionType === "repost") {
-          const server = await reactToPostApi(postId, reactionType, token);
-          // Reconcile local counts with server counts.
-          const latest = await idb.get<Post>("posts", postId);
-          if (latest) {
-            await idb.put("posts", {
-              ...latest,
-              reactions: server.reactions,
-              repostCount: server.reactions.repost,
-            });
-          }
-        }
-      } catch {
-        // Server status is uncertain. Hold the local reaction for review.
-        queueOfflineAction("post_reaction", { postId, reactionType }, session.uid);
-        console.warn("Reaction status needs review.");
-      }
+      if (!session?.uid || !session.token) throw new Error("Sign in to vote.");
+      if (reactionType !== "repost" && !tier) throw new Error("Choose a voting tier.");
+      return reactToPostApi(postId, reactionType, session.token, tier);
     },
-    // APEX-OMEGA R2: ALWAYS roll back when mutationFn throws. The only
-    // errors that reach here are local failures (post not found, IDB write
-    // failed) — both tagged with `shouldRollback`. Network/API errors are
-    // caught inside mutationFn and queued for sync, so they never propagate.
-    onError: (error, _vars, context) => {
-      if (!(error as unknown as { shouldRollback?: boolean })?.shouldRollback) return;
-      for (const { key, data } of context?.snapshots ?? []) {
-        queryClient.setQueryData(key, data);
-      }
+    onError: (_error, _variables, context) => {
+      for (const { key, data } of context?.snapshots ?? []) queryClient.setQueryData(key, data);
     },
-    onSuccess: async () => {
-      // GUEST VOTE FIX: the server does not track guest votes. Invalidating
-      // would refetch server data WITHOUT the user's reaction, and the
-      // queryFn's putAll would overwrite the locally-voted post in IDB → the
-      // vote vanishes within ~50ms of clicking. The optimistic update
-      // (onMutate) + the idb.put in mutationFn are the source of truth for
-      // guests. Only reconcile with the server for signed-in users, whose
-      // votes are server-tracked (reactToPostApi returns the canonical counts).
-      const token = await getAuthToken().catch(() => null);
-      if (token) {
-        void queryClient.invalidateQueries({ queryKey: ["posts"] });
-      }
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["posts"] });
     },
   });
 
-  // Stabilize reactToPost so memoized consumers (PostCard) don't re-render
-  // on every useSocial re-render. The mutation's mutateAsync is itself
-  // stable across renders, so the wrapper only needs to be memoized once.
   const reactToPost = useCallback(
-    (postId: string, reactionType: string) => {
+    (postId: string, reactionType: "upvote" | "downvote" | "repost", tier?: "mouth" | "lunch" | "house" | "life") => {
       if (!votingAvailable()) {
-        toast({title:"Voting temporarily unavailable",description:"No vote or repost was sent.",variant:"destructive"});
+        toast({ title: "Voting temporarily unavailable", description: "No vote or repost was sent.", variant: "destructive" });
         return Promise.resolve();
       }
       if (!mayStartVote(onlineStatus, typeof navigator === "undefined" || navigator.onLine !== false)) {
-        toast({title:"Internet required",description:"Connect before voting or reposting.",variant:"destructive"});
+        toast({ title: "Internet required", description: "Connect before voting or reposting. Uncertain votes are never replayed automatically.", variant: "destructive" });
         return Promise.resolve();
       }
-      return reactToPostMutation.mutateAsync({ postId, reactionType });
+      return reactToPostMutation.mutateAsync({ postId, reactionType, tier });
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- mutateAsync is referentially stable; the parent mutation object changes each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mutateAsync is referentially stable.
     [reactToPostMutation.mutateAsync, onlineStatus, toast],
   );
-
   return {
     posts,
     isLoading: query.isLoading,
