@@ -9,7 +9,7 @@ async function freshDb() {
   const db = new PGlite({ extensions: { pgcrypto } });
   await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
     CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);
-    CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $ SELECT NULL::uuid $;`);
+    CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $fn$ SELECT NULL::uuid $fn$;`);
   // Local stand-ins for the Supabase Storage objects referenced by migration 0019.
   await db.exec(`
     CREATE SCHEMA storage;
@@ -27,7 +27,7 @@ async function freshDb() {
     );
     ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
     CREATE FUNCTION storage.foldername(path text) RETURNS text[]
-      LANGUAGE sql IMMUTABLE STRICT AS $ SELECT string_to_array(path, '/') $;
+      LANGUAGE sql IMMUTABLE STRICT AS $fn$ SELECT string_to_array(path, '/') $fn$;
   `);
   return db;
 }
