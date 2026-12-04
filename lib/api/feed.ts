@@ -78,6 +78,8 @@ export interface CreatePostInput {
   /** Client explicitly requests the only supported audience. */
   audience: "public";
   tags?: string[];
+  title?: string;
+  questionDetails?: string;
   postType?: "post" | "question" | "answer" | "note";
   event?: Post["event"];
   mediaUrls?: string[];
@@ -93,6 +95,8 @@ export function toCreatePostInput(post: Post): CreatePostInput {
     content: post.content,
     audience: "public",
     tags: post.tags,
+    title: post.title,
+    questionDetails: post.questionDetails,
     postType: post.postType,
     event: post.event,
     mediaUrls: post.mediaUrls,

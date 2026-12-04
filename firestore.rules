@@ -46,6 +46,112 @@ service cloud.firestore {
              data.followingCount is int && data.followingCount >= 0;
     }
 
+    match /posts/{postId} {
+      allow get, list: if resource.data.isPublic == true
+        || (request.auth != null && resource.data.authorId == request.auth.uid);
+
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasAll([
+          'authorId', 'authorName', 'topicId', 'content', 'createdAt',
+          'postType', 'tags', 'mediaUrls', 'isPublic', 'commentCount', 'reactions'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'authorId', 'authorName', 'userId', 'topicId', 'title', 'content',
+          'questionDetails', 'tags', 'postType', 'event', 'mediaUrls',
+          'createdAt', 'isPublic', 'commentCount', 'reactions'
+        ])
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.authorName is string
+        && request.resource.data.authorName.size() > 0
+        && request.resource.data.authorName.size() <= 80
+        && request.resource.data.topicId is string
+        && request.resource.data.topicId.size() > 0
+        && request.resource.data.topicId.size() <= 80
+        && request.resource.data.content is string
+        && request.resource.data.content.size() > 0
+        && request.resource.data.content.size() <= 10000
+        && request.resource.data.createdAt is int
+        && request.resource.data.postType in ['post', 'question', 'answer', 'note']
+        && request.resource.data.tags is list
+        && request.resource.data.tags.size() <= 10
+        && request.resource.data.mediaUrls is list
+        && request.resource.data.mediaUrls.size() <= 10
+        && request.resource.data.isPublic == true
+        && request.resource.data.commentCount == 0
+        && request.resource.data.reactions is map
+        && request.resource.data.reactions.size() == 0
+        && (!('title' in request.resource.data) || (request.resource.data.title is string && request.resource.data.title.size() <= 200))
+        && (!('questionDetails' in request.resource.data) || (request.resource.data.questionDetails is string && request.resource.data.questionDetails.size() <= 10000));
+
+      allow update: if request.auth != null
+        && resource.data.authorId == request.auth.uid
+        && request.resource.data.authorId == resource.data.authorId
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'content', 'title', 'questionDetails', 'tags', 'mediaUrls', 'editedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    match /posts/{postId}/comments/{commentId} {
+      allow get, list: if exists(/databases/$(database)/documents/posts/$(postId))
+        && get(/databases/$(database)/documents/posts/$(postId)).data.isPublic == true;
+
+      allow create: if request.auth != null
+        && exists(/databases/$(database)/documents/posts/$(postId))
+        && get(/databases/$(database)/documents/posts/$(postId)).data.isPublic == true
+        && request.resource.data.keys().hasAll([
+          'postId', 'parentId', 'authorId', 'authorName', 'content',
+          'createdAt', 'reactions', 'isConfidential', 'isDeleted', 'sourceLinks'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'postId', 'parentId', 'authorId', 'authorName', 'content',
+          'createdAt', 'reactions', 'isConfidential', 'isDeleted', 'sourceLinks'
+        ])
+        && request.resource.data.postId == postId
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.authorName is string
+        && request.resource.data.authorName.size() > 0
+        && request.resource.data.authorName.size() <= 80
+        && request.resource.data.content is string
+        && request.resource.data.content.size() > 0
+        && request.resource.data.content.size() <= 10000
+        && request.resource.data.createdAt is int
+        && request.resource.data.sourceLinks is int
+        && request.resource.data.reactions is map
+        && request.resource.data.reactions.size() == 0
+        && request.resource.data.isConfidential == false
+        && request.resource.data.isDeleted == false
+        && (
+          request.resource.data.parentId == null ||
+          (
+            request.resource.data.parentId is string
+            && exists(/databases/$(database)/documents/posts/$(postId)/comments/$(request.resource.data.parentId))
+          )
+        );
+
+      allow update: if request.auth != null
+        && resource.data.authorId == request.auth.uid
+        && request.resource.data.authorId == resource.data.authorId
+        && request.resource.data.postId == resource.data.postId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['content', 'editedAt', 'isDeleted'])
+        && request.resource.data.content is string
+        && request.resource.data.content.size() > 0
+        && request.resource.data.content.size() <= 10000
+        && (
+          !('editedAt' in request.resource.data)
+          || request.resource.data.editedAt is int
+        )
+        && (
+          !('isDeleted' in request.resource.data)
+          || request.resource.data.isDeleted is bool
+        );
+
+      allow delete: if false;
+    }
+
     // Default deny for anything not explicitly matched below.
     match /{document=**} {
       allow read, write: if false;

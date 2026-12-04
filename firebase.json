@@ -2,7 +2,8 @@
   "firestore": [
     {
       "database": "ai-studio-braindrain-fa38fe84-a1c3-483f-a331-8a47eef695ef",
-      "rules": "firestore.rules"
+      "rules": "firestore.rules",
+      "indexes": "firestore.indexes.json"
     }
   ],
   "hosting": {

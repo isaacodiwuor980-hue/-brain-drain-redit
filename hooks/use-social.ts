@@ -184,10 +184,8 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
       // These fields or audience semantics are not represented/verified by the
       // create API. Preserve the complete draft rather than publishing a
       // different, possibly public post with omitted information.
-      if ((post.mediaUrls?.length ?? 0) > 0 || post.postType === "note" ||
-          post.postType === "answer" || (post.noteAttachments?.length ?? 0) > 0 ||
-          post.depositType || post.depositFields || post.provenance || post.title ||
-          post.questionDetails || post.answeredPostId || post.answeredQuestionTitle ||
+      if ((post.noteAttachments?.length ?? 0) > 0 || post.brainId ||
+          post.depositType || post.depositFields || post.provenance || post.answeredPostId || post.answeredQuestionTitle ||
           post.answeredQuestionAuthor || post.communityId || post.communityName ||
           post.roomId || post.event?.communityId || post.event?.communityName ||
           (post.editPolicy && post.editPolicy !== "me-only")) {

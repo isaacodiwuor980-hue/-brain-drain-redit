@@ -16,6 +16,7 @@ const mock = vi.hoisted(() => ({
   trackEvent: vi.fn(),
 }));
 vi.mock("@/lib/db", () => ({ idb: mock }));
+vi.mock("@/lib/env", () => ({ env: { apiEnabled: false } }));
 vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ user: mock.user }) }));
 vi.mock("@/lib/analytics", () => ({ trackEvent: mock.trackEvent }));
 vi.mock("@/lib/hive-mind", () => ({ countSourceLinks: () => 0 }));
