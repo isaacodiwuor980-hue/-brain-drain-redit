@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import { supabase } from "../lib/supabase";
+import { provisionFirebaseIdentity } from "../lib/identity-provisioning";
 
 // Call after requireAuth. Firebase subjects are not Supabase UUIDs.
 declare global {
@@ -20,7 +21,11 @@ export function mappedIdentity(unmappedStatus: 401 | 403 = 403) {
     const subject = req.auth?.uid;
     if (!subject) { res.status(401).json({ error: "Authentication required" }); return; }
     try {
-      const uid = await lookupMappedIdentity(subject);
+      let uid = await lookupMappedIdentity(subject);
+      // Never infer a Supabase UUID from a Firebase UID. Existing mappings are
+      // preferred; a verified first login receives a server-created shadow
+      // Auth user and is linked by the restricted provisioning RPC.
+      if (!uid) uid = await provisionFirebaseIdentity(subject);
       if (!uid) { res.status(unmappedStatus).json({ error: "Identity mapping required" }); return; }
       req.mappedUserId = uid;
       next();
