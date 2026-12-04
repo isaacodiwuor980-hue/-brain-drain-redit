@@ -1,0 +1,460 @@
+import { Router, type IRouter, type Request, type Response } from "express";
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { config } from "../lib/config";
+import { supabase, SupabaseError } from "../lib/supabase";
+import { requireAuth, optionalAuth } from "../middleware/auth";
+import { requireMappedIdentity, lookupMappedIdentity } from "../middleware/identity-map";
+
+const router: IRouter = Router();
+const BUCKET = "stories-media";
+const MAX_MEDIA_BYTES = 10 * 1024 * 1024;
+const MAX_STORIES = 100;
+const SIGNED_URL_SECONDS = 300;
+const ALLOWED_MEDIA = new Map([
+  ["image/jpeg", "jpg"],
+  ["image/png", "png"],
+  ["image/webp", "webp"],
+  ["image/gif", "gif"],
+  ["video/mp4", "mp4"],
+  ["video/webm", "webm"],
+  ["application/pdf", "pdf"],
+]);
+
+const StoryAttachmentSchema = z.object({
+  id: z.string().uuid(),
+  kind: z.enum(["image", "video", "file", "html", "link", "text"]),
+  url: z.string().max(2048),
+  name: z.string().max(160).optional(),
+  mimeType: z.string().max(100).optional(),
+  sizeBytes: z.number().int().nonnegative().max(MAX_MEDIA_BYTES).optional(),
+  html: z.string().max(10_000).optional(),
+  createdAt: z.number().int().nonnegative().optional(),
+}).strict();
+
+const CreateStorySchema = z.object({
+  id: z.string().min(1).max(120).regex(/^[A-Za-z0-9_-]+$/),
+  type: z.enum(["note", "media"]),
+  content: z.string().max(10_000).default(""),
+  attachments: z.array(StoryAttachmentSchema).max(10).default([]),
+  brainId: z.string().max(120).regex(/^[A-Za-z0-9_-]+$/).optional(),
+}).strict().refine((value) => value.content.trim().length > 0 || value.attachments.length > 0, {
+  message: "A Story needs text or at least one attachment.",
+});
+
+type StoryAttachment = z.infer<typeof StoryAttachmentSchema>;
+
+function sendUnavailable(res: Response, status = 503) {
+  res.status(status).json({ error: "Stories service unavailable", code: "STORIES_SERVICE_UNAVAILABLE" });
+}
+
+async function requireSharedStories(_req: Request, res: Response, next: () => void) {
+  if (!config.features.sharedStoriesEnabled) {
+    res.status(404).json({ error: "Shared Stories are disabled", code: "FEATURE_DISABLED" });
+    return;
+  }
+  if (!supabase.isConfigured()) {
+    sendUnavailable(res);
+    return;
+  }
+  try {
+    const flag = await supabase.getOne<{ enabled: boolean }>("server_feature_flags", {
+      select: "enabled",
+      filters: { name: "eq.shared_stories_v1" },
+    });
+    if (flag?.enabled !== true) {
+      res.status(404).json({ error: "Shared Stories are disabled", code: "FEATURE_DISABLED" });
+      return;
+    }
+    next();
+  } catch {
+    res.status(503).json({ error: "Stories feature status unavailable", code: "FEATURE_STATUS_UNAVAILABLE" });
+  }
+}
+
+function storageHeaders(extra: Record<string, string> = {}) {
+  return {
+    apikey: config.supabase.serviceRoleKey,
+    Authorization: `Bearer ${config.supabase.serviceRoleKey}`,
+    ...extra,
+  };
+}
+
+async function storageRequest(path: string, init: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8_000);
+  try {
+    return await fetch(
+      `${config.supabase.url.replace(/\/+$/, "")}/storage/v1/${path.replace(/^\/+/, "")}`,
+      { ...init, signal: controller.signal },
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function safeObjectPath(ownerId: string, path: string): boolean {
+  if (!path.startsWith(`${ownerId}/`) || path.length > 240) return false;
+  const remainder = path.slice(ownerId.length + 1);
+  return /^[0-9a-f-]{36}\.(jpg|png|webp|gif|mp4|webm|pdf)$/i.test(remainder);
+}
+
+async function signMediaPaths(paths: string[]): Promise<Map<string, string>> {
+  const unique = [...new Set(paths)];
+  if (!unique.length) return new Map();
+  const response = await storageRequest(`object/sign/${BUCKET}`, {
+    method: "POST",
+    headers: storageHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ expiresIn: SIGNED_URL_SECONDS, paths: unique }),
+  });
+  if (!response.ok) throw new Error("Could not create Story media URLs");
+  const payload: unknown = await response.json();
+  if (!Array.isArray(payload)) throw new Error("Invalid Story media signing response");
+  const result = new Map<string, string>();
+  for (const item of payload) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const row = item as Record<string, unknown>;
+    if (typeof row.path !== "string") continue;
+    const url = row.signedURL ?? row.signedUrl;
+    if (typeof url !== "string") continue;
+    const absolute = url.startsWith("http")
+      ? url
+      : `${config.supabase.url.replace(/\/+$/, "")}${url.startsWith("/storage/v1/") ? url : `/storage/v1${url.startsWith("/") ? url : `/${url}`}`}`;
+    result.set(row.path, absolute);
+  }
+  if (result.size !== unique.length) throw new Error("Incomplete Story media signing result");
+  return result;
+}
+
+async function deleteMediaPaths(paths: string[]) {
+  const unique = [...new Set(paths)];
+  if (!unique.length) return;
+  const response = await storageRequest(`object/${BUCKET}`, {
+    method: "DELETE",
+    headers: storageHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ prefixes: unique }),
+  });
+  if (!response.ok) throw new Error("Could not delete Story media objects");
+}
+
+function publicLink(input: string): string | null {
+  try {
+    const url = new URL(input.trim());
+    return (url.protocol === "https:" || url.protocol === "http:") &&
+      !url.username && !url.password ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+async function mappedViewer(req: Request): Promise<string | null> {
+  const subject = req.auth?.uid;
+  if (!subject) return null;
+  return lookupMappedIdentity(subject);
+}
+
+router.post(
+  "/stories/media",
+  (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
+  requireSharedStories,
+  requireAuth,
+  requireMappedIdentity,
+  async (req, res) => {
+    const mimeType = req.header("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "";
+    const extension = ALLOWED_MEDIA.get(mimeType);
+    const body = req.body;
+    if (!extension || !Buffer.isBuffer(body) || body.length < 1 || body.length > MAX_MEDIA_BYTES) {
+      res.status(400).json({ error: "Choose a supported image, video or PDF up to 10 MB.", code: "INVALID_STORY_MEDIA" });
+      return;
+    }
+
+    const ownerId = req.mappedUserId!;
+    const objectPath = `${ownerId}/${randomUUID()}.${extension}`;
+    try {
+      const response = await storageRequest(`object/${BUCKET}/${objectPath}`, {
+        method: "POST",
+        headers: storageHeaders({
+          "Content-Type": mimeType,
+          "Cache-Control": "3600",
+          "x-upsert": "false",
+        }),
+        body,
+      });
+      if (!response.ok) {
+        res.status(503).json({ error: "Story media upload failed", code: "STORY_MEDIA_UPLOAD_FAILED" });
+        return;
+      }
+      res.status(201).json({ path: objectPath, mimeType, sizeBytes: body.length });
+    } catch {
+      sendUnavailable(res);
+    }
+  },
+);
+
+router.delete(
+  "/stories/media",
+  (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
+  requireSharedStories,
+  requireAuth,
+  requireMappedIdentity,
+  async (req, res) => {
+    const paths = z.array(z.string().max(240)).min(1).max(10).safeParse(req.body?.paths);
+    if (!paths.success || paths.data.some((path) => !safeObjectPath(req.mappedUserId!, path))) {
+      res.status(400).json({ error: "Invalid Story media path", code: "INVALID_STORY_MEDIA_PATH" });
+      return;
+    }
+    try {
+      await deleteMediaPaths(paths.data);
+      res.status(200).json({ deleted: paths.data.length });
+    } catch {
+      sendUnavailable(res);
+    }
+  },
+);
+
+router.get(
+  "/stories",
+  (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
+  requireSharedStories,
+  optionalAuth,
+  async (req, res) => {
+    try {
+      const now = new Date().toISOString();
+      const rows = await supabase.get<{
+        id: string;
+        user_id: string;
+        author_name: string;
+        author_avatar: string | null;
+        story_type: "note" | "media";
+        content: string;
+        attachments: StoryAttachment[];
+        brain_id: string | null;
+        created_at: string;
+        expires_at: string;
+      }>("stories", {
+        select: "id,user_id,author_name,author_avatar,story_type,content,attachments,brain_id,created_at,expires_at",
+        filters: { visibility: "eq.public", expires_at: `gt.${now}` },
+        order: { column: "created_at", ascending: false },
+        limit: MAX_STORIES,
+      });
+
+      const viewerId = await mappedViewer(req).catch(() => null);
+      const ids = rows.map((row) => row.id);
+      let viewed = new Set<string>();
+      if (viewerId && ids.length) {
+        const viewRows = await supabase.get<{ story_id: string }>("story_views", {
+          select: "story_id",
+          filters: { viewer_id: `eq.${viewerId}`, story_id: `in.(${ids.map((id) => `"${id}"`).join(",")})` },
+          limit: ids.length,
+        });
+        viewed = new Set(viewRows.map((row) => row.story_id));
+      }
+
+      const mediaPaths: string[] = [];
+      for (const row of rows) {
+        for (const attachment of row.attachments ?? []) {
+          if (["image", "video", "file"].includes(attachment.kind)) {
+            if (!safeObjectPath(row.user_id, attachment.url)) throw new Error("Invalid stored Story media path");
+            mediaPaths.push(attachment.url);
+          }
+        }
+      }
+      const signed = await signMediaPaths(mediaPaths);
+      const stories = rows.map((row) => ({
+        id: row.id,
+        userId: row.user_id,
+        authorName: row.author_name,
+        authorAvatar: row.author_avatar ?? undefined,
+        type: row.story_type,
+        content: row.content,
+        attachments: (row.attachments ?? []).map((attachment) => ({
+          ...attachment,
+          url: ["image", "video", "file"].includes(attachment.kind)
+            ? signed.get(attachment.url)!
+            : attachment.url,
+        })),
+        brainId: row.brain_id ?? undefined,
+        createdAt: new Date(row.created_at).getTime(),
+        expiresAt: new Date(row.expires_at).getTime(),
+        isViewed: viewed.has(row.id),
+        deliveryState: "shared" as const,
+      }));
+      res.json({ stories, source: "supabase" });
+    } catch {
+      sendUnavailable(res);
+    }
+  },
+);
+
+router.post(
+  "/stories",
+  (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
+  requireSharedStories,
+  requireAuth,
+  requireMappedIdentity,
+  async (req, res) => {
+    const parsed = CreateStorySchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Invalid Story", code: "INVALID_STORY" });
+      return;
+    }
+    const input = parsed.data;
+    const ownerId = req.mappedUserId!;
+
+    const paths: string[] = [];
+    const attachments: StoryAttachment[] = [];
+    for (const attachment of input.attachments) {
+      if (["image", "video", "file"].includes(attachment.kind)) {
+        if (!safeObjectPath(ownerId, attachment.url)) {
+          res.status(400).json({ error: "Story media must be uploaded by the active account first.", code: "STORY_MEDIA_OWNERSHIP_REQUIRED" });
+          return;
+        }
+        paths.push(attachment.url);
+        attachments.push(attachment);
+      } else if (attachment.kind === "link") {
+        const safe = publicLink(attachment.url);
+        if (!safe) {
+          res.status(400).json({ error: "Invalid Story link.", code: "INVALID_STORY_LINK" });
+          return;
+        }
+        attachments.push({ ...attachment, url: safe });
+      } else {
+        if (attachment.url.startsWith("data:") || attachment.url.startsWith("javascript:")) {
+          res.status(400).json({ error: "Inline active content is not supported in shared Stories.", code: "INVALID_STORY_ATTACHMENT" });
+          return;
+        }
+        attachments.push(attachment);
+      }
+    }
+
+    let brainId: string | null = null;
+    if (input.brainId) {
+      try {
+        const brain = await supabase.getOne<{ id: string }>("brains", {
+          select: "id",
+          filters: { id: `eq.${input.brainId}`, is_public: "eq.true" },
+        });
+        if (!brain) {
+          res.status(403).json({ error: "Only public Brains can be attached to a shared Story.", code: "BRAIN_NOT_PUBLIC" });
+          return;
+        }
+        brainId = brain.id;
+      } catch {
+        sendUnavailable(res);
+        return;
+      }
+    }
+
+    try {
+      const profile = await supabase.getOne<{ display_name: string | null; avatar_url: string | null }>("profiles", {
+        select: "display_name,avatar_url",
+        filters: { id: `eq.${ownerId}` },
+      });
+      const authorName = profile?.display_name?.trim() || "Member";
+      const row = {
+        id: input.id,
+        user_id: ownerId,
+        author_name: authorName.slice(0, 80),
+        author_avatar: profile?.avatar_url ?? null,
+        story_type: input.type,
+        content: input.content,
+        attachments,
+        brain_id: brainId,
+        visibility: "public",
+        created_at: new Date().toISOString(),
+        expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+      };
+      await supabase.insert("stories", row);
+      const signed = await signMediaPaths(paths);
+      const response = {
+        id: row.id,
+        userId: ownerId,
+        authorName: row.author_name,
+        authorAvatar: row.author_avatar ?? undefined,
+        type: row.story_type,
+        content: row.content,
+        attachments: attachments.map((attachment) => ({
+          ...attachment,
+          url: signed.get(attachment.url) ?? attachment.url,
+        })),
+        brainId: brainId ?? undefined,
+        createdAt: Date.parse(row.created_at),
+        expiresAt: Date.parse(row.expires_at),
+        isViewed: false,
+        deliveryState: "shared" as const,
+      };
+      res.status(201).json({ story: response });
+    } catch {
+      // If the row was inserted but response signing failed, the client must
+      // refresh and must not create a local duplicate with this stable ID.
+      sendUnavailable(res);
+    }
+  },
+);
+
+router.post(
+  "/stories/:id/view",
+  (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
+  requireSharedStories,
+  requireAuth,
+  requireMappedIdentity,
+  async (req, res) => {
+    const id = SafeId.safeParse(req.params.id);
+    if (!id.success) {
+      res.status(400).json({ error: "Invalid Story ID", code: "INVALID_STORY_ID" });
+      return;
+    }
+    try {
+      await supabase.rpc("mark_story_view_v1", {
+        p_story_id: id.data,
+        p_viewer_id: req.mappedUserId,
+      });
+      res.json({ storyId: id.data, viewed: true });
+    } catch (error) {
+      if (error instanceof SupabaseError && error.status === 400) {
+        res.status(404).json({ error: "Story unavailable", code: "STORY_UNAVAILABLE" });
+        return;
+      }
+      sendUnavailable(res);
+    }
+  },
+);
+
+router.delete(
+  "/stories/:id",
+  (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
+  requireSharedStories,
+  requireAuth,
+  requireMappedIdentity,
+  async (req, res) => {
+    const id = z.string().min(1).max(120).regex(/^[A-Za-z0-9_-]+$/).safeParse(req.params.id);
+    if (!id.success) {
+      res.status(400).json({ error: "Invalid Story ID", code: "INVALID_STORY_ID" });
+      return;
+    }
+    try {
+      const row = await supabase.getOne<{ id: string; attachments: StoryAttachment[] }>("stories", {
+        select: "id,attachments",
+        filters: { id: `eq.${id.data}`, user_id: `eq.${req.mappedUserId}` },
+      });
+      if (!row) {
+        res.status(404).json({ error: "Story not found", code: "STORY_NOT_FOUND" });
+        return;
+      }
+      await supabase.delete("stories", { id: id.data, user_id: req.mappedUserId! });
+      const paths = (row.attachments ?? [])
+        .filter((attachment) => ["image", "video", "file"].includes(attachment.kind) && safeObjectPath(req.mappedUserId!, attachment.url))
+        .map((attachment) => attachment.url);
+      // Metadata deletion is authoritative. Storage cleanup is best-effort;
+      // any orphaned objects are owner-prefixed and must be cleaned by the
+      // scheduled retention worker before deployment.
+      await deleteMediaPaths(paths).catch(() => undefined);
+      res.json({ deleted: true });
+    } catch {
+      sendUnavailable(res);
+    }
+  },
+);
+
+const SafeId = z.string().min(1).max(120).regex(/^[A-Za-z0-9_-]+$/);
+export default router;
