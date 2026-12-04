@@ -39,11 +39,13 @@ describe("complete local migration chain (no vector)", () => {
       for (const { name, sql } of files) {
         try { await db.exec(sql); } catch (e) { throw new Error(`Migration ${name} failed`, { cause: e }); }
       }
-      // 0001 uses unconditional CREATE POLICY and does not claim replay safety.
-      for (const { name, sql } of files.filter(f => /^000[5-9]|^001[01]/.test(f.name))) {
+      // 0001 uses unconditional CREATE POLICY. Do not replay 0007: it predates 0023's read-only map grant and would restore service_role write access.
+      for (const { name, sql } of files.filter(f => /^000[5689]|^001[01]/.test(f.name))) {
         try { await db.exec(sql); } catch (e) { throw new Error(`Re-apply ${name} failed`, { cause: e }); }
       }
       expect((await db.query("SELECT to_regclass('public.tiered_post_votes') AS votes, to_regclass('public.user_identity_map') AS identity_map")).rows).toEqual([{ votes: "tiered_post_votes", identity_map: "user_identity_map" }]);
+      expect((await db.query("SELECT count(*)::int AS mapping_rows FROM public.user_identity_map")).rows).toEqual([{ mapping_rows: 0 }]);
+      expect((await db.query("SELECT has_table_privilege('anon','public.user_identity_map','SELECT') AS anon_read, has_table_privilege('authenticated','public.user_identity_map','SELECT') AS user_read, has_table_privilege('service_role','public.user_identity_map','SELECT') AS service_read, has_table_privilege('service_role','public.user_identity_map','INSERT') AS service_insert, has_table_privilege('service_role','public.user_identity_map','UPDATE') AS service_update, has_table_privilege('service_role','public.user_identity_map','DELETE') AS service_delete, has_table_privilege('service_role','public.user_identity_map','TRUNCATE') AS service_truncate")).rows).toEqual([{ anon_read:false, user_read:false, service_read:true, service_insert:false, service_update:false, service_delete:false, service_truncate:false }]);
     } finally { await db.close(); }
   }, 60000);
 });
