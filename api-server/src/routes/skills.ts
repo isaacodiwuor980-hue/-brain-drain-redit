@@ -16,7 +16,7 @@ import { supabase, SupabaseError } from "../lib/supabase";
 import { logger } from "../lib/logger";
 import { optionalAuth, requireAuth } from "../middleware/auth";
 import { lookupMappedIdentity } from "../middleware/identity-map";
-import type { VerifiedAuth } from "../lib/firebase-auth";
+import type { VerifiedAuth } from "../lib/supabase-auth";
 
 const router: IRouter = Router();
 
