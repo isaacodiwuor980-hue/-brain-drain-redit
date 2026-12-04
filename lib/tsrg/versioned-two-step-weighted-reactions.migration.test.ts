@@ -204,6 +204,8 @@ describe("versioned two-step weighted reactions (synthetic PGlite only)", () => 
         has_table_privilege('service_role','public.reactions','INSERT') AS service_insert,
         has_table_privilege('service_role','public.reactions','UPDATE') AS service_update,
         has_table_privilege('service_role','public.reactions','DELETE') AS service_delete,
+        has_table_privilege('service_role','public.weighted_vote_revisions','SELECT') AS revision_table_select,
+        has_table_privilege('service_role','public.weighted_vote_operations','SELECT') AS operation_table_select,
         has_function_privilege('authenticated','public.set_weighted_reaction_two_step(uuid,text,text,text,text,bigint,uuid)','EXECUTE') AS auth_execute,
         has_function_privilege('service_role','public.set_weighted_reaction_two_step(uuid,text,text,text,text,bigint,uuid)','EXECUTE') AS service_execute,
         has_function_privilege('service_role','public.toggle_weighted_reaction(uuid,text,text,text,text)','EXECUTE') AS legacy_execute
@@ -215,6 +217,8 @@ describe("versioned two-step weighted reactions (synthetic PGlite only)", () => 
       service_insert: false,
       service_update: false,
       service_delete: false,
+      revision_table_select: false,
+      operation_table_select: false,
       auth_execute: false,
       service_execute: true,
       legacy_execute: false,
