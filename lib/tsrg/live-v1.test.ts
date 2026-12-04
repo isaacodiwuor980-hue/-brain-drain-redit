@@ -82,7 +82,9 @@ describe("server-side TSRG v1 baseline", () => {
   });
 
   it("limits consecutive author and topic concentration when alternatives exist", () => {
-    const candidates = Array.from({ length: 12 }, (_, index) =>
+    // Six posts from one author plus eight independent authors gives
+    // enough eligible candidates to fill a ten-item page without backfill.
+    const candidates = Array.from({ length: 14 }, (_, index) =>
       candidate(`p-${index}`, {
         authorId: index < 6 ? "same-author" : `author-${index}`,
         topicId: index < 7 ? "same-topic" : `topic-${index}`,
