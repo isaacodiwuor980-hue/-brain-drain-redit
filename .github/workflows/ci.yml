@@ -20,7 +20,9 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-verified-v2-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Superseded feature-branch pushes can be cancelled; preserve default-branch
+  # release runs so a staging deployment is not interrupted by a later push.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
 
 jobs:
   quality:
