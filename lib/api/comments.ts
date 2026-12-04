@@ -1,11 +1,23 @@
 import type { Comment } from "../types";
-import { api } from "../api-client";
+import { ApiError, api } from "../api-client";
 
 export type SharedComment = Omit<Comment, "localOwnerId" | "isOptimistic">;
 
 export interface SharedCommentsResponse {
   comments: SharedComment[];
   source: "supabase";
+}
+
+/** Only an explicit server feature-off response permits local-only fallback. */
+export function isSharedCommentsFeatureDisabled(error: unknown): boolean {
+  if (!(error instanceof ApiError) || error.status !== 404) return false;
+  const body = error.body;
+  return Boolean(
+    body &&
+    typeof body === "object" &&
+    !Array.isArray(body) &&
+    (body as Record<string, unknown>).code === "FEATURE_DISABLED",
+  );
 }
 
 function authHeaders(token?: string | null) {
