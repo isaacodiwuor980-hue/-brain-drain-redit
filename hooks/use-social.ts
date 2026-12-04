@@ -397,7 +397,11 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
 
   return {
     posts,
-    ranking: query.data?.pages[0]?.ranking ?? "chronological",
+    // Preserve server order only when every fetched page was ranked by
+    // TSRG. A page-level fallback makes the combined list chronological again.
+    ranking: query.data?.pages.length && query.data.pages.every(page => page.ranking === "tsrg_live_v1")
+      ? "tsrg_live_v1"
+      : "chronological",
     isLoading: query.isLoading,
     isFetching: query.isFetching,
     /** True when the last cloud fetch failed (non-auth). Posts may still be
