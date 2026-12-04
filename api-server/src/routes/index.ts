@@ -16,6 +16,7 @@ import habitsRouter from "./habits";
 import discoverRouter from "./discover";
 import onboardingRouter from "./onboarding";
 import personalityRouter from "./personality";
+import personalityProgressRouter from "./personality-progress";
 import expertsRouter from "./experts";
 import mentorsRouter from "./mentors";
 import recallRouter from "./recall";
@@ -49,6 +50,7 @@ router.use(discoverRouter);
 // Phase 0004 — community rebuild routes
 router.use(onboardingRouter);
 router.use(personalityRouter);
+router.use(personalityProgressRouter);
 router.use(expertsRouter);
 router.use(mentorsRouter);
 router.use(recallRouter);
