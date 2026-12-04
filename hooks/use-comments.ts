@@ -47,7 +47,7 @@ export function useComments(postId?: string) {
   const ownerId = user?.uid ?? user?.id ?? null;
   const queryKey = commentQueryKey(postId, ownerId);
 
-  const { data: comments = [], isLoading: isLoadingComments } = useQuery({
+  const { data: comments = [], isLoading: isLoadingComments, error: commentsError, refetch: refetchComments } = useQuery({
     queryKey,
     queryFn: async () => {
       if (!postId || !ownerId || !user) return [];
@@ -517,6 +517,8 @@ export function useComments(postId?: string) {
   return {
     comments,
     isLoadingComments,
+    commentsError,
+    refetchComments,
     buildCommentTree,
     addComment,
     voteComment,
