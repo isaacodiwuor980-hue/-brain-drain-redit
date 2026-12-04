@@ -163,7 +163,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signIn = async () => {
     setSigningIn(true);
     try {
-      signInWithOAuth("google");
+      await signInWithOAuth("google");
     } catch (error) {
       toast({ title: "Sign-in failed", description: error instanceof Error ? error.message : "Could not start Google sign-in.", variant: "destructive" });
       setSigningIn(false);
