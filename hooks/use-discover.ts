@@ -118,6 +118,37 @@ export function useUnfollowUser() {
   return useSetFollowState(false);
 }
 
+/** Current account's UUID-native Following list. */
+export function useFollowingUsers() {
+  const { user } = useAuth();
+  const guest = isGuest(user);
+  return useQuery<UserSearchResult[]>({
+    queryKey: ["following", user?.uid ?? user?.id ?? "signed-out"],
+    queryFn: async () => {
+      if (guest) return [];
+      const token = await getAuthToken();
+      if (!token) throw new Error("Authentication required.");
+      const response = await fetch("/api/discover/following", {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null) as { error?: string; code?: string } | null;
+        const error = new Error(payload?.error || "Following list unavailable") as Error & { status?: number; code?: string };
+        error.status = response.status;
+        error.code = payload?.code;
+        throw error;
+      }
+      const payload = await response.json() as { following?: UserSearchResult[] };
+      if (!Array.isArray(payload.following)) throw new Error("Invalid Following list response.");
+      return payload.following;
+    },
+    staleTime: 30_000,
+    retry: false,
+    enabled: !guest,
+  });
+}
+
 /** Phase 4 — debounced username search. Requires 3+ chars. */
 export function useUserSearch(query: string) {
   const trimmed = query.trim();
