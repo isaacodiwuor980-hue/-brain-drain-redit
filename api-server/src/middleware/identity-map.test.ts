@@ -15,12 +15,11 @@ function context(subject?: string) {
   const req = {
     auth: subject ? { uid: subject } : undefined,
   } as Request & { mappedUserId?: string };
-  const res = {
-    status: vi.fn().mockReturnThis(),
-    json: vi.fn().mockReturnThis(),
-  } as unknown as Response;
+  const status = vi.fn().mockReturnThis();
+  const json = vi.fn().mockReturnThis();
+  const res = { status, json } as unknown as Response;
   const next = vi.fn();
-  return { req, res, next };
+  return { req, res, next, status, json };
 }
 
 afterEach(() => {
@@ -65,21 +64,21 @@ describe("Firebase-to-Supabase identity lookup", () => {
     await requireMappedIdentity(req, res, next);
     expect(req.mappedUserId).toBe(mappedId);
     expect(next).toHaveBeenCalledOnce();
-    expect(res.status).not.toHaveBeenCalled();
+    expect(status).not.toHaveBeenCalled();
   });
 
   it("blocks unmapped and signed-out callers without calling next", async () => {
     db.getOne.mockResolvedValue(null);
     const unmapped = context("unlinked-firebase-account");
     await requireMappedIdentity(unmapped.req, unmapped.res, unmapped.next);
-    expect(unmapped.res.status).toHaveBeenCalledWith(403);
-    expect(unmapped.res.json).toHaveBeenCalledWith({ error: "Identity mapping required" });
+    expect(unmapped.status).toHaveBeenCalledWith(403);
+    expect(unmapped.json).toHaveBeenCalledWith({ error: "Identity mapping required" });
     expect(unmapped.next).not.toHaveBeenCalled();
 
     const signedOut = context();
     await requireMappedIdentity(signedOut.req, signedOut.res, signedOut.next);
-    expect(signedOut.res.status).toHaveBeenCalledWith(401);
-    expect(signedOut.res.json).toHaveBeenCalledWith({ error: "Authentication required" });
+    expect(signedOut.status).toHaveBeenCalledWith(401);
+    expect(signedOut.json).toHaveBeenCalledWith({ error: "Authentication required" });
     expect(signedOut.next).not.toHaveBeenCalled();
   });
 
@@ -87,9 +86,9 @@ describe("Firebase-to-Supabase identity lookup", () => {
     db.getOne.mockRejectedValue(new Error("do not leak database host or query"));
     const { req, res, next } = context("firebaseSubject_123");
     await requireMappedIdentity(req, res, next);
-    expect(res.status).toHaveBeenCalledWith(503);
-    expect(res.json).toHaveBeenCalledWith({ error: "Identity service unavailable" });
-    expect(JSON.stringify(res.json.mock.calls)).not.toContain("database host");
+    expect(status).toHaveBeenCalledWith(503);
+    expect(json).toHaveBeenCalledWith({ error: "Identity service unavailable" });
+    expect(JSON.stringify(json.mock.calls)).not.toContain("database host");
     expect(next).not.toHaveBeenCalled();
   });
 });
