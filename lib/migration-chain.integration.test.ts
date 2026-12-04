@@ -9,11 +9,11 @@ async function freshDb() {
   const db = new PGlite({ extensions: { pgcrypto } });
   await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;
     CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);
-    CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $ SELECT NULL::uuid $;
+    CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS 'SELECT NULL::uuid';
     CREATE SCHEMA storage;
     CREATE TABLE storage.buckets(id text PRIMARY KEY, name text NOT NULL, public boolean NOT NULL DEFAULT false, file_size_limit bigint, allowed_mime_types text[]);
     CREATE TABLE storage.objects(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bucket_id text, name text NOT NULL);
-    CREATE FUNCTION storage.foldername(text) RETURNS text[] LANGUAGE sql IMMUTABLE AS $ SELECT string_to_array($1, '/') $;`);
+    CREATE FUNCTION storage.foldername(path text) RETURNS text[] LANGUAGE sql IMMUTABLE AS 'SELECT string_to_array(path, ''/'')';`);
   return db;
 }
 async function migrations() {
@@ -28,6 +28,8 @@ describe("complete local migration chain (no vector)", () => {
         try { await db.exec(sql); } catch (e) { throw new Error(`Migration ${name} failed`, { cause: e }); }
       }
       expect((await db.query("SELECT to_regclass('public.tiered_post_votes') AS votes, to_regclass('public.user_identity_map') AS identity_map")).rows).toEqual([{ votes: "tiered_post_votes", identity_map: "user_identity_map" }]);
+      expect((await db.query("SELECT count(*)::int AS mapping_rows FROM public.user_identity_map")).rows).toEqual([{ mapping_rows: 0 }]);
+      expect((await db.query("SELECT has_table_privilege('anon','public.user_identity_map','SELECT') AS anon_read, has_table_privilege('authenticated','public.user_identity_map','SELECT') AS user_read, has_table_privilege('service_role','public.user_identity_map','SELECT') AS service_read, has_table_privilege('service_role','public.user_identity_map','INSERT') AS service_insert, has_table_privilege('service_role','public.user_identity_map','UPDATE') AS service_update, has_table_privilege('service_role','public.user_identity_map','DELETE') AS service_delete, has_table_privilege('service_role','public.user_identity_map','TRUNCATE') AS service_truncate")).rows).toEqual([{ anon_read:false, user_read:false, service_read:true, service_insert:false, service_update:false, service_delete:false, service_truncate:false }]);
     } finally { await db.close(); }
   }, 60000);
   it("re-applies the additive foundation migrations on the complete schema", async () => {
