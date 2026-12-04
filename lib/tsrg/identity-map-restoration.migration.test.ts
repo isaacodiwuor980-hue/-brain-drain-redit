@@ -22,10 +22,20 @@ beforeAll(async () => {
   );
   await db.exec(migration);
   await db.exec(migration);
+  const provisioningMigration = await readFile(
+    "supabase/migrations/0026_trusted_firebase_identity_provisioning.sql",
+    "utf8",
+  );
+  await db.exec(provisioningMigration);
+  await db.exec(provisioningMigration);
 }, 30000);
 
 beforeEach(async () => {
   await db.query("DELETE FROM public.user_identity_map");
+  await db.query(
+    "UPDATE auth.users SET email = NULL, raw_app_meta_data = '{}'::jsonb WHERE id IN ($1, $2)",
+    [alice, bob],
+  );
 });
 
 afterAll(async () => {
@@ -127,10 +137,62 @@ describe("restored Firebase identity-map migration (synthetic PGlite)", () => {
     }
   });
 
-  it("keeps identity provisioning absent until a trusted provisioning service exists", async () => {
-    const functions = await db.query(
-      "SELECT to_regprocedure('public.provision_firebase_identity(text,uuid)') AS function",
+  it("provisions only a server-marked shadow user and is idempotent", async () => {
+    const subject = "firebase-subject-alice";
+    await db.query(
+      "UPDATE auth.users SET email=$1, raw_app_meta_data=$2::jsonb WHERE id=$3",
+      [
+        "firebase-shadow-alice@identity.braindrain.invalid",
+        JSON.stringify({
+          brain_drain_identity: "firebase-v1",
+          brain_drain_firebase_subject: subject,
+        }),
+        alice,
+      ],
     );
-    expect(functions.rows).toEqual([{ function: null }]);
+
+    await db.exec("SET ROLE service_role");
+    try {
+      const first = await db.query(
+        "SELECT public.provision_firebase_identity($1) AS uid",
+        [subject],
+      );
+      const second = await db.query(
+        "SELECT public.provision_firebase_identity($1) AS uid",
+        [subject],
+      );
+      expect(first.rows).toEqual([{ uid: alice }]);
+      expect(second.rows).toEqual([{ uid: alice }]);
+      expect(
+        (await db.query("SELECT firebase_subject,supabase_uid FROM public.user_identity_map")).rows,
+      ).toEqual([{ firebase_subject: subject, supabase_uid: alice }]);
+    } finally {
+      await db.exec("RESET ROLE");
+    }
+  });
+
+  it("refuses unmarked Auth users and keeps the function unavailable to browser roles", async () => {
+    await db.exec("SET ROLE service_role");
+    try {
+      await expect(
+        db.query("SELECT public.provision_firebase_identity($1)", ["firebase-subject-bob"]),
+      ).rejects.toMatchObject({ code: "P0002" });
+    } finally {
+      await db.exec("RESET ROLE");
+    }
+
+    const privileges = await db.query(`
+      SELECT
+        has_function_privilege('anon', 'public.provision_firebase_identity(text)', 'EXECUTE') AS anon_execute,
+        has_function_privilege('authenticated', 'public.provision_firebase_identity(text)', 'EXECUTE') AS auth_execute,
+        has_function_privilege('service_role', 'public.provision_firebase_identity(text)', 'EXECUTE') AS service_execute,
+        has_table_privilege('service_role', 'public.user_identity_map', 'INSERT') AS service_table_insert
+    `);
+    expect(privileges.rows).toEqual([{
+      anon_execute: false,
+      auth_execute: false,
+      service_execute: true,
+      service_table_insert: false,
+    }]);
   });
 });
