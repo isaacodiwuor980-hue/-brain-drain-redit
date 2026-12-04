@@ -44,7 +44,7 @@ interface CommentThreadProps {
   currentUserId?: string;
 }
 
-type SortMode = "gravity" | "newest" | "top" | "controversial" | "qa";
+type SortMode = "newest" | "qa";
 
 /**
  * CommentThread — unified thread (4-river system removed).
@@ -130,40 +130,15 @@ export function CommentThread({
   // buildCommentTree order (pinned-first, newest).
   const sortedRoots = useMemo(() => {
     const sorted = [...tree];
-    if (!votesEnabled && sortMode !== "qa") {
-      // Avoid inferring cached vote totals through rank while voting is paused.
-      sorted.sort((a, b) => b.createdAt - a.createdAt);
-    } else if (sortMode === "gravity") {
-      sorted.sort((a, b) => computeCommentRank(b) - computeCommentRank(a));
-    } else if (sortMode === "newest") {
-      sorted.sort((a, b) => b.createdAt - a.createdAt);
-    } else if (sortMode === "top") {
-      // Top = highest net upvotes (upvotes - downvotes). Reddit parity.
-      sorted.sort((a, b) => {
-        const aNet = (a.upvotes ?? 0) - (a.downvotes ?? 0);
-        const bNet = (b.upvotes ?? 0) - (b.downvotes ?? 0);
-        return bNet - aNet;
+    if (sortMode === "qa") {
+      return [...tree].sort((a, b) => {
+        const aAnswer = a.children.length > 0 ? 1 : 0;
+        const bAnswer = b.children.length > 0 ? 1 : 0;
+        return bAnswer - aAnswer || b.createdAt - a.createdAt;
       });
-    } else if (sortMode === "controversial") {
-      // High total votes + close to a 50/50 up/down split (Reddit's
-      // algorithm: more people cared AND the crowd is split).
-      sorted.sort((a, b) => {
-        const aUp = a.upvotes ?? 0, aDown = a.downvotes ?? 0;
-        const bUp = b.upvotes ?? 0, bDown = b.downvotes ?? 0;
-        const aTotal = aUp + aDown, bTotal = bUp + bDown;
-        if (aTotal === 0 && bTotal === 0) return 0;
-        if (aTotal === 0) return 1;
-        if (bTotal === 0) return -1;
-        const aRatio = Math.min(aUp, aDown) / Math.max(aUp, aDown);
-        const bRatio = Math.min(bUp, bDown) / Math.max(bUp, bDown);
-        return (bRatio * bTotal) - (aRatio * aTotal);
-      });
-    } else if (sortMode === "qa") {
-      // Q&A = threads with more answers float up.
-      sorted.sort((a, b) => b.children.length - a.children.length);
     }
-    return sorted;
-  }, [tree, sortMode, votesEnabled]);
+    return [...tree].sort((a, b) => b.createdAt - a.createdAt);
+  }, [tree, sortMode]);
 
   // Now safe to early-return — all hooks above have been called.
   if (isLoadingComments) {
