@@ -44,8 +44,8 @@ export function runSimulation(users = 20_000) {
   latencies.sort((a, b) => a - b);
   const observations = (users - errors) * 10;
   const agreement = estimateWeightedAgreement([
-    { direction: "agree", tier: "life", trust: 1 },
-    { direction: "disagree", tier: "mouth", trust: 1 },
+    { voterId: "synthetic-voter-1", direction: "agree", tier: "life", trust: 1 },
+    { voterId: "synthetic-voter-2", direction: "disagree", tier: "mouth", trust: 1 },
   ]);
   return {
     users, candidatesPerUser: posts.length, slots: 10, errors, observations,
