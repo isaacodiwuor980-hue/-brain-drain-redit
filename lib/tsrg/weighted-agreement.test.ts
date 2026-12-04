@@ -9,8 +9,8 @@ const vote = (
   voterId = `voter-${++voterSequence}`,
 ): AgreementVote => ({ voterId, direction, tier, trust });
 
-describe("isolated weighted agreement arithmetic", () => {
-  it("matches the tier-weighted share while using effective distinct-voter volume", () => {
+describe("TSRG weighted agreement arithmetic", () => {
+  it("uses the product tier scale and distinct-voter effective volume", () => {
     const votes = [
       vote("agree", "life"),
       vote("agree", "life"),
@@ -20,39 +20,51 @@ describe("isolated weighted agreement arithmetic", () => {
       vote("disagree", "house"),
     ];
     const result = estimateWeightedAgreement(votes)!;
-    const expectedEffectiveSize = (27 * 27) / 93;
-    expect(result).toMatchObject({ positiveWeight: 17, negativeWeight: 10, voteCount: 8 });
-    expect(result.weightedShare).toBeCloseTo(17 / 27, 10);
-    expect(result.effectiveSampleSize).toBeCloseTo(expectedEffectiveSize, 10);
-    expect(result.lowerBound * 100).toBeCloseTo(30.6790, 3);
+    const expectedPositive = 2 + 3 * (2 / 3);
+    const expectedNegative = 1 + 2 * (2 / 3);
+    const expectedTotal = expectedPositive + expectedNegative;
+    const expectedSquares = 2 + 3 * (2 / 3) ** 2 + 1 + 2 * (2 / 3) ** 2;
+    expect(result.positiveWeight).toBeCloseTo(expectedPositive, 10);
+    expect(result.negativeWeight).toBeCloseTo(expectedNegative, 10);
+    expect(result.voteCount).toBe(8);
+    expect(result.weightedShare).toBeCloseTo(expectedPositive / expectedTotal, 10);
+    expect(result.effectiveSampleSize).toBeCloseTo(expectedTotal ** 2 / expectedSquares, 10);
+    expect(result.lowerBound).toBeGreaterThanOrEqual(0);
+    expect(result.lowerBound).toBeLessThanOrEqual(result.weightedShare);
   });
 
-  it("does not count one Life vote as four independent voters", () => {
-    const oneLife = estimateWeightedAgreement([vote("agree", "life")])!;
-    const fourMouth = estimateWeightedAgreement(
-      Array.from({ length: 4 }, () => vote("agree", "mouth")),
-    )!;
-    expect(oneLife.weightedShare).toBe(1);
-    expect(fourMouth.weightedShare).toBe(1);
-    expect(oneLife.effectiveSampleSize).toBeCloseTo(1);
-    expect(fourMouth.effectiveSampleSize).toBeCloseTo(4);
-    expect(fourMouth.lowerBound).toBeGreaterThan(oneLife.lowerBound);
+  it("treats Mouth as zero-weight participation, not agreement evidence", () => {
+    const lifeOnly = estimateWeightedAgreement([vote("agree", "life")])!;
+    const lifeWithMouth = estimateWeightedAgreement([
+      vote("agree", "life"),
+      ...Array.from({ length: 4 }, () => vote("disagree", "mouth")),
+    ])!;
+    expect(estimateWeightedAgreement([vote("agree", "mouth")])).toBeNull();
+    expect(estimateWeightedAgreement(Array.from({ length: 4 }, () => vote("agree", "mouth")))).toBeNull();
+    expect(lifeWithMouth.positiveWeight).toBeCloseTo(lifeOnly.positiveWeight);
+    expect(lifeWithMouth.negativeWeight).toBe(0);
+    expect(lifeWithMouth.weightedShare).toBeCloseTo(lifeOnly.weightedShare);
+    expect(lifeWithMouth.effectiveSampleSize).toBeCloseTo(lifeOnly.effectiveSampleSize);
+    expect(lifeWithMouth.lowerBound).toBeCloseTo(lifeOnly.lowerBound);
+    expect(lifeWithMouth.voteCount).toBe(5);
   });
 
   it("shrinks effective sample size without inflating the share when dampened", () => {
-    const votes = [vote("agree", "life"), vote("disagree", "mouth")];
+    const votes = [vote("agree", "life"), vote("disagree", "lunch")];
     const normal = estimateWeightedAgreement(votes)!;
     const damped = estimateWeightedAgreement(votes, 0.2)!;
-    expect(damped.weightedShare).toBeCloseTo(0.8);
+    expect(normal.weightedShare).toBeCloseTo(0.75);
+    expect(damped.weightedShare).toBeCloseTo(normal.weightedShare);
     expect(damped.effectiveSampleSize).toBeCloseTo(normal.effectiveSampleSize * 0.2);
     expect(damped.lowerBound).toBeLessThan(normal.lowerBound);
   });
 
   it("handles empty, all-positive, all-negative and trust-weighted votes", () => {
     expect(estimateWeightedAgreement([])).toBeNull();
-    expect(estimateWeightedAgreement([vote("disagree", "mouth")])!.lowerBound).toBeCloseTo(0);
+    expect(estimateWeightedAgreement([vote("agree", "mouth")])).toBeNull();
+    expect(estimateWeightedAgreement([vote("disagree", "lunch")])!.lowerBound).toBeCloseTo(0);
     const all = estimateWeightedAgreement([vote("agree", "life", 0.1)])!;
-    expect(all.positiveWeight).toBeCloseTo(0.4);
+    expect(all.positiveWeight).toBeCloseTo(0.1);
     expect(all.weightedShare).toBe(1);
     expect(all.effectiveSampleSize).toBeCloseTo(1);
     expect(all.lowerBound).toBeGreaterThan(0);
@@ -60,7 +72,7 @@ describe("isolated weighted agreement arithmetic", () => {
 
   it("rejects invalid votes, duplicate voter identities and factors", () => {
     for (const factor of [0, -1, 1.1, NaN, Infinity, Number.MIN_VALUE]) {
-      expect(() => estimateWeightedAgreement([vote("agree", "mouth")], factor)).toThrow(RangeError);
+      expect(() => estimateWeightedAgreement([vote("agree", "lunch")], factor)).toThrow(RangeError);
     }
     for (const trust of [0, 0.09, 1.1, NaN, Infinity]) {
       expect(() => estimateWeightedAgreement([vote("agree", "life", trust)])).toThrow(RangeError);
@@ -77,8 +89,8 @@ describe("isolated weighted agreement arithmetic", () => {
     expect(many.lowerBound).toBeGreaterThan(single.lowerBound);
   });
 
-  it("does not reward additional disagreement, including low-weight dissent", () => {
-    for (const positiveTier of ["mouth", "lunch", "house", "life"] as const) {
+  it("does not reward additional disagreement, including zero-weight Mouth reactions", () => {
+    for (const positiveTier of ["lunch", "house", "life"] as const) {
       for (const trust of [0.1, 0.25, 0.5, 1]) {
         const initial = estimateWeightedAgreement([vote("agree", positiveTier, trust)])!;
         for (const dissentTier of ["mouth", "lunch", "house", "life"] as const) {
@@ -92,13 +104,13 @@ describe("isolated weighted agreement arithmetic", () => {
     }
   });
 
-  it("does not turn a high-confidence minority into an automatic truth verdict", () => {
+  it("does not let a single high-tier position outweigh sustained lower-tier dissent", () => {
     const votes = [
       vote("agree", "life", 1, "minority-expert-1"),
-      ...Array.from({ length: 99 }, (_, index) => vote("disagree", "mouth", 1, `other-${index}`)),
+      ...Array.from({ length: 99 }, (_, index) => vote("disagree", "lunch", 1, `other-${index}`)),
     ];
     const estimate = estimateWeightedAgreement(votes)!;
-    expect(estimate.weightedShare).toBeCloseTo(4 / 103);
+    expect(estimate.weightedShare).toBeCloseTo(1 / 34);
     expect(estimate.lowerBound).toBeLessThan(0.05);
     expect(estimate.voteCount).toBe(100);
   });
