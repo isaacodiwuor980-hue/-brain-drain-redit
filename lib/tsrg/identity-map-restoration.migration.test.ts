@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { readFile } from "node:fs/promises";
 
@@ -23,6 +23,10 @@ beforeAll(async () => {
   await db.exec(migration);
   await db.exec(migration);
 }, 30000);
+
+beforeEach(async () => {
+  await db.query("DELETE FROM public.user_identity_map");
+});
 
 afterAll(async () => {
   await db?.close();
@@ -86,7 +90,6 @@ describe("restored Firebase identity-map migration (synthetic PGlite)", () => {
   });
 
   it("lets the service resolve an existing link but cannot create or remap one", async () => {
-    await db.query("DELETE FROM public.user_identity_map WHERE firebase_subject=$1", ["firebase-subject-alice"]);
     await db.query(
       "INSERT INTO public.user_identity_map(firebase_subject,supabase_uid) VALUES ($1,$2)",
       ["firebase-subject-alice", alice],
