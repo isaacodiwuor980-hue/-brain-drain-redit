@@ -121,19 +121,20 @@ export const config = {
   supabase: {
     url: readString("SUPABASE_URL"),
     serviceRoleKey: readString("SUPABASE_SERVICE_ROLE_KEY"),
+    publishableKey: readString("SUPABASE_PUBLISHABLE_KEY", readString("SUPABASE_ANON_KEY")),
     analyticsTable: readString("SUPABASE_ANALYTICS_TABLE", "analytics_events"),
     timeoutMs: readInt("SUPABASE_REQUEST_TIMEOUT_MS", 2500),
     get isConfigured() {
       return Boolean(this.url && this.serviceRoleKey);
+    },
+    get isAuthConfigured() {
+      return Boolean(this.url && this.publishableKey);
     },
   },
   analytics: {
     disableSupabase: readBoolean("ANALYTICS_DISABLE_SUPABASE", false),
     disableFileStorage: readBoolean("ANALYTICS_DISABLE_FILE_STORAGE", false),
     eventsFile: readString("ANALYTICS_EVENTS_FILE"),
-  },
-  firebase: {
-    projectId: readString("FIREBASE_PROJECT_ID"),
   },
 } as const;
 
