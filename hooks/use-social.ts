@@ -397,6 +397,7 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
 
   return {
     posts,
+    ranking: query.data?.pages[0]?.ranking ?? "chronological",
     isLoading: query.isLoading,
     isFetching: query.isFetching,
     /** True when the last cloud fetch failed (non-auth). Posts may still be
