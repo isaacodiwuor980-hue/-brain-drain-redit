@@ -13,7 +13,7 @@ beforeAll(async () => {
     CREATE ROLE authenticated;
     CREATE ROLE service_role BYPASSRLS;
     CREATE SCHEMA auth;
-    CREATE TABLE auth.users(id uuid PRIMARY KEY);
+    CREATE TABLE auth.users(id uuid PRIMARY KEY, email text UNIQUE, raw_app_meta_data jsonb NOT NULL DEFAULT '{}'::jsonb);
     INSERT INTO auth.users(id) VALUES ('${alice}'), ('${bob}');
   `);
   const migration = await readFile(
