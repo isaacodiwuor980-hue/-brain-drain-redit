@@ -132,7 +132,7 @@ async function requestJson<T>(
 export async function listFirestoreSubcollection<T extends Record<string, unknown>>(
   parentDocumentPath: string,
   collectionId: string,
-  token: string,
+  token: string | undefined,
   limit = 500,
 ): Promise<Array<FirestoreDocument<T>>> {
   if (!/^[A-Za-z0-9_-]{1,100}$/.test(collectionId) || !Number.isSafeInteger(limit) || limit < 1 || limit > 500) {

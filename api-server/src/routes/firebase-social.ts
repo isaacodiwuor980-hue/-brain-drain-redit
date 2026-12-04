@@ -5,6 +5,7 @@ import { createFirestoreDocument, queryFirestoreCollection, FirestoreRestError }
 import { extractBearerToken } from "../lib/firebase-auth";
 import { requireAuth, optionalAuth } from "../middleware/auth";
 import { isFeedCursor, isFeedCursorTimestamp, type FeedCursor } from "../../../lib/feed-cursor";
+import { config } from "../lib/config";
 
 const router: IRouter = Router();
 const SAFE_ID = /^[A-Za-z0-9_-]{1,120}$/;
@@ -174,7 +175,7 @@ router.get("/feed", (_req, res, next) => { res.setHeader("Cache-Control", "no-st
         before: false,
         values: [
           { integerValue: String(Date.parse(cursor.createdAt)) },
-          { referenceValue: `projects/${process.env.FIREBASE_PROJECT_ID}/databases/${process.env.FIRESTORE_DATABASE_ID || "ai-studio-braindrain-fa38fe84-a1c3-483f-a331-8a47eef695ef"}/documents/posts/${cursor.id}` },
+          { referenceValue: `projects/${config.firebase.projectId}/databases/${config.firebase.firestoreDatabaseId}/documents/posts/${cursor.id}` },
         ],
       },
     } : {}),

@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Request, type Response } from "express";
 import { z } from "zod";
 import { createFirestoreDocument, listFirestoreSubcollection, patchFirestoreDocument, FirestoreRestError } from "../lib/firestore-rest";
 import { extractBearerToken } from "../lib/firebase-auth";
-import { requireAuth } from "../middleware/auth";
+import { requireAuth, optionalAuth } from "../middleware/auth";
 
 const router: IRouter = Router();
 const SAFE_ID = /^[A-Za-z0-9_-]{1,120}$/;
@@ -12,13 +12,13 @@ function validPostId(value: string): boolean {
   return SAFE_ID.test(value);
 }
 
-function bearerToken(req: Parameters<typeof extractBearerToken>[0] extends never ? never : import("express").Request): string {
+function bearerToken(req: Request): string {
   const token = extractBearerToken(req.headers.authorization);
   if (!token) throw new FirestoreRestError(401, "Authentication required");
   return token;
 }
 
-function sendFirestoreError(res: import("express").Response, error: unknown, fallback: string) {
+function sendFirestoreError(res: Response, error: unknown, fallback: string) {
   if (error instanceof FirestoreRestError) {
     const status = error.status === 0 ? 503
       : error.status === 401 || error.status === 403 || error.status === 404 || error.status === 409 || error.status === 429
@@ -79,12 +79,12 @@ function safeComment(id: string, data: Record<string, unknown>) {
   };
 }
 
-router.get("/posts/:postId/comments", requireAuth, async (req, res) => {
+router.get("/posts/:postId/comments", optionalAuth, async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   const postId = String(req.params.postId ?? "");
   if (!validPostId(postId)) { res.status(400).json({ error: "Invalid post ID" }); return; }
   try {
-    const rows = await listFirestoreSubcollection<CommentDocument>(`posts/${postId}`, "comments", bearerToken(req), 500);
+    const rows = await listFirestoreSubcollection<CommentDocument>(`posts/${postId}`, "comments", req.auth ? bearerToken(req) : undefined, 500);
     const comments = rows.map((row) => safeComment(row.id, row.data)).filter((row): row is NonNullable<typeof row> => row !== null);
     res.json({ comments, source: "firestore" });
   } catch (error) {
