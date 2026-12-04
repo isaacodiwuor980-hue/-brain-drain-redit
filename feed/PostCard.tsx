@@ -36,7 +36,6 @@ import { useLocation } from "wouter";
 import { useProfile } from "@/hooks/use-profile";
 import { useBoards } from "@/hooks/use-boards";
 import { triggerHaptic } from "@/lib/device";
-import { useReputation } from "@/hooks/use-reputation";
 import { useSocial } from "@/hooks/use-social";
 import { useCommunities } from "@/hooks/use-communities";
 import { useMessages } from "@/hooks/use-messages";
