@@ -142,7 +142,14 @@ router.get("/feed", (_req, res, next) => { res.setHeader("Cache-Control", "no-st
   const cursor = cursorId && cursorCreatedAt ? {id:cursorId,createdAt:cursorCreatedAt} : null;
 
   if (!supabase.isConfigured()) {
-    res.json({ posts: [], hasMore: false, source: "degraded" });
+    if (mode === "following") {
+      res.status(503).json({
+        error: "Following data unavailable while the backend is not configured",
+        code: "FOLLOW_BACKEND_UNAVAILABLE",
+      });
+      return;
+    }
+    res.json({ posts: [], hasMore: false, source: "degraded", ranking: "chronological" });
     return;
   }
 
