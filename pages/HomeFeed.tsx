@@ -28,9 +28,6 @@ import { ViewErrorBoundary } from "@/components/ui/view-error-boundary";
 
 import { DailyChallengesSection } from "@/feed/DailyChallengesSection";
 import { LiveSessionBanner } from "@/feed/LiveSessionBanner";
-import { PeopleYouMayKnow } from "@/feed/PeopleYouMayKnow";
-import { FindFriendsFromContacts } from "@/feed/FindFriendsFromContacts";
-import { FindFriendsFromGmail } from "@/feed/FindFriendsFromGmail";
 import {
   shouldShowColdStartBanner,
   dismissColdStartBanner,
@@ -365,13 +362,6 @@ export function HomeFeed() {
           </div>
         </div>
       )}
-
-      {/* Phase 3 + 6 + 7 — discovery widgets */}
-      <div className="px-3 pt-3 space-y-3">
-        <PeopleYouMayKnow />
-        <FindFriendsFromContacts />
-        <FindFriendsFromGmail />
-      </div>
 
       <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] md:top-0 z-20 bg-background/85 backdrop-blur-xl border-b border-border/40">
         <Tabs value={activeFeed} onValueChange={handleFeedChange} className="w-full">
