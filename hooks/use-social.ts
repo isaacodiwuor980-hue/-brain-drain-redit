@@ -155,7 +155,7 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
     // are already newest-first; TSRG pages preserve their window rank order.
     // Re-sorting here would erase the server's ranking decision.
     return hideCachedVoteDetailsV1(out);
-  }, [query.data, query.dataUpdatedAt, mode, onlineStatus]);
+  }, [query.data, onlineStatus]);
 
   const addPostMutation = useMutation({
     // Do not insert unverified local drafts into a shared feed cache.
