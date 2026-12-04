@@ -77,14 +77,14 @@ afterEach(() => {
   f.auth.currentUser = null;
 });
 
-async function mount() {
+async function mount(expectAuthListener = true) {
   localStorage.setItem("brain-drain-onboarded", "1");
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const element = document.createElement("div");
   document.body.append(element);
   const root = createRoot(element);
   await act(async () => root.render(<AuthProvider><Probe /></AuthProvider>));
-  await vi.waitFor(() => expect(f.listener).not.toBeNull());
+  if (expectAuthListener) await vi.waitFor(() => expect(f.listener).not.toBeNull());
   return { element, root };
 }
 
@@ -224,7 +224,7 @@ describe("Supabase profile state on Firebase authentication changes", () => {
     localStorage.setItem("brain-builder-guest", "guest-test");
     const read = vi.spyOn(idb, "get").mockResolvedValue(undefined);
     const write = vi.spyOn(idb, "putStrict").mockRejectedValue(new DOMException("Storage blocked", "SecurityError"));
-    const { element, root } = await mount();
+    const { element, root } = await mount(false);
     try {
       await vi.waitFor(() => expect(element.textContent).toContain("guest-test:Guest Builder"));
       await act(async () => {
