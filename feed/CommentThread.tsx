@@ -258,11 +258,14 @@ export function CommentThread({
   };
 
   const canPin = (node: CommentWithChildren) =>
-    postAuthorId === currentUserId && node.parentId !== null && !node.isOptimistic && !node.isFossilized;
+    (node.deliveryState === "shared" ? node.isPostAuthor === true : postAuthorId === currentUserId) &&
+    node.parentId !== null && !node.isOptimistic && !node.isFossilized;
 
   const canEditOrDelete = (node: CommentWithChildren) =>
     !node.isOptimistic && !node.isFossilized &&
-    (node.authorId === currentUserId || (!node.authorId && node.authorName === currentDisplayName));
+    (node.deliveryState === "shared"
+      ? node.isOwn === true
+      : node.authorId === currentUserId || (!node.authorId && node.authorName === currentDisplayName));
 
   const COLLAPSE_DEPTH = 3;
 
