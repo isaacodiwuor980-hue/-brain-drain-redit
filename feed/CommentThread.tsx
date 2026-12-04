@@ -36,7 +36,7 @@ import { triggerHaptic } from "@/lib/device";
 import { Comment } from "@/lib/types";
 import { computeCommentRank } from "@/lib/hive-mind";
 import { useAuth } from "@/components/auth/AuthContext";
-import { displayNameOr, userIdOr } from "@/lib/user-data";
+import { displayNameOr, userIdOr, isGuestUser } from "@/lib/user-data";
 import { votingAvailable } from "@/lib/vote-availability";
 import { visibleCommentsWhilePrivacyUnverified } from "@/lib/confidential-comment-safety";
 
@@ -75,9 +75,9 @@ export function CommentThread({
   postAuthorId,
   currentUserId: currentUserIdProp,
 }: CommentThreadProps) {
-  const votesEnabled = votingAvailable();
-  // Phase 2: real user identity. Falls back to "me" for guest mode.
+  // Votes require a real Supabase-authenticated account; guests can still read and draft local comments.
   const { user } = useAuth();
+  const votesEnabled = votingAvailable() && Boolean(user && !isGuestUser(user));
   const currentUserId = currentUserIdProp ?? userIdOr(user);
   const currentDisplayName = displayNameOr(user);
 
@@ -342,54 +342,47 @@ export function CommentThread({
 
             <div className="flex items-center justify-between pt-1.5 pb-0.5 -ml-2 gap-2">
               <div className="flex items-center gap-1.5 flex-wrap">
-                {/* Vote controls omit visible totals; this is not an API privacy boundary. */}
-                <div className="flex items-center gap-0.5 rounded-full bg-muted/30 py-0.5 px-0.5">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className={`h-6 w-6 p-0 rounded-full active:scale-90 ${votesEnabled && node.myVote === "up" ? "text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20" : "text-muted-foreground hover:text-emerald-500 hover:bg-emerald-500/10"}`}
-                    onClick={() => { triggerHaptic("light"); void voteComment({ id: node.id, direction: "up", postId }).catch((e) => toast({ title: "Couldn't vote", description: e instanceof Error ? e.message : "", variant: "destructive" })); }}
-                    aria-label={votesEnabled ? "Upvote" : "Voting temporarily unavailable"}
-                    disabled={!votesEnabled}
-                    title={!votesEnabled ? "Voting temporarily unavailable" : undefined}
-                    aria-pressed={votesEnabled && node.myVote === "up"}
-                  >
-                    <ArrowBigUp className={`w-3.5 h-3.5 ${votesEnabled && node.myVote === "up" ? "fill-current" : ""}`} />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className={`h-6 w-6 p-0 rounded-full active:scale-90 ${votesEnabled && node.myVote === "down" ? "text-red-500 bg-red-500/10 hover:bg-red-500/20" : "text-muted-foreground hover:text-red-500 hover:bg-red-500/10"}`}
-                    onClick={() => { triggerHaptic("light"); void voteComment({ id: node.id, direction: "down", postId }).catch((e) => toast({ title: "Couldn't vote", description: e instanceof Error ? e.message : "", variant: "destructive" })); }}
-                    aria-label={votesEnabled ? "Downvote" : "Voting temporarily unavailable"}
-                    disabled={!votesEnabled}
-                    title={!votesEnabled ? "Voting temporarily unavailable" : undefined}
-                    aria-pressed={votesEnabled && node.myVote === "down"}
-                  >
-                    <ArrowBigDown className={`w-3.5 h-3.5 ${votesEnabled && node.myVote === "down" ? "fill-current" : ""}`} />
-                  </Button>
-                </div>
-                {/* House / Mouth classification votes — rivers made emergent:
-                    readers classify each comment instead of the author
-                    declaring a stream at entry. Mutually exclusive. */}
-                <Button variant="ghost" size="sm" className={`h-7 px-2 gap-1.5 rounded-full transition-all active:scale-90 ${votesEnabled && node.myHouseVote ? "text-indigo-500 bg-indigo-500/10 hover:bg-indigo-500/20" : "text-muted-foreground hover:text-indigo-500 hover:bg-muted/50"}`}
-                  disabled={!votesEnabled}
-                  title={votesEnabled ? "House view — institutional / verifiable evidence" : "Voting temporarily unavailable"}
-                  onClick={() => { triggerHaptic("light"); void voteHouse({ id: node.id, postId }).catch((e) => toast({ title: "Couldn't vote", description: e instanceof Error ? e.message : "", variant: "destructive" })); }}
-                  aria-label="House view vote"
-                  aria-pressed={votesEnabled && !!node.myHouseVote}
-                >
-                  <Landmark className="w-3.5 h-3.5" />
-                </Button>
-                <Button variant="ghost" size="sm" className={`h-7 px-2 gap-1.5 rounded-full transition-all active:scale-90 ${votesEnabled && node.myMouthVote ? "text-orange-500 bg-orange-500/10 hover:bg-orange-500/20" : "text-muted-foreground hover:text-orange-500 hover:bg-muted/50"}`}
-                  disabled={!votesEnabled}
-                  title={votesEnabled ? "Word of mouth — crowd sentiment / lived experience" : "Voting temporarily unavailable"}
-                  onClick={() => { triggerHaptic("light"); void voteMouth({ id: node.id, postId }).catch((e) => toast({ title: "Couldn't vote", description: e instanceof Error ? e.message : "", variant: "destructive" })); }}
-                  aria-label="Word of mouth vote"
-                  aria-pressed={votesEnabled && !!node.myMouthVote}
-                >
-                  <Users className="w-3.5 h-3.5" />
-                </Button>
+                {/* Private weighted votes: no public totals or voter lists. */}
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="sm"
+                      className={`h-7 px-2.5 gap-1 rounded-full ${votesEnabled && node.myVote === "up" ? "text-emerald-500 bg-emerald-500/10" : "text-muted-foreground hover:text-emerald-500"}`}
+                      disabled={!votesEnabled}
+                      aria-label={votesEnabled ? "Choose agreement strength" : "Sign in to vote"}
+                      aria-pressed={votesEnabled && node.myVote === "up"}
+                      title={!votesEnabled ? "Sign in with Supabase to vote" : node.myVoteTier ? "Your vote: " + node.myVoteTier : "Choose agreement strength"}>
+                      <ArrowBigUp className={`w-3.5 h-3.5 ${votesEnabled && node.myVote === "up" ? "fill-current" : ""}`} />
+                      {node.myVote === "up" && node.myVoteTier ? <span className="text-[10px] uppercase">{node.myVoteTier}</span> : null}
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="w-52 rounded-xl">
+                    <div className="px-2 py-1.5 text-xs text-muted-foreground">Agree with this comment</div>
+                    <DropdownMenuItem onSelect={() => void voteComment({ id: node.id, postId, direction: "up", tier: "life" }).catch(error => toast({ title: "Couldn't vote", description: error instanceof Error ? error.message : "", variant: "destructive" }))}>Life · 100%</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => void voteComment({ id: node.id, postId, direction: "up", tier: "house" }).catch(error => toast({ title: "Couldn't vote", description: error instanceof Error ? error.message : "", variant: "destructive" }))}>House · 75%</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => void voteComment({ id: node.id, postId, direction: "up", tier: "lunch" }).catch(error => toast({ title: "Couldn't vote", description: error instanceof Error ? error.message : "", variant: "destructive" }))}>Lunch · 50%</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => void voteComment({ id: node.id, postId, direction: "up", tier: "mouth" }).catch(error => toast({ title: "Couldn't vote", description: error instanceof Error ? error.message : "", variant: "destructive" }))}>Mouth · 25%</DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="sm"
+                      className={`h-7 px-2.5 gap-1 rounded-full ${votesEnabled && node.myVote === "down" ? "text-red-500 bg-red-500/10" : "text-muted-foreground hover:text-red-500"}`}
+                      disabled={!votesEnabled}
+                      aria-label={votesEnabled ? "Choose disagreement strength" : "Sign in to vote"}
+                      aria-pressed={votesEnabled && node.myVote === "down"}
+                      title={!votesEnabled ? "Sign in with Supabase to vote" : node.myVoteTier && node.myVote === "down" ? "Your vote: " + node.myVoteTier : "Choose disagreement strength"}>
+                      <ArrowBigDown className={`w-3.5 h-3.5 ${votesEnabled && node.myVote === "down" ? "fill-current" : ""}`} />
+                      {node.myVote === "down" && node.myVoteTier ? <span className="text-[10px] uppercase">{node.myVoteTier}</span> : null}
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="w-52 rounded-xl">
+                    <div className="px-2 py-1.5 text-xs text-muted-foreground">Disagree with this comment</div>
+                    <DropdownMenuItem onSelect={() => void voteComment({ id: node.id, postId, direction: "down", tier: "life" }).catch(error => toast({ title: "Couldn't vote", description: error instanceof Error ? error.message : "", variant: "destructive" }))}>Life · 100%</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => void voteComment({ id: node.id, postId, direction: "down", tier: "house" }).catch(error => toast({ title: "Couldn't vote", description: error instanceof Error ? error.message : "", variant: "destructive" }))}>House · 75%</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => void voteComment({ id: node.id, postId, direction: "down", tier: "lunch" }).catch(error => toast({ title: "Couldn't vote", description: error instanceof Error ? error.message : "", variant: "destructive" }))}>Lunch · 50%</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => void voteComment({ id: node.id, postId, direction: "down", tier: "mouth" }).catch(error => toast({ title: "Couldn't vote", description: error instanceof Error ? error.message : "", variant: "destructive" }))}>Mouth · 25%</DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
                 <Button variant="ghost" size="sm" className="h-7 px-2.5 text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-full active:scale-90"
                   onClick={() => { triggerHaptic("selection"); setReplyToId(isReplying ? null : node.id); setIsConfidentialReply(false); if (isEditing) cancelEdit(); }}>
                   <MessageCircle className="w-3.5 h-3.5" />
