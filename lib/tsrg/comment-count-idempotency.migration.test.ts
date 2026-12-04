@@ -152,7 +152,7 @@ describe("Supabase comment counter and idempotency repair (synthetic PGlite only
   it("does not allow replying to a tombstoned parent or mutating another user's comment", async () => {
     await createComment("root", null, "Root");
     await lifecycleRpc("delete_post_comment", [alice, "root"]);
-    await expect(createComment("reply", "root", "Reply")).rejects.toMatchObject({ code: "P0002" });
+    await expect(createComment("reply-after-delete", "root", "Reply after delete")).rejects.toMatchObject({ code: "P0002" });
 
     await createComment("bob-comment", null, "Bob's comment", bob);
     await expect(lifecycleRpc("delete_post_comment", [alice, "bob-comment"]))
