@@ -237,7 +237,7 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
       await queryClient.cancelQueries({ queryKey: ["posts"] });
       for (const [key] of allPostQueries) {
         queryClient.setQueryData<InfiniteData<FeedPage>>(key, old => {
-          if (!old || !Array.isArray(old.pages) || reactionType === "repost") return old;
+          if (!old || !Array.isArray(old.pages) || reactionType === "repost" || !tier) return old;
           return {
             ...old,
             pages: old.pages.map(page => ({
