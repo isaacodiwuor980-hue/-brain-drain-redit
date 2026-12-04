@@ -28,7 +28,7 @@ beforeAll(async () => {
       target_id text NOT NULL,
       user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
       reaction_type text NOT NULL CHECK (reaction_type IN ('upvote','downvote','repost')),
-      tier text NOT NULL DEFAULT 'mouth' CHECK (tier IN ('mouth','lunch','house','life')),
+      tier text NOT NULL DEFAULT 'mouth' CONSTRAINT reactions_tier_check CHECK (tier IN ('mouth','lunch','house','life')),
       reaction_tier_source text NOT NULL DEFAULT 'legacy_default'
         CHECK (reaction_tier_source IN ('legacy_default','explicit_choice')),
       created_at timestamptz NOT NULL DEFAULT now(),
@@ -48,6 +48,10 @@ beforeAll(async () => {
     "supabase/migrations/0024_versioned_two_step_weighted_reactions.sql",
     "utf8",
   ));
+  // Relax only the synthetic fixture after migration so malformed historical
+  // rows can be injected and proven to fail closed. Production schema keeps
+  // its NOT NULL and tier CHECK constraints.
+  await db.exec("ALTER TABLE public.reactions DROP CONSTRAINT reactions_tier_check; ALTER TABLE public.reactions ALTER COLUMN tier DROP NOT NULL;");
 }, 30000);
 
 beforeEach(async () => {
@@ -175,6 +179,27 @@ describe("versioned two-step weighted reactions (synthetic PGlite only)", () => 
         [alice],
       )).rows,
     ).toEqual([{ reaction_type: "upvote", tier: "mouth", reaction_tier_source: "legacy_default" }]);
+  });
+
+  it("fails closed on explicit-choice rows with missing or unsupported tiers", async () => {
+    await db.query(
+      "INSERT INTO public.reactions(target_type,target_id,user_id,reaction_type,tier,reaction_tier_source) VALUES ('post','post-1',$1,'upvote',NULL,'explicit_choice')",
+      [alice],
+    );
+    expect(await state("post", "post-1")).toMatchObject({ status: "needs_review", reaction: null });
+    await expect(setVote("post", "post-1", "upvote", "life", 0, operation(60)))
+      .rejects.toMatchObject({ code: "23514" });
+    await expect(setVote("post", "post-1", null, null, 0, operation(61)))
+      .rejects.toMatchObject({ code: "23514" });
+
+    await db.query("DELETE FROM public.reactions WHERE user_id=$1", [alice]);
+    await db.query(
+      "INSERT INTO public.reactions(target_type,target_id,user_id,reaction_type,tier,reaction_tier_source) VALUES ('post','post-1',$1,'upvote','expert','explicit_choice')",
+      [alice],
+    );
+    expect(await state("post", "post-1")).toMatchObject({ status: "needs_review", reaction: null });
+    await expect(setVote("post", "post-1", "upvote", "life", 0, operation(62)))
+      .rejects.toMatchObject({ code: "23514" });
   });
 
   it("refuses ambiguous dual-vote rows and does not disclose other users", async () => {
