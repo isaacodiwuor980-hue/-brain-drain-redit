@@ -41,12 +41,12 @@ export function ProfilePage() {
   // stores only the resulting download URL, never a multi-megabyte data URL.
   const handleImageUpload = async (file: File, kind: "avatar" | "cover") => {
     try {
-      if (!profile || !user || isGuestUser(user) || user.uid !== profile.id) {
+      if (!profile || !user || isGuestUser(user)) {
         throw new Error("Sign in with a permanent account before uploading profile images.");
       }
       const ownerId = user.uid;
-      const { uploadProfileImage } = await import("@/lib/firebase-storage");
-      const imageUrl = await uploadProfileImage(ownerId, kind, file);
+      const { uploadProfileImage } = await import("@/lib/supabase-storage");
+      const imageUrl = await uploadProfileImage(kind, file);
       if (latestUserIdRef.current !== ownerId) {
         throw new Error("Your account changed during the image upload. The image was not attached to the new account.");
       }
