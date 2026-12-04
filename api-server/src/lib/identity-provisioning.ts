@@ -35,7 +35,7 @@ export async function provisionFirebaseIdentity(firebaseSubject: string): Promis
 
   try {
     response = await fetch(
-      `${config.supabase.url.replace(/\\/+$/, "")}/auth/v1/admin/users`,
+      `${config.supabase.url.replace(/\/+$/, "")}/auth/v1/admin/users`,
       {
         method: "POST",
         headers: {
