@@ -1,16 +1,14 @@
 /**
  * Habit catalogue API.
  *
- * Habit ownership is stored in Supabase UUID space. Firebase subjects must
- * always be resolved through the server-controlled identity map before they
- * are used for ownership checks or writes. Public projections contain only
+ * Habit ownership is the canonical Supabase Auth UUID. Public projections contain only
  * published fields. Publishing and destructive writes remain fail-closed
  * until the habits table contract and moderation lifecycle are verified.
  */
 import { Router, type IRouter } from "express";
 import { supabase } from "../lib/supabase";
 import { optionalAuth, requireAuth } from "../middleware/auth";
-import { lookupMappedIdentity, requireMappedIdentity } from "../middleware/identity-map";
+import { requireMappedIdentity } from "../middleware/identity-map";
 
 const router: IRouter = Router();
 
@@ -47,11 +45,6 @@ function publicHabit(habit: HabitRow) {
     status: "published" as const,
     created_at: habit.created_at,
   };
-}
-
-async function mappedOwner(subject: string): Promise<string | null> {
-  const owner = await lookupMappedIdentity(subject);
-  return owner?.toLowerCase() ?? null;
 }
 
 router.get("/v1/habits", optionalAuth, async (req, res) => {
@@ -145,14 +138,8 @@ router.get("/v1/habits/:id", optionalAuth, async (req, res) => {
       res.status(403).json({ error: "Not authorized to view this habit" });
       return;
     }
-    let owner: string | null;
-    try {
-      owner = await mappedOwner(req.auth.uid);
-    } catch {
-      res.status(503).json({ error: "Identity service unavailable" });
-      return;
-    }
-    if (!owner || owner !== habit.author_id?.toLowerCase()) {
+    const owner = req.auth.uid.toLowerCase();
+    if (owner !== habit.author_id?.toLowerCase()) {
       res.status(403).json({ error: "Not authorized to view this habit" });
       return;
     }
