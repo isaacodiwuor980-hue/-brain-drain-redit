@@ -169,6 +169,7 @@ export interface Comment {
   postId: string;
   parentId: string | null;
   authorName: string;
+  authorAvatar?: string;
   authorId?: string;
   /** Device-local ownership boundary; legacy records without it are withheld. */
   localOwnerId?: string;
@@ -209,6 +210,7 @@ export interface Comment {
    * map — this field is just a cache for the current viewer. Additive.
    */
   myVote?: "up" | "down" | null;
+  myVoteTier?: "mouth" | "lunch" | "house" | "life";
 
   /**
    * Reader classification votes — replaced the removed river author
