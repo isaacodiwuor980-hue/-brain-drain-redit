@@ -8,6 +8,11 @@ import { useAuth } from "../auth/AuthContext";
 
 const STORE = "comments";
 
+/** Bind every thread cache operation to the active post and account. */
+export function commentQueryKey(postId: string | undefined, ownerId: string | null | undefined) {
+  return [STORE, "post", postId, ownerId ?? "signed-out"] as const;
+}
+
 const uuidv4 = () => {
   // Prefer the platform-provided UUID when available; fall back to a
   // Math.random-based v4 for very old browsers / non-secure contexts.
@@ -29,7 +34,7 @@ export function useComments(postId?: string) {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const ownerId = user?.uid ?? user?.id ?? null;
-  const queryKey = [STORE, "post", postId, ownerId ?? "signed-out"];
+  const queryKey = commentQueryKey(postId, ownerId);
 
   const { data: comments = [], isLoading: isLoadingComments } = useQuery({
     queryKey,
@@ -84,7 +89,7 @@ export function useComments(postId?: string) {
       authorName: string;
       isConfidential?: boolean;
     }) => {
-      const queryKey = [STORE, "post", variables.postId, ownerId ?? "signed-out"];
+      const queryKey = commentQueryKey(variables.postId, ownerId);
       await queryClient.cancelQueries({ queryKey });
       const previous = queryClient.getQueryData<Comment[]>(queryKey);
       const sourceLinks = countSourceLinks(variables.content);
@@ -173,7 +178,7 @@ export function useComments(postId?: string) {
       }
     },
     onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: [STORE, "post", variables.postId, ownerId ?? "signed-out"] });
+      queryClient.invalidateQueries({ queryKey: commentQueryKey(variables.postId, ownerId), exact: true });
       queryClient.invalidateQueries({ queryKey: ["posts"] });
     },
   });
@@ -199,7 +204,7 @@ export function useComments(postId?: string) {
       // their vote register with zero latency. If the mutation fails,
       // onMutate's snapshot is restored. This matches Reddit's vote
       // feel (instant response, no flash).
-      const queryKey = [STORE, "post", targetPostId] as const;
+      const queryKey = commentQueryKey(targetPostId, ownerId);
       await queryClient.cancelQueries({ queryKey });
       const previous = queryClient.getQueryData<Comment[]>(queryKey);
       if (previous) {
@@ -282,7 +287,7 @@ export function useComments(postId?: string) {
       }
     },
     onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: [STORE, "post", variables.postId] });
+      queryClient.invalidateQueries({ queryKey: commentQueryKey(variables.postId, ownerId), exact: true });
     },
   });
 
@@ -298,7 +303,7 @@ export function useComments(postId?: string) {
    */
   const { mutateAsync: voteClassification } = useMutation({
     onMutate: async ({ id, classification, postId: targetPostId }) => {
-      const queryKey = [STORE, "post", targetPostId] as const;
+      const queryKey = commentQueryKey(targetPostId, ownerId);
       await queryClient.cancelQueries({ queryKey });
       const previous = queryClient.getQueryData<Comment[]>(queryKey);
       if (previous) {
@@ -359,7 +364,7 @@ export function useComments(postId?: string) {
       }
     },
     onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: [STORE, "post", variables.postId] });
+      queryClient.invalidateQueries({ queryKey: commentQueryKey(variables.postId, ownerId), exact: true });
     },
   });
 
@@ -395,7 +400,7 @@ export function useComments(postId?: string) {
       await trackEvent("comment_pinned", { postId: targetPostId, commentId: id, parentId });
     },
     onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: [STORE, "post", variables.postId] });
+      queryClient.invalidateQueries({ queryKey: commentQueryKey(variables.postId, ownerId), exact: true });
     },
   });
 
@@ -420,7 +425,7 @@ export function useComments(postId?: string) {
       await trackEvent("comment_edited", { postId: targetPostId, commentId: id });
     },
     onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: [STORE, "post", variables.postId] });
+      queryClient.invalidateQueries({ queryKey: commentQueryKey(variables.postId, ownerId), exact: true });
     },
   });
 
@@ -440,7 +445,7 @@ export function useComments(postId?: string) {
       await trackEvent("comment_deleted", { postId: targetPostId, commentId: id, restored: restore });
     },
     onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: [STORE, "post", variables.postId] });
+      queryClient.invalidateQueries({ queryKey: commentQueryKey(variables.postId, ownerId), exact: true });
     },
   });
 
