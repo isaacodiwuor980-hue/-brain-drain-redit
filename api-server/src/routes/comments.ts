@@ -36,22 +36,36 @@ interface OwnVoteRow {
   tier: "mouth" | "lunch" | "house" | "life";
 }
 
-function requireSharedComments(_req: Request, res: Response, next: NextFunction) {
+async function requireSharedComments(_req: Request, res: Response, next: NextFunction) {
   if (!config.features.sharedCommentsEnabled) {
-    res.status(503).json({ error: "Shared comments are not enabled on this deployment" });
+    res.status(404).json({ error: "Shared comments are disabled", code: "FEATURE_DISABLED" });
     return;
   }
   if (!supabase.isConfigured()) {
-    res.status(503).json({ error: "Comment storage is unavailable" });
+    res.status(503).json({ error: "Comment storage is unavailable", code: "COMMENT_BACKEND_UNAVAILABLE" });
     return;
   }
-  next();
+  try {
+    const flag = await supabase.getOne<{ enabled: boolean }>("server_feature_flags", {
+      select: "enabled",
+      filters: { name: "eq.shared_comments_v1" },
+    });
+    if (flag?.enabled !== true) {
+      res.status(404).json({ error: "Shared comments are disabled", code: "FEATURE_DISABLED" });
+      return;
+    }
+    next();
+  } catch {
+    res.status(503).json({ error: "Comment feature status unavailable", code: "FEATURE_STATUS_UNAVAILABLE" });
+  }
 }
 
 function mapComment(
   row: CommentRow,
   profile: ProfileRow | undefined,
   ownVote?: OwnVoteRow,
+  viewerId?: string | null,
+  postAuthorId?: string,
 ) {
   const isDeleted = row.deleted_at !== null;
   return {
@@ -67,6 +81,9 @@ function mapComment(
     ...(row.edited_at ? { editedAt: Date.parse(row.edited_at) } : {}),
     isDeleted,
     isPinned: row.is_pinned === true,
+    deliveryState: "shared" as const,
+    isOwn: Boolean(viewerId && viewerId === row.user_id),
+    isPostAuthor: Boolean(viewerId && postAuthorId && viewerId === postAuthorId),
     ...(ownVote ? {
       myVote: ownVote.reaction_type === "upvote" ? "up" : "down",
       myVoteTier: ownVote.tier,
@@ -101,8 +118,8 @@ router.get(
     }
 
     try {
-      const post = await supabase.getOne<{ id: string }>("posts", {
-        select: "id",
+      const post = await supabase.getOne<{ id: string; user_id: string }>("posts", {
+        select: "id,user_id",
         filters: { id: `eq.${postId.data}` },
       });
       if (!post) {
@@ -131,18 +148,19 @@ router.get(
       const profileById = new Map(profiles.map((profile) => [profile.id, profile]));
 
       let ownVotes: OwnVoteRow[] = [];
+      let viewerId: string | null = null;
       const subject = req.auth?.uid;
       if (subject && rows.length) {
         try {
-          const mappedUserId = await lookupMappedIdentity(subject);
-          if (mappedUserId) {
+          viewerId = await lookupMappedIdentity(subject);
+          if (viewerId) {
             const ids = rows.map((row) => row.id);
             ownVotes = await supabase.get<OwnVoteRow>("reactions", {
               select: "target_id,reaction_type,tier",
               filters: {
                 target_type: "eq.comment",
                 target_id: `in.(${ids.map((id) => `"${id}"`).join(",")})`,
-                user_id: `eq.${mappedUserId}`,
+                user_id: `eq.${viewerId}`,
                 reaction_type: "in.(upvote,downvote)",
               },
               limit: ids.length,
@@ -161,6 +179,8 @@ router.get(
           row,
           profileById.get(row.user_id),
           votesByComment.get(row.id),
+          viewerId,
+          post.user_id,
         )),
         source: "supabase",
       });
