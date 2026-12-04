@@ -13,7 +13,7 @@ export function useProfile() {
   const queryClient = useQueryClient();
   const {
     user,
-    profile: firebaseProfile,
+    profile: supabaseProfile,
     loading: authLoading,
     updateProfileData,
   } = useAuth();
@@ -57,7 +57,7 @@ export function useProfile() {
   });
 
   return {
-    profile: firebaseProfile,
+    profile: supabaseProfile,
     settings,
     isLoading: settingsLoading || authLoading,
     updateProfile: updateProfileMutation.mutateAsync,
