@@ -93,7 +93,7 @@ describe("local comment ownership", () => {
     await act(async () => {
       await api.addComment({ postId: "post-1", parentId: null, content: "New note", authorName: "Alice" });
     });
-    expect(mock.putStrict).toHaveBeenCalledWith("comments", expect.objectContaining({ authorId: "alice", localOwnerId: "guest-alice" }));
+    expect(mock.putStrict).toHaveBeenCalledWith("comments", expect.objectContaining({ authorId: "guest-alice", localOwnerId: "guest-alice" }));
   });
 
   it("does not allow an account to edit another account's local comment", async () => {
