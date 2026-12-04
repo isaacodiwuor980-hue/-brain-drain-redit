@@ -72,7 +72,8 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $function$
 BEGIN
-  IF p_story_id IS NULL OR p_story_id !~ '^[A-Za-z0-9_-]{1,120}     OR p_viewer_id IS NULL THEN
+  IF p_story_id IS NULL OR p_story_id !~ '^[A-Za-z0-9_-]{1,120}$'
+     OR p_viewer_id IS NULL THEN
     RAISE EXCEPTION 'Invalid Story view' USING ERRCODE = '22023';
   END IF;
 
