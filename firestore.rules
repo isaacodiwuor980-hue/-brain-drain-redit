@@ -93,6 +93,52 @@ service cloud.firestore {
         ]);
 
       allow delete: if false;
+
+      // Private weighted agreement: one immutable selection per user/post.
+      match /reactions/{userId} {
+        function publicParent() {
+          return get(/databases/$(database)/documents/posts/$(postId)).data.isPublic == true;
+        }
+
+        function validAgreement() {
+          return request.resource.data.keys().hasAll([
+            'userId', 'targetType', 'targetId', 'postId', 'topicId',
+            'direction', 'tier', 'weight', 'createdAt'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'userId', 'targetType', 'targetId', 'postId', 'topicId',
+            'direction', 'tier', 'weight', 'createdAt'
+          ])
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.targetType == 'post'
+          && request.resource.data.targetId == postId
+          && request.resource.data.postId == postId
+          && request.resource.data.topicId == get(/databases/$(database)/documents/posts/$(postId)).data.topicId
+          && request.resource.data.direction in ['agree', 'disagree']
+          && request.resource.data.createdAt is int
+          && (
+            (request.resource.data.tier == 'mouth' && request.resource.data.weight == 1) ||
+            (request.resource.data.tier == 'lunch' && request.resource.data.weight == 2) ||
+            (request.resource.data.tier == 'house' && request.resource.data.weight == 3) ||
+            (request.resource.data.tier == 'life' && request.resource.data.weight == 4)
+          );
+        }
+
+        allow get: if request.auth != null
+          && request.auth.uid == userId
+          && resource.data.userId == request.auth.uid
+          && publicParent();
+        allow list: if false;
+        allow create: if request.auth != null
+          && request.auth.uid == userId
+          && publicParent()
+          && validAgreement();
+        allow update: if false;
+        allow delete: if request.auth != null
+          && request.auth.uid == userId
+          && resource.data.userId == request.auth.uid
+          && publicParent();
+      }
     }
 
     match /posts/{postId}/comments/{commentId} {
@@ -150,6 +196,54 @@ service cloud.firestore {
         );
 
       allow delete: if false;
+
+      // Comment agreement follows the same private, remove-then-select rule.
+      match /reactions/{userId} {
+        function publicCommentParent() {
+          return get(/databases/$(database)/documents/posts/$(postId)).data.isPublic == true
+            && resource.data.targetType == 'comment';
+        }
+
+        function validCommentAgreement() {
+          return request.resource.data.keys().hasAll([
+            'userId', 'targetType', 'targetId', 'postId', 'topicId',
+            'direction', 'tier', 'weight', 'createdAt'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'userId', 'targetType', 'targetId', 'postId', 'topicId',
+            'direction', 'tier', 'weight', 'createdAt'
+          ])
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.targetType == 'comment'
+          && request.resource.data.targetId == commentId
+          && request.resource.data.postId == postId
+          && request.resource.data.topicId == get(/databases/$(database)/documents/posts/$(postId)).data.topicId
+          && request.resource.data.direction in ['agree', 'disagree']
+          && request.resource.data.createdAt is int
+          && (
+            (request.resource.data.tier == 'mouth' && request.resource.data.weight == 1) ||
+            (request.resource.data.tier == 'lunch' && request.resource.data.weight == 2) ||
+            (request.resource.data.tier == 'house' && request.resource.data.weight == 3) ||
+            (request.resource.data.tier == 'life' && request.resource.data.weight == 4)
+          )
+          && get(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)).data.isDeleted != true
+          && get(/databases/$(database)/documents/posts/$(postId)/comments/$(commentId)).data.isConfidential != true;
+        }
+
+        allow get: if request.auth != null
+          && request.auth.uid == userId
+          && resource.data.userId == request.auth.uid
+          && publicCommentParent();
+        allow list: if false;
+        allow create: if request.auth != null
+          && request.auth.uid == userId
+          && validCommentAgreement();
+        allow update: if false;
+        allow delete: if request.auth != null
+          && request.auth.uid == userId
+          && resource.data.userId == request.auth.uid
+          && publicCommentParent();
+      }
     }
 
     // Default deny for anything not explicitly matched below.
