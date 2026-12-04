@@ -111,7 +111,7 @@ function storageHeaders(extra: Record<string, string> = {}) {
   };
 }
 
-async function storageRequest(path: string, init: RequestInit): Promise<Response> {
+async function storageRequest(path: string, init: RequestInit): Promise<globalThis.Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8_000);
   try {
@@ -205,6 +205,9 @@ router.post(
 
     const ownerId = req.mappedUserId!;
     const objectPath = `${ownerId}/${randomUUID()}.${extension}`;
+    // Copy into an ArrayBuffer-backed Uint8Array. Node Buffer's pooled
+    // ArrayBufferLike type is not a Fetch BodyInit under TS 5.9.
+    const uploadBody = Uint8Array.from(body);
     try {
       const response = await storageRequest(`object/${BUCKET}/${objectPath}`, {
         method: "POST",
@@ -213,7 +216,7 @@ router.post(
           "Cache-Control": "3600",
           "x-upsert": "false",
         }),
-        body,
+        body: uploadBody,
       });
       if (!response.ok) {
         res.status(503).json({ error: "Story media upload failed", code: "STORY_MEDIA_UPLOAD_FAILED" });
