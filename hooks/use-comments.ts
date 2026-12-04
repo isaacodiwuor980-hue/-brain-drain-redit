@@ -264,8 +264,14 @@ export function useComments(postId?: string) {
    */
   const { mutateAsync: pinReply } = useMutation({
     mutationFn: async ({ id, postId: targetPostId, parentId }: { id: string; postId: string; parentId: string | null }) => {
-      if (!ownerId) throw new Error("Sign in or continue as a guest before pinning a local comment.");
-      // Only this account's local replies can be modified.
+      if (!ownerId) throw new Error("Sign in or continue as a guest before pinning a reply.");
+      if (user && !isGuestUser(user)) {
+        const session = await getAuthSession();
+        if (!session?.token || session.uid !== user.uid) throw new Error("Your Supabase session is unavailable.");
+        await api.post("/api/comments/" + encodeURIComponent(id) + "/pin", {}, { headers: { Authorization: "Bearer " + session.token } });
+        return;
+      }
+      // Guest replies are scoped to this local browser account.
       const siblings = (await idb.getAllStrict<Comment>(STORE)).filter((comment) => comment.postId === targetPostId);
       for (const sib of siblings) {
         if (sib.localOwnerId === ownerId && sib.parentId === parentId && sib.isPinned && sib.id !== id) {
