@@ -3,7 +3,7 @@ import { act, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-const mock = vi.hoisted(() => ({ user: { uid: "alice", id: "alice" }, get: vi.fn(), getAllStrict: vi.fn(), getStrict: vi.fn(), put: vi.fn(), putStrict: vi.fn(), track: vi.fn() }));
+const mock = vi.hoisted(() => ({ user: { uid: "guest-alice", id: "guest-alice" }, get: vi.fn(), getAllStrict: vi.fn(), getStrict: vi.fn(), put: vi.fn(), putStrict: vi.fn(), track: vi.fn() }));
 vi.mock("@/lib/db", () => ({idb: mock}));
 vi.mock("@/lib/analytics", () => ({trackEvent: mock.track}));
 vi.mock("../auth/AuthContext", () => ({useAuth: () => ({user: mock.user})}));
