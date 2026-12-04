@@ -35,6 +35,7 @@ import { Comment } from "@/lib/types";
 import { useWeightedCommentVote } from "@/hooks/use-weighted-post-vote";
 import type { WeightedVoteDirection, WeightedVoteTier } from "@/lib/api/weighted-votes";
 import { weightedPostVotingAvailable } from "@/lib/weighted-vote-availability";
+import { useOnlineStatus } from "@/hooks/use-online-status";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { computeCommentRank } from "@/lib/hive-mind";
 import { useAuth } from "@/components/auth/AuthContext";
@@ -50,9 +51,17 @@ interface CommentThreadProps {
 type SortMode = "gravity" | "newest" | "top" | "controversial" | "qa";
 
 function CommentVoteControls({ commentId }: { commentId: string }) {
-  const vote = useWeightedCommentVote(commentId);
+  const [dialogOpen, setDialogOpen] = useState(false);
   const [pendingDirection, setPendingDirection] = useState<WeightedVoteDirection | null>(null);
+  const online = useOnlineStatus();
+  const gateEnabled = weightedPostVotingAvailable() && online === "online";
+  const vote = useWeightedCommentVote(commentId, dialogOpen);
   const current = vote.state?.reaction ?? null;
+
+  const closeDialog = () => {
+    setDialogOpen(false);
+    setPendingDirection(null);
+  };
 
   return (
     <>
@@ -61,11 +70,11 @@ function CommentVoteControls({ commentId }: { commentId: string }) {
           variant="ghost"
           size="sm"
           className={`h-6 w-6 p-0 rounded-full active:scale-90 ${current?.direction === "upvote" ? "text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20" : "text-muted-foreground hover:text-emerald-500 hover:bg-emerald-500/10"}`}
-          onClick={() => { triggerHaptic("light"); setPendingDirection("upvote"); }}
+          onClick={() => { triggerHaptic("light"); setPendingDirection("upvote"); setDialogOpen(true); }}
           aria-label="Support comment"
-          disabled={!vote.isAvailable || vote.isSubmitting}
+          disabled={!gateEnabled || vote.isSubmitting}
           aria-pressed={current?.direction === "upvote"}
-          title={!vote.isAvailable ? "Weighted voting is temporarily unavailable" : undefined}
+          title={!gateEnabled ? "Weighted voting is temporarily unavailable" : undefined}
         >
           <ArrowBigUp className={`w-3.5 h-3.5 ${current?.direction === "upvote" ? "fill-current" : ""}`} />
         </Button>
@@ -73,16 +82,16 @@ function CommentVoteControls({ commentId }: { commentId: string }) {
           variant="ghost"
           size="sm"
           className={`h-6 w-6 p-0 rounded-full active:scale-90 ${current?.direction === "downvote" ? "text-red-500 bg-red-500/10 hover:bg-red-500/20" : "text-muted-foreground hover:text-red-500 hover:bg-red-500/10"}`}
-          onClick={() => { triggerHaptic("light"); setPendingDirection("downvote"); }}
+          onClick={() => { triggerHaptic("light"); setPendingDirection("downvote"); setDialogOpen(true); }}
           aria-label="Challenge comment"
-          disabled={!vote.isAvailable || vote.isSubmitting}
+          disabled={!gateEnabled || vote.isSubmitting}
           aria-pressed={current?.direction === "downvote"}
-          title={!vote.isAvailable ? "Weighted voting is temporarily unavailable" : undefined}
+          title={!gateEnabled ? "Weighted voting is temporarily unavailable" : undefined}
         >
           <ArrowBigDown className={`w-3.5 h-3.5 ${current?.direction === "downvote" ? "fill-current" : ""}`} />
         </Button>
       </div>
-      <Dialog open={pendingDirection !== null} onOpenChange={(open) => { if (!open) setPendingDirection(null); }}>
+      <Dialog open={dialogOpen} onOpenChange={(open) => { if (open) setDialogOpen(true); else closeDialog(); }}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>{pendingDirection === "upvote" ? "Support this reply" : "Challenge this reply"}</DialogTitle>
@@ -90,7 +99,9 @@ function CommentVoteControls({ commentId }: { commentId: string }) {
               Choose Mouth, Lunch, House or Life. Remove your current position before changing its direction or tier.
             </DialogDescription>
           </DialogHeader>
-          {vote.isNeedsReview ? (
+          {vote.isLoading ? (
+            <p className="text-sm text-muted-foreground">Checking your current position…</p>
+          ) : vote.isNeedsReview ? (
             <p role="status" className="text-sm text-muted-foreground">
               This reply's legacy vote needs reconciliation. No new position can be submitted.
             </p>
@@ -106,7 +117,7 @@ function CommentVoteControls({ commentId }: { commentId: string }) {
                 onClick={async () => {
                   try {
                     await vote.submit({ direction: null, tier: null });
-                    setPendingDirection(null);
+                    closeDialog();
                   } catch {
                     // The vote hook presents the server-confirmed failure.
                   }
@@ -115,6 +126,10 @@ function CommentVoteControls({ commentId }: { commentId: string }) {
                 {vote.isSubmitting ? "Removing…" : "Remove current position"}
               </Button>
             </div>
+          ) : !vote.state ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              Your current position could not be loaded. Close and retry before submitting.
+            </p>
           ) : (
             <div className="space-y-2">
               {([
@@ -127,13 +142,13 @@ function CommentVoteControls({ commentId }: { commentId: string }) {
                   key={tier}
                   className="w-full h-auto justify-between py-3"
                   variant="outline"
-                  disabled={!pendingDirection || !vote.isAvailable || vote.isSubmitting}
+                  disabled={!pendingDirection || !gateEnabled || vote.isSubmitting}
                   onClick={async () => {
                     if (!pendingDirection) return;
                     try {
                       await vote.submit({ direction: pendingDirection, tier: tier as WeightedVoteTier });
                       triggerHaptic("success");
-                      setPendingDirection(null);
+                      closeDialog();
                     } catch {
                       // The vote hook presents the server-confirmed failure.
                     }
@@ -147,14 +162,15 @@ function CommentVoteControls({ commentId }: { commentId: string }) {
               ))}
             </div>
           )}
-          {!vote.isAvailable && !vote.isLoading ? (
-            <p className="text-xs text-muted-foreground">Weighted voting is not enabled for this deployment.</p>
+          {!gateEnabled ? (
+            <p className="text-xs text-muted-foreground">Weighted voting is unavailable while offline or disabled on this deployment.</p>
           ) : null}
         </DialogContent>
       </Dialog>
     </>
   );
 }
+
 
 /**
  * CommentThread — unified thread (4-river system removed).
