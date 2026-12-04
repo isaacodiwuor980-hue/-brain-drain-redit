@@ -181,6 +181,8 @@ export interface Comment {
   editedAt?: number;
   isDeleted?: boolean;
   isOptimistic?: boolean;
+  /** Shared cloud document or device-local/uncertain local draft status. */
+  deliveryState?: "shared" | "device_only" | "pending_verification";
 
   // ── Hive-Mind Engine V2 fields ──────────────────────────────────
 
