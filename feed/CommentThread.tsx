@@ -20,8 +20,6 @@ import {
   ArrowDownUp,
   ArrowBigUp,
   ArrowBigDown,
-  Landmark,
-  Users,
   Link as LinkIcon,
 } from "lucide-react";
 import {
@@ -87,8 +85,6 @@ export function CommentThread({
     buildCommentTree,
     addComment,
     voteComment,
-    voteHouse,
-    voteMouth,
     pinReply,
     editComment,
     deleteComment,
