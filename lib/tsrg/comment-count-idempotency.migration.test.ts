@@ -179,6 +179,7 @@ describe("Supabase comment counter and idempotency repair (synthetic PGlite only
         has_table_privilege('service_role','public.comments','UPDATE') AS service_update,
         has_table_privilege('service_role','public.comments','DELETE') AS service_delete,
         has_function_privilege('authenticated','public.create_post_comment_idempotent(uuid,text,text,text,text)','EXECUTE') AS auth_rpc,
+        has_function_privilege('service_role','public.create_post_comment(uuid,text,text,text)','EXECUTE') AS legacy_create_rpc,
         has_function_privilege('service_role','public.create_post_comment_idempotent(uuid,text,text,text,text)','EXECUTE') AS service_rpc
     `);
     expect(privileges.rows).toEqual([{
@@ -188,6 +189,7 @@ describe("Supabase comment counter and idempotency repair (synthetic PGlite only
       service_update: false,
       service_delete: false,
       auth_rpc: false,
+      legacy_create_rpc: false,
       service_rpc: true,
     }]);
 
