@@ -61,6 +61,7 @@ export const env = {
     weightedVoting: readBoolean("VITE_ENABLE_WEIGHTED_VOTING", false),
     experimentalTsrgFeed: readBoolean("VITE_EXPERIMENTAL_TSRG_FEED", false),
     tsrgLive: readBoolean("VITE_ENABLE_TSRG_LIVE", false),
+    followingFeed: readBoolean("VITE_ENABLE_FOLLOWING_FEED", false),
   },
   performance: {
     cacheDurationMs: readNumber("VITE_CACHE_DURATION", 300_000),
