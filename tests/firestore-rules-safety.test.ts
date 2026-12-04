@@ -19,6 +19,16 @@ describe("Firestore client-write safety", () => {
     expect(block).not.toMatch(/allow\s+(create|update|delete)\s*:/);
   });
 
+  it("allows only public, unexpired Stories and owner-scoped Story writes", () => {
+    const block = rules.match(/match \/stories\/\{storyId\} \{([\s\S]*?)\n {4}\}/)?.[1];
+    expect(block).toBeDefined();
+    expect(block).toContain("resource.data.isPublic == true");
+    expect(block).toContain("resource.data.expiresAt > request.time.toMillis()");
+    expect(block).toContain("request.resource.data.authorId == request.auth.uid");
+    expect(block).toContain("request.resource.data.expiresAt <= request.time.toMillis() + 86400000");
+    expect(block).toContain("allow update: if false;");
+  });
+
   it("retains a default-deny rule for unmatched documents", () => {
     expect(rules).toMatch(/match \/\{document=\*\*\} \{\s*allow read, write: if false;/);
   });
