@@ -88,6 +88,7 @@ export function useStories(ownerId?: string) {
 
   const addStory = async (
     storyInput: Omit<Story, "id" | "createdAt" | "expiresAt" | "deliveryState"> & { id?: string },
+    options: { publishPublic?: boolean } = {},
   ): Promise<Story> => {
     if (!activeOwner) throw new Error("Sign in before creating a Story.");
     if (storyInput.userId !== activeOwner) throw new Error("Story owner does not match the active account.");
@@ -111,7 +112,7 @@ export function useStories(ownerId?: string) {
     // Existing Brain links remain local-only until their visibility can be
     // checked and the corresponding Brain is migrated to Firestore.
     const session = await getAuthSession().catch(() => null);
-    const canPublish = env.apiEnabled && session?.uid === activeOwner && Boolean(session.token) && !storyInput.brainId;
+    const canPublish = options.publishPublic === true && env.apiEnabled && session?.uid === activeOwner && Boolean(session.token) && !storyInput.brainId;
     if (canPublish) {
       const uploadedIds: string[] = [];
       const originalAttachments = newStory.attachments ?? [];

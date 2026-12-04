@@ -103,6 +103,7 @@ export function StoriesBar() {
   const [linkInput, setLinkInput] = useState("");
   const [extraText, setExtraText] = useState("");
   const [saving, setSaving] = useState(false);
+  const [publishPublic, setPublishPublic] = useState(false);
 
   const addFile = async (file: File) => {
     try {
@@ -319,7 +320,7 @@ export function StoriesBar() {
     if (!noteContent.trim() || !user || saving) return;
     setSaving(true);
     try {
-      await addStory({
+      const savedStory = await addStory({
         userId: user.id,
         authorName: user.displayName || user.username || "Anonymous",
         authorAvatar: user.avatarUrl,
@@ -327,12 +328,19 @@ export function StoriesBar() {
         content: noteContent.trim(),
         attachments,
         brainId: selectedBrainId !== "none" ? selectedBrainId : undefined,
-      });
+      }, { publishPublic });
       setIsAddingNote(false);
       setNoteContent("");
       setAttachments([]);
       setSelectedBrainId("none");
-      toast({ title: "Note saved on this device", description: "Stories are not currently synced to other devices." });
+      setPublishPublic(false);
+      if (savedStory.deliveryState === "shared") {
+        toast({ title: "Story shared", description: "Your public Story is available to other people for 24 hours." });
+      } else if (savedStory.deliveryState === "pending_verification") {
+        toast({ title: "Story pending verification", description: "The connection was interrupted after sending. It was not sent again. Check the Story before retrying." });
+      } else {
+        toast({ title: "Story saved on this device", description: selectedBrainId !== "none" ? "Brain-linked Stories remain device-only until Brain visibility is migrated." : "This Story has not been shared with other people." });
+      }
     } catch (error) {
       toast({ title: "Couldn't save note", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
     } finally { setSaving(false); }
@@ -464,7 +472,11 @@ export function StoriesBar() {
             <div className="space-y-2">
               <Label>What's on your mind?</Label>
               <textarea aria-label="Note text" value={noteContent} onChange={e => setNoteContent(e.target.value)} placeholder="Share a note..." maxLength={2000} rows={4} className="w-full rounded-md border bg-background p-3 text-sm" />
-              <p className="text-xs text-muted-foreground">Saved on this device for 24 hours. Attachments are not uploaded or shared.</p>
+              <p className="text-xs text-muted-foreground">Stories expire after 24 hours. Attachments are stored on this device unless you explicitly choose public sharing.</p>
+              <label className="flex items-start gap-2 rounded-lg border p-3 text-sm cursor-pointer">
+                <input type="checkbox" checked={publishPublic} onChange={(event) => setPublishPublic(event.target.checked)} className="mt-0.5" />
+                <span><strong>Share this Story publicly</strong><span className="block text-xs text-muted-foreground">Anyone with access to the Stories feed can view this Story and its attachments for 24 hours. Your name and profile photo are included.</span></span>
+              </label>
             </div>
             <div className="space-y-3 rounded-xl border p-3">
               <Label htmlFor="story-file">Attach a photo, PDF, or HTML file</Label>
@@ -494,7 +506,7 @@ export function StoriesBar() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setIsAddingNote(false)}>Cancel</Button>
-            <Button onClick={handlePublishNote} disabled={!noteContent.trim() || saving}>{saving ? "Saving…" : "Save Note"}</Button>
+            <Button onClick={handlePublishNote} disabled={!noteContent.trim() || saving}>{saving ? "Saving…" : publishPublic ? "Share Story" : "Save on this device"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
