@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { readFile } from "node:fs/promises";
 
@@ -60,6 +60,10 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await db?.close();
+});
+
+beforeEach(async () => {
+  await db.exec("DELETE FROM public.comments; UPDATE public.posts SET comment_count = 0;");
 });
 
 async function createComment(
