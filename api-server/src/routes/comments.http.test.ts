@@ -102,17 +102,17 @@ beforeEach(() => {
     }];
     return [];
   });
-  state.rpc.mockResolvedValue({
-    id: "comment-1",
-    postId: "post-1",
-    parentId: null,
-    authorId: mappedUser,
-    content: "A sourced response",
+  state.rpc.mockImplementation(async (_name: string, args: Record<string, unknown>) => ({
+    id: args.p_comment_id,
+    postId: args.p_post_id,
+    parentId: args.p_parent_id ?? null,
+    authorId: args.p_user_id,
+    content: args.p_content ?? "A sourced response",
     createdAt: Date.parse("2026-12-04T08:00:00.000Z"),
     isDeleted: false,
     isPinned: false,
     replayed: false,
-  });
+  }));
 });
 
 describe("Supabase shared comment routes", () => {
