@@ -46,6 +46,7 @@ interface CachedFeed {
   posts: Array<Record<string, unknown>>;
   hasMore: boolean;
   repostsByPost: Record<string, number>;
+  myVotesByPost: Record<string, { direction: "upvote" | "downvote"; tier: "mouth" | "lunch" | "house" | "life" }>;
   nextCursor: FeedCursor | null;
 }
 
@@ -90,6 +91,7 @@ async function renderFeedPosts(entry: CachedFeed) {
       reactions: {
         repost: ((row as { repostCount?: number }).repostCount ?? 0) + (entry.repostsByPost[(row as { id: string }).id] ?? 0),
       },
+      myVote: entry.myVotesByPost[(row as { id: string }).id] ?? null,
     };
   });
 }
@@ -154,7 +156,7 @@ router.get("/feed", (_req, res, next) => { res.setHeader("Cache-Control", "no-st
   // no-store header also prevents compliant intermediaries from caching them.
 
   try {
-    const fresh = await fetchFeedPage(mode, topic, limit, offset, null, true, cursor);
+    const fresh = await fetchFeedPage(mode, topic, limit, offset, null, true, cursor, req.auth?.uid ?? null);
     const posts = await renderFeedPosts(fresh);
     res.header("X-Feed-Cache", "MISS");
     res.json({ posts, hasMore: fresh.hasMore, nextCursor: fresh.nextCursor, source: mode });
@@ -182,6 +184,7 @@ async function fetchFeedPage(
   followeeIds: string[] | null = null,
   includeTags = true,
   cursor: FeedCursor | null = null,
+  viewerId: string | null = null,
 ): Promise<CachedFeed> {
   const filters: Record<string, string> = {};
   if (topic) filters.topic_id = `eq.${topic}`;
@@ -224,19 +227,32 @@ async function fetchFeedPage(
   }
 
   const repostsByPost: Record<string, number> = {};
+  const myVotesByPost: CachedFeed["myVotesByPost"] = {};
   if (postIds.length > 0) {
+    const postIdFilter = "in.(" + postIds.map(id => "\"" + id + "\"").join(",") + ")";
     const reposts = await supabase.get<{target_id: string; reaction_type: string}>("reactions", {
       select: "target_id,reaction_type",
-      filters: {
-        target_type: "eq.post",
-        target_id: `in.(${postIds.map((id) => `"${id}"`).join(",")})`,
-        reaction_type: "eq.repost",
-      },
+      filters: { target_type: "eq.post", target_id: postIdFilter, reaction_type: "eq.repost" },
     });
-    // Validate again even if a mock or upstream violates the requested filter.
     for (const row of reposts) {
       if (row.reaction_type === "repost" && postIds.includes(row.target_id)) {
         repostsByPost[row.target_id] = (repostsByPost[row.target_id] ?? 0) + 1;
+      }
+    }
+    if (viewerId) {
+      const ownVotes = await supabase.get<{target_id: string; reaction_type: string; tier: string}>("reactions", {
+        select: "target_id,reaction_type,tier",
+        filters: { target_type: "eq.post", target_id: postIdFilter, user_id: "eq." + viewerId, reaction_type: "in.(upvote,downvote)" },
+        limit: postIds.length,
+      });
+      for (const vote of ownVotes) {
+        if (!postIds.includes(vote.target_id) ||
+            (vote.reaction_type !== "upvote" && vote.reaction_type !== "downvote") ||
+            !["mouth", "lunch", "house", "life"].includes(vote.tier)) continue;
+        myVotesByPost[vote.target_id] = {
+          direction: vote.reaction_type,
+          tier: vote.tier as "mouth" | "lunch" | "house" | "life",
+        };
       }
     }
   }
@@ -261,6 +277,7 @@ async function fetchFeedPage(
     })),
     hasMore,
     repostsByPost,
+    myVotesByPost,
     nextCursor,
   };
 }
