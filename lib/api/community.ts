@@ -60,10 +60,10 @@ export const onboardingApi = {
   start: () =>
     authedApi.post<{ ok: boolean; currentStep: OnboardingStep; existed: boolean; revision: number }>("/api/onboarding/start"),
 
-  advance: (step: OnboardingStep, expectedRevision: number, scratch: Record<string, unknown> = {}) =>
-    authedApi.request<{ ok: boolean; currentStep: OnboardingStep; revision: number }>(
+  advance: (step: OnboardingStep, expectedRevision: number, operationId: string, scratch: Record<string, unknown> = {}) =>
+    authedApi.request<{ ok: boolean; replayed: boolean; currentStep: OnboardingStep; revision: number }>(
       `/api/onboarding/step/${step}`,
-      { method: "PATCH", json: { expectedRevision, scratch } },
+      { method: "PATCH", json: { expectedRevision, operationId, scratch } },
     ),
 };
 
