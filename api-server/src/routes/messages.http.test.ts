@@ -404,10 +404,7 @@ describe("Supabase shared messaging routes", () => {
     );
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ code: "INVALID_MESSAGE_CURSOR" });
-    expect(state.rpc).toHaveBeenCalledWith("read_conversation_messages_v1", expect.objectContaining({
-      p_conversation_id: "not-member",
-      p_viewer_id: state.mappedId,
-    }));
+    expect(state.rpc).not.toHaveBeenCalledWith("read_conversation_messages_v1", expect.anything());
   });
 
   it("does not read message history for non-members", async () => {
@@ -415,6 +412,9 @@ describe("Supabase shared messaging routes", () => {
       headers: { authorization: "Bearer token" },
     });
     expect(response.status).toBe(404);
-    expect(state.rpc).not.toHaveBeenCalledWith("read_conversation_messages_v1", expect.anything());
+    expect(state.rpc).toHaveBeenCalledWith("read_conversation_messages_v1", expect.objectContaining({
+      p_conversation_id: "not-member",
+      p_viewer_id: state.mappedId,
+    }));
   });
 });
