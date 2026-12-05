@@ -72,7 +72,7 @@ router.post(
           apikey: config.supabase.serviceRoleKey,
           Authorization: `Bearer ${config.supabase.serviceRoleKey}`,
           "Content-Type": contentType,
-          "Cache-Control": "public, max-age=3600",
+          "Cache-Control": "no-cache",
           "x-upsert": "true",
         },
         body: new Blob([new Uint8Array(body)], { type: contentType }),
