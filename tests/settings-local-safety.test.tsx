@@ -35,6 +35,8 @@ describe("settings local data controls", () => {
     const advanced = container.querySelector<HTMLButtonElement>("#advanced > button");
     await act(async () => advanced?.click());
     expect(container.textContent).toContain("Export selected local data");
+    expect(container.textContent).toContain("Other accounts, unowned legacy records, cloud data, posts, private settings and unlisted stores are excluded");
+    expect(container.textContent).toContain("not a complete account export or backup");
     expect(container.textContent).toContain("does not delete your account or cloud data");
     const confirm = vi.fn().mockReturnValue(false); vi.stubGlobal("confirm", confirm);
     const clear = [...container.querySelectorAll("button")].find(button => button.textContent?.includes("Clear local browser data"));
