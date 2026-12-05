@@ -127,6 +127,8 @@ export interface Conversation {
   lastMessageAt: number;
   unreadCount: number;
   isBrain?: boolean;
+  /** Server-backed conversation returned by the Supabase messaging API. */
+  isShared?: boolean;
   /**
    * Optional — set when the conversation was started from a shared post
    * (PostCard "Send to followers" / "Share as your post" or Community
@@ -147,6 +149,9 @@ export interface Message {
   localOwnerId?: string;
   conversationId: string;
   senderId: string;
+  /** Trusted display projection supplied by the authenticated messaging API. */
+  senderName?: string;
+  isOwn?: boolean;
   content: string;
   createdAt: number;
 }
