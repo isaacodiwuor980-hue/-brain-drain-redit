@@ -19,6 +19,9 @@ CREATE TABLE IF NOT EXISTS public.post_creation_receipts (
   )
 );
 
+CREATE INDEX IF NOT EXISTS post_creation_receipts_user_id_idx
+  ON public.post_creation_receipts(user_id);
+
 ALTER TABLE public.post_creation_receipts ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.post_creation_receipts FROM PUBLIC, anon, authenticated, service_role;
 
