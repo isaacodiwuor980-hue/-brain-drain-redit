@@ -33,8 +33,12 @@ describe("private habits API", () => {
     await expect(savePrivateHabit(habit, "firebase-token")).resolves.toEqual(habit);
     expect(mock.request).toHaveBeenCalledWith("/api/v1/habits", expect.objectContaining({
       method: "PUT",
-      body: expect.objectContaining({ id: "habit-1", status: undefined, reviewerId: undefined, authorId: undefined }),
+      body: expect.objectContaining({ id: "habit-1", newRoutine: "Read", targetStreak: 7 }),
     }));
+    const requestBody = mock.request.mock.calls[0][1].body as Record<string, unknown>;
+    expect(requestBody).not.toHaveProperty("authorId");
+    expect(requestBody).not.toHaveProperty("reviewerId");
+    expect(requestBody).not.toHaveProperty("status");
   });
   it("deletes with the authenticated owner session", async () => {
     mock.request.mockResolvedValue(undefined);
