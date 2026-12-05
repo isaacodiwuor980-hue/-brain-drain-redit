@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
   participants: [] as Array<Record<string, unknown>>,
   conversations: new Map<string, Record<string, unknown>>(),
   messages: new Map<string, Record<string, unknown>>(),
+  lastMessageQuery: null as null | { filters?: Record<string, string>; limit?: number },
   follows: new Set<string>(),
 }));
 
@@ -79,6 +80,7 @@ beforeEach(() => {
   state.participants = [];
   state.conversations.clear();
   state.messages.clear();
+  state.lastMessageQuery = null;
   state.follows.clear();
   state.follows.add(`${state.mappedId}:${state.recipientId}`);
 
@@ -108,7 +110,7 @@ beforeEach(() => {
     return null;
   });
 
-  state.get.mockImplementation(async (table: string, options: { filters?: Record<string, string> } = {}) => {
+  state.get.mockImplementation(async (table: string, options: { filters?: Record<string, string>; limit?: number } = {}) => {
     const filters = options.filters ?? {};
     if (table === "conversation_participants") {
       const id = (filters.conversation_id ?? "").replace(/^eq\./, "");
@@ -122,8 +124,22 @@ beforeEach(() => {
       return ids.map(id => state.conversations.get(id)).filter(Boolean);
     }
     if (table === "messages") {
-      const id = (filters.conversation_id ?? "").replace(/^eq\./, "");
-      return [...state.messages.values()].filter((row) => row.conversation_id === id);
+      state.lastMessageQuery = options;
+      const id = (filters.conversation_id ?? "").replace(/^eq\\./, "");
+      let rows = [...state.messages.values()].filter((row) => row.conversation_id === id);
+      if (filters.or) {
+        const cursorMatch = /^\\(created_at\\.lt\\.(.+),and\\(created_at\\.eq\\.(.+),id\\.lt\\.([^)]+)\\)\\)$/.exec(filters.or);
+        if (!cursorMatch) throw new Error("Invalid synthetic cursor filter");
+        const [, beforeLt, beforeEq, beforeId] = cursorMatch;
+        if (beforeLt !== beforeEq) throw new Error("Cursor timestamp predicates differ");
+        rows = rows.filter((row) =>
+          String(row.created_at) < beforeLt ||
+          (String(row.created_at) === beforeLt && String(row.id) < beforeId));
+      }
+      rows.sort((a, b) =>
+        String(b.created_at).localeCompare(String(a.created_at)) ||
+        String(b.id).localeCompare(String(a.id)));
+      return rows.slice(0, options.limit ?? rows.length);
     }
     if (table === "profiles") {
       const raw = filters.id ?? "";
@@ -299,6 +315,59 @@ describe("Supabase shared messaging routes", () => {
     const responses = await Promise.all([send(), send()]);
     expect(responses.map(response => response.status).sort()).toEqual([200, 201]);
     expect(state.messages.size).toBe(1);
+  });
+
+  it("pages older messages with a stable timestamp-and-ID cursor", async () => {
+    const conversationId = "dm-paginated";
+    state.participants.push({ conversation_id: conversationId, user_id: state.mappedId });
+    const base = Date.parse(now);
+    const ids = Array.from({ length: 51 }, (_, index) =>
+      `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`);
+    ids.forEach((id, index) => {
+      state.messages.set(id, {
+        id,
+        conversation_id: conversationId,
+        sender_id: state.mappedId,
+        content: `Message ${index + 1}`,
+        // Two adjacent records share each timestamp to verify the ID tie-breaker.
+        created_at: new Date(base + Math.floor(index / 2) * 1_000).toISOString(),
+      });
+    });
+
+    const firstResponse = await fetch(`${baseUrl}/api/conversations/${conversationId}/messages`, {
+      headers: { authorization: "Bearer token" },
+    });
+    const first = await firstResponse.json();
+    expect(firstResponse.status).toBe(200);
+    expect(first.messages).toHaveLength(50);
+    expect(first.messages[0].id).toBe(ids[1]);
+    expect(first.messages[49].id).toBe(ids[50]);
+    expect(first.hasMore).toBe(true);
+    expect(typeof first.nextCursor).toBe("string");
+    expect(state.lastMessageQuery?.limit).toBe(51);
+
+    const secondResponse = await fetch(
+      `${baseUrl}/api/conversations/${conversationId}/messages?before=${encodeURIComponent(first.nextCursor)}`,
+      { headers: { authorization: "Bearer token" } },
+    );
+    const second = await secondResponse.json();
+    expect(secondResponse.status).toBe(200);
+    expect(second.messages.map((message: { id: string }) => message.id)).toEqual([ids[0]]);
+    expect(second.hasMore).toBe(false);
+    expect(second.nextCursor).toBeNull();
+    expect(state.lastMessageQuery?.filters?.or).toContain(`id.lt.${ids[1]}`);
+    expect(state.lastMessageQuery?.filters?.conversation_id).toBe(`eq.${conversationId}`);
+  });
+
+  it("rejects malformed message history cursors", async () => {
+    const conversationId = "dm-invalid-cursor";
+    const response = await fetch(
+      `${baseUrl}/api/conversations/${conversationId}/messages?before=not-a-valid-cursor`,
+      { headers: { authorization: "Bearer token" } },
+    );
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: "INVALID_MESSAGE_CURSOR" });
+    expect(state.get).not.toHaveBeenCalledWith("messages", expect.anything());
   });
 
   it("does not read message history for non-members", async () => {
