@@ -191,6 +191,15 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
         toast({ title: "Post not published", description: "This item remains on this device and needs review.", variant: "destructive" });
         return;
       }
+      if (!env.features.sharedPosts) {
+        holdPostForReview(session.uid);
+        toast({
+          title: "Saved on this device",
+          description: "Shared post publishing is disabled for this release. Your post was not sent to other people.",
+          variant: "destructive",
+        });
+        return;
+      }
       // These fields or audience semantics are not represented/verified by the
       // create API. Preserve the complete draft rather than publishing a
       // different, possibly public post with omitted information.
