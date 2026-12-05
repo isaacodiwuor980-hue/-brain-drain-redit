@@ -23,8 +23,8 @@ The staging project `gscuwaoyipuujkbvdefr` was inspected directly. Its migration
 | 0041 | `20261205081318` | Add revision-checked onboarding state transitions and idempotent start |
 | 0042 | `20261205084556` | Reject missing or malformed onboarding JSON using NULL-safe validation |
 | 0043 | `20261205085045` | Commit onboarding display name and bio to profiles in the same transaction |
-| 0044 | `20261205090312` | Generate collision-resistant fallback profile usernames on Auth user creation |
-| 0045 | `20261205090647` | Preserve 120 bits of UUID entropy in generated usernames within 32 characters |
+| 0044 | `20261205090344` | Generate collision-resistant fallback profile usernames on Auth user creation |
+| 0045 | `20261205090501` | Preserve 120 bits of UUID entropy in generated usernames within 32 characters |
 
 The staging `server_feature_flags` query returned all relevant flags disabled: `shared_stories_v1`, `shared_messaging_v1`, `shared_habits_v1`, `shared_communities_v1`, `shared_posts_v1`, `shared_comments_v1`, `weighted_votes_v2`, `following_feed_v1`, `tsrg_live_v1`, and the TS(R)G phase flags.
 
