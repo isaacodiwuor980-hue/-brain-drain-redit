@@ -171,8 +171,8 @@ export function SettingsPage() {
       privateProfile,
     };
     try {
-      // Persist profile fields through the auth layer (Firestore for signed-in
-      // users, IndexedDB for guests). Privacy toggles are stored locally.
+      // Signed-in profile fields go through AuthContext to the Supabase API;
+      // guest profile fields remain local. Privacy toggles are local only.
       await updateProfileData({ displayName: displayName.trim() || "Builder", bio });
       // Preserve legacy fields, including an earlier saved-off activity
       // preference, until the separate activity control is explicitly set.
