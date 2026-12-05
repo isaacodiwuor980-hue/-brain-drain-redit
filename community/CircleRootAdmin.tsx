@@ -45,14 +45,8 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
   }, [communityId, community?.charter?.mission, community?.charter?.scope]);
 
   useEffect(() => {
+    if (!open || !isShared) return;
     let active = true;
-    if (!open || !isShared) {
-      setCircleMembers([]);
-      setSelectedMemberUsername("");
-      setMemberDirectoryError(null);
-      return;
-    }
-    setMemberDirectoryError(null);
     void fetchMembers(communityId).then((members) => {
       if (!active) return;
       setCircleMembers(members);
@@ -84,7 +78,17 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
   );
 
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
+    <Sheet
+      open={open}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen);
+        setMemberDirectoryError(null);
+        if (!nextOpen) {
+          setCircleMembers([]);
+          setSelectedMemberUsername("");
+        }
+      }}
+    >
       <SheetTrigger asChild>
         <Button variant="outline" size="sm" className="w-full mt-4 flex items-center gap-2 border-primary/20 hover:bg-primary/5 text-primary">
           <Shield className="w-4 h-4" />
