@@ -170,6 +170,7 @@ export function useCommunities() {
     onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
   });
   const transferStewardship = (communityId: string, memberId?: string) => {
+    if (!sharedMode) return Promise.reject(new Error("Stewardship transfer is temporarily unavailable."));
     if (!memberId) return Promise.reject(new Error("Select an active member to receive stewardship."));
     return transferMemberStewardship({ communityId, memberId });
   };
@@ -183,7 +184,7 @@ export function useCommunities() {
       if (!ownerId) throw new Error("Sign in before changing a local Circle charter.");
       const circle = await idb.getStrict<Community>(STORE, communityId);
       if (!circle || circle.localOwnerId !== ownerId || circle.createdBy !== ownerId) {
-        throw new Error("Only the local Circle creator can change the charter.");
+        throw new Error("Circle not found or charter update temporarily unavailable for this account.");
       }
       await idb.putStrict(STORE, {
         ...circle,
