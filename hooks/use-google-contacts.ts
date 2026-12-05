@@ -8,22 +8,36 @@
 
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { getAuthToken } from "@/lib/auth-token";
+import { getVerifiedAuthToken } from "@/lib/verified-auth-token";
 import { useAuth } from "@/components/auth/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { getOrCreateSalt, sha256Hex, type ContactMatch } from "./use-contact-sync";
 
-async function fetchGoogleContactEmailHashes(): Promise<string[]> {
-  const [{ auth }, { GoogleAuthProvider, signInWithPopup }] = await Promise.all([
+async function fetchGoogleContactEmailHashes(expectedUid: string): Promise<string[]> {
+  const [{ auth }, { GoogleAuthProvider, linkWithPopup, reauthenticateWithPopup }] = await Promise.all([
     import("@/lib/firebase-auth"),
     import("firebase/auth"),
   ]);
+
+  const existingUser = auth.currentUser;
+  if (!existingUser || existingUser.uid !== expectedUid) {
+    throw new Error("Your sign-in changed. Sign in again before syncing contacts.");
+  }
 
   const provider = new GoogleAuthProvider();
   provider.addScope("https://www.googleapis.com/auth/contacts.readonly");
   provider.setCustomParameters({ prompt: "consent" });
 
-  const userCredential = await signInWithPopup(auth, provider);
+  // Never call signInWithPopup here: it can replace the app's Firebase user
+  // with a different Google account. Link the provider to this account, or
+  // reauthenticate it when Google is already linked.
+  const hasGoogleProvider = existingUser.providerData.some((entry) => entry.providerId === "google.com");
+  const userCredential = hasGoogleProvider
+    ? await reauthenticateWithPopup(existingUser, provider)
+    : await linkWithPopup(existingUser, provider);
+  if (auth.currentUser !== existingUser || userCredential.user.uid !== expectedUid) {
+    throw new Error("Your sign-in changed during Google authorization. Retry with the original account.");
+  }
   const credential = GoogleAuthProvider.credentialFromResult(userCredential);
   if (!credential?.accessToken) {
     throw new Error(
@@ -77,14 +91,15 @@ export function useGoogleContacts() {
   const { toast } = useToast();
   const [matches, setMatches] = useState<ContactMatch[]>([]);
   const [showMatches, setShowMatches] = useState(false);
-  const guest = !user || user.id.startsWith("guest-");
+  const ownerId = user?.uid ?? user?.id ?? null;
+  const guest = !ownerId || ownerId.startsWith("guest-") || ownerId.startsWith("guest:");
 
   const findFriendsFromGmail = useMutation({
     mutationFn: async (): Promise<ContactMatch[]> => {
       if (guest) throw new Error("Sign in with Google first to find Gmail friends");
-      const hashes = await fetchGoogleContactEmailHashes();
-      const token = await getAuthToken();
-      if (!token) throw new Error("Not authenticated");
+      if (!ownerId) throw new Error("Sign in before syncing contacts.");
+      const hashes = await fetchGoogleContactEmailHashes(ownerId);
+      const token = await getVerifiedAuthToken(ownerId);
       const res = await fetch("/api/discover/by-emails", {
         method: "POST",
         headers: {
