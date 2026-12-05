@@ -24,7 +24,7 @@ import router from "./me";
 const mappedId = "00000000-0000-4000-8000-000000000001";
 const profileRow = {
   id: mappedId,
-  username: "user_00000000000040008000000000000001",
+  username: "user_000000000000400080000000000",
   display_name: "Firebase Name",
   bio: "",
   avatar_url: "https://cdn.example/avatar.png",
@@ -100,6 +100,7 @@ describe("Supabase-backed profile endpoints", () => {
     const body = await res.json();
     expect(body.profile.id).toBe(mappedId);
     expect(body.profile.username).toBe(profileRow.username);
+    expect(body.profile.username).toHaveLength(32);
     expect(mock.insert).toHaveBeenCalledWith("profiles", expect.objectContaining({
       id: mappedId,
       username: profileRow.username,
