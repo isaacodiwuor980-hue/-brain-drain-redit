@@ -164,6 +164,17 @@ describe("Supabase shared comment routes", () => {
     expect(voteQuery?.[1].filters.user_id).toBe(`eq.${mappedUser}`);
   });
 
+  it("does not silently truncate a comment thread beyond the supported page size", async () => {
+    state.get.mockResolvedValueOnce(Array.from({ length: 201 }, (_, index) => ({
+      ...row,
+      id: `comment-${index + 1}`,
+    })));
+    const response = await fetch(`${baseUrl}/api/posts/post-1/comments`);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: "COMMENT_THREAD_PAGE_LIMIT" });
+    expect(state.get).toHaveBeenCalledTimes(1);
+  });
+
   it("preserves public comment reads when optional identity mapping is unavailable", async () => {
     state.lookup.mockRejectedValue(new Error("identity service unavailable"));
     const response = await fetch(`${baseUrl}/api/posts/post-1/comments`);
