@@ -6,7 +6,9 @@ import { mergeCommentSources } from "@/lib/comment-source";
 import { countSourceLinks } from "@/lib/hive-mind";
 import { votingAvailable } from "@/lib/vote-availability";
 import { env } from "@/lib/env";
-import { getAuthToken } from "@/lib/auth-token";
+import { getAuthSession } from "@/lib/auth-token";
+import { getVerifiedAuthToken } from "@/lib/verified-auth-token";
+import { isGuestUser } from "@/lib/user-data";
 import {
   createPostComment,
   deletePostComment,
@@ -73,7 +75,17 @@ export function useComments(postId?: string) {
       // requires its server environment gate and database feature flag.
       if (!env.apiEnabled || !env.features.sharedComments) return localComments;
 
-      const authToken = await getAuthToken().catch(() => null);
+      const session = await getAuthSession().catch(() => null);
+      if (session && (!ownerId || session.uid !== ownerId)) {
+        throw new Error("Your sign-in changed. Refresh the page before loading comments.");
+      }
+      if (ownerId && !isGuestUser(user) && (!session?.token || session.uid !== ownerId)) {
+        throw new Error("Your sign-in changed. Sign in again to load comments.");
+      }
+      if (isGuestUser(user) && session) {
+        throw new Error("Your sign-in changed. Refresh the page before loading comments.");
+      }
+      const authToken = session?.token ?? null;
       try {
         const shared = await listPostComments(postId, authToken, signal);
         return mergeCommentSources(shared.comments, localComments, ownerId);
@@ -180,9 +192,8 @@ export function useComments(postId?: string) {
         sourceLinks,
       };
 
-      if (!isConfidential && env.apiEnabled && env.features.sharedComments) {
-        const authToken = await getAuthToken();
-        if (!authToken) throw new Error("Authentication is required to publish a shared reply.");
+      if (!isConfidential && env.apiEnabled && env.features.sharedComments && !isGuestUser(user)) {
+        const authToken = await getVerifiedAuthToken(ownerId);
         try {
           const response = await createPostComment({
             id: newComment.id,
@@ -457,8 +468,7 @@ export function useComments(postId?: string) {
         ?.find((comment) => comment.id === id);
       if (cached?.deliveryState === "shared") {
         if (cached.isPostAuthor !== true) throw new Error("Only the post author can pin a shared reply.");
-        const authToken = await getAuthToken();
-        if (!authToken) throw new Error("Authentication required.");
+        const authToken = await getVerifiedAuthToken(ownerId);
         await togglePostCommentPin(id, authToken);
         return;
       }
@@ -493,8 +503,7 @@ export function useComments(postId?: string) {
       if (cached?.deliveryState === "shared") {
         if (cached.isOwn !== true) throw new Error("Comment ownership required.");
         if (cached.isFossilized) throw new Error("This comment is immutable.");
-        const authToken = await getAuthToken();
-        if (!authToken) throw new Error("Authentication required.");
+        const authToken = await getVerifiedAuthToken(ownerId);
         await editPostComment(id, content, authToken);
         return;
       }
@@ -528,8 +537,7 @@ export function useComments(postId?: string) {
       if (cached?.deliveryState === "shared") {
         if (cached.isOwn !== true) throw new Error("Comment ownership required.");
         if (cached.isFossilized) throw new Error("This comment is immutable.");
-        const authToken = await getAuthToken();
-        if (!authToken) throw new Error("Authentication required.");
+        const authToken = await getVerifiedAuthToken(ownerId);
         if (restore) await restorePostComment(id, authToken);
         else await deletePostComment(id, authToken);
         return;
