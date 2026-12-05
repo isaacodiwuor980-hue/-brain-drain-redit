@@ -47,6 +47,23 @@ interface MentorRow {
   replayed?: boolean;
 }
 
+const BASE_SELECT = "id,expert_id,mentor_user_id,mentee_user_id,topic_id,status,goal,started_at,ends_at,completed_at,completion_notes,created_at";
+
+async function mentorshipSelect(): Promise<string> {
+  // Migration 0058 adds revision. Before its database flag exists/enables,
+  // keep participant reads compatible with the pre-0058 schema. A true flag
+  // is seeded by that same migration and proves the revision column was added.
+  const flag = await supabase.getOne<{ enabled: boolean }>("server_feature_flags", {
+    select: "enabled",
+    filters: { name: "eq.mentorship_v1" },
+  });
+  return flag?.enabled === true ? BASE_SELECT + ",revision" : BASE_SELECT;
+}
+
+function withLegacyRevision(row: MentorRow): MentorRow {
+  return { ...row, revision: Number.isSafeInteger(row.revision) && row.revision >= 0 ? row.revision : 0 };
+}
+
 function serialize(row: MentorRow) {
   return {
     id: row.id,
@@ -155,7 +172,7 @@ router.get("/mentors/me/mentee", async (req, res) => {
   }
   try {
     const rows = await supabase.get<MentorRow>("mentors", {
-      select: "id,expert_id,mentor_user_id,mentee_user_id,topic_id,status,goal,started_at,ends_at,completed_at,completion_notes,created_at,revision",
+      select: await mentorshipSelect(),
       filters: { mentee_user_id: `eq.${req.mappedUserId!}` },
       order: { column: "created_at", ascending: false },
       limit: 101,
@@ -167,7 +184,7 @@ router.get("/mentors/me/mentee", async (req, res) => {
       res.status(503).json({ error: "Mentorship list unavailable." });
       return;
     }
-    const serialized = rows.map(parseMentorRow);
+    const serialized = rows.map(row => parseMentorRow(withLegacyRevision(row)));
     if (serialized.some(row => row === null)) {
       res.status(503).json({ error: "Mentorship list unavailable." });
       return;
@@ -186,7 +203,7 @@ router.get("/mentors/me/mentor", async (req, res) => {
   }
   try {
     const rows = await supabase.get<MentorRow>("mentors", {
-      select: "id,expert_id,mentor_user_id,mentee_user_id,topic_id,status,goal,started_at,ends_at,completed_at,completion_notes,created_at,revision",
+      select: await mentorshipSelect(),
       filters: { mentor_user_id: `eq.${req.mappedUserId!}` },
       order: { column: "created_at", ascending: false },
       limit: 101,
@@ -198,7 +215,7 @@ router.get("/mentors/me/mentor", async (req, res) => {
       res.status(503).json({ error: "Mentorship list unavailable." });
       return;
     }
-    const serialized = rows.map(parseMentorRow);
+    const serialized = rows.map(row => parseMentorRow(withLegacyRevision(row)));
     if (serialized.some(row => row === null)) {
       res.status(503).json({ error: "Mentorship list unavailable." });
       return;
