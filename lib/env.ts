@@ -57,6 +57,7 @@ export const env = {
     analytics: readBoolean("VITE_ENABLE_ANALYTICS", true),
     notifications: readBoolean("VITE_ENABLE_NOTIFICATIONS", true),
     social: readBoolean("VITE_ENABLE_SOCIAL_FEATURES", true),
+    sharedPosts: readBoolean("VITE_ENABLE_SHARED_POSTS", false),
     sharedComments: readBoolean("VITE_ENABLE_SHARED_COMMENTS", false),
     weightedVoting: readBoolean("VITE_ENABLE_WEIGHTED_VOTING", false),
     followingFeed: readBoolean("VITE_ENABLE_FOLLOWING_FEED", false),
