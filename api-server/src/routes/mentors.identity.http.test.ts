@@ -9,6 +9,9 @@ const state = vi.hoisted(() => ({
     get: vi.fn(),
     getOne: vi.fn(),
     rpc: vi.fn(),
+    insert: vi.fn(),
+    update: vi.fn(),
+    delete: vi.fn(),
     isConfigured: vi.fn(() => true),
   },
 }));
@@ -32,6 +35,7 @@ vi.mock("../middleware/auth", () => ({
 }));
 
 import router from "./mentors";
+import { SupabaseError } from "../lib/supabase";
 
 const alice = "00000000-0000-4000-8000-000000000001";
 const bob = "00000000-0000-4000-8000-000000000002";
@@ -174,7 +178,8 @@ describe("mentorship mapped identity, feature gates and atomic writes", () => {
       p_ends_at: null,
       p_operation_id: operationId,
     });
-    expect(state.db.insert).toBeUndefined();
+    expect(state.db.insert).not.toHaveBeenCalled();
+    expect(state.db.update).not.toHaveBeenCalled();
   });
 
   it("returns 200 for an idempotent replay", async () => {
@@ -218,10 +223,11 @@ describe("mentorship mapped identity, feature gates and atomic writes", () => {
 
   it("maps revision conflicts to a safe 409 without returning database internals", async () => {
     state.mentorshipEnabled = true;
-    state.db.rpc.mockRejectedValueOnce(new (class extends Error {
-      status = 409;
-      body = JSON.stringify({ code: "40001", message: "private row payload" });
-    })());
+    state.db.rpc.mockRejectedValueOnce(new SupabaseError(
+      "private row payload",
+      409,
+      JSON.stringify({ code: "40001", message: "private row payload" }),
+    ));
     const { response, body } = await request("bob", `/${mentorshipId}/accept`, "POST", {
       expectedRevision: 0, operationId: transitionOperationId,
     });
