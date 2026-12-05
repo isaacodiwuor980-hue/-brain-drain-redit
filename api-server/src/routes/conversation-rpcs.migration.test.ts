@@ -101,7 +101,7 @@ describe("atomic conversation list and DM creation (disposable PGlite)", () => {
   });
 
   it("rejects direct-message creation when no current follow edge exists", async () => {
-    await expect(create(alice,outsider)).rejects.toMatchObject({ code: "23505" });
+    await expect(create(alice,outsider)).rejects.toMatchObject({ code: "42501" });
     expect((await db.query("SELECT id FROM public.conversations ORDER BY id")).rows)
       .toEqual([{ id: "existing-dm" }]);
   });
@@ -133,7 +133,7 @@ describe("atomic conversation list and DM creation (disposable PGlite)", () => {
     await db.query("INSERT INTO public.user_follows(follower_id,following_id) VALUES ($1,$2)",[alice,outsider]);
     await db.query("INSERT INTO public.conversations(id) VALUES ($1)",[id]);
     await db.query("INSERT INTO public.conversation_participants(conversation_id,user_id) VALUES ($1,$2)",[id,outsider]);
-    await expect(create(alice,outsider)).rejects.toMatchObject({ code: "42501" });
+    await expect(create(alice,outsider)).rejects.toMatchObject({ code: "23505" });
     const members = await db.query("SELECT user_id FROM public.conversation_participants WHERE conversation_id=$1",[id]);
     expect(members.rows).toEqual([{user_id:outsider}]);
   });
