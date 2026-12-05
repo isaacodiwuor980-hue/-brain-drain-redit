@@ -59,6 +59,10 @@ router.get("/onboarding", async (req, res) => {
       select: "user_id,current_step,profile_completed_at,interests_completed_at,personality_completed_at,experts_completed_at,completed_at,scratch,revision",
     });
 
+    if (row && row.user_id !== req.mappedUserId) {
+      res.status(502).json({ error: "Onboarding owner could not be verified" });
+      return;
+    }
     res.json(row ? publicState(row) : {
       currentStep: "profile",
       profileCompletedAt: null,
