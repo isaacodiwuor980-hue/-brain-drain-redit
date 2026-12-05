@@ -59,6 +59,20 @@ $legacy_writer$;
 
 DO $migration$
 BEGIN
+  -- The old preview function accepts an arbitrary user UUID and returns that
+  -- person's vote state. Revoke it so the versioned API cannot be bypassed or
+  -- used as a cross-account vote-state oracle by a stale server handler.
+  IF to_regprocedure('public.preview_reaction_state(uuid,text,text)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.preview_reaction_state(uuid,text,text) FROM PUBLIC, anon, authenticated, service_role';
+  END IF;
+
+  -- The pre-v2 authority-weighted vote store is no longer a supported writer.
+  -- Disable direct service-role access as well as its historical SECURITY
+  -- DEFINER setter; retain the table and its rows for audit/reconciliation.
+  IF to_regclass('public.tiered_post_votes') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON TABLE public.tiered_post_votes FROM PUBLIC, anon, authenticated, service_role';
+  END IF;
+
   IF to_regprocedure('public.toggle_post_reaction_atomic(text,text,text)') IS NOT NULL THEN
     EXECUTE 'REVOKE ALL ON FUNCTION public.toggle_post_reaction_atomic(text,text,text) FROM PUBLIC, anon, authenticated, service_role';
   END IF;
