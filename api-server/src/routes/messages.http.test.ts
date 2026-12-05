@@ -21,6 +21,8 @@ const state = vi.hoisted(() => ({
   messages: new Map<string, Record<string, unknown>>(),
   lastMessageQuery: null as null | { filters?: Record<string, string>; limit?: number },
   lastHistoryQuery: null as null | Record<string, unknown>,
+  lastConversationListQuery: null as null | Record<string, unknown>,
+  lastConversationCreateQuery: null as null | Record<string, unknown>,
   follows: new Set<string>(),
 }));
 
@@ -83,6 +85,8 @@ beforeEach(() => {
   state.messages.clear();
   state.lastMessageQuery = null;
   state.lastHistoryQuery = null;
+  state.lastConversationListQuery = null;
+  state.lastConversationCreateQuery = null;
   state.follows.clear();
   state.follows.add(`${state.mappedId}:${state.recipientId}`);
 
@@ -166,6 +170,75 @@ beforeEach(() => {
   });
 
   state.rpc.mockImplementation(async (fn: string, args: Record<string, unknown>) => {
+    if (fn === "list_conversations_for_member_v1") {
+      state.lastConversationListQuery = args;
+      const viewerId = String(args.p_viewer_id);
+      const ids = [...new Set(state.participants
+        .filter(p => p.user_id === viewerId)
+        .map(p => String(p.conversation_id)))];
+      const rows = ids.map(id => {
+        const conversation = state.conversations.get(id);
+        if (!conversation) return null;
+        return {
+          id,
+          last_message: conversation.last_message ?? null,
+          last_message_at: conversation.last_message_at ?? null,
+          is_brain: conversation.is_brain === true,
+          created_at: conversation.created_at,
+          participant_ids: state.participants
+            .filter(p => p.conversation_id === id)
+            .map(p => String(p.user_id)),
+        };
+      }).filter(Boolean) as Array<Record<string, unknown>>;
+      rows.sort((a,b) => String(b.last_message_at ?? "").localeCompare(String(a.last_message_at ?? "")) ||
+        String(b.created_at).localeCompare(String(a.created_at)) || String(a.id).localeCompare(String(b.id)));
+      return rows.slice(0, Number(args.p_limit) + 1);
+    }
+    if (fn === "create_direct_conversation_v1") {
+      state.lastConversationCreateQuery = args;
+      const creatorId = String(args.p_creator_id);
+      const recipientId = String(args.p_recipient_id);
+      const conversationId = String(args.p_conversation_id);
+      if (!state.follows.has(`${creatorId}:${recipientId}`) && !state.follows.has(`${recipientId}:${creatorId}`)) {
+        throw new state.SupabaseError("follow relationship required", 403, JSON.stringify({ code: "42501" }));
+      }
+      const expectedMembers = [creatorId, recipientId].sort();
+      const currentMembers = state.participants
+        .filter(p => p.conversation_id === conversationId)
+        .map(p => String(p.user_id))
+        .sort();
+      let created = false;
+      if (state.conversations.has(conversationId)) {
+        if (currentMembers.length !== 2 || currentMembers.some((id,index) => id !== expectedMembers[index])) {
+          throw new state.SupabaseError("conversation membership is inconsistent", 409, JSON.stringify({ code: "23505" }));
+        }
+      } else {
+        const conversation = {
+          id: conversationId,
+          last_message: null,
+          last_message_at: null,
+          unread_count: 0,
+          is_brain: false,
+          created_at: now,
+        };
+        state.conversations.set(conversationId, conversation);
+        state.participants.push(
+          { conversation_id: conversationId, user_id: creatorId, role: "member", joined_at: now },
+          { conversation_id: conversationId, user_id: recipientId, role: "member", joined_at: now },
+        );
+        created = true;
+      }
+      const conversation = state.conversations.get(conversationId)!;
+      return {
+        id: conversationId,
+        last_message: conversation.last_message ?? null,
+        last_message_at: conversation.last_message_at ?? null,
+        is_brain: conversation.is_brain === true,
+        created_at: conversation.created_at,
+        participant_ids: expectedMembers,
+        created,
+      };
+    }
     if (fn === "read_conversation_messages_v1") {
       state.lastHistoryQuery = args;
       const conversationId = String(args.p_conversation_id);
@@ -263,7 +336,21 @@ describe("Supabase shared messaging routes", () => {
     expect(body.conversation.participantIds).toContain("me");
     expect(body.conversation.participantIds).toContain("recipient");
     expect(state.participants).toHaveLength(2);
+    expect(state.rpc).toHaveBeenCalledWith("create_direct_conversation_v1", expect.objectContaining({
+      p_creator_id: state.mappedId,
+      p_recipient_id: state.recipientId,
+    }));
+    expect(state.insert).not.toHaveBeenCalled();
+    expect(state.lastConversationCreateQuery?.p_conversation_id).toMatch(/^dm-[a-f0-9]{40}$/);
 
+    const replay = await fetch(`${baseUrl}/api/conversations`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer token" },
+      body: JSON.stringify({ recipientUsername: "recipient" }),
+    });
+    expect(replay.status).toBe(200);
+    expect(state.participants).toHaveLength(2);
+    
     state.follows.clear();
     const denied = await fetch(`${baseUrl}/api/conversations`, {
       method: "POST",
@@ -271,6 +358,39 @@ describe("Supabase shared messaging routes", () => {
       body: JSON.stringify({ recipientUsername: "recipient" }),
     });
     expect(denied.status).toBe(403);
+  });
+
+  it("lists conversations from a single member-authorized RPC using the mapped Supabase UUID", async () => {
+    const conversationId = "dm-list";
+    state.conversations.set(conversationId, {
+      id: conversationId,
+      last_message: "Private preview",
+      last_message_at: now,
+      unread_count: 8,
+      is_brain: false,
+      created_at: now,
+    });
+    state.participants.push(
+      { conversation_id: conversationId, user_id: state.mappedId, role: "member", joined_at: now },
+      { conversation_id: conversationId, user_id: state.recipientId, role: "member", joined_at: now },
+    );
+    const response = await fetch(`${baseUrl}/api/conversations`, { headers: { authorization: "Bearer token" } });
+    const body = await response.json();
+    expect(response.status).toBe(200);
+    expect(body.conversations).toMatchObject([{
+      id: conversationId,
+      participantIds: ["me", "recipient"],
+      lastMessage: "Private preview",
+      unreadCount: 0,
+      isShared: true,
+    }]);
+    expect(state.rpc).toHaveBeenCalledWith("list_conversations_for_member_v1", {
+      p_viewer_id: state.mappedId,
+      p_limit: 200,
+    });
+    expect(state.get).not.toHaveBeenCalledWith("conversation_participants", expect.anything());
+    expect(state.get).not.toHaveBeenCalledWith("conversations", expect.anything());
+    expect(state.insert).not.toHaveBeenCalled();
   });
 
   it("never creates a conversation with an arbitrary or self username", async () => {
