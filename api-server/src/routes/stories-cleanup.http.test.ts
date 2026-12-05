@@ -150,27 +150,37 @@ describe("durable Story cleanup endpoint", () => {
     );
   });
 
-  it("deletes a bounded set of leased objects in one Storage request before completing each lease", async () => {
+  it("batches valid leased objects while isolating an invalid path in the same claim", async () => {
     const secondOwnerId = "00000000-0000-4000-8000-000000000005";
     const secondObjectId = "00000000-0000-4000-8000-000000000006";
     const secondClaimToken = "00000000-0000-4000-8000-000000000007";
     const secondPath = `${secondOwnerId}/${secondObjectId}.png`;
-    state.cleanupJobs.push({
-      job_id: "00000000-0000-4000-8000-000000000008",
-      story_id: "expired-story-2",
-      owner_id: secondOwnerId,
-      object_path: secondPath,
-      attempts: 0,
-      claim_token: secondClaimToken,
-    });
+    state.cleanupJobs.push(
+      {
+        job_id: "00000000-0000-4000-8000-000000000008",
+        story_id: "expired-story-2",
+        owner_id: secondOwnerId,
+        object_path: secondPath,
+        attempts: 0,
+        claim_token: secondClaimToken,
+      },
+      {
+        job_id: "00000000-0000-4000-8000-000000000009",
+        story_id: "legacy-invalid-path",
+        owner_id: secondOwnerId,
+        object_path: `${ownerId}/31234567-89ab-cdef-0123-456789abcdef.jpg`,
+        attempts: 0,
+        claim_token: "00000000-0000-4000-8000-000000000010",
+      },
+    );
 
     const response = await invoke();
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
-      claimedJobs: 2,
+      claimedJobs: 3,
       completedJobs: 2,
       deletedMedia: 2,
-      failedMedia: 0,
+      failedMedia: 1,
     });
 
     const fetchMock = vi.mocked(fetch);
@@ -189,6 +199,14 @@ describe("durable Story cleanup endpoint", () => {
     expect(state.supabase.rpc).toHaveBeenCalledWith(
       "complete_story_media_cleanup_job_v1",
       { p_job_id: "00000000-0000-4000-8000-000000000008", p_claim_token: secondClaimToken },
+    );
+    expect(state.supabase.rpc).toHaveBeenCalledWith(
+      "fail_story_media_cleanup_job_v1",
+      {
+        p_job_id: "00000000-0000-4000-8000-000000000009",
+        p_claim_token: "00000000-0000-4000-8000-000000000010",
+        p_error_code: "INVALID_OBJECT_PATH",
+      },
     );
   });
 
