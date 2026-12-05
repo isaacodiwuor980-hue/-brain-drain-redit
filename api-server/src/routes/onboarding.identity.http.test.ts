@@ -47,6 +47,7 @@ import { SupabaseError } from "../lib/supabase";
 
 const aliceId = "00000000-0000-4000-8000-000000000001";
 const otherId = "00000000-0000-4000-8000-000000000002";
+const operationId = "10000000-0000-4000-8000-000000000001";
 let server: Server;
 let base = "";
 
@@ -158,14 +159,16 @@ describe("versioned onboarding identity and persistence", () => {
   it("passes the expected revision and step scratch to the atomic RPC", async () => {
     const result = await request("/step/interests", "alice", "PATCH", {
       expectedRevision: 0,
+      operationId,
       scratch: { interests: ["engineering", "design"] },
     });
     expect(result.response.status).toBe(200);
-    expect(state.rpc).toHaveBeenCalledWith("advance_onboarding_v1", {
+    expect(state.rpc).toHaveBeenCalledWith("advance_onboarding_v2", {
       p_user_id: aliceId,
       p_expected_revision: 0,
       p_next_step: "interests",
       p_scratch: { interests: ["engineering", "design"] },
+      p_operation_id: operationId,
     });
     expect(result.body).toMatchObject({ currentStep: "interests", revision: 1 });
   });
@@ -177,6 +180,7 @@ describe("versioned onboarding identity and persistence", () => {
     }));
     const result = await request("/step/interests", "alice", "PATCH", {
       expectedRevision: 0,
+      operationId,
       scratch: { interests: ["engineering"] },
     });
     expect(result.response.status).toBe(409);
@@ -187,11 +191,13 @@ describe("versioned onboarding identity and persistence", () => {
   it("rejects invalid step transitions and oversized scratch", async () => {
     const invalidTransition = await request("/step/done", "alice", "PATCH", {
       expectedRevision: 0,
+      operationId,
       scratch: {},
     });
     expect(invalidTransition.response.status).toBe(400);
     const tooLarge = await request("/step/interests", "alice", "PATCH", {
       expectedRevision: 0,
+      operationId: "10000000-0000-4000-8000-000000000002",
       scratch: { interests: ["x".repeat(20_000)] },
     });
     expect(tooLarge.response.status).toBe(400);
