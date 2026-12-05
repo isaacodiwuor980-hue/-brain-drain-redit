@@ -11,6 +11,9 @@ const state = vi.hoisted(() => ({
   insert: vi.fn(),
   update: vi.fn(),
   rpc: vi.fn(),
+  SupabaseError: class extends Error {
+    constructor(message: string, public status: number, public body?: unknown) { super(message); }
+  },
   mappedId: "00000000-0000-4000-8000-000000000001",
   recipientId: "00000000-0000-4000-8000-000000000002",
   participants: [] as Array<Record<string, unknown>>,
@@ -31,9 +34,7 @@ vi.mock("../lib/supabase", () => ({
     update: state.update,
     rpc: state.rpc,
   },
-  SupabaseError: class SupabaseError extends Error {
-    constructor(message: string, public status: number, public body?: unknown) { super(message); }
-  },
+  SupabaseError: state.SupabaseError,
 }));
 vi.mock("../middleware/auth", () => ({
   requireAuth(req: express.Request, _res: express.Response, next: express.NextFunction) {
@@ -139,16 +140,12 @@ beforeEach(() => {
     const messageId = String(args.p_message_id);
     const content = String(args.p_content);
     if (!state.participants.some(p => p.conversation_id === conversationId && p.user_id === senderId)) {
-      const error = new Error("membership required") as Error & { status: number };
-      error.status = 403;
-      throw error;
+      throw new state.SupabaseError("membership required", 403);
     }
     const existing = state.messages.get(messageId);
     if (existing) {
       if (existing.conversation_id !== conversationId || existing.sender_id !== senderId || existing.content !== content) {
-        const error = new Error("message id conflict") as Error & { status: number };
-        error.status = 409;
-        throw error;
+        throw new state.SupabaseError("message id conflict", 409);
       }
       return { ...existing, replayed: true };
     }
