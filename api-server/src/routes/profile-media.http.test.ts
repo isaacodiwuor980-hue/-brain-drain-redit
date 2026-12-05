@@ -77,6 +77,7 @@ describe("Supabase profile-media upload", () => {
     expect(request.method).toBe("POST");
     expect((request.headers as Record<string, string>).Authorization).toBe("Bearer service-role-test-key");
     expect((request.headers as Record<string, string>)["x-upsert"]).toBe("true");
+    expect((request.headers as Record<string, string>)["Cache-Control"]).toBe("no-cache");
     expect(request.body).toBeInstanceOf(Blob);
   });
 
