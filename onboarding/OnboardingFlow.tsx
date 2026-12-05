@@ -253,12 +253,41 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
           onNext={async () => {
             if (expertScratch) {
               try {
-                await expertsApi.submit(expertScratch);
+                // Read the authoritative application first so retries and a
+                // resumed onboarding session do not create duplicate drafts.
+                let application = await expertsApi.me();
+                if (!application || application.credentialStatus === "rejected") {
+                  const created = await expertsApi.submit(expertScratch);
+                  application = {
+                    id: created.id,
+                    credentialStatus: created.status,
+                  } as ExpertApplicationInput & { id: string; credentialStatus: string };
+                }
+
+                if (application.credentialStatus === "draft") {
+                  try {
+                    await expertsApi.submitForReview(application.id);
+                  } catch (submitError) {
+                    // Verify an uncertain response before allowing the flow
+                    // to continue; never assume a failed request was committed.
+                    const latest = await expertsApi.me();
+                    if (!latest || (latest.credentialStatus !== "pending_review" && latest.credentialStatus !== "verified")) {
+                      throw submitError;
+                    }
+                  }
+                } else if (application.credentialStatus !== "pending_review" && application.credentialStatus !== "verified") {
+                  throw new Error("The expert application is not ready for review.");
+                }
               } catch (err) {
-                console.warn("Expert application failed", err);
+                toast({
+                  title: "Expert application not submitted",
+                  description: err instanceof Error ? err.message : "Please retry. Your onboarding progress has not been advanced.",
+                  variant: "destructive",
+                });
+                return;
               }
             }
-            advance("done");
+            await advance("done");
           }}
         />
       )}
