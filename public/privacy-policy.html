@@ -10,7 +10,7 @@ Brain Drain is a local-first application. This notice describes the current impl
 Firebase Authentication is used to sign in with supported providers. Firebase supplies the authenticated identity token; the application API verifies that token before accepting protected requests.
 
 ### Application data
-Supabase Postgres and Supabase Storage are the application's cloud data services for supported features. Profile reads and updates use the authenticated API and a server-resolved Supabase identity. Profile avatar and cover images are uploaded through the API to the Supabase `profile-media` bucket.
+Supabase Postgres and Supabase Storage are the application's cloud data services for supported features. Profile reads and updates use the authenticated API and a server-resolved Supabase identity. Profile avatar and cover images are uploaded through the API to the Supabase `profile-media` bucket. This bucket is public so profile image URLs can be retrieved without a signed-in session. Do not upload confidential, identity-document or otherwise private images as a profile photo.
 
 Firebase Firestore is not the active profile store or the intended application-data backend. Do not assume that data stored in a legacy browser cache or older integration has been migrated.
 
