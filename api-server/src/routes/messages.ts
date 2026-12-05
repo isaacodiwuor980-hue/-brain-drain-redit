@@ -42,6 +42,46 @@ interface MessageRow {
   created_at: string;
 }
 
+const MESSAGE_HISTORY_PAGE_SIZE = 50;
+const MESSAGE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+interface MessageCursor {
+  createdAt: string;
+  id: string;
+}
+
+function encodeMessageCursor(row: MessageRow): string {
+  const timestamp = new Date(row.created_at);
+  if (!Number.isFinite(timestamp.getTime()) || !MESSAGE_ID_PATTERN.test(row.id)) {
+    throw new Error("Message row cannot be used as a pagination cursor");
+  }
+  return Buffer.from(JSON.stringify({
+    createdAt: timestamp.toISOString(),
+    id: row.id.toLowerCase(),
+  }), "utf8").toString("base64url");
+}
+
+function decodeMessageCursor(value: string): MessageCursor | null {
+  if (value.length > 512 || !/^[A-Za-z0-9_-]+$/.test(value)) return null;
+  try {
+    const decoded = Buffer.from(value, "base64url").toString("utf8");
+    if (Buffer.from(decoded, "utf8").toString("base64url") !== value) return null;
+    const parsed: unknown = JSON.parse(decoded);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const row = parsed as Record<string, unknown>;
+    if (
+      typeof row.createdAt !== "string" ||
+      typeof row.id !== "string" ||
+      !MESSAGE_ID_PATTERN.test(row.id)
+    ) return null;
+    const timestamp = new Date(row.createdAt);
+    if (!Number.isFinite(timestamp.getTime()) || timestamp.toISOString() !== row.createdAt) return null;
+    return { createdAt: row.createdAt, id: row.id.toLowerCase() };
+  } catch {
+    return null;
+  }
+}
+
 function inFilter(values: string[]): string {
   return `in.(${values.map((value) => `"${value}"`).join(",")})`;
 }
@@ -277,8 +317,8 @@ router.post(
   },
 );
 
-// Message history is visible only to a participant, and is returned in
-// chronological order after retrieving the latest bounded page.
+// Message history is visible only to a participant. A stable keyset cursor
+// pages older messages without offset drift as new messages arrive.
 router.get(
   "/conversations/:conversationId/messages",
   (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
@@ -291,29 +331,54 @@ router.get(
       res.status(400).json({ error: "Invalid conversation ID" });
       return;
     }
+    const rawCursor = req.query.before;
+    if (rawCursor !== undefined && typeof rawCursor !== "string") {
+      res.status(400).json({ error: "Invalid message cursor", code: "INVALID_MESSAGE_CURSOR" });
+      return;
+    }
+    const cursor = typeof rawCursor === "string" ? decodeMessageCursor(rawCursor) : null;
+    if (rawCursor !== undefined && !cursor) {
+      res.status(400).json({ error: "Invalid message cursor", code: "INVALID_MESSAGE_CURSOR" });
+      return;
+    }
+
     try {
       if (!await requireMembership(id.data, req.mappedUserId!)) {
         res.status(404).json({ error: "Conversation not found", code: "CONVERSATION_NOT_FOUND" });
         return;
       }
+
+      const filters: Record<string, string> = { conversation_id: `eq.${id.data}` };
+      if (cursor) {
+        // created_at plus the unique message ID form a strict total order.
+        // The cursor is only a position; participant authorization is repeated
+        // on every request and never derived from cursor contents.
+        filters.or = `(created_at.lt.${cursor.createdAt},and(created_at.eq.${cursor.createdAt},id.lt.${cursor.id}))`;
+      }
+
       const rows = await supabase.get<MessageRow>("messages", {
         select: "id,conversation_id,sender_id,content,created_at",
-        filters: { conversation_id: `eq.${id.data}` },
+        filters,
         order: [
           { column: "created_at", ascending: false },
           { column: "id", ascending: false },
         ],
-        limit: 100,
+        limit: MESSAGE_HISTORY_PAGE_SIZE + 1,
       });
-      const senderIds = [...new Set(rows.map((row) => row.sender_id).filter((value): value is string => Boolean(value)))];
+      const hasMore = rows.length > MESSAGE_HISTORY_PAGE_SIZE;
+      const pageRows = rows.slice(0, MESSAGE_HISTORY_PAGE_SIZE);
+      const nextCursor = hasMore && pageRows.length
+        ? encodeMessageCursor(pageRows[pageRows.length - 1])
+        : null;
+      const senderIds = [...new Set(pageRows.map((row) => row.sender_id).filter((value): value is string => Boolean(value)))];
       const profiles = senderIds.length ? await supabase.get<ProfileRow>("profiles", {
         select: "id,username,display_name,avatar_url",
         filters: { id: inFilter(senderIds) },
         limit: senderIds.length,
       }) : [];
       const byId = new Map(profiles.map((profile) => [profile.id, profile]));
-      const messages = rows.reverse().map((row) => mapMessage(row, row.sender_id ? byId.get(row.sender_id) : undefined, req.mappedUserId!));
-      res.json({ messages, source: "supabase", hasMore: rows.length === 100 });
+      const messages = pageRows.reverse().map((row) => mapMessage(row, row.sender_id ? byId.get(row.sender_id) : undefined, req.mappedUserId!));
+      res.json({ messages, source: "supabase", hasMore, nextCursor });
     } catch {
       unavailable(res);
     }
