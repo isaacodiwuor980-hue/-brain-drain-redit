@@ -39,6 +39,10 @@ export function useMessages(activeConversationId?: string) {
     () => [STORES.MESSAGES, ownerId ?? "signed-out", activeConversationId],
     [ownerId, activeConversationId],
   );
+  const latestMessagesKey = useMemo(
+    () => [STORES.MESSAGES, ownerId ?? "signed-out", activeConversationId, "latest"],
+    [ownerId, activeConversationId],
+  );
 
   const loadLocalConversations = async () => {
     if (!ownerId) return [];
@@ -121,6 +125,50 @@ export function useMessages(activeConversationId?: string) {
     },
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     enabled: Boolean(activeConversationId && ownerId),
+    // This query is an immutable history snapshot. Polling an infinite query
+    // refetches every page the user has loaded, so keep it stable and fetch
+    // only additional pages when the user explicitly asks.
+    refetchInterval: false,
+    refetchOnWindowFocus: false,
+  });
+
+  // Poll only the newest bounded page. Keep the keyset-paginated history
+  // untouched so opening a long conversation does not multiply requests every
+  // five seconds by the number of pages already loaded.
+  const {
+    data: latestMessagesPage,
+    error: latestMessagesError,
+  } = useQuery<MessageHistoryPage>({
+    queryKey: latestMessagesKey,
+    queryFn: async ({ signal }) => {
+      if (!ownerId || !activeConversationId) {
+        return { messages: [], hasMore: false, nextCursor: null };
+      }
+      if (wantsShared && !sharedFeatureDisabled) {
+        const session = await getAuthSession();
+        if (!session?.token || session.uid !== ownerId) {
+          throw new Error("Sign in again to load messages.");
+        }
+        try {
+          return await listSharedMessages(activeConversationId, session.token, {
+            before: null,
+            signal,
+          });
+        } catch (error) {
+          if (!isSharedMessagingFeatureDisabled(error)) throw error;
+          setSharedDisabledForOwner(ownerId);
+        }
+      }
+      return {
+        messages: await loadLocalMessages(),
+        hasMore: false,
+        nextCursor: null,
+      };
+    },
+    enabled: Boolean(isShared && activeConversationId && ownerId && messagePages?.pages.length),
+    initialData: () => messagePages?.pages[0],
+    initialDataUpdatedAt: () => queryClient.getQueryState(messagesKey)?.dataUpdatedAt,
+    staleTime: 5_000,
     refetchInterval: isShared && activeConversationId ? 5_000 : false,
   });
 
@@ -129,9 +177,14 @@ export function useMessages(activeConversationId?: string) {
     for (const page of messagePages?.pages ?? []) {
       for (const message of page.messages) unique.set(message.id, message);
     }
+    // The latest query is merged last. It can add new arrivals without
+    // mutating the first historical page or invalidating older cursors.
+    if (isShared && latestMessagesPage) {
+      for (const message of latestMessagesPage.messages) unique.set(message.id, message);
+    }
     return [...unique.values()].sort((a, b) =>
       a.createdAt - b.createdAt || a.id.localeCompare(b.id));
-  }, [messagePages]);
+  }, [messagePages, latestMessagesPage, isShared]);
 
   const { mutateAsync: addConversation } = useMutation<Conversation, Error, CreateConversationInput>({
     mutationFn: async (input) => {
@@ -196,26 +249,26 @@ export function useMessages(activeConversationId?: string) {
       return message;
     },
     onSuccess: (message) => {
-      queryClient.setQueryData<InfiniteData<MessageHistoryPage, string | null>>(messagesKey, (old) => {
-        if (!old || old.pages.length === 0) return old;
-        const pages = [...old.pages];
-        const first = pages[0];
-        const byId = new Map(first.messages.map((item) => [item.id, item]));
+      queryClient.setQueryData<MessageHistoryPage>(latestMessagesKey, (old) => {
+        const byId = new Map((old?.messages ?? []).map((item) => [item.id, item]));
         byId.set(message.id, message);
-        pages[0] = {
-          ...first,
+        return {
           messages: [...byId.values()].sort((a, b) =>
             a.createdAt - b.createdAt || a.id.localeCompare(b.id)),
+          hasMore: old?.hasMore ?? false,
+          nextCursor: old?.nextCursor ?? null,
         };
-        return { ...old, pages };
       });
-      void queryClient.invalidateQueries({ queryKey: messagesKey });
+      // Refresh only the newest page to resolve uncertain server outcomes.
+      void queryClient.invalidateQueries({ queryKey: latestMessagesKey });
       void queryClient.invalidateQueries({ queryKey: conversationsKey });
     },
     onError: (_error, variables) => {
       // Never automatically replay after an uncertain transport result. A
       // refetch reveals whether the stable message ID committed on the server.
-      void queryClient.invalidateQueries({ queryKey: [STORES.MESSAGES, ownerId ?? "signed-out", variables.conversationId] });
+      void queryClient.invalidateQueries({
+        queryKey: [STORES.MESSAGES, ownerId ?? "signed-out", variables.conversationId, "latest"],
+      });
     },
   });
 
