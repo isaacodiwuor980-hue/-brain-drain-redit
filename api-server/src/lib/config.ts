@@ -1,3 +1,5 @@
+import firebaseAppletConfig from "../../../firebase-applet-config.json";
+
 /**
  * Centralized, validated server configuration. Reads environment variables
  * once at startup so misconfiguration fails loudly instead of causing silent
@@ -87,6 +89,7 @@ function readFrameAncestors(name: string): string[] {
 // eagerly, so the throw won). Now we mirror server.ts's fallback here so
 // `node dist/server.cjs` works without an explicit PORT env var. PaaS
 // deploys that inject PORT=8080 etc. still override the fallback.
+const nodeEnv = readString("NODE_ENV", "development");
 const rawPort = process.env.PORT;
 const port = rawPort ? Number(rawPort) : 3000;
 if (!Number.isFinite(port) || port <= 0) {
@@ -95,8 +98,8 @@ if (!Number.isFinite(port) || port <= 0) {
 
 export const config = {
   port,
-  nodeEnv: readString("NODE_ENV", "development"),
-  isProduction: readString("NODE_ENV", "development") === "production",
+  nodeEnv,
+  isProduction: nodeEnv === "production",
   logLevel: readString("LOG_LEVEL", "info"),
   corsOrigins: readList("CORS_ORIGIN"),
   frameAncestors: readFrameAncestors("CSP_FRAME_ANCESTORS"),
@@ -139,7 +142,13 @@ export const config = {
     eventsFile: readString("ANALYTICS_EVENTS_FILE"),
   },
   firebase: {
-    projectId: readString("FIREBASE_PROJECT_ID"),
+    projectId: readString("FIREBASE_PROJECT_ID", firebaseAppletConfig.projectId),
+    // Firebase web API keys are public identifiers. This key is used only for
+    // Identity Toolkit account-status lookups; it is not an Admin credential.
+    webApiKey: readString("FIREBASE_WEB_API_KEY", firebaseAppletConfig.apiKey),
+    // Production checks disabled users and revoked tokens by default. This
+    // requires one bounded Identity Toolkit request when a status cache expires.
+    checkRevoked: readBoolean("FIREBASE_CHECK_REVOKED", nodeEnv === "production"),
   },
   // Collaborative Supabase features are opt-in only. Keep disabled until
   // database migrations, identity mapping, backup/recovery and all writers
