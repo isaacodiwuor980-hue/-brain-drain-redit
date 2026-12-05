@@ -91,6 +91,7 @@ DECLARE
   v_second uuid;
   v_expected_id text;
   v_created boolean := false;
+  v_inserted_id text;
   v_members uuid[];
 BEGIN
   IF p_creator_id IS NULL OR p_recipient_id IS NULL
@@ -130,7 +131,7 @@ BEGIN
   INSERT INTO public.conversations(id, last_message, last_message_at, unread_count, is_brain, created_at)
   VALUES (p_conversation_id, NULL, NULL, 0, false, clock_timestamp())
   ON CONFLICT (id) DO NOTHING
-  RETURNING id INTO id;
+  RETURNING conversations.id INTO v_inserted_id;
 
   v_created := FOUND;
 
@@ -141,11 +142,15 @@ BEGIN
   ELSE
     -- Never repair an unexpected partial/foreign pair by adding a caller to
     -- a conversation row that already exists. Treat it as inconsistent data.
-    SELECT array_agg(participant.user_id ORDER BY participant.user_id)
-      INTO v_members
+    PERFORM 1
       FROM public.conversation_participants AS participant
      WHERE participant.conversation_id = p_conversation_id
      FOR KEY SHARE;
+
+    SELECT array_agg(participant.user_id ORDER BY participant.user_id)
+      INTO v_members
+      FROM public.conversation_participants AS participant
+     WHERE participant.conversation_id = p_conversation_id;
 
     IF v_members IS DISTINCT FROM ARRAY[v_first, v_second]::uuid[] THEN
       RAISE EXCEPTION 'Existing conversation membership is inconsistent' USING ERRCODE = '23505';
