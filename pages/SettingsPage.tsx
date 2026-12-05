@@ -556,7 +556,7 @@ export function SettingsPage() {
                 </span>
                 <ChevronRight className="w-5 h-5 text-muted-foreground" />
               </Button>
-              <p className="px-1 text-xs text-muted-foreground">The export contains selected browser data only and may include data from other accounts on this device. It does not include cloud data.</p>
+              <p className="px-1 text-xs text-muted-foreground">The export includes supported local records explicitly owned by the active account. Other accounts, unowned legacy records, cloud data, posts, private settings and unlisted stores are excluded. This is not a complete account export or backup.</p>
               <Button onClick={() => void handleClearLocalData()} variant="outline" className="w-full justify-between h-14 px-6 font-normal text-destructive hover:text-destructive hover:bg-destructive/10">
                 <span>Clear local browser data</span>
                 <ChevronRight className="w-5 h-5 text-destructive/50" />
