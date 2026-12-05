@@ -224,6 +224,16 @@ app.use([
   "/api/onboarding",
 ], authLimiter);
 
+// Binary media writes have a separate, tighter shared budget. This prevents
+// the larger general auth allowance from becoming an upload bandwidth budget.
+const mediaUploadLimiter = createRateLimiter({
+  namespace: "media",
+  windowMs: config.rateLimit.windowMs,
+  max: Math.max(2, Math.round(config.rateLimit.max / 12)),
+});
+app.post("/api/me/profile-image/:kind", mediaUploadLimiter);
+app.post("/api/stories/media", mediaUploadLimiter);
+
 // The general read limiter below also covers search. Applying the same
 // limiter here would count a single search request twice.
 // B3 (stale-cache fix): without an explicit Cache-Control, browsers may
