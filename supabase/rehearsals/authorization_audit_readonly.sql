@@ -139,9 +139,7 @@ SELECT
   parent.rolname AS granted_role,
   member.rolname AS member_role,
   grantor.rolname AS grantor_role,
-  m.admin_option,
-  m.inherit_option,
-  m.set_option
+  m.admin_option
 FROM pg_auth_members m
 JOIN pg_roles parent ON parent.oid = m.roleid
 JOIN pg_roles member ON member.oid = m.member
