@@ -43,7 +43,9 @@ CREATE TABLE IF NOT EXISTS public.mentorship_operations (
   actor_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   operation_id uuid NOT NULL,
   action text NOT NULL CHECK (action IN ('request', 'accept', 'start', 'decline', 'complete', 'cancel')),
-  mentorship_id uuid NOT NULL REFERENCES public.mentors(id) ON DELETE RESTRICT,
+  -- Account deletion must not be blocked by another participant's receipt.
+  -- The mentorship and its receipts are erased together when a participant is deleted.
+  mentorship_id uuid NOT NULL REFERENCES public.mentors(id) ON DELETE CASCADE,
   request_payload jsonb NOT NULL CHECK (jsonb_typeof(request_payload) = 'object'),
   result_payload jsonb NOT NULL CHECK (jsonb_typeof(result_payload) = 'object'),
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -213,6 +215,18 @@ BEGIN
   IF p_action IN ('accept', 'start', 'decline')
      AND v_mentorship.mentor_user_id <> p_actor_id THEN
     RAISE EXCEPTION 'Mentor participation required' USING ERRCODE = '42501';
+  END IF;
+
+  -- Verification/publication can be revoked between request and acceptance.
+  -- Re-check the current expert record before allowing a new acceptance/start.
+  IF p_action IN ('accept', 'start') AND NOT EXISTS (
+    SELECT 1 FROM public.experts e
+    WHERE e.id = v_mentorship.expert_id
+      AND e.user_id = v_mentorship.mentor_user_id
+      AND e.credential_status = 'verified'
+      AND e.is_public = true
+  ) THEN
+    RAISE EXCEPTION 'Expert is no longer eligible for mentorship' USING ERRCODE = '23514';
   END IF;
   IF p_action IN ('complete', 'cancel')
      AND p_actor_id NOT IN (v_mentorship.mentor_user_id, v_mentorship.mentee_user_id) THEN
