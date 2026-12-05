@@ -105,7 +105,7 @@ export const personalityApi = {
       { responses },
     ),
 
-  get: () => api.get<PersonalityResult | null>("/api/personality"),
+  get: () => authedApi.get<PersonalityResult | null>("/api/personality", { cache: "no-store" }),
 };
 
 // ===========================================================================
@@ -151,14 +151,14 @@ export interface ExpertSelf extends ExpertPublic {
 
 export const expertsApi = {
   submit: (input: ExpertApplicationInput) =>
-    authedApi.post<{ ok: boolean; status: "draft" }>("/api/experts", input),
+    authedApi.post<{ ok: boolean; existing: boolean; id: string; status: ExpertCredentialStatus }>("/api/experts", input),
 
   list: (expertise?: string) =>
     authedApi.get<{ experts: ExpertPublic[] }>(
       `/api/experts${expertise ? `?expertise=${encodeURIComponent(expertise)}` : ""}`,
     ),
 
-  me: () => api.get<ExpertSelf | null>("/api/experts/me"),
+  me: () => authedApi.get<ExpertSelf | null>("/api/experts/me", { cache: "no-store" }),
 
   submitForReview: (id: string) =>
     authedApi.post<{ ok: boolean; status: "pending_review" }>(`/api/experts/${id}/submit`),
