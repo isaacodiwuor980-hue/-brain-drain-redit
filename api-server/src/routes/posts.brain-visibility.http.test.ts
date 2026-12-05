@@ -1,45 +1,125 @@
-import {afterAll,beforeAll,beforeEach,describe,expect,it,vi} from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import express from "express";
-import type {Server} from "node:http";
-const db=vi.hoisted(()=>({isConfigured:vi.fn(()=>true),getOne:vi.fn(),insert:vi.fn()}));
-vi.mock("../lib/supabase",()=>({supabase:db,SupabaseError:class extends Error {status=500;body?:unknown;}}));
-vi.mock("../middleware/auth",()=>({requireAuth(req:express.Request,_res:express.Response,next:express.NextFunction){req.auth={uid:"synthetic-user"};next();}}));
+import type { Server } from "node:http";
+
+const state = vi.hoisted(() => ({
+  isConfigured: vi.fn(() => true),
+  getOne: vi.fn(),
+  rpc: vi.fn(),
+  mappedId: "00000000-0000-4000-8000-000000000001",
+}));
+vi.mock("../lib/config", () => ({
+  config: { features: { sharedPostsEnabled: true } },
+}));
+vi.mock("../lib/supabase", () => ({
+  supabase: { isConfigured: state.isConfigured, getOne: state.getOne, rpc: state.rpc },
+  SupabaseError: class MockSupabaseError extends Error {
+    constructor(message: string, public status: number, public body?: unknown) { super(message); }
+  },
+}));
+vi.mock("../middleware/auth", () => ({
+  requireAuth(req: express.Request, _res: express.Response, next: express.NextFunction) {
+    req.auth = { uid: "synthetic-user" };
+    next();
+  },
+}));
+vi.mock("../middleware/identity-map", () => ({
+  requireMappedIdentity(req: express.Request, _res: express.Response, next: express.NextFunction) {
+    (req as express.Request & { mappedUserId?: string }).mappedUserId = state.mappedId;
+    next();
+  },
+}));
 import router from "./posts";
-import {SupabaseError} from "../lib/supabase";
-let server:Server,base:string;
-beforeAll(async()=>{const app=express();app.use(express.json());app.use("/api",router);await new Promise<void>(resolve=>{server=app.listen(0,"127.0.0.1",resolve);});const addr=server.address();if(!addr||typeof addr==="string") throw new Error("no port");base=`http://127.0.0.1:${addr.port}`;});
-afterAll(async()=>{await new Promise<void>((resolve,reject)=>server.close(err=>err?reject(err):resolve()));});
-const mapped="00000000-0000-4000-8000-000000000001";
-beforeEach(()=>{vi.resetAllMocks();db.isConfigured.mockReturnValue(true);db.insert.mockResolvedValue(undefined);db.getOne.mockImplementation(async(table:string)=>table==="user_identity_map"?{supabase_uid:mapped}:null);});
-async function send(brainId?:string){return fetch(`${base}/api/posts`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id:"synthetic-post",topicId:"synthetic-topic",content:"synthetic",audience:"public",...(brainId===undefined?{}:{brainId})})});}
-describe("public post attachment safety (mocked storage)",()=>{
-  it("rejects all Brain attachments until an atomic visibility guard is verified",async()=>{
-    expect((await send("synthetic-private")).status).toBe(503);
-    expect((await send("synthetic-public")).status).toBe(503);
-    expect(db.getOne.mock.calls.every(call=>call[0]==="user_identity_map")).toBe(true);
-    expect(db.insert).not.toHaveBeenCalled();
+import { SupabaseError } from "../lib/supabase";
+let server: Server, base: string;
+beforeAll(async () => {
+  const app = express();
+  app.use(express.json());
+  app.use("/api", router);
+  await new Promise<void>((resolve) => { server = app.listen(0, "127.0.0.1", resolve); });
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("no port");
+  base = `http://127.0.0.1:${address.port}`;
+});
+afterAll(async () => {
+  await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+});
+beforeEach(() => {
+  vi.clearAllMocks();
+  state.isConfigured.mockReturnValue(true);
+  state.getOne.mockResolvedValue({ enabled: true });
+  state.rpc.mockImplementation(async (_name: string, args: Record<string, unknown>) => ({
+    id: args.p_post_id,
+    user_id: args.p_user_id,
+    topic_id: args.p_topic_id,
+    content: args.p_content,
+    tags: args.p_tags,
+    post_type: args.p_post_type,
+    event: args.p_event,
+    media_urls: [],
+    brain_id: null,
+    comment_count: 0,
+    repost_count: 0,
+    created_at: "2026-12-05T08:00:00.000Z",
+    replayed: false,
+  }));
+});
+async function send(options: { brainId?: string; mediaUrls?: string[]; id?: string } = {}) {
+  return fetch(`${base}/api/posts`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      id: options.id ?? "synthetic-post",
+      topicId: "synthetic-topic",
+      content: "synthetic",
+      audience: "public",
+      ...(options.brainId === undefined ? {} : { brainId: options.brainId }),
+      ...(options.mediaUrls === undefined ? {} : { mediaUrls: options.mediaUrls }),
+    }),
   });
-  it("does not attach a Brain even when the preliminary mock says it is public",async()=>{
-    db.getOne.mockImplementation(async(table:string)=>table==="user_identity_map"?{supabase_uid:mapped}:{id:"synthetic-public",is_public:true}); expect((await send("synthetic-public")).status).toBe(503);
-    expect(db.getOne.mock.calls.every(call=>call[0]==="user_identity_map")).toBe(true);
-    expect(db.insert).not.toHaveBeenCalled();
+}
+
+describe("public post attachment safety (mocked storage)", () => {
+  it("rejects all Brain attachments until an atomic visibility guard is verified", async () => {
+    expect((await send({ brainId: "synthetic-private" })).status).toBe(503);
+    expect((await send({ brainId: "synthetic-public" })).status).toBe(503);
+    expect(state.rpc).not.toHaveBeenCalled();
   });
-  it("fails closed on missing metadata and rejects unsafe filters",async()=>{
-    db.getOne.mockImplementation(async(table:string)=>{if(table==="user_identity_map") return {supabase_uid:mapped};throw new Error("synthetic-upstream-secret");}); const response=await send("synthetic-public"); expect(response.status).toBe(503); expect(JSON.stringify(await response.json())).not.toContain("synthetic-upstream-secret");expect(db.insert).not.toHaveBeenCalled();
-    expect((await send("a),injected")).status).toBe(400); expect(db.getOne.mock.calls.filter(call=>call[0]==="brains")).toHaveLength(0);
+
+  it("does not attach media through a client-controlled URL", async () => {
+    const response = await send({ mediaUrls: ["https://example.com/image.png"] });
+    expect(response.status).toBe(503);
+    expect(state.rpc).not.toHaveBeenCalled();
   });
-  it("preserves creation without an attachment, without exposing vote fields",async()=>{
-    const response=await send(); expect(response.status).toBe(201);
-    const body=await response.json();
-    expect(body.post.reactions).toEqual({repost:0});
+
+  it("fails closed on feature metadata errors and rejects unsafe filters", async () => {
+    state.getOne.mockRejectedValueOnce(new Error("synthetic-upstream-secret"));
+    const failed = await send();
+    expect(failed.status).toBe(503);
+    expect(JSON.stringify(await failed.json())).not.toContain("synthetic-upstream-secret");
+    expect((await send({ brainId: "a),injected" })).status).toBe(503);
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it("creates a plain public post with the mapped owner and no unverified attachment fields", async () => {
+    const response = await send();
+    expect(response.status).toBe(201);
+    const body = await response.json();
+    expect(body.post.userId).toBe(state.mappedId);
+    expect(body.post.reactions).toEqual({ repost: 0 });
     expect(body.post).not.toHaveProperty("userReactions");
-    expect(db.getOne.mock.calls.every(call=>call[0]==="user_identity_map")).toBe(true);expect(db.insert).toHaveBeenCalledWith("posts",expect.objectContaining({brain_id:null}));
+    expect(state.rpc).toHaveBeenCalledWith("create_public_post_idempotent_v1", expect.objectContaining({
+      p_user_id: state.mappedId,
+    }));
   });
-  it("does not claim success for an unverified database conflict",async()=>{
-    const error=new SupabaseError("synthetic confidential upstream",409);error.status=409;
-    db.insert.mockRejectedValueOnce(error);
-    const response=await send();
+
+  it("does not claim success for a reused post ID with a conflicting payload", async () => {
+    state.rpc.mockRejectedValueOnce(new SupabaseError("synthetic confidential upstream", 409));
+    const response = await send();
     expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({error:"Post conflict could not be verified"});
+    expect(await response.json()).toEqual({
+      error: "Post ID is already used by a different post",
+      code: "POST_ID_CONFLICT",
+    });
   });
 });
