@@ -41,10 +41,10 @@ vi.mock("../middleware/auth", () => ({
       return;
     }
     const syntheticAuthTime = req.header("x-synthetic-auth-time");
-    const authTime = syntheticAuthTime === "missing"
-      ? undefined
-      : syntheticAuthTime === null
-        ? Math.floor(Date.now() / 1000)
+    const authTime = syntheticAuthTime === undefined
+      ? Math.floor(Date.now() / 1000)
+      : syntheticAuthTime === "missing"
+        ? undefined
         : Number(syntheticAuthTime);
     req.auth = {
       uid: subject,
