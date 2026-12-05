@@ -37,7 +37,7 @@ async function migrations() {
 }
 describe("complete local migration chain (no vector)", () => {
   it("uses unique, increasing migration version prefixes", async () => {
-    const names = (await readdir("supabase/migrations")).filter(n => /^\d+.*\.sql$/.test(n));
+    const names = (await readdir("supabase/migrations")).filter(n => /^\d+.*\.sql$/.test(n)).sort();
     const versions = names.map((name) => {
       const version = /^(\d+)_/.exec(name)?.[1];
       if (!version) throw new Error(`Migration filename has no numeric version prefix: ${name}`);
