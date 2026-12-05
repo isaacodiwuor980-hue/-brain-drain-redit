@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   getOne: vi.fn(),
   insert: vi.fn(),
   update: vi.fn(),
+  rpc: vi.fn(),
   mappedId: "00000000-0000-4000-8000-000000000001",
   recipientId: "00000000-0000-4000-8000-000000000002",
   participants: [] as Array<Record<string, unknown>>,
@@ -28,6 +29,7 @@ vi.mock("../lib/supabase", () => ({
     getOne: state.getOne,
     insert: state.insert,
     update: state.update,
+    rpc: state.rpc,
   },
   SupabaseError: class SupabaseError extends Error {
     constructor(message: string, public status: number, public body?: unknown) { super(message); }
@@ -130,6 +132,42 @@ beforeEach(() => {
     return [];
   });
 
+  state.rpc.mockImplementation(async (fn: string, args: Record<string, unknown>) => {
+    if (fn !== "create_conversation_message_idempotent_v1") throw new Error("Unexpected RPC");
+    const conversationId = String(args.p_conversation_id);
+    const senderId = String(args.p_sender_id);
+    const messageId = String(args.p_message_id);
+    const content = String(args.p_content);
+    if (!state.participants.some(p => p.conversation_id === conversationId && p.user_id === senderId)) {
+      const error = new Error("membership required") as Error & { status: number };
+      error.status = 403;
+      throw error;
+    }
+    const existing = state.messages.get(messageId);
+    if (existing) {
+      if (existing.conversation_id !== conversationId || existing.sender_id !== senderId || existing.content !== content) {
+        const error = new Error("message id conflict") as Error & { status: number };
+        error.status = 409;
+        throw error;
+      }
+      return { ...existing, replayed: true };
+    }
+    const created = {
+      id: messageId,
+      conversation_id: conversationId,
+      sender_id: senderId,
+      content,
+      created_at: now,
+    };
+    state.messages.set(messageId, created);
+    const conversation = state.conversations.get(conversationId);
+    if (conversation) {
+      conversation.last_message = content.slice(0, 500);
+      conversation.last_message_at = now;
+    }
+    return { ...created, replayed: false };
+  });
+
   state.insert.mockImplementation(async (table: string, rows: Record<string, unknown> | Record<string, unknown>[]) => {
     const items = Array.isArray(rows) ? rows : [rows];
     if (table === "conversations") {
@@ -206,7 +244,7 @@ describe("Supabase shared messaging routes", () => {
     expect(response.status).toBe(400);
   });
 
-  it("returns messages only when the caller is a member and uses stable IDs for replay", async () => {
+  it("uses the atomic message RPC for member writes and exact retries", async () => {
     const conversationId = "dm-test";
     state.conversations.set(conversationId, {
       id: conversationId, last_message: null, last_message_at: null, unread_count: 0, is_brain: false, created_at: now,
@@ -221,16 +259,48 @@ describe("Supabase shared messaging routes", () => {
     });
     expect(denied.status).toBe(404);
 
-    const send = () => fetch(`${baseUrl}/api/conversations/${conversationId}/messages`, {
+    const send = (content = "Hello") => fetch(`${baseUrl}/api/conversations/${conversationId}/messages`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer token" },
-      body: JSON.stringify({ id: "00000000-0000-4000-8000-000000000099", content: "Hello" }),
+      body: JSON.stringify({ id: "00000000-0000-4000-8000-000000000099", content }),
     });
     const first = await send();
     expect(first.status).toBe(201);
+    const originalLastMessageAt = state.conversations.get(conversationId)?.last_message_at;
     const replay = await send();
     expect(replay.status).toBe(200);
     expect(await replay.json()).toMatchObject({ replayed: true, message: { isOwn: true, content: "Hello" } });
+    expect(state.messages.size).toBe(1);
+    expect(state.rpc).toHaveBeenCalledTimes(2);
+    expect(state.rpc).toHaveBeenCalledWith("create_conversation_message_idempotent_v1", {
+      p_message_id: "00000000-0000-4000-8000-000000000099",
+      p_conversation_id: conversationId,
+      p_sender_id: state.mappedId,
+      p_content: "Hello",
+    });
+    expect(state.insert).not.toHaveBeenCalledWith("messages", expect.anything());
+    expect(state.update).not.toHaveBeenCalledWith("conversations", expect.anything(), expect.anything());
+    expect(state.conversations.get(conversationId)?.last_message_at).toBe(originalLastMessageAt);
+
+    const conflict = await send("Different payload");
+    expect(conflict.status).toBe(409);
+    expect(await conflict.json()).toMatchObject({ code: "MESSAGE_ID_CONFLICT" });
+    expect(state.messages.size).toBe(1);
+  });
+
+  it("handles simultaneous exact retries as one create plus one replay", async () => {
+    const conversationId = "dm-concurrent";
+    state.conversations.set(conversationId, {
+      id: conversationId, last_message: null, last_message_at: null, unread_count: 0, is_brain: false, created_at: now,
+    });
+    state.participants.push({ conversation_id: conversationId, user_id: state.mappedId });
+    const send = () => fetch(`${baseUrl}/api/conversations/${conversationId}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer token" },
+      body: JSON.stringify({ id: "00000000-0000-4000-8000-000000000100", content: "Concurrent hello" }),
+    });
+    const responses = await Promise.all([send(), send()]);
+    expect(responses.map(response => response.status).sort()).toEqual([200, 201]);
     expect(state.messages.size).toBe(1);
   });
 
