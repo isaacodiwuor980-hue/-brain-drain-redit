@@ -2,7 +2,7 @@
 
 > **Release status:** This branch includes temporary privacy and data-safety pauses. Local saves are not automatically backed up or synced; library, publication and other features may be unavailable. Do not run production migrations, the backup script or deployment instructions without reviewing `LAUNCH_REMEDIATION_EXECUTION_PLAN.md`, live schema compatibility and the exact operational effects. Local test success is not production verification.
 
-> A human knowledge engine where experts drain their reasoning into structured decision brains. Local-first PWA (IndexedDB) with optional cloud sync (Supabase + Firebase Auth).
+> A human knowledge engine where people structure and exchange reasoning. Local-first PWA (IndexedDB) with Firebase Authentication and a Supabase-backed application data API.
 
 ## Quick Start
 
@@ -38,7 +38,7 @@ NODE_ENV=production npm start
 | `npm run dev` | Start dev server with Vite HMR middleware |
 | `npm run build` | Build client (`dist/`) + bundle server (`dist/server.cjs`) |
 | `npm start` | Run production server (`node dist/server.cjs`) |
-| `npm test` | Run vitest suite (57 tests) |
+| `npm test` | Run the Vitest suite |
 | `npm run typecheck` | TypeScript strict type-check |
 | `bash scripts/deploy.sh` | Build + graceful restart (zero-downtime) |
 | `bash scripts/ensure-server.sh` | Start auto-restarting server (setsid) |
@@ -83,14 +83,14 @@ See [`.env.example`](.env.example) for the full list with descriptions. Key vari
         │                       │
 ┌───────▼───────┐      ┌───────▼───────────────────────┐
 │  Supabase     │      │  Firebase                     │
-│  (Postgres)   │      │  (Auth + Firestore profiles)  │
+│  (Postgres +  │      │  Firebase Authentication   │\n│   Storage)    │      │                              │
 │  posts,       │      │                               │
 │  reactions,   │      │                               │
 │  topics       │      │                               │
 └───────────────┘      └───────────────────────────────┘
 ```
 
-**Data flow:** Some operations save to IndexedDB; automatic brain upload and offline replay are paused. Selected public API reads use Supabase via the Express server, while Firebase Auth supplies tokens for protected routes. Identity mapping, account isolation, other writers, and actual cloud persistence remain unverified. Local data is not automatically a cloud backup.
+**Data flow:** IndexedDB stores guest data, drafts and other device-local records. The API server uses Firebase Authentication tokens to authenticate callers and Supabase Postgres/Storage for supported cloud-backed profile and feature data. Firebase Firestore is not the active profile or application-data backend. Collaborative features remain feature-gated, and not every local record syncs to the cloud. Staging checks do not establish production identity mappings, account isolation, or cloud persistence for every feature.
 
 ## Testing
 
