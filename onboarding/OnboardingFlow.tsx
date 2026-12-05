@@ -78,14 +78,10 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
         const s = await onboardingApi.get();
         if (cancelled) return;
         setState(s);
-        const profile = s.scratch.profile;
-        if (profile && typeof profile === "object" && !Array.isArray(profile)) {
-          const savedProfile = profile as Record<string, unknown>;
-          setProfileScratch({
-            displayName: typeof savedProfile.displayName === "string" ? savedProfile.displayName : "",
-            bio: typeof savedProfile.bio === "string" ? savedProfile.bio : "",
-          });
-        }
+        setProfileScratch({
+          displayName: typeof s.scratch.displayName === "string" ? s.scratch.displayName : "",
+          bio: typeof s.scratch.bio === "string" ? s.scratch.bio : "",
+        });
         const interests = s.scratch.interests;
         if (Array.isArray(interests)) {
           setInterestsScratch(interests.filter((item): item is string => typeof item === "string"));
@@ -141,14 +137,10 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
           return;
         }
         if (latest.revision !== state.revision || latest.currentStep !== state.currentStep) {
-          const profile = latest.scratch.profile;
-          if (profile && typeof profile === "object" && !Array.isArray(profile)) {
-            const savedProfile = profile as Record<string, unknown>;
-            setProfileScratch({
-              displayName: typeof savedProfile.displayName === "string" ? savedProfile.displayName : "",
-              bio: typeof savedProfile.bio === "string" ? savedProfile.bio : "",
-            });
-          }
+          setProfileScratch({
+            displayName: typeof latest.scratch.displayName === "string" ? latest.scratch.displayName : "",
+            bio: typeof latest.scratch.bio === "string" ? latest.scratch.bio : "",
+          });
           const interests = latest.scratch.interests;
           if (Array.isArray(interests)) {
             setInterestsScratch(interests.filter((item): item is string => typeof item === "string"));
