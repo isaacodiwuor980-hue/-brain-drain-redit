@@ -1,6 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import { supabase } from "../lib/supabase";
-import { provisionFirebaseIdentity } from "../lib/identity-provisioning";
+import { isEligibleNewFirebaseAccount, provisionFirebaseIdentity } from "../lib/identity-provisioning";
 import { config } from "../lib/config";
 
 // Call after requireAuth. Firebase subjects are not Supabase UUIDs.
@@ -26,7 +26,20 @@ export function mappedIdentity(unmappedStatus: 401 | 403 = 403) {
       // Never infer a Supabase UUID from a Firebase UID. Existing mappings are
       // preferred; a verified first login receives a server-created shadow
       // Auth user and is linked by the restricted provisioning RPC.
-      if (!uid && config.features.identityProvisioningEnabled) uid = await provisionFirebaseIdentity(subject);
+      if (!uid && config.features.identityProvisioningEnabled) {
+        const eligibility = {
+          accountCreatedAt: req.auth.accountCreatedAt,
+          authTime: req.auth.authTime,
+        };
+        if (!isEligibleNewFirebaseAccount(eligibility)) {
+          res.status(unmappedStatus).json({
+            error: "Identity mapping required",
+            code: "NEW_ACCOUNT_PROVISIONING_NOT_ELIGIBLE",
+          });
+          return;
+        }
+        uid = await provisionFirebaseIdentity(subject, eligibility);
+      }
       if (!uid) { res.status(unmappedStatus).json({ error: "Identity mapping required" }); return; }
       req.mappedUserId = uid;
       next();
