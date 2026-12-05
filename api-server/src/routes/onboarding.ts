@@ -11,6 +11,7 @@ const STEP = z.enum(["profile", "interests", "personality", "experts", "done"]);
 const Scratch = z.record(z.string(), z.unknown()).default({});
 const AdvanceBody = z.object({
   expectedRevision: z.number().int().min(0),
+  operationId: z.string().uuid(),
   scratch: Scratch,
 }).strict();
 
@@ -24,6 +25,7 @@ interface OnboardingRow {
   completed_at: string | null;
   scratch: Record<string, unknown>;
   revision: number;
+  replayed?: boolean;
 }
 
 function publicState(row: OnboardingRow) {
@@ -39,16 +41,27 @@ function publicState(row: OnboardingRow) {
   };
 }
 
-function isRevisionConflict(error: unknown): boolean {
-  if (!(error instanceof SupabaseError)) return false;
+function databaseErrorCode(error: unknown): string {
+  if (!(error instanceof SupabaseError)) return "";
   const body = error.body;
   if (body && typeof body === "object") {
-    const record = body as Record<string, unknown>;
-    return record.code === "40001" || (
-      typeof record.message === "string" && record.message.toLowerCase().includes("revision conflict")
-    );
+    const code = (body as Record<string, unknown>).code;
+    if (typeof code === "string") return code;
   }
-  return error.message.toLowerCase().includes("revision conflict");
+  if (typeof body === "string") {
+    try {
+      const parsed = JSON.parse(body) as Record<string, unknown>;
+      if (typeof parsed.code === "string") return parsed.code;
+    } catch {
+      // Never surface raw database error details.
+    }
+  }
+  return "";
+}
+
+function isRevisionConflict(error: unknown): boolean {
+  return databaseErrorCode(error) === "40001" ||
+    (error instanceof SupabaseError && error.message.toLowerCase().includes("revision conflict"));
 }
 
 router.get("/onboarding", async (req, res) => {
@@ -103,22 +116,30 @@ router.patch("/onboarding/step/:step", async (req, res) => {
   }
 
   try {
-    const row = await supabase.rpc<OnboardingRow>("advance_onboarding_v1", {
+    const row = await supabase.rpc<OnboardingRow>("advance_onboarding_v2", {
       p_user_id: req.mappedUserId!,
       p_expected_revision: parsed.data.expectedRevision,
       p_next_step: step.data,
       p_scratch: parsed.data.scratch,
+      p_operation_id: parsed.data.operationId,
     });
     if (!row || row.user_id !== req.mappedUserId || row.current_step !== step.data) {
       res.status(502).json({ error: "Onboarding update could not be confirmed" });
       return;
     }
-    res.json({ ok: true, ...publicState(row) });
+    res.json({ ok: true, replayed: row.replayed === true, ...publicState(row) });
   } catch (error) {
     if (isRevisionConflict(error)) {
       res.status(409).json({
         error: "Onboarding changed in another session. Reload the latest state before continuing.",
         code: "ONBOARDING_REVISION_CONFLICT",
+      });
+      return;
+    }
+    if (databaseErrorCode(error) === "23505") {
+      res.status(409).json({
+        error: "This onboarding operation ID was already used for different data.",
+        code: "ONBOARDING_OPERATION_CONFLICT",
       });
       return;
     }
