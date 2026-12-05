@@ -22,12 +22,20 @@ function jwksResponse(): Response {
   });
 }
 
-function accountResponse(options: { uid?: string; disabled?: boolean; validSince?: string | number } = {}): Response {
+function accountResponse(options: {
+  uid?: string;
+  disabled?: boolean;
+  validSince?: string | number;
+  createdAt?: string | number | null;
+} = {}): Response {
   return new Response(JSON.stringify({
     users: [{
       localId: options.uid ?? "revocation-user",
       disabled: options.disabled ?? false,
       validSince: options.validSince ?? "0",
+      ...(options.createdAt === null ? {} : {
+        createdAt: options.createdAt ?? String(Date.now() - 60_000),
+      }),
     }],
   }), { status: 200, headers: { "content-type": "application/json" } });
 }
@@ -136,6 +144,30 @@ describe("Firebase disabled-user and token-revocation checks", () => {
     const verified = await Promise.all([first, second]);
     expect(verified.map((item) => item.uid)).toEqual(["revocation-user", "revocation-user"]);
     expect(fetchMock.mock.calls.filter(([input]) => String(input).includes("accounts:lookup"))).toHaveLength(1);
+  });
+
+  it("returns the server-verified account creation time for eligibility checks", async () => {
+    const createdAt = Date.now() - 60_000;
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jwksResponse())
+      .mockResolvedValueOnce(accountResponse({ createdAt: String(createdAt) }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { verifyFirebaseToken } = await loadVerifier();
+    const verified = await verifyFirebaseToken(await signedToken());
+    expect(verified.accountCreatedAt).toBe(createdAt);
+  });
+
+  it("does not invent account creation evidence when Firebase omits or malforms it", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jwksResponse())
+      .mockResolvedValueOnce(accountResponse({ createdAt: null }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { verifyFirebaseToken } = await loadVerifier();
+    const verified = await verifyFirebaseToken(await signedToken());
+    expect(verified.uid).toBe("revocation-user");
+    expect(verified.accountCreatedAt).toBeUndefined();
   });
 
   it("fails closed when Firebase account status cannot be retrieved", async () => {
