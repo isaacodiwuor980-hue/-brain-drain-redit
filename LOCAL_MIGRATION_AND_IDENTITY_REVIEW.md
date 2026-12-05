@@ -25,6 +25,8 @@ The staging project `gscuwaoyipuujkbvdefr` was inspected directly. Its migration
 | 0043 | `20261205085045` | Commit onboarding display name and bio to profiles in the same transaction |
 | 0044 | `20261205090344` | Generate collision-resistant fallback profile usernames on Auth user creation |
 | 0045 | `20261205090501` | Preserve 120 bits of UUID entropy in generated usernames within 32 characters |
+| 0046 | `20261205091013` | Atomically delete expired Stories while enqueueing a durable media cleanup outbox |
+| 0047 | `20261205091040` | Enforce one active expert application per user (staging ledger name remains `0046_expert_application_uniqueness`; repository prefix was advanced to keep the migration sequence unique) |
 
 The staging `server_feature_flags` query returned all relevant flags disabled: `shared_stories_v1`, `shared_messaging_v1`, `shared_habits_v1`, `shared_communities_v1`, `shared_posts_v1`, `shared_comments_v1`, `weighted_votes_v2`, `following_feed_v1`, `tsrg_live_v1`, and the TS(R)G phase flags.
 
@@ -42,7 +44,21 @@ No production SQL or flags were changed. Production project metadata reports hea
 - **Circles:** staging now has creator/steward ownership, public/restricted join behavior, pending requests, approval, leave, role assignment, stewardship transfer and charter RPCs. The API returns public usernames rather than exposing Supabase UUIDs. Rollback-only staging DB tests cover join modes, approval, role assignment, stewardship transfer, charter update, unauthorized operations and member counts. The current hook and steward UI call these endpoints when enabled. Private-circle invitation flow and pagination remain incomplete.
 - **Posts:** shared post publishing is now separately gated by `SUPABASE_SHARED_POSTS_ENABLED` and `shared_posts_v1`, both false. The create route uses mapped Firebase identity, ignores the client timestamp, fingerprints the normalized payload on the server, and calls a server-only idempotent RPC. Receipts and delete tombstones prevent duplicate IDs, conflicting retries and resurrection of deleted posts; migration 0040 serializes concurrent retries. Media and Brain attachments are rejected while their secure upload/authorization paths are not enabled. The composer keeps drafts local when the release gate is off.
 - **TSRG:** weighted agreement uses Mouth=0, Lunch=1/3, House=2/3, Life=1. The live feed ranker is a bounded candidate-window heuristic, not an independent truth oracle or a proven Sybil/brigading-resistant global ranker. It does not provide globally stable ranked pagination.
-- **Story retention:** `POST /api/internal/stories/cleanup` has been added. It requires the server-only `STORY_CLEANUP_SECRET` header `x-story-cleanup-secret` and removes expired story rows/media in bounded batches. No external scheduler is configured. Abandoned uploads not attached to a story are not yet swept.
+- **Story retention:** `POST /api/internal/stories/cleanup` requires the server-only `STORY_CLEANUP_SECRET` header `x-story-cleanup-secret`. Migration 0046 atomically deletes expired Story metadata and enqueues media paths into a service-only outbox; the endpoint removes Storage objects and completes jobs only after Storage confirms success. Failures receive exponential backoff. Rollback-only staging tests covered expired/future/malformed-path Stories, queue durability, retry and completion; the HTTP suite covers secret validation and Storage failure. No external scheduler is configured. Abandoned uploads not attached to a Story are not yet swept.
+
+## Additional rollback-only staging verification
+
+The following database checks were executed directly against staging using synthetic rows inside explicit transactions that were rolled back:
+
+- Identity provisioning: two Auth shadow users mapped to two distinct Firebase subjects; retry returned the same mapping; a conflicting pre-existing mapping and duplicate candidate were rejected.
+- Onboarding: valid profile/interests transitions succeeded; missing display name or interests arrays were rejected without revision changes; public profile fields were updated atomically.
+- Habits: valid ISO completion dates passed; malformed dates failed; private owner update/delete worked and cross-owner deletion was denied.
+- Circles: public join, restricted join request, steward/curator approval, role assignment, stewardship transfer, charter update and leave restrictions behaved as expected.
+- Weighted votes: revisions, two-step direction/tier selection, removal, idempotent retry and user isolation worked.
+- Comments: create/replay idempotency, conflicting-ID rejection, cross-post reply rejection, owner-only edit/delete/restore, post-author pinning and comment-count updates worked.
+- Story cleanup: expired Story deletion and durable media enqueue succeeded; future Stories remained; malformed stored paths were preserved; failed Storage jobs received retry backoff and could be completed.
+
+Post-test checks found **zero** persisted staging Auth users, profiles, identity mappings, posts, comments, reactions, habits, Stories or cleanup jobs. These are database-level integration checks, not two real Firebase browser sessions.
 
 ## Release gates that must remain off
 
@@ -57,7 +73,7 @@ The current CI run must be checked against the latest PR head; previous passing 
 3. **Posts/comments/votes:** post creation now has mapped ownership, durable receipts, server timestamps and concurrent retry serialization. Comment lifecycle and weighted-vote RPCs have passed rollback-only staging transaction tests, but real two-account HTTP/API tests and complete production-path integration remain outstanding. These flags remain false.
 4. **Feed/TSRG:** implement global aggregate/materialization or a carefully bounded product contract for ranking, stable cursors, anti-abuse controls, cohort/ring handling, moderation inputs and freshness. Test adversarial bursts, duplicate identities, cold starts and pagination. Do not claim current heuristic proves factual truth.
 5. **Messaging safety and lifecycle:** implement block/mute/report consent controls, invitations or group rules, per-recipient unread/read state, realtime/polling limits and message retention/export/delete. Current API is text-only and direct messages require an existing follow relationship.
-6. **Stories retention:** configure an external scheduler to call the cleanup endpoint, add safe orphan-upload cleanup, and test partial storage/DB failures and retry behavior.
+6. **Stories retention:** configure an external scheduler to call the cleanup endpoint, add safe orphan-upload cleanup, and exercise partial storage/DB failures through deployed HTTP integration. The DB outbox and retry state machine are implemented and staging-tested.
 7. **Circles:** implement private invitation flow, complete member pagination, pending-request and steward-transfer edge cases, and run multi-account authorization tests. The current private-circle creation path is intentionally rejected.
 8. **Habits moderation:** build a real reviewer assignment/audit flow before enabling `in_review` or publishing. Personal completion logs and private habits are supported separately; no client-supplied reviewer identity may be trusted.
 9. **Account lifecycle:** implement user export, delete/deactivation, retention, storage cleanup, consent and audit trails consistently across Supabase tables, Storage and Firebase Auth.
