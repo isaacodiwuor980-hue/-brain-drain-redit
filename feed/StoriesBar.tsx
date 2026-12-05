@@ -90,7 +90,7 @@ function SmartMedia({ src, alt, isVideo, poster, eager = false }: {
 
 export function StoriesBar() {
   const { user } = useAuth();
-  const { stories, isLoading, markAsViewed, addStory } = useStories(user?.id);
+  const { stories, isLoading, storiesError, isShared, markAsViewed, addStory } = useStories(user?.id);
   const { toast } = useToast();
   const { brains } = useDatabase();
   
@@ -165,8 +165,10 @@ export function StoriesBar() {
   // Sort users: Current user -> Unseen stories -> Newest seen stories
   const orderedUserIds = useMemo(() => {
     return Object.keys(groupedStories).sort((a, b) => {
-      if (a === user?.id) return -1;
-      if (b === user?.id) return 1;
+      const aIsOwn = a === user?.id || groupedStories[a].some((story) => story.isOwn === true);
+      const bIsOwn = b === user?.id || groupedStories[b].some((story) => story.isOwn === true);
+      if (aIsOwn && !bIsOwn) return -1;
+      if (bIsOwn && !aIsOwn) return 1;
       const aHasUnseen = groupedStories[a].some(s => !s.isViewed);
       const bHasUnseen = groupedStories[b].some(s => !s.isViewed);
       if (aHasUnseen && !bHasUnseen) return -1;
@@ -332,7 +334,9 @@ export function StoriesBar() {
       setNoteContent("");
       setAttachments([]);
       setSelectedBrainId("none");
-      toast({ title: "Note saved on this device", description: "Stories are not currently synced to other devices." });
+      toast(isShared
+        ? { title: "Story shared", description: "Your Story is now available to other people for 24 hours." }
+        : { title: "Note saved on this device", description: "Stories are not currently synced to other devices." });
     } catch (error) {
       toast({ title: "Couldn't save note", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
     } finally { setSaving(false); }
@@ -352,6 +356,11 @@ export function StoriesBar() {
 
   return (
     <>
+      {storiesError && (
+        <div role="status" className="mb-3 rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+          Stories are temporarily unavailable: {storiesError}
+        </div>
+      )}
       <div className="w-full overflow-x-auto pb-4 mb-2 scrollbar-hide">
         {/* snap-x: tiles align on mobile swipe instead of resting mid-card */}
         <div className="flex gap-3 px-2 snap-x snap-mandatory">
