@@ -81,13 +81,14 @@ See [`.env.example`](.env.example) for the full list with descriptions. Key vari
 │  └── Static dist/ serving (production)                  │
 └───────┬───────────────────────┬─────────────────────────┘
         │                       │
-┌───────▼───────┐      ┌───────▼───────────────────────┐
-│  Supabase     │      │  Firebase                     │
-│  (Postgres +  │      │  Firebase Authentication   │\n│   Storage)    │      │                              │
-│  posts,       │      │                               │
-│  reactions,   │      │                               │
-│  topics       │      │                               │
-└───────────────┘      └───────────────────────────────┘
+┌────────────────┐      ┌────────────────────────────┐
+│  Supabase      │      │  Firebase                  │
+│  Postgres +    │      │  Authentication only       │
+│  Storage       │      │                            │
+│  profiles,     │      │  Verified ID tokens        │
+│  posts, media, │      │                            │
+│  feature data  │      │                            │
+└────────────────┘      └────────────────────────────┘
 ```
 
 **Data flow:** IndexedDB stores guest data, drafts and other device-local records. The API server uses Firebase Authentication tokens to authenticate callers and Supabase Postgres/Storage for supported cloud-backed profile and feature data. Firebase Firestore is not the active profile or application-data backend. Collaborative features remain feature-gated, and not every local record syncs to the cloud. Staging checks do not establish production identity mappings, account isolation, or cloud persistence for every feature.
@@ -95,7 +96,7 @@ See [`.env.example`](.env.example) for the full list with descriptions. Key vari
 ## Testing
 
 ```bash
-npm test                    # 57 unit tests (vitest)
+npm test                    # Vitest unit and integration suite
 npm run typecheck           # TypeScript strict
 k6 run scripts/load-test.js # Load test
 ```
