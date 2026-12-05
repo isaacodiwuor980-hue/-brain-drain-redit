@@ -348,9 +348,12 @@ router.post(
         claim_token: string;
       }>;
 
+      const validJobs: typeof jobs = [];
       for (const job of jobs) {
-        const validJobId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(job.job_id);
-        const validClaimToken = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(job.claim_token);
+        const validJobId = typeof job.job_id === "string" &&
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(job.job_id);
+        const validClaimToken = typeof job.claim_token === "string" &&
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(job.claim_token);
         if (!validJobId || !validClaimToken || !safeObjectPath(job.owner_id, job.object_path)) {
           if (validJobId && validClaimToken) {
             await supabase.rpc("fail_story_media_cleanup_job_v1", {
@@ -362,23 +365,51 @@ router.post(
           failedMedia += 1;
           continue;
         }
+        validJobs.push(job);
+      }
 
+      // The claim RPC leases at most 100 rows for five minutes. Delete the
+      // validated object paths in one Storage request instead of issuing up
+      // to 100 sequential network round trips that could outlive the lease.
+      if (validJobs.length > 0) {
         try {
-          await deleteMediaPaths([job.object_path]);
-          const completed = await supabase.rpc<boolean>("complete_story_media_cleanup_job_v1", {
-            p_job_id: job.job_id,
-            p_claim_token: job.claim_token,
-          });
-          if (completed !== true) throw new Error("Story cleanup lease completion was not confirmed");
-          deletedMedia += 1;
-          completedJobs += 1;
+          await deleteMediaPaths(validJobs.map((job) => job.object_path));
         } catch {
-          await supabase.rpc("fail_story_media_cleanup_job_v1", {
-            p_job_id: job.job_id,
-            p_claim_token: job.claim_token,
-            p_error_code: "STORAGE_DELETE_FAILED",
-          }).catch(() => undefined);
-          failedMedia += 1;
+          await Promise.all(validJobs.map((job) =>
+            supabase.rpc("fail_story_media_cleanup_job_v1", {
+              p_job_id: job.job_id,
+              p_claim_token: job.claim_token,
+              p_error_code: "STORAGE_DELETE_FAILED",
+            }).catch(() => undefined),
+          ));
+          failedMedia += validJobs.length;
+        }
+
+        if (failedMedia < jobs.length || validJobs.every((job) => !safeObjectPath(job.owner_id, job.object_path))) {
+          // Storage success is known only when the request above resolves.
+          // If deletion failed, the failure count already includes this batch.
+        }
+        const storageDeleteFailed = failedMedia >= validJobs.length && validJobs.length > 0 &&
+          !validJobs.some((job) => false);
+        if (!storageDeleteFailed) {
+          for (const job of validJobs) {
+            try {
+              const completed = await supabase.rpc<boolean>("complete_story_media_cleanup_job_v1", {
+                p_job_id: job.job_id,
+                p_claim_token: job.claim_token,
+              });
+              if (completed !== true) throw new Error("Story cleanup lease completion was not confirmed");
+              deletedMedia += 1;
+              completedJobs += 1;
+            } catch {
+              await supabase.rpc("fail_story_media_cleanup_job_v1", {
+                p_job_id: job.job_id,
+                p_claim_token: job.claim_token,
+                p_error_code: "STORAGE_DELETE_FAILED",
+              }).catch(() => undefined);
+              failedMedia += 1;
+            }
+          }
         }
       }
 
