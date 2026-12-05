@@ -127,7 +127,7 @@ export async function setSharedCommunityRole(
 ): Promise<void> {
   const response = await api.request<unknown>(
     `/api/communities/${encodeURIComponent(communityId)}/members/${encodeURIComponent(memberUsername)}/role`,
-    { method: "PATCH", body: { role }, headers: auth(token) },
+    { method: "PATCH", json: { role }, headers: auth(token) },
   );
   if (!isRecord(response) || response.role !== role) throw new Error("Circle role change was not confirmed.");
 }
@@ -147,7 +147,7 @@ export async function updateSharedCommunityCharter(
 ): Promise<void> {
   const response = await api.request<unknown>(
     `/api/communities/${encodeURIComponent(communityId)}/charter`,
-    { method: "PATCH", body: charter, headers: auth(token) },
+    { method: "PATCH", json: charter, headers: auth(token) },
   );
   if (!isRecord(response) || response.communityId !== communityId ||
       !isRecord(response.charter) || response.charter.mission !== charter.mission ||
