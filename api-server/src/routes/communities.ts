@@ -204,9 +204,13 @@ router.get("/communities/:id/members", requireSharedCircles, requireAuth, requir
       res.status(403).json({ error: "Active Circle membership required" });
       return;
     }
+    const memberFilters: Record<string, string> = { community_id: `eq.${id.data}` };
+    if (actor.role !== "steward" && actor.role !== "curator") {
+      memberFilters.membership_status = "eq.active";
+    }
     const members = await supabase.get<MembershipRow>("community_members", {
       select: "community_id,user_id,role,membership_status,joined_at",
-      filters: { community_id: `eq.${id.data}` },
+      filters: memberFilters,
       order: { column: "joined_at", ascending: true },
       limit: 201,
     });
