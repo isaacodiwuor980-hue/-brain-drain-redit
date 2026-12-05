@@ -5,6 +5,39 @@ import { supabase } from "./supabase";
 const FIREBASE_SUBJECT_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const REQUEST_TIMEOUT_MS = 8_000;
+const MAX_NEW_FIREBASE_ACCOUNT_AGE_MS = 24 * 60 * 60 * 1000;
+const MAX_RECENT_AUTH_AGE_SECONDS = 5 * 60;
+const CLOCK_SKEW_MS = 5_000;
+
+export interface NewFirebaseAccountEligibility {
+  /** Creation time returned by Firebase Identity Toolkit, in milliseconds. */
+  accountCreatedAt?: number;
+  /** Signed Firebase auth_time claim, in Unix seconds. */
+  authTime?: number;
+}
+
+/**
+ * Only a recently created Firebase account with a recent signed-in session may
+ * receive a new Supabase shadow identity. Existing/unmapped accounts must use
+ * a separate ownership-proof process; a missing mapping is not proof of newness.
+ */
+export function isEligibleNewFirebaseAccount(
+  eligibility: NewFirebaseAccountEligibility,
+  now = Date.now(),
+): boolean {
+  const createdAt = eligibility.accountCreatedAt;
+  const authTime = eligibility.authTime;
+  const nowSeconds = Math.floor(now / 1000);
+
+  return Number.isSafeInteger(createdAt) &&
+    createdAt! > 0 &&
+    createdAt! <= now + CLOCK_SKEW_MS &&
+    now - createdAt! <= MAX_NEW_FIREBASE_ACCOUNT_AGE_MS &&
+    Number.isSafeInteger(authTime) &&
+    authTime! > 0 &&
+    authTime! <= nowSeconds + Math.ceil(CLOCK_SKEW_MS / 1000) &&
+    nowSeconds - authTime! <= MAX_RECENT_AUTH_AGE_SECONDS;
+}
 
 function identityEmail(firebaseSubject: string): string {
   const digest = createHash("sha256").update(firebaseSubject).digest("hex");
@@ -20,8 +53,12 @@ function identityEmail(firebaseSubject: string): string {
  * subject. No Firebase email, display name, or client-supplied ID is trusted
  * for account linkage. The random password is never returned or persisted.
  */
-export async function provisionFirebaseIdentity(firebaseSubject: string): Promise<string> {
-  if (!FIREBASE_SUBJECT_PATTERN.test(firebaseSubject)) {
+export async function provisionFirebaseIdentity(
+  firebaseSubject: string,
+  eligibility: NewFirebaseAccountEligibility,
+): Promise<string> {
+  if (!FIREBASE_SUBJECT_PATTERN.test(firebaseSubject) ||
+      !isEligibleNewFirebaseAccount(eligibility)) {
     throw new Error("Identity service unavailable");
   }
   if (!config.supabase.isConfigured) {
