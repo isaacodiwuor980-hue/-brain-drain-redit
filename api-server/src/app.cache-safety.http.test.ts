@@ -72,3 +72,20 @@ it("applies the auth budget to account profile edits without changing public rea
   expect(statuses.slice(0, 20).every((status) => status === 200)).toBe(true);
   expect(statuses[20]).toBe(429);
 });
+
+it("uses the auth budget only for Following feed requests", async () => {
+  const publicFeed = await fetch(`${base}/api/feed?mode=foryou`, {
+    headers: { "x-forwarded-for": "203.0.113.13" },
+  });
+  expect(publicFeed.status).toBe(200);
+
+  const statuses: number[] = [];
+  for (let index = 0; index < 21; index += 1) {
+    const response = await fetch(`${base}/api/feed?mode=following`, {
+      headers: { "x-forwarded-for": "203.0.113.14" },
+    });
+    statuses.push(response.status);
+  }
+  expect(statuses.slice(0, 20).every((status) => status === 200)).toBe(true);
+  expect(statuses[20]).toBe(429);
+});
