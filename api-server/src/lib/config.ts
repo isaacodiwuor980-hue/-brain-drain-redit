@@ -118,6 +118,11 @@ export const config = {
   redis: {
     url: readString("REDIS_URL"),
   },
+  stories: {
+    // A high-entropy secret used only by an external scheduler to invoke
+    // POST /api/internal/stories/cleanup. Never expose it to the browser.
+    cleanupSecret: readString("STORY_CLEANUP_SECRET"),
+  },
   supabase: {
     url: readString("SUPABASE_URL"),
     serviceRoleKey: readString("SUPABASE_SERVICE_ROLE_KEY"),
