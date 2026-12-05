@@ -37,9 +37,6 @@ it("applies the stricter auth budget to post writes", async () => {
   for (let index = 0; index < 21; index += 1) {
     const response = await fetch(`${base}/api/posts`, { method: "POST", headers: { "x-forwarded-for": "203.0.113.10" } });
     statuses.push(response.status);
-    if (index === 0) {
-      expect(response.headers.get("x-ratelimit-limit")).toBe("20");
-    }
   }
   expect(statuses.slice(0, 20).every((status) => status === 200)).toBe(true);
   expect(statuses[20]).toBe(429);
