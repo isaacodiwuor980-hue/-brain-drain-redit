@@ -18,8 +18,10 @@ The staging project `gscuwaoyipuujkbvdefr` was inspected directly. Its migration
 | 0036 | `20261205073232` | Seed the shared-messaging release gate disabled |
 | 0037 | `20261205073931` | Create private habits storage and service-only persistence RPCs |
 | 0038 | `20261205074334` | Add Circle metadata, membership workflow and server-only RPCs |
+| 0039 | `20261205080213` | Add durable, server-timestamped public post creation receipts and deletion tombstones |
+| 0040 | `20261205080442` | Serialize concurrent post-create retries per post ID with a transaction-scoped advisory lock |
 
-The staging `server_feature_flags` query returned all relevant flags disabled: `shared_stories_v1`, `shared_messaging_v1`, `shared_habits_v1`, `shared_communities_v1`, `shared_comments_v1`, `weighted_votes_v2`, `following_feed_v1`, `tsrg_live_v1`, and the TS(R)G phase flags.
+The staging `server_feature_flags` query returned all relevant flags disabled: `shared_stories_v1`, `shared_messaging_v1`, `shared_habits_v1`, `shared_communities_v1`, `shared_posts_v1`, `shared_comments_v1`, `weighted_votes_v2`, `following_feed_v1`, `tsrg_live_v1`, and the TS(R)G phase flags.
 
 The staging privilege check returned **false** for `anon` and `authenticated` table SELECT on `stories`, `messages`, `habits`, `communities`, and `community_members`; it returned **true** for `service_role`. The browser client must continue to use the same-origin API, not direct Supabase table access.
 
@@ -32,6 +34,7 @@ No production SQL or flags were changed. Production project metadata reports hea
 - **Messages:** feature-gated API/client integration supports text-only direct conversations. Creation is limited to existing follower relationships; history and writes re-check server-side membership; message IDs support idempotent replay. Unread counts, delivery receipts, group invitations, blocking/muting/reporting, attachments and realtime delivery are not complete.
 - **Habits:** staging now has a private account-owned schema, service-only save/delete RPCs, and an owner-scoped list API. The client syncs private records offline-first when enabled. Public review/publishing has no real moderation workflow and remains disabled.
 - **Circles:** staging now has creator/steward ownership, public/restricted join behavior, pending requests, approval, leave, role assignment, stewardship transfer and charter RPCs. The API returns public usernames rather than exposing Supabase UUIDs. The current hook and steward UI call these endpoints when enabled. Private-circle invitation flow and pagination remain incomplete.
+- **Posts:** shared post publishing is now separately gated by `SUPABASE_SHARED_POSTS_ENABLED` and `shared_posts_v1`, both false. The create route uses mapped Firebase identity, ignores the client timestamp, fingerprints the normalized payload on the server, and calls a server-only idempotent RPC. Receipts and delete tombstones prevent duplicate IDs, conflicting retries and resurrection of deleted posts; migration 0040 serializes concurrent retries. Media and Brain attachments are rejected while their secure upload/authorization paths are not enabled. The composer keeps drafts local when the release gate is off.
 - **TSRG:** weighted agreement uses Mouth=0, Lunch=1/3, House=2/3, Life=1. The live feed ranker is a bounded candidate-window heuristic, not an independent truth oracle or a proven Sybil/brigading-resistant global ranker. It does not provide globally stable ranked pagination.
 - **Story retention:** `POST /api/internal/stories/cleanup` has been added. It requires the server-only `STORY_CLEANUP_SECRET` header `x-story-cleanup-secret` and removes expired story rows/media in bounded batches. No external scheduler is configured. Abandoned uploads not attached to a story are not yet swept.
 
@@ -45,7 +48,7 @@ The current CI run must be checked against the latest PR head; previous passing 
 
 1. **Firebase/Supabase identity lifecycle:** provision and recover two real Firebase test identities, verify mapping uniqueness, shadow-user repair and fail-closed behavior. Test account deletion and identity-map cleanup.
 2. **Production database validation:** inspect the actual production migration ledger, grants, RLS, bucket configuration, backups/PITR and restore procedure through an approved read-only/controlled process before rollout. Production is unchanged.
-3. **Posts/comments/votes:** complete identity mapping and atomic ownership enforcement on all post/comment/reaction/vote paths, then run two-account API and concurrency tests. These flags remain false.
+3. **Posts/comments/votes:** post creation now has mapped ownership, durable receipts, server timestamps and concurrent retry serialization. Complete identity mapping and atomic ownership enforcement on all comment/reaction/vote paths, then run two-account API and concurrency tests. These flags remain false.
 4. **Feed/TSRG:** implement global aggregate/materialization or a carefully bounded product contract for ranking, stable cursors, anti-abuse controls, cohort/ring handling, moderation inputs and freshness. Test adversarial bursts, duplicate identities, cold starts and pagination. Do not claim current heuristic proves factual truth.
 5. **Messaging safety and lifecycle:** implement block/mute/report consent controls, invitations or group rules, per-recipient unread/read state, realtime/polling limits and message retention/export/delete. Current API is text-only and direct messages require an existing follow relationship.
 6. **Stories retention:** configure an external scheduler to call the cleanup endpoint, add safe orphan-upload cleanup, and test partial storage/DB failures and retry behavior.
