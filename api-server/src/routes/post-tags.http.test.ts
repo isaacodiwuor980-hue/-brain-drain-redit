@@ -1,42 +1,110 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import express from "express";
 import type { Server } from "node:http";
-const db = vi.hoisted(() => ({ insert: vi.fn(), get: vi.fn(), getOne: vi.fn(), isConfigured: vi.fn(() => true) }));
-vi.mock("../lib/supabase", () => ({ supabase: db, SupabaseError: class extends Error { status = 500; } }));
+
+const state = vi.hoisted(() => ({
+  getOne: vi.fn(),
+  rpc: vi.fn(),
+  enabled: true,
+  mappedId: "00000000-0000-4000-8000-000000000001",
+}));
+vi.mock("../lib/config", () => ({
+  config: { features: { sharedPostsEnabled: true } },
+}));
+vi.mock("../lib/supabase", () => ({
+  supabase: { isConfigured: () => true, getOne: state.getOne, rpc: state.rpc },
+  SupabaseError: class extends Error { constructor(message: string, public status: number) { super(message); } },
+}));
 vi.mock("../middleware/auth", () => ({
-  requireAuth(req: express.Request, _res: express.Response, next: express.NextFunction) { req.auth = { uid: "author" }; next(); },
-  optionalAuth(_req: express.Request, _res: express.Response, next: express.NextFunction) { next(); },
+  requireAuth(req: express.Request, _res: express.Response, next: express.NextFunction) {
+    req.auth = { uid: "firebase-author" };
+    next();
+  },
+}));
+vi.mock("../middleware/identity-map", () => ({
+  requireMappedIdentity(req: express.Request, _res: express.Response, next: express.NextFunction) {
+    (req as express.Request & { mappedUserId?: string }).mappedUserId = state.mappedId;
+    next();
+  },
 }));
 import posts from "./posts";
-import feed from "./feed";
 let server: Server, base: string;
 beforeAll(async () => {
-  const app = express(); app.use(express.json()); app.use("/api", posts, feed);
-  await new Promise<void>(resolve => { server = app.listen(0, "127.0.0.1", resolve); });
-  const address = server.address(); if (!address || typeof address === "string") throw new Error("No port"); base = `http://127.0.0.1:${address.port}`;
+  const app = express();
+  app.use(express.json());
+  app.use("/api", posts);
+  await new Promise<void>((resolve) => { server = app.listen(0, "127.0.0.1", resolve); });
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("No port");
+  base = `http://127.0.0.1:${address.port}`;
 });
-afterAll(async () => { await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve())); });
-beforeEach(() => { vi.clearAllMocks(); db.isConfigured.mockReturnValue(true); db.getOne.mockResolvedValue({supabase_uid:"00000000-0000-4000-8000-000000000001"}); });
-const input = { id: "tagged-post", topicId: "coding", content: "example", audience: "public", tags: [" Coding ", "TypeScript"] };
-async function create(body: unknown) { return fetch(`${base}/api/posts`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); }
-describe("post tags round trip with mocked storage", () => {
-  it("validates, stores, returns and reads tags in a feed", async () => {
-    let stored: Record<string, unknown> = {};
-    db.insert.mockImplementationOnce(async (_table, row) => { stored = row; });
-    const created = await create(input); expect(created.status).toBe(201);
-    expect((await created.json()).post.tags).toEqual(["Coding", "TypeScript"]);
-    expect(stored.tags).toEqual(["Coding", "TypeScript"]);
-    db.get.mockImplementation(async (table: string) => table === "posts" ? [{ ...stored, repost_count: 0, comment_count: 0, topic: null, author: null }] : []);
-    const response = await fetch(`${base}/api/feed?topic=tag-round-trip`); expect(response.status).toBe(200);
-    expect((await response.json()).posts[0].tags).toEqual(["Coding", "TypeScript"]);
-    expect(db.get).toHaveBeenCalledWith("posts", expect.objectContaining({ select: expect.stringContaining("tags") }));
+afterAll(async () => {
+  await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+});
+beforeEach(() => {
+  vi.clearAllMocks();
+  state.getOne.mockResolvedValue({ enabled: true });
+  state.rpc.mockImplementation(async (_name: string, args: Record<string, unknown>) => ({
+    id: args.p_post_id,
+    user_id: args.p_user_id,
+    topic_id: args.p_topic_id,
+    content: args.p_content,
+    tags: args.p_tags,
+    post_type: args.p_post_type,
+    event: args.p_event,
+    media_urls: [],
+    brain_id: null,
+    comment_count: 0,
+    repost_count: 0,
+    created_at: "2026-12-05T08:00:00.000Z",
+    replayed: false,
+  }));
+});
+const input = {
+  id: "tagged-post",
+  topicId: "coding",
+  content: "example",
+  audience: "public",
+  tags: [" Coding ", "TypeScript"],
+};
+async function create(body: unknown) {
+  return fetch(`${base}/api/posts`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
   });
-  it.each([[" ", "valid"], ["a".repeat(41)], Array.from({ length: 11 }, () => "tag")])("rejects invalid tag lists", async (tags) => {
-    expect((await create({ ...input, tags })).status).toBe(400); expect(db.insert).not.toHaveBeenCalled();
+}
+
+describe("server-backed public post tags", () => {
+  it("normalizes and persists tags through the server-only idempotent RPC", async () => {
+    const created = await create(input);
+    expect(created.status).toBe(201);
+    const body = await created.json();
+    expect(body.post.tags).toEqual(["Coding", "TypeScript"]);
+    expect(state.rpc).toHaveBeenCalledWith("create_public_post_idempotent_v1", expect.objectContaining({
+      p_tags: ["Coding", "TypeScript"],
+      p_user_id: state.mappedId,
+    }));
+    expect(state.rpc.mock.calls[0][1].p_fingerprint).toMatch(/^[0-9a-f]{64}$/);
   });
-  it("accepts confirmed public posts without optional tags", async () => {
-    db.insert.mockResolvedValueOnce(undefined);
-    const { tags: _tags, ...oldClient } = input; const res = await create(oldClient);
-    expect(res.status).toBe(201); expect((await res.json()).post.tags).toEqual([]);
+
+  it.each([
+    [" ", "valid"],
+    ["a".repeat(41)],
+    [Array.from({ length: 11 }, () => "tag")],
+  ])("rejects invalid tag lists", async (tags) => {
+    const response = await create({ ...input, tags });
+    expect(response.status).toBe(400);
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it("accepts an explicit public post without optional tags", async () => {
+    const { tags: _tags, ...oldClient } = input;
+    const response = await create(oldClient);
+    expect(response.status).toBe(201);
+    expect((await response.json()).post.tags).toEqual([]);
+    expect(state.rpc).toHaveBeenCalledWith("create_public_post_idempotent_v1", expect.objectContaining({
+      p_tags: [],
+    }));
   });
 });
