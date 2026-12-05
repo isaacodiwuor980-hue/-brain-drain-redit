@@ -145,6 +145,7 @@ export const config = {
   // have been verified for the target environment.
   features: {
     identityProvisioningEnabled: readBoolean("SUPABASE_IDENTITY_PROVISIONING_ENABLED", false),
+    sharedPostsEnabled: readBoolean("SUPABASE_SHARED_POSTS_ENABLED", false),
     sharedCommentsEnabled: readBoolean("SUPABASE_SHARED_COMMENTS_ENABLED", false),
     weightedAgreementEnabled: readBoolean("SUPABASE_WEIGHTED_AGREEMENT_ENABLED", false),
     tsrgLiveEnabled: readBoolean("SUPABASE_TSRG_LIVE_ENABLED", false),
