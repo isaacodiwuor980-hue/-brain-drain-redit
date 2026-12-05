@@ -1,0 +1,137 @@
+name: Scheduled Story media cleanup
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Environment to clean
+        required: true
+        type: choice
+        default: staging
+        options:
+          - staging
+          - production
+          - both
+
+permissions: {}
+
+jobs:
+  cleanup-staging:
+    name: Clean staging Story media
+    if: >-
+      (github.event_name == 'schedule' && vars.STORY_CLEANUP_STAGING_ENABLED == 'true') ||
+      (github.event_name == 'workflow_dispatch' && (inputs.target == 'staging' || inputs.target == 'both'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    concurrency:
+      group: brain-drain-story-cleanup-staging
+      cancel-in-progress: false
+    env:
+      STORY_CLEANUP_BASE_URL: ${{ vars.STORY_CLEANUP_STAGING_BASE_URL }}
+      STORY_CLEANUP_SECRET: ${{ secrets.STORY_CLEANUP_STAGING_SECRET }}
+    steps:
+      - name: Run bounded cleanup batches
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${STORY_CLEANUP_BASE_URL:-}" || -z "${STORY_CLEANUP_SECRET:-}" ]]; then
+            echo "::error::Configure STORY_CLEANUP_STAGING_BASE_URL and STORY_CLEANUP_STAGING_SECRET before running staging cleanup."
+            exit 1
+          fi
+          if [[ ! "$STORY_CLEANUP_BASE_URL" =~ ^https:// ]]; then
+            echo "::error::STORY_CLEANUP_STAGING_BASE_URL must use HTTPS."
+            exit 1
+          fi
+
+          base_url="${STORY_CLEANUP_BASE_URL%/}"
+          response_file="$(mktemp)"
+          trap 'rm -f "$response_file"' EXIT
+
+          for batch in $(seq 1 10); do
+            http_code="$(curl --silent --show-error --connect-timeout 10 --max-time 120 \
+              --output "$response_file" --write-out '%{http_code}' \
+              --request POST \
+              --header "x-story-cleanup-secret: $STORY_CLEANUP_SECRET" \
+              "$base_url/api/internal/stories/cleanup")"
+
+            if [[ "$http_code" != "200" ]]; then
+              echo "::error::Staging Story cleanup returned HTTP $http_code."
+              cat "$response_file"
+              exit 1
+            fi
+            jq -e 'type == "object" and (.hasMore | type == "boolean")' "$response_file" >/dev/null
+            jq '{processed, deletedStories, queuedMedia, queuedOrphanMedia, claimedJobs, completedJobs, deletedMedia, failedMedia, hasMore}' "$response_file"
+
+            if jq -e '.hasMore == false' "$response_file" >/dev/null; then
+              if jq -e '(.failedMedia // 0) > 0' "$response_file" >/dev/null; then
+                echo "::error::Staging cleanup left retryable Storage failures; inspect the job summary."
+                exit 1
+              fi
+              exit 0
+            fi
+          done
+
+          echo "::error::Staging cleanup still had more work after 10 batches."
+          exit 1
+
+  cleanup-production:
+    name: Clean production Story media
+    if: >-
+      (github.event_name == 'schedule' && vars.STORY_CLEANUP_PRODUCTION_ENABLED == 'true') ||
+      (github.event_name == 'workflow_dispatch' &&
+       vars.STORY_CLEANUP_PRODUCTION_ENABLED == 'true' &&
+       (inputs.target == 'production' || inputs.target == 'both'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    concurrency:
+      group: brain-drain-story-cleanup-production
+      cancel-in-progress: false
+    env:
+      STORY_CLEANUP_BASE_URL: ${{ vars.STORY_CLEANUP_PRODUCTION_BASE_URL }}
+      STORY_CLEANUP_SECRET: ${{ secrets.STORY_CLEANUP_PRODUCTION_SECRET }}
+    steps:
+      - name: Run bounded cleanup batches
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${STORY_CLEANUP_BASE_URL:-}" || -z "${STORY_CLEANUP_SECRET:-}" ]]; then
+            echo "::error::Configure STORY_CLEANUP_PRODUCTION_BASE_URL and STORY_CLEANUP_PRODUCTION_SECRET before enabling production cleanup."
+            exit 1
+          fi
+          if [[ ! "$STORY_CLEANUP_BASE_URL" =~ ^https:// ]]; then
+            echo "::error::STORY_CLEANUP_PRODUCTION_BASE_URL must use HTTPS."
+            exit 1
+          fi
+
+          base_url="${STORY_CLEANUP_BASE_URL%/}"
+          response_file="$(mktemp)"
+          trap 'rm -f "$response_file"' EXIT
+
+          for batch in $(seq 1 10); do
+            http_code="$(curl --silent --show-error --connect-timeout 10 --max-time 120 \
+              --output "$response_file" --write-out '%{http_code}' \
+              --request POST \
+              --header "x-story-cleanup-secret: $STORY_CLEANUP_SECRET" \
+              "$base_url/api/internal/stories/cleanup")"
+
+            if [[ "$http_code" != "200" ]]; then
+              echo "::error::Production Story cleanup returned HTTP $http_code."
+              cat "$response_file"
+              exit 1
+            fi
+            jq -e 'type == "object" and (.hasMore | type == "boolean")' "$response_file" >/dev/null
+            jq '{processed, deletedStories, queuedMedia, queuedOrphanMedia, claimedJobs, completedJobs, deletedMedia, failedMedia, hasMore}' "$response_file"
+
+            if jq -e '.hasMore == false' "$response_file" >/dev/null; then
+              if jq -e '(.failedMedia // 0) > 0' "$response_file" >/dev/null; then
+                echo "::error::Production cleanup left retryable Storage failures; inspect the job summary."
+                exit 1
+              fi
+              exit 0
+            fi
+          done
+
+          echo "::error::Production cleanup still had more work after 10 batches."
+          exit 1
