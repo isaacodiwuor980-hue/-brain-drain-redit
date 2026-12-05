@@ -22,3 +22,32 @@ it("loads personality and expert self-state with the signed-in Firebase token", 
     headers: { Authorization: "Bearer synthetic-token" },
   });
 });
+
+it("uses authenticated endpoints for profile test and expert application lifecycle", async () => {
+  mock.get.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+  mock.post.mockResolvedValueOnce({
+    ok: true, existing: false, id: "expert-1", status: "draft",
+  }).mockResolvedValueOnce({ ok: true, status: "pending_review" });
+
+  await personalityApi.get();
+  await expertsApi.me();
+  const draft = await expertsApi.submit({
+    displayName: "Member",
+    expertise: "Physics",
+    credentials: {},
+  });
+  await expertsApi.submitForReview(draft.id);
+
+  expect(mock.get).toHaveBeenNthCalledWith(1, "/api/personality", expect.objectContaining({
+    headers: { Authorization: "Bearer synthetic-token" },
+  }));
+  expect(mock.get).toHaveBeenNthCalledWith(2, "/api/experts/me", expect.objectContaining({
+    headers: { Authorization: "Bearer synthetic-token" },
+  }));
+  expect(mock.post).toHaveBeenNthCalledWith(1, "/api/experts", {
+    displayName: "Member", expertise: "Physics", credentials: {},
+  }, expect.objectContaining({ headers: { Authorization: "Bearer synthetic-token" } }));
+  expect(mock.post).toHaveBeenNthCalledWith(2, "/api/experts/expert-1/submit", undefined, expect.objectContaining({
+    headers: { Authorization: "Bearer synthetic-token" },
+  }));
+});
