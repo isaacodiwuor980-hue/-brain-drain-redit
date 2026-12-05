@@ -353,6 +353,10 @@ router.post(
       );
       if (
         !saved ||
+        typeof saved.id !== "string" ||
+        typeof saved.conversation_id !== "string" ||
+        typeof saved.sender_id !== "string" ||
+        typeof saved.content !== "string" ||
         saved.id !== parsed.data.id ||
         saved.conversation_id !== id.data ||
         saved.sender_id !== req.mappedUserId ||
