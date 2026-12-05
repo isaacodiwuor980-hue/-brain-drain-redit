@@ -55,14 +55,39 @@ describe("shared messaging client", () => {
     expect(mock.post).toHaveBeenCalledWith("/api/conversations", { recipientUsername: "person" }, expect.any(Object));
   });
   it("reads a conversation's messages and sends a stable idempotent message", async () => {
-    mock.get.mockResolvedValue({ messages: [message], source: "supabase", hasMore: false });
-    await expect(listSharedMessages("dm-abc", "firebase-token")).resolves.toEqual([message]);
+    const page = { messages: [message], source: "supabase", hasMore: false, nextCursor: null };
+    mock.get.mockResolvedValue(page);
+    await expect(listSharedMessages("dm-abc", "firebase-token")).resolves.toEqual(page);
+    expect(mock.get).toHaveBeenCalledWith("/api/conversations/dm-abc/messages", expect.objectContaining({
+      cache: "no-store",
+      headers: { Authorization: "Bearer firebase-token" },
+    }));
     mock.post.mockResolvedValue({ message, source: "supabase", replayed: true });
     await expect(sendSharedMessage("dm-abc", { id: message.id, content: "Hello" }, "firebase-token"))
       .resolves.toMatchObject({ replayed: true, message });
   });
+  it("requests an older page using the opaque cursor", async () => {
+    mock.get.mockResolvedValue({
+      messages: [],
+      source: "supabase",
+      hasMore: true,
+      nextCursor: "next-page-cursor",
+    });
+    await expect(listSharedMessages("dm-abc", "firebase-token", {
+      before: "previous-page-cursor",
+    })).resolves.toMatchObject({ hasMore: true, nextCursor: "next-page-cursor" });
+    expect(mock.get).toHaveBeenCalledWith(
+      "/api/conversations/dm-abc/messages?before=previous-page-cursor",
+      expect.objectContaining({ cache: "no-store", retries: 0 }),
+    );
+  });
   it("rejects messages whose conversation or ownership state does not match", async () => {
-    mock.get.mockResolvedValue({ messages: [{ ...message, conversationId: "other" }], source: "supabase" });
+    mock.get.mockResolvedValue({
+      messages: [{ ...message, conversationId: "other" }],
+      source: "supabase",
+      hasMore: false,
+      nextCursor: null,
+    });
     await expect(listSharedMessages("dm-abc", "firebase-token")).rejects.toThrow("Invalid shared message response");
   });
 });
