@@ -194,7 +194,7 @@ router.post(
     try {
       const recipient = await supabase.getOne<ProfileRow>("profiles", {
         select: "id,username,display_name,avatar_url",
-        filters: { username: `ilike.${parsed.data.recipientUsername.toLowerCase()}` },
+        filters: { username: `eq.${parsed.data.recipientUsername.toLowerCase()}` },
       });
       if (!recipient) {
         res.status(404).json({ error: "User not found", code: "RECIPIENT_NOT_FOUND" });
