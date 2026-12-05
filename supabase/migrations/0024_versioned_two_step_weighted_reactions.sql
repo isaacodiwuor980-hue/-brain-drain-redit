@@ -226,6 +226,13 @@ BEGIN
     RAISE EXCEPTION 'Invalid vote direction' USING ERRCODE = '22023';
   END IF;
 
+  -- Serialize reuse of one caller-scoped operation ID even if buggy clients
+  -- submit it against two different targets at the same time. This makes the
+  -- receipt lookup deterministic before the target/revision locks are acquired.
+  PERFORM pg_advisory_xact_lock(hashtextextended(
+    'weighted-vote-operation:' || p_user_id::text || ':' || p_operation_id::text, 0
+  ));
+
   -- Lock the target against concurrent deletion before the per-user revision.
   IF p_target_type = 'post' THEN
     SELECT id INTO v_post_id
