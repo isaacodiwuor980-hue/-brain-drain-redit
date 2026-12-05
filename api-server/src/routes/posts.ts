@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Router, type IRouter, type RequestHandler } from "express";
 import { z } from "zod";
 import { supabase, SupabaseError } from "../lib/supabase";
@@ -24,6 +25,10 @@ const CreatePostSchema = z.object({
       endsAt: z.number().int().positive().optional(),
       location: z.string().max(200).optional(),
     }).strict()
+    .refine((event) => event.endsAt === undefined || event.endsAt > event.startsAt, {
+      message: "Event end must be later than its start",
+      path: ["endsAt"],
+    })
     .optional(),
   mediaUrls: z.array(z.string().url().max(2000)).max(10).optional(),
   // PostgREST filters below accept only simple IDs, not filter syntax.
@@ -93,16 +98,24 @@ router.post("/posts", (_req, res, next) => { res.setHeader("Cache-Control", "no-
     return;
   }
 
-  const createdAt = new Date().toISOString();
+  const normalizedTags = (input.tags ?? []).map((tag) => tag.trim());
+  const fingerprint = createHash("sha256").update(JSON.stringify({
+    topicId: input.topicId,
+    content: input.content,
+    tags: normalizedTags,
+    postType: input.postType,
+    event: input.event ?? null,
+  })).digest("hex");
   try {
     const saved = await supabase.rpc<Record<string, unknown>>("create_public_post_idempotent_v1", {
       p_post_id: input.id,
       p_user_id: req.mappedUserId!,
       p_topic_id: input.topicId,
       p_content: input.content,
-      p_tags: input.tags ?? [],
+      p_tags: normalizedTags,
       p_post_type: input.postType,
       p_event: input.event ?? null,
+      p_fingerprint: fingerprint,
     });
     if (!saved || saved.id !== input.id || saved.user_id !== req.mappedUserId ||
         saved.topic_id !== input.topicId || typeof saved.created_at !== "string") {
