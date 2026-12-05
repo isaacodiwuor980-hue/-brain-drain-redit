@@ -359,7 +359,7 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
         }
       } catch {
         // Server status is uncertain. Hold the local reaction for review.
-        queueOfflineAction("post_reaction", { postId, reactionType }, session.uid);
+        queueOfflineAction("post_reaction", { postId, reactionType }, ownerId);
         console.warn("Reaction status needs review.");
       }
     },
