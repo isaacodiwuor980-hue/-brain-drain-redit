@@ -80,33 +80,26 @@ describe("Firebase-to-Supabase identity lookup", () => {
     expect(status).not.toHaveBeenCalled();
   });
 
-  it("provisions a verified Firebase subject when no mapping exists", async () => {
+  it("never auto-provisions unmapped accounts while the source-level release interlock is closed", async () => {
     db.getOne.mockResolvedValue(null);
-    const { req, res, next, status } = context("first-login-firebase-user");
+    settings.features.identityProvisioningEnabled = true;
+    provision.isEligibleNewFirebaseAccount.mockReturnValue(true);
+    const { req, res, next, status, json } = context("first-login-firebase-user");
     await requireMappedIdentity(req, res, next);
-    expect(provision.isEligibleNewFirebaseAccount).toHaveBeenCalledWith({
-      accountCreatedAt: req.auth?.accountCreatedAt,
-      authTime: req.auth?.authTime,
-    });
-    expect(provision.provisionFirebaseIdentity).toHaveBeenCalledWith("first-login-firebase-user", {
-      accountCreatedAt: req.auth?.accountCreatedAt,
-      authTime: req.auth?.authTime,
-    });
-    expect(req.mappedUserId).toBe(mappedId);
-    expect(next).toHaveBeenCalledOnce();
-    expect(status).not.toHaveBeenCalled();
+    expect(status).toHaveBeenCalledWith(403);
+    expect(json).toHaveBeenCalledWith({ error: "Identity mapping required" });
+    expect(provision.isEligibleNewFirebaseAccount).not.toHaveBeenCalled();
+    expect(provision.provisionFirebaseIdentity).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
   });
 
-  it("does not provision existing or unverifiable unmapped accounts", async () => {
+  it("keeps unverifiable legacy unmapped accounts blocked without suggesting a recovery link", async () => {
     db.getOne.mockResolvedValue(null);
     provision.isEligibleNewFirebaseAccount.mockReturnValue(false);
     const { req, res, next, status, json } = context("legacy-unmapped-account");
     await requireMappedIdentity(req, res, next);
     expect(status).toHaveBeenCalledWith(403);
-    expect(json).toHaveBeenCalledWith({
-      error: "Identity mapping required",
-      code: "NEW_ACCOUNT_PROVISIONING_NOT_ELIGIBLE",
-    });
+    expect(json).toHaveBeenCalledWith({ error: "Identity mapping required" });
     expect(provision.provisionFirebaseIdentity).not.toHaveBeenCalled();
     expect(next).not.toHaveBeenCalled();
   });
