@@ -1,0 +1,144 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import express from "express";
+import type { Server } from "node:http";
+
+const state = vi.hoisted(() => ({
+  enabled: true,
+  dbFlagEnabled: true,
+  rpc: vi.fn(),
+  get: vi.fn(),
+  getOne: vi.fn(),
+  mappedId: "00000000-0000-4000-8000-000000000001",
+}));
+vi.mock("../lib/config", () => ({
+  config: { features: { get sharedCommunitiesEnabled() { return state.enabled; } } },
+}));
+vi.mock("../lib/supabase", () => ({
+  supabase: { isConfigured: () => true, rpc: state.rpc, get: state.get, getOne: state.getOne },
+}));
+vi.mock("../middleware/auth", () => ({
+  requireAuth(req: express.Request, _res: express.Response, next: express.NextFunction) {
+    req.auth = { uid: "firebase-subject-123", displayName: "Circle Creator" };
+    next();
+  },
+  optionalAuth(req: express.Request, _res: express.Response, next: express.NextFunction) { next(); },
+}));
+vi.mock("../middleware/identity-map", () => ({
+  lookupMappedIdentity: vi.fn().mockResolvedValue(state.mappedId),
+  requireMappedIdentity(req: express.Request, _res: express.Response, next: express.NextFunction) {
+    (req as express.Request & { mappedUserId?: string }).mappedUserId = state.mappedId;
+    next();
+  },
+}));
+vi.mock("../middleware/server-feature-flag", () => ({
+  requireServerFeature: () => (_req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (!state.dbFlagEnabled) {
+      res.status(404).json({ code: "FEATURE_DISABLED" });
+      return;
+    }
+    next();
+  },
+}));
+import router from "./communities";
+
+let server: Server;
+let baseUrl = "";
+beforeAll(async () => {
+  const app = express();
+  app.use(express.json());
+  app.use("/api", router);
+  await new Promise<void>((resolve) => { server = app.listen(0, "127.0.0.1", resolve); });
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("No test server port");
+  baseUrl = `http://127.0.0.1:${address.port}`;
+});
+afterAll(async () => {
+  await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+});
+beforeEach(() => {
+  vi.clearAllMocks();
+  state.enabled = true;
+  state.dbFlagEnabled = true;
+});
+
+describe("shared Circle API", () => {
+  it("requires both server and database feature flags", async () => {
+    state.enabled = false;
+    let response = await fetch(`${baseUrl}/api/communities`);
+    expect(response.status).toBe(404);
+    state.enabled = true;
+    state.dbFlagEnabled = false;
+    response = await fetch(`${baseUrl}/api/communities`);
+    expect(response.status).toBe(404);
+  });
+
+  it("creates Circles using only the mapped Supabase identity", async () => {
+    state.rpc.mockResolvedValue({ id: "circle-1" });
+    state.getOne.mockImplementation(async (table: string) => {
+      if (table === "communities") return {
+        id: "circle-1", name: "Learning", description: "Shared knowledge",
+        image: null, icon: "book", member_count: 1, weekly_goal: null,
+        created_at: "2026-12-05T07:00:00.000Z", created_by: state.mappedId,
+        privacy: "public", category: null, tags: [], language: null,
+        location: null, allow_mature: false, cover_image: null,
+        charter_mission: null, charter_scope: null, is_active: true,
+      };
+      if (table === "community_members") return {
+        community_id: "circle-1", user_id: state.mappedId, role: "steward",
+        membership_status: "active", joined_at: "2026-12-05T07:00:00.000Z",
+      };
+      return null;
+    });
+    const response = await fetch(`${baseUrl}/api/communities`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+      body: JSON.stringify({ name: "Learning", description: "Shared knowledge", privacy: "public" }),
+    });
+    const body = await response.json();
+    expect(response.status).toBe(201);
+    expect(body.community).toMatchObject({ id: "circle-1", role: "steward", isJoined: true });
+    expect(state.rpc).toHaveBeenCalledWith("create_community_v1", expect.objectContaining({
+      p_user_id: state.mappedId,
+      p_privacy: "public",
+    }));
+  });
+
+  it("rejects private creation and forged role/ownership fields", async () => {
+    let response = await fetch(`${baseUrl}/api/communities`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+      body: JSON.stringify({ name: "Private Club", description: "", privacy: "private" }),
+    });
+    expect(response.status).toBe(400);
+    response = await fetch(`${baseUrl}/api/communities`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+      body: JSON.stringify({ name: "Public Club", description: "", createdBy: "attacker", role: "steward" }),
+    });
+    expect(response.status).toBe(400);
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it("maps public join, restricted request and invite-only responses", async () => {
+    state.rpc.mockResolvedValueOnce("active").mockResolvedValueOnce("pending").mockResolvedValueOnce("invite_required");
+    const call = () => fetch(`${baseUrl}/api/communities/circle-1/join`, {
+      method: "POST", headers: { authorization: "Bearer firebase-token" },
+    });
+    expect((await call()).status).toBe(200);
+    expect((await call()).status).toBe(202);
+    expect((await call()).status).toBe(403);
+  });
+
+  it("does not allow unauthorized users to approve members or change roles", async () => {
+    state.rpc.mockResolvedValue(false);
+    const denied = await fetch(`${baseUrl}/api/communities/circle-1/members/00000000-0000-4000-8000-000000000002/approve`, {
+      method: "POST", headers: { authorization: "Bearer firebase-token" },
+    });
+    expect(denied.status).toBe(403);
+    const role = await fetch(`${baseUrl}/api/communities/circle-1/members/00000000-0000-4000-8000-000000000002/role`, {
+      method: "PATCH", headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+      body: JSON.stringify({ role: "curator" }),
+    });
+    expect(role.status).toBe(403);
+  });
+});
