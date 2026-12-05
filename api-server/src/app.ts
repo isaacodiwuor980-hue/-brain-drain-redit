@@ -174,6 +174,14 @@ app.use(
   },
 );
 
+// Binary media writes have a separate, tighter shared budget. This prevents
+// the larger general auth allowance from becoming an upload bandwidth budget.
+const mediaUploadLimiter = createRateLimiter({
+  namespace: "media",
+  windowMs: config.rateLimit.windowMs,
+  max: Math.max(2, Math.round(config.rateLimit.max / 12)),
+});
+
 // A stricter limiter for ingest/error endpoints, a more lenient one for reads.
 const writeLimiter = createRateLimiter({
   namespace: "write",
@@ -224,15 +232,6 @@ app.use([
   "/api/onboarding",
 ], authLimiter);
 
-// Binary media writes have a separate, tighter shared budget. This prevents
-// the larger general auth allowance from becoming an upload bandwidth budget.
-const mediaUploadLimiter = createRateLimiter({
-  namespace: "media",
-  windowMs: config.rateLimit.windowMs,
-  max: Math.max(2, Math.round(config.rateLimit.max / 12)),
-});
-app.post("/api/me/profile-image/:kind", mediaUploadLimiter);
-app.post("/api/stories/media", mediaUploadLimiter);
 
 // The general read limiter below also covers search. Applying the same
 // limiter here would count a single search request twice.
@@ -250,6 +249,11 @@ app.use("/api", (_req, res, next) => {
 // API-wide no-store policy even in private browser caches across account
 // switching; server-side caching separately personalizes each response.
 app.use("/api", readLimiter);
+
+// Run the tighter binary-media budget after the broad read limiter so the
+// returned rate-limit headers describe the effective upload budget.
+app.post("/api/me/profile-image/:kind", mediaUploadLimiter);
+app.post("/api/stories/media", mediaUploadLimiter);
 app.use("/api", router);
 
 // Centralized error handler (body size limits, CORS rejections, etc.).
