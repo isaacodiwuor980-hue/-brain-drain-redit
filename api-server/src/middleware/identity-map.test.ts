@@ -5,7 +5,10 @@ const db = vi.hoisted(() => ({
   isConfigured: vi.fn(() => true),
   getOne: vi.fn(),
 }));
-const provision = vi.hoisted(() => ({ provisionFirebaseIdentity: vi.fn() }));
+const provision = vi.hoisted(() => ({
+  provisionFirebaseIdentity: vi.fn(),
+  isEligibleNewFirebaseAccount: vi.fn(() => true),
+}));
 const settings = vi.hoisted(() => ({ features: { identityProvisioningEnabled: true } }));
 vi.mock("../lib/supabase", () => ({ supabase: db }));
 vi.mock("../lib/identity-provisioning", () => provision);
@@ -17,7 +20,11 @@ const mappedId = "00000000-0000-4000-8000-000000000001";
 
 function context(subject?: string) {
   const req = {
-    auth: subject ? { uid: subject } : undefined,
+    auth: subject ? {
+      uid: subject,
+      accountCreatedAt: Date.now() - 60_000,
+      authTime: Math.floor(Date.now() / 1000) - 30,
+    } : undefined,
   } as Request & { mappedUserId?: string };
   const status = vi.fn().mockReturnThis();
   const json = vi.fn().mockReturnThis();
@@ -30,6 +37,7 @@ afterEach(() => {
   vi.clearAllMocks();
   db.isConfigured.mockReturnValue(true);
   provision.provisionFirebaseIdentity.mockResolvedValue(mappedId);
+  provision.isEligibleNewFirebaseAccount.mockReturnValue(true);
 });
 
 describe("Firebase-to-Supabase identity lookup", () => {
@@ -76,10 +84,31 @@ describe("Firebase-to-Supabase identity lookup", () => {
     db.getOne.mockResolvedValue(null);
     const { req, res, next, status } = context("first-login-firebase-user");
     await requireMappedIdentity(req, res, next);
-    expect(provision.provisionFirebaseIdentity).toHaveBeenCalledWith("first-login-firebase-user");
+    expect(provision.isEligibleNewFirebaseAccount).toHaveBeenCalledWith({
+      accountCreatedAt: req.auth?.accountCreatedAt,
+      authTime: req.auth?.authTime,
+    });
+    expect(provision.provisionFirebaseIdentity).toHaveBeenCalledWith("first-login-firebase-user", {
+      accountCreatedAt: req.auth?.accountCreatedAt,
+      authTime: req.auth?.authTime,
+    });
     expect(req.mappedUserId).toBe(mappedId);
     expect(next).toHaveBeenCalledOnce();
     expect(status).not.toHaveBeenCalled();
+  });
+
+  it("does not provision existing or unverifiable unmapped accounts", async () => {
+    db.getOne.mockResolvedValue(null);
+    provision.isEligibleNewFirebaseAccount.mockReturnValue(false);
+    const { req, res, next, status, json } = context("legacy-unmapped-account");
+    await requireMappedIdentity(req, res, next);
+    expect(status).toHaveBeenCalledWith(403);
+    expect(json).toHaveBeenCalledWith({
+      error: "Identity mapping required",
+      code: "NEW_ACCOUNT_PROVISIONING_NOT_ELIGIBLE",
+    });
+    expect(provision.provisionFirebaseIdentity).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
   });
 
   it("blocks an unmapped caller when provisioning cannot return a UUID", async () => {
