@@ -4,7 +4,7 @@ import type { Server } from "node:http";
 
 const state = vi.hoisted(() => ({
   config: {
-    stories: { cleanupSecret: "test-cleanup-secret" },
+    stories: { cleanupSecret: "test-cleanup-secret-with-at-least-32-bytes" },
     supabase: {
       url: "https://staging.example.supabase.co",
       serviceRoleKey: "server-only-test-key",
@@ -66,7 +66,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  state.config.stories.cleanupSecret = "test-cleanup-secret";
+  state.config.stories.cleanupSecret = "test-cleanup-secret-with-at-least-32-bytes";
   state.supabase.isConfigured.mockReturnValue(true);
   state.cleanupJobs = [{
     job_id: jobId,
@@ -93,7 +93,7 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-async function invoke(secret = "test-cleanup-secret") {
+async function invoke(secret = "test-cleanup-secret-with-at-least-32-bytes") {
   return request(`${base}/api/internal/stories/cleanup`, {
     method: "POST",
     headers: { "x-story-cleanup-secret": secret },
@@ -249,11 +249,17 @@ describe("durable Story cleanup endpoint", () => {
     );
   });
 
-  it("fails closed when the scheduler secret is not configured", async () => {
+  it("fails closed when the scheduler secret is missing or shorter than 32 bytes", async () => {
     state.config.stories.cleanupSecret = "";
-    const response = await invoke();
-    expect(response.status).toBe(503);
-    expect(await response.json()).toMatchObject({ code: "STORY_CLEANUP_NOT_CONFIGURED" });
+    const missing = await invoke();
+    expect(missing.status).toBe(503);
+    expect(await missing.json()).toMatchObject({ code: "STORY_CLEANUP_NOT_CONFIGURED" });
+
+    state.config.stories.cleanupSecret = "short-secret";
+    const short = await invoke("short-secret");
+    expect(short.status).toBe(503);
+    expect(await short.json()).toMatchObject({ code: "STORY_CLEANUP_NOT_CONFIGURED" });
+
     expect(state.supabase.rpc).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
   });
