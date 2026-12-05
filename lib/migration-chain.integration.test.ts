@@ -36,6 +36,16 @@ async function migrations() {
   return Promise.all(names.map(async name => ({ name, sql: await readFile(`supabase/migrations/${name}`, "utf8") })));
 }
 describe("complete local migration chain (no vector)", () => {
+  it("uses unique, increasing migration version prefixes", async () => {
+    const names = (await readdir("supabase/migrations")).filter(n => /^\d+.*\.sql$/.test(n));
+    const versions = names.map((name) => {
+      const version = /^(\d+)_/.exec(name)?.[1];
+      if (!version) throw new Error(`Migration filename has no numeric version prefix: ${name}`);
+      return Number(version);
+    });
+    expect(new Set(versions).size).toBe(versions.length);
+    expect(versions).toEqual([...versions].sort((a, b) => a - b));
+  });
   it("applies each migration in order on a fresh database", async () => {
     const db = await freshDb();
     try {
