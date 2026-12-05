@@ -15,7 +15,7 @@
  * /onboarding) for first-time users. Restart-able: if the user abandons
  * mid-flow and returns, they resume from their last completed step.
  */
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
@@ -54,8 +54,18 @@ interface OnboardingFlowProps {
   onSkip?: () => void;
 }
 
+function createOnboardingOperationId(): string {
+  if (typeof globalThis.crypto?.randomUUID !== "function") {
+    throw new Error("Secure operation IDs are unavailable in this browser.");
+  }
+  return globalThis.crypto.randomUUID();
+}
+
 export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
   const { toast } = useToast();
+  // Retain the same idempotency key while a transition result is uncertain.
+  // This lets the server replay a committed step after a lost HTTP response.
+  const pendingOperationIdsRef = useRef(new Map<string, string>());
   const [phase, setPhase] = useState<Phase>("loading");
   const [state, setState] = useState<OnboardingState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -106,10 +116,24 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
   // ----- Advance to next step ---------------------------------------------
   const advance = useCallback(async (nextStep: OnboardingStep, scratch?: Record<string, unknown>) => {
     if (!state) return;
+    const operationKey = `${state.revision}:${nextStep}`;
+    let operationId = pendingOperationIdsRef.current.get(operationKey);
+    try {
+      operationId ??= createOnboardingOperationId();
+      pendingOperationIdsRef.current.set(operationKey, operationId);
+    } catch (error) {
+      toast({
+        title: "Secure save unavailable",
+        description: error instanceof Error ? error.message : "Reload in a secure browser context before continuing.",
+        variant: "destructive",
+      });
+      return;
+    }
     setPhase("submitting");
     try {
-      await onboardingApi.advance(nextStep, state.revision, scratch ?? {});
+      await onboardingApi.advance(nextStep, state.revision, operationId, scratch ?? {});
       const s = await onboardingApi.get();
+      pendingOperationIdsRef.current.delete(operationKey);
       setState(s);
       if (s.currentStep === "done") {
         onComplete?.();
@@ -128,6 +152,7 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
       if (latest) {
         setState(latest);
         if (latest.currentStep === nextStep && latest.revision > state.revision) {
+          pendingOperationIdsRef.current.delete(operationKey);
           if (latest.currentStep === "done") {
             onComplete?.();
             return;
@@ -137,6 +162,9 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
           return;
         }
         if (latest.revision !== state.revision || latest.currentStep !== state.currentStep) {
+          // Another session moved the checkpoint. Do not reuse this operation
+          // against the newly-loaded revision.
+          pendingOperationIdsRef.current.delete(operationKey);
           setProfileScratch({
             displayName: typeof latest.scratch.displayName === "string" ? latest.scratch.displayName : "",
             bio: typeof latest.scratch.bio === "string" ? latest.scratch.bio : "",
@@ -146,6 +174,13 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
             setInterestsScratch(interests.filter((item): item is string => typeof item === "string"));
           }
         }
+      }
+      // A definite validation/intent conflict did not commit this operation.
+      // Drop its key so a corrected payload uses a fresh id. When the state
+      // could not be fetched, keep the key for a safe retry of the same intent.
+      if (latest && latest.revision === state.revision && err instanceof ApiError &&
+          (err.status === 400 || err.status === 409)) {
+        pendingOperationIdsRef.current.delete(operationKey);
       }
       setPhase("step");
       const msg = err instanceof ApiError
