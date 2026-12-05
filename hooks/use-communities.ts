@@ -129,38 +129,50 @@ export function useCommunities() {
     onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
   });
 
-  const { mutateAsync: approveJoinRequest } = useMutation<void, Error, { communityId: string; memberId: string }>({
+  const { mutateAsync: approveMember } = useMutation<void, Error, { communityId: string; memberId: string }>({
     mutationFn: async ({ communityId, memberId }) => {
-      if (!sharedMode) throw new Error("Circle membership approval requires a server-backed Circle and authenticated steward.");
+      if (!sharedMode) throw new Error("Circle membership approval is temporarily unavailable.");
       await approveSharedCommunityMember(communityId, memberId, await authToken());
     },
     onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
   });
+  const approveJoinRequest = (communityId: string, memberId?: string) => {
+    if (!memberId) return Promise.reject(new Error("Choose a pending member before approving the request."));
+    return approveMember({ communityId, memberId });
+  };
 
-  const { mutateAsync: setRole, isPending: isSettingRole } = useMutation<void, Error, {
+  const { mutateAsync: changeMemberRole, isPending: isSettingRole } = useMutation<void, Error, {
     communityId: string; memberId: string; role: "curator" | "contributor" | "observer";
   }>({
     mutationFn: async ({ communityId, memberId, role }) => {
-      if (!sharedMode) throw new Error("Circle role changes require a server-backed Circle and authenticated steward.");
+      if (!sharedMode) throw new Error("Circle role changes are temporarily unavailable.");
       await setSharedCommunityRole(communityId, memberId, role, await authToken());
     },
     onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
   });
+  const setRole = (args: { communityId: string; role: "curator" | "contributor" | "observer"; memberId?: string }) => {
+    if (!args.memberId) return Promise.reject(new Error("Select a Circle member before changing their role."));
+    return changeMemberRole({ communityId: args.communityId, memberId: args.memberId, role: args.role });
+  };
 
-  const promoteToCurator = (communityId: string, memberId: string) =>
+  const promoteToCurator = (communityId: string, memberId?: string) =>
     setRole({ communityId, memberId, role: "curator" });
-  const demoteToContributor = (communityId: string, memberId: string) =>
+  const demoteToContributor = (communityId: string, memberId?: string) =>
     setRole({ communityId, memberId, role: "contributor" });
-  const makeObserver = (communityId: string, memberId: string) =>
+  const makeObserver = (communityId: string, memberId?: string) =>
     setRole({ communityId, memberId, role: "observer" });
 
-  const { mutateAsync: transferStewardship } = useMutation<void, Error, { communityId: string; memberId: string }>({
+  const { mutateAsync: transferMemberStewardship } = useMutation<void, Error, { communityId: string; memberId: string }>({
     mutationFn: async ({ communityId, memberId }) => {
-      if (!sharedMode) throw new Error("Stewardship transfer requires a server-backed Circle.");
+      if (!sharedMode) throw new Error("Stewardship transfer is temporarily unavailable.");
       await transferSharedCommunityStewardship(communityId, memberId, await authToken());
     },
     onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
   });
+  const transferStewardship = (communityId: string, memberId?: string) => {
+    if (!memberId) return Promise.reject(new Error("Select an active member to receive stewardship."));
+    return transferMemberStewardship({ communityId, memberId });
+  };
 
   const { mutateAsync: updateCharter } = useMutation<void, Error, { communityId: string; mission: string; scope: string }>({
     mutationFn: async ({ communityId, mission, scope }) => {
