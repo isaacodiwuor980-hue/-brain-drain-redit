@@ -23,6 +23,15 @@ function auth(token: string) {
   if (!token.trim()) throw new Error("Sign in before changing Circle membership.");
   return { Authorization: `Bearer ${token}` };
 }
+export interface SharedCircleMember {
+  username: string;
+  displayName: string;
+  avatarUrl?: string;
+  role: string;
+  membershipStatus: "active" | "pending";
+  joinedAt: number;
+}
+
 export function isSharedCommunitiesFeatureDisabled(error: unknown): boolean {
   return error instanceof ApiError &&
     error.status === 404 &&
@@ -84,30 +93,51 @@ export async function leaveSharedCommunity(communityId: string, token: string): 
   return response.left;
 }
 
-export async function approveSharedCommunityMember(communityId: string, memberId: string, token: string): Promise<void> {
+export async function listSharedCommunityMembers(communityId: string, token: string): Promise<SharedCircleMember[]> {
+  const response = await api.get<unknown>(
+    `/api/communities/${encodeURIComponent(communityId)}/members`,
+    { cache: "no-store", retries: 0, headers: auth(token) },
+  );
+  if (!isRecord(response) || response.source !== "supabase" || !Array.isArray(response.members)) {
+    throw new Error("Invalid Circle member list response.");
+  }
+  const members = response.members;
+  for (const member of members) {
+    if (!isRecord(member) || typeof member.username !== "string" ||
+        typeof member.displayName !== "string" ||
+        typeof member.role !== "string" ||
+        (member.membershipStatus !== "active" && member.membershipStatus !== "pending") ||
+        typeof member.joinedAt !== "number" || !Number.isFinite(member.joinedAt)) {
+      throw new Error("Invalid Circle member record.");
+    }
+  }
+  return members as unknown as SharedCircleMember[];
+}
+
+export async function approveSharedCommunityMember(communityId: string, memberUsername: string, token: string): Promise<void> {
   const response = await api.post<unknown>(
-    `/api/communities/${encodeURIComponent(communityId)}/members/${encodeURIComponent(memberId)}/approve`,
+    `/api/communities/${encodeURIComponent(communityId)}/members/${encodeURIComponent(memberUsername)}/approve`,
     {}, { headers: auth(token) },
   );
   if (!isRecord(response) || response.approved !== true) throw new Error("Circle membership approval was not confirmed.");
 }
 
 export async function setSharedCommunityRole(
-  communityId: string, memberId: string, role: "curator" | "contributor" | "observer", token: string,
+  communityId: string, memberUsername: string, role: "curator" | "contributor" | "observer", token: string,
 ): Promise<void> {
   const response = await api.request<unknown>(
-    `/api/communities/${encodeURIComponent(communityId)}/members/${encodeURIComponent(memberId)}/role`,
+    `/api/communities/${encodeURIComponent(communityId)}/members/${encodeURIComponent(memberUsername)}/role`,
     { method: "PATCH", body: { role }, headers: auth(token) },
   );
   if (!isRecord(response) || response.role !== role) throw new Error("Circle role change was not confirmed.");
 }
 
 export async function transferSharedCommunityStewardship(
-  communityId: string, memberId: string, token: string,
+  communityId: string, memberUsername: string, token: string,
 ): Promise<void> {
   const response = await api.post<unknown>(
     `/api/communities/${encodeURIComponent(communityId)}/transfer-stewardship`,
-    { memberId }, { headers: auth(token) },
+    { memberUsername }, { headers: auth(token) },
   );
   if (!isRecord(response) || response.transferred !== true) throw new Error("Stewardship transfer was not confirmed.");
 }
