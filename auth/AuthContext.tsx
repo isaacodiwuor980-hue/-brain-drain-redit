@@ -536,17 +536,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } else {
         const services = await getFirebaseServices();
         const currentUser = services.auth.currentUser;
-        if (!currentUser || currentUser.uid !== user.uid || !stillCurrent()) {
+        const belongsToCurrentSession = () =>
+          Boolean(
+            currentUser &&
+            currentUser.uid === user.uid &&
+            services.auth.currentUser === currentUser &&
+            stillCurrent(),
+          );
+        if (!belongsToCurrentSession()) {
           throw new Error("Your session changed before the profile could be saved.");
         }
-        const token = await currentUser.getIdToken();
+        const token = await currentUser!.getIdToken();
+        if (!belongsToCurrentSession()) {
+          throw new Error("Your session changed before the profile could be saved.");
+        }
         const response = await api.request<{ profile: UserProfile }>("/api/me/profile", {
           method: "PATCH",
           headers: { Authorization: `Bearer ${token}` },
           json: data,
           timeoutMs: 10_000,
         });
-        if (!stillCurrent()) throw new Error("Your session changed during the profile save; its result may be uncertain.");
+        if (!belongsToCurrentSession()) {
+          throw new Error("Your session changed during the profile save; its result may be uncertain.");
+        }
         updatedProfile = response.profile;
       }
       if (!stillCurrent()) throw new Error("Your session changed during the profile save; its result may be uncertain.");
