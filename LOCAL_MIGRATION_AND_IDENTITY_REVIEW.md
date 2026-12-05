@@ -1,53 +1,50 @@
 # Release branch update — 5 December 2026
 
-> **Current, verified status.** This section supersedes conflicting "not inspected/no migrations applied" statements in the historical preliminary review below. Earlier sections remain for traceability and describe the state at the time they were written; do not use them as the current staging snapshot.
+> **Current, verified status.** This section supersedes conflicting historical claims below. Older addenda remain for traceability; use this section and the dated 2026-12-05 audit notes for the current staging state.
 
 ## Current Supabase state
 
-The staging project `gscuwaoyipuujkbvdefr` was inspected directly. Its migration ledger contains the release migrations **0029–0038**:
+### Staging — `BRAIN-DRAIN-STAGING` (`gscuwaoyipuujkbvdefr`)
 
-| Migration | Applied staging version | Purpose |
+The project reports `ACTIVE_HEALTHY` on PostgreSQL 17.12 in `eu-west-1`. Its live migration ledger was read directly and extends through `20261205093255`. The important later records are:
+
+| Ledger version | Recorded migration name | Repository equivalent / status |
 | --- | --- | --- |
-| 0029 | `20261204144611` | Revoke browser grants from server-owned scoring/analytics tables |
-| 0030 | `20261204144724` | Fix conversation participant self-join, membership checks and recursive RLS |
-| 0031 | `20261204145221` | Restrict profile reads to approved public columns |
-| 0032 | `20261204145444` | Make public-schema access API-only |
-| 0033 | `20261204145827` | Move the conversation SECURITY DEFINER helper to the private schema |
-| 0034 | `20261204150205` | Create server-only Stories tables and private media bucket |
-| 0035 | `20261204151050` | Optimize message-membership RLS init-plan evaluation |
-| 0036 | `20261205073232` | Seed the shared-messaging release gate disabled |
-| 0037 | `20261205073931` | Create private habits storage and service-only persistence RPCs |
-| 0038 | `20261205074334` | Add Circle metadata, membership workflow and server-only RPCs |
-| 0039 | `20261205080213` | Add durable, server-timestamped public post creation receipts and deletion tombstones |
-| 0040 | `20261205080442` | Serialize concurrent post-create retries per post ID with a transaction-scoped advisory lock |
-| 0041 | `20261205081318` | Add revision-checked onboarding state transitions and idempotent start |
-| 0042 | `20261205084556` | Reject missing or malformed onboarding JSON using NULL-safe validation |
-| 0043 | `20261205085045` | Commit onboarding display name and bio to profiles in the same transaction |
-| 0044 | `20261205090344` | Generate collision-resistant fallback profile usernames on Auth user creation |
-| 0045 | `20261205090501` | Preserve 120 bits of UUID entropy in generated usernames within 32 characters |
-| 0046 | `20261205091013` | Atomically delete expired Stories while enqueueing a durable media cleanup outbox |
-| 0047 | `20261205091040` | Enforce one active expert application per user (staging ledger name remains `0046_expert_application_uniqueness`; repository prefix was advanced to keep the migration sequence unique) |
+| `20261205091013` | `0046_story_media_cleanup_outbox` | Branch `0046_story_media_cleanup_outbox.sql`; applied |
+| `20261205091040` | `0046_expert_application_uniqueness` | Branch `0047_expert_application_uniqueness.sql`; applied; the partial unique index exists on `public.experts(user_id)` for active application statuses |
+| `20261205092016` | `0048_story_owner_delete_cleanup_outbox` | Branch `0048_story_owner_delete_cleanup_outbox.sql`; applied |
+| `20261205092152` | `0049_fix_story_owner_delete_media_path_regex` | Branch `0049_fix_story_owner_delete_media_path_regex.sql`; applied |
+| `20261205093255` | `0048_auth_profile_username_collision_fallback` | The live `public.handle_new_user()` definition matches branch `0051_auth_profile_username_collision_fallback.sql`; already present under this earlier ledger name |
 
-## Pending forward migrations on PR #18 — not applied to staging or production
+Supabase's 14-digit `version` value is the migration identity; the four-digit prefix within a recorded migration `name` is only part of that name. Earlier migrations in staging have repeated name prefixes because repository files were renumbered after application. Do not reapply an equivalent migration solely because its branch filename now has a different four-digit prefix.
 
-The following SQL files are present on the release branch after the observed staging ledger through 0047. They were **not executed** during this continuation and must be reviewed against the live migration ledger before any apply:
+The staging `handle_new_user()` trigger function was inspected directly. It is `SECURITY DEFINER`, owned by `postgres`, uses `search_path = pg_catalog, public`, and its execute ACL is limited to `postgres` and `service_role`. Its definition matches the current branch's collision-safe username fallback. The expert-application partial unique index also exists. These are **already present in staging**.
 
-| Branch migration | Purpose |
-| --- | --- |
-| `0048_story_owner_delete_cleanup_outbox.sql` | Route owner-initiated Story deletion through the durable media cleanup outbox; validates all owner-scoped media paths before deleting metadata. |
-| `0049_fix_story_owner_delete_media_path_regex.sql` | Corrects the owner-delete media path regular expression. |
-| `0051_auth_profile_username_collision_fallback.sql` | Prevents a duplicate user-supplied username from aborting Firebase-linked Supabase Auth profile creation; falls back to a UUID-derived username. |
-| `0052_story_upload_registry_and_cleanup_leases.sql` | Registers uploads before Storage writes, discovers abandoned/unattached uploads after the configured age, and leases cleanup jobs using claim tokens. |
-| `0053_atomic_story_publication_consumes_uploads.sql` | Publishes Story metadata and consumes every referenced upload registry row in one transaction, serializing against the orphan sweeper. |
+### Pending forward migrations
 
-There is intentionally no branch migration numbered `0050`: two un-applied files had collided on that version and were separated into unique versions. The current branch sequence is unique and numerically ordered. **Do not mark these five migrations as staging-applied merely because CI passes.**
+Only the following two branch migrations are missing from the staging ledger, and their expected database objects are absent:
 
+| Branch migration | Purpose | Direct staging evidence |
+| --- | --- | --- |
+| `0052_story_upload_registry_and_cleanup_leases.sql` | Register uploads, discover aged orphan uploads, and lease cleanup work with claim tokens | `public.story_media_upload_registry` absent; `story_media_cleanup_jobs.claim_token` and `claimed_until` absent |
+| `0053_atomic_story_publication_consumes_uploads.sql` | Publish Story metadata and consume registered uploads in the same transaction, serialized against the orphan sweeper | `create_shared_story_with_registered_uploads_v1(...)` absent |
 
-The staging `server_feature_flags` query returned all relevant flags disabled: `shared_stories_v1`, `shared_messaging_v1`, `shared_habits_v1`, `shared_communities_v1`, `shared_posts_v1`, `shared_comments_v1`, `weighted_votes_v2`, `following_feed_v1`, `tsrg_live_v1`, and the TS(R)G phase flags.
+The branch migration `0051_auth_profile_username_collision_fallback.sql` is **not a new staging change**: its function definition is already recorded under staging ledger name `0048_auth_profile_username_collision_fallback`. Verify production's function definition and migration state before applying anything there. Do not infer application from branch filenames or CI success.
 
-The staging privilege check returned **false** for `anon` and `authenticated` table SELECT on `stories`, `messages`, `habits`, `communities`, and `community_members`; it returned **true** for `service_role`. The browser client must continue to use the same-origin API, not direct Supabase table access.
+### Staging security and feature-gate audit
 
-No production SQL or flags were changed. Production project metadata reports healthy, but a reliable production migration-ledger/privilege inspection was not completed. Do not apply or merge migrations to production based only on the project metadata response.
+- All **18** rows in `public.server_feature_flags` are disabled; the query returned no enabled flags.
+- The public-table privilege audit found **zero** direct table privileges for `anon` or `authenticated`; `service_role` had 338 table privilege entries.
+- No public-schema `SECURITY DEFINER` function was executable by `anon` or `authenticated`.
+- Supabase Advisor checks completed with **zero critical and zero warning findings**. Informational findings remain: 30 RLS-enabled tables with no policies, two unindexed foreign keys (`communities.created_by` and `habits.reviewer_id`), and 77 unused-index notices. The no-policy findings are not evidence of browser exposure by themselves because browser roles have no direct public-table grants. Review these alongside API authorization; do not drop unused indexes based only on low-traffic staging usage.
+- `public.habits` exists with RLS enabled. The identity map and key user-owned feature tables had no real user rows at inspection time; this is not a substitute for two-account authorization tests.
+- All checks above were read-only. No schema, rows, Storage objects or feature flags were changed.
+
+### Production — `BRAIN DRAIN REDIT` (`reemwkxwtchqsjjmtjuh`)
+
+Project metadata reports `ACTIVE_HEALTHY` on PostgreSQL 17.11, but the production database data plane remains **unverified**. Migration listing and read-only SQL requests timed out; Advisor checks reported unavailable/hibernated. No production SQL, migration, feature flag or data changes were made. Do not infer production parity from project metadata alone.
+
+## Implemented on the current release branch
 
 ## Implemented on the current release branch
 
@@ -77,24 +74,24 @@ Post-test checks found **zero** persisted staging Auth users, profiles, identity
 
 ## Release gates that must remain off
 
-All remote features above remain disabled until staging integration tests run using two real, separate Firebase-authenticated accounts and verify their Supabase identity mappings, ownership boundaries, and end-to-end behavior. Do not infer deployment readiness from unit tests or mocked route tests.
+All shared feature gates remain disabled in staging. This includes Stories, messaging, Habits, Circles, shared posts/comments, weighted votes, following feed and live TSRG. The identity-provisioning environment gate also defaults to false. Do not enable these features until deployed integration tests use two independent Firebase-authenticated accounts and verify their Supabase mappings, ownership boundaries and end-to-end behavior.
 
-The current CI run must be checked against the latest PR head; previous passing results do not attest to later commits. The CI browser suite currently builds a local-only app and therefore does not verify the remote Supabase features.
+The GitHub browser suite runs local application mode and does not prove live Firebase/Supabase integration. Always check the current PR head's CI result rather than relying on an earlier passing commit.
 
 ## Remaining blockers before production
 
-1. **Firebase/Supabase identity lifecycle:** provision and recover two real Firebase test identities, verify mapping uniqueness, shadow-user repair and fail-closed behavior. Test account deletion and identity-map cleanup.
-2. **Production database validation:** inspect the actual production migration ledger, grants, RLS, bucket configuration, backups/PITR and restore procedure through an approved read-only/controlled process before rollout. Production is unchanged.
-3. **Posts/comments/votes:** post creation now has mapped ownership, durable receipts, server timestamps and concurrent retry serialization. Comment lifecycle and weighted-vote RPCs have passed rollback-only staging transaction tests, but real two-account HTTP/API tests and complete production-path integration remain outstanding. These flags remain false.
-4. **Feed/TSRG:** implement global aggregate/materialization or a carefully bounded product contract for ranking, stable cursors, anti-abuse controls, cohort/ring handling, moderation inputs and freshness. Test adversarial bursts, duplicate identities, cold starts and pagination. Do not claim current heuristic proves factual truth.
-5. **Messaging safety and lifecycle:** implement block/mute/report consent controls, invitations or group rules, per-recipient unread/read state, realtime/polling limits and message retention/export/delete. Current API is text-only and direct messages require an existing follow relationship.
-6. **Stories retention:** review and apply pending migrations 0048/0049/0051/0052/0053 in the correct environment after confirming its ledger; configure an external scheduler to call the cleanup endpoint; and exercise upload/publish/delete races plus partial Storage/DB failures through deployed HTTP integration. The base 0046 outbox was rollback-only staging-tested; the new owner-delete, upload registry, lease and atomic-publication migrations have not been applied to staging or production.
-7. **Circles:** implement private invitation flow, complete member pagination, pending-request and steward-transfer edge cases, and run multi-account authorization tests. The current private-circle creation path is intentionally rejected.
-8. **Habits moderation:** build a real reviewer assignment/audit flow before enabling `in_review` or publishing. Personal completion logs and private habits are supported separately; no client-supplied reviewer identity may be trusted.
-9. **Account lifecycle:** implement user export, delete/deactivation, retention, storage cleanup, consent and audit trails consistently across Supabase tables, Storage and Firebase Auth.
-10. **Operational readiness:** verify secrets, production rate limits, cross-instance Redis behavior, monitoring/alerts, backup restore, rollback steps, and external scheduler configuration.
+1. **Real Firebase/Supabase identity lifecycle:** test first-login provisioning and recovery with two real Firebase test accounts; verify profile bootstrap, mapping uniqueness, shadow-user recovery, and cross-account data isolation. Keep provisioning disabled until complete.
+2. **Production database validation:** inspect the production migration ledger, function definitions/ACLs, schema, grants, RLS, Storage bucket settings, backups/PITR and restore procedure. The production data plane was unavailable during this audit.
+3. **Posts/comments/weighted votes:** the API, UI hooks and idempotent server writes exist behind disabled gates; legacy direct reactions remain unavailable. Complete two-account HTTP/E2E, concurrency, cross-device reconciliation and live ACL tests before activation.
+4. **Feed/TSRG:** ranking currently scores a bounded chronological candidate window, not globally materialized ranked pages. Define stable cursor semantics and test aggregation completeness, brigading, identity rings, moderation, blocking/muting, cold starts and load. Do not describe the score as a truth detector.
+5. **Messaging:** limited text-only direct messaging is implemented behind a gate and requires an existing follow relationship. Complete unread/read state, delivery receipts, group invitations, block/mute/report controls, pagination, realtime/transport and export/deletion before calling it a complete messaging system.
+6. **Stories retention:** staging already contains owner-delete cleanup, regex repair and Auth username fallback; only migrations 0052 and 0053 remain pending there. Verify production independently, apply the two pending migrations through the controlled migration process, configure the external scheduler and test Storage failure/retry and cross-device publication.
+7. **Circles:** core membership and steward operations exist; private invitations, full member pagination and all role-transfer edge cases still need work and two-account tests.
+8. **Habits moderation:** private storage/sync exists, but a trusted reviewer-assignment and audit workflow does not. Do not allow review/publication transitions without server-authorized reviewers.
+9. **Account lifecycle:** implement and test export, account deletion/deactivation, retention, and erasure across Firebase Auth, Supabase rows, Storage, logs, analytics, caches and backups.
+10. **Operations:** verify deployed secrets/environment, proxy-aware rate limiting, cross-instance Redis, observability/alerts, scheduler monitoring, backups, restore, rollback and incident procedures.
 
-**Release decision:** PR #18 remains a draft. Do not mark ready, merge, deploy, or turn on feature gates until the latest full CI passes and the above identity/integration/production controls are evidenced. The live CI E2E suite currently exercises local-only mode, not the remote features described above.
+**Release decision:** PR #18 remains a draft. Do not mark ready, merge, deploy or enable feature gates until the current full CI is green and live identity, production database and operational controls are evidenced.
 
 ---
 
@@ -199,31 +196,31 @@ All public tables returned by the staging schema inspection had RLS enabled. The
 
 ### Identity and route status from current branch
 
-Static inspection of this release branch confirms mapped Supabase UUID ownership on the main protected API paths:
+Static inspection of this release branch confirms mapped Supabase UUID ownership across the main protected API paths:
 
-- `posts.ts` uses mapped identity for idempotent post creation; the legacy direct reaction route returns 503.
-- `comments.ts`, `topics.ts`, `discover.ts`, `experts.ts`, `onboarding.ts`, `mentors.ts`, `recall.ts`, `brains.ts`, and `vote-state-v2.ts` use the trusted mapping resolver or mapped-identity guard for protected reads/writes.
-- `skills.ts` resolves mapped UUID ownership; migration 0014 defines the author column. Publishing/reviewer claims remain unavailable until reviewer authority is verified.
-- `habits.ts` uses mapped identity and private service-only RPCs; migration 0037 defines the server-only table. Verify live schema/ACL parity before enabling its feature.
-- `communities.ts` uses mapped identity and server-owned membership RPCs; private-circle invitation remains unimplemented.
-- `stories.ts` uses mapped identity on feature-gated writes and has upload/list/create/view/delete routes. The client still stores Stories locally and does not consume the shared APIs.
+- `posts.ts` uses mapped identity for idempotent post creation; legacy direct `/posts/:id/react` writes return 503.
+- `comments.ts`, `topics.ts`, `discover.ts`, `experts.ts`, `onboarding.ts`, `mentors.ts`, `recall.ts`, `brains.ts` and `vote-state-v2.ts` use trusted identity mapping or mapped-identity middleware for protected access.
+- `skills.ts` resolves mapped ownership; migration 0014 defines the author column. Public publishing/reviewer claims remain unavailable until reviewer authority is implemented.
+- `habits.ts` uses mapped identity and private RPCs; staging confirms the Habits table exists with RLS enabled.
+- `communities.ts` uses mapped identity and server-owned membership RPCs; private invitations and full pagination remain incomplete.
+- `stories.ts` and `messages.ts` are mounted, feature-gated APIs with matching client hooks. Stories support shared list/upload/create/view calls when enabled. Messaging supports text-only direct conversations when enabled.
 - Public feed reads remain anonymous-capable. Personalized/following feed and live TSRG require explicit deployment and database gates.
 
-The identity resolver can create a protected Supabase Auth shadow user on first verified Firebase login, but only when `SUPABASE_IDENTITY_PROVISIONING_ENABLED=true`; it defaults to false. Unit tests cover its main branches. The staging inspection recorded zero identity-map rows at that point. There is still no completed deployed test with two independent Firebase accounts, including partial-provision recovery, profile bootstrap and proof that one account cannot access another's Supabase-owned rows.
+Trusted first-login provisioning is implemented in `api-server/src/lib/identity-provisioning.ts` and `api-server/src/middleware/identity-map.ts`, backed by migration 0026's service-only `provision_firebase_identity(text)` RPC. It creates a restricted Supabase Auth shadow user for the exact verified Firebase subject. Provisioning only runs when `SUPABASE_IDENTITY_PROVISIONING_ENABLED=true`, which defaults to false. Unit tests cover initial creation, recovery from an uncertain duplicate-create response, malformed subjects and fail-closed errors. Staging still has no real Firebase identity-map entries, and there is no deployed two-account proof of first-login, partial-provision recovery, profile bootstrap and cross-account ownership isolation.
 
 ### Remaining release blockers
 
-1. **Real identity provisioning and account ownership.** Configure the Firebase Admin/API environment safely, verify real Firebase ID-token validation, first-login shadow-user creation, duplicate-create recovery, profile bootstrap, mapping uniqueness and two-account ownership boundaries. Keep the provisioning flag false until this test passes.
-2. **Posts, comments and weighted votes.** Post creation and comment lifecycle endpoints use mapped identity and server RPCs. The versioned weighted-vote API and post/comment UI hooks are implemented, with revision checks, idempotency IDs and remove-then-select semantics. The legacy direct reaction route remains unavailable. All shared-post/comment/vote gates remain off pending real-account tests of create/edit/delete/restore, concurrent writes, cross-device reconciliation, visibility/target authorization and live database ACLs. The v2 weighted-vote route currently does not enforce a five-minute recent-auth check; decide and implement an explicit session-freshness policy before activation.
-3. **TSRG semantics and pagination.** The scale is Mouth 0.00, Lunch 0.33, House 0.67, Life 1.00. The live server ranker scores one bounded chronological candidate page, not a globally materialized feed; its cursor remains chronological. It is a ranking heuristic, not a truth detector or proven anti-Sybil system. Do not enable until stable page semantics, aggregate completeness, load behavior, brigading, identity rings, block/mute/moderation and independent-user tests pass.
-4. **Stories client and retention.** The server APIs exist, but `hooks/use-stories.ts` and `StoriesBar.tsx` still use IndexedDB and local data URLs, so shared/cross-device Stories are not delivered. Pending forward migrations 0048/0049/0051/0052/0053 add owner-delete cleanup, regex repair, Auth username fallback, upload registry/claim-token leases and atomic publish-vs-orphan-sweep serialization. These five migrations are pending and must be reconciled against the live migration ledger before apply. Configure and test an external cleanup scheduler and deployed Storage failure/retry behavior. Keep the shared-Stories gate off.
-5. **Cloud messaging.** Message UI remains local-only. Conversation membership/message RLS groundwork is hardened in staging, but no cloud conversation/create/invite/send/list API or cross-device UI exists. Do not advertise delivered messages.
-6. **Circles.** Core public/restricted create/join/leave/member-approval/role-transfer RPCs and routes exist. Private invitation flows, member pagination beyond the current bounded page and full steward/curator edge-case tests remain incomplete. Keep the Circle gate off.
-7. **Habits moderation.** Private habit storage and private save/delete RPCs are defined by migration 0037. A trusted reviewer assignment/audit workflow is not implemented. Do not allow `in_review` or `published` transitions until server-authorized reviewer assignment and audit trails exist.
-8. **Account lifecycle and privacy.** Export, deletion, retention and erasure across Firebase Auth, Supabase profiles/posts/media/reactions/comments, analytics, logs, caches and backups remain unimplemented or unverified.
-9. **Production parity and recovery.** The production project `reemwkxwtchqsjjmtjuh` could not be inspected because prior SQL/advisor requests timed out or reported it hibernated. Verify the production migration ledger, schema, grants, RLS, bucket rules and function ACLs; complete backup/PITR and restore rehearsal before any production rollout.
-10. **Operational readiness.** Verify server secrets, deployed environment variables, proxy/IP rate limits, cross-instance Redis behavior, logs/metrics/alerts, scheduler reliability, restore/rollback procedures and incident response.
-11. **Latest release verification.** Commit `4b978aa` passed the complete CI suite (lint/typecheck/tests/audit/build, Chromium/Firefox/WebKit E2E and Docker smoke). The current head `47f1a41` has passed the core lint/typecheck/test/audit/build job; its browser E2E and Docker jobs are still running at the time of this note. Recheck the latest PR run before considering the branch validated. Staging feature gates remain off.
+1. **Real identity provisioning and ownership.** Verify real Firebase ID-token validation, shadow-user creation/recovery, profile bootstrap, mapping uniqueness and two-account ownership boundaries in the deployed API. Keep provisioning disabled until that test passes.
+2. **Posts, comments and weighted votes.** Post creation and comment lifecycle routes use mapped identity and server RPCs. The versioned weighted-vote API and post/comment UI hooks use revisions, idempotency operation IDs and remove-then-select semantics. Uncertain vote writes now trigger an authoritative state refresh rather than an automatic write retry. Legacy direct reaction routes remain unavailable. Keep all shared-post/comment/vote gates off until real-account create/edit/delete/restore, concurrency, cross-device, target-visibility and live ACL tests pass. The v2 vote route does not currently enforce a five-minute recent-auth requirement; explicitly decide the desired session-freshness policy before enabling it.
+3. **TSRG semantics and pagination.** Scale: Mouth 0.00, Lunch 0.33, House 0.67, Life 1.00. Live ranking scores one bounded chronological candidate page; it does not produce globally stable ranked pages. It is a heuristic, not a truth detector or proven anti-Sybil/brigading defence. Keep it off pending cursor semantics, aggregation completeness, load, abuse, identity-ring, moderation and multi-account tests.
+4. **Stories rollout and retention.** Client integration is present: `useStories` calls shared list/create/view APIs when enabled, and media attachments are validated, decoded and uploaded through the API. When disabled, it deliberately falls back to local IndexedDB and shows device-only messaging. Staging already has migrations 0048/0049, and the Auth fallback function in branch 0051 is already present under ledger name `0048_auth_profile_username_collision_fallback`. Only branch migrations 0052 and 0053 are missing from staging. Verify production separately, apply pending migrations only after comparing its ledger, configure the external cleanup scheduler, and run deployed upload/publish/delete/retry/cross-device tests. Keep `shared_stories_v1=false` until complete.
+5. **Messaging rollout.** A gated client/API path exists for text-only direct messages. Creation requires an existing follow relationship; history and sends require conversation membership; message IDs support idempotent replay. The client uses the API when enabled and local storage when disabled. Limitations include a 200-conversation cap, latest-100 message history without cursor pagination, five-second polling, unread count fixed at zero, and no group invitations, read/delivery receipts, blocking/muting/reporting, attachments or voice notes. Complete two-account tests and those product controls before positioning this as full messaging.
+6. **Circles.** Public/restricted create/join/leave, member approval, role assignment and stewardship transfer are present. Private invitations, full member pagination and steward/curator edge cases remain incomplete. Keep its feature gate off.
+7. **Habits moderation.** Private storage and save/delete RPCs are present in staging. Trusted reviewer assignment and audit trails are not. Do not allow `in_review` or `published` transitions until server-authorized review exists.
+8. **Account lifecycle and privacy.** Export, deletion, retention and erasure across Firebase Auth, Supabase profiles/posts/media/reactions/comments, analytics, logs, caches and backups remain incomplete or unverified.
+9. **Production parity and recovery.** Production metadata reports active, but the database ledger, SQL and Advisor requests timed out or returned hibernated/unavailable. Verify migration history, schema, grants, RLS, bucket rules, function ACLs and backup/PITR restore before rollout.
+10. **Operational readiness.** Verify server secrets, environment variables, proxy/IP rate limits, cross-instance Redis, monitoring/alerts, scheduler reliability, restore/rollback procedures and incident response.
+11. **Latest release verification.** The earlier commit `47f1a41` passed the complete CI suite. The then-current branch head `fdef9ab` only refreshed the handoff document; its latest CI must still be checked before the branch is called validated. All staging feature gates remain off.
 
 This is an evidence-based status note, not production approval. No feature flags were enabled, no production data was changed, and no user data was deleted.
 
@@ -275,15 +272,15 @@ Migration `0034_shared_stories_and_private_media` was then applied to staging as
 This is database groundwork only. There is no complete server-side Stories create/list/delete/upload API, no cross-device client integration, no expiry cleanup job, and no migration of local IndexedDB Stories. Do not enable the flag or advertise shared Stories until the full service, authorization, media lifecycle, cleanup and E2E tests are complete.
 
 
-### Stories API integration status correction and media validation
+### Stories API and client integration status correction
 
-The release branch contains and mounts `api-server/src/routes/stories.ts`, with feature-gated media upload/delete, list, create, view tracking and owner-only deletion. Protected writes use the mapped Supabase UUID. The upload endpoint validates file signatures for JPEG, PNG, WebP, GIF, MP4, WebM and PDF rather than trusting the caller's `Content-Type`; `stories-media-validation.test.ts` covers valid signatures, spoofed MIME and truncated payloads.
+The release branch contains and mounts `api-server/src/routes/stories.ts`, and the client integration is already wired. When `env.apiEnabled && env.features.sharedStories` is enabled, `useStories` loads shared Stories, `createSharedStory` validates and uploads media bytes through `POST /api/stories/media`, submits Story metadata and records views through the API. When the gate is off, the hook deliberately uses local IndexedDB and the UI states that attachments are stored on that device. Both the server environment gate and database flag are disabled in staging.
 
-The remaining client gap is unchanged: `hooks/use-stories.ts` still reads/writes IndexedDB only, and `feed/StoriesBar.tsx` stores attachments as local data URLs and presents Stories as device-only. It does not yet upload media through the API or merge shared Stories from other users. The server environment flag and database flag remain off.
+The upload route validates file signatures for JPEG, PNG, WebP, GIF, MP4, WebM and PDF rather than trusting the caller's MIME header. `stories-media-validation.test.ts` covers valid signatures, MIME spoofing and truncated payloads.
 
-The release branch now includes pending forward migrations 0048, 0049, 0051, 0052 and 0053. They add owner-delete cleanup outbox handling, the corrected owner-path regex, Auth-profile username collision fallback, upload registry/orphan cleanup leases, and an atomic Story-publication RPC that consumes registered uploads in the same transaction. Migration 0053 serializes publication against the orphan sweeper so cleanup cannot queue media for a Story that is being committed. Cleanup HTTP tests cover scheduler-secret validation, enqueue/claim/complete/fail claim-token behavior and invalid paths; migration-chain tests cover version uniqueness, media-path constraints, atomic publication/replay and the cleanup-wins race.
+Staging has already applied `0048_story_owner_delete_cleanup_outbox` and `0049_fix_story_owner_delete_media_path_regex`. The branch Auth username fallback file `0051_auth_profile_username_collision_fallback.sql` matches the live trigger definition but is already represented in the staging ledger as `0048_auth_profile_username_collision_fallback`; its live function ACL is restricted to postgres/service_role. Only `0052_story_upload_registry_and_cleanup_leases.sql` and `0053_atomic_story_publication_consumes_uploads.sql` remain absent from staging. Direct read-only queries confirmed the upload registry, lease columns and atomic publish RPC are absent.
 
-These five forward migrations are **not recorded as staging-applied in the handoff ledger** and have not been applied to production. Verify the live migration ledger before applying them; never infer application from branch presence or CI. No external scheduler is configured, so automated expiry/orphan retention is not operationally complete. Keep `shared_stories_v1=false` until client/API integration, migration application, scheduler operation, signed-URL/storage failure handling and real cross-device tests are complete.
+Migration 0053 makes Story publication and registry consumption one transaction, serializing it against the orphan-upload sweeper. The migration-chain tests cover publish/replay and the cleanup-wins race. Cleanup HTTP tests cover scheduler-secret validation, both enqueue paths, lease completion/failure and invalid paths. No external scheduler is configured, so automated expiry/orphan retention is not yet operational. Verify production's ledger/function definitions before applying anything; keep `shared_stories_v1=false` until the two pending migrations, scheduler and deployed cross-device tests are complete.
 
 ### Message RLS init-plan optimization (0035)
 
