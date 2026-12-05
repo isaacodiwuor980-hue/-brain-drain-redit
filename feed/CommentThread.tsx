@@ -38,7 +38,7 @@ import type { WeightedVoteDirection, WeightedVoteTier } from "@/lib/api/weighted
 import { useOnlineStatus } from "@/hooks/use-online-status";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useAuth } from "@/components/auth/AuthContext";
-import { displayNameOr, userIdOr } from "@/lib/user-data";
+import { displayNameOr, userIdOr, isGuestUser } from "@/lib/user-data";
 import { visibleCommentsWhilePrivacyUnverified } from "@/lib/confidential-comment-safety";
 
 interface CommentThreadProps {
@@ -53,7 +53,8 @@ function CommentVoteControls({ commentId }: { commentId: string }) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [pendingDirection, setPendingDirection] = useState<WeightedVoteDirection | null>(null);
   const online = useOnlineStatus();
-  const gateEnabled = weightedPostVotingAvailable() && online === "online";
+  const { user } = useAuth();
+  const gateEnabled = weightedPostVotingAvailable() && online === "online" && Boolean(user && !isGuestUser(user));
   const vote = useWeightedCommentVote(commentId, dialogOpen);
   const current = vote.state?.reaction ?? null;
 
