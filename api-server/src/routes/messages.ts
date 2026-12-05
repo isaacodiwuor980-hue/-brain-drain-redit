@@ -24,9 +24,12 @@ interface ConversationRow {
   id: string;
   last_message: string | null;
   last_message_at: string | null;
-  unread_count: number;
   is_brain: boolean;
   created_at: string;
+}
+interface ConversationSummaryRow extends ConversationRow {
+  participant_ids: string[];
+  created?: boolean;
 }
 interface ProfileRow {
   id: string;
@@ -132,35 +135,51 @@ function mapMessage(row: MessageRow, profile: ProfileRow | undefined, viewerId: 
   };
 }
 
-async function conversationPayload(conversation: ConversationRow, viewerId: string) {
-  const participants = await supabase.get<ParticipantRow>("conversation_participants", {
-    select: "conversation_id,user_id,role,joined_at",
-    filters: { conversation_id: `eq.${conversation.id}` },
-    order: { column: "joined_at", ascending: true },
-    limit: 20,
-  });
-  if (!participants.some((row) => row.user_id === viewerId)) {
-    throw new Error("Conversation membership could not be confirmed");
+async function mapConversationPayloads(rows: ConversationSummaryRow[], viewerId: string) {
+  if (rows.some((row) =>
+    !row || !SafeConversationId.safeParse(row.id).success ||
+    typeof row.created_at !== "string" || !Number.isFinite(Date.parse(row.created_at)) ||
+    !(row.last_message === null || typeof row.last_message === "string") ||
+    !(row.last_message_at === null || (typeof row.last_message_at === "string" && Number.isFinite(Date.parse(row.last_message_at)))) ||
+    typeof row.is_brain !== "boolean" ||
+    !Array.isArray(row.participant_ids) || row.participant_ids.length < 2 ||
+    row.participant_ids.length > 20 ||
+    new Set(row.participant_ids).size !== row.participant_ids.length ||
+    !row.participant_ids.includes(viewerId) ||
+    row.participant_ids.some((id) => !MESSAGE_ID_PATTERN.test(id))
+  )) {
+    throw new Error("Conversation summary could not be verified");
   }
-  const ids = [...new Set(participants.map((row) => row.user_id))];
+
+  const ids = [...new Set(rows.flatMap((row) => row.participant_ids))];
   const profiles = ids.length ? await supabase.get<ProfileRow>("profiles", {
     select: "id,username,display_name,avatar_url",
     filters: { id: inFilter(ids) },
     limit: ids.length,
   }) : [];
-  const byId = new Map(profiles.map((profile) => [profile.id, profile]));
-  return {
-    id: conversation.id,
-    participantIds: participants.map((participant) =>
-      participant.user_id === viewerId ? "me" : (byId.get(participant.user_id)?.username ?? "member")),
-    lastMessage: conversation.last_message ?? "",
-    lastMessageAt: conversation.last_message_at ? Date.parse(conversation.last_message_at) : Date.parse(conversation.created_at),
-    // The legacy schema has one conversation-wide unread counter, which
-    // cannot safely represent per-recipient unread state. Keep it zero.
+  const allowedIds = new Set(ids);
+  const byId = new Map(profiles.filter((profile) => allowedIds.has(profile.id)).map((profile) => [profile.id, profile]));
+
+  return rows.map((row) => ({
+    id: row.id,
+    participantIds: row.participant_ids.map((id) =>
+      id === viewerId ? "me" : (byId.get(id)?.username ?? "member")),
+    lastMessage: row.last_message ?? "",
+    lastMessageAt: row.last_message_at ? Date.parse(row.last_message_at) : Date.parse(row.created_at),
     unreadCount: 0,
-    isBrain: conversation.is_brain === true,
+    isBrain: row.is_brain,
     isShared: true,
-  };
+  }));
+}
+
+function databaseErrorCode(error: unknown): string {
+  if (!(error instanceof SupabaseError) || typeof error.body !== "string") return "";
+  try {
+    const body = JSON.parse(error.body) as { code?: unknown };
+    return typeof body.code === "string" ? body.code : "";
+  } catch {
+    return "";
+  }
 }
 
 // Return only conversations where the mapped user is a verified participant.
@@ -173,38 +192,19 @@ router.get(
   requireMappedIdentity,
   async (req, res) => {
     try {
-      const rows = await supabase.get<ParticipantRow>("conversation_participants", {
-        select: "conversation_id,user_id,role,joined_at",
-        filters: { user_id: `eq.${req.mappedUserId}` },
-        order: { column: "joined_at", ascending: false },
-        limit: 201,
+      const rows = await supabase.rpc<ConversationSummaryRow[]>("list_conversations_for_member_v1", {
+        p_viewer_id: req.mappedUserId,
+        p_limit: 200,
       });
-      const ids = [...new Set(rows.map((row) => row.conversation_id))];
-      if (ids.some((id) => !SafeConversationId.safeParse(id).success)) {
+      if (!Array.isArray(rows) || rows.length > 201) {
         unavailable(res);
         return;
       }
-      if (ids.length > 200) {
+      if (rows.length > 200) {
         res.status(503).json({ error: "Conversation list exceeds the current supported page size", code: "MESSAGING_PAGE_LIMIT" });
         return;
       }
-      if (ids.length === 0) {
-        res.json({ conversations: [], source: "supabase" });
-        return;
-      }
-      const conversations = await supabase.get<ConversationRow>("conversations", {
-        select: "id,last_message,last_message_at,unread_count,is_brain,created_at",
-        filters: { id: inFilter(ids) },
-        order: { column: "last_message_at", ascending: false },
-        limit: ids.length,
-      });
-      if (conversations.length !== ids.length) {
-        unavailable(res);
-        return;
-      }
-      const mapped = await Promise.all(conversations.map((conversation) =>
-        conversationPayload(conversation, req.mappedUserId!)));
-      mapped.sort((a, b) => b.lastMessageAt - a.lastMessageAt || a.id.localeCompare(b.id));
+      const mapped = await mapConversationPayloads(rows, req.mappedUserId!);
       res.json({ conversations: mapped, source: "supabase" });
     } catch {
       unavailable(res);
@@ -240,69 +240,34 @@ router.post(
         return;
       }
 
-      const [outgoing, incoming] = await Promise.all([
-        supabase.getOne<{ follower_id: string }>("user_follows", {
-          select: "follower_id",
-          filters: { follower_id: `eq.${req.mappedUserId}`, following_id: `eq.${recipient.id}` },
-        }),
-        supabase.getOne<{ following_id: string }>("user_follows", {
-          select: "following_id",
-          filters: { follower_id: `eq.${recipient.id}`, following_id: `eq.${req.mappedUserId}` },
-        }),
-      ]);
-      if (!outgoing && !incoming) {
-        res.status(403).json({ error: "You can message users who follow you or whom you follow", code: "FOLLOW_RELATIONSHIP_REQUIRED" });
-        return;
-      }
-
       const orderedIds = [req.mappedUserId!, recipient.id].sort();
       const digest = createHash("sha256").update(orderedIds.join(":")).digest("hex").slice(0, 40);
       const conversationId = `dm-${digest}`;
-      let conversation = await supabase.getOne<ConversationRow>("conversations", {
-        select: "id,last_message,last_message_at,unread_count,is_brain,created_at",
-        filters: { id: `eq.${conversationId}` },
+      const conversation = await supabase.rpc<ConversationSummaryRow>("create_direct_conversation_v1", {
+        p_creator_id: req.mappedUserId,
+        p_recipient_id: recipient.id,
+        p_conversation_id: conversationId,
       });
-      if (!conversation) {
-        try {
-          await supabase.insert("conversations", {
-            id: conversationId,
-            last_message: null,
-            last_message_at: null,
-            unread_count: 0,
-            is_brain: false,
-            created_at: new Date().toISOString(),
-          });
-        } catch (error) {
-          if (!(error instanceof SupabaseError) || error.status !== 409) throw error;
-        }
-        conversation = await supabase.getOne<ConversationRow>("conversations", {
-          select: "id,last_message,last_message_at,unread_count,is_brain,created_at",
-          filters: { id: `eq.${conversationId}` },
-        });
-      }
-      if (!conversation) {
-        unavailable(res);
+      const mapped = await mapConversationPayloads([conversation], req.mappedUserId!);
+      res.status(200).json({ conversation: mapped[0], source: "supabase" });
+    } catch (error) {
+      const code = databaseErrorCode(error);
+      if (code === "42501") {
+        res.status(403).json({ error: "You can message users who follow you or whom you follow", code: "FOLLOW_RELATIONSHIP_REQUIRED" });
         return;
       }
-
-      await supabase.insert("conversation_participants", [
-        { conversation_id: conversationId, user_id: req.mappedUserId, role: "member" },
-        { conversation_id: conversationId, user_id: recipient.id, role: "member" },
-      ], "resolution=ignore-duplicates");
-
-      const members = await supabase.get<ParticipantRow>("conversation_participants", {
-        select: "conversation_id,user_id,role,joined_at",
-        filters: { conversation_id: `eq.${conversationId}` },
-        limit: 21,
-      });
-      const memberIds = new Set(members.map((member) => member.user_id));
-      if (members.length !== 2 || !memberIds.has(req.mappedUserId!) || !memberIds.has(recipient.id)) {
+      if (code === "23505") {
         res.status(409).json({ error: "Conversation membership is inconsistent", code: "CONVERSATION_CONFLICT" });
         return;
       }
-      const payload = await conversationPayload(conversation, req.mappedUserId!);
-      res.status(200).json({ conversation: payload, source: "supabase" });
-    } catch (error) {
+      if (code === "P0002") {
+        res.status(404).json({ error: "User or conversation participant unavailable", code: "RECIPIENT_NOT_FOUND" });
+        return;
+      }
+      if (code === "22023") {
+        res.status(400).json({ error: "Invalid conversation request", code: "INVALID_CONVERSATION_REQUEST" });
+        return;
+      }
       if (error instanceof SupabaseError && error.status === 409) {
         res.status(409).json({ error: "Conversation could not be created", code: "CONVERSATION_CONFLICT" });
         return;
