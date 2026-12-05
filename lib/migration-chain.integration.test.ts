@@ -8,7 +8,7 @@ import { readFile, readdir } from "node:fs/promises";
 async function freshDb() {
   const db = new PGlite({ extensions: { pgcrypto } });
   await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
-    CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY, email text UNIQUE, raw_app_meta_data jsonb NOT NULL DEFAULT '{}'::jsonb);
+    CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY, email text UNIQUE, raw_app_meta_data jsonb NOT NULL DEFAULT '{}'::jsonb, raw_user_meta_data jsonb NOT NULL DEFAULT '{}'::jsonb);
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $fn$ SELECT NULL::uuid $fn$;`);
   // Local stand-ins for the Supabase Storage objects referenced by migration 0019.
   await db.exec(`
@@ -65,6 +65,116 @@ describe("complete local migration chain (no vector)", () => {
       )).rejects.toThrow();
     } finally { await db.close(); }
   }, 60000);
+  it("publishes a Story and consumes its registered uploads atomically, with safe idempotent replay", async () => {
+    const db = await freshDb();
+    try {
+      for (const { name, sql } of await migrations()) {
+        try { await db.exec(sql); } catch (e) { throw new Error(`Migration ${name} failed`, { cause: e }); }
+      }
+
+      const ownerId = "22222222-3333-4444-8555-666666666666";
+      const storyId = "story-atomic-publish-1";
+      const objectPath = `${ownerId}/01234567-89ab-cdef-0123-456789abcdef.png`;
+      const attachment = {
+        id: "01234567-89ab-cdef-0123-456789abcdef",
+        kind: "image",
+        url: objectPath,
+        name: "photo.png",
+        mimeType: "image/png",
+        sizeBytes: 1024,
+      };
+      await db.query(
+        "INSERT INTO auth.users(id, email, raw_app_meta_data, raw_user_meta_data) VALUES ($1, $2, '{}'::jsonb, '{}'::jsonb)",
+        [ownerId, "story-publisher@example.test"],
+      );
+      await db.query(
+        "INSERT INTO public.story_media_upload_registry(owner_id, object_path) VALUES ($1, $2)",
+        [ownerId, objectPath],
+      );
+
+      const args = [storyId, ownerId, "Test Member", null, "media", "", JSON.stringify([attachment]), null];
+      const publish = () => db.query(
+        "SELECT public.create_shared_story_with_registered_uploads_v1($1, $2, $3, $4, $5, $6, $7::jsonb, $8) AS result",
+        args,
+      );
+      const first = await publish();
+      expect(first.rows[0].result).toMatchObject({ id: storyId, user_id: ownerId, replayed: false });
+      expect((await db.query(
+        "SELECT count(*)::int AS count FROM public.story_media_upload_registry WHERE owner_id = $1",
+        [ownerId],
+      )).rows).toEqual([{ count: 0 }]);
+
+      const replay = await publish();
+      expect(replay.rows[0].result).toMatchObject({ id: storyId, user_id: ownerId, replayed: true });
+      const stored = await db.query(
+        "SELECT attachments->0->>'url' AS media_path FROM public.stories WHERE id = $1",
+        [storyId],
+      );
+      expect(stored.rows).toEqual([{ media_path: objectPath }]);
+
+      const orphanSweep = await db.query(
+        "SELECT public.enqueue_orphan_story_media_cleanup_v1(now() + interval '1 day', 300, 100) AS result",
+      );
+      expect(orphanSweep.rows[0].result).toMatchObject({
+        queuedMedia: 0,
+        attachedUploadsCleared: 0,
+        hasMore: false,
+      });
+      expect((await db.query(
+        "SELECT count(*)::int AS count FROM public.story_media_cleanup_jobs WHERE object_path = $1",
+        [objectPath],
+      )).rows).toEqual([{ count: 0 }]);
+    } finally { await db.close(); }
+  }, 60000);
+
+  it("refuses Story publication after the orphan sweeper has already claimed its upload", async () => {
+    const db = await freshDb();
+    try {
+      for (const { name, sql } of await migrations()) {
+        try { await db.exec(sql); } catch (e) { throw new Error(`Migration ${name} failed`, { cause: e }); }
+      }
+
+      const ownerId = "33333333-4444-4555-8666-777777777777";
+      const storyId = "story-orphaned-upload-1";
+      const objectPath = `${ownerId}/11234567-89ab-cdef-0123-456789abcdef.png`;
+      const attachment = {
+        id: "11234567-89ab-cdef-0123-456789abcdef",
+        kind: "image",
+        url: objectPath,
+        name: "photo.png",
+        mimeType: "image/png",
+        sizeBytes: 1024,
+      };
+      await db.query(
+        "INSERT INTO auth.users(id, email, raw_app_meta_data, raw_user_meta_data) VALUES ($1, $2, '{}'::jsonb, '{}'::jsonb)",
+        [ownerId, "story-orphan@example.test"],
+      );
+      await db.query(
+        "INSERT INTO public.story_media_upload_registry(owner_id, object_path) VALUES ($1, $2)",
+        [ownerId, objectPath],
+      );
+
+      const sweep = await db.query(
+        "SELECT public.enqueue_orphan_story_media_cleanup_v1(now() + interval '1 day', 300, 100) AS result",
+      );
+      expect(sweep.rows[0].result).toMatchObject({ queuedMedia: 1, hasMore: false });
+
+      await expect(db.query(
+        "SELECT public.create_shared_story_with_registered_uploads_v1($1, $2, $3, $4, $5, $6, $7::jsonb, $8)",
+        [storyId, ownerId, "Test Member", null, "media", "", JSON.stringify([attachment]), null],
+      )).rejects.toThrow();
+
+      expect((await db.query(
+        "SELECT count(*)::int AS count FROM public.stories WHERE id = $1",
+        [storyId],
+      )).rows).toEqual([{ count: 0 }]);
+      expect((await db.query(
+        "SELECT count(*)::int AS count FROM public.story_media_cleanup_jobs WHERE object_path = $1",
+        [objectPath],
+      )).rows).toEqual([{ count: 1 }]);
+    } finally { await db.close(); }
+  }, 60000);
+
   it("re-applies the additive foundation migrations on the complete schema", async () => {
     const db = await freshDb();
     try {

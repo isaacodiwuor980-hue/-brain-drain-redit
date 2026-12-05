@@ -79,6 +79,19 @@ function sendUnavailable(res: Response, status = 503) {
   res.status(status).json({ error: "Stories service unavailable", code: "STORIES_SERVICE_UNAVAILABLE" });
 }
 
+function postgresErrorCode(error: unknown): string | null {
+  if (!(error instanceof SupabaseError) || typeof error.body !== "string") return null;
+  try {
+    const body: unknown = JSON.parse(error.body);
+    return body && typeof body === "object" && !Array.isArray(body) &&
+      typeof (body as Record<string, unknown>).code === "string"
+      ? (body as Record<string, string>).code
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 async function requireSharedStories(_req: Request, res: Response, next: () => void) {
   if (!config.features.sharedStoriesEnabled) {
     res.status(404).json({ error: "Shared Stories are disabled", code: "FEATURE_DISABLED" });
@@ -528,44 +541,90 @@ router.post(
         select: "display_name,avatar_url",
         filters: { id: `eq.${ownerId}` },
       });
-      const authorName = profile?.display_name?.trim() || "Member";
-      const row = {
-        id: input.id,
-        user_id: ownerId,
-        author_name: authorName.slice(0, 80),
-        author_avatar: profile?.avatar_url ?? null,
-        story_type: input.type,
-        content: input.content,
-        attachments,
-        brain_id: brainId,
-        visibility: "public",
-        created_at: new Date().toISOString(),
-        expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
-      };
-      await supabase.insert("stories", row);
+      const authorName = (profile?.display_name?.trim() || "Member").slice(0, 80);
+
+      // Story insertion and upload-registry consumption must be one database
+      // transaction. A separate REST insert can race the orphan sweeper and
+      // publish a Story whose media has already been queued for deletion.
+      const saved = await supabase.rpc<Record<string, unknown>>(
+        "create_shared_story_with_registered_uploads_v1",
+        {
+          p_story_id: input.id,
+          p_owner_id: ownerId,
+          p_author_name: authorName,
+          p_author_avatar: profile?.avatar_url ?? null,
+          p_story_type: input.type,
+          p_content: input.content,
+          p_attachments: attachments,
+          p_brain_id: brainId,
+        },
+      );
+
+      const createdAt = typeof saved?.created_at === "string" ? Date.parse(saved.created_at) : NaN;
+      const expiresAt = typeof saved?.expires_at === "string" ? Date.parse(saved.expires_at) : NaN;
+      const persistedAttachments = Array.isArray(saved?.attachments)
+        ? saved.attachments as StoryAttachment[]
+        : null;
+      if (
+        !saved ||
+        saved.id !== input.id ||
+        saved.user_id !== ownerId ||
+        typeof saved.author_name !== "string" ||
+        typeof saved.story_type !== "string" ||
+        (saved.story_type !== "note" && saved.story_type !== "media") ||
+        typeof saved.content !== "string" ||
+        !persistedAttachments ||
+        !Number.isFinite(createdAt) ||
+        !Number.isFinite(expiresAt) ||
+        typeof saved.replayed !== "boolean"
+      ) {
+        sendUnavailable(res);
+        return;
+      }
+
       const signed = await signMediaPaths(paths);
       const response = {
-        id: row.id,
+        id: saved.id,
         userId: ownerId,
-        authorName: row.author_name,
-        authorAvatar: row.author_avatar ?? undefined,
-        type: row.story_type,
-        content: row.content,
-        attachments: attachments.map((attachment) => ({
+        authorName: saved.author_name,
+        authorAvatar: typeof saved.author_avatar === "string" ? saved.author_avatar : undefined,
+        type: saved.story_type,
+        content: saved.content,
+        attachments: persistedAttachments.map((attachment) => ({
           ...attachment,
           url: signed.get(attachment.url) ?? attachment.url,
         })),
-        brainId: brainId ?? undefined,
-        createdAt: Date.parse(row.created_at),
-        expiresAt: Date.parse(row.expires_at),
+        brainId: typeof saved.brain_id === "string" ? saved.brain_id : undefined,
+        createdAt,
+        expiresAt,
         isViewed: false,
         isOwn: true,
         deliveryState: "shared" as const,
       };
-      res.status(201).json({ story: response });
-    } catch {
-      // If the row was inserted but response signing failed, the client must
-      // refresh and must not create a local duplicate with this stable ID.
+      res.status(saved.replayed ? 200 : 201).json({ story: response });
+    } catch (error) {
+      const code = postgresErrorCode(error);
+      if (code === "23514") {
+        res.status(409).json({
+          error: "One or more Story uploads are no longer available. Upload them again before publishing.",
+          code: "STORY_MEDIA_UPLOAD_EXPIRED",
+        });
+        return;
+      }
+      if (code === "23505") {
+        res.status(409).json({ error: "This Story ID is already used by another publication.", code: "STORY_ID_CONFLICT" });
+        return;
+      }
+      if (code === "40001") {
+        res.status(409).json({ error: "Story publication changed concurrently. Refresh and retry.", code: "STORY_PUBLICATION_CONFLICT" });
+        return;
+      }
+      if (code === "22023") {
+        res.status(400).json({ error: "Invalid Story publication.", code: "INVALID_STORY" });
+        return;
+      }
+      // A committed Story may still need a refresh if signing its media URLs
+      // fails. The stable ID and replay-safe RPC prevent duplicate publication.
       sendUnavailable(res);
     }
   },
