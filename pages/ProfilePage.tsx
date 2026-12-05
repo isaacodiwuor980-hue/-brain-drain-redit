@@ -37,8 +37,8 @@ export function ProfilePage() {
     latestUserIdRef.current = user?.uid ?? null;
   }, [user?.uid]);
 
-  // Profile images are uploaded to the user's Storage namespace; Firestore
-  // stores only the resulting download URL, never a multi-megabyte data URL.
+  // Profile images are uploaded through the authenticated API to Supabase
+  // Storage. The Supabase profile record stores the resulting HTTPS URL.
   const handleImageUpload = async (file: File, kind: "avatar" | "cover") => {
     try {
       if (!profile || !user || isGuestUser(user)) {
