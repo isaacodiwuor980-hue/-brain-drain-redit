@@ -90,6 +90,12 @@ function unavailable(res: Response) {
   res.status(503).json({ error: "Messaging service temporarily unavailable", code: "MESSAGING_UNAVAILABLE" });
 }
 
+function isConversationMembershipDenied(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const status = (error as { status?: unknown }).status;
+  return status === 401 || status === 403 || status === 404;
+}
+
 async function requireSharedMessaging(_req: Request, res: Response, next: NextFunction): Promise<void> {
   if (!config.features.sharedMessagingEnabled) {
     res.status(404).json({ error: "Shared messaging is disabled", code: "FEATURE_DISABLED" });
@@ -369,7 +375,7 @@ router.get(
       const messages = pageRows.reverse().map((row) => mapMessage(row, row.sender_id ? byId.get(row.sender_id) : undefined, req.mappedUserId!));
       res.json({ messages, source: "supabase", hasMore, nextCursor });
     } catch (error) {
-      if (error instanceof SupabaseError && (error.status === 401 || error.status === 403 || error.status === 404)) {
+      if (isConversationMembershipDenied(error)) {
         res.status(404).json({ error: "Conversation not found", code: "CONVERSATION_NOT_FOUND" });
         return;
       }
@@ -445,7 +451,7 @@ router.post(
         res.status(409).json({ error: "Message ID was already used", code: "MESSAGE_ID_CONFLICT" });
         return;
       }
-      if (error instanceof SupabaseError && (error.status === 401 || error.status === 403 || error.status === 404)) {
+      if (isConversationMembershipDenied(error)) {
         res.status(404).json({ error: "Conversation not found", code: "CONVERSATION_NOT_FOUND" });
         return;
       }
