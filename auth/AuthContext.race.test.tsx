@@ -196,6 +196,40 @@ describe("Supabase profile state on Firebase authentication changes", () => {
     }
   });
 
+  it("rejects a profile save if Firebase switches before the auth listener reports the change", async () => {
+    let finish!: (value: unknown) => void;
+    f.patchProfile.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const { element, root } = await mount();
+    try {
+      f.auth.currentUser = alice;
+      await act(async () => { await f.listener!(alice); });
+      let pending!: Promise<void>;
+      await act(async () => {
+        pending = update({ displayName: "Changed" });
+        pending.catch(() => undefined);
+        await Promise.resolve();
+      });
+      await vi.waitFor(() => expect(finish).toBeDefined());
+
+      // Simulate Firebase switching accounts before onAuthStateChanged runs.
+      // The save must notice auth.currentUser directly, not rely only on the
+      // listener's generation increment.
+      f.auth.currentUser = bob;
+      await act(async () => {
+        finish({ profile: profile("alice", "Changed") });
+        await expect(pending).rejects.toThrow("session changed");
+      });
+      expect(element.textContent).toContain("alice:Alice profile");
+      expect(element.textContent).not.toContain("Changed");
+
+      await act(async () => { await f.listener!(bob); });
+      expect(element.textContent).toContain("bob:Bob profile");
+    } finally {
+      await act(async () => root.unmount());
+      element.remove();
+    }
+  });
+
   it("does not overwrite the next account after an uncertain profile save", async () => {
     let finish!: (value: unknown) => void;
     f.patchProfile.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
