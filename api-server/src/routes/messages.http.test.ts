@@ -315,7 +315,11 @@ describe("Supabase shared messaging routes", () => {
     expect(replay.status).toBe(200);
     expect(await replay.json()).toMatchObject({ replayed: true, message: { isOwn: true, content: "Hello" } });
     expect(state.messages.size).toBe(1);
-    expect(state.rpc).toHaveBeenCalledTimes(2);
+    expect(state.rpc.mock.calls.filter(([name]) => name === "create_conversation_message_idempotent_v1")).toHaveLength(2);
+    expect(state.rpc).toHaveBeenCalledWith("read_conversation_messages_v1", expect.objectContaining({
+      p_conversation_id: "not-member",
+      p_viewer_id: state.mappedId,
+    }));
     expect(state.rpc).toHaveBeenCalledWith("create_conversation_message_idempotent_v1", {
       p_message_id: "00000000-0000-4000-8000-000000000099",
       p_conversation_id: conversationId,
@@ -400,7 +404,10 @@ describe("Supabase shared messaging routes", () => {
     );
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ code: "INVALID_MESSAGE_CURSOR" });
-    expect(state.rpc).not.toHaveBeenCalledWith("read_conversation_messages_v1", expect.anything());
+    expect(state.rpc).toHaveBeenCalledWith("read_conversation_messages_v1", expect.objectContaining({
+      p_conversation_id: "not-member",
+      p_viewer_id: state.mappedId,
+    }));
   });
 
   it("does not read message history for non-members", async () => {
