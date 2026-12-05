@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { idb } from "@/lib/db";
 import { trackEvent } from "@/lib/analytics";
 import { Conversation, Message } from "@/lib/types";
@@ -13,9 +13,12 @@ import {
   listSharedConversations,
   listSharedMessages,
   sendSharedMessage,
+  type SharedMessagesPage,
 } from "@/lib/api/messages";
 
 const STORES = { MESSAGES: "messages", CONVERSATIONS: "conversations" };
+
+type MessageHistoryPage = Pick<SharedMessagesPage, "messages" | "hasMore" | "nextCursor">;
 
 type CreateConversationInput = Conversation | { recipientUsername: string };
 
@@ -83,25 +86,52 @@ export function useMessages(activeConversationId?: string) {
     refetchInterval: isShared ? 15_000 : false,
   });
 
-  const { data: messages = [], isLoading: isLoadingMessages, error: messagesError } = useQuery<Message[]>({
+  const {
+    data: messagePages,
+    isLoading: isLoadingMessages,
+    error: messagesError,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery<MessageHistoryPage, Error, InfiniteData<MessageHistoryPage, string | null>, typeof messagesKey, string | null>({
     queryKey: messagesKey,
-    queryFn: async ({ signal }) => {
-      if (!ownerId || !activeConversationId) return [];
+    initialPageParam: null,
+    queryFn: async ({ signal, pageParam }) => {
+      if (!ownerId || !activeConversationId) {
+        return { messages: [], hasMore: false, nextCursor: null };
+      }
       if (wantsShared && !sharedFeatureDisabled) {
         const session = await getAuthSession();
         if (!session?.token || session.uid !== ownerId) throw new Error("Sign in again to load messages.");
         try {
-          return await listSharedMessages(activeConversationId, session.token, signal);
+          return await listSharedMessages(activeConversationId, session.token, {
+            before: pageParam,
+            signal,
+          });
         } catch (error) {
           if (!isSharedMessagingFeatureDisabled(error)) throw error;
           setSharedDisabledForOwner(ownerId);
         }
       }
-      return loadLocalMessages();
+      return {
+        messages: await loadLocalMessages(),
+        hasMore: false,
+        nextCursor: null,
+      };
     },
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     enabled: Boolean(activeConversationId && ownerId),
     refetchInterval: isShared && activeConversationId ? 5_000 : false,
   });
+
+  const messages = useMemo(() => {
+    const unique = new Map<string, Message>();
+    for (const page of messagePages?.pages ?? []) {
+      for (const message of page.messages) unique.set(message.id, message);
+    }
+    return [...unique.values()].sort((a, b) =>
+      a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+  }, [messagePages]);
 
   const { mutateAsync: addConversation } = useMutation<Conversation, Error, CreateConversationInput>({
     mutationFn: async (input) => {
@@ -166,9 +196,18 @@ export function useMessages(activeConversationId?: string) {
       return message;
     },
     onSuccess: (message) => {
-      queryClient.setQueryData<Message[]>(messagesKey, (old = []) => {
-        if (old.some((item) => item.id === message.id)) return old;
-        return [...old, message];
+      queryClient.setQueryData<InfiniteData<MessageHistoryPage, string | null>>(messagesKey, (old) => {
+        if (!old || old.pages.length === 0) return old;
+        const pages = [...old.pages];
+        const first = pages[0];
+        const byId = new Map(first.messages.map((item) => [item.id, item]));
+        byId.set(message.id, message);
+        pages[0] = {
+          ...first,
+          messages: [...byId.values()].sort((a, b) =>
+            a.createdAt - b.createdAt || a.id.localeCompare(b.id)),
+        };
+        return { ...old, pages };
       });
       void queryClient.invalidateQueries({ queryKey: messagesKey });
       void queryClient.invalidateQueries({ queryKey: conversationsKey });
@@ -227,6 +266,9 @@ export function useMessages(activeConversationId?: string) {
     isLoadingMessages,
     messagingError,
     isShared,
+    hasOlderMessages: isShared && Boolean(hasNextPage),
+    isLoadingOlderMessages: isFetchingNextPage,
+    loadOlderMessages: fetchNextPage,
     addConversation,
     addMessage,
   };
