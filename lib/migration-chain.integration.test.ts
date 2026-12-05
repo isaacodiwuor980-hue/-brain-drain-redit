@@ -53,6 +53,16 @@ describe("complete local migration chain (no vector)", () => {
         try { await db.exec(sql); } catch (e) { throw new Error(`Migration ${name} failed`, { cause: e }); }
       }
       expect((await db.query("SELECT to_regclass('public.tiered_post_votes') AS votes")).rows).toEqual([{ votes: "tiered_post_votes" }]);
+      const ownerId = "11111111-2222-4333-8444-555555555555";
+      const validObjectPath = `${ownerId}/01234567-89ab-cdef-0123-456789abcdef.png`;
+      await db.query(
+        "INSERT INTO public.story_media_upload_registry(owner_id, object_path) VALUES ($1, $2)",
+        [ownerId, validObjectPath],
+      );
+      await expect(db.query(
+        "INSERT INTO public.story_media_upload_registry(owner_id, object_path) VALUES ($1, $2)",
+        [ownerId, `${ownerId}/01234567-89ab-cdef-0123-456789abcdef.exe`],
+      )).rejects.toThrow();
     } finally { await db.close(); }
   }, 60000);
   it("re-applies the additive foundation migrations on the complete schema", async () => {
