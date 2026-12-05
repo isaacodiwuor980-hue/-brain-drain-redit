@@ -1,7 +1,8 @@
 import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api-client";
-import { getAuthToken } from "@/lib/auth-token";
+import { getVerifiedAuthToken } from "@/lib/verified-auth-token";
+import { isGuestUser } from "@/lib/user-data";
 import { getWeightedVoteState, setWeightedVote } from "@/lib/api/weighted-votes";
 import type { WeightedVoteDirection, WeightedVoteState, WeightedVoteTargetType, WeightedVoteTier } from "@/lib/api/weighted-votes";
 import { weightedPostVotingAvailable } from "@/lib/weighted-vote-availability";
@@ -39,13 +40,12 @@ export function useWeightedVoteTarget(targetType: WeightedVoteTargetType, target
     () => weightedVoteQueryKey(ownerId, targetId, targetType),
     [ownerId, targetId, targetType],
   );
-  const enabled = Boolean(active && ownerId && online === "online" && weightedPostVotingAvailable());
+  const enabled = Boolean(active && ownerId && !isGuestUser(user) && online === "online" && weightedPostVotingAvailable());
 
   const query = useQuery<WeightedVoteState>({
     queryKey,
     queryFn: async ({ signal }) => {
-      const token = await getAuthToken();
-      if (!token) throw new Error("Authentication required.");
+      const token = await getVerifiedAuthToken(ownerId);
       return getWeightedVoteState(targetType, targetId, token, signal);
     },
     enabled,
@@ -57,8 +57,7 @@ export function useWeightedVoteTarget(targetType: WeightedVoteTargetType, target
   const mutation = useMutation({
     mutationFn: async (input: { direction: WeightedVoteDirection | null; tier: WeightedVoteTier | null }) => {
       if (!ownerId || !enabled) throw new Error("Weighted voting is unavailable.");
-      const token = await getAuthToken();
-      if (!token) throw new Error("Authentication required.");
+      const token = await getVerifiedAuthToken(ownerId);
       const current = queryClient.getQueryData<WeightedVoteState>(queryKey) ??
         await getWeightedVoteState(targetType, targetId, token);
       if (current.status !== "ready") {
