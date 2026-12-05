@@ -49,7 +49,8 @@ beforeAll(async () => {
     CREATE TABLE public.experts (
       id uuid PRIMARY KEY,
       user_id uuid REFERENCES auth.users(id) ON DELETE SET NULL,
-      credential_status text NOT NULL
+      credential_status text NOT NULL,
+      is_public boolean NOT NULL DEFAULT false
     );
     CREATE TABLE public.mentors (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -73,9 +74,11 @@ beforeAll(async () => {
       ('00000000-0000-4000-8000-000000000002'),
       ('00000000-0000-4000-8000-000000000003');
     INSERT INTO public.topics(id) VALUES ('learning');
-    INSERT INTO public.experts(id,user_id,credential_status)
+    INSERT INTO public.experts(id,user_id,credential_status,is_public)
       VALUES ('10000000-0000-4000-8000-000000000001',
-              '00000000-0000-4000-8000-000000000002','verified');
+              '00000000-0000-4000-8000-000000000002','verified',true),
+             ('10000000-0000-4000-8000-000000000003',
+              '00000000-0000-4000-8000-000000000003','verified',false);
   `);
   await db.exec(await readFile("supabase/migrations/0058_atomic_mentorship_lifecycle.sql", "utf8"));
 }, 30_000);
@@ -100,11 +103,15 @@ describe("atomic mentorship lifecycle migration (disposable PGlite)", () => {
     await expect(createRequest(requestOperation, "Different goal")).rejects.toMatchObject({ code: "23505" });
   });
 
-  it("rejects unverified experts, self-mentoring and expired terms", async () => {
+  it("rejects unverified or private experts, self-mentoring and expired terms", async () => {
     await db.query(
-      "INSERT INTO public.experts(id,user_id,credential_status) VALUES ($1,$2,'pending_review')",
+      "INSERT INTO public.experts(id,user_id,credential_status,is_public) VALUES ($1,$2,'pending_review',true)",
       ["10000000-0000-4000-8000-000000000002", outsider],
     );
+    await expect(scalar(
+      "SELECT public.create_mentorship_request_v1($1::uuid,$2::uuid,NULL,NULL,NULL,$3::uuid) AS value",
+      [alice, "10000000-0000-4000-8000-000000000003", "20000000-0000-4000-8000-000000000007"],
+    )).rejects.toMatchObject({ code: "23514" });
     await expect(scalar(
       "SELECT public.create_mentorship_request_v1($1::uuid,$2::uuid,NULL,NULL,NULL,$3::uuid) AS value",
       [alice, "10000000-0000-4000-8000-000000000002", "20000000-0000-4000-8000-000000000002"],
@@ -145,6 +152,13 @@ describe("atomic mentorship lifecycle migration (disposable PGlite)", () => {
     expect(completed).toMatchObject({ status: "completed", revision: 3, completion_notes: "Goal achieved" });
     await expect(transition(alice, id, "cancel", 3, "30000000-0000-4000-8000-000000000004"))
       .rejects.toMatchObject({ code: "23514" });
+  });
+
+  it("permits the mentee to cancel a pending request before acceptance", async () => {
+    const created = await createRequest("20000000-0000-4000-8000-000000000008");
+    const id = String(created.id);
+    const cancelled = await transition(alice, id, "cancel", 0, "30000000-0000-4000-8000-000000000013");
+    expect(cancelled).toMatchObject({ status: "cancelled", revision: 1 });
   });
 
   it("permits the mentee to cancel an accepted request and records the revision", async () => {
