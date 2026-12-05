@@ -1,4 +1,4 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { z } from "zod";
 import { supabase } from "../lib/supabase";
 import { config } from "../lib/config";
@@ -80,7 +80,7 @@ async function mappedOwner(subject: string): Promise<string | null> {
   return owner?.toLowerCase() ?? null;
 }
 
-function requireHabitWrites(req: Express.Request, res: Express.Response, next: Express.NextFunction) {
+function requireHabitWrites(req: Request, res: Response, next: NextFunction) {
   if (!config.features.sharedHabitsEnabled) {
     res.status(404).json({ error: "Shared habits are disabled", code: "FEATURE_DISABLED" });
     return;
