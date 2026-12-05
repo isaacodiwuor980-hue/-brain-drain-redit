@@ -7,6 +7,11 @@ import { lookupMappedIdentity } from "../middleware/identity-map";
 import { rankLiveTsrgWindow, type LiveTsrgVote } from "../../../lib/tsrg/live-v1";
 import { isFeedCursor, isFeedCursorTimestamp, type FeedCursor } from "../../../lib/feed-cursor";
 
+// Release interlock: keep live TSRG serving disabled until privacy, moderation,
+// account-isolation, writer inventory and calibrated ranking evaluation are signed
+// off. Environment and database feature flags cannot override this source gate.
+const TSRG_LIVE_RELEASE_APPROVED = false;
+
 const router: IRouter = Router();
 
 const FeedQuerySchema = z.object({
@@ -217,6 +222,7 @@ router.get("/feed", (_req, res, next) => { res.setHeader("Cache-Control", "no-st
     }
 
     if (
+      TSRG_LIVE_RELEASE_APPROVED &&
       ranking === "tsrg" &&
       mode === "foryou" &&
       config.features.tsrgLiveEnabled
