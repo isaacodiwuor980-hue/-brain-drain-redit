@@ -65,7 +65,10 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
   const { toast } = useToast();
   // Retain the same idempotency key while a transition result is uncertain.
   // This lets the server replay a committed step after a lost HTTP response.
-  const pendingOperationIdsRef = useRef(new Map<string, string>());
+  const pendingOperationIdsRef = useRef(new Map<string, {
+    operationId: string;
+    scratch: Record<string, unknown>;
+  }>());
   const [phase, setPhase] = useState<Phase>("loading");
   const [state, setState] = useState<OnboardingState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -117,10 +120,23 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
   const advance = useCallback(async (nextStep: OnboardingStep, scratch?: Record<string, unknown>) => {
     if (!state) return;
     const operationKey = `${state.revision}:${nextStep}`;
-    let operationId = pendingOperationIdsRef.current.get(operationKey);
+    const requestedScratch = scratch ?? {};
+    let pending = pendingOperationIdsRef.current.get(operationKey);
     try {
-      operationId ??= createOnboardingOperationId();
-      pendingOperationIdsRef.current.set(operationKey, operationId);
+      if (!pending) {
+        const serialized = JSON.stringify(requestedScratch);
+        if (typeof serialized !== "string") throw new Error("The onboarding data could not be serialized safely.");
+        pending = {
+          operationId: createOnboardingOperationId(),
+          scratch: JSON.parse(serialized) as Record<string, unknown>,
+        };
+        pendingOperationIdsRef.current.set(operationKey, pending);
+      } else if (JSON.stringify(pending.scratch) !== JSON.stringify(requestedScratch)) {
+        toast({
+          title: "Previous save still unconfirmed",
+          description: "The previous submitted values will be retried first. Your newer edits are not included in that retry.",
+        });
+      }
     } catch (error) {
       toast({
         title: "Secure save unavailable",
@@ -131,7 +147,7 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
     }
     setPhase("submitting");
     try {
-      await onboardingApi.advance(nextStep, state.revision, operationId, scratch ?? {});
+      await onboardingApi.advance(nextStep, state.revision, pending.operationId, pending.scratch);
       const s = await onboardingApi.get();
       pendingOperationIdsRef.current.delete(operationKey);
       setState(s);
