@@ -205,6 +205,19 @@ router.post(
 
     const ownerId = req.mappedUserId!;
     const objectPath = `${ownerId}/${randomUUID()}.${extension}`;
+    // Register the object before Storage upload so a process crash or an
+    // abandoned composer cannot create an untracked orphan object.
+    // The hourly outbox worker only sweeps registry entries older than 24h.
+    try {
+      await supabase.insert("story_media_upload_registry", {
+        owner_id: ownerId,
+        object_path: objectPath,
+      });
+    } catch {
+      sendUnavailable(res);
+      return;
+    }
+
     // Copy into an ArrayBuffer-backed Uint8Array. Node Buffer's pooled
     // ArrayBufferLike type is not a Fetch BodyInit under TS 5.9.
     const uploadBody = Uint8Array.from(body);
@@ -272,50 +285,64 @@ router.post(
 
     const now = new Date().toISOString();
     try {
-      const claim = await supabase.rpc<Record<string, unknown>>(
+      const expired = await supabase.rpc<Record<string, unknown>>(
         "enqueue_expired_story_media_cleanup_v1",
         { p_now: now, p_limit: 100 },
       );
-      if (!claim || typeof claim !== "object" ||
-          typeof claim.processed !== "number" ||
-          typeof claim.deletedStories !== "number" ||
-          typeof claim.queuedMedia !== "number" ||
-          typeof claim.skippedInvalidStories !== "number" ||
-          typeof claim.hasMore !== "boolean") {
+      const orphans = await supabase.rpc<Record<string, unknown>>(
+        "enqueue_orphan_story_media_cleanup_v1",
+        {
+          p_now: now,
+          // Do not sweep an in-progress composer. Abandoned uploads older
+          // than 24 hours are safe candidates for orphan cleanup.
+          p_min_age_seconds: 86_400,
+          p_limit: 100,
+        },
+      );
+      if (!expired || typeof expired.processed !== "number" ||
+          typeof expired.deletedStories !== "number" ||
+          typeof expired.queuedMedia !== "number" ||
+          typeof expired.skippedInvalidStories !== "number" ||
+          typeof expired.hasMore !== "boolean" ||
+          !orphans || typeof orphans.queuedMedia !== "number" ||
+          typeof orphans.attachedUploadsCleared !== "number" ||
+          typeof orphans.skippedInvalidUploads !== "number" ||
+          typeof orphans.hasMore !== "boolean") {
         sendUnavailable(res);
         return;
       }
 
-      // Story metadata is already deleted atomically with durable jobs. If
-      // Storage fails, the job stays queued and receives exponential backoff.
-      const pending = await supabase.get<{
+      // Claim a bounded set of jobs with five-minute leases. If this worker
+      // crashes, another run may reclaim them after the lease expires.
+      const claim = await supabase.rpc<Record<string, unknown>>(
+        "claim_story_media_cleanup_jobs_v1",
+        { p_now: now, p_limit: 100 },
+      );
+      if (!claim || !Array.isArray(claim.jobs) || typeof claim.hasMore !== "boolean") {
+        sendUnavailable(res);
+        return;
+      }
+
+      let deletedMedia = 0;
+      let failedMedia = 0;
+      let completedJobs = 0;
+      const jobs = claim.jobs as Array<{
         job_id: string;
         story_id: string;
         owner_id: string;
         object_path: string;
         attempts: number;
-      }>("story_media_cleanup_jobs", {
-        select: "job_id,story_id,owner_id,object_path,attempts",
-        filters: {
-          completed_at: "is.null",
-          next_attempt_at: `lte.${now}`,
-        },
-        order: [
-          { column: "next_attempt_at", ascending: true },
-          { column: "created_at", ascending: true },
-        ],
-        limit: 101,
-      });
+        claim_token: string;
+      }>;
 
-      let deletedMedia = 0;
-      let failedMedia = 0;
-      const jobs = pending.slice(0, 100);
       for (const job of jobs) {
         const validJobId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(job.job_id);
-        if (!validJobId || !safeObjectPath(job.owner_id, job.object_path)) {
-          if (validJobId) {
+        const validClaimToken = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(job.claim_token);
+        if (!validJobId || !validClaimToken || !safeObjectPath(job.owner_id, job.object_path)) {
+          if (validJobId && validClaimToken) {
             await supabase.rpc("fail_story_media_cleanup_job_v1", {
               p_job_id: job.job_id,
+              p_claim_token: job.claim_token,
               p_error_code: "INVALID_OBJECT_PATH",
             }).catch(() => undefined);
           }
@@ -327,12 +354,15 @@ router.post(
           await deleteMediaPaths([job.object_path]);
           const completed = await supabase.rpc<boolean>("complete_story_media_cleanup_job_v1", {
             p_job_id: job.job_id,
+            p_claim_token: job.claim_token,
           });
-          if (completed !== true) throw new Error("Story cleanup completion was not confirmed");
+          if (completed !== true) throw new Error("Story cleanup lease completion was not confirmed");
           deletedMedia += 1;
+          completedJobs += 1;
         } catch {
           await supabase.rpc("fail_story_media_cleanup_job_v1", {
             p_job_id: job.job_id,
+            p_claim_token: job.claim_token,
             p_error_code: "STORAGE_DELETE_FAILED",
           }).catch(() => undefined);
           failedMedia += 1;
@@ -340,13 +370,18 @@ router.post(
       }
 
       res.json({
-        processed: claim.processed,
-        deletedStories: claim.deletedStories,
-        queuedMedia: claim.queuedMedia,
+        processed: expired.processed,
+        deletedStories: expired.deletedStories,
+        queuedMedia: expired.queuedMedia,
+        queuedOrphanMedia: orphans.queuedMedia,
+        attachedUploadsCleared: orphans.attachedUploadsCleared,
+        skippedInvalidStories: expired.skippedInvalidStories,
+        skippedInvalidUploads: orphans.skippedInvalidUploads,
+        claimedJobs: jobs.length,
+        completedJobs,
         deletedMedia,
         failedMedia,
-        skippedInvalidStories: claim.skippedInvalidStories,
-        hasMore: claim.hasMore || pending.length > 100,
+        hasMore: expired.hasMore || orphans.hasMore || claim.hasMore,
       });
     } catch {
       sendUnavailable(res);
