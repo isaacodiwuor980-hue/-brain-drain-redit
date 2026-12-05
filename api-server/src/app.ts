@@ -253,6 +253,13 @@ app.use("/api", readLimiter);
 // Sensitive account and workflow endpoints receive the shared auth-tier
 // budget. Register only the protected methods so public catalogue/search
 // reads retain the normal public-read allowance.
+// Public For You feed stays on the read budget; authenticated Following
+// reads share the protected workflow budget because they query a user graph.
+app.get("/api/feed", (req, res, next) => {
+  if (req.query.mode !== "following") return next();
+  authLimiter(req, res, next);
+});
+
 app.get("/api/me", authLimiter);
 app.get("/api/me/profile", authLimiter);
 app.patch("/api/me/profile", authLimiter);
