@@ -17,7 +17,7 @@ const HabitWriteSchema = z.object({
   topic: z.string().min(1).max(80).regex(/^[A-Za-z0-9_-]+$/),
   milestoneId: z.string().max(120).nullable().optional(),
   missionId: z.string().max(120).nullable().optional(),
-  completionLog: z.array(z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/)).max(3660),
+  completionLog: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(3660),
   targetStreak: z.number().int().min(1).max(365),
 }).strict();
 
