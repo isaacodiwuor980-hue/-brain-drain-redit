@@ -174,6 +174,14 @@ app.use(
   },
 );
 
+// Binary media writes have a separate, tighter shared budget. This prevents
+// the larger general auth allowance from becoming an upload bandwidth budget.
+const mediaUploadLimiter = createRateLimiter({
+  namespace: "media",
+  windowMs: config.rateLimit.windowMs,
+  max: Math.max(2, Math.round(config.rateLimit.max / 12)),
+});
+
 // A stricter limiter for ingest/error endpoints, a more lenient one for reads.
 const writeLimiter = createRateLimiter({
   namespace: "write",
@@ -211,6 +219,20 @@ app.use("/api/posts", authLimiter);
 app.use("/api/brains", authLimiter);
 app.use("/api/feed-privacy", authLimiter);
 
+// New shared-data and account-state routes perform Firebase token verification
+// and/or server-side Supabase writes. Keep them on the stricter auth budget
+// instead of allowing them to consume the general public-read allowance.
+app.use([
+  "/api/comments",
+  "/api/conversations",
+  "/api/me/profile-image",
+  "/api/stories",
+  "/api/communities",
+  "/api/v1/habits",
+  "/api/onboarding",
+], authLimiter);
+
+
 // The general read limiter below also covers search. Applying the same
 // limiter here would count a single search request twice.
 // B3 (stale-cache fix): without an explicit Cache-Control, browsers may
@@ -227,6 +249,50 @@ app.use("/api", (_req, res, next) => {
 // API-wide no-store policy even in private browser caches across account
 // switching; server-side caching separately personalizes each response.
 app.use("/api", readLimiter);
+
+// Sensitive account and workflow endpoints receive the shared auth-tier
+// budget. Register only the protected methods so public catalogue/search
+// reads retain the normal public-read allowance.
+// Public For You feed stays on the read budget; authenticated Following
+// reads share the protected workflow budget because they query a user graph.
+app.get("/api/feed", (req, res, next) => {
+  if (req.query.mode !== "following") return next();
+  authLimiter(req, res, next);
+});
+
+app.get("/api/me", authLimiter);
+app.get("/api/me/profile", authLimiter);
+app.patch("/api/me/profile", authLimiter);
+app.post("/api/topics", authLimiter);
+app.post("/api/topics/follow", authLimiter);
+app.get("/api/discover/by-topics", authLimiter);
+app.get("/api/discover/follower-count", authLimiter);
+app.get("/api/discover/following", authLimiter);
+app.post("/api/discover/follow", authLimiter);
+app.post("/api/experts", authLimiter);
+app.get("/api/experts/me", authLimiter);
+app.post("/api/experts/:id/submit", authLimiter);
+app.post("/api/experts/:id/verify", authLimiter);
+app.post("/api/mentors", authLimiter);
+app.get("/api/mentors/me/mentee", authLimiter);
+app.get("/api/mentors/me/mentor", authLimiter);
+app.post("/api/mentors/:id/accept", authLimiter);
+app.post("/api/mentors/:id/start", authLimiter);
+app.post("/api/mentors/:id/complete", authLimiter);
+app.post("/api/mentors/:id/decline", authLimiter);
+app.post("/api/mentors/:id/cancel", authLimiter);
+app.post("/api/recall", authLimiter);
+app.get("/api/recall/due", authLimiter);
+app.get("/api/recall/history", authLimiter);
+app.post("/api/personality/submit", authLimiter);
+app.get("/api/personality", authLimiter);
+app.put("/api/v1/skills", authLimiter);
+app.delete("/api/v1/skills/:id", authLimiter);
+
+// Run the tighter binary-media budget after the broad read limiter so the
+// returned rate-limit headers describe the effective upload budget.
+app.post("/api/me/profile-image/:kind", mediaUploadLimiter);
+app.post("/api/stories/media", mediaUploadLimiter);
 app.use("/api", router);
 
 // Centralized error handler (body size limits, CORS rejections, etc.).

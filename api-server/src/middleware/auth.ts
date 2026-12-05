@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from "express";
-import { extractBearerToken, verifyFirebaseToken, FirebaseAuthUpstreamError, type VerifiedAuth } from "../lib/firebase-auth";
+import { extractBearerToken, verifyFirebaseToken, FirebaseAuthUpstreamError, FirebaseAuthConfigurationError, type VerifiedAuth } from "../lib/firebase-auth";
 import { logger } from "../lib/logger";
 
 // Augment Express Request with the authenticated user.
@@ -28,6 +28,7 @@ function classifyAuthError(err: unknown): "auth" | "upstream" | "config" {
   const msg = err instanceof Error ? err.message : String(err);
   // Classify failures at the provider boundary, never by untrusted token text.
   if (err instanceof FirebaseAuthUpstreamError) return "upstream";
+  if (err instanceof FirebaseAuthConfigurationError) return "config";
   // Config: project ID unset, algorithm unsupported (legacy response status).
   if (msg === "Firebase project ID is not configured" || msg.startsWith("Unsupported token algorithm:")) return "config";
   // Everything else is a client-side auth problem.

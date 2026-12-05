@@ -324,7 +324,7 @@ export function CommunityPage() {
                       <Activity className="w-5 h-5 text-primary" />
                       How's your momentum today?
                     </h2>
-                    <p className="text-sm text-muted-foreground">Contribute to the knowledge civilization daily to build your streak.</p>
+                    <p className="text-sm text-muted-foreground">Record a personal check-in. Point rewards and streak updates are paused.</p>
                   </div>
                   
                   <div className="flex gap-2">

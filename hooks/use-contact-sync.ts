@@ -7,7 +7,7 @@
 
 import { useState, useCallback } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { getAuthToken } from "@/lib/auth-token";
+import { getVerifiedAuthToken } from "@/lib/verified-auth-token";
 import { useAuth } from "@/components/auth/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 
@@ -72,11 +72,12 @@ export function useContactSync() {
   const { toast } = useToast();
   const [matches, setMatches] = useState<ContactMatch[]>([]);
   const [isPickerOpen, setIsPickerOpen] = useState(false);
-  const guest = !user || user.id.startsWith("guest-");
+  const ownerId = user?.uid ?? user?.id ?? null;
+  const guest = !ownerId || ownerId.startsWith("guest-") || ownerId.startsWith("guest:");
 
   const sendHashes = useCallback(
     async (hashes: string[]): Promise<ContactMatch[]> => {
-      const token = await getAuthToken();
+      const token = await getVerifiedAuthToken(ownerId);
       if (!token) throw new Error("Not authenticated");
       const res = await fetch("/api/discover/by-contacts", {
         method: "POST",
@@ -90,7 +91,7 @@ export function useContactSync() {
       const data = await res.json();
       return data.matches ?? [];
     },
-    [],
+    [ownerId],
   );
 
   const findFriendsFromContacts = useMutation({

@@ -2,8 +2,22 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { idb } from "@/lib/db";
 import { trackEvent } from "@/lib/analytics";
 import { Comment, Post } from "@/lib/types";
+import { mergeCommentSources } from "@/lib/comment-source";
 import { countSourceLinks } from "@/lib/hive-mind";
 import { votingAvailable } from "@/lib/vote-availability";
+import { env } from "@/lib/env";
+import { getAuthSession } from "@/lib/auth-token";
+import { getVerifiedAuthToken } from "@/lib/verified-auth-token";
+import { isGuestUser } from "@/lib/user-data";
+import {
+  createPostComment,
+  deletePostComment,
+  editPostComment,
+  isSharedCommentsFeatureDisabled,
+  listPostComments,
+  restorePostComment,
+  togglePostCommentPin,
+} from "@/lib/api/comments";
 import { useAuth } from "../auth/AuthContext";
 
 const STORE = "comments";
@@ -36,16 +50,54 @@ export function useComments(postId?: string) {
   const ownerId = user?.uid ?? user?.id ?? null;
   const queryKey = commentQueryKey(postId, ownerId);
 
-  const { data: comments = [], isLoading: isLoadingComments } = useQuery({
+  const { data: comments = [], isLoading: isLoadingComments } = useQuery<Comment[]>({
     queryKey,
-    queryFn: async () => {
-      if (!postId || !ownerId) return [];
-      const records = await idb.getAllStrict<Comment>(STORE);
-      // Legacy comments without an owner remain on disk but are withheld
-      // from other accounts until an explicit recovery flow can identify them.
-      return records.filter((comment) => comment.postId === postId && comment.localOwnerId === ownerId);
+    queryFn: async ({ signal }) => {
+      if (!postId) return [];
+
+      let localComments: Comment[] = [];
+      if (ownerId) {
+        try {
+          const records = await idb.getAllStrict<Comment>(STORE);
+          // Legacy comments without an owner remain on disk but are withheld
+          // from other accounts until an explicit recovery flow can identify them.
+          localComments = records.filter((comment) =>
+            comment.postId === postId && comment.localOwnerId === ownerId,
+          );
+        } catch (error) {
+          // A blocked device store must not prevent public/shared threads from
+          // loading. In local-only mode, preserve the storage error.
+          if (!env.apiEnabled || !env.features.sharedComments) throw error;
+        }
+      }
+
+      // The browser setting is only an enablement hint. The API additionally
+      // requires its server environment gate and database feature flag.
+      if (!env.apiEnabled || !env.features.sharedComments) return localComments;
+
+      const session = await getAuthSession().catch(() => null);
+      if (session && (!ownerId || session.uid !== ownerId)) {
+        throw new Error("Your sign-in changed. Refresh the page before loading comments.");
+      }
+      if (ownerId && !isGuestUser(user) && (!session?.token || session.uid !== ownerId)) {
+        throw new Error("Your sign-in changed. Sign in again to load comments.");
+      }
+      if (isGuestUser(user) && session) {
+        throw new Error("Your sign-in changed. Refresh the page before loading comments.");
+      }
+      const authToken = session?.token ?? null;
+      try {
+        const shared = await listPostComments(postId, authToken, signal);
+        return mergeCommentSources(shared.comments, localComments, ownerId);
+      } catch (error) {
+        // Local mode is a permitted fallback only when the server explicitly
+        // says the feature is disabled. Network errors, auth failures and 5xx
+        // must remain visible as errors rather than masquerading as sync.
+        if (isSharedCommentsFeatureDisabled(error)) return localComments;
+        throw error;
+      }
     },
-    enabled: Boolean(postId && ownerId),
+    enabled: Boolean(postId && (ownerId || (env.apiEnabled && env.features.sharedComments))),
   });
 
   const buildCommentTree = (sourceComments: Comment[]): CommentWithChildren[] => {
@@ -133,11 +185,37 @@ export function useComments(postId?: string) {
         authorName,
         authorId: ownerId ?? "me",
         localOwnerId: ownerId,
+        deliveryState: "device_only",
         reactions: {},
         createdAt: Date.now(),
         isConfidential,
         sourceLinks,
       };
+
+      if (!isConfidential && env.apiEnabled && env.features.sharedComments && !isGuestUser(user)) {
+        const authToken = await getVerifiedAuthToken(ownerId);
+        try {
+          const response = await createPostComment({
+            id: newComment.id,
+            postId: targetPostId,
+            parentId,
+            content,
+          }, authToken);
+          return {
+            ...response.comment,
+            reactions: {},
+            deliveryState: "shared",
+            isConfidential: false,
+            sourceLinks,
+          } satisfies Comment;
+        } catch (error) {
+          // Fall back only for the explicit database/deployment flag-off
+          // response. A timeout or 5xx may follow a committed write, so it
+          // must remain an uncertain result and never create a local twin.
+          if (!isSharedCommentsFeatureDisabled(error)) throw error;
+        }
+      }
+
       await idb.putStrict(STORE, newComment);
 
       // Increment the post's commentCount. This is a denormalized counter
@@ -385,7 +463,15 @@ export function useComments(postId?: string) {
    */
   const { mutateAsync: pinReply } = useMutation({
     mutationFn: async ({ id, postId: targetPostId, parentId }: { id: string; postId: string; parentId: string | null }) => {
-      if (!ownerId) throw new Error("Sign in or continue as a guest before pinning a local comment.");
+      if (!ownerId) throw new Error("Sign in or continue as a guest before pinning a reply.");
+      const cached = queryClient.getQueryData<Comment[]>(commentQueryKey(targetPostId, ownerId))
+        ?.find((comment) => comment.id === id);
+      if (cached?.deliveryState === "shared") {
+        if (cached.isPostAuthor !== true) throw new Error("Only the post author can pin a shared reply.");
+        const authToken = await getVerifiedAuthToken(ownerId);
+        await togglePostCommentPin(id, authToken);
+        return;
+      }
       // Only this account's local replies can be modified.
       const siblings = (await idb.getAllStrict<Comment>(STORE)).filter((comment) => comment.postId === targetPostId);
       for (const sib of siblings) {
@@ -411,7 +497,16 @@ export function useComments(postId?: string) {
    */
   const { mutateAsync: editComment } = useMutation({
     mutationFn: async ({ id, postId: targetPostId, content }: { id: string; postId: string; content: string }) => {
-      if (!ownerId) throw new Error("Sign in or continue as a guest before editing a local comment.");
+      if (!ownerId) throw new Error("Sign in or continue as a guest before editing a comment.");
+      const cached = queryClient.getQueryData<Comment[]>(commentQueryKey(targetPostId, ownerId))
+        ?.find((comment) => comment.id === id);
+      if (cached?.deliveryState === "shared") {
+        if (cached.isOwn !== true) throw new Error("Comment ownership required.");
+        if (cached.isFossilized) throw new Error("This comment is immutable.");
+        const authToken = await getVerifiedAuthToken(ownerId);
+        await editPostComment(id, content, authToken);
+        return;
+      }
       const target = await idb.getStrict<Comment>(STORE, id);
       if (!target || target.localOwnerId !== ownerId) throw new Error("Comment not found");
       // Fossilized comments are immutable — the 30-day Consensus Summary
@@ -436,7 +531,17 @@ export function useComments(postId?: string) {
    */
   const { mutateAsync: deleteComment } = useMutation({
     mutationFn: async ({ id, postId: targetPostId, restore = false }: { id: string; postId: string; restore?: boolean }) => {
-      if (!ownerId) throw new Error("Sign in or continue as a guest before changing a local comment.");
+      if (!ownerId) throw new Error("Sign in or continue as a guest before changing a comment.");
+      const cached = queryClient.getQueryData<Comment[]>(commentQueryKey(targetPostId, ownerId))
+        ?.find((comment) => comment.id === id);
+      if (cached?.deliveryState === "shared") {
+        if (cached.isOwn !== true) throw new Error("Comment ownership required.");
+        if (cached.isFossilized) throw new Error("This comment is immutable.");
+        const authToken = await getVerifiedAuthToken(ownerId);
+        if (restore) await restorePostComment(id, authToken);
+        else await deletePostComment(id, authToken);
+        return;
+      }
       const target = await idb.getStrict<Comment>(STORE, id);
       if (!target || target.localOwnerId !== ownerId) throw new Error("Comment not found");
       // Fossilized comments are immutable — cannot be deleted.

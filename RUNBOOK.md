@@ -133,35 +133,51 @@ bash scripts/deploy.sh
 
 ---
 
-## Backup + Restore
+## Backup + Restore — recovery gate, not verified
 
-### Backup (daily via cron)
+**Do not schedule backups or attempt a restore based only on this runbook.** The repository helper has mocked-binary tests only. No real backup or restore has been performed. Confirm the target project, backup retention, encryption-key custody, access policy and restore destination with the project owner before any operation.
+
+### PostgreSQL-only encrypted backup
+
+The script `scripts/backup-supabase.sh` requires `SUPABASE_DB_URL`, `BACKUP_AGE_RECIPIENT`, `pg_dump`, `pg_restore`, `age` and `python3`. It creates a custom-format PostgreSQL dump, validates its archive listing, encrypts it with age and retains existing backups. It does not include Supabase Storage objects, Firebase Auth/Firestore, Edge Functions, project settings, secrets, deployment config or prove restoration.
+
+Only after exact-target approval, execute it from a controlled host with the database URL and age recipient supplied through a secure environment/secret manager—not command history, chat or logs:
+
 ```bash
-# Add to crontab:
-0 3 * * * cd /app && bash scripts/backup-supabase.sh >> /var/log/backup.log 2>&1
+BACKUP_DIR=/secure/encrypted-backups bash scripts/backup-supabase.sh
 ```
 
-### Restore
-```bash
-# List backups
-ls -t backups/backup-*.sql.gz
+Verify the encrypted archive file's custody, permissions, timestamp, size and checksum using the approved storage process. Do not automatically prune previous backups.
 
-# Restore (DESTRUCTIVE — replaces current DB state)
-gunzip -c backups/backup-20251008-030000.sql.gz | psql "$SUPABASE_DB_URL"
-```
+### Restore rehearsal
+
+A restore test must use a separately approved, isolated destination. **Never restore over the current production database to test a backup.** Decrypt only in a protected temporary directory using the separately held age identity, ensure the output filesystem is encrypted and access-restricted, then use `pg_restore` against the isolated database. Compare schema, constraints, indexes, functions, grants, migration history and synthetic workflows. Record aggregate outcomes and cleanup/retention; do not expose user rows or credentials.
+
+The database archive is only one recovery component. Separately inventory Storage objects, Firebase Auth/Firestore if used, Edge Functions, project settings, secrets, app/deployment config and scheduled jobs. A database-only restore is not a complete application recovery.
+
+See `BACKUP_AND_RESTORE_REVIEW.md` and `RECOVERY_VERIFICATION_PROPOSAL.md`. Until an isolated restore drill and external-service recovery are verified, mark recovery **unverified** and do not run live migrations, destructive SQL or production deployment.
 
 ---
 
-## Atomic brain-save rollout (migration 0005)
+## Feature rollback — preserve data
 
-The API now requires `public.save_brain_atomic` from `supabase/migrations/0005_atomic_brain_save.sql`. **Apply the reviewed migration before deploying this API build**; without it, cloud brain saves fail closed with a 502. Local saves are a separate path.
+For an incident involving the new mentorship lifecycle (migration 0058), stop writes by setting the application environment gate `SUPABASE_MENTORSHIP_ENABLED=false` and, through an authorized operator, setting the database flag `mentorship_v1=false`. Verify the API returns `FEATURE_DISABLED` and makes no RPC calls. Keep migration 0058, the mentorship rows and operation receipts intact; do not drop the functions/tables or rewrite state as a first response. Roll back application code only after both gates are confirmed off. A forward migration and any destructive cleanup require separate review and approval.
 
-1. Back up the database and verify a restore procedure. Check that the deployed schema matches the migration and that Firebase subjects map to Supabase `auth.users` UUIDs; this migration does not create that mapping.
-2. In an isolated staging project, apply the migration and exercise valid saves, malformed references, two users with colliding brain/node IDs, simultaneous updates, and failure rollback. Confirm that `anon` and `authenticated` cannot execute the function and that the API's service role can.
-3. After review, deploy the migration, then the API. Monitor 4xx/5xx responses and verify a disposable authenticated save and read.
-4. Roll back the API first. Only after no API instances call the function, remove it with `DROP FUNCTION public.save_brain_atomic(uuid, jsonb, jsonb);` if required. Rolling back restores the previous non-atomic write behavior, so restrict untrusted writes until a safe replacement is available.
+Other high-risk gates (identity provisioning, weighted voting, shared Stories/messaging/Circles, live TSRG and following) also remain default-off; verify both deployment and database gates before any incident response. A client-side setting is not a security control.
 
-The repository's PGlite tests are useful regression checks but do not replace staged multi-session/PostgREST and identity integration testing. No database migration was applied by the agent.
+---
+
+## Legacy Brain snapshot writer — retired pending complete sync
+
+### Shared messaging release and rollback boundary
+
+Conversation history, list and direct-message creation now use server-only database RPCs: `read_conversation_messages_v1` (0060), `list_conversations_for_member_v1` and `create_direct_conversation_v1` (0062). These RPCs validate the mapped participant, hold membership/follow row locks while the transaction runs, use deterministic pair IDs, and refuse to repair inconsistent pre-existing membership. Migration 0062 revokes direct service-role DML on conversations, conversation_participants and messages; the existing idempotent send RPC remains the only message writer. The application and database messaging flags remain false by default. In an incident, turn off the application gate and database `shared_messaging_v1` gate; preserve existing messages and memberships. Do not drop RPCs, truncate message tables or rewrite participant rows as rollback.
+
+The mounted `POST /api/brains` endpoint now returns `503` with `Cache-Control: no-store` before any database call. The historical `public.save_brain_atomic(uuid,jsonb,jsonb)` RPC is no longer an approved save path: it has no expected revision or durable operation receipt and does not round-trip every rich Brain/Node field. Migration `0061_revoke_legacy_brain_snapshot_writer.sql` conditionally revokes EXECUTE from `PUBLIC`, `anon`, `authenticated` and `service_role` while preserving the function and every existing Brain/node row.
+
+Do not apply migration 0005 as a prerequisite for this API build and do not re-enable the legacy RPC. The unmounted CAS/journal prototype is not a replacement ready for user data: it lacks complete model serialization, session binding, durable multi-device reconciliation, and end-to-end client integration. Local/offline drafts remain a separate path and must not be represented as cloud-synced.
+
+A future Brain sync release requires a reviewed full-schema mapping, server-issued revision/session fencing, stable idempotency receipts, conflict and lost-response recovery, attachment/media integrity, ownership checks, independent-device concurrency tests, and staged restore verification. Only then should a new versioned writer be introduced. The existing 0005 function and rows are retained for audit; do not drop or backfill them as part of a rollback. PGlite tests do not prove live database grants or older deployed API instances. No migration was applied by this agent.
 
 
 ---
@@ -169,9 +185,9 @@ The repository's PGlite tests are useful regression checks but do not replace st
 ## Reaction preview and online status (local scaffolding)
 
 - `0007_identity_reactions_flags.sql` adds `reactions.reaction_tier_source` (source marker, not a tier value), `user_identity_map`, default-off `server_feature_flags`, and a service-role toggle function. `0008_set_post_reaction.sql` adds a separate desired-state setter. Their real deployment status, schema compatibility and effective grants must be verified before any use.
-- `0009_reaction_preview.sql` adds `preview_reaction_state(uuid,text,text)`, a read-only preview of the 0008 setter. It is **not wired** to the API and is not a preview of the existing toggle route. It has no usable concurrency token or tier semantics. Do not use it for live shadow testing. After removing any future consumers, rollback is `DROP FUNCTION public.preview_reaction_state(uuid,text,text);` — review dependencies and obtain authorization first. No row data is modified by creating or dropping this function.
-- `GET /api/tsrg/status` returns a boolean using the `experimental_tsrg_feed` database flag, defaults to false on missing configuration, row or errors, and sends `Cache-Control: no-store`. The client polls when its opt-in is enabled. This is **only a soft switch for cooperating online clients**; older and offline clients, suspended tabs and polling latency prevent an absolute kill switch. It is not an authorization control.
-- Before applying any migration: require an isolated staging project, verified backups and restore plan, explicit approval, deployed-schema and permissions inspection, and staged tests; no migration has been applied by this session. Reverting 0007 tables/column deletes data and requires a separately authorized backup and rollback plan. Avoid production deployment until all dependencies, including brain-save migration 0005 and identity mapping, are verified.
+- `0009_reaction_preview.sql` introduced `preview_reaction_state(uuid,text,text)`, a read-only helper with no useful concurrency token or tier semantics. It is not wired to the current API. Migration `0024_versioned_two_step_weighted_reactions.sql` now conditionally revokes its EXECUTE privilege from all client roles and `service_role`; preserve the function object for audit rather than using it as a live preview.
+- `GET /api/tsrg/status` is hard-disabled and returns `experimental_feed_available: false` with `Cache-Control: no-store`. The feed route also contains a source-level interlock that runtime flags cannot override. This is still not a substitute for database grants or protection against older deployed APIs; migration, writer inventory, and staged privacy checks remain mandatory.
+- Before applying any migration: require an isolated staging project, verified backups and restore plan, explicit approval, deployed-schema and permissions inspection, and staged tests; no migration has been applied by this session. Migration 0061 retires the old Brain snapshot writer without dropping the function or data; migration 0062 replaces multi-request conversation discovery/creation with server-only atomic RPCs and revokes direct table mutation. Both remain unapplied to the connected project. Avoid production deployment until exact migration compatibility, effective grants, identity recovery and restore are verified.
 
 ---
 

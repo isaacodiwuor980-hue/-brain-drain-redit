@@ -83,12 +83,13 @@ describe("discovery identity and follow containment", () => {
     expect(db.get).not.toHaveBeenCalled();
   });
 
-  it("does not write a follow even when the legacy follow table is present", async () => {
+  it("keeps the new UUID follow API disabled by default", async () => {
     const response = await follow();
-    expect(response.status).toBe(503);
+    expect(response.status).toBe(404);
     expect(response.headers.get("cache-control")).toContain("no-store");
-    expect(await response.json()).toEqual({ error: "Follow service unavailable" });
+    expect(await response.json()).toMatchObject({ code: "FEATURE_DISABLED" });
     expect(db.insert).not.toHaveBeenCalled();
+    expect(db.get).not.toHaveBeenCalled();
   });
 
   it("does not query storage when discovery is unconfigured", async () => {

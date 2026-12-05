@@ -16,9 +16,8 @@ interface EditProfileModalProps {
   isOpen: boolean;
   onClose: () => void;
   profile: UserProfile;
-  // onSave may return a Promise (e.g. when persisting to Firestore). We
-  // await it so errors surface as a toast rather than an unhandled
-  // rejection, and the success toast only fires once the write commits.
+  // onSave may return a Promise while the profile API persists the update.
+  // Await it so failures surface instead of showing a false success toast.
   onSave: (profile: UserProfile) => void | Promise<void>;
 }
 

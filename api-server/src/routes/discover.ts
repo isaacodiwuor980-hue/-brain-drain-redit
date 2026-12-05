@@ -1,7 +1,9 @@
 import { Router, type IRouter } from "express";
 import { supabase, SupabaseError } from "../lib/supabase";
+import { config } from "../lib/config";
 import { requireAuth } from "../middleware/auth";
 import { requireMappedIdentity } from "../middleware/identity-map";
+import { requireServerFeature } from "../middleware/server-feature-flag";
 
 const router: IRouter = Router();
 
@@ -108,11 +110,149 @@ router.get("/discover/follower-count", requireAuth, requireMappedIdentity, async
   }
 });
 
-/** Following writes remain paused until the graph and ownership policies are reconciled. */
-router.post("/discover/follow", requireAuth, (_req, res) => {
-  res.setHeader("Cache-Control", "no-store");
-  res.status(503).json({ error: "Follow service unavailable" });
-});
+/** Return only the current caller's followed public profile projections. */
+router.get(
+  "/discover/following",
+  (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
+  (req, res, next) => {
+    if (!config.features.followingEnabled) {
+      res.status(404).json({ error: "Following is disabled", code: "FEATURE_DISABLED" });
+      return;
+    }
+    next();
+  },
+  requireAuth,
+  requireMappedIdentity,
+  requireServerFeature("following_feed_v1"),
+  async (req, res) => {
+    if (!supabase.isConfigured()) {
+      res.status(503).json({ error: "Following service unavailable", code: "FOLLOWING_BACKEND_UNAVAILABLE" });
+      return;
+    }
+    try {
+      const rows = await supabase.get<{ following_id: string }>("user_follows", {
+        select: "following_id",
+        filters: { follower_id: `eq.${req.mappedUserId}` },
+        order: { column: "created_at", ascending: false },
+        limit: 501,
+      });
+      if (rows.length > 500 || rows.some((row) =>
+        typeof row.following_id !== "string" ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(row.following_id)
+      )) {
+        res.status(503).json({ error: "Following list unavailable", code: "FOLLOWING_LIST_UNAVAILABLE" });
+        return;
+      }
+      const ids = [...new Set(rows.map((row) => row.following_id))];
+      if (ids.length === 0) {
+        res.json({ following: [], source: "supabase" });
+        return;
+      }
+      const idFilter = `in.(${ids.map((id) => `"${id}"`).join(",")})`;
+      const profiles = await supabase.get<{
+        id: string;
+        username: string;
+        display_name: string | null;
+        avatar_url: string | null;
+        follower_count: number;
+      }>("profiles", {
+        select: "id,username,display_name,avatar_url,follower_count",
+        filters: { id: idFilter },
+        limit: ids.length,
+      });
+      const profileById = new Map(profiles.map((profile) => [profile.id, profile]));
+      const following = ids.flatMap((id) => {
+        const profile = profileById.get(id);
+        if (!profile) return [];
+        if (
+          typeof profile.username !== "string" ||
+          !Number.isSafeInteger(profile.follower_count) ||
+          profile.follower_count < 0
+        ) return [];
+        return [{
+          id: profile.id,
+          username: profile.username,
+          displayName: profile.display_name?.trim() || profile.username,
+          avatarUrl: profile.avatar_url,
+          followerCount: profile.follower_count,
+        }];
+      });
+      if (following.length !== ids.length) {
+        res.status(503).json({ error: "Following list unavailable", code: "FOLLOWING_LIST_INCOMPLETE" });
+        return;
+      }
+      res.json({ following, source: "supabase" });
+    } catch {
+      res.status(503).json({ error: "Following list unavailable", code: "FOLLOWING_LIST_UNAVAILABLE" });
+    }
+  },
+);
+
+/** Desired-state follow write over the UUID-native graph. */
+router.post(
+  "/discover/follow",
+  (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
+  (req, res, next) => {
+    if (!config.features.followingEnabled) {
+      res.status(404).json({ error: "Following is disabled", code: "FEATURE_DISABLED" });
+      return;
+    }
+    next();
+  },
+  requireAuth,
+  requireMappedIdentity,
+  requireServerFeature("following_feed_v1"),
+  async (req, res) => {
+    const targetUserId = typeof req.body?.userId === "string" ? req.body.userId : "";
+    const desiredFollowing = req.body?.following === undefined ? true : req.body.following;
+    if (Object.keys(req.body ?? {}).some((key) => !["userId", "following"].includes(key))) {
+      res.status(400).json({ error: "Invalid follow request", code: "INVALID_FOLLOW_REQUEST" });
+      return;
+    }
+    if (typeof desiredFollowing !== "boolean") {
+      res.status(400).json({ error: "Invalid follow state", code: "INVALID_FOLLOW_STATE" });
+      return;
+    }
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetUserId)) {
+      res.status(400).json({ error: "Invalid follow target", code: "INVALID_FOLLOW_TARGET" });
+      return;
+    }
+    try {
+      const result = await supabase.rpc<unknown>("set_user_follow_v1", {
+        p_follower_id: req.mappedUserId,
+        p_following_id: targetUserId,
+        p_follow: desiredFollowing,
+      });
+      if (
+        !result || typeof result !== "object" || Array.isArray(result) ||
+        (result as Record<string, unknown>).followerId !== req.mappedUserId ||
+        (result as Record<string, unknown>).followingId !== targetUserId ||
+        (result as Record<string, unknown>).isFollowing !== desiredFollowing
+      ) {
+        res.status(503).json({ error: "Follow result unavailable" });
+        return;
+      }
+      res.status(200).json({ userId: targetUserId, isFollowing: desiredFollowing });
+    } catch (error) {
+      if (error instanceof SupabaseError && typeof error.body === "string") {
+        try {
+          const body = JSON.parse(error.body) as { code?: string };
+          if (body.code === "P0002") {
+            res.status(404).json({ error: "Follow account unavailable", code: "FOLLOW_TARGET_UNAVAILABLE" });
+            return;
+          }
+          if (body.code === "22023") {
+            res.status(400).json({ error: "Invalid follow request", code: "INVALID_FOLLOW_REQUEST" });
+            return;
+          }
+        } catch {
+          // Never echo an untrusted Supabase response body.
+        }
+      }
+      res.status(503).json({ error: "Follow service unavailable", code: "FOLLOW_SERVICE_UNAVAILABLE" });
+    }
+  },
+);
 
 /** Public username search reads public profile projections, not caller-owned records. */
 router.get("/discover/search-users", async (req, res) => {

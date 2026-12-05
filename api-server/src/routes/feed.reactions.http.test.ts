@@ -53,12 +53,12 @@ describe("feed personalization with mocked database", () => {
     expect(guest.body.posts[0].reactions).toEqual({ repost: 1 });
     expect(bob.body.posts[0].reactions).toEqual({ repost: 1 });
   });
-  it("pauses legacy following without querying an unverified identity graph", async () => {
+  it("keeps Following disabled by default without querying an unverified identity graph", async () => {
     for (const user of ["alice", "bob", undefined]) {
       const {res, body} = await get("/api/feed?mode=following&topic=test-following", user);
-      expect(res.status).toBe(503);
+      expect(res.status).toBe(404);
       expect(res.headers.get("cache-control")).toBe("no-store");
-      expect(body.error).toContain("unavailable");
+      expect(body).toMatchObject({ code: "FEATURE_DISABLED" });
     }
     expect(db.get).not.toHaveBeenCalled();
   });

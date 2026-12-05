@@ -111,7 +111,7 @@ export function DailyChallengesSection() {
               Daily Cognitive Scenarios
             </h3>
             <p className="text-xs text-muted-foreground">
-              Test mental models, earn reasoning XP, and build streak momentum
+              Practice mental models with short, account-local scenarios. Point rewards are paused.
             </p>
           </div>
         </div>

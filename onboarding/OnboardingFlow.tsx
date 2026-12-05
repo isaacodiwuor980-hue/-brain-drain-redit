@@ -15,7 +15,7 @@
  * /onboarding) for first-time users. Restart-able: if the user abandons
  * mid-flow and returns, they resume from their last completed step.
  */
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
@@ -54,8 +54,21 @@ interface OnboardingFlowProps {
   onSkip?: () => void;
 }
 
+function createOnboardingOperationId(): string {
+  if (typeof globalThis.crypto?.randomUUID !== "function") {
+    throw new Error("Secure operation IDs are unavailable in this browser.");
+  }
+  return globalThis.crypto.randomUUID();
+}
+
 export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
   const { toast } = useToast();
+  // Retain the same idempotency key while a transition result is uncertain.
+  // This lets the server replay a committed step after a lost HTTP response.
+  const pendingOperationIdsRef = useRef(new Map<string, {
+    operationId: string;
+    scratch: Record<string, unknown>;
+  }>());
   const [phase, setPhase] = useState<Phase>("loading");
   const [state, setState] = useState<OnboardingState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -78,6 +91,14 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
         const s = await onboardingApi.get();
         if (cancelled) return;
         setState(s);
+        setProfileScratch({
+          displayName: typeof s.scratch.displayName === "string" ? s.scratch.displayName : "",
+          bio: typeof s.scratch.bio === "string" ? s.scratch.bio : "",
+        });
+        const interests = s.scratch.interests;
+        if (Array.isArray(interests)) {
+          setInterestsScratch(interests.filter((item): item is string => typeof item === "string"));
+        }
         if (s.currentStep === "done") {
           onComplete?.();
           return;
@@ -98,10 +119,37 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
   // ----- Advance to next step ---------------------------------------------
   const advance = useCallback(async (nextStep: OnboardingStep, scratch?: Record<string, unknown>) => {
     if (!state) return;
+    const operationKey = `${state.revision}:${nextStep}`;
+    const requestedScratch = scratch ?? {};
+    let pending = pendingOperationIdsRef.current.get(operationKey);
+    try {
+      if (!pending) {
+        const serialized = JSON.stringify(requestedScratch);
+        if (typeof serialized !== "string") throw new Error("The onboarding data could not be serialized safely.");
+        pending = {
+          operationId: createOnboardingOperationId(),
+          scratch: JSON.parse(serialized) as Record<string, unknown>,
+        };
+        pendingOperationIdsRef.current.set(operationKey, pending);
+      } else if (JSON.stringify(pending.scratch) !== JSON.stringify(requestedScratch)) {
+        toast({
+          title: "Previous save still unconfirmed",
+          description: "The previous submitted values will be retried first. Your newer edits are not included in that retry.",
+        });
+      }
+    } catch (error) {
+      toast({
+        title: "Secure save unavailable",
+        description: error instanceof Error ? error.message : "Reload in a secure browser context before continuing.",
+        variant: "destructive",
+      });
+      return;
+    }
     setPhase("submitting");
     try {
-      await onboardingApi.advance(nextStep, scratch);
+      await onboardingApi.advance(nextStep, state.revision, pending.operationId, pending.scratch);
       const s = await onboardingApi.get();
+      pendingOperationIdsRef.current.delete(operationKey);
       setState(s);
       if (s.currentStep === "done") {
         onComplete?.();
@@ -109,10 +157,55 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
       }
       setPhase("step");
     } catch (err) {
+      // A timeout can happen after the server has committed the transition.
+      // Fetch the authoritative revision before allowing a second write.
+      let latest: OnboardingState | null = null;
+      try {
+        latest = await onboardingApi.get();
+      } catch {
+        // Preserve the last known state and never blindly replay the write.
+      }
+      if (latest) {
+        setState(latest);
+        if (latest.currentStep === nextStep && latest.revision > state.revision) {
+          pendingOperationIdsRef.current.delete(operationKey);
+          if (latest.currentStep === "done") {
+            onComplete?.();
+            return;
+          }
+          setPhase("step");
+          toast({ title: "Progress saved", description: "Your onboarding step was confirmed by the server." });
+          return;
+        }
+        if (latest.revision !== state.revision || latest.currentStep !== state.currentStep) {
+          // Another session moved the checkpoint. Do not reuse this operation
+          // against the newly-loaded revision.
+          pendingOperationIdsRef.current.delete(operationKey);
+          setProfileScratch({
+            displayName: typeof latest.scratch.displayName === "string" ? latest.scratch.displayName : "",
+            bio: typeof latest.scratch.bio === "string" ? latest.scratch.bio : "",
+          });
+          const interests = latest.scratch.interests;
+          if (Array.isArray(interests)) {
+            setInterestsScratch(interests.filter((item): item is string => typeof item === "string"));
+          }
+        }
+      }
+      // A definite validation/intent conflict did not commit this operation.
+      // Drop its key so a corrected payload uses a fresh id. When the state
+      // could not be fetched, keep the key for a safe retry of the same intent.
+      if (latest && latest.revision === state.revision && err instanceof ApiError &&
+          (err.status === 400 || err.status === 409)) {
+        pendingOperationIdsRef.current.delete(operationKey);
+      }
       setPhase("step");
       const msg = err instanceof ApiError
-        ? (err.status === 503 ? "Onboarding updates are temporarily unavailable. Your entries remain in this window only; do not close it if you need to keep them." : `Could not save (${err.status}). Please try again.`)
-        : "Network error. Please try again.";
+        ? (err.status === 409
+          ? "Your onboarding changed in another session. The latest server progress has been loaded."
+          : err.status === 503
+            ? "Onboarding updates are temporarily unavailable. Your entries are preserved in this window."
+            : `Could not save (${err.status}). Please try again.`)
+        : "Network error. Your progress was not replayed automatically.";
       toast({ title: "Save failed", description: msg, variant: "destructive" });
     }
   }, [state, toast, onComplete]);
@@ -211,12 +304,31 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
           onNext={async () => {
             if (expertScratch) {
               try {
-                await expertsApi.submit(expertScratch);
+                const application = await expertsApi.submit(expertScratch);
+                if (application.status === "draft") {
+                  try {
+                    await expertsApi.submitForReview(application.id);
+                  } catch (submitError) {
+                    // Verify an uncertain response before allowing the flow
+                    // to continue; never assume a failed request was committed.
+                    const latest = await expertsApi.me();
+                    if (!latest || (latest.credentialStatus !== "pending_review" && latest.credentialStatus !== "verified")) {
+                      throw submitError;
+                    }
+                  }
+                } else if (application.status !== "pending_review" && application.status !== "verified") {
+                  throw new Error("The expert application is not ready for review.");
+                }
               } catch (err) {
-                console.warn("Expert application failed", err);
+                toast({
+                  title: "Expert application not submitted",
+                  description: err instanceof Error ? err.message : "Please retry. Your onboarding progress has not been advanced.",
+                  variant: "destructive",
+                });
+                return;
               }
             }
-            advance("done");
+            await advance("done");
           }}
         />
       )}
@@ -455,7 +567,13 @@ function ExpertsStep({ scratch, setScratch, phase, onBack, onNext }: ExpertsStep
           </div>
         )}
 
-        <StepFooter phase={phase} onBack={onBack} onNext={onNext} nextLabel="Finish" />
+        <StepFooter
+          phase={phase}
+          onBack={onBack}
+          onNext={onNext}
+          nextLabel="Finish"
+          nextDisabled={enabled && (!scratch?.displayName.trim() || !scratch?.expertise.trim())}
+        />
       </CardContent>
     </Card>
   );

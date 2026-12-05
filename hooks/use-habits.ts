@@ -25,6 +25,9 @@ import { env } from "@/lib/env";
 import { useToast } from "@/hooks/use-toast";
 import type { Habit } from "@/lib/types";
 import { useAuth } from "../auth/AuthContext";
+import { getAuthSession } from "@/lib/auth-token";
+import { isGuestUser } from "@/lib/user-data";
+import { isSharedHabitsFeatureDisabled, listMySharedHabits, savePrivateHabit, deletePrivateHabit } from "@/lib/api/habits";
 
 const STORE = "habits";
 
@@ -43,7 +46,18 @@ export function useHabits() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const ownerId = user?.uid ?? user?.id ?? null;
+  const wantsCloud = Boolean(env.apiEnabled && env.features.sharedHabits && ownerId && user && !isGuestUser(user));
+  const [cloudDisabledForOwner, setCloudDisabledForOwner] = useState<string | null>(null);
+  const cloudMode = wantsCloud && cloudDisabledForOwner !== ownerId;
+  const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
   const queryKey = ["habits", ownerId ?? "signed-out"];
+
+  const getCloudToken = async () => {
+    if (!ownerId || isGuestUser(user)) throw new Error("Sign in with a full account before syncing private habits.");
+    const session = await getAuthSession();
+    if (!session?.token || session.uid !== ownerId) throw new Error("Your sign-in changed. Sign in again.");
+    return session.token;
+  };
   const { toast } = useToast();
   const [habitPickerOpen, setHabitPickerOpen] = useState(false);
   const [habitTemplate, setHabitTemplate] = useState<{
@@ -53,17 +67,59 @@ export function useHabits() {
     reward: string;
   }>({ newRoutine: "", anchorHabit: "", timing: "after", reward: "" });
 
-  const { data: habits = [], isLoading } = useQuery<Habit[]>({
+  const { data: habits = [], isLoading, error: queryError } = useQuery<Habit[]>({
     queryKey,
     staleTime: 30_000,
-    queryFn: async () => {
+    refetchInterval: cloudMode ? 30_000 : false,
+    queryFn: async ({ signal }) => {
       if (!ownerId) return [];
       const all = await idb.getAllStrict<Habit>(STORE);
-      // Legacy records without a verified owner are retained on disk but
-      // withheld from the active account until an explicit recovery flow.
-      return all.filter((habit) => habit.authorId === ownerId);
+      const local = all.filter((habit) => habit.authorId === ownerId);
+      if (!cloudMode) return local;
+
+      try {
+        const token = await getCloudToken();
+        const remote = await listMySharedHabits(token, signal);
+        const remoteById = new Map(remote.map((habit) => [habit.id, {
+          ...habit,
+          authorId: ownerId,
+          cloudSync: "synced" as const,
+        }]));
+        const pending = local.filter((habit) => habit.status === "private" && habit.cloudSync !== "synced");
+        let hasPendingFailures = false;
+        for (const habit of pending) {
+          try {
+            const saved = await savePrivateHabit(habit, token);
+            remoteById.set(saved.id, {
+              ...saved,
+              authorId: ownerId,
+              cloudSync: "synced",
+            });
+            await idb.putStrict(STORE, { ...saved, authorId: ownerId, cloudSync: "synced" });
+          } catch (error) {
+            hasPendingFailures = true;
+            setCloudSyncError(error instanceof Error ? error.message : "Some private habits could not sync.");
+          }
+        }
+        const synced = [...remoteById.values()];
+        const syncedIds = new Set(synced.map((habit) => habit.id));
+        const localOnly = local.filter((habit) => !syncedIds.has(habit.id)).map((habit) => ({
+          ...habit,
+          cloudSync: habit.status === "private" ? "pending" as const : habit.cloudSync,
+        }));
+        if (!hasPendingFailures) setCloudSyncError(null);
+        return [...synced, ...localOnly].sort((a, b) => b.createdAt - a.createdAt);
+      } catch (error) {
+        if (isSharedHabitsFeatureDisabled(error)) {
+          setCloudDisabledForOwner(ownerId);
+          return local;
+        }
+        setCloudSyncError(error instanceof Error ? error.message : "Private habit sync is unavailable.");
+        return local;
+      }
     },
   });
+  const habitsError = queryError instanceof Error ? queryError.message : cloudSyncError;
 
   /**
    * habitsByTopic: returns habits matching a given topic.
@@ -97,7 +153,7 @@ export function useHabits() {
       if (!input.newRoutine.trim() || !input.anchorHabit.trim() || !input.reward.trim()) {
         throw new Error("Fill in all blanks: new routine, anchor habit, and reward.");
       }
-      const habit: Habit = {
+      let habit: Habit = {
         id: crypto.randomUUID(),
         newRoutine: input.newRoutine.trim(),
         anchorHabit: input.anchorHabit.trim(),
@@ -112,15 +168,31 @@ export function useHabits() {
         authorId: ownerId,
         authorName: user?.displayName || "Anonymous",
         createdAt: Date.now(),
+        cloudSync: cloudMode ? "pending" : "local",
       };
       await idb.putStrict(STORE, habit);
+      if (cloudMode) {
+        try {
+          const saved = await savePrivateHabit(habit, await getCloudToken());
+          habit = { ...habit, ...saved, authorId: ownerId, cloudSync: "synced" };
+          await idb.putStrict(STORE, habit);
+          setCloudSyncError(null);
+        } catch (error) {
+          if (isSharedHabitsFeatureDisabled(error)) setCloudDisabledForOwner(ownerId);
+          setCloudSyncError(error instanceof Error ? error.message : "Habit saved locally; cloud sync is pending.");
+          habit = { ...habit, cloudSync: "pending" };
+          await idb.putStrict(STORE, habit);
+        }
+      }
       return habit;
     },
     onSuccess: (habit) => {
       void queryClient.invalidateQueries({ queryKey });
       toast({
         title: "Habit created",
-        description: `"${habit.newRoutine} ${habit.timing} ${habit.anchorHabit}" — target streak ${habit.targetStreak} days. Status: private.`,
+        description: habit.cloudSync === "pending"
+          ? `"${habit.newRoutine}" was saved on this device. Cloud sync will retry when available.`
+          : `"${habit.newRoutine} ${habit.timing} ${habit.anchorHabit}" — target streak ${habit.targetStreak} days. Status: private.`,
       });
     },
     onError: (err: Error) => {
@@ -139,6 +211,7 @@ export function useHabits() {
   const submitForReview = useMutation({
     mutationFn: async (habitId: string): Promise<Habit> => {
       if (!ownerId) throw new Error("Sign in or continue as a guest before submitting a habit.");
+      if (cloudMode) throw new Error("Private habit sync is enabled, but server-side moderation is not available. This habit remains private.");
       const existing = await idb.getStrict<Habit>(STORE, habitId);
       if (!existing || existing.authorId !== ownerId) throw new Error("Habit not found");
       if (existing.status && existing.status !== "private") {
@@ -212,11 +285,23 @@ export function useHabits() {
       if (existing.completionLog.includes(today)) {
         return existing;
       }
-      const updated: Habit = {
+      let updated: Habit = {
         ...existing,
         completionLog: [...existing.completionLog, today],
+        cloudSync: cloudMode && existing.status === "private" ? "pending" : existing.cloudSync,
       };
       await idb.putStrict(STORE, updated);
+      if (cloudMode && existing.status === "private") {
+        try {
+          const saved = await savePrivateHabit(updated, await getCloudToken());
+          updated = { ...updated, ...saved, authorId: ownerId, cloudSync: "synced" };
+          await idb.putStrict(STORE, updated);
+          setCloudSyncError(null);
+        } catch (error) {
+          if (isSharedHabitsFeatureDisabled(error)) setCloudDisabledForOwner(ownerId);
+          setCloudSyncError(error instanceof Error ? error.message : "Streak update saved locally; cloud sync is pending.");
+        }
+      }
       return updated;
     },
     onSuccess: () => {
@@ -230,6 +315,9 @@ export function useHabits() {
       if (!ownerId) throw new Error("Sign in or continue as a guest before deleting a habit.");
       const existing = await idb.getStrict<Habit>(STORE, habitId);
       if (!existing || existing.authorId !== ownerId) throw new Error("Habit not found");
+      if (cloudMode && existing.cloudSync === "synced" && existing.status === "private") {
+        await deletePrivateHabit(habitId, await getCloudToken());
+      }
       await idb.deleteStrict(STORE, habitId);
     },
     onSuccess: () => {
@@ -250,6 +338,8 @@ export function useHabits() {
   return {
     habits,
     isLoading,
+    cloudSyncError: habitsError,
+    isCloudSyncEnabled: cloudMode,
     habitsByTopic,
     habitPickerOpen,
     setHabitPickerOpen,

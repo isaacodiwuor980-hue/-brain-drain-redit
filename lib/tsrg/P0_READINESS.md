@@ -46,9 +46,9 @@ Migration 0001 defines `reactions` with `id`, `target_type`, `target_id`, `user_
 
 | Migration | Local permission review |
 | --- | --- |
-| 0005 | Creates no tables. `save_brain_atomic(uuid,jsonb,jsonb)` revokes PUBLIC/anon/authenticated execution and grants service_role; PGlite grant test passes. Security invoker; service-role access still requires application-level authorization. |
+| 0005 + 0060 | Migration 0005 historically granted `save_brain_atomic(uuid,jsonb,jsonb)` to service_role. Migration 0060 conditionally revokes EXECUTE from PUBLIC, anon, authenticated and service_role while preserving the function and Brain/node rows. A disposable PGlite test verifies no role can execute the legacy snapshot writer. This is not a Brain sync implementation. |
 | 0007 | New `user_identity_map` and `server_feature_flags` have RLS enabled, no policies (default deny for roles subject to RLS), PUBLIC/anon/authenticated table privileges revoked, service_role CRUD granted. The toggle RPC is revoked from PUBLIC/anon/authenticated and granted to service_role. PGlite checks do not establish deployed role inheritance, ownership or service-role routes. |
-| 0009 | Creates no tables. Preview RPC revokes PUBLIC/anon/authenticated execution and grants service_role; PGlite grant test passes. |
+| 0009 + 0024 | Migration 0009 historically granted `preview_reaction_state(uuid,text,text)` to service_role. Migration 0024 conditionally revokes EXECUTE from PUBLIC, anon, authenticated and service_role; its disposable PGlite suite checks the legacy preview/setter grants and direct tiered table privileges are revoked. |
 
 No 0010 schema fix or 0011 RLS fix was created: the observed source marker and local grant declarations match 0007's stated source-marker scope. Actual tier semantics and a concurrency version are separate unresolved design decisions. No migration was applied to a live database.
 
@@ -80,3 +80,8 @@ Correction to earlier entries: `0006_tsrg_foundation.sql:14` does add `reactions
 ## Brain identity integration after local closure
 
 Protected brain save/list/read/delete paths now use `user_identity_map` via `lookupMappedIdentity` or `requireMappedIdentity`; public brain reads remain independent. This deliberately changes behavior for unmapped users, who fail closed, and the old mocked test asserting raw Firebase `p_uid` was replaced with a mapped-UUID assertion. Additional mocked HTTP tests cover two users and outages. The provisioning mechanism, existing account mappings, schema compatibility, staging and real multi-session correctness are not verified. Do not deploy before reviewed provisioning and staged validation. The prior closure section and direct-UID findings describe the historical commit, not this working tree.
+
+
+### Superseding legacy writer permission review — December 5, 2026
+
+The above rows supersede older source-only grant descriptions. The current branch's 0024/0060 migrations revoke the legacy reaction preview and Brain snapshot RPC service-role paths. These changes have not been applied to the connected database. Existing catalog snapshots are historical and cannot prove the live project's current effective grants, function signatures, ownership, inheritance or deployed API versions; execute the read-only authorization inventory and approved isolated tests before any feature activation.

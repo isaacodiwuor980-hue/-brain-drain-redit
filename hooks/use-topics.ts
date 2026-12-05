@@ -3,7 +3,9 @@ import { idb } from "@/lib/db";
 import { Topic } from "@/lib/types";
 import { env } from "@/lib/env";
 import { fetchTopics, createTopic as createTopicApi, followTopic } from "@/lib/api/topics";
-import { getAuthToken } from "@/lib/auth-token";
+import { getVerifiedAuthToken } from "@/lib/verified-auth-token";
+import { useAuth } from "@/components/auth/AuthContext";
+import { isGuestUser } from "@/lib/user-data";
 
 function sortTopics(topics: Topic[]): Topic[] {
   return [...topics].sort((a, b) => {
@@ -21,6 +23,9 @@ function mergeCloudWithLocal(cloudTopics: Topic[], localTopics: Topic[]): Topic[
 
 export function useTopics() {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
+  const guest = isGuestUser(user);
 
   const { data: topics = [], isLoading } = useQuery<Topic[]>({
     queryKey: ["topics"],
@@ -62,11 +67,10 @@ export function useTopics() {
       if (!env.apiEnabled) return;
 
       try {
-        const token = await getAuthToken();
-        // GUEST FIX: no session → local-only (same contract as use-social).
-        // Previously guest topic seeds hit POST /api/topics → 401 spam and
-        // unnecessary rate-limiter load.
-        if (!token) return;
+        // Topic create is still disabled server-side. Keep the operation
+        // local unless the active, non-guest owner can be verified.
+        if (!ownerId || guest) return;
+        const token = await getVerifiedAuthToken(ownerId);
         await createTopicApi(
           {
             id: topic.id,
@@ -117,8 +121,8 @@ export function useTopics() {
       // Best-effort cloud sync. The backend currently only exposes "follow";
       // unfollow degrades gracefully — the local state is the source of truth
       // for the current user's followed topics.
-      if (env.apiEnabled && shouldFollow) {
-        const token = await getAuthToken();
+      if (env.apiEnabled && shouldFollow && ownerId && !guest) {
+        const token = await getVerifiedAuthToken(ownerId);
         await followTopic(topicId, token);
       }
     },

@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Shield, Settings, Users, Activity, Radio, BookOpen, AlertTriangle, FileText } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useCommunities } from "@/hooks/use-communities";
+import type { SharedCircleMember } from "@/lib/api/communities";
 
 interface Props {
   communityId: string;
@@ -18,7 +19,13 @@ interface Props {
 export function CircleRootAdmin({ communityId, communityName }: Props) {
   const [open, setOpen] = useState(false);
   const { toast } = useToast();
-  const { communities, updateCharter, transferStewardship, promoteToCurator, demoteToContributor, makeObserver } = useCommunities();
+  const {
+    communities, updateCharter, transferStewardship, promoteToCurator,
+    demoteToContributor, makeObserver, approveJoinRequest, fetchMembers, isShared,
+  } = useCommunities();
+  const [circleMembers, setCircleMembers] = useState<SharedCircleMember[]>([]);
+  const [selectedMemberUsername, setSelectedMemberUsername] = useState("");
+  const [memberDirectoryError, setMemberDirectoryError] = useState<string | null>(null);
   const community = communities.find((c) => c.id === communityId);
   const currentRole = community?.role ?? (community?.joinStatus === "member" ? "contributor" : null);
 
@@ -36,6 +43,26 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
     setMissionDraft(community?.charter?.mission ?? "");
     setScopeDraft(community?.charter?.scope ?? "");
   }, [communityId, community?.charter?.mission, community?.charter?.scope]);
+
+  useEffect(() => {
+    if (!open || !isShared) return;
+    let active = true;
+    void fetchMembers(communityId).then((members) => {
+      if (!active) return;
+      setCircleMembers(members);
+      setSelectedMemberUsername((current) =>
+        members.some((member) => member.username === current) ? current : "",
+      );
+    }).catch((error) => {
+      if (!active) return;
+      setMemberDirectoryError(error instanceof Error ? error.message : "Could not load Circle members.");
+    });
+    return () => { active = false; };
+  }, [open, isShared, communityId, fetchMembers]);
+
+  const selectedMember = circleMembers.find((member) => member.username === selectedMemberUsername);
+  const canManageMembers = currentRole === "steward";
+  const canApproveMembers = currentRole === "steward" || currentRole === "curator";
   
   const contentTypes = ['Posts', 'Questions', 'Polls', 'Quizzes', 'Quiz Answers', 'Assignments', 'Articles', 'Tutorials', 'Files', 'Images', 'Videos', 'Audio', 'Voice Notes', 'Events', 'Announcements', 'Challenges', 'Projects', 'Live Sessions', 'Job Posts', 'Marketplace', 'Resource Links', 'Wikis', 'AI Generated Notes'];
   const [contentToggles, setContentToggles] = useState<Record<string, boolean>>(
@@ -51,7 +78,17 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
   );
 
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
+    <Sheet
+      open={open}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen);
+        setMemberDirectoryError(null);
+        if (!nextOpen) {
+          setCircleMembers([]);
+          setSelectedMemberUsername("");
+        }
+      }}
+    >
       <SheetTrigger asChild>
         <Button variant="outline" size="sm" className="w-full mt-4 flex items-center gap-2 border-primary/20 hover:bg-primary/5 text-primary">
           <Shield className="w-4 h-4" />
@@ -249,34 +286,94 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                   </Badge>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Steward and Curator can manage the charter and promote Deposits into the Library. Observer is read-only.
+                  Stewards manage membership, assign Curators and Contributors, and transfer stewardship. Curators can approve pending join requests.
                 </p>
-                <p className="text-[11px] text-muted-foreground/70">
-                  Role and charter changes are paused until membership and permissions are verified. Displayed local roles are not proof of authorization.
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <Button variant="outline" size="sm" disabled onClick={() => { void transferStewardship(communityId); toast({ title: "Stewardship claimed", description: "You are now the Room steward." }); }}>
-                    Claim Stewardship
-                  </Button>
-                  <Button variant="outline" size="sm" disabled onClick={() => { void promoteToCurator(communityId); toast({ title: "Role updated", description: "You are now a Curator." }); }}>
-                    Make Curator
-                  </Button>
-                  <Button variant="outline" size="sm" disabled onClick={() => { void demoteToContributor(communityId); toast({ title: "Role updated", description: "You are now a Contributor." }); }}>
-                    Make Contributor
-                  </Button>
-                  <Button variant="outline" size="sm" disabled onClick={() => { void makeObserver(communityId); toast({ title: "Role updated", description: "You are now an Observer (read-only)." }); }}>
-                    Make Observer
-                  </Button>
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                {['Owner', 'Co-owner', 'Administrator', 'Moderator', 'Trusted Member', 'Contributor', 'Member', 'Visitor'].map(role => (
-                   <div key={role} className="flex items-center justify-between p-3 border rounded-[16px] bg-card">
-                     <span className="font-medium">{role}</span>
-                     <Button variant="ghost" size="sm" onClick={() => toast({title: "Edit Permissions", description: `Editing permissions for ${role}`})}>Edit Permissions</Button>
-                   </div>
-                ))}
+                {!isShared && (
+                  <p className="text-[11px] text-muted-foreground/70">
+                    Shared Circles are disabled in this build. These controls activate only after the server feature gate is enabled.
+                  </p>
+                )}
+                {isShared && (
+                  <>
+                    <div className="space-y-2">
+                      <Label htmlFor="circle-member-target">Select a member</Label>
+                      <select
+                        id="circle-member-target"
+                        value={selectedMemberUsername}
+                        onChange={(event) => setSelectedMemberUsername(event.target.value)}
+                        className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                      >
+                        <option value="">Choose a Circle member…</option>
+                        {circleMembers.map((member) => (
+                          <option key={member.username} value={member.username}>
+                            {member.displayName} (@{member.username}) — {member.membershipStatus}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    {memberDirectoryError && <p role="alert" className="text-xs text-destructive">{memberDirectoryError}</p>}
+                    {selectedMember && (
+                      <p className="text-xs text-muted-foreground">
+                        Selected: @{selectedMember.username} · {selectedMember.role} · {selectedMember.membershipStatus}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap gap-2">
+                      {selectedMember?.membershipStatus === "pending" && canApproveMembers && (
+                        <Button size="sm" onClick={async () => {
+                          try {
+                            await approveJoinRequest(communityId, selectedMember.username);
+                            toast({ title: "Join request approved", description: `@${selectedMember.username} is now a member.` });
+                            setCircleMembers(await fetchMembers(communityId));
+                          } catch (error) {
+                            toast({ title: "Approval failed", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+                          }
+                        }}>
+                          Approve Request
+                        </Button>
+                      )}
+                      {selectedMember?.membershipStatus === "active" && selectedMember.role !== "steward" && canManageMembers && (
+                        <>
+                          <Button variant="outline" size="sm" onClick={async () => {
+                            try {
+                              await promoteToCurator(communityId, selectedMember.username);
+                              toast({ title: "Role updated", description: `@${selectedMember.username} is now a Curator.` });
+                              setCircleMembers(await fetchMembers(communityId));
+                            } catch (error) {
+                              toast({ title: "Role update failed", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+                            }
+                          }}>Make Curator</Button>
+                          <Button variant="outline" size="sm" onClick={async () => {
+                            try {
+                              await demoteToContributor(communityId, selectedMember.username);
+                              toast({ title: "Role updated", description: `@${selectedMember.username} is now a Contributor.` });
+                              setCircleMembers(await fetchMembers(communityId));
+                            } catch (error) {
+                              toast({ title: "Role update failed", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+                            }
+                          }}>Make Contributor</Button>
+                          <Button variant="outline" size="sm" onClick={async () => {
+                            try {
+                              await makeObserver(communityId, selectedMember.username);
+                              toast({ title: "Role updated", description: `@${selectedMember.username} is now an Observer.` });
+                              setCircleMembers(await fetchMembers(communityId));
+                            } catch (error) {
+                              toast({ title: "Role update failed", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+                            }
+                          }}>Make Observer</Button>
+                          <Button variant="outline" size="sm" onClick={async () => {
+                            try {
+                              await transferStewardship(communityId, selectedMember.username);
+                              toast({ title: "Stewardship transferred", description: `@${selectedMember.username} is now the Circle steward.` });
+                              setCircleMembers(await fetchMembers(communityId));
+                            } catch (error) {
+                              toast({ title: "Transfer failed", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+                            }
+                          }}>Transfer Stewardship</Button>
+                        </>
+                      )}
+                    </div>
+                  </>
+                )}
               </div>
             </TabsContent>
 
@@ -305,7 +402,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                   />
                 </div>
                 <Button
-                  disabled
+                  disabled={!community || (isShared ? currentRole !== "steward" : !community.createdBy)}
                   onClick={async () => {
                     try {
                       await updateCharter({ communityId, mission: missionDraft.trim(), scope: scopeDraft.trim() });

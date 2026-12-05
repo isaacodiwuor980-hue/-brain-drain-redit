@@ -12,9 +12,12 @@ describe("feed vote control markup", () => {
     expect(source).not.toContain("{node.houseVotes}");
     expect(source).not.toContain("{node.mouthVotes}");
     expect(source).toContain('useState<SortMode>("newest")');
-    expect(source).toContain('if (!votesEnabled && sortMode !== "qa")');
+    expect(source).toContain('setSortMode("newest")');
+    expect(source).toContain('setSortMode("qa")');
+    // Aggregate counts are private, so unsupported score/controversy sorting
+    // must not appear until a reviewed, privacy-safe aggregate is available.
     for (const mode of ["gravity", "top", "controversial"]) {
-      expect(source).toContain(`disabled={!votesEnabled} title={!votesEnabled ? "Vote-based sorting temporarily unavailable" : undefined} onClick={() => setSortMode("${mode}")}`);
+      expect(source).not.toContain(`setSortMode("${mode}")`);
     }
   });
 });

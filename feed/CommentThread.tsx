@@ -20,8 +20,6 @@ import {
   ArrowDownUp,
   ArrowBigUp,
   ArrowBigDown,
-  Landmark,
-  Users,
   Link as LinkIcon,
 } from "lucide-react";
 import {
@@ -34,10 +32,13 @@ import {
 import { formatDistanceToNow } from "date-fns";
 import { triggerHaptic } from "@/lib/device";
 import { Comment } from "@/lib/types";
-import { computeCommentRank } from "@/lib/hive-mind";
+import { useWeightedCommentVote } from "@/hooks/use-weighted-post-vote";
+import { weightedPostVotingAvailable } from "@/lib/weighted-vote-availability";
+import type { WeightedVoteDirection, WeightedVoteTier } from "@/lib/api/weighted-votes";
+import { useOnlineStatus } from "@/hooks/use-online-status";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useAuth } from "@/components/auth/AuthContext";
-import { displayNameOr, userIdOr } from "@/lib/user-data";
-import { votingAvailable } from "@/lib/vote-availability";
+import { displayNameOr, userIdOr, isGuestUser } from "@/lib/user-data";
 import { visibleCommentsWhilePrivacyUnverified } from "@/lib/confidential-comment-safety";
 
 interface CommentThreadProps {
@@ -46,7 +47,130 @@ interface CommentThreadProps {
   currentUserId?: string;
 }
 
-type SortMode = "gravity" | "newest" | "top" | "controversial" | "qa";
+type SortMode = "newest" | "qa";
+
+function CommentVoteControls({ commentId }: { commentId: string }) {
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [pendingDirection, setPendingDirection] = useState<WeightedVoteDirection | null>(null);
+  const online = useOnlineStatus();
+  const { user } = useAuth();
+  const vote = useWeightedCommentVote(commentId, dialogOpen);
+  const gateEnabled = weightedPostVotingAvailable() && online === "online" && Boolean(user && !isGuestUser(user)) && !vote.isFetching;
+  const current = vote.state?.reaction ?? null;
+
+  const closeDialog = () => {
+    setDialogOpen(false);
+    setPendingDirection(null);
+  };
+
+  return (
+    <>
+      <div className="flex items-center gap-0.5 rounded-full bg-muted/30 py-0.5 px-0.5">
+        <Button
+          variant="ghost"
+          size="sm"
+          className={`h-6 w-6 p-0 rounded-full active:scale-90 ${current?.direction === "upvote" ? "text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20" : "text-muted-foreground hover:text-emerald-500 hover:bg-emerald-500/10"}`}
+          onClick={() => { triggerHaptic("light"); setPendingDirection("upvote"); setDialogOpen(true); }}
+          aria-label="Support comment"
+          disabled={!gateEnabled || vote.isSubmitting}
+          aria-pressed={current?.direction === "upvote"}
+          title={!gateEnabled ? "Weighted voting is temporarily unavailable" : undefined}
+        >
+          <ArrowBigUp className={`w-3.5 h-3.5 ${current?.direction === "upvote" ? "fill-current" : ""}`} />
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          className={`h-6 w-6 p-0 rounded-full active:scale-90 ${current?.direction === "downvote" ? "text-red-500 bg-red-500/10 hover:bg-red-500/20" : "text-muted-foreground hover:text-red-500 hover:bg-red-500/10"}`}
+          onClick={() => { triggerHaptic("light"); setPendingDirection("downvote"); setDialogOpen(true); }}
+          aria-label="Challenge comment"
+          disabled={!gateEnabled || vote.isSubmitting}
+          aria-pressed={current?.direction === "downvote"}
+          title={!gateEnabled ? "Weighted voting is temporarily unavailable" : undefined}
+        >
+          <ArrowBigDown className={`w-3.5 h-3.5 ${current?.direction === "downvote" ? "fill-current" : ""}`} />
+        </Button>
+      </div>
+      <Dialog open={dialogOpen} onOpenChange={(open) => { if (open) setDialogOpen(true); else closeDialog(); }}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{pendingDirection === "upvote" ? "Support this reply" : "Challenge this reply"}</DialogTitle>
+            <DialogDescription>
+              Choose Mouth, Lunch, House or Life. Remove your current position before changing its direction or tier.
+            </DialogDescription>
+          </DialogHeader>
+          {vote.isLoading ? (
+            <p className="text-sm text-muted-foreground">Checking your current position…</p>
+          ) : vote.isNeedsReview ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              This reply's legacy vote needs reconciliation. No new position can be submitted.
+            </p>
+          ) : current ? (
+            <div className="space-y-3">
+              <p className="text-sm text-muted-foreground">
+                Your current position is {current.direction} at the {current.tier} tier.
+              </p>
+              <Button
+                className="w-full"
+                variant="outline"
+                disabled={vote.isSubmitting}
+                onClick={async () => {
+                  try {
+                    await vote.submit({ direction: null, tier: null });
+                    closeDialog();
+                  } catch {
+                    // The vote hook presents the server-confirmed failure.
+                  }
+                }}
+              >
+                {vote.isSubmitting ? "Removing…" : "Remove current position"}
+              </Button>
+            </div>
+          ) : !vote.state ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              Your current position could not be loaded. Close and retry before submitting.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {([
+                ["mouth", "Mouth", "Lightest-weight signal"],
+                ["lunch", "Lunch", "Moderate-weight signal"],
+                ["house", "House", "Strong-weight signal"],
+                ["life", "Life", "Highest-weight signal"],
+              ] as const).map(([tier, title, description]) => (
+                <Button
+                  key={tier}
+                  className="w-full h-auto justify-between py-3"
+                  variant="outline"
+                  disabled={!pendingDirection || !gateEnabled || vote.isSubmitting}
+                  onClick={async () => {
+                    if (!pendingDirection) return;
+                    try {
+                      await vote.submit({ direction: pendingDirection, tier: tier as WeightedVoteTier });
+                      triggerHaptic("success");
+                      closeDialog();
+                    } catch {
+                      // The vote hook presents the server-confirmed failure.
+                    }
+                  }}
+                >
+                  <span className="flex flex-col items-start">
+                    <span className="font-semibold">{title}</span>
+                    <span className="text-xs text-muted-foreground">{description}</span>
+                  </span>
+                </Button>
+              ))}
+            </div>
+          )}
+          {!gateEnabled ? (
+            <p className="text-xs text-muted-foreground">Weighted voting is unavailable while offline or disabled on this deployment.</p>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
 
 /**
  * CommentThread — unified thread (4-river system removed).
@@ -75,7 +199,6 @@ export function CommentThread({
   postAuthorId,
   currentUserId: currentUserIdProp,
 }: CommentThreadProps) {
-  const votesEnabled = votingAvailable();
   // Phase 2: real user identity. Falls back to "me" for guest mode.
   const { user } = useAuth();
   const currentUserId = currentUserIdProp ?? userIdOr(user);
@@ -86,9 +209,6 @@ export function CommentThread({
     isLoadingComments,
     buildCommentTree,
     addComment,
-    voteComment,
-    voteHouse,
-    voteMouth,
     pinReply,
     editComment,
     deleteComment,
@@ -134,40 +254,14 @@ export function CommentThread({
   // buildCommentTree order (pinned-first, newest).
   const sortedRoots = useMemo(() => {
     const sorted = [...tree];
-    if (!votesEnabled && sortMode !== "qa") {
-      // Avoid inferring cached vote totals through rank while voting is paused.
-      sorted.sort((a, b) => b.createdAt - a.createdAt);
-    } else if (sortMode === "gravity") {
-      sorted.sort((a, b) => computeCommentRank(b) - computeCommentRank(a));
-    } else if (sortMode === "newest") {
-      sorted.sort((a, b) => b.createdAt - a.createdAt);
-    } else if (sortMode === "top") {
-      // Top = highest net upvotes (upvotes - downvotes). Reddit parity.
-      sorted.sort((a, b) => {
-        const aNet = (a.upvotes ?? 0) - (a.downvotes ?? 0);
-        const bNet = (b.upvotes ?? 0) - (b.downvotes ?? 0);
-        return bNet - aNet;
-      });
-    } else if (sortMode === "controversial") {
-      // High total votes + close to a 50/50 up/down split (Reddit's
-      // algorithm: more people cared AND the crowd is split).
-      sorted.sort((a, b) => {
-        const aUp = a.upvotes ?? 0, aDown = a.downvotes ?? 0;
-        const bUp = b.upvotes ?? 0, bDown = b.downvotes ?? 0;
-        const aTotal = aUp + aDown, bTotal = bUp + bDown;
-        if (aTotal === 0 && bTotal === 0) return 0;
-        if (aTotal === 0) return 1;
-        if (bTotal === 0) return -1;
-        const aRatio = Math.min(aUp, aDown) / Math.max(aUp, aDown);
-        const bRatio = Math.min(bUp, bDown) / Math.max(bUp, bDown);
-        return (bRatio * bTotal) - (aRatio * aTotal);
-      });
-    } else if (sortMode === "qa") {
+    if (sortMode === "qa") {
       // Q&A = threads with more answers float up.
       sorted.sort((a, b) => b.children.length - a.children.length);
+    } else {
+      sorted.sort((a, b) => b.createdAt - a.createdAt);
     }
     return sorted;
-  }, [tree, sortMode, votesEnabled]);
+  }, [tree, sortMode]);
 
   // Now safe to early-return — all hooks above have been called.
   if (isLoadingComments) {
@@ -258,11 +352,14 @@ export function CommentThread({
   };
 
   const canPin = (node: CommentWithChildren) =>
-    postAuthorId === currentUserId && node.parentId !== null && !node.isOptimistic && !node.isFossilized;
+    (node.deliveryState === "shared" ? node.isPostAuthor === true : postAuthorId === currentUserId) &&
+    node.parentId !== null && !node.isOptimistic && !node.isFossilized;
 
   const canEditOrDelete = (node: CommentWithChildren) =>
     !node.isOptimistic && !node.isFossilized &&
-    (node.authorId === currentUserId || (!node.authorId && node.authorName === currentDisplayName));
+    (node.deliveryState === "shared"
+      ? node.isOwn === true
+      : node.authorId === currentUserId || (!node.authorId && node.authorName === currentDisplayName));
 
   const COLLAPSE_DEPTH = 3;
 
@@ -306,6 +403,11 @@ export function CommentThread({
           <div className="flex-1 pb-2 min-w-0">
             <div className="flex items-baseline justify-between gap-2">
               <span className="font-semibold text-[14px] hover:underline cursor-pointer truncate">{node.authorName}</span>
+              {node.deliveryState === "shared" ? (
+                <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[9px] font-semibold text-primary">Shared</span>
+              ) : (
+                <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[9px] font-semibold text-muted-foreground">Device only</span>
+              )}
               <span className="text-[12px] text-muted-foreground ml-2 shrink-0">
                 {formatDistanceToNow(node.createdAt, { addSuffix: true }).replace('about ', '').replace(' minutes', 'm').replace(' hours', 'h').replace(' days', 'd')}
                 {node.editedAt && <span className="italic text-[10px] ml-1">· edited</span>}
@@ -343,53 +445,7 @@ export function CommentThread({
             <div className="flex items-center justify-between pt-1.5 pb-0.5 -ml-2 gap-2">
               <div className="flex items-center gap-1.5 flex-wrap">
                 {/* Vote controls omit visible totals; this is not an API privacy boundary. */}
-                <div className="flex items-center gap-0.5 rounded-full bg-muted/30 py-0.5 px-0.5">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className={`h-6 w-6 p-0 rounded-full active:scale-90 ${votesEnabled && node.myVote === "up" ? "text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20" : "text-muted-foreground hover:text-emerald-500 hover:bg-emerald-500/10"}`}
-                    onClick={() => { triggerHaptic("light"); void voteComment({ id: node.id, direction: "up", postId }).catch((e) => toast({ title: "Couldn't vote", description: e instanceof Error ? e.message : "", variant: "destructive" })); }}
-                    aria-label={votesEnabled ? "Upvote" : "Voting temporarily unavailable"}
-                    disabled={!votesEnabled}
-                    title={!votesEnabled ? "Voting temporarily unavailable" : undefined}
-                    aria-pressed={votesEnabled && node.myVote === "up"}
-                  >
-                    <ArrowBigUp className={`w-3.5 h-3.5 ${votesEnabled && node.myVote === "up" ? "fill-current" : ""}`} />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className={`h-6 w-6 p-0 rounded-full active:scale-90 ${votesEnabled && node.myVote === "down" ? "text-red-500 bg-red-500/10 hover:bg-red-500/20" : "text-muted-foreground hover:text-red-500 hover:bg-red-500/10"}`}
-                    onClick={() => { triggerHaptic("light"); void voteComment({ id: node.id, direction: "down", postId }).catch((e) => toast({ title: "Couldn't vote", description: e instanceof Error ? e.message : "", variant: "destructive" })); }}
-                    aria-label={votesEnabled ? "Downvote" : "Voting temporarily unavailable"}
-                    disabled={!votesEnabled}
-                    title={!votesEnabled ? "Voting temporarily unavailable" : undefined}
-                    aria-pressed={votesEnabled && node.myVote === "down"}
-                  >
-                    <ArrowBigDown className={`w-3.5 h-3.5 ${votesEnabled && node.myVote === "down" ? "fill-current" : ""}`} />
-                  </Button>
-                </div>
-                {/* House / Mouth classification votes — rivers made emergent:
-                    readers classify each comment instead of the author
-                    declaring a stream at entry. Mutually exclusive. */}
-                <Button variant="ghost" size="sm" className={`h-7 px-2 gap-1.5 rounded-full transition-all active:scale-90 ${votesEnabled && node.myHouseVote ? "text-indigo-500 bg-indigo-500/10 hover:bg-indigo-500/20" : "text-muted-foreground hover:text-indigo-500 hover:bg-muted/50"}`}
-                  disabled={!votesEnabled}
-                  title={votesEnabled ? "House view — institutional / verifiable evidence" : "Voting temporarily unavailable"}
-                  onClick={() => { triggerHaptic("light"); void voteHouse({ id: node.id, postId }).catch((e) => toast({ title: "Couldn't vote", description: e instanceof Error ? e.message : "", variant: "destructive" })); }}
-                  aria-label="House view vote"
-                  aria-pressed={votesEnabled && !!node.myHouseVote}
-                >
-                  <Landmark className="w-3.5 h-3.5" />
-                </Button>
-                <Button variant="ghost" size="sm" className={`h-7 px-2 gap-1.5 rounded-full transition-all active:scale-90 ${votesEnabled && node.myMouthVote ? "text-orange-500 bg-orange-500/10 hover:bg-orange-500/20" : "text-muted-foreground hover:text-orange-500 hover:bg-muted/50"}`}
-                  disabled={!votesEnabled}
-                  title={votesEnabled ? "Word of mouth — crowd sentiment / lived experience" : "Voting temporarily unavailable"}
-                  onClick={() => { triggerHaptic("light"); void voteMouth({ id: node.id, postId }).catch((e) => toast({ title: "Couldn't vote", description: e instanceof Error ? e.message : "", variant: "destructive" })); }}
-                  aria-label="Word of mouth vote"
-                  aria-pressed={votesEnabled && !!node.myMouthVote}
-                >
-                  <Users className="w-3.5 h-3.5" />
-                </Button>
+                <CommentVoteControls commentId={node.id} />
                 <Button variant="ghost" size="sm" className="h-7 px-2.5 text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-full active:scale-90"
                   onClick={() => { triggerHaptic("selection"); setReplyToId(isReplying ? null : node.id); setIsConfidentialReply(false); if (isEditing) cancelEdit(); }}>
                   <MessageCircle className="w-3.5 h-3.5" />
@@ -478,17 +534,15 @@ export function CommentThread({
   return (
     <div className="pt-4">
       <p className="text-xs text-muted-foreground mb-2">Confidential replies are unavailable. Existing confidential replies remain stored but are hidden here.</p>
-      <p role="status" className="text-xs text-muted-foreground mb-3">Replies are saved on this device only. They are not shared with other readers while server comments are unavailable.</p>
-      {/* Sort toggle */}
+      <p role="status" className="text-xs text-muted-foreground mb-3">Replies marked “Device only” are visible only on this device. Shared replies are stored on the server when the shared-comments service is enabled.</p>
+      {/* Sort only by data currently available to the comment reader. Vote-based
+          aggregate sorts return only when the server exposes a reviewed aggregate. */}
       {visibleComments.length > 1 && (
         <div className="flex items-center justify-end mb-2">
           <div className="inline-flex items-center gap-1 text-[12px] text-muted-foreground">
             <ArrowDownUp className="w-3.5 h-3.5" />
             <span className="font-medium">Sort:</span>
-            <button type="button" disabled={!votesEnabled} title={!votesEnabled ? "Vote-based sorting temporarily unavailable" : undefined} onClick={() => setSortMode("gravity")} className={`px-2 py-0.5 rounded-full font-semibold transition-colors ${sortMode === "gravity" ? "bg-foreground/10 text-foreground" : "hover:bg-muted/50 hover:text-foreground"}`}>Gravity</button>
             <button type="button" onClick={() => setSortMode("newest")} className={`px-2 py-0.5 rounded-full font-semibold transition-colors ${sortMode === "newest" ? "bg-foreground/10 text-foreground" : "hover:bg-muted/50 hover:text-foreground"}`}>Newest</button>
-            <button type="button" disabled={!votesEnabled} title={!votesEnabled ? "Vote-based sorting temporarily unavailable" : undefined} onClick={() => setSortMode("top")} className={`px-2 py-0.5 rounded-full font-semibold transition-colors ${sortMode === "top" ? "bg-foreground/10 text-foreground" : "hover:bg-muted/50 hover:text-foreground"}`}>Top</button>
-            <button type="button" disabled={!votesEnabled} title={!votesEnabled ? "Vote-based sorting temporarily unavailable" : undefined} onClick={() => setSortMode("controversial")} className={`px-2 py-0.5 rounded-full font-semibold transition-colors ${sortMode === "controversial" ? "bg-foreground/10 text-foreground" : "hover:bg-muted/50 hover:text-foreground"}`}>Controversial</button>
             <button type="button" onClick={() => setSortMode("qa")} className={`px-2 py-0.5 rounded-full font-semibold transition-colors ${sortMode === "qa" ? "bg-foreground/10 text-foreground" : "hover:bg-muted/50 hover:text-foreground"}`}>Q&A</button>
           </div>
         </div>

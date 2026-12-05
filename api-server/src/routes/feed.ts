@@ -1,13 +1,22 @@
-import { Router, type IRouter, type RequestHandler } from "express";
+import { Router, type IRouter, type Request, type RequestHandler } from "express";
 import { z } from "zod";
 import { supabase, SupabaseError } from "../lib/supabase";
+import { config } from "../lib/config";
 import { optionalAuth } from "../middleware/auth";
+import { lookupMappedIdentity } from "../middleware/identity-map";
+import { rankLiveTsrgWindow, type LiveTsrgVote } from "../../../lib/tsrg/live-v1";
 import { isFeedCursor, isFeedCursorTimestamp, type FeedCursor } from "../../../lib/feed-cursor";
+
+// Release interlock: keep live TSRG serving disabled until privacy, moderation,
+// account-isolation, writer inventory and calibrated ranking evaluation are signed
+// off. Environment and database feature flags cannot override this source gate.
+const TSRG_LIVE_RELEASE_APPROVED = false;
 
 const router: IRouter = Router();
 
 const FeedQuerySchema = z.object({
   mode: z.enum(["foryou", "following"]).default("foryou"),
+  ranking: z.enum(["chronological", "tsrg"]).default("chronological"),
   // Strict slug format — alphanumeric + dash + underscore only.
   // Prevents PostgREST filter-injection (e.g. topic='; DROP TABLE posts; --)
   // which would otherwise 502 on the eq.<value> filter.
@@ -134,19 +143,18 @@ router.get("/feed", (_req, res, next) => { res.setHeader("Cache-Control", "no-st
     res.status(400).json({ error: "Invalid feed query" });
     return;
   }
-  const { mode, topic, limit, offset, cursorId, cursorCreatedAt } = parsed.data;
+  const { mode, topic, limit, offset, cursorId, cursorCreatedAt, ranking } = parsed.data;
   const cursor = cursorId && cursorCreatedAt ? {id:cursorId,createdAt:cursorCreatedAt} : null;
 
-  // The legacy follow graph stores text subjects while posts are UUID-owned.
-  // No verified binding or graph provenance exists, so neither a guessed join
-  // nor a shared cache is safe. Do not silently present an empty feed as valid.
-  if (mode === "following") {
-    res.status(503).json({ error: "Following feed is unavailable while account identity is being verified" });
-    return;
-  }
-
   if (!supabase.isConfigured()) {
-    res.json({ posts: [], hasMore: false, source: "degraded" });
+    if (mode === "following") {
+      res.status(503).json({
+        error: "Following data unavailable while the backend is not configured",
+        code: "FOLLOW_BACKEND_UNAVAILABLE",
+      });
+      return;
+    }
+    res.json({ posts: [], hasMore: false, source: "degraded", ranking: "chronological" });
     return;
   }
 
@@ -154,10 +162,107 @@ router.get("/feed", (_req, res, next) => { res.setHeader("Cache-Control", "no-st
   // no-store header also prevents compliant intermediaries from caching them.
 
   try {
+    if (mode === "following") {
+      if (!config.features.followingEnabled) {
+        res.status(404).json({ error: "Following is disabled", code: "FEATURE_DISABLED" });
+        return;
+      }
+      if (!req.auth?.uid) {
+        res.status(401).json({ error: "Authentication required", code: "AUTH_REQUIRED" });
+        return;
+      }
+      const feature = await supabase.getOne<{ enabled: boolean }>("server_feature_flags", {
+        select: "enabled",
+        filters: { name: "eq.following_feed_v1" },
+      });
+      if (feature?.enabled !== true) {
+        res.status(404).json({ error: "Following is disabled", code: "FEATURE_DISABLED" });
+        return;
+      }
+      const mappedUserId = await lookupMappedIdentity(req.auth.uid);
+      if (!mappedUserId) {
+        res.status(403).json({ error: "Identity mapping required", code: "IDENTITY_MAPPING_REQUIRED" });
+        return;
+      }
+      const follows = await supabase.get<{ following_id: string }>("user_follows", {
+        select: "following_id",
+        filters: { follower_id: `eq.${mappedUserId}` },
+        limit: 501,
+      });
+      if (follows.length > 500) {
+        res.status(503).json({ error: "Following graph exceeds supported size", code: "FOLLOW_GRAPH_TOO_LARGE" });
+        return;
+      }
+      const followedIds = follows.map((row) => row.following_id);
+      if (followedIds.some((id) =>
+        typeof id !== "string" ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+      )) {
+        res.status(502).json({ error: "Following data unavailable", code: "FOLLOW_GRAPH_INVALID" });
+        return;
+      }
+      const uniqueFollowedIds = [...new Set(followedIds)];
+      if (uniqueFollowedIds.length === 0) {
+        res.json({ posts: [], hasMore: false, nextCursor: null, source: "following", ranking: "chronological" });
+        return;
+      }
+      const followingPage = await fetchFeedPage(
+        "following", topic, limit, offset, uniqueFollowedIds, false, cursor,
+      );
+      const followingPosts = await renderFeedPosts(followingPage);
+      res.header("X-Feed-Cache", "MISS");
+      res.json({
+        posts: followingPosts,
+        hasMore: followingPage.hasMore,
+        nextCursor: followingPage.nextCursor,
+        source: "following",
+        ranking: "chronological",
+      });
+      return;
+    }
+
+    if (
+      TSRG_LIVE_RELEASE_APPROVED &&
+      ranking === "tsrg" &&
+      mode === "foryou" &&
+      config.features.tsrgLiveEnabled
+    ) {
+      try {
+        const flag = await supabase.getOne<{ enabled: boolean }>("server_feature_flags", {
+          select: "enabled",
+          filters: { name: "eq.tsrg_live_v1" },
+        });
+        if (flag?.enabled === true) {
+          const ranked = await fetchTsrgFeedPage(req, topic, limit, offset, cursor);
+          const posts = await renderFeedPosts(ranked);
+          res.header("X-Feed-Cache", "MISS");
+          res.json({
+            posts,
+            hasMore: ranked.hasMore,
+            nextCursor: ranked.nextCursor,
+            source: mode,
+            ranking: "tsrg_live_v1",
+          });
+          return;
+        }
+      } catch {
+        // Ranking is an optional enhancement. If its gate, aggregate query or
+        // moderation dampening source is unavailable, return the safe,
+        // chronological public feed below rather than a partial ranked page.
+        req.log?.warn?.({ stage: "tsrg-v1" }, "TSRG ranking unavailable; using chronological feed");
+      }
+    }
+
     const fresh = await fetchFeedPage(mode, topic, limit, offset, null, true, cursor);
     const posts = await renderFeedPosts(fresh);
     res.header("X-Feed-Cache", "MISS");
-    res.json({ posts, hasMore: fresh.hasMore, nextCursor: fresh.nextCursor, source: mode });
+    res.json({
+      posts,
+      hasMore: fresh.hasMore,
+      nextCursor: fresh.nextCursor,
+      source: mode,
+      ...(ranking === "tsrg" ? { ranking: "chronological_fallback" } : {}),
+    });
   } catch (error) {
     if (error instanceof SupabaseError) {
       req.log?.error?.({ status: error.status }, "Feed query failed");
@@ -168,6 +273,136 @@ router.get("/feed", (_req, res, next) => { res.setHeader("Cache-Control", "no-st
     res.status(502).json({ error: "Feed data source unavailable" });
   }
 });
+
+/**
+ * Rank one cursor-bounded candidate page using server-owned signals only.
+ * Vote aggregates are read in memory and never included in the client payload.
+ * If reaction volume exceeds the bounded aggregate cap, or moderation dampening
+ * cannot be verified, the caller falls back to chronological ordering.
+ */
+async function fetchTsrgFeedPage(
+  req: Request,
+  topic: string | undefined,
+  limit: number,
+  offset: number,
+  cursor: FeedCursor | null,
+): Promise<CachedFeed> {
+  const page = await fetchFeedPage("foryou", topic, limit, offset, null, true, cursor);
+  const ids = page.posts.map((row) => String(row.id));
+  if (!ids.length) return page;
+  const idList = `in.(${ids.map((id) => `"${id}"`).join(",")})`;
+
+  const [reactionRows, flagRows] = await Promise.all([
+    supabase.get<{
+      target_id: string;
+      user_id: string;
+      reaction_type: "upvote" | "downvote";
+      tier: "mouth" | "lunch" | "house" | "life";
+    }>("reactions", {
+      select: "target_id,user_id,reaction_type,tier",
+      filters: {
+        target_type: "eq.post",
+        target_id: idList,
+        reaction_type: "in.(upvote,downvote)",
+        reaction_tier_source: "eq.explicit_choice",
+      },
+      // 999 is intentionally below the typical PostgREST hard cap. At the cap
+      // we cannot prove we received every explicit vote, so ranking falls back.
+      limit: 999,
+    }),
+    supabase.get<{
+      post_id: string;
+      brigade_damping: number;
+      brigade_until: string | null;
+      ring_damping: number;
+      ring_until: string | null;
+    }>("post_flag_state", {
+      select: "post_id,brigade_damping,brigade_until,ring_damping,ring_until",
+      filters: { post_id: idList },
+      limit: ids.length,
+    }),
+  ]);
+
+  if (reactionRows.length >= 999) throw new SupabaseError("TSRG vote aggregate cap reached", 503);
+  const idSet = new Set(ids);
+  const votes: LiveTsrgVote[] = reactionRows.map((row) => {
+    if (
+      !idSet.has(row.target_id) ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(row.user_id) ||
+      (row.reaction_type !== "upvote" && row.reaction_type !== "downvote") ||
+      !["mouth", "lunch", "house", "life"].includes(row.tier)
+    ) throw new SupabaseError("Invalid TSRG vote aggregate row", 503);
+    return {
+      postId: row.target_id,
+      voterId: row.user_id,
+      direction: row.reaction_type === "upvote" ? "agree" : "disagree",
+      tier: row.tier,
+    };
+  });
+
+  const flags = new Map(flagRows.map((row) => {
+    if (
+      !idSet.has(row.post_id) ||
+      !Number.isFinite(row.brigade_damping) || row.brigade_damping < 0 || row.brigade_damping > 1 ||
+      !Number.isFinite(row.ring_damping) || row.ring_damping < 0 || row.ring_damping > 1 ||
+      (row.brigade_until !== null && !Number.isFinite(Date.parse(row.brigade_until))) ||
+      (row.ring_until !== null && !Number.isFinite(Date.parse(row.ring_until)))
+    ) throw new SupabaseError("Invalid TSRG moderation state", 503);
+    return [row.post_id, row] as const;
+  }));
+
+  let followedTopics = new Set<string>();
+  const subject = req.auth?.uid;
+  if (subject) {
+    try {
+      const mapped = await lookupMappedIdentity(subject);
+      if (mapped) {
+        const followedRows = await supabase.get<{ topic_id: string }>("topic_followers", {
+          select: "topic_id",
+          filters: { user_id: `eq.${mapped}` },
+          limit: 501,
+        });
+        // Excessive or malformed preferences are ignored, not truncated into
+        // a false preference set. They do not change the public candidate set.
+        if (followedRows.length <= 500 && followedRows.every((row) =>
+          typeof row.topic_id === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(row.topic_id)
+        )) {
+          followedTopics = new Set(followedRows.map((row) => row.topic_id));
+        }
+      }
+    } catch {
+      // Missing/invalid mapping means no personalization; ranking remains
+      // public and does not guess identity from the Firebase subject.
+      followedTopics = new Set();
+    }
+  }
+
+  const now = Date.now();
+  const ranked = rankLiveTsrgWindow(
+    page.posts.map((post) => {
+      const flag = flags.get(String(post.id));
+      return {
+        id: String(post.id),
+        authorId: String(post.userId),
+        topicId: String(post.topicId),
+        createdAt: Number(post.createdAt),
+        commentCount: Number(post.commentCount ?? 0),
+        repostCount: Number(post.repostCount ?? 0),
+        brigadeDamping: flag?.brigade_damping ?? 1,
+        brigadeUntil: flag?.brigade_until ? Date.parse(flag.brigade_until) : null,
+        ringDamping: flag?.ring_damping ?? 1,
+        ringUntil: flag?.ring_until ? Date.parse(flag.ring_until) : null,
+      };
+    }),
+    votes,
+    followedTopics,
+    now,
+  );
+  const byId = new Map(page.posts.map((post) => [String(post.id), post]));
+  const ordered = ranked.map((row) => byId.get(row.id)).filter((post): post is Record<string, unknown> => Boolean(post));
+  if (ordered.length !== page.posts.length) throw new SupabaseError("TSRG candidate reconciliation failed", 503);
+  return { ...page, posts: ordered };
+}
 
 /**
  * Fetch one page of the feed from Supabase: posts (with topic + author

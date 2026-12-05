@@ -1,18 +1,25 @@
-/**
- * Habit catalogue API.
- *
- * Habit ownership is stored in Supabase UUID space. Firebase subjects must
- * always be resolved through the server-controlled identity map before they
- * are used for ownership checks or writes. Public projections contain only
- * published fields. Publishing and destructive writes remain fail-closed
- * until the habits table contract and moderation lifecycle are verified.
- */
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
+import { z } from "zod";
 import { supabase } from "../lib/supabase";
+import { config } from "../lib/config";
+import { requireServerFeature } from "../middleware/server-feature-flag";
 import { optionalAuth, requireAuth } from "../middleware/auth";
 import { lookupMappedIdentity, requireMappedIdentity } from "../middleware/identity-map";
 
 const router: IRouter = Router();
+
+const HabitWriteSchema = z.object({
+  id: z.string().min(1).max(120).regex(/^[A-Za-z0-9_-]+$/),
+  newRoutine: z.string().trim().min(1).max(300),
+  anchorHabit: z.string().trim().min(1).max(200),
+  timing: z.enum(["before", "after"]),
+  reward: z.string().trim().min(1).max(200),
+  topic: z.string().min(1).max(80).regex(/^[A-Za-z0-9_-]+$/),
+  milestoneId: z.string().max(120).nullable().optional(),
+  missionId: z.string().max(120).nullable().optional(),
+  completionLog: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(3660),
+  targetStreak: z.number().int().min(1).max(365),
+}).strict();
 
 interface HabitRow {
   id: string;
@@ -49,9 +56,36 @@ function publicHabit(habit: HabitRow) {
   };
 }
 
+function privateHabit(habit: HabitRow) {
+  return {
+    id: habit.id,
+    newRoutine: habit.new_routine,
+    anchorHabit: habit.anchor_habit,
+    timing: habit.timing,
+    reward: habit.reward,
+    topic: habit.topic,
+    milestoneId: habit.milestone_id,
+    missionId: habit.mission_id,
+    completionLog: habit.completion_log,
+    targetStreak: habit.target_streak,
+    authorName: habit.author_name,
+    status: habit.status,
+    createdAt: habit.created_at ? Date.parse(habit.created_at) : Date.now(),
+    updatedAt: habit.updated_at ? Date.parse(habit.updated_at) : undefined,
+  };
+}
+
 async function mappedOwner(subject: string): Promise<string | null> {
   const owner = await lookupMappedIdentity(subject);
   return owner?.toLowerCase() ?? null;
+}
+
+function requireHabitWrites(req: Request, res: Response, next: NextFunction) {
+  if (!config.features.sharedHabitsEnabled) {
+    res.status(404).json({ error: "Shared habits are disabled", code: "FEATURE_DISABLED" });
+    return;
+  }
+  return requireServerFeature("shared_habits_v1")(req, res, next);
 }
 
 router.get("/v1/habits", optionalAuth, async (req, res) => {
@@ -116,6 +150,29 @@ router.get("/v1/habits/search", optionalAuth, async (req, res) => {
   }
 });
 
+router.get("/v1/habits/mine", requireAuth, requireMappedIdentity, requireHabitWrites, async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  if (!supabase.isConfigured()) {
+    res.status(503).json({ error: "Habit storage unavailable" });
+    return;
+  }
+  try {
+    const rows = await supabase.get<HabitRow>("habits", {
+      select: "id,new_routine,anchor_habit,timing,reward,topic,milestone_id,mission_id,completion_log,target_streak,author_name,author_id,status,reviewer_id,published_at,created_at,updated_at",
+      filters: { author_id: `eq.${req.mappedUserId}` },
+      order: { column: "updated_at", ascending: false },
+      limit: 101,
+    });
+    if (rows.length > 100) {
+      res.status(503).json({ error: "Your habit list needs pagination", code: "HABITS_PAGE_LIMIT" });
+      return;
+    }
+    res.json({ habits: rows.map(privateHabit), source: "supabase" });
+  } catch {
+    res.status(503).json({ error: "Habit storage unavailable" });
+  }
+});
+
 router.get("/v1/habits/:id", optionalAuth, async (req, res) => {
   const id = String(req.params.id ?? "");
   if (!/^[A-Za-z0-9_-]{1,120}$/.test(id)) {
@@ -177,17 +234,64 @@ router.get("/v1/habits/:id", optionalAuth, async (req, res) => {
   }
 });
 
-/**
- * Writes remain paused until the exact deployed habits table, ownership column,
- * moderation flow and retention constraints are reconciled. A client cannot
- * self-assign reviewer_id or publish a habit by changing the request payload.
- */
-router.put("/v1/habits", requireAuth, requireMappedIdentity, (_req, res) => {
-  res.set("Cache-Control", "no-store").status(503).json({ error: "Habit publishing is temporarily unavailable" });
+router.put("/v1/habits", requireAuth, requireMappedIdentity, requireHabitWrites, async (req, res) => {
+  const parsed = HabitWriteSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid private habit", details: parsed.error.flatten() });
+    return;
+  }
+  if (!supabase.isConfigured()) {
+    res.status(503).json({ error: "Habit storage unavailable" });
+    return;
+  }
+  try {
+    await supabase.rpc("save_private_habit_v1", {
+      p_habit_id: parsed.data.id,
+      p_author_id: req.mappedUserId!,
+      p_new_routine: parsed.data.newRoutine,
+      p_anchor_habit: parsed.data.anchorHabit,
+      p_timing: parsed.data.timing,
+      p_reward: parsed.data.reward,
+      p_topic: parsed.data.topic,
+      p_milestone_id: parsed.data.milestoneId ?? null,
+      p_mission_id: parsed.data.missionId ?? null,
+      p_completion_log: parsed.data.completionLog,
+      p_target_streak: parsed.data.targetStreak,
+      p_author_name: req.auth?.displayName?.trim().slice(0, 80) || "Member",
+    });
+    const habit = await supabase.getOne<HabitRow>("habits", {
+      select: "id,new_routine,anchor_habit,timing,reward,topic,milestone_id,mission_id,completion_log,target_streak,author_name,author_id,status,reviewer_id,published_at,created_at,updated_at",
+      filters: { id: `eq.${parsed.data.id}`, author_id: `eq.${req.mappedUserId}` },
+    });
+    if (!habit || habit.status !== "private") {
+      res.status(502).json({ error: "Private habit write could not be confirmed" });
+      return;
+    }
+    res.set("Cache-Control", "no-store").json({ habit: privateHabit(habit), source: "supabase" });
+  } catch {
+    res.status(502).json({ error: "Could not save private habit" });
+  }
 });
 
-router.delete("/v1/habits/:id", requireAuth, requireMappedIdentity, (_req, res) => {
-  res.set("Cache-Control", "no-store").status(503).json({ error: "Habit deletion is temporarily unavailable" });
+router.delete("/v1/habits/:id", requireAuth, requireMappedIdentity, requireHabitWrites, async (req, res) => {
+  const id = String(req.params.id ?? "");
+  if (!/^[A-Za-z0-9_-]{1,120}$/.test(id)) {
+    res.status(400).json({ error: "Invalid habit id" });
+    return;
+  }
+  try {
+    const deleted = await supabase.rpc<boolean>("delete_private_habit_v1", {
+      p_habit_id: id,
+      p_author_id: req.mappedUserId!,
+    });
+    if (deleted !== true) {
+      res.status(404).json({ error: "Private habit not found", code: "HABIT_NOT_FOUND" });
+      return;
+    }
+    res.status(204).end();
+  } catch {
+    res.status(502).json({ error: "Could not delete private habit" });
+  }
 });
 
 export default router;

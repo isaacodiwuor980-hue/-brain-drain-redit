@@ -17,7 +17,7 @@ beforeEach(() => {
   vi.clearAllMocks(); db.isConfigured.mockReturnValue(true); db.insert.mockResolvedValue(undefined);
   db.getOne.mockImplementation(async (table: string, opts: { filters: Record<string, string> }) => {
     if (table === "user_identity_map") return opts.filters.firebase_subject === "eq.alice" ? { supabase_uid: a } : opts.filters.firebase_subject === "eq.bob" ? { supabase_uid: b } : null;
-    if (table === "personality_results" && opts.filters.user_id === `eq.${a}`) return { id: "a-result", extraversion: "3", agreeableness: "3", conscientiousness: "3", neuroticism: "3", openness: "3", test_version: "bfi-10", created_at: "2025-01-01" };
+    if (table === "personality_results" && opts.filters.user_id === `eq.${a}`) return { id: "a-result", responses, extraversion: "3", agreeableness: "3", conscientiousness: "3", neuroticism: "3", openness: "3", test_version: "bfi-10", created_at: "2025-01-01" };
     return null;
   });
 });
@@ -36,7 +36,7 @@ describe("personality mapped identity (mocked auth and storage)", () => {
     expect(db.insert).not.toHaveBeenCalled(); expect(db.getOne.mock.calls.every(c => c[0] === "user_identity_map")).toBe(true);
   });
   it("scopes each result read to the caller and does not expose another user", async () => {
-    const own = await fetch(`${base}/api/personality`, { headers: headers("alice") }); expect((await own.json()).id).toBe("a-result");
+    const own = await fetch(`${base}/api/personality`, { headers: headers("alice") }); const ownBody = await own.json(); expect(ownBody.id).toBe("a-result"); expect(ownBody.responses).toEqual(responses);
     const other = await fetch(`${base}/api/personality?userId=${a}`, { headers: headers("bob") }); expect(await other.json()).toBeNull();
     expect(db.getOne).toHaveBeenCalledWith("personality_results", expect.objectContaining({ filters: { user_id: `eq.${b}` } }));
   });

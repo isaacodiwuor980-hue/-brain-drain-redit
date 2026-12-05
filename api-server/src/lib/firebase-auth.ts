@@ -43,10 +43,26 @@ export interface VerifiedAuth {
   photoURL?: string;
   /** Verified Firebase auth_time in Unix seconds, when present and valid. */
   authTime?: number;
+  /** Server-returned Firebase account creation timestamp in milliseconds. */
+  accountCreatedAt?: number;
 }
 
-// Distinguish provider failures from malformed, attacker-controlled token data.
+// Distinguish provider failures/configuration from malformed or revoked tokens.
 export class FirebaseAuthUpstreamError extends Error {}
+export class FirebaseAuthConfigurationError extends Error {}
+
+interface CachedAccountStatus {
+  disabled: boolean;
+  validSince: number;
+  createdAt: number | null;
+  expiresAt: number;
+}
+
+const accountStatusCache = new Map<string, CachedAccountStatus>();
+const accountStatusRequests = new Map<string, Promise<Omit<CachedAccountStatus, "expiresAt">>>();
+const ACCOUNT_STATUS_CACHE_MS = 5_000;
+const ACCOUNT_STATUS_TIMEOUT_MS = 5_000;
+const MAX_ACCOUNT_STATUS_CACHE_ENTRIES = 5_000;
 
 interface CachedKey {
   key: CryptoKey;
@@ -54,6 +70,13 @@ interface CachedKey {
 }
 
 const keyCache = new Map<string, CachedKey>();
+// Cache the whole JWKS set as well as individual keys. Without this, every
+// attacker-controlled unknown kid can force another outbound Google request.
+let keySetExpiresAt = 0;
+let keyRefreshRetryAt = 0;
+let keyRefreshPromise: Promise<void> | null = null;
+const JWKS_REFRESH_TIMEOUT_MS = 5_000;
+const JWKS_FAILURE_BACKOFF_MS = 5_000;
 const FIREBASE_JWKS_URL =
   "https://www.googleapis.com/robot/v1/metadata/jwk/securetoken@system.gserviceaccount.com";
 const ALLOWED_CLOCK_SKEW_MS = 5 * 1000;
@@ -94,34 +117,212 @@ function parseCacheControlMaxAge(header: string | null): number {
   return match ? Number(match[1]) : 3600;
 }
 
-async function fetchPublicKey(kid: string): Promise<CryptoKey> {
-  const cached = keyCache.get(kid);
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached.key;
+async function fetchFirebaseAccountStatus(
+  token: string,
+  uid: string,
+): Promise<Omit<CachedAccountStatus, "expiresAt">> {
+  const apiKey = config.firebase.webApiKey;
+  if (typeof apiKey !== "string" || apiKey.length < 20) {
+    throw new FirebaseAuthConfigurationError("Firebase Web API key is not configured");
   }
 
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), ACCOUNT_STATUS_TIMEOUT_MS);
   try {
-    const response = await fetch(FIREBASE_JWKS_URL);
-    if (!response.ok) throw new Error("JWKS response unavailable");
-    const maxAge = parseCacheControlMaxAge(response.headers.get("cache-control"));
-    const { keys } = (await response.json()) as { keys: Array<JsonWebKey & { kid: string }> };
-    for (const jwk of keys) {
-      if (!jwk.kid) continue;
-      const publicKey = await crypto.subtle.importKey(
-        "jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"],
-      );
-      keyCache.set(jwk.kid, { key: publicKey, expiresAt: Date.now() + maxAge * 1000 });
+    const response = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+        body: JSON.stringify({ idToken: token }),
+        signal: controller.signal,
+      },
+    );
+
+    if (!response.ok) {
+      const body = await response.json().catch(() => null) as {
+        error?: { message?: unknown };
+      } | null;
+      const message = typeof body?.error?.message === "string" ? body.error.message : "";
+      if (/^(USER_NOT_FOUND|USER_DISABLED|INVALID_ID_TOKEN|TOKEN_EXPIRED)$/.test(message)) {
+        throw new Error("Firebase account is no longer active");
+      }
+      throw new FirebaseAuthUpstreamError("Firebase account status unavailable");
     }
-  } catch {
-    // Never propagate network responses, URLs, or untrusted token fields.
+
+    const body = await response.json() as {
+      users?: Array<{ localId?: unknown; disabled?: unknown; validSince?: unknown; createdAt?: unknown }>;
+    };
+    const user = Array.isArray(body?.users) && body.users.length === 1
+      ? body.users[0]
+      : undefined;
+    const validSinceRaw = user?.validSince;
+    const validSince = typeof validSinceRaw === "string" && /^\d+$/.test(validSinceRaw)
+      ? Number(validSinceRaw)
+      : typeof validSinceRaw === "number" && Number.isSafeInteger(validSinceRaw)
+        ? validSinceRaw
+        : NaN;
+
+    if (
+      !user ||
+      user.localId !== uid ||
+      typeof user.disabled !== "boolean" ||
+      !Number.isSafeInteger(validSince) ||
+      validSince < 0
+    ) {
+      throw new FirebaseAuthUpstreamError("Firebase account status response is invalid");
+    }
+
+    const createdAtRaw = user.createdAt;
+    const createdAt = typeof createdAtRaw === "string" && /^\d+$/.test(createdAtRaw)
+      ? Number(createdAtRaw)
+      : typeof createdAtRaw === "number" && Number.isSafeInteger(createdAtRaw)
+        ? createdAtRaw
+        : null;
+
+    return {
+      disabled: user.disabled,
+      validSince,
+      // Missing or malformed creation metadata must not break ordinary sign-in,
+      // but it cannot qualify an unmapped account for automatic provisioning.
+      createdAt: createdAt !== null && Number.isSafeInteger(createdAt) &&
+        createdAt > 0 && createdAt <= Date.now() + 5_000
+        ? createdAt
+        : null,
+    };
+  } catch (error) {
+    if (
+      error instanceof FirebaseAuthUpstreamError ||
+      error instanceof FirebaseAuthConfigurationError
+    ) throw error;
+    if (error instanceof Error && error.message === "Firebase account is no longer active") {
+      throw error;
+    }
+    throw new FirebaseAuthUpstreamError("Firebase account status unavailable");
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function verifyFirebaseAccountStatus(
+  token: string,
+  uid: string,
+  issuedAt: number,
+): Promise<number | null> {
+  const now = Date.now();
+  let status = accountStatusCache.get(uid);
+
+  if (status && status.expiresAt <= now) {
+    accountStatusCache.delete(uid);
+    status = undefined;
+  }
+
+  if (!status) {
+    let request = accountStatusRequests.get(uid);
+    if (!request) {
+      request = fetchFirebaseAccountStatus(token, uid);
+      accountStatusRequests.set(uid, request);
+    }
+    try {
+      const fetched = await request;
+      status = { ...fetched, expiresAt: Date.now() + ACCOUNT_STATUS_CACHE_MS };
+      accountStatusCache.set(uid, status);
+      // Bound the process cache against account churn. Map iteration order is
+      // insertion order, so evicting the oldest entry is deterministic.
+      while (accountStatusCache.size > MAX_ACCOUNT_STATUS_CACHE_ENTRIES) {
+        const oldest = accountStatusCache.keys().next().value;
+        if (typeof oldest !== "string") break;
+        accountStatusCache.delete(oldest);
+      }
+    } finally {
+      if (accountStatusRequests.get(uid) === request) accountStatusRequests.delete(uid);
+    }
+  }
+
+  if (status.disabled || issuedAt < status.validSince) {
+    throw new Error("Firebase ID token is revoked or the account is disabled");
+  }
+  return status.createdAt;
+}
+
+async function refreshPublicKeys(): Promise<void> {
+  if (keyRefreshPromise) {
+    await keyRefreshPromise;
+    return;
+  }
+
+  if (keyRefreshRetryAt > Date.now()) {
     throw new FirebaseAuthUpstreamError("Firebase public keys unavailable");
   }
 
+  const refresh = (async () => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), JWKS_REFRESH_TIMEOUT_MS);
+
+    try {
+      const response = await fetch(FIREBASE_JWKS_URL, { signal: controller.signal });
+      if (!response.ok) throw new Error("JWKS response unavailable");
+
+      const maxAge = parseCacheControlMaxAge(response.headers.get("cache-control"));
+      const ttlMs = Math.max(1_000, Math.min(maxAge, 86_400) * 1_000);
+      const body = await response.json() as {
+        keys?: Array<JsonWebKey & { kid?: string }>;
+      };
+      if (!body || !Array.isArray(body.keys)) throw new Error("Invalid JWKS response");
+
+      const refreshed = new Map<string, CachedKey>();
+      const expiresAt = Date.now() + ttlMs;
+      for (const jwk of body.keys) {
+        if (!jwk || typeof jwk.kid !== "string" || jwk.kid.length === 0 || jwk.kid.length > 256) {
+          continue;
+        }
+        const publicKey = await crypto.subtle.importKey(
+          "jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"],
+        );
+        refreshed.set(jwk.kid, { key: publicKey, expiresAt });
+      }
+
+      // Replace atomically only after the complete response has been parsed
+      // and its keys imported. Removed keys must not survive a rotation.
+      keyCache.clear();
+      for (const [kid, cached] of refreshed) keyCache.set(kid, cached);
+      keySetExpiresAt = expiresAt;
+      keyRefreshRetryAt = 0;
+    } catch {
+      // Unknown-kid traffic must not create an outbound fetch storm during an
+      // upstream outage. Known, still-valid cached keys remain usable.
+      keyRefreshRetryAt = Date.now() + JWKS_FAILURE_BACKOFF_MS;
+      throw new FirebaseAuthUpstreamError("Firebase public keys unavailable");
+    } finally {
+      clearTimeout(timeout);
+    }
+  })();
+
+  keyRefreshPromise = refresh;
+  try {
+    await refresh;
+  } finally {
+    if (keyRefreshPromise === refresh) keyRefreshPromise = null;
+  }
+}
+
+async function fetchPublicKey(kid: string): Promise<CryptoKey> {
+  if (typeof kid !== "string" || kid.length === 0 || kid.length > 256) {
+    throw new Error("Firebase public key not found");
+  }
+
+  const now = Date.now();
+  const cached = keyCache.get(kid);
+  if (cached && cached.expiresAt > now) return cached.key;
+
+  // A fresh JWKS response is authoritative, including for unknown kids. Do
+  // not refetch until its Cache-Control lifetime expires.
+  if (keySetExpiresAt > now) throw new Error("Firebase public key not found");
+
+  await refreshPublicKeys();
+
   const next = keyCache.get(kid);
-  // A successful refresh that omits this kid must not resurrect an expired
-  // cached key. In particular, rotation may remove a compromised key.
   if (!next || next.expiresAt <= Date.now()) {
-    keyCache.delete(kid);
     throw new Error("Firebase public key not found");
   }
   return next.key;
@@ -207,7 +408,12 @@ export async function verifyFirebaseToken(
     throw new Error("Invalid token signature");
   }
 
-  return verifyClaims(decoded);
+  const verified = verifyClaims(decoded);
+  if (config.firebase.checkRevoked === true) {
+    const accountCreatedAt = await verifyFirebaseAccountStatus(token, verified.uid, decoded.payload.iat);
+    return accountCreatedAt === null ? verified : { ...verified, accountCreatedAt };
+  }
+  return verified;
 }
 
 /** Extracts a Bearer token from the Authorization header. */

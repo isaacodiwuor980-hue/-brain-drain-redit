@@ -48,6 +48,7 @@ const SubmitSchema = z.object({
 
 interface PersonalityResultRow {
   id: string;
+  responses: z.infer<typeof ResponsesSchema>;
   extraversion: string;
   agreeableness: string;
   conscientiousness: string;
@@ -131,7 +132,7 @@ router.get("/personality", requireAuth, requireMappedIdentity, async (req, res) 
 
   try {
     const row = await supabase.getOne<PersonalityResultRow>("personality_results", {
-      select: "id,extraversion,agreeableness,conscientiousness,neuroticism,openness,test_version,created_at",
+      select: "id,responses,extraversion,agreeableness,conscientiousness,neuroticism,openness,test_version,created_at",
       filters: { user_id: `eq.${req.mappedUserId!}` },
       order: { column: "created_at", ascending: false },
     });
@@ -143,6 +144,7 @@ router.get("/personality", requireAuth, requireMappedIdentity, async (req, res) 
 
     res.json({
       id: row.id,
+      responses: row.responses,
       extraversion: Number(row.extraversion),
       agreeableness: Number(row.agreeableness),
       conscientiousness: Number(row.conscientiousness),

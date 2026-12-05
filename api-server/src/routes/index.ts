@@ -6,6 +6,10 @@ import clientErrorsRouter from "./client-errors";
 import feedRouter from "./feed";
 import feedPrivacyRouter from "./feed-privacy";
 import postsRouter from "./posts";
+import commentsRouter from "./comments";
+import storiesRouter from "./stories";
+import messagesRouter from "./messages";
+import communitiesRouter from "./communities";
 import voteStateV2Router from "./vote-state-v2";
 import topicsRouter from "./topics";
 import brainsRouter from "./brains";
@@ -20,12 +24,14 @@ import expertsRouter from "./experts";
 import mentorsRouter from "./mentors";
 import recallRouter from "./recall";
 import meRouter from "./me";
+import profileMediaRouter from "./profile-media";
 import tsrgStatusRouter from "./tsrg-status";
 
 const router: IRouter = Router();
 
 router.use(healthRouter);
 router.use(meRouter);
+router.use(profileMediaRouter);
 router.use(tsrgStatusRouter);
 router.use(eventsRouter);
 // Phase 3: intelligence router removed (uncalled /intelligence/summary endpoint).
@@ -35,6 +41,10 @@ router.use(clientErrorsRouter);
 router.use(feedRouter);
 router.use(feedPrivacyRouter);
 router.use(postsRouter);
+router.use(commentsRouter);
+router.use(storiesRouter);
+router.use(messagesRouter);
+router.use(communitiesRouter);
 router.use(voteStateV2Router);
 router.use(topicsRouter);
 router.use(brainsRouter);

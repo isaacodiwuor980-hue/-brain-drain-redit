@@ -5,7 +5,7 @@ interface RateLimitOptions {
   windowMs: number;
   max: number;
   /** Distinct budgets must not share Redis keys across limiter tiers. */
-  namespace?: "read" | "write" | "auth";
+  namespace?: "read" | "write" | "auth" | "media";
 }
 
 interface Bucket {

@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, ReactNode } fro
 import { UserProfile } from "@/lib/types";
 import { AppUser, isGuestUser } from "@/lib/user-data";
 import { idb } from "@/lib/db";
+import { api } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -56,28 +57,28 @@ function loadFirebaseServices() {
 }
 
 let firebaseServicesPromise: ReturnType<typeof loadFirebaseServices> | null = null;
-let firestoreServicesPromise: ReturnType<typeof loadFirestoreServices> | null = null;
 
 function getFirebaseServices() {
   if (!firebaseServicesPromise) firebaseServicesPromise = loadFirebaseServices();
   return firebaseServicesPromise;
 }
 
-function loadFirestoreServices() {
-  return Promise.all([
-    import("@/lib/firebase-firestore"),
-    import("firebase/firestore"),
-  ]).then(([firebase, firestoreApi]) => ({
-    db: firebase.db,
-    doc: firestoreApi.doc,
-    getDoc: firestoreApi.getDoc,
-    setDoc: firestoreApi.setDoc,
-  }));
+interface FirebaseProfileSource {
+  uid: string;
+  displayName: string | null;
+  photoURL: string | null;
+  getIdToken: () => Promise<string>;
 }
 
-function getFirestoreServices() {
-  if (!firestoreServicesPromise) firestoreServicesPromise = loadFirestoreServices();
-  return firestoreServicesPromise;
+/** Firebase supplies the verified token; Supabase owns the profile record. */
+async function loadSupabaseProfile(currentUser: FirebaseProfileSource): Promise<UserProfile> {
+  const token = await currentUser.getIdToken();
+  const response = await api.get<{ profile: UserProfile }>("/api/me/profile", {
+    headers: { Authorization: `Bearer ${token}` },
+    retries: 1,
+    timeoutMs: 10_000,
+  });
+  return response.profile;
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -191,40 +192,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               setLoading(false);
 
               try {
-                const firestore = await getFirestoreServices();
+                const remoteProfile = await loadSupabaseProfile(currentUser);
                 if (!stillCurrent()) return;
-                const userDocRef = firestore.doc(firestore.db, "users", currentUser.uid);
-                const userDoc = await firestore.getDoc(userDocRef);
-                if (!stillCurrent()) return;
-                if (userDoc.exists()) {
-                  setProfile(userDoc.data() as UserProfile);
-                } else {
-                  const newProfile: UserProfile = {
-                    id: currentUser.uid,
-                    username: currentUser.email?.split("@")[0] || `user_${currentUser.uid.substring(0, 5)}`,
-                    displayName: currentUser.displayName || "New Builder",
-                    bio: "Exploring the limits of logic graphs and social knowledge.",
-                    avatarUrl: currentUser.photoURL || undefined,
-                    followerCount: 0,
-                    followingCount: 0,
-                  };
-                  await firestore.setDoc(userDocRef, newProfile);
-                  if (!stillCurrent()) return;
-                  setProfile(newProfile);
-                }
+                setProfile(remoteProfile);
               } catch (error: unknown) {
                 if (!stillCurrent()) return;
-                console.error("Error fetching/creating profile:", error);
+                console.error("Error fetching Supabase profile:", error);
                 setProfile({
                   id: currentUser.uid,
-                  username: currentUser.email?.split("@")[0] || "builder",
+                  username: `user_${currentUser.uid.substring(0, 8)}`,
                   displayName: currentUser.displayName || "Builder",
                   bio: "",
                   avatarUrl: currentUser.photoURL || undefined,
                   followerCount: 0,
                   followingCount: 0,
                 });
-                toast({ title: "Profile Sync Issue", description: "Using a temporary profile. Changes may not be saved until the connection is restored." });
+                toast({ title: "Profile Sync Issue", description: "Your profile could not sync. Profile changes require a working connection." });
               }
               if (stillCurrent()) setLoading(false);
             } else if (guestId && guestSessionActiveRef.current) {
@@ -316,31 +299,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               setUser(appUser);
               setProfile(null);
               try {
-                const firestore = await getFirestoreServices();
+                const remoteProfile = await loadSupabaseProfile(currentUser);
                 if (!stillCurrent()) return;
-                const userDocRef = firestore.doc(firestore.db, "users", currentUser.uid);
-                const userDoc = await firestore.getDoc(userDocRef);
-                if (!stillCurrent()) return;
-                if (userDoc.exists()) {
-                  setProfile(userDoc.data() as UserProfile);
-                } else {
-                  const newProfile: UserProfile = {
-                    id: currentUser.uid,
-                    username: currentUser.email?.split("@")[0] || `user_${currentUser.uid.substring(0, 5)}`,
-                    displayName: currentUser.displayName || "New Builder",
-                    bio: "Exploring the limits of logic graphs and social knowledge.",
-                    avatarUrl: currentUser.photoURL || undefined,
-                    followerCount: 0,
-                    followingCount: 0,
-                  };
-                  await firestore.setDoc(userDocRef, newProfile);
-                  if (stillCurrent()) setProfile(newProfile);
-                }
-              } catch {
+                setProfile(remoteProfile);
+              } catch (error) {
                 if (stillCurrent()) {
+                  console.error("Error fetching Supabase profile:", error);
                   setProfile({
                     id: currentUser.uid,
-                    username: currentUser.email?.split("@")[0] || "builder",
+                    username: `user_${currentUser.uid.substring(0, 8)}`,
                     displayName: currentUser.displayName || "Builder",
                     bio: "",
                     avatarUrl: currentUser.photoURL || undefined,
@@ -560,16 +527,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const updateProfileData = async (data: Partial<UserProfile>) => {
     if (!user || !profile) throw new Error("Your profile is not available yet. Please try again.");
-    const updatedProfile = { ...profile, ...data };
+    let updatedProfile = { ...profile, ...data };
     const generation = authGenerationRef.current;
     const stillCurrent = () => providerMountedRef.current && authGenerationRef.current === generation;
     try {
       if (isGuestUser(user)) {
         await idb.putStrict("profile", { ...updatedProfile, id: GUEST_PROFILE_ID });
       } else {
-        const firestore = await getFirestoreServices();
-        if (!stillCurrent()) throw new Error("Your session changed before the profile could be saved.");
-        await firestore.setDoc(firestore.doc(firestore.db, "users", user.uid), updatedProfile, { merge: true });
+        const services = await getFirebaseServices();
+        const currentUser = services.auth.currentUser;
+        const belongsToCurrentSession = () =>
+          Boolean(
+            currentUser &&
+            currentUser.uid === user.uid &&
+            services.auth.currentUser === currentUser &&
+            stillCurrent(),
+          );
+        if (!belongsToCurrentSession()) {
+          throw new Error("Your session changed before the profile could be saved.");
+        }
+        const token = await currentUser!.getIdToken();
+        if (!belongsToCurrentSession()) {
+          throw new Error("Your session changed before the profile could be saved.");
+        }
+        const response = await api.request<{ profile: UserProfile }>("/api/me/profile", {
+          method: "PATCH",
+          headers: { Authorization: `Bearer ${token}` },
+          json: data,
+          timeoutMs: 10_000,
+        });
+        if (!belongsToCurrentSession()) {
+          throw new Error("Your session changed during the profile save; its result may be uncertain.");
+        }
+        updatedProfile = response.profile;
       }
       if (!stillCurrent()) throw new Error("Your session changed during the profile save; its result may be uncertain.");
       setProfile(updatedProfile);

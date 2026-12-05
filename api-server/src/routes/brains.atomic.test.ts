@@ -34,6 +34,7 @@ beforeAll(async () => {
     );
   `);
   await db.exec(await readFile("supabase/migrations/0005_atomic_brain_save.sql", "utf8"));
+  await db.exec(await readFile("supabase/migrations/0061_revoke_legacy_brain_snapshot_writer.sql", "utf8"));
 }, 30000);
 
 afterAll(async () => { await db?.close(); });
@@ -67,11 +68,11 @@ describe("atomic brain database save", () => {
     expect((await db.query("select id from public.brains")).rows).toEqual([]);
   });
 
-  it("does not grant anon or authenticated roles direct execution", async () => {
+  it("revokes the legacy snapshot writer from browser and service roles", async () => {
     const result = await db.query<{ anon_allowed: boolean; auth_allowed: boolean; service_allowed: boolean }>(`select
       has_function_privilege('anon', 'public.save_brain_atomic(uuid,jsonb,jsonb)', 'execute') as anon_allowed,
       has_function_privilege('authenticated', 'public.save_brain_atomic(uuid,jsonb,jsonb)', 'execute') as auth_allowed,
       has_function_privilege('service_role', 'public.save_brain_atomic(uuid,jsonb,jsonb)', 'execute') as service_allowed`);
-    expect(result.rows[0]).toEqual({ anon_allowed: false, auth_allowed: false, service_allowed: true });
+    expect(result.rows[0]).toEqual({ anon_allowed: false, auth_allowed: false, service_allowed: false });
   });
 });

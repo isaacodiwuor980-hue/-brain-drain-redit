@@ -111,7 +111,7 @@ describe("conversation membership and messaging authorization proposal", () => {
     await db.query("DELETE FROM public.conversation_participants WHERE user_id=$1", [alice]);
     const sql = await proposal();
     await db.exec(sql);
-    await db.exec(sql); // Forward proposal is idempotent.
+    await db.exec(sql); // Forward migration is idempotent.
 
     await db.exec("SET ROLE authenticated");
     try {
@@ -143,6 +143,23 @@ describe("conversation membership and messaging authorization proposal", () => {
       await expect(db.query(
         "INSERT INTO public.messages(id,conversation_id,sender_id,content) VALUES ($1,$2,$3,$4)",
         ["spoofed-message","private-conversation",alice,"spoofed"],
+      )).rejects.toMatchObject({code:"42501"});
+    } finally {
+      await db.exec("RESET ROLE");
+    }
+
+    // An anonymous browser has no private-schema usage or helper EXECUTE.
+    await db.exec("SET ROLE anon");
+    try {
+      await db.query("SELECT set_config('request.jwt.claim.sub', '', false)");
+      await expect(db.query("SELECT private.is_current_user_conversation_participant('private-conversation')"))
+        .rejects.toMatchObject({code:"42501"});
+      expect((await db.query("SELECT id FROM public.conversations")).rows).toEqual([]);
+      expect((await db.query("SELECT user_id FROM public.conversation_participants")).rows).toEqual([]);
+      expect((await db.query("SELECT id FROM public.messages")).rows).toEqual([]);
+      await expect(db.query(
+        "INSERT INTO public.conversation_participants(conversation_id,user_id) VALUES ($1,$2)",
+        ["private-conversation", alice],
       )).rejects.toMatchObject({code:"42501"});
     } finally {
       await db.exec("RESET ROLE");

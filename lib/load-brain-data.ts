@@ -1,6 +1,6 @@
 import { idb } from "./db";
 import { env } from "./env";
-import { getAuthToken } from "./auth-token";
+import { getVerifiedAuthToken } from "./verified-auth-token";
 import { getBrain } from "./api/brains";
 import type { Brain, BrainData, Node } from "./types";
 
@@ -32,7 +32,8 @@ export async function loadBrainData(brainId: string, ownerId: string): Promise<B
     if (brain) throw new Error("This brain belongs to another or unverified account.");
     return null;
   }
-  const token = await getAuthToken();
+  const isGuestOwner = ownerId.startsWith("guest-") || ownerId.startsWith("guest:");
+  const token = isGuestOwner ? null : await getVerifiedAuthToken(ownerId);
   const detail = await getBrain(brainId, undefined, token);
   // A local edit may complete while this network request is in flight.
   // Recheck ownership after the await so stale cloud data never wins.

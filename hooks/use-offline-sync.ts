@@ -64,8 +64,9 @@ export function useOfflineSync() {
    * reactions were lost when the user came back online.
    *
    * Unsafe posts, brain edits and reaction toggles are held for manual review.
-   * Comment and profile actions are also held: their local/Firestore save
-   * status has not been verified, so a skip is not proof of persistence.
+   * Comment and profile actions are also held: their local persistence,
+   * ownership and replay contract have not been verified. A skipped queue
+   * action is not proof of cloud persistence.
    * Failed actions are retained for retry or moved to attention storage.
    * Queue and quarantine storage are not atomic, and recovery UI is incomplete.
    */
@@ -256,10 +257,11 @@ async function replayAction(
       return "skipped";
 
     case "save_profile":
-      // Profile updates go through Firestore directly (not the REST API),
-      // so we can't replay them here. The profile is already saved locally
-      // and will sync via Firestore's own offline persistence on next
-      // sign-in. Mark as skipped to clear it from the queue.
+      // AuthContext sends online profile edits to the Supabase-backed API.
+      // This queue has no safe offline profile replay contract (ownership,
+      // session generation and conflict/version handling). Do not claim that
+      // a skipped profile action reached the cloud or replay it as a stale
+      // whole-profile overwrite.
       return "skipped";
 
     default:
