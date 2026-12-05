@@ -125,13 +125,27 @@ beforeEach(() => {
     }
     if (table === "messages") {
       state.lastMessageQuery = options;
-      const id = (filters.conversation_id ?? "").replace(/^eq\\./, "");
+      const idFilter = filters.conversation_id ?? "";
+      const id = idFilter.startsWith("eq.") ? idFilter.slice(3) : idFilter;
       let rows = [...state.messages.values()].filter((row) => row.conversation_id === id);
       if (filters.or) {
-        const cursorMatch = /^\\(created_at\\.lt\\.(.+),and\\(created_at\\.eq\\.(.+),id\\.lt\\.([^)]+)\\)\\)$/.exec(filters.or);
-        if (!cursorMatch) throw new Error("Invalid synthetic cursor filter");
-        const [, beforeLt, beforeEq, beforeId] = cursorMatch;
-        if (beforeLt !== beforeEq) throw new Error("Cursor timestamp predicates differ");
+        const filter = filters.or;
+        const prefix = "(created_at.lt.";
+        const andMarker = ",and(created_at.eq.";
+        const idMarker = ",id.lt.";
+        if (!filter.startsWith(prefix) || !filter.endsWith("))")) {
+          throw new Error("Invalid synthetic cursor filter");
+        }
+        const interior = filter.slice(prefix.length, -2);
+        const andIndex = interior.indexOf(andMarker);
+        if (andIndex < 0) throw new Error("Invalid synthetic cursor filter");
+        const beforeLt = interior.slice(0, andIndex);
+        const remainder = interior.slice(andIndex + andMarker.length);
+        const idIndex = remainder.indexOf(idMarker);
+        if (idIndex < 0) throw new Error("Invalid synthetic cursor filter");
+        const beforeEq = remainder.slice(0, idIndex);
+        const beforeId = remainder.slice(idIndex + idMarker.length);
+        if (beforeLt !== beforeEq || !beforeId) throw new Error("Invalid synthetic cursor boundary");
         rows = rows.filter((row) =>
           String(row.created_at) < beforeLt ||
           (String(row.created_at) === beforeLt && String(row.id) < beforeId));
