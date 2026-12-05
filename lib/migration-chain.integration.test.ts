@@ -175,6 +175,75 @@ describe("complete local migration chain (no vector)", () => {
     } finally { await db.close(); }
   }, 60000);
 
+  it("creates Supabase messages atomically with membership checks and stable replay", async () => {
+    const db = await freshDb();
+    try {
+      for (const { name, sql } of await migrations()) {
+        try { await db.exec(sql); } catch (e) { throw new Error(`Migration ${name} failed`, { cause: e }); }
+      }
+
+      const alice = "44444444-5555-4666-8777-888888888888";
+      const bob = "55555555-6666-4777-8888-999999999999";
+      await db.query("INSERT INTO auth.users(id, email) VALUES ($1, $2), ($3, $4)", [
+        alice, "message-alice@example.test", bob, "message-bob@example.test",
+      ]);
+      await db.query("INSERT INTO public.conversations(id) VALUES ('dm-atomic-test')");
+      await db.query(
+        "INSERT INTO public.conversation_participants(conversation_id,user_id) VALUES ('dm-atomic-test',$1),('dm-atomic-test',$2)",
+        [alice, bob],
+      );
+
+      const messageId = "00000000-0000-4000-8000-000000000199";
+      const args = [messageId, "dm-atomic-test", alice, "Hello from the database"];
+      const send = () => db.query(
+        "SELECT public.create_conversation_message_idempotent_v1($1::uuid,$2,$3::uuid,$4) AS result",
+        args,
+      );
+      const first = await send();
+      expect(first.rows[0].result).toMatchObject({
+        id: messageId,
+        conversation_id: "dm-atomic-test",
+        sender_id: alice,
+        content: "Hello from the database",
+        replayed: false,
+      });
+      const firstLastMessage = await db.query(
+        "SELECT last_message,last_message_at FROM public.conversations WHERE id='dm-atomic-test'",
+      );
+
+      const replay = await send();
+      expect(replay.rows[0].result).toMatchObject({ id: messageId, replayed: true });
+      const replayLastMessage = await db.query(
+        "SELECT last_message,last_message_at FROM public.conversations WHERE id='dm-atomic-test'",
+      );
+      expect(replayLastMessage.rows).toEqual(firstLastMessage.rows);
+      expect((await db.query(
+        "SELECT count(*)::int AS count FROM public.messages WHERE id=$1",
+        [messageId],
+      )).rows).toEqual([{ count: 1 }]);
+
+      await expect(db.query(
+        "SELECT public.create_conversation_message_idempotent_v1($1::uuid,$2,$3::uuid,$4)",
+        [messageId, "dm-atomic-test", alice, "different content"],
+      )).rejects.toMatchObject({ code: "23505" });
+
+      await expect(db.query(
+        "SELECT public.create_conversation_message_idempotent_v1($1::uuid,$2,$3::uuid,$4)",
+        ["00000000-0000-4000-8000-000000000200", "dm-atomic-test", "66666666-7777-4888-8999-aaaaaaaaaaaa", "not a member"],
+      )).rejects.toMatchObject({ code: "42501" });
+
+      const grants = await db.query(`
+        SELECT
+          has_function_privilege('anon','public.create_conversation_message_idempotent_v1(uuid,text,uuid,text)','EXECUTE') AS anon,
+          has_function_privilege('authenticated','public.create_conversation_message_idempotent_v1(uuid,text,uuid,text)','EXECUTE') AS authenticated,
+          has_function_privilege('service_role','public.create_conversation_message_idempotent_v1(uuid,text,uuid,text)','EXECUTE') AS service
+      `);
+      expect(grants.rows).toEqual([{ anon: false, authenticated: false, service: true }]);
+    } finally {
+      await db.close();
+    }
+  }, 60000);
+
   it("re-applies the additive foundation migrations on the complete schema", async () => {
     const db = await freshDb();
     try {
