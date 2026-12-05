@@ -726,7 +726,7 @@ export function PostCard({
               <Button
                 className="w-full"
                 variant="outline"
-                disabled={weightedVote.isSubmitting}
+                disabled={!weightedVote.isAvailable || weightedVote.isFetching || weightedVote.isSubmitting}
                 onClick={async () => {
                   try {
                     await weightedVote.submit({ direction: null, tier: null });
