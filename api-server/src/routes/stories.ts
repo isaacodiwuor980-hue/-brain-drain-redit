@@ -299,10 +299,7 @@ router.post(
           // Remove media before metadata. If storage fails, preserve the row
           // so the next scheduled run can retry without losing the reference.
           await deleteMediaPaths(mediaPaths);
-          await supabase.delete("stories", {
-            id: row.id,
-            expires_at: `lte.${now}`,
-          });
+          await supabase.delete("stories", { id: row.id });
           deletedStories += 1;
           deletedMedia += mediaPaths.length;
         } catch {
