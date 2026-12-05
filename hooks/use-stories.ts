@@ -2,47 +2,69 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { Story } from "@/lib/types";
 import { idb } from "@/lib/db";
 import { storiesForOwner } from "@/lib/story-owner-scope";
+import { env } from "@/lib/env";
+import { getAuthSession } from "@/lib/auth-token";
+import {
+  createSharedStory,
+  listSharedStories,
+  markSharedStoryViewed,
+} from "@/lib/api/stories";
 
 interface StoryState {
   ownerId: string | null;
   items: Story[];
 }
 
+const sharedStoriesEnabled = env.apiEnabled && env.features.sharedStories;
+
 export function useStories(ownerId?: string) {
   const activeOwner = ownerId ?? null;
   const [state, setState] = useState<StoryState>({ ownerId: activeOwner, items: [] });
   const [isLoading, setIsLoading] = useState(Boolean(activeOwner));
+  const [storiesError, setStoriesError] = useState<string | null>(null);
   const ownerRef = useRef<string | null>(activeOwner);
 
   useEffect(() => {
     ownerRef.current = activeOwner;
   }, [activeOwner]);
 
-  // A previous account's records are never rendered during an account switch,
-  // even while the next account's IndexedDB read is still pending.
-  const stories = state.ownerId === activeOwner && activeOwner ? state.items : [];
+  // Do not render the prior account's data during a switch. Public shared
+  // Stories are still scoped to the session that requested the latest list.
+  const stories = state.ownerId === activeOwner ? state.items : [];
 
   const loadStories = useCallback(async () => {
     const requestedOwner = activeOwner;
-    if (!requestedOwner) {
-      setState({ ownerId: null, items: [] });
-      setIsLoading(false);
-      return;
-    }
     setIsLoading(true);
+    setStoriesError(null);
     try {
-      const allStories = await idb.getAll<Story>("stories");
-      const activeStories = storiesForOwner(allStories, requestedOwner);
-      activeStories.sort((a, b) => {
-        if (a.isViewed === b.isViewed) return b.createdAt - a.createdAt;
-        return a.isViewed ? 1 : -1;
-      });
+      let activeStories: Story[];
+      if (sharedStoriesEnabled) {
+        const session = await getAuthSession();
+        if (requestedOwner && session && session.uid !== requestedOwner) {
+          throw new Error("The active account changed. Refresh Stories to continue.");
+        }
+        activeStories = await listSharedStories(session?.token ?? null);
+      } else if (requestedOwner) {
+        const allStories = await idb.getAll<Story>("stories");
+        activeStories = storiesForOwner(allStories, requestedOwner);
+      } else {
+        activeStories = [];
+      }
+
+      const now = Date.now();
+      activeStories = activeStories
+        .filter((story) => story.expiresAt > now)
+        .sort((a, b) => {
+          if (a.isViewed === b.isViewed) return b.createdAt - a.createdAt;
+          return a.isViewed ? 1 : -1;
+        });
       if (ownerRef.current === requestedOwner) {
         setState({ ownerId: requestedOwner, items: activeStories });
       }
     } catch (error) {
       if (ownerRef.current === requestedOwner) {
         setState({ ownerId: requestedOwner, items: [] });
+        setStoriesError(error instanceof Error ? error.message : "Stories are temporarily unavailable.");
       }
       console.error("Failed to load Stories for the active account", error);
     } finally {
@@ -51,7 +73,7 @@ export function useStories(ownerId?: string) {
   }, [activeOwner]);
 
   useEffect(() => {
-    // The callback awaits IndexedDB before committing owner-scoped state.
+    // The callback awaits the active persistence source before committing state.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadStories();
   }, [loadStories]);
@@ -63,19 +85,60 @@ export function useStories(ownerId?: string) {
     if (!storyInput.type || (storyInput.type !== "note" && storyInput.type !== "media")) {
       throw new Error('type must be "note" or "media"');
     }
+
+    const now = Date.now();
     const newStory: Story = {
       ...storyInput,
       id: crypto.randomUUID(),
-      createdAt: Date.now(),
-      expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+      createdAt: now,
+      expiresAt: now + 24 * 60 * 60 * 1000,
       isViewed: false,
+      isOwn: true,
     };
+
+    if (sharedStoriesEnabled) {
+      const session = await getAuthSession();
+      if (!session?.token || session.uid !== activeOwner) {
+        throw new Error("Your sign-in changed. Sign in again before publishing.");
+      }
+      const sharedStory = await createSharedStory({
+        id: newStory.id,
+        type: newStory.type,
+        content: newStory.content,
+        attachments: newStory.attachments,
+        brainId: newStory.brainId,
+      }, session.token);
+      if (ownerRef.current === activeOwner) {
+        setState((previous) => previous.ownerId === activeOwner
+          ? { ...previous, items: [...previous.items.filter((item) => item.id !== sharedStory.id), sharedStory] }
+          : previous);
+      }
+      return;
+    }
+
     await idb.putStrict("stories", newStory);
     await loadStories();
   };
 
   const markAsViewed = useCallback(async (id: string) => {
     if (!activeOwner) return;
+    if (sharedStoriesEnabled) {
+      try {
+        const session = await getAuthSession();
+        if (!session?.token || session.uid !== activeOwner) return;
+        await markSharedStoryViewed(id, session.token);
+      } catch (error) {
+        // A view is non-critical to story delivery. Keep it unviewed locally
+        // when the server could not confirm the mutation; next refresh can retry.
+        console.warn("Could not sync the Story view state", error);
+        return;
+      }
+      setState((previous) => previous.ownerId === activeOwner
+        ? { ...previous, items: previous.items.map((item) => item.id === id ? { ...item, isViewed: true } : item) }
+        : previous);
+      return;
+    }
+
     const story = await idb.getStrict<Story>("stories", id);
     if (!story || story.userId !== activeOwner) return;
     const updated = { ...story, isViewed: true };
@@ -88,6 +151,8 @@ export function useStories(ownerId?: string) {
   return {
     stories,
     isLoading,
+    storiesError,
+    isShared: sharedStoriesEnabled,
     addStory,
     markAsViewed,
     refresh: loadStories,
