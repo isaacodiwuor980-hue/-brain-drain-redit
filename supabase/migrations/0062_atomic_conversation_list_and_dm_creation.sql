@@ -211,11 +211,9 @@ GRANT EXECUTE ON FUNCTION public.list_conversations_for_member_v1(uuid,integer)
 GRANT EXECUTE ON FUNCTION public.create_direct_conversation_v1(uuid,uuid,text)
   TO service_role;
 
--- All message/conversation mutations now go through database transactions.
--- Keep service_role reads for any operational inspection, but stale API code
--- and future generic service handlers can no longer write these tables.
-REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER
-  ON TABLE public.conversations, public.conversation_participants, public.messages
+-- All message/conversation access now goes through database transactions.
+-- Revoke direct service-role reads and writes as well: stale API processes must
+-- not be able to bypass membership-locked RPCs with privileged REST queries.
+-- SECURITY DEFINER RPCs remain the sole server access path.
+REVOKE ALL ON TABLE public.conversations, public.conversation_participants, public.messages
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT SELECT ON TABLE public.conversations, public.conversation_participants, public.messages
-  TO service_role;
