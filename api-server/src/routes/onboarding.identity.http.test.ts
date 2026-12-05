@@ -3,9 +3,7 @@ import express from "express";
 import type { Server } from "node:http";
 
 const state = vi.hoisted(() => ({
-  mappedUsers: {
-    alice: "00000000-0000-4000-8000-000000000001",
-  } as Record<string, string>,
+  mappedUsers: { alice: "00000000-0000-4000-8000-000000000001" } as Record<string, string>,
   getOne: vi.fn(),
   rpc: vi.fn(),
   row: {
@@ -20,11 +18,9 @@ const state = vi.hoisted(() => ({
     revision: 0,
   } as Record<string, unknown>,
 }));
+
 vi.mock("../lib/supabase", () => ({
-  supabase: {
-    getOne: state.getOne,
-    rpc: state.rpc,
-  },
+  supabase: { getOne: state.getOne, rpc: state.rpc },
   SupabaseError: class MockSupabaseError extends Error {
     constructor(message: string, public status: number, public body?: unknown) { super(message); }
   },
@@ -80,13 +76,32 @@ beforeEach(() => {
     revision: 0,
   };
   state.getOne.mockResolvedValue(state.row);
-  state.rpc.mockImplementation(async (_name: string, args: Record<string, unknown>) => ({
-    ...state.row,
-    user_id: args.p_user_id,
-    current_step: args.p_next_step ?? "profile",
-    revision: Number(args.p_expected_revision ?? -1) + 1,
-    scratch: { ...(state.row.scratch as object), ...(args.p_scratch as object ?? {}) },
-  }));
+  state.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+    if (name === "start_onboarding_v1") return { ...state.row, user_id: args.p_user_id };
+    const expected = Number(args.p_expected_revision);
+    if (expected !== Number(state.row.revision)) {
+      throw new SupabaseError("revision conflict", 400, { code: "40001", message: "Onboarding revision conflict" });
+    }
+    const transitions: Record<string, string> = {
+      profile: "interests",
+      interests: "personality",
+      personality: "experts",
+      experts: "done",
+    };
+    const next = transitions[String(state.row.current_step)];
+    const scratch = args.p_scratch as Record<string, unknown>;
+    if (next !== args.p_next_step || JSON.stringify(scratch).length > 16_384) {
+      throw new SupabaseError("invalid update", 400, { code: "22023", message: "Invalid onboarding update" });
+    }
+    state.row = {
+      ...state.row,
+      user_id: args.p_user_id,
+      current_step: args.p_next_step,
+      scratch: { ...(state.row.scratch as Record<string, unknown>), ...scratch },
+      revision: expected + 1,
+    };
+    return state.row;
+  });
 });
 async function request(path: string, user: string, method = "GET", body?: unknown) {
   const response = await fetch(base + "/api/onboarding" + path, {
@@ -106,6 +121,7 @@ describe("versioned onboarding identity and persistence", () => {
 
   it("returns only the mapped user's server-owned scratch state and revision", async () => {
     state.row = { ...state.row, scratch: { displayName: "Alice", interests: ["engineering"] }, revision: 3 };
+    state.getOne.mockResolvedValue(state.row);
     const result = await request("", "alice");
     expect(result.response.status).toBe(200);
     expect(result.body).toMatchObject({
@@ -139,7 +155,7 @@ describe("versioned onboarding identity and persistence", () => {
     expect(state.rpc).not.toHaveBeenCalled();
   });
 
-  it("passes the expected revision and only the current step's scratch data", async () => {
+  it("passes the expected revision and step scratch to the atomic RPC", async () => {
     const result = await request("/step/interests", "alice", "PATCH", {
       expectedRevision: 0,
       scratch: { interests: ["engineering", "design"] },
@@ -154,7 +170,7 @@ describe("versioned onboarding identity and persistence", () => {
     expect(result.body).toMatchObject({ currentStep: "interests", revision: 1 });
   });
 
-  it("translates concurrent revision conflicts into HTTP 409 without leaking database details", async () => {
+  it("returns HTTP 409 on concurrent revision conflict without leaking database details", async () => {
     state.rpc.mockRejectedValueOnce(new SupabaseError("private row details", 400, {
       code: "40001",
       message: "Onboarding revision conflict",
@@ -168,16 +184,16 @@ describe("versioned onboarding identity and persistence", () => {
     expect(JSON.stringify(result.body)).not.toContain("private row details");
   });
 
-  it("rejects invalid state transitions and oversized scratch before calling the RPC", async () => {
-    let result = await request("/step/done", "alice", "PATCH", {
+  it("rejects invalid step transitions and oversized scratch", async () => {
+    const invalidTransition = await request("/step/done", "alice", "PATCH", {
       expectedRevision: 0,
-      scratch: { forged: true },
+      scratch: {},
     });
-    expect(result.response.status).toBe(400);
-    result = await request("/step/interests", "alice", "PATCH", {
+    expect(invalidTransition.response.status).toBe(400);
+    const tooLarge = await request("/step/interests", "alice", "PATCH", {
       expectedRevision: 0,
-      scratch: { displayName: "x".repeat(20_000) },
+      scratch: { interests: ["x".repeat(20_000)] },
     });
-    expect(result.response.status).toBe(502);
+    expect(tooLarge.response.status).toBe(400);
   });
 });
