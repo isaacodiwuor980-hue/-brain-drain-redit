@@ -5,10 +5,11 @@ export interface SharedConversationsResponse {
   conversations: Conversation[];
   source: "supabase";
 }
-export interface SharedMessagesResponse {
+export interface SharedMessagesPage {
   messages: Message[];
   source: "supabase";
   hasMore: boolean;
+  nextCursor: string | null;
 }
 export interface SharedMessageWriteResponse {
   message: Message;
@@ -79,17 +80,25 @@ export async function createSharedConversation(recipientUsername: string, token:
 export async function listSharedMessages(
   conversationId: string,
   token: string,
-  signal?: AbortSignal,
-): Promise<Message[]> {
+  options: { before?: string | null; signal?: AbortSignal } = {},
+): Promise<SharedMessagesPage> {
+  const before = options.before ? `?before=${encodeURIComponent(options.before)}` : "";
   const response = await api.get<unknown>(
-    `/api/conversations/${encodeURIComponent(conversationId)}/messages`,
-    { cache: "no-store", retries: 0, signal, headers: authHeaders(token) },
+    `/api/conversations/${encodeURIComponent(conversationId)}/messages${before}`,
+    { cache: "no-store", retries: 0, signal: options.signal, headers: authHeaders(token) },
   );
-  if (!isRecord(response) || response.source !== "supabase" || !Array.isArray(response.messages)) {
+  if (
+    !isRecord(response) ||
+    response.source !== "supabase" ||
+    !Array.isArray(response.messages) ||
+    typeof response.hasMore !== "boolean" ||
+    !(response.nextCursor === null || typeof response.nextCursor === "string") ||
+    (response.hasMore && typeof response.nextCursor !== "string")
+  ) {
     throw new Error("Invalid shared messages response.");
   }
   response.messages.forEach((message) => assertMessage(message, conversationId));
-  return response.messages;
+  return response as unknown as SharedMessagesPage;
 }
 
 export async function sendSharedMessage(
