@@ -11,6 +11,14 @@ const state = vi.hoisted(() => ({
     },
     features: { sharedStoriesEnabled: false },
   },
+  cleanupJobs: [] as Array<{
+    job_id: string;
+    story_id: string;
+    owner_id: string;
+    object_path: string;
+    attempts: number;
+    claim_token: string;
+  }>,
   supabase: {
     isConfigured: vi.fn(() => true),
     get: vi.fn(),
@@ -29,9 +37,13 @@ vi.mock("../lib/supabase", () => ({ supabase: state.supabase, SupabaseError: cla
 
 import router from "./stories";
 
+// Keep the real client fetch for the HTTP request into Express. The route's
+// global fetch remains mockable for outbound Supabase Storage requests.
+const request = globalThis.fetch.bind(globalThis);
 const ownerId = "00000000-0000-4000-8000-000000000001";
 const jobId = "00000000-0000-4000-8000-000000000002";
 const objectId = "00000000-0000-4000-8000-000000000003";
+const claimToken = "00000000-0000-4000-8000-000000000004";
 const objectPath = `${ownerId}/${objectId}.jpg`;
 let server: Server;
 let base = "";
@@ -56,16 +68,23 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.config.stories.cleanupSecret = "test-cleanup-secret";
   state.supabase.isConfigured.mockReturnValue(true);
-  state.supabase.get.mockResolvedValue([{
+  state.cleanupJobs = [{
     job_id: jobId,
     story_id: "expired-story",
     owner_id: ownerId,
     object_path: objectPath,
     attempts: 0,
-  }]);
+    claim_token: claimToken,
+  }];
   state.supabase.rpc.mockImplementation(async (name: string) => {
     if (name === "enqueue_expired_story_media_cleanup_v1") {
       return { processed: 1, deletedStories: 1, queuedMedia: 1, skippedInvalidStories: 0, hasMore: false };
+    }
+    if (name === "enqueue_orphan_story_media_cleanup_v1") {
+      return { queuedMedia: 0, attachedUploadsCleared: 0, skippedInvalidUploads: 0, hasMore: false };
+    }
+    if (name === "claim_story_media_cleanup_jobs_v1") {
+      return { jobs: state.cleanupJobs, hasMore: false };
     }
     return true;
   });
@@ -75,7 +94,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 async function invoke(secret = "test-cleanup-secret") {
-  return fetch(`${base}/api/internal/stories/cleanup`, {
+  return request(`${base}/api/internal/stories/cleanup`, {
     method: "POST",
     headers: { "x-story-cleanup-secret": secret },
   });
@@ -86,18 +105,20 @@ describe("durable Story cleanup endpoint", () => {
     const response = await invoke("wrong-secret");
     expect(response.status).toBe(401);
     expect(state.supabase.rpc).not.toHaveBeenCalled();
-    expect(state.supabase.get).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("claims expired stories, deletes validated storage objects and marks jobs complete", async () => {
+  it("claims expired stories, deletes validated storage objects and completes the matching lease", async () => {
     const response = await invoke();
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
       processed: 1,
       deletedStories: 1,
       queuedMedia: 1,
+      queuedOrphanMedia: 0,
       deletedMedia: 1,
       failedMedia: 0,
+      completedJobs: 1,
       skippedInvalidStories: 0,
       hasMore: false,
     });
@@ -107,8 +128,16 @@ describe("durable Story cleanup endpoint", () => {
       expect.objectContaining({ p_limit: 100 }),
     );
     expect(state.supabase.rpc).toHaveBeenCalledWith(
+      "enqueue_orphan_story_media_cleanup_v1",
+      expect.objectContaining({ p_min_age_seconds: 86_400, p_limit: 100 }),
+    );
+    expect(state.supabase.rpc).toHaveBeenCalledWith(
+      "claim_story_media_cleanup_jobs_v1",
+      expect.objectContaining({ p_limit: 100 }),
+    );
+    expect(state.supabase.rpc).toHaveBeenCalledWith(
       "complete_story_media_cleanup_job_v1",
-      { p_job_id: jobId },
+      { p_job_id: jobId, p_claim_token: claimToken },
     );
     const fetchMock = vi.mocked(fetch);
     expect(fetchMock).toHaveBeenCalledWith(
@@ -121,18 +150,19 @@ describe("durable Story cleanup endpoint", () => {
     );
   });
 
-  it("retains a retryable job when Storage deletion fails", async () => {
+  it("retains a retryable leased job when Storage deletion fails", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("storage unavailable", { status: 503 })));
     const response = await invoke();
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
       deletedMedia: 0,
       failedMedia: 1,
+      completedJobs: 0,
       deletedStories: 1,
     });
     expect(state.supabase.rpc).toHaveBeenCalledWith(
       "fail_story_media_cleanup_job_v1",
-      { p_job_id: jobId, p_error_code: "STORAGE_DELETE_FAILED" },
+      { p_job_id: jobId, p_claim_token: claimToken, p_error_code: "STORAGE_DELETE_FAILED" },
     );
     expect(state.supabase.rpc).not.toHaveBeenCalledWith(
       "complete_story_media_cleanup_job_v1",
@@ -140,21 +170,22 @@ describe("durable Story cleanup endpoint", () => {
     );
   });
 
-  it("does not send a malformed stored path to Storage", async () => {
-    state.supabase.get.mockResolvedValueOnce([{
+  it("does not send a malformed stored path to Storage and releases its lease for retry", async () => {
+    state.cleanupJobs = [{
       job_id: jobId,
       story_id: "legacy-story",
       owner_id: ownerId,
       object_path: "other-user/private.jpg",
       attempts: 0,
-    }]);
+      claim_token: claimToken,
+    }];
     const response = await invoke();
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ deletedMedia: 0, failedMedia: 1 });
     expect(fetch).not.toHaveBeenCalled();
     expect(state.supabase.rpc).toHaveBeenCalledWith(
       "fail_story_media_cleanup_job_v1",
-      { p_job_id: jobId, p_error_code: "INVALID_OBJECT_PATH" },
+      { p_job_id: jobId, p_claim_token: claimToken, p_error_code: "INVALID_OBJECT_PATH" },
     );
   });
 
@@ -164,5 +195,6 @@ describe("durable Story cleanup endpoint", () => {
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ code: "STORY_CLEANUP_NOT_CONFIGURED" });
     expect(state.supabase.rpc).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
