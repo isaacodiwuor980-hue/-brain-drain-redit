@@ -21,14 +21,15 @@ import {
 
 afterEach(() => vi.clearAllMocks());
 
+const storyCreatedAt = Date.now();
 const story = {
   id: "story-1",
   userId: "00000000-0000-4000-8000-000000000001",
   authorName: "Member",
   type: "note" as const,
   content: "A shared thought",
-  createdAt: 1796371200000,
-  expiresAt: 1796457600000,
+  createdAt: storyCreatedAt,
+  expiresAt: storyCreatedAt + 24 * 60 * 60 * 1000,
   isViewed: false,
   isOwn: true,
   attachments: [],
@@ -67,7 +68,7 @@ describe("Supabase shared Stories client", () => {
     mock.request.mockResolvedValue({ path, mimeType: "image/png", sizeBytes: 8 });
     mock.post.mockResolvedValue({ story: { ...story, attachments: [{
       id: "attachment-1", kind: "image", url: "https://signed.example/story.png",
-      mimeType: "image/png", sizeBytes: 8, createdAt: 1796371200000,
+      mimeType: "image/png", sizeBytes: 8, createdAt: storyCreatedAt,
     }] } });
 
     const result = await createSharedStory({
