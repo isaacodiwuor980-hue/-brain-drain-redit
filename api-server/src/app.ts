@@ -211,6 +211,18 @@ app.use("/api/posts", authLimiter);
 app.use("/api/brains", authLimiter);
 app.use("/api/feed-privacy", authLimiter);
 
+// New shared-data and account-state routes perform Firebase token verification
+// and/or server-side Supabase writes. Keep them on the stricter auth budget
+// instead of allowing them to consume the general public-read allowance.
+app.use([
+  "/api/comments",
+  "/api/conversations",
+  "/api/stories",
+  "/api/communities",
+  "/api/v1/habits",
+  "/api/onboarding",
+], authLimiter);
+
 // The general read limiter below also covers search. Applying the same
 // limiter here would count a single search request twice.
 // B3 (stale-cache fix): without an explicit Cache-Control, browsers may
