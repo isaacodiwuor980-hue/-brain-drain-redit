@@ -56,6 +56,25 @@ function publicHabit(habit: HabitRow) {
   };
 }
 
+function privateHabit(habit: HabitRow) {
+  return {
+    id: habit.id,
+    newRoutine: habit.new_routine,
+    anchorHabit: habit.anchor_habit,
+    timing: habit.timing,
+    reward: habit.reward,
+    topic: habit.topic,
+    milestoneId: habit.milestone_id,
+    missionId: habit.mission_id,
+    completionLog: habit.completion_log,
+    targetStreak: habit.target_streak,
+    authorName: habit.author_name,
+    status: habit.status,
+    createdAt: habit.created_at ? Date.parse(habit.created_at) : Date.now(),
+    updatedAt: habit.updated_at ? Date.parse(habit.updated_at) : undefined,
+  };
+}
+
 async function mappedOwner(subject: string): Promise<string | null> {
   const owner = await lookupMappedIdentity(subject);
   return owner?.toLowerCase() ?? null;
@@ -128,6 +147,29 @@ router.get("/v1/habits/search", optionalAuth, async (req, res) => {
     res.json({ query, results: published, resultCount: published.length, source: "supabase" });
   } catch {
     res.set("Cache-Control", "no-store").status(503).json({ error: "Habit search unavailable" });
+  }
+});
+
+router.get("/v1/habits/mine", requireAuth, requireMappedIdentity, requireHabitWrites, async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  if (!supabase.isConfigured()) {
+    res.status(503).json({ error: "Habit storage unavailable" });
+    return;
+  }
+  try {
+    const rows = await supabase.get<HabitRow>("habits", {
+      select: "id,new_routine,anchor_habit,timing,reward,topic,milestone_id,mission_id,completion_log,target_streak,author_name,author_id,status,reviewer_id,published_at,created_at,updated_at",
+      filters: { author_id: `eq.${req.mappedUserId}` },
+      order: { column: "updated_at", ascending: false },
+      limit: 101,
+    });
+    if (rows.length > 100) {
+      res.status(503).json({ error: "Your habit list needs pagination", code: "HABITS_PAGE_LIMIT" });
+      return;
+    }
+    res.json({ habits: rows.map(privateHabit), source: "supabase" });
+  } catch {
+    res.status(503).json({ error: "Habit storage unavailable" });
   }
 });
 
@@ -225,7 +267,7 @@ router.put("/v1/habits", requireAuth, requireMappedIdentity, requireHabitWrites,
       res.status(502).json({ error: "Private habit write could not be confirmed" });
       return;
     }
-    res.json({ habit, source: "supabase" });
+    res.set("Cache-Control", "no-store").json({ habit: privateHabit(habit), source: "supabase" });
   } catch {
     res.status(502).json({ error: "Could not save private habit" });
   }
