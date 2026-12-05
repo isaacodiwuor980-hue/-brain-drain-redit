@@ -272,47 +272,81 @@ router.post(
 
     const now = new Date().toISOString();
     try {
-      const expired = await supabase.get<{
-        id: string;
-        user_id: string;
-        attachments: StoryAttachment[];
-      }>("stories", {
-        select: "id,user_id,attachments",
-        filters: { expires_at: `lte.${now}` },
-        order: { column: "expires_at", ascending: true },
-        limit: 100,
+      const claim = await supabase.rpc<Record<string, unknown>>(
+        "enqueue_expired_story_media_cleanup_v1",
+        { p_now: now, p_limit: 100 },
+      );
+      if (!claim || typeof claim !== "object" ||
+          typeof claim.processed !== "number" ||
+          typeof claim.deletedStories !== "number" ||
+          typeof claim.queuedMedia !== "number" ||
+          typeof claim.skippedInvalidStories !== "number" ||
+          typeof claim.hasMore !== "boolean") {
+        sendUnavailable(res);
+        return;
+      }
+
+      // Story metadata is already deleted atomically with durable jobs. If
+      // Storage fails, the job stays queued and receives exponential backoff.
+      const pending = await supabase.get<{
+        job_id: string;
+        story_id: string;
+        owner_id: string;
+        object_path: string;
+        attempts: number;
+      }>("story_media_cleanup_jobs", {
+        select: "job_id,story_id,owner_id,object_path,attempts",
+        filters: {
+          completed_at: "is.null",
+          next_attempt_at: `lte.${now}`,
+        },
+        order: [
+          { column: "next_attempt_at", ascending: true },
+          { column: "created_at", ascending: true },
+        ],
+        limit: 101,
       });
 
-      let deletedStories = 0;
       let deletedMedia = 0;
-      let failedStories = 0;
-      for (const row of expired) {
+      let failedMedia = 0;
+      const jobs = pending.slice(0, 100);
+      for (const job of jobs) {
+        const validJobId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(job.job_id);
+        if (!validJobId || !safeObjectPath(job.owner_id, job.object_path)) {
+          if (validJobId) {
+            await supabase.rpc("fail_story_media_cleanup_job_v1", {
+              p_job_id: job.job_id,
+              p_error_code: "INVALID_OBJECT_PATH",
+            }).catch(() => undefined);
+          }
+          failedMedia += 1;
+          continue;
+        }
+
         try {
-          const mediaPaths = (row.attachments ?? [])
-            .filter((attachment) => ["image", "video", "file"].includes(attachment.kind))
-            .map((attachment) => {
-              if (!safeObjectPath(row.user_id, attachment.url)) {
-                throw new Error("Invalid stored Story media path");
-              }
-              return attachment.url;
-            });
-          // Remove media before metadata. If storage fails, preserve the row
-          // so the next scheduled run can retry without losing the reference.
-          await deleteMediaPaths(mediaPaths);
-          await supabase.delete("stories", { id: row.id });
-          deletedStories += 1;
-          deletedMedia += mediaPaths.length;
+          await deleteMediaPaths([job.object_path]);
+          const completed = await supabase.rpc<boolean>("complete_story_media_cleanup_job_v1", {
+            p_job_id: job.job_id,
+          });
+          if (completed !== true) throw new Error("Story cleanup completion was not confirmed");
+          deletedMedia += 1;
         } catch {
-          failedStories += 1;
+          await supabase.rpc("fail_story_media_cleanup_job_v1", {
+            p_job_id: job.job_id,
+            p_error_code: "STORAGE_DELETE_FAILED",
+          }).catch(() => undefined);
+          failedMedia += 1;
         }
       }
 
       res.json({
-        processed: expired.length,
-        deletedStories,
+        processed: claim.processed,
+        deletedStories: claim.deletedStories,
+        queuedMedia: claim.queuedMedia,
         deletedMedia,
-        failedStories,
-        hasMore: expired.length === 100,
+        failedMedia,
+        skippedInvalidStories: claim.skippedInvalidStories,
+        hasMore: claim.hasMore || pending.length > 100,
       });
     } catch {
       sendUnavailable(res);
