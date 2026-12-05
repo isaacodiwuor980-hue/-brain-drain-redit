@@ -313,7 +313,7 @@ router.get(
       }) : [];
       const byId = new Map(profiles.map((profile) => [profile.id, profile]));
       const messages = rows.reverse().map((row) => mapMessage(row, row.sender_id ? byId.get(row.sender_id) : undefined, req.mappedUserId!));
-      res.json({ messages, source: "supabase", hasMore: false });
+      res.json({ messages, source: "supabase", hasMore: rows.length === 100 });
     } catch {
       unavailable(res);
     }
