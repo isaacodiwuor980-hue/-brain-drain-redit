@@ -20,6 +20,10 @@ ALTER TABLE public.communities
   ADD CONSTRAINT communities_tags_limit
   CHECK (cardinality(tags) <= 30);
 
+ALTER TABLE public.communities
+  ADD CONSTRAINT communities_tags_no_nulls
+  CHECK (array_position(tags, NULL) IS NULL);
+
 ALTER TABLE public.community_members
   ADD COLUMN IF NOT EXISTS membership_status text NOT NULL DEFAULT 'active';
 
@@ -76,6 +80,7 @@ BEGIN
      OR p_description IS NULL OR length(p_description) > 2000
      OR p_privacy NOT IN ('public', 'restricted')
      OR p_tags IS NULL OR cardinality(p_tags) > 30
+     OR array_position(p_tags, NULL) IS NOT NULL
      OR EXISTS (SELECT 1 FROM unnest(p_tags) AS tag WHERE length(btrim(tag)) NOT BETWEEN 1 AND 40)
      OR (p_icon IS NOT NULL AND length(p_icon) > 60)
      OR (p_image IS NOT NULL AND length(p_image) > 2000)
