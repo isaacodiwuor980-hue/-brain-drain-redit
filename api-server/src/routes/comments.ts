@@ -134,8 +134,15 @@ router.get(
           { column: "created_at", ascending: true },
           { column: "id", ascending: true },
         ],
-        limit: 200,
+        limit: 201,
       });
+      if (rows.length > 200) {
+        res.status(503).json({
+          error: "This discussion has reached the current supported page size.",
+          code: "COMMENT_THREAD_PAGE_LIMIT",
+        });
+        return;
+      }
 
       const userIds = [...new Set(rows.map((row) => row.user_id))];
       const profiles = userIds.length
