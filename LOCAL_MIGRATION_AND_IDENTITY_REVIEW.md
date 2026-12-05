@@ -1,3 +1,63 @@
+# Release branch update — 5 December 2026
+
+> **Current, verified status.** This section supersedes conflicting "not inspected/no migrations applied" statements in the historical preliminary review below. Earlier sections remain for traceability and describe the state at the time they were written; do not use them as the current staging snapshot.
+
+## Current Supabase state
+
+The staging project `gscuwaoyipuujkbvdefr` was inspected directly. Its migration ledger contains the release migrations **0029–0038**:
+
+| Migration | Applied staging version | Purpose |
+| --- | --- | --- |
+| 0029 | `20261204144611` | Revoke browser grants from server-owned scoring/analytics tables |
+| 0030 | `20261204144724` | Fix conversation participant self-join, membership checks and recursive RLS |
+| 0031 | `20261204145221` | Restrict profile reads to approved public columns |
+| 0032 | `20261204145444` | Make public-schema access API-only |
+| 0033 | `20261204145827` | Move the conversation SECURITY DEFINER helper to the private schema |
+| 0034 | `20261204150205` | Create server-only Stories tables and private media bucket |
+| 0035 | `20261204151050` | Optimize message-membership RLS init-plan evaluation |
+| 0036 | `20261205073232` | Seed the shared-messaging release gate disabled |
+| 0037 | `20261205073931` | Create private habits storage and service-only persistence RPCs |
+| 0038 | `20261205074334` | Add Circle metadata, membership workflow and server-only RPCs |
+
+The staging `server_feature_flags` query returned all relevant flags disabled: `shared_stories_v1`, `shared_messaging_v1`, `shared_habits_v1`, `shared_communities_v1`, `shared_comments_v1`, `weighted_votes_v2`, `following_feed_v1`, `tsrg_live_v1`, and the TS(R)G phase flags.
+
+The staging privilege check returned **false** for `anon` and `authenticated` table SELECT on `stories`, `messages`, `habits`, `communities`, and `community_members`; it returned **true** for `service_role`. The browser client must continue to use the same-origin API, not direct Supabase table access.
+
+No production SQL or flags were changed. Production project metadata reports healthy, but a reliable production migration-ledger/privilege inspection was not completed. Do not apply or merge migrations to production based only on the project metadata response.
+
+## Implemented on the current release branch
+
+- **Identity foundation:** Firebase remains the authentication provider. API handlers resolve the verified Firebase subject to a separate Supabase UUID. The staging identity map is empty, so real account provisioning has not been proven with two Firebase accounts.
+- **Stories:** feature-gated server endpoints already exist; the current branch now has a client API and hook integration for shared reads, uploads, creation and view tracking. Uploads validate media signatures and use the private `stories-media` bucket. The UI defaults to local mode while the feature flag is false.
+- **Messages:** feature-gated API/client integration supports text-only direct conversations. Creation is limited to existing follower relationships; history and writes re-check server-side membership; message IDs support idempotent replay. Unread counts, delivery receipts, group invitations, blocking/muting/reporting, attachments and realtime delivery are not complete.
+- **Habits:** staging now has a private account-owned schema, service-only save/delete RPCs, and an owner-scoped list API. The client syncs private records offline-first when enabled. Public review/publishing has no real moderation workflow and remains disabled.
+- **Circles:** staging now has creator/steward ownership, public/restricted join behavior, pending requests, approval, leave, role assignment, stewardship transfer and charter RPCs. The API returns public usernames rather than exposing Supabase UUIDs. The current hook and steward UI call these endpoints when enabled. Private-circle invitation flow and pagination remain incomplete.
+- **TSRG:** weighted agreement uses Mouth=0, Lunch=1/3, House=2/3, Life=1. The live feed ranker is a bounded candidate-window heuristic, not an independent truth oracle or a proven Sybil/brigading-resistant global ranker. It does not provide globally stable ranked pagination.
+- **Story retention:** `POST /api/internal/stories/cleanup` has been added. It requires the server-only `STORY_CLEANUP_SECRET` header `x-story-cleanup-secret` and removes expired story rows/media in bounded batches. No external scheduler is configured. Abandoned uploads not attached to a story are not yet swept.
+
+## Release gates that must remain off
+
+All remote features above remain disabled until staging integration tests run using two real, separate Firebase-authenticated accounts and verify their Supabase identity mappings, ownership boundaries, and end-to-end behavior. Do not infer deployment readiness from unit tests or mocked route tests.
+
+The current CI run must be checked against the latest PR head; previous passing results do not attest to later commits. The CI browser suite currently builds a local-only app and therefore does not verify the remote Supabase features.
+
+## Remaining blockers before production
+
+1. **Firebase/Supabase identity lifecycle:** provision and recover two real Firebase test identities, verify mapping uniqueness, shadow-user repair and fail-closed behavior. Test account deletion and identity-map cleanup.
+2. **Production database validation:** inspect the actual production migration ledger, grants, RLS, bucket configuration, backups/PITR and restore procedure through an approved read-only/controlled process before rollout. Production is unchanged.
+3. **Posts/comments/votes:** complete identity mapping and atomic ownership enforcement on all post/comment/reaction/vote paths, then run two-account API and concurrency tests. These flags remain false.
+4. **Feed/TSRG:** implement global aggregate/materialization or a carefully bounded product contract for ranking, stable cursors, anti-abuse controls, cohort/ring handling, moderation inputs and freshness. Test adversarial bursts, duplicate identities, cold starts and pagination. Do not claim current heuristic proves factual truth.
+5. **Messaging safety and lifecycle:** implement block/mute/report consent controls, invitations or group rules, per-recipient unread/read state, realtime/polling limits and message retention/export/delete. Current API is text-only and direct messages require an existing follow relationship.
+6. **Stories retention:** configure an external scheduler to call the cleanup endpoint, add safe orphan-upload cleanup, and test partial storage/DB failures and retry behavior.
+7. **Circles:** implement private invitation flow, complete member pagination, pending-request and steward-transfer edge cases, and run multi-account authorization tests. The current private-circle creation path is intentionally rejected.
+8. **Habits moderation:** build a real reviewer assignment/audit flow before enabling `in_review` or publishing. Personal completion logs and private habits are supported separately; no client-supplied reviewer identity may be trusted.
+9. **Account lifecycle:** implement user export, delete/deactivation, retention, storage cleanup, consent and audit trails consistently across Supabase tables, Storage and Firebase Auth.
+10. **Operational readiness:** verify secrets, production rate limits, cross-instance Redis behavior, monitoring/alerts, backup restore, rollback steps, and external scheduler configuration.
+
+**Release decision:** PR #18 remains a draft. Do not mark ready, merge, deploy, or turn on feature gates until the latest full CI passes and the above identity/integration/production controls are evidenced. The live CI E2E suite currently exercises local-only mode, not the remote features described above.
+
+---
+
 # Local migration and identity review
 
 This is a preliminary static review, not proof of live schema, grants, policy correctness or route authorization. No staging or production was accessed. Historical reports about prior SQL execution conflict; actual migration history is unknown. An authorized operator must verify it before any execution. Do not treat existing migrations as safely unapplied or rewrite potentially applied files; use independently reviewed forward fixes. The following migrations exist:
