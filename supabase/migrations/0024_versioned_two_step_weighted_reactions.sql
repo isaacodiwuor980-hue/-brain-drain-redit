@@ -46,10 +46,16 @@ REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER
 REVOKE SELECT ON TABLE public.reactions FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON TABLE public.reactions TO service_role;
 
--- The prior one-step function allowed changing direction or confidence tier
--- in one request. Revoke it; reposts remain a separate unaffected primitive.
-REVOKE ALL ON FUNCTION public.toggle_weighted_reaction(uuid, text, text, text, text)
-  FROM PUBLIC, anon, authenticated, service_role;
+-- Older deployments may contain a one-step writer that is not part of
+-- this repository's clean migration chain. Revoke it when present; never make
+-- a fresh install fail because an optional legacy function is absent.
+DO $legacy_writer$
+BEGIN
+  IF to_regprocedure('public.toggle_weighted_reaction(uuid,text,text,text,text)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.toggle_weighted_reaction(uuid,text,text,text,text) FROM PUBLIC, anon, authenticated, service_role';
+  END IF;
+END;
+$legacy_writer$;
 
 DO $migration$
 BEGIN
