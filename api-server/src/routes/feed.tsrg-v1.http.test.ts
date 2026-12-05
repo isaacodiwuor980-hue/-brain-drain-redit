@@ -50,8 +50,6 @@ vi.mock("../middleware/identity-map", () => ({
 import router from "./feed";
 
 const mappedUid = "00000000-0000-4000-8000-000000000001";
-const voterA = "00000000-0000-4000-8000-000000000011";
-const voterB = "00000000-0000-4000-8000-000000000012";
 const now = Date.parse("2026-12-04T12:00:00.000Z");
 
 function post(id: string, createdMinutesAgo: number) {
@@ -80,14 +78,6 @@ const posts = [
   post("older-supported", 5),
 ];
 
-function votes() {
-  return [
-    { target_id: "older-supported", user_id: voterA, reaction_type: "upvote", tier: "life" },
-    { target_id: "older-supported", user_id: voterB, reaction_type: "upvote", tier: "house" },
-    { target_id: "recent-disagreed", user_id: "00000000-0000-4000-8000-000000000013", reaction_type: "downvote", tier: "life" },
-    { target_id: "recent-disagreed", user_id: "00000000-0000-4000-8000-000000000014", reaction_type: "downvote", tier: "house" },
-  ];
-}
 
 let server: Server;
 let baseUrl = "";
@@ -169,71 +159,35 @@ describe("TSRG live feed integration (mocked Supabase HTTP boundary)", () => {
       .toEqual(["recent-disagreed", "older-supported"]);
   });
 
-  it("ranks with explicit server-side votes and keeps private aggregates out of the payload", async () => {
+  it("keeps live ranking disabled even when both deployment flags are enabled", async () => {
+    state.tsrgEnabled = true;
+    state.databaseFlag = true;
     const { response, body } = await request();
     expect(response.status).toBe(200);
-    expect(body.ranking).toBe("tsrg_live_v1");
+    expect(body.ranking).toBe("chronological_fallback");
     expect((body.posts as Array<{ id: string }>).map(row => row.id))
-      .toEqual(["older-supported", "recent-disagreed"]);
-    const serialized = JSON.stringify(body);
-    expect(serialized).not.toContain(voterA);
-    expect(serialized).not.toContain(voterB);
-    expect(serialized).not.toContain("rankingScore");
-    expect(serialized).not.toContain("explicitVoteCount");
-    expect(state.get).toHaveBeenCalledWith("reactions", expect.objectContaining({
-      filters: expect.objectContaining({
-        reaction_tier_source: "eq.explicit_choice",
-      }),
-      limit: 999,
+      .toEqual(["recent-disagreed", "older-supported"]);
+    expect(state.getOne).not.toHaveBeenCalled();
+    expect(state.get).not.toHaveBeenCalledWith("post_flag_state", expect.anything());
+    expect(state.get).not.toHaveBeenCalledWith("topic_followers", expect.anything());
+    expect(state.get).not.toHaveBeenCalledWith("reactions", expect.objectContaining({
+      filters: expect.objectContaining({ reaction_type: "in.(upvote,downvote)" }),
     }));
   });
 
-  it("falls back chronologically when the reaction aggregate reaches its safety cap", async () => {
+  it("does not query vote aggregates or moderation signals for a TSRG request", async () => {
     state.get.mockImplementation(async (table: string, options: { filters?: Record<string, string> }) => {
       if (table === "posts") return posts;
-      if (table === "reactions") {
-        if (options.filters?.reaction_type === "eq.repost") return [];
-        return Array.from({ length: 999 }, (_, index) => ({
-          target_id: "older-supported",
-          user_id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
-          reaction_type: "upvote" as const,
-          tier: "life" as const,
-        }));
-      }
-      if (table === "post_flag_state") return [];
-      if (table === "topic_followers") return [];
-      return [];
-    });
-
-    const { response, body } = await request();
-    expect(response.status).toBe(200);
-    expect(body.ranking).toBe("chronological_fallback");
-    expect((body.posts as Array<{ id: string }>).map(row => row.id))
-      .toEqual(["recent-disagreed", "older-supported"]);
-  });
-
-  it("does not personalize by guessed Firebase subject when no mapping exists", async () => {
-    const { lookupMappedIdentity } = await import("../middleware/identity-map");
-    vi.mocked(lookupMappedIdentity).mockResolvedValueOnce(null);
-    const { response, body } = await request("tsrg", true);
-    expect(response.status).toBe(200);
-    expect(body.ranking).toBe("tsrg_live_v1");
-    expect(state.get).not.toHaveBeenCalledWith("topic_followers", expect.anything());
-  });
-
-  it("falls back chronologically if moderation state cannot be read", async () => {
-    state.get.mockImplementation(async (table: string, options: { filters?: Record<string, string> }) => {
-      if (table === "posts") return posts;
-      if (table === "reactions") return options.filters?.reaction_type === "eq.repost" ? [] : votes();
-      if (table === "post_flag_state") throw new Error("synthetic private moderation error");
-      if (table === "topic_followers") return [];
-      return [];
+      if (table === "reactions" && options.filters?.reaction_type === "eq.repost") return [];
+      throw new Error("TSRG aggregate query must remain unreachable");
     });
     const { response, body } = await request();
     expect(response.status).toBe(200);
     expect(body.ranking).toBe("chronological_fallback");
-    expect((body.posts as Array<{ id: string }>).map(row => row.id))
-      .toEqual(["recent-disagreed", "older-supported"]);
+    expect(state.get).toHaveBeenCalledWith("posts", expect.anything());
+    expect(state.get).toHaveBeenCalledWith("reactions", expect.objectContaining({
+      filters: expect.objectContaining({ reaction_type: "eq.repost" }),
+    }));
   });
 
   it("requires authentication for Following and does not query the graph for guests", async () => {
