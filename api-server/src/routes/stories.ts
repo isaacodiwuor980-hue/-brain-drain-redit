@@ -470,6 +470,30 @@ router.get(
         viewed = new Set(viewRows.map((row) => row.story_id));
       }
 
+      // Brain privacy can change after a Story was published. Re-check the
+      // current public state before returning any Brain reference. If this
+      // optional lookup is unavailable, fail closed by omitting all Brain IDs
+      // while keeping the public Story content readable.
+      const brainIds = [...new Set(rows
+        .map((row) => row.brain_id)
+        .filter((id): id is string => typeof id === "string" && /^[A-Za-z0-9_-]{1,120}$/.test(id)))];
+      let publicBrainIds = new Set<string>();
+      if (brainIds.length) {
+        try {
+          const publicBrains = await supabase.get<{ id: string; is_public: boolean }>("brains", {
+            select: "id,is_public",
+            filters: { id: `in.(${brainIds.map((id) => `"${id}"`).join(",")})` },
+            limit: brainIds.length,
+          });
+          publicBrainIds = new Set(publicBrains
+            .filter((brain) => brain.is_public === true)
+            .map((brain) => brain.id));
+        } catch {
+          // Private or missing Brain references are not disclosed on lookup failure.
+          publicBrainIds.clear();
+        }
+      }
+
       const mediaPaths: string[] = [];
       for (const row of rows) {
         for (const attachment of row.attachments ?? []) {
@@ -493,7 +517,7 @@ router.get(
             ? signed.get(attachment.url)!
             : attachment.url,
         })),
-        brainId: row.brain_id ?? undefined,
+        brainId: row.brain_id && publicBrainIds.has(row.brain_id) ? row.brain_id : undefined,
         createdAt: new Date(row.created_at).getTime(),
         expiresAt: new Date(row.expires_at).getTime(),
         isViewed: viewed.has(row.id),
