@@ -72,15 +72,7 @@ CREATE OR REPLACE FUNCTION public.create_direct_conversation_v1(
   p_recipient_id uuid,
   p_conversation_id text
 )
-RETURNS TABLE (
-  id text,
-  last_message text,
-  last_message_at timestamptz,
-  is_brain boolean,
-  created_at timestamptz,
-  participant_ids uuid[],
-  created boolean
-)
+RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, public, auth
@@ -93,6 +85,7 @@ DECLARE
   v_created boolean := false;
   v_inserted_id text;
   v_members uuid[];
+  v_result jsonb;
 BEGIN
   IF p_creator_id IS NULL OR p_recipient_id IS NULL
      OR p_creator_id = p_recipient_id
@@ -157,18 +150,25 @@ BEGIN
     END IF;
   END IF;
 
-  RETURN QUERY
-  SELECT conversation.id, conversation.last_message, conversation.last_message_at,
-         conversation.is_brain, conversation.created_at,
-         ARRAY(
-           SELECT participant.user_id
-             FROM public.conversation_participants AS participant
-            WHERE participant.conversation_id = conversation.id
-            ORDER BY participant.joined_at, participant.user_id
-         ),
-         v_created
+  SELECT jsonb_build_object(
+    'id', conversation.id,
+    'last_message', conversation.last_message,
+    'last_message_at', conversation.last_message_at,
+    'is_brain', conversation.is_brain,
+    'created_at', conversation.created_at,
+    'participant_ids', ARRAY(
+      SELECT participant.user_id
+        FROM public.conversation_participants AS participant
+       WHERE participant.conversation_id = conversation.id
+       ORDER BY participant.joined_at, participant.user_id
+    ),
+    'created', v_created
+  )
+    INTO v_result
     FROM public.conversations AS conversation
    WHERE conversation.id = p_conversation_id;
+
+  RETURN v_result;
 END;
 $function$;
 
