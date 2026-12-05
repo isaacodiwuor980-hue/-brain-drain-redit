@@ -14,7 +14,12 @@ const m = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/db", () => ({ idb: { getAllStrict: m.getAllStrict, saveBrainWithNodes: m.save } }));
 vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ user: m.user }) }));
-vi.mock("@/lib/auth-token", () => ({ getAuthToken: vi.fn().mockResolvedValue("different-account-token") }));
+vi.mock("@/lib/auth-token", () => ({
+  getAuthSession: vi.fn(async () => ({
+    uid: m.user?.uid ?? "",
+    token: "account-bound-test-token",
+  })),
+}));
 vi.mock("@/lib/api/brains", () => ({ listBrains: vi.fn().mockResolvedValue({ brains: [] }), saveBrain: m.saveCloud, isBrainsError: () => false }));
 vi.mock("@/lib/brain-merge", () => ({ mergeCloudWithLocal: (_cloud: unknown[], local: unknown[]) => local }));
 vi.mock("@/lib/load-brain-data", () => ({ loadBrainData: vi.fn() }));
