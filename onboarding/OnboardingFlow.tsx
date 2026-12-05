@@ -78,6 +78,18 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
         const s = await onboardingApi.get();
         if (cancelled) return;
         setState(s);
+        const profile = s.scratch.profile;
+        if (profile && typeof profile === "object" && !Array.isArray(profile)) {
+          const savedProfile = profile as Record<string, unknown>;
+          setProfileScratch({
+            displayName: typeof savedProfile.displayName === "string" ? savedProfile.displayName : "",
+            bio: typeof savedProfile.bio === "string" ? savedProfile.bio : "",
+          });
+        }
+        const interests = s.scratch.interests;
+        if (Array.isArray(interests)) {
+          setInterestsScratch(interests.filter((item): item is string => typeof item === "string"));
+        }
         if (s.currentStep === "done") {
           onComplete?.();
           return;
@@ -100,7 +112,7 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
     if (!state) return;
     setPhase("submitting");
     try {
-      await onboardingApi.advance(nextStep, scratch);
+      await onboardingApi.advance(nextStep, state.revision, scratch ?? {});
       const s = await onboardingApi.get();
       setState(s);
       if (s.currentStep === "done") {
@@ -109,10 +121,48 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
       }
       setPhase("step");
     } catch (err) {
+      // A timeout can happen after the server has committed the transition.
+      // Fetch the authoritative revision before allowing a second write.
+      let latest: OnboardingState | null = null;
+      try {
+        latest = await onboardingApi.get();
+      } catch {
+        // Preserve the last known state and never blindly replay the write.
+      }
+      if (latest) {
+        setState(latest);
+        if (latest.currentStep === nextStep && latest.revision > state.revision) {
+          if (latest.currentStep === "done") {
+            onComplete?.();
+            return;
+          }
+          setPhase("step");
+          toast({ title: "Progress saved", description: "Your onboarding step was confirmed by the server." });
+          return;
+        }
+        if (latest.revision !== state.revision || latest.currentStep !== state.currentStep) {
+          const profile = latest.scratch.profile;
+          if (profile && typeof profile === "object" && !Array.isArray(profile)) {
+            const savedProfile = profile as Record<string, unknown>;
+            setProfileScratch({
+              displayName: typeof savedProfile.displayName === "string" ? savedProfile.displayName : "",
+              bio: typeof savedProfile.bio === "string" ? savedProfile.bio : "",
+            });
+          }
+          const interests = latest.scratch.interests;
+          if (Array.isArray(interests)) {
+            setInterestsScratch(interests.filter((item): item is string => typeof item === "string"));
+          }
+        }
+      }
       setPhase("step");
       const msg = err instanceof ApiError
-        ? (err.status === 503 ? "Onboarding updates are temporarily unavailable. Your entries remain in this window only; do not close it if you need to keep them." : `Could not save (${err.status}). Please try again.`)
-        : "Network error. Please try again.";
+        ? (err.status === 409
+          ? "Your onboarding changed in another session. The latest server progress has been loaded."
+          : err.status === 503
+            ? "Onboarding updates are temporarily unavailable. Your entries are preserved in this window."
+            : `Could not save (${err.status}). Please try again.`)
+        : "Network error. Your progress was not replayed automatically.";
       toast({ title: "Save failed", description: msg, variant: "destructive" });
     }
   }, [state, toast, onComplete]);
