@@ -47,7 +47,7 @@ BEGIN
       IF media_path IS NULL
          OR media_path !~ (
            '^' || p_owner_id::text ||
-           '/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(jpg|png|webp|gif|mp4|webm|pdf)$'
+           '/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp|gif|mp4|webm|pdf)$'
          ) THEN
         RAISE EXCEPTION 'Story media path cannot be safely removed' USING ERRCODE = '22023';
       END IF;
