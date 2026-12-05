@@ -46,8 +46,6 @@ Project metadata reports `ACTIVE_HEALTHY` on PostgreSQL 17.11, but the productio
 
 ## Implemented on the current release branch
 
-## Implemented on the current release branch
-
 - **Identity foundation:** Firebase remains the authentication provider. API handlers resolve the verified Firebase subject to a separate Supabase UUID. The restricted provisioning RPC was inspected and exercised in a rollback-only staging transaction: two distinct synthetic shadow Auth users mapped to distinct subjects; retry returned the existing mapping; conflicting pre-existing mappings and duplicate shadow candidates were rejected. The staging identity map is still empty after rollback, so real Firebase token/account provisioning has not been proven with two Firebase accounts. Auth-created profile usernames now use a 120-bit UUID-derived fallback capped at 32 characters.
 - **Stories:** feature-gated server endpoints already exist; the current branch now has a client API and hook integration for shared reads, uploads, creation and view tracking. Uploads validate media signatures and use the private `stories-media` bucket. The UI defaults to local mode while the feature flag is false.
 - **Messages:** feature-gated API/client integration supports text-only direct conversations. Creation is limited to existing follower relationships; history and writes re-check server-side membership; message IDs support idempotent replay. Unread counts, delivery receipts, group invitations, blocking/muting/reporting, attachments and realtime delivery are not complete.
