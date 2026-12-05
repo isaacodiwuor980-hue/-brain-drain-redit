@@ -1327,6 +1327,8 @@ export interface Habit {
   status?: "private" | "in_review" | "published";
   reviewerId?: string;
   publishedAt?: number;
+  /** Sync state for offline-first private habit storage. */
+  cloudSync?: "local" | "pending" | "synced";
   createdAt: number;
 }
 
