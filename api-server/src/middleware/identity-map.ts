@@ -28,8 +28,8 @@ export function mappedIdentity(unmappedStatus: 401 | 403 = 403) {
       // Auth user and is linked by the restricted provisioning RPC.
       if (!uid && config.features.identityProvisioningEnabled) {
         const eligibility = {
-          accountCreatedAt: req.auth.accountCreatedAt,
-          authTime: req.auth.authTime,
+          accountCreatedAt: req.auth?.accountCreatedAt,
+          authTime: req.auth?.authTime,
         };
         if (!isEligibleNewFirebaseAccount(eligibility)) {
           res.status(unmappedStatus).json({
