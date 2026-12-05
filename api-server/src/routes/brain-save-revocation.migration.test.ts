@@ -15,7 +15,7 @@ beforeAll(async () => {
     GRANT EXECUTE ON FUNCTION public.save_brain_atomic(uuid,jsonb,jsonb)
       TO PUBLIC, anon, authenticated, service_role;
   `);
-  await db.exec(await readFile("supabase/migrations/0060_revoke_legacy_brain_snapshot_writer.sql", "utf8"));
+  await db.exec(await readFile("supabase/migrations/0061_revoke_legacy_brain_snapshot_writer.sql", "utf8"));
 }, 30_000);
 
 afterAll(async () => {
