@@ -87,6 +87,31 @@ afterAll(async () => {
   await db?.close();
 });
 
+beforeEach(async () => {
+  // Isolate every case. Receipts from another test must never make a test
+  // pass by replaying an earlier operation with the same UUID.
+  await db.exec(`
+    DELETE FROM public.mentorship_operations;
+    DELETE FROM public.mentors;
+    INSERT INTO auth.users(id) VALUES
+      ('00000000-0000-4000-8000-000000000001'),
+      ('00000000-0000-4000-8000-000000000002'),
+      ('00000000-0000-4000-8000-000000000003')
+    ON CONFLICT (id) DO NOTHING;
+    UPDATE public.experts
+       SET user_id = '00000000-0000-4000-8000-000000000002',
+           credential_status = 'verified',
+           is_public = true
+     WHERE id = '10000000-0000-4000-8000-000000000001';
+    UPDATE public.experts
+       SET credential_status = 'pending_review', is_public = false
+     WHERE id = '10000000-0000-4000-8000-000000000002';
+    UPDATE public.experts
+       SET credential_status = 'verified', is_public = false
+     WHERE id = '10000000-0000-4000-8000-000000000003';
+  `);
+});
+
 describe("atomic mentorship lifecycle migration (disposable PGlite)", () => {
   it("creates a request from a verified expert and safely replays the same operation", async () => {
     const first = await createRequest();
@@ -129,6 +154,30 @@ describe("atomic mentorship lifecycle migration (disposable PGlite)", () => {
   it("allows exactly one open mentorship for a mentee/expert pair", async () => {
     await createRequest();
     await expect(createRequest("20000000-0000-4000-8000-000000000005")).rejects.toMatchObject({ code: "23505" });
+  });
+
+  it("rechecks current public verified-expert status when accepting or starting", async () => {
+    const created = await createRequest("20000000-0000-4000-8000-000000000009");
+    const id = String(created.id);
+    await db.query("UPDATE public.experts SET is_public = false WHERE id = $1", [expertId]);
+    await expect(transition(bob, id, "accept", 0, "30000000-0000-4000-8000-000000000014"))
+      .rejects.toMatchObject({ code: "23514" });
+    await db.query("UPDATE public.experts SET is_public = true WHERE id = $1", [expertId]);
+    await transition(bob, id, "accept", 0, "30000000-0000-4000-8000-000000000015");
+    await db.query("UPDATE public.experts SET credential_status = 'rejected' WHERE id = $1", [expertId]);
+    await expect(transition(bob, id, "start", 1, "30000000-0000-4000-8000-000000000016"))
+      .rejects.toMatchObject({ code: "23514" });
+  });
+
+  it("does not let another participant's operation receipt block account erasure", async () => {
+    const created = await createRequest("20000000-0000-4000-8000-000000000010");
+    const id = String(created.id);
+    await transition(bob, id, "accept", 0, "30000000-0000-4000-8000-000000000017");
+    await db.query("DELETE FROM auth.users WHERE id = $1", [alice]);
+    const remaining = await db.query("SELECT id FROM public.mentors WHERE id = $1", [id]);
+    const receipts = await db.query("SELECT operation_id FROM public.mentorship_operations WHERE mentorship_id = $1", [id]);
+    expect(remaining.rows).toHaveLength(0);
+    expect(receipts.rows).toHaveLength(0);
   });
 
   it("enforces participant roles, state transitions and expected revisions", async () => {
