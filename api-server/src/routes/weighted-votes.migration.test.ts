@@ -66,9 +66,9 @@ beforeAll(async () => {
     CREATE TABLE public.tiered_post_votes (id text PRIMARY KEY);
     GRANT ALL ON TABLE public.tiered_post_votes TO service_role;
     CREATE FUNCTION public.preview_reaction_state(uuid,text,text)
-      RETURNS jsonb LANGUAGE plpgsql AS $ BEGIN RETURN '{}'::jsonb; END $;
+      RETURNS jsonb LANGUAGE sql AS 'SELECT ''{}''::jsonb';
     CREATE FUNCTION public.set_tiered_post_vote(text,text,text,text)
-      RETURNS jsonb LANGUAGE plpgsql AS $ BEGIN RETURN '{}'::jsonb; END $;
+      RETURNS jsonb LANGUAGE sql AS 'SELECT ''{}''::jsonb';
     GRANT EXECUTE ON FUNCTION public.preview_reaction_state(uuid,text,text) TO service_role;
     GRANT EXECUTE ON FUNCTION public.set_tiered_post_vote(text,text,text,text) TO service_role;
     INSERT INTO auth.users(id) VALUES
