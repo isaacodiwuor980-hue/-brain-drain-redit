@@ -4,6 +4,11 @@ import { isEligibleNewFirebaseAccount, provisionFirebaseIdentity } from "../lib/
 import { config } from "../lib/config";
 
 // Call after requireAuth. Firebase subjects are not Supabase UUIDs.
+// A recent Firebase account and auth_time are not ownership proof for a
+// separate historical Supabase account. Keep auto-provisioning blocked at
+// source level until a server-bound signup/link protocol and isolated account
+// recovery tests are approved; setting an environment flag is not sufficient.
+const IDENTITY_PROVISIONING_RELEASE_APPROVED = false;
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace Express { interface Request { mappedUserId?: string } }
@@ -26,7 +31,7 @@ export function mappedIdentity(unmappedStatus: 401 | 403 = 403) {
       // Never infer a Supabase UUID from a Firebase UID. Existing mappings are
       // preferred; a verified first login receives a server-created shadow
       // Auth user and is linked by the restricted provisioning RPC.
-      if (!uid && config.features.identityProvisioningEnabled) {
+      if (!uid && IDENTITY_PROVISIONING_RELEASE_APPROVED && config.features.identityProvisioningEnabled) {
         const eligibility = {
           accountCreatedAt: req.auth?.accountCreatedAt,
           authTime: req.auth?.authTime,
