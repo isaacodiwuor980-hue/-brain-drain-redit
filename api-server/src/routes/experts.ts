@@ -108,7 +108,25 @@ async function resolveExpertApplication(
     filters: { id: `eq.${existing.id}`, user_id: `eq.${userId}` },
   });
   if (!latest) throw new Error("Expert application could not be confirmed");
-  return latest;
+  if (latest.credential_status !== "draft") return latest;
+
+  const retried = await supabase.updateMatchingIds(
+    "experts",
+    { id: existing.id, user_id: userId, credential_status: "draft" },
+    {
+      display_name: input.displayName,
+      avatar_url: input.avatarUrl || null,
+      bio: input.bio || "",
+      expertise: input.expertise,
+      expertise_tags: input.expertiseTags,
+      credentials: input.credentials,
+      updated_at: new Date().toISOString(),
+    },
+  );
+  if (retried.length === 1 && retried[0] === existing.id) {
+    return { id: existing.id, credential_status: "draft" };
+  }
+  throw new Error("Expert application changed while it was being saved. Refresh and retry.");
 }
 
 /**
