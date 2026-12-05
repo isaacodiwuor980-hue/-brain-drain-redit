@@ -20,6 +20,7 @@ const state = vi.hoisted(() => ({
   conversations: new Map<string, Record<string, unknown>>(),
   messages: new Map<string, Record<string, unknown>>(),
   lastMessageQuery: null as null | { filters?: Record<string, string>; limit?: number },
+  lastHistoryQuery: null as null | Record<string, unknown>,
   follows: new Set<string>(),
 }));
 
@@ -81,6 +82,7 @@ beforeEach(() => {
   state.conversations.clear();
   state.messages.clear();
   state.lastMessageQuery = null;
+  state.lastHistoryQuery = null;
   state.follows.clear();
   state.follows.add(`${state.mappedId}:${state.recipientId}`);
 
@@ -164,6 +166,21 @@ beforeEach(() => {
   });
 
   state.rpc.mockImplementation(async (fn: string, args: Record<string, unknown>) => {
+    if (fn === "read_conversation_messages_v1") {
+      state.lastHistoryQuery = args;
+      const conversationId = String(args.p_conversation_id);
+      const viewerId = String(args.p_viewer_id);
+      if (!state.participants.some(p => p.conversation_id === conversationId && p.user_id === viewerId)) {
+        throw new state.SupabaseError("membership required", 403);
+      }
+      const beforeAt = args.p_before_created_at === null ? null : String(args.p_before_created_at);
+      const beforeId = args.p_before_id === null ? null : String(args.p_before_id);
+      const rows = [...state.messages.values()]
+        .filter(row => row.conversation_id === conversationId)
+        .filter(row => beforeAt === null || String(row.created_at) < beforeAt || (String(row.created_at) === beforeAt && String(row.id) < String(beforeId)))
+        .sort((a,b) => String(b.created_at).localeCompare(String(a.created_at)) || String(b.id).localeCompare(String(a.id)));
+      return rows.slice(0, Number(args.p_limit) + 1);
+    }
     if (fn !== "create_conversation_message_idempotent_v1") throw new Error("Unexpected RPC");
     const conversationId = String(args.p_conversation_id);
     const senderId = String(args.p_sender_id);
@@ -358,7 +375,9 @@ describe("Supabase shared messaging routes", () => {
     expect(first.messages[49].id).toBe(ids[50]);
     expect(first.hasMore).toBe(true);
     expect(typeof first.nextCursor).toBe("string");
-    expect(state.lastMessageQuery?.limit).toBe(51);
+    expect(state.lastHistoryQuery?.p_limit).toBe(50);
+    expect(state.lastHistoryQuery?.p_viewer_id).toBe(state.mappedId);
+    expect(state.lastHistoryQuery?.p_conversation_id).toBe(conversationId);
 
     const secondResponse = await fetch(
       `${baseUrl}/api/conversations/${conversationId}/messages?before=${encodeURIComponent(first.nextCursor)}`,
@@ -369,8 +388,8 @@ describe("Supabase shared messaging routes", () => {
     expect(second.messages.map((message: { id: string }) => message.id)).toEqual([ids[0]]);
     expect(second.hasMore).toBe(false);
     expect(second.nextCursor).toBeNull();
-    expect(state.lastMessageQuery?.filters?.or).toContain(`id.lt.${ids[1]}`);
-    expect(state.lastMessageQuery?.filters?.conversation_id).toBe(`eq.${conversationId}`);
+    expect(state.lastHistoryQuery?.p_before_id).toBe(ids[1]);
+    expect(state.lastHistoryQuery?.p_before_created_at).toBe(new Date(base).toISOString());
   });
 
   it("rejects malformed message history cursors", async () => {
@@ -381,7 +400,7 @@ describe("Supabase shared messaging routes", () => {
     );
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ code: "INVALID_MESSAGE_CURSOR" });
-    expect(state.get).not.toHaveBeenCalledWith("messages", expect.anything());
+    expect(state.rpc).not.toHaveBeenCalledWith("read_conversation_messages_v1", expect.anything());
   });
 
   it("does not read message history for non-members", async () => {
@@ -389,6 +408,6 @@ describe("Supabase shared messaging routes", () => {
       headers: { authorization: "Bearer token" },
     });
     expect(response.status).toBe(404);
-    expect(state.get).not.toHaveBeenCalledWith("messages", expect.anything());
+    expect(state.rpc).not.toHaveBeenCalledWith("read_conversation_messages_v1", expect.anything());
   });
 });
