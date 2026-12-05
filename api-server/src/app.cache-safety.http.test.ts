@@ -7,6 +7,7 @@ vi.mock("./routes/index", async () => {
   const { Router } = await import("express");
   const router = Router(); router.get("/feed", (_req, res) => res.json({ posts: [] }));
   router.get("/search", (_req, res) => res.json({ results: [] }));
+  router.post("/me/profile-image/:kind", (_req, res) => res.json({ uploaded: true }));
   return { default: router };
 });
 import app from "./app";
@@ -26,4 +27,18 @@ it("counts each search request once against the general read budget", async () =
     const response = await fetch(`${base}/api/search`);
     expect(response.status).toBe(200);
   }
+});
+
+
+it("applies the stricter auth budget to profile media uploads", async () => {
+  const statuses: number[] = [];
+  for (let index = 0; index < 21; index += 1) {
+    const response = await fetch(`${base}/api/me/profile-image/avatar`, { method: "POST" });
+    statuses.push(response.status);
+    if (index === 0) {
+      expect(response.headers.get("x-ratelimit-limit")).toBe("20");
+    }
+  }
+  expect(statuses.slice(0, 20).every((status) => status === 200)).toBe(true);
+  expect(statuses[20]).toBe(429);
 });
