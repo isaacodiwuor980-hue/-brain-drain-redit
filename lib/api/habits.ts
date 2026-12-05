@@ -47,7 +47,7 @@ export async function savePrivateHabit(habit: Habit, token: string): Promise<Hab
     method: "PUT",
     headers: auth(token),
     timeoutMs: 15_000,
-    body: {
+    json: {
       id: habit.id,
       newRoutine: habit.newRoutine,
       anchorHabit: habit.anchorHabit,
