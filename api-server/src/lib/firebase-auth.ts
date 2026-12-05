@@ -174,7 +174,7 @@ async function fetchFirebaseAccountStatus(
     }
 
     const createdAtRaw = user.createdAt;
-    const createdAt = typeof createdAtRaw === "string" && /^\\d+$/.test(createdAtRaw)
+    const createdAt = typeof createdAtRaw === "string" && /^\d+$/.test(createdAtRaw)
       ? Number(createdAtRaw)
       : typeof createdAtRaw === "number" && Number.isSafeInteger(createdAtRaw)
         ? createdAtRaw
