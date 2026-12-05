@@ -120,6 +120,7 @@ BEGIN
     RAISE EXCEPTION 'Expert unavailable' USING ERRCODE = 'P0002';
   END IF;
   IF v_expert.credential_status IS DISTINCT FROM 'verified'
+     OR v_expert.is_public IS DISTINCT FROM true
      OR v_expert.user_id IS NULL THEN
     RAISE EXCEPTION 'Expert is not eligible for mentorship' USING ERRCODE = '23514';
   END IF;
@@ -223,7 +224,7 @@ BEGIN
     WHEN p_action = 'start' AND v_mentorship.status = 'accepted' THEN 'active'
     WHEN p_action = 'decline' AND v_mentorship.status = 'requested' THEN 'declined'
     WHEN p_action = 'complete' AND v_mentorship.status = 'active' THEN 'completed'
-    WHEN p_action = 'cancel' AND v_mentorship.status IN ('accepted', 'active') THEN 'cancelled'
+    WHEN p_action = 'cancel' AND v_mentorship.status IN ('requested', 'accepted', 'active') THEN 'cancelled'
     ELSE NULL
   END;
   IF v_next_status IS NULL THEN
