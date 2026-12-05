@@ -143,6 +143,35 @@ describe("private habit persistence route", () => {
     expect(JSON.stringify(state.rpc.mock.calls)).not.toContain("firebase-subject-123");
   });
 
+  it("accepts valid ISO completion dates and rejects malformed dates", async () => {
+    const valid = await fetch(`${baseUrl}/api/v1/habits`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+      body: JSON.stringify({
+        id: "habit-2", newRoutine: "Read", anchorHabit: "Breakfast",
+        timing: "after", reward: "Tea", topic: "learning",
+        completionLog: ["2026-12-04", "2026-12-05"], targetStreak: 7,
+      }),
+    });
+    expect(valid.status).toBe(200);
+    expect(state.rpc).toHaveBeenCalledWith("save_private_habit_v1", expect.objectContaining({
+      p_completion_log: ["2026-12-04", "2026-12-05"],
+    }));
+
+    state.rpc.mockClear();
+    const invalid = await fetch(`${baseUrl}/api/v1/habits`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+      body: JSON.stringify({
+        id: "habit-3", newRoutine: "Read", anchorHabit: "Breakfast",
+        timing: "after", reward: "Tea", topic: "learning",
+        completionLog: ["yesterday"], targetStreak: 7,
+      }),
+    });
+    expect(invalid.status).toBe(400);
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
   it("rejects forged moderation or ownership fields", async () => {
     const response = await fetch(`${baseUrl}/api/v1/habits`, {
       method: "PUT",
