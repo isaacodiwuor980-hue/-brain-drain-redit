@@ -368,7 +368,11 @@ router.get(
       const byId = new Map(profiles.map((profile) => [profile.id, profile]));
       const messages = pageRows.reverse().map((row) => mapMessage(row, row.sender_id ? byId.get(row.sender_id) : undefined, req.mappedUserId!));
       res.json({ messages, source: "supabase", hasMore, nextCursor });
-    } catch {
+    } catch (error) {
+      if (error instanceof SupabaseError && (error.status === 401 || error.status === 403 || error.status === 404)) {
+        res.status(404).json({ error: "Conversation not found", code: "CONVERSATION_NOT_FOUND" });
+        return;
+      }
       unavailable(res);
     }
   },
