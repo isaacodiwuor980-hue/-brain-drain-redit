@@ -9,7 +9,7 @@ import { requireServerFeature } from "../middleware/server-feature-flag";
 
 const router: IRouter = Router();
 const IdSchema = z.string().min(1).max(120).regex(/^[A-Za-z0-9_-]+$/);
-const UuidSchema = z.string().uuid();
+const UsernameSchema = z.string().trim().min(3).max(32).regex(/^[A-Za-z0-9_]+$/);
 
 const CreateCircleSchema = z.object({
   name: z.string().trim().min(3).max(60),
@@ -189,6 +189,59 @@ router.get("/communities/:id", requireSharedCircles, optionalAuth, async (req, r
   }
 });
 
+router.get("/communities/:id/members", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+  const id = IdSchema.safeParse(req.params.id);
+  if (!id.success) {
+    res.status(400).json({ error: "Invalid Circle ID" });
+    return;
+  }
+  try {
+    const actor = await supabase.getOne<MembershipRow>("community_members", {
+      select: "community_id,user_id,role,membership_status,joined_at",
+      filters: { community_id: `eq.${id.data}`, user_id: `eq.${req.mappedUserId}` },
+    });
+    if (!actor || actor.membership_status !== "active") {
+      res.status(403).json({ error: "Active Circle membership required" });
+      return;
+    }
+    const members = await supabase.get<MembershipRow>("community_members", {
+      select: "community_id,user_id,role,membership_status,joined_at",
+      filters: { community_id: `eq.${id.data}` },
+      order: { column: "joined_at", ascending: true },
+      limit: 201,
+    });
+    if (members.length > 200) {
+      res.status(503).json({ error: "Circle member list exceeds current page size", code: "CIRCLE_MEMBER_PAGE_LIMIT" });
+      return;
+    }
+    const userIds = [...new Set(members.map((member) => member.user_id))];
+    const profiles = userIds.length ? await supabase.get<{
+      id: string; username: string; display_name: string; avatar_url: string | null;
+    }>("profiles", {
+      select: "id,username,display_name,avatar_url",
+      filters: { id: inFilter(userIds) },
+      limit: userIds.length,
+    }) : [];
+    const profileById = new Map(profiles.map((profile) => [profile.id, profile]));
+    const visibleMembers = members.flatMap((member) => {
+      const profile = profileById.get(member.user_id);
+      if (!profile?.username) return [];
+      return [{
+        username: profile.username,
+        displayName: profile.display_name?.trim() || profile.username,
+        avatarUrl: profile.avatar_url ?? undefined,
+        role: member.role,
+        membershipStatus: member.membership_status,
+        joinedAt: Date.parse(member.joined_at),
+      }];
+    });
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ members: visibleMembers, source: "supabase" });
+  } catch {
+    handleUnavailable(res);
+  }
+});
+
 router.post("/communities", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
   const parsed = CreateCircleSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -296,49 +349,65 @@ router.post("/communities/:id/leave", requireSharedCircles, requireAuth, require
   }
 });
 
-router.post("/communities/:id/members/:memberId/approve", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+router.post("/communities/:id/members/:username/approve", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
   const id = IdSchema.safeParse(req.params.id);
-  const memberId = UuidSchema.safeParse(req.params.memberId);
-  if (!id.success || !memberId.success) {
+  const username = UsernameSchema.safeParse(req.params.username);
+  if (!id.success || !username.success) {
     res.status(400).json({ error: "Invalid approval request" });
     return;
   }
   try {
+    const target = await supabase.getOne<{ id: string; username: string }>("profiles", {
+      select: "id,username",
+      filters: { username: `eq.${username.data.toLowerCase()}` },
+    });
+    if (!target) {
+      res.status(404).json({ error: "Circle member not found" });
+      return;
+    }
     const approved = await supabase.rpc<boolean>("approve_community_member_v1", {
       p_community_id: id.data,
       p_actor_id: req.mappedUserId!,
-      p_member_id: memberId.data,
+      p_member_id: target.id,
     });
     if (approved !== true) {
       res.status(403).json({ error: "Only an active steward or curator can approve pending members" });
       return;
     }
-    res.json({ communityId: id.data, memberId: memberId.data, approved: true, source: "supabase" });
+    res.json({ communityId: id.data, username: target.username, approved: true, source: "supabase" });
   } catch {
     handleUnavailable(res);
   }
 });
 
-router.patch("/communities/:id/members/:memberId/role", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+router.patch("/communities/:id/members/:username/role", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
   const id = IdSchema.safeParse(req.params.id);
-  const memberId = UuidSchema.safeParse(req.params.memberId);
+  const username = UsernameSchema.safeParse(req.params.username);
   const body = RoleSchema.safeParse(req.body);
-  if (!id.success || !memberId.success || !body.success) {
+  if (!id.success || !username.success || !body.success) {
     res.status(400).json({ error: "Invalid role change" });
     return;
   }
   try {
+    const target = await supabase.getOne<{ id: string; username: string }>("profiles", {
+      select: "id,username",
+      filters: { username: `eq.${username.data.toLowerCase()}` },
+    });
+    if (!target) {
+      res.status(404).json({ error: "Circle member not found" });
+      return;
+    }
     const changed = await supabase.rpc<boolean>("set_community_member_role_v1", {
       p_community_id: id.data,
       p_actor_id: req.mappedUserId!,
-      p_member_id: memberId.data,
+      p_member_id: target.id,
       p_role: body.data.role,
     });
     if (changed !== true) {
       res.status(403).json({ error: "Only the active steward can change Circle roles" });
       return;
     }
-    res.json({ communityId: id.data, memberId: memberId.data, role: body.data.role, source: "supabase" });
+    res.json({ communityId: id.data, username: target.username, role: body.data.role, source: "supabase" });
   } catch {
     handleUnavailable(res);
   }
@@ -346,22 +415,30 @@ router.patch("/communities/:id/members/:memberId/role", requireSharedCircles, re
 
 router.post("/communities/:id/transfer-stewardship", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
   const id = IdSchema.safeParse(req.params.id);
-  const body = z.object({ memberId: UuidSchema }).strict().safeParse(req.body);
+  const body = z.object({ memberUsername: UsernameSchema }).strict().safeParse(req.body);
   if (!id.success || !body.success) {
     res.status(400).json({ error: "Invalid stewardship transfer" });
     return;
   }
   try {
+    const target = await supabase.getOne<{ id: string; username: string }>("profiles", {
+      select: "id,username",
+      filters: { username: `eq.${body.data.memberUsername.toLowerCase()}` },
+    });
+    if (!target) {
+      res.status(404).json({ error: "Circle member not found" });
+      return;
+    }
     const transferred = await supabase.rpc<boolean>("transfer_community_stewardship_v1", {
       p_community_id: id.data,
       p_actor_id: req.mappedUserId!,
-      p_member_id: body.data.memberId,
+      p_member_id: target.id,
     });
     if (transferred !== true) {
       res.status(403).json({ error: "Only the active steward can transfer stewardship to an active member" });
       return;
     }
-    res.json({ communityId: id.data, memberId: body.data.memberId, transferred: true, source: "supabase" });
+    res.json({ communityId: id.data, memberUsername: target.username, transferred: true, source: "supabase" });
   } catch {
     handleUnavailable(res);
   }
