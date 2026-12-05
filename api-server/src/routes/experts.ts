@@ -72,6 +72,45 @@ interface ExpertRow {
   updated_at: string;
 }
 
+interface ExistingExpertApplication {
+  id: string;
+  credential_status: string;
+}
+
+async function resolveExpertApplication(
+  userId: string,
+  existing: ExistingExpertApplication,
+  input: z.infer<typeof SubmitApplicationSchema>,
+): Promise<ExistingExpertApplication> {
+  if (existing.credential_status !== "draft") return existing;
+
+  const updated = await supabase.updateMatchingIds(
+    "experts",
+    { id: existing.id, user_id: userId, credential_status: "draft" },
+    {
+      display_name: input.displayName,
+      avatar_url: input.avatarUrl || null,
+      bio: input.bio || "",
+      expertise: input.expertise,
+      expertise_tags: input.expertiseTags,
+      credentials: input.credentials,
+      updated_at: new Date().toISOString(),
+    },
+  );
+  if (updated.length === 1 && updated[0] === existing.id) {
+    return { id: existing.id, credential_status: "draft" };
+  }
+
+  // Another request may have submitted the same draft while it was edited.
+  // Read the authoritative status and never change a pending/verified record.
+  const latest = await supabase.getOne<ExistingExpertApplication>("experts", {
+    select: "id,credential_status",
+    filters: { id: `eq.${existing.id}`, user_id: `eq.${userId}` },
+  });
+  if (!latest) throw new Error("Expert application could not be confirmed");
+  return latest;
+}
+
 /**
  * POST /api/experts
  * Submit a new expert application. Creates a draft row owned by the
@@ -91,7 +130,8 @@ router.post("/experts", requireAuth, requireMappedIdentity, async (req, res) => 
 
   // One draft per user: check if there's an existing non-verified application.
   try {
-    const existing = await supabase.getOne<{ id: string; credential_status: string }>("experts", {
+    const input = parsed.data;
+    const existing = await supabase.getOne<ExistingExpertApplication>("experts", {
       select: "id,credential_status",
       filters: {
         user_id: `eq.${req.mappedUserId!}`,
@@ -100,16 +140,16 @@ router.post("/experts", requireAuth, requireMappedIdentity, async (req, res) => 
     });
 
     if (existing) {
+      const resolved = await resolveExpertApplication(req.mappedUserId!, existing, input);
       res.status(200).json({
         ok: true,
         existing: true,
-        id: existing.id,
-        status: existing.credential_status,
+        id: resolved.id,
+        status: resolved.credential_status,
       });
       return;
     }
 
-    const input = parsed.data;
     const id = randomUUID();
     const row = {
       id,
@@ -133,7 +173,7 @@ router.post("/experts", requireAuth, requireMappedIdentity, async (req, res) => 
       // safe duplicate retry into a failed onboarding step.
       if (error.status === 409) {
         try {
-          const existing = await supabase.getOne<{ id: string; credential_status: string }>("experts", {
+          const existing = await supabase.getOne<ExistingExpertApplication>("experts", {
             select: "id,credential_status",
             filters: {
               user_id: `eq.${req.mappedUserId!}`,
@@ -141,11 +181,12 @@ router.post("/experts", requireAuth, requireMappedIdentity, async (req, res) => 
             },
           });
           if (existing) {
+            const resolved = await resolveExpertApplication(req.mappedUserId!, existing, parsed.data);
             res.status(200).json({
               ok: true,
               existing: true,
-              id: existing.id,
-              status: existing.credential_status,
+              id: resolved.id,
+              status: resolved.credential_status,
             });
             return;
           }
