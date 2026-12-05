@@ -45,8 +45,21 @@ export interface VerifiedAuth {
   authTime?: number;
 }
 
-// Distinguish provider failures from malformed, attacker-controlled token data.
+// Distinguish provider failures/configuration from malformed or revoked tokens.
 export class FirebaseAuthUpstreamError extends Error {}
+export class FirebaseAuthConfigurationError extends Error {}
+
+interface CachedAccountStatus {
+  disabled: boolean;
+  validSince: number;
+  expiresAt: number;
+}
+
+const accountStatusCache = new Map<string, CachedAccountStatus>();
+const accountStatusRequests = new Map<string, Promise<Omit<CachedAccountStatus, "expiresAt">>>();
+const ACCOUNT_STATUS_CACHE_MS = 5_000;
+const ACCOUNT_STATUS_TIMEOUT_MS = 5_000;
+const MAX_ACCOUNT_STATUS_CACHE_ENTRIES = 5_000;
 
 interface CachedKey {
   key: CryptoKey;
@@ -99,6 +112,117 @@ function parseCacheControlMaxAge(header: string | null): number {
   if (!header) return 3600;
   const match = /max-age=(\d+)/i.exec(header);
   return match ? Number(match[1]) : 3600;
+}
+
+async function fetchFirebaseAccountStatus(
+  token: string,
+  uid: string,
+): Promise<Omit<CachedAccountStatus, "expiresAt">> {
+  const apiKey = config.firebase.webApiKey;
+  if (typeof apiKey !== "string" || apiKey.length < 20) {
+    throw new FirebaseAuthConfigurationError("Firebase Web API key is not configured");
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), ACCOUNT_STATUS_TIMEOUT_MS);
+  try {
+    const response = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+        body: JSON.stringify({ idToken: token }),
+        signal: controller.signal,
+      },
+    );
+
+    if (!response.ok) {
+      const body = await response.json().catch(() => null) as {
+        error?: { message?: unknown };
+      } | null;
+      const message = typeof body?.error?.message === "string" ? body.error.message : "";
+      if (/^(USER_NOT_FOUND|USER_DISABLED|INVALID_ID_TOKEN|TOKEN_EXPIRED)$/.test(message)) {
+        throw new Error("Firebase account is no longer active");
+      }
+      throw new FirebaseAuthUpstreamError("Firebase account status unavailable");
+    }
+
+    const body = await response.json() as {
+      users?: Array<{ localId?: unknown; disabled?: unknown; validSince?: unknown }>;
+    };
+    const user = Array.isArray(body?.users) && body.users.length === 1
+      ? body.users[0]
+      : undefined;
+    const validSinceRaw = user?.validSince;
+    const validSince = typeof validSinceRaw === "string" && /^\d+$/.test(validSinceRaw)
+      ? Number(validSinceRaw)
+      : typeof validSinceRaw === "number" && Number.isSafeInteger(validSinceRaw)
+        ? validSinceRaw
+        : NaN;
+
+    if (
+      !user ||
+      user.localId !== uid ||
+      typeof user.disabled !== "boolean" ||
+      !Number.isSafeInteger(validSince) ||
+      validSince < 0
+    ) {
+      throw new FirebaseAuthUpstreamError("Firebase account status response is invalid");
+    }
+
+    return { disabled: user.disabled, validSince };
+  } catch (error) {
+    if (
+      error instanceof FirebaseAuthUpstreamError ||
+      error instanceof FirebaseAuthConfigurationError
+    ) throw error;
+    if (error instanceof Error && error.message === "Firebase account is no longer active") {
+      throw error;
+    }
+    throw new FirebaseAuthUpstreamError("Firebase account status unavailable");
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function verifyFirebaseAccountStatus(
+  token: string,
+  uid: string,
+  issuedAt: number,
+): Promise<void> {
+  const now = Date.now();
+  let status = accountStatusCache.get(uid);
+
+  if (status && status.expiresAt <= now) {
+    accountStatusCache.delete(uid);
+    status = undefined;
+  }
+
+  if (!status) {
+    let request = accountStatusRequests.get(uid);
+    if (!request) {
+      request = fetchFirebaseAccountStatus(token, uid);
+      accountStatusRequests.set(uid, request);
+    }
+    try {
+      const fetched = await request;
+      status = { ...fetched, expiresAt: Date.now() + ACCOUNT_STATUS_CACHE_MS };
+      accountStatusCache.set(uid, status);
+      // Bound the process cache against account churn. Map iteration order is
+      // insertion order, so evicting the oldest entry is deterministic.
+      while (accountStatusCache.size > MAX_ACCOUNT_STATUS_CACHE_ENTRIES) {
+        const oldest = accountStatusCache.keys().next().value;
+        if (typeof oldest !== "string") break;
+        accountStatusCache.delete(oldest);
+      }
+    } finally {
+      if (accountStatusRequests.get(uid) === request) accountStatusRequests.delete(uid);
+    }
+  }
+
+  if (status.disabled || issuedAt < status.validSince) {
+    throw new Error("Firebase ID token is revoked or the account is disabled");
+  }
 }
 
 async function refreshPublicKeys(): Promise<void> {
@@ -264,7 +388,11 @@ export async function verifyFirebaseToken(
     throw new Error("Invalid token signature");
   }
 
-  return verifyClaims(decoded);
+  const verified = verifyClaims(decoded);
+  if (config.firebase.checkRevoked === true) {
+    await verifyFirebaseAccountStatus(token, verified.uid, decoded.payload.iat);
+  }
+  return verified;
 }
 
 /** Extracts a Bearer token from the Authorization header. */
