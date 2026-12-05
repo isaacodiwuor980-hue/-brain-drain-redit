@@ -1,5 +1,35 @@
 -- Atomic shared-conversation discovery and deterministic DM creation.
 --
+-- Stop before creating any RPC if an older/manual deployment has the
+-- text-keyed user_follows table described in the historical schema snapshot.
+-- Migration 0028's UUID-native graph is a separate schema contract; never
+-- cast/guess text Firebase subjects into auth.users UUIDs or merge the two.
+DO $user_follow_uuid_schema_guard$
+DECLARE
+  follower_type oid;
+  following_type oid;
+BEGIN
+  SELECT a.atttypid INTO follower_type
+    FROM pg_attribute a
+    WHERE a.attrelid = to_regclass('public.user_follows')
+      AND a.attname = 'follower_id'
+      AND a.attnum > 0
+      AND NOT a.attisdropped;
+
+  SELECT a.atttypid INTO following_type
+    FROM pg_attribute a
+    WHERE a.attrelid = to_regclass('public.user_follows')
+      AND a.attname = 'following_id'
+      AND a.attnum > 0
+      AND NOT a.attisdropped;
+
+  IF follower_type IS DISTINCT FROM 'uuid'::regtype
+     OR following_type IS DISTINCT FROM 'uuid'::regtype THEN
+    RAISE EXCEPTION '0062 stopped: public.user_follows must have UUID follower_id/following_id from migration 0028; reconcile schema and ownership before applying';
+  END IF;
+END;
+$user_follow_uuid_schema_guard$;
+
 -- The previous route used multiple service-role requests to:
 --   1) read the caller's participant rows,
 --   2) read conversations,
