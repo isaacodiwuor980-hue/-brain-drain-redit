@@ -24,8 +24,6 @@ router.get("/healthz", (_req, res) => {
     status: "ok",
     uptime: Math.round(process.uptime()),
     timestamp: new Date().toISOString(),
-    supabase: config.supabase.isConfigured ? "configured" : "not-configured",
-    env: config.nodeEnv,
   });
 });
 
