@@ -61,6 +61,16 @@ beforeAll(async () => {
       tier text,
       reaction_tier_source text NOT NULL DEFAULT 'legacy_default'
     );
+    -- Synthetic legacy writers mirror the objects created by migrations
+    -- 0009 and 0011. The v2 migration must revoke them on an upgrade path.
+    CREATE TABLE public.tiered_post_votes (id text PRIMARY KEY);
+    GRANT ALL ON TABLE public.tiered_post_votes TO service_role;
+    CREATE FUNCTION public.preview_reaction_state(uuid,text,text)
+      RETURNS jsonb LANGUAGE plpgsql AS $ BEGIN RETURN '{}'::jsonb; END $;
+    CREATE FUNCTION public.set_tiered_post_vote(text,text,text,text)
+      RETURNS jsonb LANGUAGE plpgsql AS $ BEGIN RETURN '{}'::jsonb; END $;
+    GRANT EXECUTE ON FUNCTION public.preview_reaction_state(uuid,text,text) TO service_role;
+    GRANT EXECUTE ON FUNCTION public.set_tiered_post_vote(text,text,text,text) TO service_role;
     INSERT INTO auth.users(id) VALUES
       ('00000000-0000-4000-8000-000000000001'),
       ('00000000-0000-4000-8000-000000000002');
@@ -174,6 +184,10 @@ describe("versioned two-step weighted reaction migration (disposable PGlite)", (
       serviceExecute: boolean;
       legacyExists: boolean;
       legacyExecute: boolean;
+      previewExecute: boolean;
+      tieredSetterExecute: boolean;
+      tieredTableSelect: boolean;
+      tieredTableInsert: boolean;
     }>(`
       SELECT
         has_table_privilege('anon','public.reactions','SELECT') AS "anonSelect",
@@ -186,7 +200,11 @@ describe("versioned two-step weighted reaction migration (disposable PGlite)", (
         CASE
           WHEN to_regprocedure('public.toggle_weighted_reaction(uuid,text,text,text,text)') IS NULL THEN false
           ELSE has_function_privilege('service_role', to_regprocedure('public.toggle_weighted_reaction(uuid,text,text,text,text)'), 'EXECUTE')
-        END AS "legacyExecute"
+        END AS "legacyExecute",
+        has_function_privilege('service_role','public.preview_reaction_state(uuid,text,text)','EXECUTE') AS "previewExecute",
+        has_function_privilege('service_role','public.set_tiered_post_vote(text,text,text,text)','EXECUTE') AS "tieredSetterExecute",
+        has_table_privilege('service_role','public.tiered_post_votes','SELECT') AS "tieredTableSelect",
+        has_table_privilege('service_role','public.tiered_post_votes','INSERT') AS "tieredTableInsert"
     `);
     expect(grants.rows[0]).toEqual({
       anonSelect: false,
@@ -197,6 +215,10 @@ describe("versioned two-step weighted reaction migration (disposable PGlite)", (
       serviceExecute: true,
       legacyExists: false,
       legacyExecute: false,
+      previewExecute: false,
+      tieredSetterExecute: false,
+      tieredTableSelect: false,
+      tieredTableInsert: false,
     });
   });
 });
