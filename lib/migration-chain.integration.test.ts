@@ -53,6 +53,15 @@ describe("complete local migration chain (no vector)", () => {
         try { await db.exec(sql); } catch (e) { throw new Error(`Migration ${name} failed`, { cause: e }); }
       }
       expect((await db.query("SELECT to_regclass('public.tiered_post_votes') AS votes")).rows).toEqual([{ votes: "tiered_post_votes" }]);
+      expect((await db.query(
+        "SELECT id, name, public, file_size_limit, allowed_mime_types FROM storage.buckets WHERE id='profile-media'",
+      )).rows).toEqual([{
+        id: "profile-media",
+        name: "profile-media",
+        public: true,
+        file_size_limit: 2097152,
+        allowed_mime_types: ["image/jpeg", "image/png", "image/webp"],
+      }]);
       const ownerId = "11111111-2222-4333-8444-555555555555";
       const validObjectPath = `${ownerId}/01234567-89ab-cdef-0123-456789abcdef.png`;
       await db.query(
