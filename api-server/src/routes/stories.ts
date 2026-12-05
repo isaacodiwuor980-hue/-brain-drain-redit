@@ -1,5 +1,5 @@
 import express, { Router, type IRouter, type Request, type Response } from "express";
-import { randomUUID } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { config } from "../lib/config";
 import { supabase, SupabaseError } from "../lib/supabase";
@@ -244,6 +244,79 @@ router.delete(
     try {
       await deleteMediaPaths(paths.data);
       res.status(200).json({ deleted: paths.data.length });
+    } catch {
+      sendUnavailable(res);
+    }
+  },
+);
+
+router.post(
+  "/internal/stories/cleanup",
+  async (req, res) => {
+    const secret = config.stories.cleanupSecret;
+    const supplied = req.header("x-story-cleanup-secret") ?? "";
+    if (!secret) {
+      res.status(503).json({ error: "Story cleanup is not configured", code: "STORY_CLEANUP_NOT_CONFIGURED" });
+      return;
+    }
+    const expectedBytes = Buffer.from(secret, "utf8");
+    const suppliedBytes = Buffer.from(supplied, "utf8");
+    if (expectedBytes.length !== suppliedBytes.length || !timingSafeEqual(expectedBytes, suppliedBytes)) {
+      res.status(401).json({ error: "Unauthorized", code: "UNAUTHORIZED" });
+      return;
+    }
+    if (!supabase.isConfigured()) {
+      sendUnavailable(res);
+      return;
+    }
+
+    const now = new Date().toISOString();
+    try {
+      const expired = await supabase.get<{
+        id: string;
+        user_id: string;
+        attachments: StoryAttachment[];
+      }>("stories", {
+        select: "id,user_id,attachments",
+        filters: { expires_at: `lte.${now}` },
+        order: { column: "expires_at", ascending: true },
+        limit: 100,
+      });
+
+      let deletedStories = 0;
+      let deletedMedia = 0;
+      let failedStories = 0;
+      for (const row of expired) {
+        try {
+          const mediaPaths = (row.attachments ?? [])
+            .filter((attachment) => ["image", "video", "file"].includes(attachment.kind))
+            .map((attachment) => {
+              if (!safeObjectPath(row.user_id, attachment.url)) {
+                throw new Error("Invalid stored Story media path");
+              }
+              return attachment.url;
+            });
+          // Remove media before metadata. If storage fails, preserve the row
+          // so the next scheduled run can retry without losing the reference.
+          await deleteMediaPaths(mediaPaths);
+          await supabase.delete("stories", {
+            id: row.id,
+            expires_at: `lte.${now}`,
+          });
+          deletedStories += 1;
+          deletedMedia += mediaPaths.length;
+        } catch {
+          failedStories += 1;
+        }
+      }
+
+      res.json({
+        processed: expired.length,
+        deletedStories,
+        deletedMedia,
+        failedStories,
+        hasMore: expired.length === 100,
+      });
     } catch {
       sendUnavailable(res);
     }
