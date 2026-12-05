@@ -126,6 +126,10 @@ router.get("/communities", requireSharedCircles, optionalAuth, async (req, res) 
       res.status(503).json({ error: "Circle catalogue needs pagination", code: "CIRCLES_PAGE_LIMIT" });
       return;
     }
+    if (rows.some((row) => !IdSchema.safeParse(row.id).success)) {
+      handleUnavailable(res);
+      return;
+    }
     let memberships: MembershipRow[] = [];
     if (req.auth?.uid && rows.length > 0) {
       try {
