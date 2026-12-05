@@ -24,14 +24,9 @@ export function useMessages(activeConversationId?: string) {
   const { user } = useAuth();
   const ownerId = user?.uid ?? user?.id ?? null;
   const wantsShared = Boolean(env.apiEnabled && env.features.sharedMessaging && ownerId && user && !isGuestUser(user));
-  const [sharedFeatureDisabled, setSharedFeatureDisabled] = useState(false);
-  const [messagingError, setMessagingError] = useState<string | null>(null);
+  const [sharedDisabledForOwner, setSharedDisabledForOwner] = useState<string | null>(null);
+  const sharedFeatureDisabled = Boolean(ownerId && sharedDisabledForOwner === ownerId);
   const isShared = wantsShared && !sharedFeatureDisabled;
-
-  useEffect(() => {
-    setSharedFeatureDisabled(false);
-    setMessagingError(null);
-  }, [ownerId, wantsShared]);
 
   const conversationsKey = useMemo(
     () => [STORES.CONVERSATIONS, ownerId ?? "signed-out"],
@@ -68,7 +63,7 @@ export function useMessages(activeConversationId?: string) {
     );
   };
 
-  const { data: conversations = [], isLoading: isLoadingConversations } = useQuery<Conversation[]>({
+  const { data: conversations = [], isLoading: isLoadingConversations, error: conversationsError } = useQuery<Conversation[]>({
     queryKey: conversationsKey,
     queryFn: async ({ signal }) => {
       if (!ownerId) return [];
@@ -79,15 +74,16 @@ export function useMessages(activeConversationId?: string) {
           return await listSharedConversations(session.token, signal);
         } catch (error) {
           if (!isSharedMessagingFeatureDisabled(error)) throw error;
-          setSharedFeatureDisabled(true);
+          setSharedDisabledForOwner(ownerId);
         }
       }
       return loadLocalConversations();
     },
     enabled: Boolean(ownerId),
+    refetchInterval: isShared ? 15_000 : false,
   });
 
-  const { data: messages = [], isLoading: isLoadingMessages } = useQuery<Message[]>({
+  const { data: messages = [], isLoading: isLoadingMessages, error: messagesError } = useQuery<Message[]>({
     queryKey: messagesKey,
     queryFn: async ({ signal }) => {
       if (!ownerId || !activeConversationId) return [];
@@ -98,12 +94,13 @@ export function useMessages(activeConversationId?: string) {
           return await listSharedMessages(activeConversationId, session.token, signal);
         } catch (error) {
           if (!isSharedMessagingFeatureDisabled(error)) throw error;
-          setSharedFeatureDisabled(true);
+          setSharedDisabledForOwner(ownerId);
         }
       }
       return loadLocalMessages();
     },
     enabled: Boolean(activeConversationId && ownerId),
+    refetchInterval: isShared && activeConversationId ? 5_000 : false,
   });
 
   const { mutateAsync: addConversation } = useMutation<Conversation, Error, CreateConversationInput>({
@@ -118,7 +115,7 @@ export function useMessages(activeConversationId?: string) {
         try {
           return await createSharedConversation(input.recipientUsername, session.token);
         } catch (error) {
-          if (isSharedMessagingFeatureDisabled(error)) setSharedFeatureDisabled(true);
+          if (isSharedMessagingFeatureDisabled(error)) setSharedDisabledForOwner(ownerId);
           throw error;
         }
       }
@@ -219,6 +216,9 @@ export function useMessages(activeConversationId?: string) {
     };
     void seed().catch(() => undefined);
   }, [queryClient, ownerId, isShared, conversationsKey]);
+
+  const queryError = conversationsError ?? messagesError;
+  const messagingError = queryError instanceof Error ? queryError.message : null;
 
   return {
     conversations,
