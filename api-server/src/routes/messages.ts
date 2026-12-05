@@ -10,7 +10,7 @@ const router: IRouter = Router();
 const SafeConversationId = z.string().min(1).max(120).regex(/^[A-Za-z0-9_-]+$/);
 const Username = z.string().trim().min(3).max(32).regex(/^[A-Za-z0-9_]+$/);
 const MessageSchema = z.object({
-  id: z.string().uuid(),
+  id: z.string().uuid().transform((value) => value.toLowerCase()),
   content: z.string().trim().min(1).max(5_000),
 }).strict();
 
@@ -339,49 +339,59 @@ router.post(
         return;
       }
 
-      const existing = await supabase.getOne<MessageRow>("messages", {
-        select: "id,conversation_id,sender_id,content,created_at",
-        filters: { id: `eq.${parsed.data.id}` },
-      });
-      let row: MessageRow;
-      let replayed = false;
-      if (existing) {
-        if (existing.conversation_id !== id.data ||
-            existing.sender_id !== req.mappedUserId ||
-            existing.content !== parsed.data.content) {
-          res.status(409).json({ error: "Message ID was already used", code: "MESSAGE_ID_CONFLICT" });
-          return;
-        }
-        row = existing;
-        replayed = true;
-      } else {
-        row = {
-          id: parsed.data.id,
-          conversation_id: id.data,
-          sender_id: req.mappedUserId!,
-          content: parsed.data.content,
-          created_at: new Date().toISOString(),
-        };
-        await supabase.insert("messages", row);
+      // The RPC serializes sends on the conversation row, verifies current
+      // membership inside the transaction, and makes the message ID globally
+      // idempotent. A retry never rewrites last_message_at.
+      const saved = await supabase.rpc<Record<string, unknown>>(
+        "create_conversation_message_idempotent_v1",
+        {
+          p_message_id: parsed.data.id,
+          p_conversation_id: id.data,
+          p_sender_id: req.mappedUserId!,
+          p_content: parsed.data.content,
+        },
+      );
+      if (
+        !saved ||
+        saved.id !== parsed.data.id ||
+        saved.conversation_id !== id.data ||
+        saved.sender_id !== req.mappedUserId ||
+        saved.content !== parsed.data.content ||
+        typeof saved.created_at !== "string" ||
+        !Number.isFinite(Date.parse(saved.created_at)) ||
+        typeof saved.replayed !== "boolean"
+      ) {
+        unavailable(res);
+        return;
       }
 
-      const updateTime = new Date().toISOString();
-      await supabase.update("conversations", { id: id.data }, {
-        last_message: parsed.data.content.slice(0, 500),
-        last_message_at: updateTime,
-      });
+      const row: MessageRow = {
+        id: saved.id,
+        conversation_id: saved.conversation_id,
+        sender_id: saved.sender_id,
+        content: saved.content,
+        created_at: saved.created_at,
+      };
       const profile = await supabase.getOne<ProfileRow>("profiles", {
         select: "id,username,display_name,avatar_url",
         filters: { id: `eq.${req.mappedUserId}` },
       });
+      const replayed = saved.replayed;
       res.status(replayed ? 200 : 201).json({
         message: mapMessage(row, profile ?? undefined, req.mappedUserId!),
         replayed,
         source: "supabase",
       });
-    } catch {
-      // A stable client message ID makes a retry safe after an uncertain commit.
-      // The client still performs its own explicit refresh before retrying.
+    } catch (error) {
+      if (error instanceof SupabaseError && error.status === 409) {
+        res.status(409).json({ error: "Message ID was already used", code: "MESSAGE_ID_CONFLICT" });
+        return;
+      }
+      if (error instanceof SupabaseError && (error.status === 401 || error.status === 403 || error.status === 404)) {
+        res.status(404).json({ error: "Conversation not found", code: "CONVERSATION_NOT_FOUND" });
+        return;
+      }
+      // The client must refresh after an uncertain result before retrying.
       unavailable(res);
     }
   },
