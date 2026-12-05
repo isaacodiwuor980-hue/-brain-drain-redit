@@ -1,0 +1,152 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import express from "express";
+import type { Server } from "node:http";
+
+const state = vi.hoisted(() => ({
+  enabled: true,
+  dbFlag: true,
+  configured: true,
+  mappedId: "00000000-0000-4000-8000-000000000001",
+  getOne: vi.fn(),
+  rpc: vi.fn(),
+}));
+vi.mock("../lib/config", () => ({
+  config: { features: { get sharedPostsEnabled() { return state.enabled; } } },
+}));
+vi.mock("../lib/supabase", () => ({
+  supabase: {
+    isConfigured: () => state.configured,
+    getOne: state.getOne,
+    rpc: state.rpc,
+  },
+  SupabaseError: class MockSupabaseError extends Error {
+    constructor(message: string, public status: number) { super(message); }
+  },
+}));
+vi.mock("../middleware/auth", () => ({
+  requireAuth(req: express.Request, _res: express.Response, next: express.NextFunction) {
+    req.auth = { uid: "firebase-subject-123", displayName: "Verified User" };
+    next();
+  },
+}));
+vi.mock("../middleware/identity-map", () => ({
+  requireMappedIdentity(req: express.Request, _res: express.Response, next: express.NextFunction) {
+    (req as express.Request & { mappedUserId?: string }).mappedUserId = state.mappedId;
+    next();
+  },
+}));
+import router from "./posts";
+
+let server: Server;
+let baseUrl = "";
+beforeAll(async () => {
+  const app = express();
+  app.use(express.json());
+  app.use("/api", router);
+  await new Promise<void>((resolve) => { server = app.listen(0, "127.0.0.1", resolve); });
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("No test server port");
+  baseUrl = `http://127.0.0.1:${address.port}`;
+});
+afterAll(async () => {
+  await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+});
+beforeEach(() => {
+  vi.clearAllMocks();
+  state.enabled = true;
+  state.dbFlag = true;
+  state.configured = true;
+  state.getOne.mockImplementation(async (table: string) =>
+    table === "server_feature_flags" ? { enabled: state.dbFlag } : null);
+});
+
+const post = {
+  id: "post-1", topicId: "technology", content: "A useful post", audience: "public",
+  tags: ["engineering"], postType: "post", createdAt: 1,
+};
+
+describe("shared post creation", () => {
+  it("fails closed unless both server and database feature gates are enabled", async () => {
+    state.enabled = false;
+    let response = await fetch(`${baseUrl}/api/posts`, {
+      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+      body: JSON.stringify(post),
+    });
+    expect(response.status).toBe(404);
+    state.enabled = true;
+    state.dbFlag = false;
+    response = await fetch(`${baseUrl}/api/posts`, {
+      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+      body: JSON.stringify(post),
+    });
+    expect(response.status).toBe(404);
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it("uses mapped identity and a server timestamp, ignoring client-createdAt", async () => {
+    state.rpc.mockResolvedValue({
+      id: "post-1", user_id: state.mappedId, topic_id: "technology",
+      content: "A useful post", tags: ["engineering"], post_type: "post",
+      event: null, comment_count: 0, repost_count: 0,
+      created_at: "2026-12-05T08:00:00.000Z", replayed: false,
+    });
+    const response = await fetch(`${baseUrl}/api/posts`, {
+      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+      body: JSON.stringify(post),
+    });
+    const body = await response.json();
+    expect(response.status).toBe(201);
+    expect(body.post.createdAt).toBe(Date.parse("2026-12-05T08:00:00.000Z"));
+    expect(state.rpc).toHaveBeenCalledWith("create_public_post_idempotent_v1", expect.objectContaining({
+      p_user_id: state.mappedId,
+      p_post_id: "post-1",
+      p_content: "A useful post",
+    }));
+    expect(state.rpc.mock.calls[0][1]).not.toHaveProperty("p_created_at");
+    expect(JSON.stringify(state.rpc.mock.calls)).not.toContain("firebase-subject-123");
+  });
+
+  it("returns the same post on an idempotent retry", async () => {
+    state.rpc.mockResolvedValue({
+      id: "post-1", user_id: state.mappedId, topic_id: "technology",
+      content: "A useful post", tags: ["engineering"], post_type: "post",
+      event: null, comment_count: 0, repost_count: 0,
+      created_at: "2026-12-05T08:00:00.000Z", replayed: true,
+    });
+    const response = await fetch(`${baseUrl}/api/posts`, {
+      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+      body: JSON.stringify(post),
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ replayed: true, post: { id: "post-1" } });
+  });
+
+  it("rejects unreviewed media and brain attachments rather than publishing them", async () => {
+    let response = await fetch(`${baseUrl}/api/posts`, {
+      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+      body: JSON.stringify({ ...post, mediaUrls: ["https://example.com/image.png"] }),
+    });
+    expect(response.status).toBe(503);
+    response = await fetch(`${baseUrl}/api/posts`, {
+      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+      body: JSON.stringify({ ...post, brainId: "brain-123" }),
+    });
+    expect(response.status).toBe(503);
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it("rejects filter syntax in IDs, topics, and whitespace-only content", async () => {
+    for (const invalid of [
+      { ...post, id: "a,or(user_id.not.is.null)" },
+      { ...post, topicId: "topic,or(id.not.is.null)" },
+      { ...post, content: "   " },
+    ]) {
+      const response = await fetch(`${baseUrl}/api/posts`, {
+        method: "POST", headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+        body: JSON.stringify(invalid),
+      });
+      expect(response.status).toBe(400);
+    }
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+});
