@@ -61,12 +61,6 @@ beforeAll(async () => {
       tier text,
       reaction_tier_source text NOT NULL DEFAULT 'legacy_default'
     );
-    CREATE FUNCTION public.toggle_weighted_reaction(uuid,text,text,text,text)
-      RETURNS void LANGUAGE plpgsql AS $function$
-      BEGIN
-        RETURN;
-      END;
-    $function$;
     INSERT INTO auth.users(id) VALUES
       ('00000000-0000-4000-8000-000000000001'),
       ('00000000-0000-4000-8000-000000000002');
@@ -178,6 +172,7 @@ describe("versioned two-step weighted reaction migration (disposable PGlite)", (
       serviceInsert: boolean;
       authExecute: boolean;
       serviceExecute: boolean;
+      legacyExists: boolean;
       legacyExecute: boolean;
     }>(`
       SELECT
@@ -187,7 +182,11 @@ describe("versioned two-step weighted reaction migration (disposable PGlite)", (
         has_table_privilege('service_role','public.reactions','INSERT') AS "serviceInsert",
         has_function_privilege('authenticated','public.set_weighted_reaction_two_step(uuid,text,text,text,text,bigint,uuid)','EXECUTE') AS "authExecute",
         has_function_privilege('service_role','public.set_weighted_reaction_two_step(uuid,text,text,text,text,bigint,uuid)','EXECUTE') AS "serviceExecute",
-        has_function_privilege('service_role','public.toggle_weighted_reaction(uuid,text,text,text,text)','EXECUTE') AS "legacyExecute"
+        to_regprocedure('public.toggle_weighted_reaction(uuid,text,text,text,text)') IS NOT NULL AS "legacyExists",
+        CASE
+          WHEN to_regprocedure('public.toggle_weighted_reaction(uuid,text,text,text,text)') IS NULL THEN false
+          ELSE has_function_privilege('service_role', to_regprocedure('public.toggle_weighted_reaction(uuid,text,text,text,text)'), 'EXECUTE')
+        END AS "legacyExecute"
     `);
     expect(grants.rows[0]).toEqual({
       anonSelect: false,
@@ -196,6 +195,7 @@ describe("versioned two-step weighted reaction migration (disposable PGlite)", (
       serviceInsert: false,
       authExecute: false,
       serviceExecute: true,
+      legacyExists: false,
       legacyExecute: false,
     });
   });
