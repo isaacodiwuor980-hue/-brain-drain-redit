@@ -188,6 +188,30 @@ describe("TSRG live feed integration (mocked Supabase HTTP boundary)", () => {
     }));
   });
 
+  it("falls back chronologically when the reaction aggregate reaches its safety cap", async () => {
+    state.get.mockImplementation(async (table: string, options: { filters?: Record<string, string> }) => {
+      if (table === "posts") return posts;
+      if (table === "reactions") {
+        if (options.filters?.reaction_type === "eq.repost") return [];
+        return Array.from({ length: 999 }, (_, index) => ({
+          target_id: "older-supported",
+          user_id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+          reaction_type: "upvote" as const,
+          tier: "life" as const,
+        }));
+      }
+      if (table === "post_flag_state") return [];
+      if (table === "topic_followers") return [];
+      return [];
+    });
+
+    const { response, body } = await request();
+    expect(response.status).toBe(200);
+    expect(body.ranking).toBe("chronological_fallback");
+    expect((body.posts as Array<{ id: string }>).map(row => row.id))
+      .toEqual(["recent-disagreed", "older-supported"]);
+  });
+
   it("does not personalize by guessed Firebase subject when no mapping exists", async () => {
     const { lookupMappedIdentity } = await import("../middleware/identity-map");
     vi.mocked(lookupMappedIdentity).mockResolvedValueOnce(null);
