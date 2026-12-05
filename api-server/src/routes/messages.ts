@@ -114,17 +114,6 @@ async function requireSharedMessaging(_req: Request, res: Response, next: NextFu
   }
 }
 
-async function requireMembership(conversationId: string, userId: string): Promise<boolean> {
-  const member = await supabase.getOne<ParticipantRow>("conversation_participants", {
-    select: "conversation_id,user_id,role,joined_at",
-    filters: {
-      conversation_id: `eq.${conversationId}`,
-      user_id: `eq.${userId}`,
-    },
-  });
-  return Boolean(member && member.conversation_id === conversationId && member.user_id === userId);
-}
-
 function mapMessage(row: MessageRow, profile: ProfileRow | undefined, viewerId: string) {
   return {
     id: row.id,
@@ -343,28 +332,28 @@ router.get(
     }
 
     try {
-      if (!await requireMembership(id.data, req.mappedUserId!)) {
-        res.status(404).json({ error: "Conversation not found", code: "CONVERSATION_NOT_FOUND" });
+      // Authorization and page retrieval happen in one database transaction.
+      // The RPC locks the mapped caller's membership row while it reads, so a
+      // concurrent membership revocation cannot race a separate service-role
+      // messages SELECT.
+      const rows = await supabase.rpc<MessageRow[]>("read_conversation_messages_v1", {
+        p_conversation_id: id.data,
+        p_viewer_id: req.mappedUserId,
+        p_before_created_at: cursor?.createdAt ?? null,
+        p_before_id: cursor?.id ?? null,
+        p_limit: MESSAGE_HISTORY_PAGE_SIZE,
+      });
+      if (!Array.isArray(rows) || rows.length > MESSAGE_HISTORY_PAGE_SIZE + 1 || rows.some((row) =>
+        !row ||
+        row.conversation_id !== id.data ||
+        typeof row.id !== "string" || !MESSAGE_ID_PATTERN.test(row.id) ||
+        !(row.sender_id === null || (typeof row.sender_id === "string" && MESSAGE_ID_PATTERN.test(row.sender_id))) ||
+        typeof row.content !== "string" ||
+        typeof row.created_at !== "string" || !Number.isFinite(Date.parse(row.created_at))
+      )) {
+        unavailable(res);
         return;
       }
-
-      const filters: Record<string, string> = { conversation_id: `eq.${id.data}` };
-      if (cursor) {
-        // created_at plus the unique message ID form a strict total order.
-        // The cursor is only a position; participant authorization is repeated
-        // on every request and never derived from cursor contents.
-        filters.or = `(created_at.lt.${cursor.createdAt},and(created_at.eq.${cursor.createdAt},id.lt.${cursor.id}))`;
-      }
-
-      const rows = await supabase.get<MessageRow>("messages", {
-        select: "id,conversation_id,sender_id,content,created_at",
-        filters,
-        order: [
-          { column: "created_at", ascending: false },
-          { column: "id", ascending: false },
-        ],
-        limit: MESSAGE_HISTORY_PAGE_SIZE + 1,
-      });
       const hasMore = rows.length > MESSAGE_HISTORY_PAGE_SIZE;
       const pageRows = rows.slice(0, MESSAGE_HISTORY_PAGE_SIZE);
       const nextCursor = hasMore && pageRows.length
@@ -399,14 +388,10 @@ router.post(
       return;
     }
     try {
-      if (!await requireMembership(id.data, req.mappedUserId!)) {
-        res.status(404).json({ error: "Conversation not found", code: "CONVERSATION_NOT_FOUND" });
-        return;
-      }
-
       // The RPC serializes sends on the conversation row, verifies current
       // membership inside the transaction, and makes the message ID globally
-      // idempotent. A retry never rewrites last_message_at.
+      // idempotent. Do not pre-check membership in a separate service-role
+      // query: that would introduce a revocation race before the atomic write.
       const saved = await supabase.rpc<Record<string, unknown>>(
         "create_conversation_message_idempotent_v1",
         {
