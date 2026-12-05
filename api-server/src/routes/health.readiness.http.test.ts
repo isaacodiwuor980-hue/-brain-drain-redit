@@ -131,13 +131,18 @@ describe("production readiness gates", () => {
     });
   });
 
-  it("keeps liveness independent from unavailable cloud dependencies", async () => {
+  it("keeps liveness independent from cloud dependencies without exposing deployment diagnostics", async () => {
     state.projectId = "";
     state.supabaseConfigured = false;
     state.redisUrl = "";
     const response = await fetch(base + "/api/healthz");
+    const body = await response.json() as Record<string, unknown>;
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ status: "ok", supabase: "not-configured" });
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("x-health")).toBe("ok");
+    expect(body).toMatchObject({ status: "ok" });
+    expect(body).not.toHaveProperty("supabase");
+    expect(body).not.toHaveProperty("env");
     expect(state.get).not.toHaveBeenCalled();
   });
 });
