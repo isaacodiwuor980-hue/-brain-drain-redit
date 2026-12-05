@@ -51,6 +51,7 @@ export interface OnboardingState {
   expertsCompletedAt: string | null;
   completedAt: string | null;
   scratch: Record<string, unknown>;
+  revision: number;
 }
 
 export const onboardingApi = {
