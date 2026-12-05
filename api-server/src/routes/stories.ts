@@ -315,6 +315,7 @@ router.get(
         createdAt: new Date(row.created_at).getTime(),
         expiresAt: new Date(row.expires_at).getTime(),
         isViewed: viewed.has(row.id),
+        isOwn: Boolean(viewerId && viewerId === row.user_id),
         deliveryState: "shared" as const,
       }));
       res.json({ stories, source: "supabase" });
@@ -419,6 +420,7 @@ router.post(
         createdAt: Date.parse(row.created_at),
         expiresAt: Date.parse(row.expires_at),
         isViewed: false,
+        isOwn: true,
         deliveryState: "shared" as const,
       };
       res.status(201).json({ story: response });
