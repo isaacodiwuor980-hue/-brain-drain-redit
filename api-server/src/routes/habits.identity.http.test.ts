@@ -133,8 +133,8 @@ describe("habits identity, privacy and availability", () => {
       body: JSON.stringify({ id: "habit-new", new_routine: "Read", anchor_habit: "Breakfast", timing: "after", reward: "Tea", topic: "learning", status: "published" }),
     });
     const del = await fetch(base + "/api/v1/habits/habit-private", { method: "DELETE", headers: auth("alice") });
-    expect(put.status).toBe(503);
-    expect(del.status).toBe(503);
+    expect(put.status).toBe(404);
+    expect(del.status).toBe(404);
     expect(db.insert).not.toHaveBeenCalled();
     expect(db.delete).not.toHaveBeenCalled();
   });
