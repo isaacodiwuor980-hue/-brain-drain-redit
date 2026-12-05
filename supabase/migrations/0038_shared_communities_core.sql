@@ -211,7 +211,7 @@ BEGIN
   IF NOT FOUND THEN RETURN false; END IF;
   SELECT role INTO actor_role FROM public.community_members
   WHERE community_id = p_community_id AND user_id = p_actor_id AND membership_status = 'active';
-  IF actor_role NOT IN ('steward', 'curator') THEN RETURN false; END IF;
+  IF actor_role IS NULL OR actor_role NOT IN ('steward', 'curator') THEN RETURN false; END IF;
 
   UPDATE public.community_members SET membership_status = 'active', joined_at = now()
   WHERE community_id = p_community_id AND user_id = p_member_id AND membership_status = 'pending';
@@ -250,7 +250,7 @@ BEGIN
   IF NOT FOUND THEN RETURN false; END IF;
   SELECT role INTO actor_role FROM public.community_members
   WHERE community_id = p_community_id AND user_id = p_actor_id AND membership_status = 'active';
-  IF actor_role <> 'steward' THEN RETURN false; END IF;
+  IF actor_role IS DISTINCT FROM 'steward' THEN RETURN false; END IF;
 
   UPDATE public.community_members SET role = p_role
   WHERE community_id = p_community_id AND user_id = p_member_id
@@ -282,7 +282,7 @@ BEGIN
   IF NOT FOUND THEN RETURN false; END IF;
   SELECT role INTO actor_role FROM public.community_members
   WHERE community_id = p_community_id AND user_id = p_actor_id AND membership_status = 'active';
-  IF actor_role <> 'steward' THEN RETURN false; END IF;
+  IF actor_role IS DISTINCT FROM 'steward' THEN RETURN false; END IF;
   SELECT true INTO target_exists FROM public.community_members
   WHERE community_id = p_community_id AND user_id = p_member_id AND membership_status = 'active';
   IF target_exists IS DISTINCT FROM true THEN RETURN false; END IF;
@@ -320,7 +320,7 @@ BEGIN
   IF NOT FOUND THEN RETURN false; END IF;
   SELECT role INTO actor_role FROM public.community_members
   WHERE community_id = p_community_id AND user_id = p_actor_id AND membership_status = 'active';
-  IF actor_role <> 'steward' THEN RETURN false; END IF;
+  IF actor_role IS DISTINCT FROM 'steward' THEN RETURN false; END IF;
 
   UPDATE public.communities SET charter_mission = btrim(p_mission), charter_scope = btrim(p_scope)
   WHERE id = p_community_id;
