@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../auth/AuthContext";
 import { idb } from "@/lib/db";
@@ -8,8 +8,9 @@ import { isGuestUser } from "@/lib/user-data";
 import type { Community } from "@/lib/types";
 import {
   approveSharedCommunityMember, createSharedCommunity, isSharedCommunitiesFeatureDisabled,
-  joinSharedCommunity, leaveSharedCommunity, listSharedCommunities,
+  joinSharedCommunity, leaveSharedCommunity, listSharedCommunities, listSharedCommunityMembers,
   setSharedCommunityRole, transferSharedCommunityStewardship, updateSharedCommunityCharter,
+  type SharedCircleMember,
 } from "@/lib/api/communities";
 
 const STORE = "communities";
@@ -26,12 +27,17 @@ export function useCommunities() {
   const sharedDisabled = Boolean(ownerId && disabledForAccount === ownerId);
   const sharedMode = wantsShared && !sharedDisabled;
 
-  async function authToken() {
+  const authToken = useCallback(async () => {
     if (!ownerId || guest) throw new Error("Sign in with a full account before changing a shared Circle.");
     const session = await getAuthSession();
     if (!session?.token || session.uid !== ownerId) throw new Error("Your sign-in changed. Sign in again.");
     return session.token;
-  }
+  }, [ownerId, guest]);
+
+  const fetchMembers = useCallback(async (communityId: string): Promise<SharedCircleMember[]> => {
+    if (!sharedMode) throw new Error("Circle member directory is temporarily unavailable.");
+    return listSharedCommunityMembers(communityId, await authToken());
+  }, [sharedMode, authToken]);
 
   async function loadLocal(): Promise<Community[]> {
     if (!ownerId) return [];
@@ -136,9 +142,9 @@ export function useCommunities() {
     },
     onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
   });
-  const approveJoinRequest = (communityId: string, memberId?: string) => {
-    if (!memberId) return Promise.reject(new Error("Choose a pending member before approving the request."));
-    return approveMember({ communityId, memberId });
+  const approveJoinRequest = (communityId: string, memberUsername?: string) => {
+    if (!memberUsername) return Promise.reject(new Error("Choose a pending member before approving the request."));
+    return approveMember({ communityId, memberId: memberUsername });
   };
 
   const { mutateAsync: changeMemberRole, isPending: isSettingRole } = useMutation<void, Error, {
@@ -155,12 +161,12 @@ export function useCommunities() {
     return changeMemberRole({ communityId: args.communityId, memberId: args.memberId, role: args.role });
   };
 
-  const promoteToCurator = (communityId: string, memberId?: string) =>
-    setRole({ communityId, memberId, role: "curator" });
-  const demoteToContributor = (communityId: string, memberId?: string) =>
-    setRole({ communityId, memberId, role: "contributor" });
-  const makeObserver = (communityId: string, memberId?: string) =>
-    setRole({ communityId, memberId, role: "observer" });
+  const promoteToCurator = (communityId: string, memberUsername?: string) =>
+    setRole({ communityId, memberId: memberUsername, role: "curator" });
+  const demoteToContributor = (communityId: string, memberUsername?: string) =>
+    setRole({ communityId, memberId: memberUsername, role: "contributor" });
+  const makeObserver = (communityId: string, memberUsername?: string) =>
+    setRole({ communityId, memberId: memberUsername, role: "observer" });
 
   const { mutateAsync: transferMemberStewardship } = useMutation<void, Error, { communityId: string; memberId: string }>({
     mutationFn: async ({ communityId, memberId }) => {
@@ -169,10 +175,10 @@ export function useCommunities() {
     },
     onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
   });
-  const transferStewardship = (communityId: string, memberId?: string) => {
+  const transferStewardship = (communityId: string, memberUsername?: string) => {
     if (!sharedMode) return Promise.reject(new Error("Stewardship transfer is temporarily unavailable."));
-    if (!memberId) return Promise.reject(new Error("Select an active member to receive stewardship."));
-    return transferMemberStewardship({ communityId, memberId });
+    if (!memberUsername) return Promise.reject(new Error("Select an active member to receive stewardship."));
+    return transferMemberStewardship({ communityId, memberId: memberUsername });
   };
 
   const { mutateAsync: updateCharter } = useMutation<void, Error, { communityId: string; mission: string; scope: string }>({
@@ -219,6 +225,7 @@ export function useCommunities() {
     communities,
     isLoading,
     error,
+    fetchMembers,
     isShared: sharedMode,
     addCommunity,
     joinCommunity,
