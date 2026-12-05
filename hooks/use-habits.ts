@@ -85,7 +85,8 @@ export function useHabits() {
           authorId: ownerId,
           cloudSync: "synced" as const,
         }]));
-        const pending = local.filter((habit) => habit.status === "private" && !remoteById.has(habit.id));
+        const pending = local.filter((habit) => habit.status === "private" && habit.cloudSync !== "synced");
+        let hasPendingFailures = false;
         for (const habit of pending) {
           try {
             const saved = await savePrivateHabit(habit, token);
@@ -96,6 +97,7 @@ export function useHabits() {
             });
             await idb.putStrict(STORE, { ...saved, authorId: ownerId, cloudSync: "synced" });
           } catch (error) {
+            hasPendingFailures = true;
             setCloudSyncError(error instanceof Error ? error.message : "Some private habits could not sync.");
           }
         }
@@ -105,7 +107,7 @@ export function useHabits() {
           ...habit,
           cloudSync: habit.status === "private" ? "pending" as const : habit.cloudSync,
         }));
-        setCloudSyncError(null);
+        if (!hasPendingFailures) setCloudSyncError(null);
         return [...synced, ...localOnly].sort((a, b) => b.createdAt - a.createdAt);
       } catch (error) {
         if (isSharedHabitsFeatureDisabled(error)) {
