@@ -372,9 +372,11 @@ router.post(
       // validated object paths in one Storage request instead of issuing up
       // to 100 sequential network round trips that could outlive the lease.
       if (validJobs.length > 0) {
+        let storageDeleteFailed = false;
         try {
           await deleteMediaPaths(validJobs.map((job) => job.object_path));
         } catch {
+          storageDeleteFailed = true;
           await Promise.all(validJobs.map((job) =>
             supabase.rpc("fail_story_media_cleanup_job_v1", {
               p_job_id: job.job_id,
@@ -385,12 +387,6 @@ router.post(
           failedMedia += validJobs.length;
         }
 
-        if (failedMedia < jobs.length || validJobs.every((job) => !safeObjectPath(job.owner_id, job.object_path))) {
-          // Storage success is known only when the request above resolves.
-          // If deletion failed, the failure count already includes this batch.
-        }
-        const storageDeleteFailed = failedMedia >= validJobs.length && validJobs.length > 0 &&
-          !validJobs.some((job) => false);
         if (!storageDeleteFailed) {
           for (const job of validJobs) {
             try {
