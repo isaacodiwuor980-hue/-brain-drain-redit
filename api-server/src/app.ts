@@ -250,6 +250,34 @@ app.use("/api", (_req, res, next) => {
 // switching; server-side caching separately personalizes each response.
 app.use("/api", readLimiter);
 
+// Sensitive account and workflow endpoints receive the shared auth-tier
+// budget. Register only the protected methods so public catalogue/search
+// reads retain the normal public-read allowance.
+app.get("/api/me", authLimiter);
+app.get("/api/me/profile", authLimiter);
+app.patch("/api/me/profile", authLimiter);
+app.post("/api/topics", authLimiter);
+app.post("/api/topics/follow", authLimiter);
+app.get("/api/discover/by-topics", authLimiter);
+app.get("/api/discover/follower-count", authLimiter);
+app.post("/api/experts", authLimiter);
+app.get("/api/experts/me", authLimiter);
+app.post("/api/experts/:id/submit", authLimiter);
+app.post("/api/experts/:id/verify", authLimiter);
+app.post("/api/mentors", authLimiter);
+app.post("/api/mentors/:id/accept", authLimiter);
+app.post("/api/mentors/:id/start", authLimiter);
+app.post("/api/mentors/:id/complete", authLimiter);
+app.post("/api/mentors/:id/decline", authLimiter);
+app.post("/api/mentors/:id/cancel", authLimiter);
+app.post("/api/recall", authLimiter);
+app.get("/api/recall/due", authLimiter);
+app.get("/api/recall/history", authLimiter);
+app.post("/api/personality/submit", authLimiter);
+app.get("/api/personality", authLimiter);
+app.put("/api/v1/skills", authLimiter);
+app.delete("/api/v1/skills/:id", authLimiter);
+
 // Run the tighter binary-media budget after the broad read limiter so the
 // returned rate-limit headers describe the effective upload budget.
 app.post("/api/me/profile-image/:kind", mediaUploadLimiter);
