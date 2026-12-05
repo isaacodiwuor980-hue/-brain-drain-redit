@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS public.post_creation_receipts (
   post_id text PRIMARY KEY CHECK (post_id ~ '^[A-Za-z0-9_-]{1,120}$'),
   user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   fingerprint text,
-  state text NOT NULL CHECK (state IN ('created', 'deleted')),
+  state text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   deleted_at timestamptz,
   CONSTRAINT post_creation_receipts_state_check CHECK (
