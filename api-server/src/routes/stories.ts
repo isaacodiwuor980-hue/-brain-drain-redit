@@ -577,23 +577,28 @@ router.delete(
       return;
     }
     try {
-      const row = await supabase.getOne<{ id: string; attachments: StoryAttachment[] }>("stories", {
-        select: "id,attachments",
-        filters: { id: `eq.${id.data}`, user_id: `eq.${req.mappedUserId}` },
+      const result = await supabase.rpc<unknown>("delete_story_with_media_cleanup_v1", {
+        p_story_id: id.data,
+        p_owner_id: req.mappedUserId!,
       });
-      if (!row) {
+      if (!result || typeof result !== "object" || Array.isArray(result)) {
+        sendUnavailable(res);
+        return;
+      }
+      const payload = result as Record<string, unknown>;
+      if (payload.deleted === false) {
         res.status(404).json({ error: "Story not found", code: "STORY_NOT_FOUND" });
         return;
       }
-      await supabase.delete("stories", { id: id.data, user_id: req.mappedUserId! });
-      const paths = (row.attachments ?? [])
-        .filter((attachment) => ["image", "video", "file"].includes(attachment.kind) && safeObjectPath(req.mappedUserId!, attachment.url))
-        .map((attachment) => attachment.url);
-      // Metadata deletion is authoritative. Storage cleanup is best-effort;
-      // any orphaned objects are owner-prefixed and must be cleaned by the
-      // scheduled retention worker before deployment.
-      await deleteMediaPaths(paths).catch(() => undefined);
-      res.json({ deleted: true });
+      if (payload.deleted !== true ||
+          typeof payload.queuedMedia !== "number" ||
+          !Number.isSafeInteger(payload.queuedMedia) ||
+          payload.queuedMedia < 0) {
+        sendUnavailable(res);
+        return;
+      }
+      // Storage deletion is deliberately handled by the durable outbox worker.
+      res.json({ deleted: true, queuedMedia: payload.queuedMedia });
     } catch {
       sendUnavailable(res);
     }
