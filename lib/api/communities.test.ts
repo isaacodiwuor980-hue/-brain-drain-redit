@@ -46,11 +46,11 @@ describe("shared Communities API client", () => {
   });
   it("uses authenticated admin endpoints for membership and charter changes", async () => {
     mock.post.mockResolvedValue({ approved: true });
-    await expect(approveSharedCommunityMember("circle-1", "user-uuid", "firebase-token")).resolves.toBeUndefined();
+    await expect(approveSharedCommunityMember("circle-1", "member_one", "firebase-token")).resolves.toBeUndefined();
     mock.request.mockResolvedValue({ role: "curator" });
-    await expect(setSharedCommunityRole("circle-1", "user-uuid", "curator", "firebase-token")).resolves.toBeUndefined();
+    await expect(setSharedCommunityRole("circle-1", "member_one", "curator", "firebase-token")).resolves.toBeUndefined();
     mock.post.mockResolvedValue({ transferred: true });
-    await expect(transferSharedCommunityStewardship("circle-1", "user-uuid", "firebase-token")).resolves.toBeUndefined();
+    await expect(transferSharedCommunityStewardship("circle-1", "member_one", "firebase-token")).resolves.toBeUndefined();
     mock.request.mockResolvedValue({ communityId: "circle-1", charter: { mission: "Learn", scope: "Share useful knowledge" } });
     await expect(updateSharedCommunityCharter("circle-1", { mission: "Learn", scope: "Share useful knowledge" }, "firebase-token")).resolves.toBeUndefined();
   });
