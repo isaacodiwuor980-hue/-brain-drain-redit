@@ -133,22 +133,37 @@ bash scripts/deploy.sh
 
 ---
 
-## Backup + Restore
+## Backup + Restore — recovery gate, not verified
 
-### Backup (daily via cron)
+**Do not schedule backups or attempt a restore based only on this runbook.** The repository helper has mocked-binary tests only. No real backup or restore has been performed. Confirm the target project, backup retention, encryption-key custody, access policy and restore destination with the project owner before any operation.
+
+### PostgreSQL-only encrypted backup
+
+The script `scripts/backup-supabase.sh` requires `SUPABASE_DB_URL`, `BACKUP_AGE_RECIPIENT`, `pg_dump`, `pg_restore`, `age` and `python3`. It creates a custom-format PostgreSQL dump, validates its archive listing, encrypts it with age and retains existing backups. It does not include Supabase Storage objects, Firebase Auth/Firestore, Edge Functions, project settings, secrets, deployment config or prove restoration.
+
+Only after exact-target approval, execute it from a controlled host with the database URL and age recipient supplied through a secure environment/secret manager—not command history, chat or logs:
+
 ```bash
-# Add to crontab:
-0 3 * * * cd /app && bash scripts/backup-supabase.sh >> /var/log/backup.log 2>&1
+BACKUP_DIR=/secure/encrypted-backups bash scripts/backup-supabase.sh
 ```
 
-### Restore
-```bash
-# List backups
-ls -t backups/backup-*.sql.gz
+Verify the encrypted archive file's custody, permissions, timestamp, size and checksum using the approved storage process. Do not automatically prune previous backups.
 
-# Restore (DESTRUCTIVE — replaces current DB state)
-gunzip -c backups/backup-20251008-030000.sql.gz | psql "$SUPABASE_DB_URL"
-```
+### Restore rehearsal
+
+A restore test must use a separately approved, isolated destination. **Never restore over the current production database to test a backup.** Decrypt only in a protected temporary directory using the separately held age identity, ensure the output filesystem is encrypted and access-restricted, then use `pg_restore` against the isolated database. Compare schema, constraints, indexes, functions, grants, migration history and synthetic workflows. Record aggregate outcomes and cleanup/retention; do not expose user rows or credentials.
+
+The database archive is only one recovery component. Separately inventory Storage objects, Firebase Auth/Firestore if used, Edge Functions, project settings, secrets, app/deployment config and scheduled jobs. A database-only restore is not a complete application recovery.
+
+See `BACKUP_AND_RESTORE_REVIEW.md` and `RECOVERY_VERIFICATION_PROPOSAL.md`. Until an isolated restore drill and external-service recovery are verified, mark recovery **unverified** and do not run live migrations, destructive SQL or production deployment.
+
+---
+
+## Feature rollback — preserve data
+
+For an incident involving the new mentorship lifecycle (migration 0058), stop writes by setting the application environment gate `SUPABASE_MENTORSHIP_ENABLED=false` and, through an authorized operator, setting the database flag `mentorship_v1=false`. Verify the API returns `FEATURE_DISABLED` and makes no RPC calls. Keep migration 0058, the mentorship rows and operation receipts intact; do not drop the functions/tables or rewrite state as a first response. Roll back application code only after both gates are confirmed off. A forward migration and any destructive cleanup require separate review and approval.
+
+Other high-risk gates (identity provisioning, weighted voting, shared Stories/messaging/Circles, live TSRG and following) also remain default-off; verify both deployment and database gates before any incident response. A client-side setting is not a security control.
 
 ---
 
