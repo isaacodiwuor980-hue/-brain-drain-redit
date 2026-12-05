@@ -218,12 +218,12 @@ BEGIN
     RAISE EXCEPTION 'Mentorship participation required' USING ERRCODE = '42501';
   END IF;
 
-  v_next_status := CASE p_action
-    WHEN 'accept' WHEN v_mentorship.status = 'requested' THEN 'accepted'
-    WHEN 'start' WHEN v_mentorship.status = 'accepted' THEN 'active'
-    WHEN 'decline' WHEN v_mentorship.status = 'requested' THEN 'declined'
-    WHEN 'complete' WHEN v_mentorship.status = 'active' THEN 'completed'
-    WHEN 'cancel' WHEN v_mentorship.status IN ('accepted', 'active') THEN 'cancelled'
+  v_next_status := CASE
+    WHEN p_action = 'accept' AND v_mentorship.status = 'requested' THEN 'accepted'
+    WHEN p_action = 'start' AND v_mentorship.status = 'accepted' THEN 'active'
+    WHEN p_action = 'decline' AND v_mentorship.status = 'requested' THEN 'declined'
+    WHEN p_action = 'complete' AND v_mentorship.status = 'active' THEN 'completed'
+    WHEN p_action = 'cancel' AND v_mentorship.status IN ('accepted', 'active') THEN 'cancelled'
     ELSE NULL
   END;
   IF v_next_status IS NULL THEN
