@@ -14,12 +14,6 @@ const MessageSchema = z.object({
   content: z.string().trim().min(1).max(5_000),
 }).strict();
 
-interface ParticipantRow {
-  conversation_id: string;
-  user_id: string;
-  role: string;
-  joined_at: string;
-}
 interface ConversationRow {
   id: string;
   last_message: string | null;
