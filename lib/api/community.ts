@@ -190,18 +190,32 @@ export interface Mentorship {
   completedAt: string | null;
   completionNotes: string | null;
   createdAt: string;
+  revision: number;
+  replayed: boolean;
 }
 
 export interface MentorshipRequestInput {
   expertId: string;
+  operationId: string;
   topicId?: string;
   goal?: string;
   endsAt?: string;
 }
 
+export interface MentorshipTransitionInput {
+  expectedRevision: number;
+  operationId: string;
+  notes?: string;
+}
+
+export interface MentorshipMutationResponse {
+  ok: boolean;
+  mentorship: Mentorship;
+}
+
 export const mentorsApi = {
   request: (input: MentorshipRequestInput) =>
-    authedApi.post<{ ok: boolean; status: "requested" }>("/api/mentors", input),
+    authedApi.post<MentorshipMutationResponse>("/api/mentors", input),
 
   myMentee: () =>
     authedApi.get<{ mentorships: Mentorship[] }>("/api/mentors/me/mentee", { cache: "no-store" }),
@@ -209,20 +223,20 @@ export const mentorsApi = {
   myMentor: () =>
     authedApi.get<{ mentorships: Mentorship[] }>("/api/mentors/me/mentor", { cache: "no-store" }),
 
-  accept: (id: string) =>
-    authedApi.post<{ ok: boolean; status: "accepted" }>(`/api/mentors/${id}/accept`),
+  accept: (id: string, input: MentorshipTransitionInput) =>
+    authedApi.post<MentorshipMutationResponse>(`/api/mentors/${id}/accept`, input),
 
-  start: (id: string) =>
-    authedApi.post<{ ok: boolean; status: "active" }>(`/api/mentors/${id}/start`),
+  start: (id: string, input: MentorshipTransitionInput) =>
+    authedApi.post<MentorshipMutationResponse>(`/api/mentors/${id}/start`, input),
 
-  complete: (id: string, notes?: string) =>
-    authedApi.post<{ ok: boolean; status: "completed" }>(`/api/mentors/${id}/complete`, { notes }),
+  complete: (id: string, input: MentorshipTransitionInput) =>
+    authedApi.post<MentorshipMutationResponse>(`/api/mentors/${id}/complete`, input),
 
-  decline: (id: string) =>
-    authedApi.post<{ ok: boolean; status: "declined" }>(`/api/mentors/${id}/decline`),
+  decline: (id: string, input: MentorshipTransitionInput) =>
+    authedApi.post<MentorshipMutationResponse>(`/api/mentors/${id}/decline`, input),
 
-  cancel: (id: string) =>
-    authedApi.post<{ ok: boolean; status: "cancelled" }>(`/api/mentors/${id}/cancel`),
+  cancel: (id: string, input: MentorshipTransitionInput) =>
+    authedApi.post<MentorshipMutationResponse>(`/api/mentors/${id}/cancel`, input),
 };
 
 // ===========================================================================
