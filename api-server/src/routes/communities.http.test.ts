@@ -131,11 +131,14 @@ describe("shared Circle API", () => {
 
   it("does not allow unauthorized users to approve members or change roles", async () => {
     state.rpc.mockResolvedValue(false);
-    const denied = await fetch(`${baseUrl}/api/communities/circle-1/members/00000000-0000-4000-8000-000000000002/approve`, {
+    state.getOne.mockImplementation(async (table: string) =>
+      table === "profiles" ? { id: "00000000-0000-4000-8000-000000000002", username: "recipient" } : null,
+    );
+    const denied = await fetch(`${baseUrl}/api/communities/circle-1/members/recipient/approve`, {
       method: "POST", headers: { authorization: "Bearer firebase-token" },
     });
     expect(denied.status).toBe(403);
-    const role = await fetch(`${baseUrl}/api/communities/circle-1/members/00000000-0000-4000-8000-000000000002/role`, {
+    const role = await fetch(`${baseUrl}/api/communities/circle-1/members/recipient/role`, {
       method: "PATCH", headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
       body: JSON.stringify({ role: "curator" }),
     });
