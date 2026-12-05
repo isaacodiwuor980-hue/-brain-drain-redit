@@ -4,8 +4,14 @@ import { readFile } from "node:fs/promises";
 
 const alice = "00000000-0000-4000-8000-000000000001";
 const bob = "00000000-0000-4000-8000-000000000002";
+let operationSequence = 0;
 
 let db: PGlite;
+
+function nextOperationId() {
+  operationSequence += 1;
+  return `10000000-0000-4000-8000-${String(operationSequence).padStart(12, "0")}`;
+}
 
 async function scalar<T>(sql: string, params: unknown[] = []): Promise<T> {
   const result = await db.query<{ value: T }>(sql, params);
@@ -24,10 +30,11 @@ async function advance(
   revision: number,
   nextStep: string,
   scratch: Record<string, unknown>,
+  operationId = nextOperationId(),
 ) {
   return scalar<Record<string, unknown>>(
-    "SELECT public.advance_onboarding_v1($1::uuid,$2::bigint,$3::text,$4::jsonb) AS value",
-    [userId, revision, nextStep, JSON.stringify(scratch)],
+    "SELECT public.advance_onboarding_v2($1::uuid,$2::bigint,$3::text,$4::jsonb,$5::uuid) AS value",
+    [userId, revision, nextStep, JSON.stringify(scratch), operationId],
   );
 }
 
@@ -75,6 +82,7 @@ beforeAll(async () => {
   await db.exec(await readFile("supabase/migrations/0041_versioned_onboarding_state.sql", "utf8"));
   await db.exec(await readFile("supabase/migrations/0042_strict_onboarding_json_validation.sql", "utf8"));
   await db.exec(await readFile("supabase/migrations/0043_commit_onboarding_profile_fields.sql", "utf8"));
+  await db.exec(await readFile("supabase/migrations/0059_idempotent_onboarding_operations.sql", "utf8"));
 }, 30_000);
 
 afterAll(async () => {
@@ -82,14 +90,15 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await db.exec("TRUNCATE public.onboarding");
+  operationSequence = 0;
+  await db.exec("TRUNCATE public.onboarding, public.onboarding_operations");
   await db.query(
     "UPDATE public.profiles SET display_name = CASE WHEN id = $1::uuid THEN 'Alice old' ELSE 'Bob' END, bio = CASE WHEN id = $1::uuid THEN 'Old bio' ELSE 'Bob bio' END",
     [alice],
   );
 });
 
-describe("versioned transactional onboarding migrations (disposable PGlite)", () => {
+describe("idempotent onboarding migrations (disposable PGlite)", () => {
   it("starts once and returns the existing revision on retry", async () => {
     const first = await start();
     const retry = await start();
@@ -98,21 +107,37 @@ describe("versioned transactional onboarding migrations (disposable PGlite)", ()
     expect((await db.query("SELECT user_id FROM public.onboarding")).rows).toEqual([{ user_id: alice }]);
   });
 
-  it("commits the profile update and onboarding revision in one transaction", async () => {
+  it("commits the profile update and replays a lost response without applying twice", async () => {
     await start();
-    const advanced = await advance(alice, 0, "interests", {
-      displayName: "Alice Updated",
-      bio: "Updated bio",
-    });
-    expect(advanced).toMatchObject({
+    const operationId = nextOperationId();
+    const scratch = { displayName: "Alice Updated", bio: "Updated bio" };
+    const first = await advance(alice, 0, "interests", scratch, operationId);
+    const replay = await advance(alice, 0, "interests", scratch, operationId);
+
+    expect(first).toMatchObject({
       user_id: alice,
       current_step: "interests",
       revision: 1,
-      scratch: { displayName: "Alice Updated", bio: "Updated bio" },
+      scratch,
+      replayed: false,
     });
+    expect(replay).toMatchObject({ current_step: "interests", revision: 1, replayed: true });
     expect((await db.query("SELECT display_name,bio FROM public.profiles WHERE id=$1", [alice])).rows)
       .toEqual([{ display_name: "Alice Updated", bio: "Updated bio" }]);
     expect((await row()).revision).toBe(1);
+    expect((await db.query("SELECT operation_id FROM public.onboarding_operations")).rows)
+      .toHaveLength(1);
+  });
+
+  it("rejects operation-ID reuse with different intent", async () => {
+    await start();
+    const operationId = nextOperationId();
+    await advance(alice, 0, "interests", { displayName: "Alice" }, operationId);
+    await expect(advance(alice, 0, "interests", { displayName: "Mallory" }, operationId))
+      .rejects.toMatchObject({ code: "23505" });
+    expect((await db.query("SELECT display_name FROM public.profiles WHERE id=$1", [alice])).rows)
+      .toEqual([{ display_name: "Alice" }]);
+    expect(await row()).toMatchObject({ revision: 1, current_step: "interests" });
   });
 
   it("rejects malformed profile input without changing profile or onboarding state", async () => {
@@ -142,9 +167,8 @@ describe("versioned transactional onboarding migrations (disposable PGlite)", ()
       current_step: "personality",
       revision: 2,
       scratch: { displayName: "Alice", bio: "Bio", interests },
+      replayed: false,
     });
-
-
   });
 
   it("rejects duplicate, blank, oversized and non-string interests", async () => {
@@ -172,7 +196,7 @@ describe("versioned transactional onboarding migrations (disposable PGlite)", ()
     await advance(alice, 1, "personality", { interests: ["engineering"] });
     await advance(alice, 2, "experts", {});
     const done = await advance(alice, 3, "done", {});
-    expect(done).toMatchObject({ current_step: "done", revision: 4 });
+    expect(done).toMatchObject({ current_step: "done", revision: 4, replayed: false });
     expect(done.completed_at).toBeTruthy();
   });
 
@@ -183,24 +207,33 @@ describe("versioned transactional onboarding migrations (disposable PGlite)", ()
     expect(await row()).toMatchObject({ user_id: alice, current_step: "profile", revision: 0 });
   });
 
-  it("grants only the trusted server role access to onboarding mutation RPCs", async () => {
+  it("grants only the receipt-backed server mutation RPC", async () => {
     const grants = await db.query<{
       anonStart: boolean;
       authenticatedAdvance: boolean;
       serviceStart: boolean;
-      serviceAdvance: boolean;
+      legacyServiceAdvance: boolean;
+      serviceAdvanceV2: boolean;
+      serviceCanReadReceipts: boolean;
+      serviceCanWriteReceipts: boolean;
     }>(`
       SELECT
         has_function_privilege('anon','public.start_onboarding_v1(uuid)','EXECUTE') AS "anonStart",
-        has_function_privilege('authenticated','public.advance_onboarding_v1(uuid,bigint,text,jsonb)','EXECUTE') AS "authenticatedAdvance",
+        has_function_privilege('authenticated','public.advance_onboarding_v2(uuid,bigint,text,jsonb,uuid)','EXECUTE') AS "authenticatedAdvance",
         has_function_privilege('service_role','public.start_onboarding_v1(uuid)','EXECUTE') AS "serviceStart",
-        has_function_privilege('service_role','public.advance_onboarding_v1(uuid,bigint,text,jsonb)','EXECUTE') AS "serviceAdvance"
+        has_function_privilege('service_role','public.advance_onboarding_v1(uuid,bigint,text,jsonb)','EXECUTE') AS "legacyServiceAdvance",
+        has_function_privilege('service_role','public.advance_onboarding_v2(uuid,bigint,text,jsonb,uuid)','EXECUTE') AS "serviceAdvanceV2",
+        has_table_privilege('service_role','public.onboarding_operations','SELECT') AS "serviceCanReadReceipts",
+        has_table_privilege('service_role','public.onboarding_operations','INSERT') AS "serviceCanWriteReceipts"
     `);
     expect(grants.rows[0]).toEqual({
       anonStart: false,
       authenticatedAdvance: false,
       serviceStart: true,
-      serviceAdvance: true,
+      legacyServiceAdvance: false,
+      serviceAdvanceV2: true,
+      serviceCanReadReceipts: false,
+      serviceCanWriteReceipts: false,
     });
   });
 });
