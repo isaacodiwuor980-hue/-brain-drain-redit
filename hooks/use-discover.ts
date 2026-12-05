@@ -3,7 +3,7 @@
  */
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { getAuthToken } from "@/lib/auth-token";
+import { getVerifiedAuthToken } from "@/lib/verified-auth-token";
 import { useAuth } from "@/components/auth/AuthContext";
 import { env } from "@/lib/env";
 
@@ -25,20 +25,20 @@ export interface UserSearchResult {
 }
 
 function isGuest(user: { id?: string; uid?: string } | null | undefined): boolean {
-  const id = user?.id ?? user?.uid;
+  const id = user?.uid ?? user?.id;
   return !id || id.startsWith("guest-") || id.startsWith("guest:");
 }
 
 /** Phase 3 — users who follow the same topics, ranked by overlap. */
 export function useDiscoverByTopics(limit = 20) {
   const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
   const guest = isGuest(user);
   return useQuery<SuggestedUser[]>({
-    queryKey: ["discover", "by-topics", limit, user?.id],
+    queryKey: ["discover", "by-topics", limit, ownerId ?? "signed-out"],
     queryFn: async () => {
       if (guest) return [];
-      const token = await getAuthToken();
-      if (!token) return [];
+      const token = await getVerifiedAuthToken(ownerId);
       const res = await fetch(`/api/discover/by-topics?limit=${limit}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -55,13 +55,13 @@ export function useDiscoverByTopics(limit = 20) {
 /** Current user's follower count (gates the PeopleYouMayKnow widget). */
 export function useFollowerCount() {
   const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
   const guest = isGuest(user);
   return useQuery<number>({
-    queryKey: ["discover", "follower-count", user?.id],
+    queryKey: ["discover", "follower-count", ownerId ?? "signed-out"],
     queryFn: async () => {
       if (guest) return 0;
-      const token = await getAuthToken();
-      if (!token) return 0;
+      const token = await getVerifiedAuthToken(ownerId);
       const res = await fetch("/api/discover/follower-count", {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -78,6 +78,7 @@ export function useFollowerCount() {
 function useSetFollowState(following: boolean) {
   const queryClient = useQueryClient();
   const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
   const guest = isGuest(user);
   const mutation = useMutation({
     mutationFn: async (targetUserId: string) => {
@@ -85,8 +86,7 @@ function useSetFollowState(following: boolean) {
       if (!env.apiEnabled || !env.features.followingFeed) {
         throw new Error("Following is not enabled on this deployment.");
       }
-      const token = await getAuthToken();
-      if (!token) throw new Error("Not authenticated");
+      const token = await getVerifiedAuthToken(ownerId);
       const res = await fetch("/api/discover/follow", {
         method: "POST",
         headers: {
@@ -131,12 +131,12 @@ export function useUnfollowUser() {
 export function useFollowingUsers() {
   const { user } = useAuth();
   const guest = isGuest(user);
+  const ownerId = user?.uid ?? user?.id ?? null;
   const query = useQuery<UserSearchResult[]>({
-    queryKey: ["following", user?.uid ?? user?.id ?? "signed-out"],
+    queryKey: ["following", ownerId ?? "signed-out"],
     queryFn: async () => {
       if (guest) return [];
-      const token = await getAuthToken();
-      if (!token) throw new Error("Authentication required.");
+      const token = await getVerifiedAuthToken(ownerId);
       const response = await fetch("/api/discover/following", {
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
