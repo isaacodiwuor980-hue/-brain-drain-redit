@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Server } from "node:http";
-vi.mock("./lib/config", () => ({ config: { trustProxy: "false", corsOrigins: [], bodyLimit: "256kb", rateLimit: { windowMs: 60000, max: 60 }, redis: { url: "" }, frameAncestors: ["'self'"], nodeEnv: "test" } }));
+vi.mock("./lib/config", () => ({ config: { trustProxy: "true", corsOrigins: [], bodyLimit: "256kb", rateLimit: { windowMs: 60000, max: 60 }, redis: { url: "" }, frameAncestors: ["'self'"], nodeEnv: "test" } }));
 vi.mock("./lib/logger", () => ({ logger: { error: vi.fn() } }));
 vi.mock("pino-http", () => ({ default: () => (_req: unknown, _res: unknown, next: () => void) => next() }));
 vi.mock("./routes/index", async () => {
@@ -35,7 +35,7 @@ it("counts each search request once against the general read budget", async () =
 it("applies the stricter auth budget to post writes", async () => {
   const statuses: number[] = [];
   for (let index = 0; index < 21; index += 1) {
-    const response = await fetch(`${base}/api/posts`, { method: "POST" });
+    const response = await fetch(`${base}/api/posts`, { method: "POST", headers: { "x-forwarded-for": "203.0.113.10" } });
     statuses.push(response.status);
     if (index === 0) {
       expect(response.headers.get("x-ratelimit-limit")).toBe("20");
@@ -46,12 +46,12 @@ it("applies the stricter auth budget to post writes", async () => {
 });
 
 it("applies one tighter media budget across profile-image and Story uploads", async () => {
-  const first = await fetch(`${base}/api/me/profile-image/avatar`, { method: "POST" });
-  const second = await fetch(`${base}/api/me/profile-image/avatar`, { method: "POST" });
-  const third = await fetch(`${base}/api/me/profile-image/avatar`, { method: "POST" });
-  const fourth = await fetch(`${base}/api/stories/media`, { method: "POST" });
-  const fifth = await fetch(`${base}/api/stories/media`, { method: "POST" });
-  const sixth = await fetch(`${base}/api/me/profile-image/avatar`, { method: "POST" });
+  const first = await fetch(`${base}/api/me/profile-image/avatar`, { method: "POST", headers: { "x-forwarded-for": "203.0.113.11" } });
+  const second = await fetch(`${base}/api/me/profile-image/avatar`, { method: "POST", headers: { "x-forwarded-for": "203.0.113.11" } });
+  const third = await fetch(`${base}/api/me/profile-image/avatar`, { method: "POST", headers: { "x-forwarded-for": "203.0.113.11" } });
+  const fourth = await fetch(`${base}/api/stories/media`, { method: "POST", headers: { "x-forwarded-for": "203.0.113.11" } });
+  const fifth = await fetch(`${base}/api/stories/media`, { method: "POST", headers: { "x-forwarded-for": "203.0.113.11" } });
+  const sixth = await fetch(`${base}/api/me/profile-image/avatar`, { method: "POST", headers: { "x-forwarded-for": "203.0.113.11" } });
 
   expect([first.status, second.status, third.status, fourth.status, fifth.status]).toEqual([200, 200, 200, 200, 200]);
   expect(first.headers.get("x-ratelimit-limit")).toBe("5");
