@@ -4,6 +4,7 @@ import { config } from "../lib/config";
 import { SupabaseError, supabase } from "../lib/supabase";
 import { requireAuth } from "../middleware/auth";
 import { requireMappedIdentity } from "../middleware/identity-map";
+import { requireRecentAuthentication } from "../middleware/recent-auth";
 import { requireServerFeature } from "../middleware/server-feature-flag";
 
 const router: IRouter = Router();
@@ -223,6 +224,7 @@ for (const targetType of ["post", "comment"] as const) {
     featureGate,
     requireServerFeature("weighted_votes_v2"),
     requireAuth,
+    requireRecentAuthentication,
     requireMappedIdentity,
     (req, res) => {
       req.params.targetType = targetType;
