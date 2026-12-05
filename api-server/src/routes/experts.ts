@@ -16,6 +16,7 @@
  *   POST   /api/experts/:id/submit     -- move draft -> pending_review (owner)
  *   POST   /api/experts/:id/verify     -- admin: verify or reject (admin only)
  */
+import { randomUUID } from "node:crypto";
 import { Router, type IRouter } from "express";
 import { z } from "zod";
 import { supabase, SupabaseError } from "../lib/supabase";
@@ -39,11 +40,11 @@ function isAdmin(email: string | undefined, emailVerified: boolean | undefined):
 }
 
 const SubmitApplicationSchema = z.object({
-  displayName: z.string().min(1).max(100),
+  displayName: z.string().trim().min(1).max(100),
   avatarUrl: z.string().url().max(2000).optional(),
-  bio: z.string().max(2000).optional(),
-  expertise: z.string().min(1).max(100),
-  expertiseTags: z.array(z.string().min(1).max(50)).max(20).default([]),
+  bio: z.string().trim().max(2000).optional(),
+  expertise: z.string().trim().min(1).max(100),
+  expertiseTags: z.array(z.string().trim().min(1).max(50)).max(20).default([]),
   credentials: z.object({
     orcid: z.string().regex(/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/, "Invalid ORCID").optional(),
     licenseState: z.string().max(20).optional(),
@@ -99,8 +100,9 @@ router.post("/experts", requireAuth, requireMappedIdentity, async (req, res) => 
     });
 
     if (existing) {
-      res.status(409).json({
-        error: "Application already exists",
+      res.status(200).json({
+        ok: true,
+        existing: true,
         id: existing.id,
         status: existing.credential_status,
       });
@@ -108,7 +110,9 @@ router.post("/experts", requireAuth, requireMappedIdentity, async (req, res) => 
     }
 
     const input = parsed.data;
+    const id = randomUUID();
     const row = {
+      id,
       user_id: req.mappedUserId!,
       display_name: input.displayName,
       avatar_url: input.avatarUrl || null,
@@ -121,9 +125,34 @@ router.post("/experts", requireAuth, requireMappedIdentity, async (req, res) => 
     };
 
     await supabase.insert("experts", row);
-    res.status(201).json({ ok: true, status: "draft" });
+    res.status(201).json({ ok: true, existing: false, id, status: "draft" });
   } catch (error) {
     if (error instanceof SupabaseError) {
+      // The partial unique index protects against two simultaneous requests.
+      // Resolve a conflict to the winner's application instead of turning a
+      // safe duplicate retry into a failed onboarding step.
+      if (error.status === 409) {
+        try {
+          const existing = await supabase.getOne<{ id: string; credential_status: string }>("experts", {
+            select: "id,credential_status",
+            filters: {
+              user_id: `eq.${req.mappedUserId!}`,
+              credential_status: "in.(draft,pending_review,verified)",
+            },
+          });
+          if (existing) {
+            res.status(200).json({
+              ok: true,
+              existing: true,
+              id: existing.id,
+              status: existing.credential_status,
+            });
+            return;
+          }
+        } catch {
+          // Preserve the safe generic failure below.
+        }
+      }
       req.log?.error?.({ status: error.status }, "Expert application failed");
       res.status(502).json({ error: "Storage unavailable" });
       return;
