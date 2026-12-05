@@ -97,7 +97,10 @@ describe("public post attachment safety (mocked storage)", () => {
     const failed = await send();
     expect(failed.status).toBe(503);
     expect(JSON.stringify(await failed.json())).not.toContain("synthetic-upstream-secret");
-    expect((await send({ brainId: "a),injected" })).status).toBe(503);
+    // Malformed identifiers are rejected by the request schema before any
+    // database query; well-formed Brain IDs are still refused until access
+    // verification is implemented.
+    expect((await send({ brainId: "a),injected" })).status).toBe(400);
     expect(state.rpc).not.toHaveBeenCalled();
   });
 
