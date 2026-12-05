@@ -58,12 +58,12 @@ export const onboardingApi = {
   get: () => authedApi.get<OnboardingState>("/api/onboarding", { cache: "no-store" }),
 
   start: () =>
-    authedApi.post<{ ok: boolean; currentStep: OnboardingStep; existed: boolean }>("/api/onboarding/start"),
+    authedApi.post<{ ok: boolean; currentStep: OnboardingStep; existed: boolean; revision: number }>("/api/onboarding/start"),
 
-  advance: (step: OnboardingStep, scratch?: Record<string, unknown>) =>
-    authedApi.request<{ ok: boolean; currentStep: OnboardingStep }>(
+  advance: (step: OnboardingStep, expectedRevision: number, scratch: Record<string, unknown> = {}) =>
+    authedApi.request<{ ok: boolean; currentStep: OnboardingStep; revision: number }>(
       `/api/onboarding/step/${step}`,
-      { method: "PATCH", json: scratch ? { scratch } : {} },
+      { method: "PATCH", json: { expectedRevision, scratch } },
     ),
 };
 
