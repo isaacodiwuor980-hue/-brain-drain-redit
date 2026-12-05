@@ -40,7 +40,16 @@ vi.mock("../middleware/auth", () => ({
       res.status(401).json({ error: "Authentication required" });
       return;
     }
-    req.auth = { uid: subject, authTime: Math.floor(Date.now() / 1000) };
+    const syntheticAuthTime = req.header("x-synthetic-auth-time");
+    const authTime = syntheticAuthTime === "missing"
+      ? undefined
+      : syntheticAuthTime === null
+        ? Math.floor(Date.now() / 1000)
+        : Number(syntheticAuthTime);
+    req.auth = {
+      uid: subject,
+      ...(authTime === undefined ? {} : { authTime }),
+    };
     next();
   },
 }));
@@ -121,11 +130,13 @@ async function request(
   id = "post-1",
   user = "alice",
   body?: unknown,
+  authTime?: number | "missing",
 ) {
   const response = await fetch(`${baseUrl}/api/${target}/${encodeURIComponent(id)}/vote-state-v2`, {
     method,
     headers: {
       ...(user ? { "x-synthetic-user": user } : {}),
+      ...(authTime !== undefined ? { "x-synthetic-auth-time": String(authTime) } : {}),
       ...(body ? { "content-type": "application/json" } : {}),
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
@@ -204,6 +215,41 @@ describe("versioned weighted vote API (mocked Supabase HTTP boundary)", () => {
     expect(response.status).toBe(200);
     expect(body.status).toBe("needs_review");
     expect(body.reaction).toBeNull();
+  });
+
+  it("requires a Firebase sign-in within the last five minutes for vote writes", async () => {
+    const now = Math.floor(Date.now() / 1000);
+
+    const stale = await request("POST", "posts", "post-1", "alice", {
+      direction: "upvote", tier: "life", expectedRevision: 3, operationId: opId,
+    }, now - 301);
+    expect(stale.response.status).toBe(403);
+    expect(stale.body.error).toBe("Recent sign-in required");
+
+    const missing = await request("POST", "posts", "post-1", "alice", {
+      direction: "upvote", tier: "life", expectedRevision: 3, operationId: opId,
+    }, "missing");
+    expect(missing.response.status).toBe(403);
+    expect(missing.body.error).toBe("Recent sign-in required");
+
+    const future = await request("POST", "posts", "post-1", "alice", {
+      direction: "upvote", tier: "life", expectedRevision: 3, operationId: opId,
+    }, now + 1);
+    expect(future.response.status).toBe(403);
+    expect(future.body.error).toBe("Recent sign-in required");
+
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it("keeps own vote-state reads available to an authenticated but older session", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const result = await request("GET", "posts", "post-1", "alice", undefined, now - 301);
+    expect(result.response.status).toBe(200);
+    expect(state.rpc).toHaveBeenCalledWith("get_weighted_reaction_state", {
+      p_user_id: alice,
+      p_target_type: "post",
+      p_target_id: "post-1",
+    });
   });
 
   it("writes a selected tier using the mapped user, expected revision and idempotency key", async () => {
