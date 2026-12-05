@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS public.story_media_upload_registry (
   CONSTRAINT story_media_upload_owner_path_check CHECK (
     object_path ~ (
       '^' || owner_id::text ||
-      '/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(jpg|png|webp|gif|mp4|webm|pdf)$'
+      '/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp|gif|mp4|webm|pdf)$'
     )
   )
 );
@@ -55,7 +55,7 @@ BEGIN
   LOOP
     IF upload_row.object_path !~ (
       '^' || upload_row.owner_id::text ||
-      '/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(jpg|png|webp|gif|mp4|webm|pdf)$'
+      '/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp|gif|mp4|webm|pdf)$'
     ) THEN
       skipped_count := skipped_count + 1;
       CONTINUE;
