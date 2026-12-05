@@ -148,7 +148,7 @@ describe("atomic mentorship lifecycle migration (disposable PGlite)", () => {
   });
 
   it("permits the mentee to cancel an accepted request and records the revision", async () => {
-    const created = await createRequest();
+    const created = await createRequest("20000000-0000-4000-8000-000000000006");
     const id = String(created.id);
     await transition(bob, id, "accept", 0, "30000000-0000-4000-8000-000000000011");
     const cancelled = await transition(alice, id, "cancel", 1, "30000000-0000-4000-8000-000000000012");
