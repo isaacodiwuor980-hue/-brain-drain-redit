@@ -62,7 +62,18 @@ function renderMessageContent(content: string, onOpenBrain?: (brainId: string) =
 export function MessagesPage() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [newMessage, setNewMessage] = useState("");
-  const { conversations, messages: storedMessages, addConversation, addMessage, isShared, isLoadingConversations, messagingError } = useMessages(activeId || undefined);
+  const {
+    conversations,
+    messages: storedMessages,
+    addConversation,
+    addMessage,
+    isShared,
+    isLoadingConversations,
+    messagingError,
+    hasOlderMessages,
+    isLoadingOlderMessages,
+    loadOlderMessages,
+  } = useMessages(activeId || undefined);
   const { brains } = useDatabase();
   const [isNewChatOpen, setIsNewChatOpen] = useState(false);
   const [newChatUser, setNewChatUser] = useState("");
@@ -330,6 +341,19 @@ export function MessagesPage() {
             
             <ScrollArea className="flex-1 p-4">
               <div className="space-y-4">
+                {hasOlderMessages && (
+                  <div className="flex justify-center pb-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={isLoadingOlderMessages}
+                      onClick={() => { void loadOlderMessages(); }}
+                    >
+                      {isLoadingOlderMessages ? "Loading earlier messages…" : "Load earlier messages"}
+                    </Button>
+                  </div>
+                )}
                 {messages.map((msg) => {
                   const isMe = msg.isOwn ?? msg.senderId === "me";
                   return (
