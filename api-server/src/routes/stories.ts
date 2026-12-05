@@ -281,8 +281,11 @@ router.post(
   async (req, res) => {
     const secret = config.stories.cleanupSecret;
     const supplied = req.header("x-story-cleanup-secret") ?? "";
-    if (!secret) {
-      res.status(503).json({ error: "Story cleanup is not configured", code: "STORY_CLEANUP_NOT_CONFIGURED" });
+    // A scheduler secret is a bearer credential. Fail closed on short
+    // values so a typo or human-readable phrase cannot protect destructive
+    // Storage cleanup. Generate at least 32 random bytes.
+    if (!secret || Buffer.byteLength(secret, "utf8") < 32) {
+      res.status(503).json({ error: "Story cleanup is not securely configured", code: "STORY_CLEANUP_NOT_CONFIGURED" });
       return;
     }
     const expectedBytes = Buffer.from(secret, "utf8");
