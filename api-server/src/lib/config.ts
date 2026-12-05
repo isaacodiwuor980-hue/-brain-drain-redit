@@ -113,8 +113,9 @@ export const config = {
     windowMs: readInt("RATE_LIMIT_WINDOW_MS", 60_000),
     max: readInt("RATE_LIMIT_MAX", 60),
   },
-  // When set, the rate limiter uses Redis (shared across instances) with an
-  // in-memory fallback if Redis is unreachable. Unset → per-instance memory.
+  // When set, the rate limiter uses shared Redis counters across instances.
+  // In production, missing or unavailable Redis fails closed with HTTP 503;
+  // only development may fall back to per-instance in-memory counters.
   redis: {
     url: readString("REDIS_URL"),
   },
