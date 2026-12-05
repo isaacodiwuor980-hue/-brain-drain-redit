@@ -146,6 +146,7 @@ export const config = {
     followingEnabled: readBoolean("SUPABASE_FOLLOWING_ENABLED", false),
     sharedStoriesEnabled: readBoolean("SUPABASE_SHARED_STORIES_ENABLED", false),
     sharedMessagingEnabled: readBoolean("SUPABASE_SHARED_MESSAGING_ENABLED", false),
+    sharedHabitsEnabled: readBoolean("SUPABASE_SHARED_HABITS_ENABLED", false),
   },
 } as const;
 
