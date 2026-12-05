@@ -253,18 +253,8 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
           onNext={async () => {
             if (expertScratch) {
               try {
-                // Read the authoritative application first so retries and a
-                // resumed onboarding session do not create duplicate drafts.
-                let application = await expertsApi.me();
-                if (!application || application.credentialStatus === "rejected") {
-                  const created = await expertsApi.submit(expertScratch);
-                  application = {
-                    id: created.id,
-                    credentialStatus: created.status,
-                  } as ExpertApplicationInput & { id: string; credentialStatus: string };
-                }
-
-                if (application.credentialStatus === "draft") {
+                const application = await expertsApi.submit(expertScratch);
+                if (application.status === "draft") {
                   try {
                     await expertsApi.submitForReview(application.id);
                   } catch (submitError) {
@@ -275,7 +265,7 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
                       throw submitError;
                     }
                   }
-                } else if (application.credentialStatus !== "pending_review" && application.credentialStatus !== "verified") {
+                } else if (application.status !== "pending_review" && application.status !== "verified") {
                   throw new Error("The expert application is not ready for review.");
                 }
               } catch (err) {
@@ -526,7 +516,13 @@ function ExpertsStep({ scratch, setScratch, phase, onBack, onNext }: ExpertsStep
           </div>
         )}
 
-        <StepFooter phase={phase} onBack={onBack} onNext={onNext} nextLabel="Finish" />
+        <StepFooter
+          phase={phase}
+          onBack={onBack}
+          onNext={onNext}
+          nextLabel="Finish"
+          nextDisabled={enabled && (!scratch?.displayName.trim() || !scratch?.expertise.trim())}
+        />
       </CardContent>
     </Card>
   );
