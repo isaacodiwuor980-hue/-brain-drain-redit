@@ -3,6 +3,7 @@ import { idb } from "@/lib/db";
 import { trackEvent } from "@/lib/analytics";
 import { Conversation, Message } from "@/lib/types";
 import { useEffect, useMemo, useState } from "react";
+import { mergeMessageHistoryPages } from "@/lib/message-history";
 import { useAuth } from "@/components/auth/AuthContext";
 import { env } from "@/lib/env";
 import { isGuestUser } from "@/lib/user-data";
@@ -172,19 +173,13 @@ export function useMessages(activeConversationId?: string) {
     refetchInterval: isShared && activeConversationId ? 5_000 : false,
   });
 
-  const messages = useMemo(() => {
-    const unique = new Map<string, Message>();
-    for (const page of messagePages?.pages ?? []) {
-      for (const message of page.messages) unique.set(message.id, message);
-    }
-    // The latest query is merged last. It can add new arrivals without
-    // mutating the first historical page or invalidating older cursors.
-    if (isShared && latestMessagesPage) {
-      for (const message of latestMessagesPage.messages) unique.set(message.id, message);
-    }
-    return [...unique.values()].sort((a, b) =>
-      a.createdAt - b.createdAt || a.id.localeCompare(b.id));
-  }, [messagePages, latestMessagesPage, isShared]);
+  const messages = useMemo(
+    () => mergeMessageHistoryPages(
+      messagePages?.pages ?? [],
+      isShared ? latestMessagesPage : undefined,
+    ),
+    [messagePages, latestMessagesPage, isShared],
+  );
 
   const { mutateAsync: addConversation } = useMutation<Conversation, Error, CreateConversationInput>({
     mutationFn: async (input) => {
@@ -309,7 +304,7 @@ export function useMessages(activeConversationId?: string) {
     void seed().catch(() => undefined);
   }, [queryClient, ownerId, isShared, conversationsKey]);
 
-  const queryError = conversationsError ?? messagesError;
+  const queryError = conversationsError ?? messagesError ?? latestMessagesError;
   const messagingError = queryError instanceof Error ? queryError.message : null;
 
   return {
