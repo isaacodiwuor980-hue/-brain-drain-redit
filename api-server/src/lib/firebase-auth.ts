@@ -43,6 +43,8 @@ export interface VerifiedAuth {
   photoURL?: string;
   /** Verified Firebase auth_time in Unix seconds, when present and valid. */
   authTime?: number;
+  /** Server-returned Firebase account creation timestamp in milliseconds. */
+  accountCreatedAt?: number;
 }
 
 // Distinguish provider failures/configuration from malformed or revoked tokens.
@@ -52,6 +54,7 @@ export class FirebaseAuthConfigurationError extends Error {}
 interface CachedAccountStatus {
   disabled: boolean;
   validSince: number;
+  createdAt: number | null;
   expiresAt: number;
 }
 
@@ -148,7 +151,7 @@ async function fetchFirebaseAccountStatus(
     }
 
     const body = await response.json() as {
-      users?: Array<{ localId?: unknown; disabled?: unknown; validSince?: unknown }>;
+      users?: Array<{ localId?: unknown; disabled?: unknown; validSince?: unknown; createdAt?: unknown }>;
     };
     const user = Array.isArray(body?.users) && body.users.length === 1
       ? body.users[0]
@@ -170,7 +173,23 @@ async function fetchFirebaseAccountStatus(
       throw new FirebaseAuthUpstreamError("Firebase account status response is invalid");
     }
 
-    return { disabled: user.disabled, validSince };
+    const createdAtRaw = user.createdAt;
+    const createdAt = typeof createdAtRaw === "string" && /^\\d+$/.test(createdAtRaw)
+      ? Number(createdAtRaw)
+      : typeof createdAtRaw === "number" && Number.isSafeInteger(createdAtRaw)
+        ? createdAtRaw
+        : null;
+
+    return {
+      disabled: user.disabled,
+      validSince,
+      // Missing or malformed creation metadata must not break ordinary sign-in,
+      // but it cannot qualify an unmapped account for automatic provisioning.
+      createdAt: createdAt !== null && Number.isSafeInteger(createdAt) &&
+        createdAt > 0 && createdAt <= Date.now() + 5_000
+        ? createdAt
+        : null,
+    };
   } catch (error) {
     if (
       error instanceof FirebaseAuthUpstreamError ||
@@ -189,7 +208,7 @@ async function verifyFirebaseAccountStatus(
   token: string,
   uid: string,
   issuedAt: number,
-): Promise<void> {
+): Promise<number | null> {
   const now = Date.now();
   let status = accountStatusCache.get(uid);
 
@@ -223,6 +242,7 @@ async function verifyFirebaseAccountStatus(
   if (status.disabled || issuedAt < status.validSince) {
     throw new Error("Firebase ID token is revoked or the account is disabled");
   }
+  return status.createdAt;
 }
 
 async function refreshPublicKeys(): Promise<void> {
@@ -390,7 +410,8 @@ export async function verifyFirebaseToken(
 
   const verified = verifyClaims(decoded);
   if (config.firebase.checkRevoked === true) {
-    await verifyFirebaseAccountStatus(token, verified.uid, decoded.payload.iat);
+    const accountCreatedAt = await verifyFirebaseAccountStatus(token, verified.uid, decoded.payload.iat);
+    return accountCreatedAt === null ? verified : { ...verified, accountCreatedAt };
   }
   return verified;
 }
