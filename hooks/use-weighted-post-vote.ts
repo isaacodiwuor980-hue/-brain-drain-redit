@@ -10,6 +10,17 @@ import { useAuth } from "@/components/auth/AuthContext";
 import { useOnlineStatus } from "@/hooks/use-online-status";
 import { useToast } from "@/hooks/use-toast";
 
+/**
+ * A write can commit even when the client receives a timeout or upstream error.
+ * Re-read the caller's own state before allowing another choice after any
+ * uncertain outcome; never retry the write automatically.
+ */
+export function shouldReconcileWeightedVoteError(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return true;
+  return error.status === 0 || error.status === 408 || error.status === 409 ||
+    error.status === 429 || error.status >= 500;
+}
+
 export function weightedVoteQueryKey(
   ownerId: string | null,
   targetId: string,
@@ -81,12 +92,15 @@ export function useWeightedVoteTarget(targetType: WeightedVoteTargetType, target
       });
     },
     onError: (error) => {
-      if (error instanceof ApiError && error.status === 409) {
+      const reconcile = shouldReconcileWeightedVoteError(error);
+      if (reconcile) {
         void queryClient.invalidateQueries({ queryKey, exact: true });
       }
       toast({
-        title: "Vote not updated",
-        description: error instanceof Error ? error.message : "The server did not confirm the vote.",
+        title: reconcile ? "Checking vote status" : "Vote not updated",
+        description: reconcile
+          ? "The request may have reached the server. Your saved position will be checked before another choice."
+          : error instanceof Error ? error.message : "The server did not confirm the vote.",
         variant: "destructive",
       });
     },

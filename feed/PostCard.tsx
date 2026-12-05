@@ -88,7 +88,7 @@ export function PostCard({
   const { toast } = useToast();
   const offline = useOnlineStatus() === "offline";
   const weightedVote = useWeightedPostVote(post.id);
-  const votesEnabled = weightedVote.isAvailable && !offline;
+  const votesEnabled = weightedVote.isAvailable && !weightedVote.isFetching && !offline;
   const [, setLocation] = useLocation();
   const currentUserId = "me";
   const { profile, updateProfile } = useProfile();

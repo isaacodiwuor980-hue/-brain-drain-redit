@@ -54,7 +54,7 @@ function CommentVoteControls({ commentId }: { commentId: string }) {
   const [pendingDirection, setPendingDirection] = useState<WeightedVoteDirection | null>(null);
   const online = useOnlineStatus();
   const { user } = useAuth();
-  const gateEnabled = weightedPostVotingAvailable() && online === "online" && Boolean(user && !isGuestUser(user));
+  const gateEnabled = weightedPostVotingAvailable() && online === "online" && Boolean(user && !isGuestUser(user)) && !vote.isFetching;
   const vote = useWeightedCommentVote(commentId, dialogOpen);
   const current = vote.state?.reaction ?? null;
 
