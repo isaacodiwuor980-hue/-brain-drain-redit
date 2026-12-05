@@ -217,6 +217,7 @@ app.use("/api/feed-privacy", authLimiter);
 app.use([
   "/api/comments",
   "/api/conversations",
+  "/api/me/profile-image",
   "/api/stories",
   "/api/communities",
   "/api/v1/habits",
