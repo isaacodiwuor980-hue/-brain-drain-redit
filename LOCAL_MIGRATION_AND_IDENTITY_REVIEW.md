@@ -342,3 +342,36 @@ The weighted-vote migration `0024_versioned_two_step_weighted_reactions.sql` was
 The current TSRG feed route has a source-level false release constant in addition to false-by-default environment/database flags. Its status endpoint returns false, and current HTTP tests assert the route returns chronological order without querying vote aggregates/moderation/topic preference data. It is not a validated truth-ranking or anti-Sybil system.
 
 No connected-project authorization catalog, table rows, secrets or live application behavior were inspected in this continuation. `supabase/rehearsals/authorization_audit_readonly.sql` is prepared for a separately authorized read-only catalog inventory; it remains unexecuted. A real release still requires approved isolated Supabase testing with distinct identities/roles, independent concurrent sessions, migration-chain application, backup and isolated restore, and reconciliation of all historical external writers/functions/triggers/jobs.
+
+
+## 2026-12-06 — read-only Supabase staging reconciliation
+
+This addendum supersedes earlier statements that no staging catalog was inspected. The separate project `BRAIN-DRAIN-STAGING` (`gscuwaoyipuujkbvdefr`) was inspected using migration metadata, table/column metadata, read-only catalog SQL and Supabase advisors. No user rows, secrets, auth credentials or storage objects were read. No DDL, DML, migration, deployment or feature-flag change was performed.
+
+### Staging migration ledger
+
+The staging ledger includes the repository migration chain through the Story/Message foundation: 0024 weighted reactions, 0028 UUID-native follow graph, 0041–0043 onboarding, 0054 idempotent messages, 0055 profile media, 0056 Story/Brain visibility atomicity and 0057 message history keyset index (the latter two are recorded under descriptive names without numeric prefixes). It does **not** contain release-branch migrations 0058–0063.
+
+The live staging `public.user_follows.follower_id` and `following_id` columns are both UUID, matching migration 0028 and the precondition in 0062. This removes the specific text-vs-UUID blocker for staging only; it does not establish the production project's schema.
+
+### Effective staging privileges and legacy writers
+
+Read-only catalog checks established:
+
+- The audited server-owned tables have RLS enabled. `anon` and `authenticated` have no direct SELECT/INSERT/UPDATE privileges on the sampled tables. The service role retains broad table privileges on `brains`, `brain_nodes`, `conversations`, `messages`, `mentors`, `experts` and other server-owned objects, consistent with the API-only model but requiring every server path to enforce identity/ownership.
+- `save_brain_atomic(uuid,jsonb,jsonb)` is still executable by `service_role`; migration 0061 has not been applied.
+- `advance_onboarding_v1(uuid,bigint,text,jsonb)` is still executable by `service_role`; migration 0059 has not been applied.
+- `preview_reaction_state(uuid,text,text)` is still executable by `service_role`, and `tiered_post_votes` still grants service-role SELECT/INSERT/UPDATE. `toggle_weighted_reaction` exists but is not executable by service_role. This is an applied-migration immutability issue: migration 0024 is already recorded in staging, so later edits to the source 0024 file do not re-run there.
+- The new mentorship lifecycle RPCs, receipt-backed onboarding RPC, membership-locked history/list RPCs and deterministic DM creation RPC are absent from staging. The current shared feature flags returned by the catalog are all false, including weighted voting and TSRG-related flags.
+
+### Forward migration required for weighted vote cutover
+
+Added `0063_reassert_weighted_vote_legacy_revocations.sql` after observing the stale staging grants. It conditionally revokes all execution privileges on known legacy preview/toggle/setter functions and all privileges on `tiered_post_votes` from PUBLIC, anon, authenticated and service_role, while preserving the table and all legacy rows. Added `api-server/src/routes/weighted-vote-upgrade-revocation.migration.test.ts`, which seeds a staging-like old function/table privilege state, applies 0063 in disposable PGlite, verifies the old paths are no longer executable/writable and verifies the legacy row remains intact.
+
+Do not apply 0058–0063 until the staging backup/restore checkpoint, complete migration ordering, current object definitions and a rollback plan are independently reviewed. After any approved application, re-query effective grants/functions and verify the expected rows and feature gates before testing with isolated accounts. Do not enable weighted voting or TSRG as part of migration application.
+
+### Supabase advisor observations
+
+The staging security advisor reports 31 INFO-level `rls_enabled_no_policy` findings. These include server-only tables with RLS enabled and no client policies; the sampled browser roles have no direct table privileges, so this notice is not by itself evidence of public access. Still review table grants and service-role routes as a single authorization boundary. The performance advisor reports two unindexed foreign keys (`communities.created_by`, `habits.reviewer_id`) and 47 unused indexes. The unused-index findings are not actionable on low-traffic staging without production query telemetry. Health advisor returned no findings.
+
+The connected application database project's migration-list and table-metadata calls timed out. Its migration ledger, effective grants, policies, function definitions and current data state therefore remain **unverified**. No production conclusion may be inferred from staging.
