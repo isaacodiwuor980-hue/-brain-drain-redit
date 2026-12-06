@@ -18,7 +18,15 @@ describe("onboarding RPC-only write migration", () => {
         CREATE TABLE public.onboarding(
           user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
           current_step text NOT NULL DEFAULT 'profile',
-          revision bigint NOT NULL DEFAULT 0
+          profile_completed_at timestamptz,
+          interests_completed_at timestamptz,
+          personality_completed_at timestamptz,
+          experts_completed_at timestamptz,
+          completed_at timestamptz,
+          scratch jsonb NOT NULL DEFAULT '{}'::jsonb,
+          revision bigint NOT NULL DEFAULT 0,
+          created_at timestamptz NOT NULL DEFAULT now(),
+          updated_at timestamptz NOT NULL DEFAULT now()
         );
         ALTER TABLE public.onboarding ENABLE ROW LEVEL SECURITY;
         INSERT INTO auth.users(id) VALUES ('${alice}'), ('${bob}');
