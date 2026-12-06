@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { readFile } from "node:fs/promises";
 
@@ -57,8 +57,14 @@ describe("forward weighted-vote revocation for projects that already applied mig
         table_select: boolean;
         table_insert: boolean;
         table_update: boolean;
+        anon_table_select: boolean;
+        auth_table_insert: boolean;
         preview_execute: boolean;
+        anon_preview_execute: boolean;
+        auth_preview_execute: boolean;
         toggle_execute: boolean;
+        anon_toggle_execute: boolean;
+        auth_toggle_execute: boolean;
         old_setter_execute: boolean;
         experimental_execute: boolean;
       }>(`
@@ -66,8 +72,14 @@ describe("forward weighted-vote revocation for projects that already applied mig
           has_table_privilege('service_role','public.tiered_post_votes','SELECT') AS table_select,
           has_table_privilege('service_role','public.tiered_post_votes','INSERT') AS table_insert,
           has_table_privilege('service_role','public.tiered_post_votes','UPDATE') AS table_update,
+          has_table_privilege('anon','public.tiered_post_votes','SELECT') AS anon_table_select,
+          has_table_privilege('authenticated','public.tiered_post_votes','INSERT') AS auth_table_insert,
           has_function_privilege('service_role','public.preview_reaction_state(uuid,text,text)','EXECUTE') AS preview_execute,
+          has_function_privilege('anon','public.preview_reaction_state(uuid,text,text)','EXECUTE') AS anon_preview_execute,
+          has_function_privilege('authenticated','public.preview_reaction_state(uuid,text,text)','EXECUTE') AS auth_preview_execute,
           has_function_privilege('service_role','public.toggle_weighted_reaction(uuid,text,text,text,text)','EXECUTE') AS toggle_execute,
+          has_function_privilege('anon','public.toggle_weighted_reaction(uuid,text,text,text,text)','EXECUTE') AS anon_toggle_execute,
+          has_function_privilege('authenticated','public.toggle_weighted_reaction(uuid,text,text,text,text)','EXECUTE') AS auth_toggle_execute,
           has_function_privilege('service_role','public.set_tiered_post_vote(text,text,text,text)','EXECUTE') AS old_setter_execute,
           has_function_privilege('service_role','public.experimental_set_vote_two_step(text,text,text,bigint,uuid)','EXECUTE') AS experimental_execute
       `);
@@ -75,8 +87,14 @@ describe("forward weighted-vote revocation for projects that already applied mig
         table_select: false,
         table_insert: false,
         table_update: false,
+        anon_table_select: false,
+        auth_table_insert: false,
         preview_execute: false,
+        anon_preview_execute: false,
+        auth_preview_execute: false,
         toggle_execute: false,
+        anon_toggle_execute: false,
+        auth_toggle_execute: false,
         old_setter_execute: false,
         experimental_execute: false,
       });
