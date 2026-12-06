@@ -79,3 +79,16 @@ The current weighted-vote migration was extended after tracing the older SQL def
 - `api-server/src/routes/weighted-votes.migration.test.ts` now constructs synthetic legacy preview/setter functions and a `tiered_post_votes` table with service-role grants before applying 0024. It asserts the legacy RPCs and direct service-role table access are no longer executable.
 - Remaining known legacy primitives in 0007/0008 and 0019 (post toggle/set, weighted toggle) are still conditionally revoked by migration 0024; direct writes to `public.reactions` are revoked from service_role and browser roles. The v2 read/write RPCs are the only intended service-role reaction access path.
 - **Validation pending:** these new assertions require exact-head CI. The migration has not been applied to any shared/live database. Any deployed SQL object not represented by the repository migration chain remains outside this source inventory; inspect actual catalog/function signatures before production activation.
+
+
+## 2026-12-06 — read-only staging catalog reconciliation
+
+A read-only metadata review was performed against the separate `BRAIN-DRAIN-STAGING` Supabase project. No user rows were selected or changed, and no migration or feature flag was applied.
+
+- Staging's migration ledger already contains `0024_versioned_two_step_weighted_reactions`. Its deployed catalog still has `preview_reaction_state(uuid,text,text)` executable by `service_role`, and `tiered_post_votes` still grants service-role SELECT/INSERT/UPDATE. This proves that the later edits made to the source file `0024` do not repair a project where that migration was already applied.
+- Added forward migration `0063_reassert_weighted_vote_legacy_revocations.sql`. It conditionally revokes the legacy preview/toggle/setter functions and all direct privileges on `tiered_post_votes` from PUBLIC, anon, authenticated and service_role. It preserves the table and existing rows. A new disposable PGlite upgrade-path test seeds the exact legacy table/function grants and verifies the revocations and row preservation.
+- Staging's `weighted_votes_v2`, all TSRG flags, and the shared feature flags inspected are false. Browser roles have no direct table privileges on the audited server-owned tables. The v2 functions are currently service-role-only, but the legacy preview and tiered table path above remain a cutover gap until migration 0063 is applied and verified.
+- The legacy `toggle_weighted_reaction` function is present but no longer executable by service_role in staging. The preview function is still executable, and the tiered table remains writable by service_role.
+- Do not apply 0063 or enable voting until a verified staging backup/restore checkpoint and migration review are complete. After application, re-query function/table grants and confirm old rows remain unchanged; then test through two isolated identities and concurrent database sessions.
+
+This is a staging-only catalog observation, not a production statement. The application database project's migration-list and table-metadata requests timed out during this review, so its deployed state remains unverified.
