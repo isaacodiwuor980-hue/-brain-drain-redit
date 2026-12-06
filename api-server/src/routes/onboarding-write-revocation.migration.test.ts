@@ -23,6 +23,9 @@ describe("onboarding RPC-only write migration", () => {
         ALTER TABLE public.onboarding ENABLE ROW LEVEL SECURITY;
         INSERT INTO auth.users(id) VALUES ('${alice}'), ('${bob}');
         GRANT ALL ON TABLE public.onboarding TO service_role;
+        GRANT SELECT (revision) ON TABLE public.onboarding TO anon;
+        GRANT UPDATE (scratch) ON TABLE public.onboarding TO authenticated;
+        GRANT INSERT (user_id) ON TABLE public.onboarding TO service_role;
 
         CREATE FUNCTION public.start_onboarding_v1(p_user_id uuid)
         RETURNS void
@@ -75,6 +78,9 @@ describe("onboarding RPC-only write migration", () => {
         service_truncate: boolean;
         anon_select: boolean;
         auth_select: boolean;
+        anon_column_select: boolean;
+        auth_column_update: boolean;
+        service_column_insert: boolean;
         service_start_execute: boolean;
         service_advance_execute: boolean;
         anon_start_execute: boolean;
@@ -88,6 +94,9 @@ describe("onboarding RPC-only write migration", () => {
           has_table_privilege('service_role','public.onboarding','TRUNCATE') AS service_truncate,
           has_table_privilege('anon','public.onboarding','SELECT') AS anon_select,
           has_table_privilege('authenticated','public.onboarding','SELECT') AS auth_select,
+          has_column_privilege('anon','public.onboarding','revision','SELECT') AS anon_column_select,
+          has_column_privilege('authenticated','public.onboarding','scratch','UPDATE') AS auth_column_update,
+          has_column_privilege('service_role','public.onboarding','user_id','INSERT') AS service_column_insert,
           has_function_privilege('service_role','public.start_onboarding_v1(uuid)','EXECUTE') AS service_start_execute,
           has_function_privilege('service_role','public.advance_onboarding_v2(uuid,bigint,text,jsonb,uuid)','EXECUTE') AS service_advance_execute,
           has_function_privilege('anon','public.start_onboarding_v1(uuid)','EXECUTE') AS anon_start_execute,
@@ -101,6 +110,9 @@ describe("onboarding RPC-only write migration", () => {
         service_truncate: false,
         anon_select: false,
         auth_select: false,
+        anon_column_select: false,
+        auth_column_update: false,
+        service_column_insert: false,
         service_start_execute: true,
         service_advance_execute: true,
         anon_start_execute: false,
