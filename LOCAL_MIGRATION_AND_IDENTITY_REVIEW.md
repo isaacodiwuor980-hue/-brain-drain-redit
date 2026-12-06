@@ -379,3 +379,15 @@ Do not apply 0058–0063 until the staging backup/restore checkpoint, complete m
 The staging security advisor reports 31 INFO-level `rls_enabled_no_policy` findings. These include server-only tables with RLS enabled and no client policies; the sampled browser roles have no direct table privileges, so this notice is not by itself evidence of public access. Still review table grants and service-role routes as a single authorization boundary. The performance advisor reports two unindexed foreign keys (`communities.created_by`, `habits.reviewer_id`) and 47 unused indexes. The unused-index findings are not actionable on low-traffic staging without production query telemetry. Health advisor returned no findings.
 
 The connected application database project's migration-list and table-metadata calls timed out. Its migration ledger, effective grants, policies, function definitions and current data state therefore remain **unverified**. No production conclusion may be inferred from staging.
+
+
+### Additional staging policy and trigger inventory
+
+The sampled staging policies include owner-scoped profile updates; public-read/owner-write posts and comments; public-or-owner Brain reads with author-only Brain writes; participant-scoped conversation/message reads; and self-scoped onboarding reads/updates. The `conversation_participants` read policy uses `private.is_current_user_conversation_participant(text)`. Although some policies are declared for `public`, the sampled `anon` and `authenticated` roles have no direct table privileges on the inspected server-owned tables, and the API-only schema boundary remains the intended path.
+
+The sampled non-internal triggers on the core tables are:
+- `comments_count_sync` -> `update_post_comment_count()` (SECURITY DEFINER)
+- `posts_tombstone_creation_receipt` -> `tombstone_deleted_post_v1()` (SECURITY DEFINER)
+- timestamp-maintenance triggers on profiles, brains, experts, mentors and onboarding (SECURITY INVOKER)
+
+No trigger was found on `reactions` or `tiered_post_votes` in this sampled inventory. This is not a complete inventory of every schema, extension, scheduled job, Edge Function or external service. The comment-count and tombstone trigger definitions still require code-level review before production sign-off.
