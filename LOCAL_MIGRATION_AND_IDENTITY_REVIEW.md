@@ -391,3 +391,8 @@ The sampled non-internal triggers on the core tables are:
 - timestamp-maintenance triggers on profiles, brains, experts, mentors and onboarding (SECURITY INVOKER)
 
 No trigger was found on `reactions` or `tiered_post_votes` in this sampled inventory. This is not a complete inventory of every schema, extension, scheduled job, Edge Function or external service. The comment-count and tombstone trigger definitions still require code-level review before production sign-off.
+
+
+### Application follow-graph incompatibility — historical evidence
+
+The historical `LIVE_SCHEMA_SNAPSHOT.md` records the application database's `user_follows` as TEXT `follower_id` / `followee_id`, alongside a separate UUID `follows` table. This differs from staging, where `user_follows` has UUID `follower_id` / `following_id`. The current application database is hibernated and its present catalog could not be refreshed. Migration 0062 checks for UUID `follower_id` and `following_id` and aborts if either is missing or not UUID; therefore it must be expected to stop against the historical application schema. Do not cast Firebase subjects, rename columns, merge the two graphs or infer row correspondence. Resolve ownership, semantics, foreign keys, triggers and the source of truth with a separately reviewed forward migration before enabling follow writes or DM creation.
