@@ -135,7 +135,7 @@ router.get("/me", (_req, res, next) => {
 router.get("/me/profile", (_req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
   next();
-}, requireAuth, mappedIdentity(401), async (req, res) => {
+}, requireAuth, mappedIdentity(), async (req, res) => {
   if (!supabase.isConfigured()) {
     res.status(503).json({ error: "Profile service unavailable" });
     return;
