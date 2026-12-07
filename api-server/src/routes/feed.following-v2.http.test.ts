@@ -52,7 +52,7 @@ describe("following v2 prototype (unmounted synthetic fixture)", () => {
     expect(first.body.posts[0].tags).toEqual([]); expect(first.body.posts[0].userReactions).toBeUndefined();
     const second = await get("bob"); expect(second.body.posts).toEqual([]); expect(db.get.mock.calls.filter(call => call[0] === "posts")).toHaveLength(1);
   });
-  it("rejects malformed follows and fails closed on lookup or mapping failures", async () => {
+  it("rejects malformed follows and fails closed on follow-list storage failures", async () => {
     db.get.mockResolvedValueOnce([{ following_id: 'bad")' }]); expect((await get("alice")).res.status).toBe(502); expect(db.get.mock.calls.filter(call => call[0] === "posts")).toHaveLength(0);
     db.get.mockRejectedValueOnce(new Error("private details")); const result = await get("alice"); expect(result.res.status).toBe(503); expect(JSON.stringify(result.body)).not.toContain("private");
   });
