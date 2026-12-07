@@ -268,8 +268,10 @@ async function refreshSession(): Promise<SupabaseAuthSession | null> {
         sessionGeneration += 1;
         currentSession = latest;
         emit(accountChanged ? "SIGNED_IN" : "TOKEN_REFRESHED", latest);
-        if (latest.expires_at > Math.floor(Date.now() / 1000) + REFRESH_SKEW_SECONDS) return latest;
-        return refreshSession();
+        // Return the newer session rather than recursively calling
+        // refreshSession() while this operation still owns refreshInFlight.
+        // A subsequent getSession() can refresh it if it remains near expiry.
+        return latest;
       }
 
       sessionGeneration += 1;
