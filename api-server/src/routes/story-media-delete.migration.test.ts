@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { readFile } from "node:fs/promises";
 
@@ -49,14 +49,22 @@ beforeAll(async () => {
     GRANT ALL ON public.story_media_upload_registry, public.story_media_cleanup_jobs
       TO service_role;
 
-    INSERT INTO public.story_media_upload_registry(upload_id, owner_id, object_path)
-    VALUES ('${uploadId}', '${ownerId}', '${objectPath}');
   `);
   await db.exec(await readFile(
     "supabase/migrations/0065_queue_unpublished_story_media_deletes.sql",
     "utf8",
   ));
 }, 30_000);
+
+beforeEach(async () => {
+  await db.exec(`
+    DELETE FROM public.stories;
+    DELETE FROM public.story_media_cleanup_jobs;
+    DELETE FROM public.story_media_upload_registry;
+    INSERT INTO public.story_media_upload_registry(upload_id, owner_id, object_path)
+    VALUES ('${uploadId}', '${ownerId}', '${objectPath}');
+  `);
+});
 
 afterAll(async () => {
   await db?.close();
