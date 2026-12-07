@@ -1,3 +1,4 @@
+import express from "express";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Server } from "node:http";
 vi.mock("./lib/config", () => ({ config: { trustProxy: "true", corsOrigins: [], bodyLimit: "256kb", rateLimit: { windowMs: 60000, max: 60 }, redis: { url: "" }, frameAncestors: ["'self'"], nodeEnv: "test" } }));
