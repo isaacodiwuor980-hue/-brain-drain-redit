@@ -8,51 +8,51 @@ This is the current release-status source of truth. Older audit documents remain
 
 ## Repository and CI state
 
-- Actual GitHub default branch: \`arena/7af7488e-brain-drain-redit\` (not \`main\`).
-- Default-branch head before this documentation update: \`69244a9b273a9f3e67eebb90a39a451a48cf41bc\`.
+- Actual GitHub default branch: `arena/7af7488e-brain-drain-redit` (not `main`).
+- Default-branch head before this documentation update: `69244a9b273a9f3e67eebb90a39a451a48cf41bc`.
 - PR #18 (Supabase Auth-only release integration), PR #19 (release verification and current Supabase checklist) and PR #20 (Settings/Circles discovery navigation) are merged.
 - PR #19 CI run [47841470698](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/47841470698): lint, typecheck, unit/integration tests, dependency audit, production build, Chromium/Firefox/WebKit E2E and Docker build/runtime smoke all passed. Deployment was skipped.
 - PR #20 CI run [47842690950](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/47842690950): lint, typecheck, unit/integration tests, dependency audit, production build, Chromium/Firefox/WebKit E2E and Docker build/runtime smoke all passed. Deployment was skipped.
-- The default-branch CI run for head \`69244a9b273a9f3e67eebb90a39a451a48cf41bc\` was still pending at the time of this update. Do not label that exact head green until its run completes.
+- The default-branch CI run for head `69244a9b273a9f3e67eebb90a39a451a48cf41bc` was still pending at the time of this update. Do not label that exact head green until its run completes.
 
 ## Active architecture and feature decisions
 
 - Supabase Auth is the sole active authentication provider. The browser uses Supabase sessions (email/password and Google OAuth with PKCE). The API verifies Supabase access tokens and uses the verified Supabase UUID as canonical ownership ID.
-- The active identity helper validates and returns that Supabase UUID; it does not query \`user_identity_map\`.
+- The active identity helper validates and returns that Supabase UUID; it does not query `user_identity_map`.
 - Firebase SDK/auth is not in the active app request path. Historical Firebase SQL and identity objects remain in the database for compatibility traceability; do not drop them until the primary database and ownership inventory are verified.
 - Stories, nested comments and weighted reactions have code foundations with server-owned APIs, idempotency/versioning and tests. Their live shared-feature flags remain off.
 - The weighted reaction tiers remain Mouth 0, Lunch 1/3, House 2/3 and Life 1. They are not a truth verdict or a calibrated trust score.
 - Circles are the interest/discovery destination. The static Popular Topics sidebar has been replaced by an Explore Circles shortcut. Find Friends now opens Settings. Phone/Gmail matching remains paused. Topic rows/IDs remain internal post-classification and foreign-key metadata; they were not deleted.
-- Live TSRG remains hard-disabled by \`TSRG_LIVE_RELEASE_APPROVED = false\` in \`api-server/src/routes/feed.ts\`. Environment/database flags cannot override this source interlock. No automatic points, stakes, refunds or truth rewards are enabled.
+- Live TSRG remains hard-disabled by `TSRG_LIVE_RELEASE_APPROVED = false` in `api-server/src/routes/feed.ts`. Environment/database flags cannot override this source interlock. No automatic points, stakes, refunds or truth rewards are enabled.
 
 ## Supabase staging audit — 7 December 2026
 
-**Audited project:** \`BRAIN-DRAIN-STAGING\`, project ref \`gscuwaoyipuujkbvdefr\`, region \`eu-west-1\`, status \`ACTIVE_HEALTHY\`.
+**Audited project:** `BRAIN-DRAIN-STAGING`, project ref `gscuwaoyipuujkbvdefr`, region `eu-west-1`, status `ACTIVE_HEALTHY`.
 
 ### Verified schema and grants
 
-- The public schema contains 58 tables. Key Auth-owned records use UUID foreign keys to \`auth.users\`; \`profiles.id\`, \`posts.user_id\`, \`comments.user_id\`, \`stories.user_id\`, \`reactions.user_id\`, and the weighted-vote owner columns use the Supabase UUID model.
-- The inspected public tables have RLS enabled. \`anon\` and \`authenticated\` have no public-schema USAGE and no direct public-table grants; \`service_role\` has the server grants. This is an API-only access design. The Supabase advisor reports 33 RLS-enabled tables without policies; in this project those are not browser-accessible through the public schema grants. Keep this grant boundary intact.
-- The public view \`posts_with_counts\` has \`security_invoker=true\` and only service-role grants.
-- The schema grants inspected show public-schema USAGE is false for \`anon\` and \`authenticated\`; the application uses the server API rather than direct browser table access.
-- The \`profile-media\` bucket is public-read, capped at 2 MiB and limited to JPEG/PNG/WebP. Authenticated upload/update/delete policies constrain object paths to the caller's Supabase UUID folder.
-- The \`stories-media\` bucket is private, capped at 10 MiB, and allows JPEG/PNG/WebP/GIF/MP4/WebM/PDF. The server uses signed URLs and service-role Storage calls; no direct browser Storage policy is present for this bucket.
-- All 19 server feature flags inspected are false, including \`shared_posts_v1\`, \`shared_comments_v1\`, \`shared_stories_v1\`, \`following_feed_v1\`, \`weighted_votes_v2\` and \`tsrg_live_v1\`.
-- \`public.user_identity_map\` exists for historical compatibility and contains zero rows. \`public.provision_firebase_identity(text)\` remains as a historical SECURITY DEFINER function; its EXECUTE privilege is service-role only. The active API does not call it.
+- The public schema contains 58 tables. Key Auth-owned records use UUID foreign keys to `auth.users`; `profiles.id`, `posts.user_id`, `comments.user_id`, `stories.user_id`, `reactions.user_id`, and the weighted-vote owner columns use the Supabase UUID model.
+- The inspected public tables have RLS enabled. `anon` and `authenticated` have no public-schema USAGE and no direct public-table grants; `service_role` has the server grants. This is an API-only access design. The Supabase advisor reports 33 RLS-enabled tables without policies; in this project those are not browser-accessible through the public schema grants. Keep this grant boundary intact.
+- The public view `posts_with_counts` has `security_invoker=true` and only service-role grants.
+- The schema grants inspected show public-schema USAGE is false for `anon` and `authenticated`; the application uses the server API rather than direct browser table access.
+- The `profile-media` bucket is public-read, capped at 2 MiB and limited to JPEG/PNG/WebP. Authenticated upload/update/delete policies constrain object paths to the caller's Supabase UUID folder.
+- The `stories-media` bucket is private, capped at 10 MiB, and allows JPEG/PNG/WebP/GIF/MP4/WebM/PDF. The server uses signed URLs and service-role Storage calls; no direct browser Storage policy is present for this bucket.
+- All 19 server feature flags inspected are false, including `shared_posts_v1`, `shared_comments_v1`, `shared_stories_v1`, `following_feed_v1`, `weighted_votes_v2` and `tsrg_live_v1`.
+- `public.user_identity_map` exists for historical compatibility and contains zero rows. `public.provision_firebase_identity(text)` remains as a historical SECURITY DEFINER function; its EXECUTE privilege is service-role only. The active API does not call it.
 - Staging preflight counted zero Auth users, Stories, story upload-registry entries, cleanup jobs and Storage objects. Real signup/OAuth and two-account authorization tests have therefore not yet been performed.
 
 ### Migration 0065 applied to staging only
 
-- Repository source migration: \`supabase/migrations/0065_queue_unpublished_story_media_deletes.sql\`.
+- Repository source migration: `supabase/migrations/0065_queue_unpublished_story_media_deletes.sql`.
 - It was absent from the staging migration ledger at preflight. Its schema prerequisites were present, the target RPC was absent, and the staging project had no Auth users, Stories, upload records, cleanup jobs or Storage objects.
-- The additive function was applied to \`BRAIN-DRAIN-STAGING\` only. The staging migration ledger now records version \`20261207144120\`, name \`queue_unpublished_story_media_deletes\`.
-- Post-apply verification confirmed the RPC exists, is SECURITY DEFINER with search path \`pg_catalog, public\`, and has EXECUTE privileges \`anon=false\`, \`authenticated=false\`, \`service_role=true\`.
-- This migration queues owner-scoped unpublished media for the existing cleanup outbox. It does not delete Storage objects synchronously. The feature remains disabled because \`shared_stories_v1\` is false.
+- The additive function was applied to `BRAIN-DRAIN-STAGING` only. The staging migration ledger now records version `20261207144120`, name `queue_unpublished_story_media_deletes`.
+- Post-apply verification confirmed the RPC exists, is SECURITY DEFINER with search path `pg_catalog, public`, and has EXECUTE privileges `anon=false`, `authenticated=false`, `service_role=true`.
+- This migration queues owner-scoped unpublished media for the existing cleanup outbox. It does not delete Storage objects synchronously. The feature remains disabled because `shared_stories_v1` is false.
 - The repository migration numbering and live ledger names are not a guaranteed one-to-one sequence. Compare migration contents and live definitions; never replay the repository migration set wholesale.
 
 ### Primary Supabase project
 
-The separate primary project \`BRAIN DRAIN REDIT\` (\`reemwkxwtchqsjjmtjuh\`) was not modified. Database inspection attempts returned a Supabase hibernation error. Do not infer its migration ledger/schema from the staging project and do not wake or migrate it as part of this verification.
+The separate primary project `BRAIN DRAIN REDIT` (`reemwkxwtchqsjjmtjuh`) was not modified. Database inspection attempts returned a Supabase hibernation error. Do not infer its migration ledger/schema from the staging project and do not wake or migrate it as part of this verification.
 
 ## Remaining release blockers
 
@@ -84,7 +84,7 @@ Keep live TSRG disabled. Its current baseline is experimental and does not yet p
 
 - PRs #18, #19 and #20 are merged into the actual default branch.
 - Older Firebase social/weighted-voting/Stories/comment branches are divergent and conflict with the Supabase Auth-only architecture. Do not merge them wholesale.
-- \`main\` is not the default branch and has diverged substantially. Do not merge it wholesale.
+- `main` is not the default branch and has diverged substantially. Do not merge it wholesale.
 - Keep topic metadata and historical identity SQL until the primary environment has been reconciled.
 
 ## Safe completion order
