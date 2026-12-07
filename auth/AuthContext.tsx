@@ -652,9 +652,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           <div className="mx-auto max-w-screen-xl">
             <p className="text-sm font-semibold">Secure account linking required</p>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              Your Firebase sign-in succeeded, but this account is not linked to a verified Brain Drain data identity yet.
-              Shared features that require that link remain unavailable. We will not guess account ownership or match accounts by email.
-              Your local data is not deleted.
+              Your Firebase sign-in succeeded, but this account has no verified link to a Brain Drain data identity.
+              Shared features that require that link remain unavailable. A secure account-linking and recovery process is not yet available in the app;
+              we will not guess ownership or match accounts by email. This notice does not delete local data on this device.
             </p>
           </div>
         </div>
