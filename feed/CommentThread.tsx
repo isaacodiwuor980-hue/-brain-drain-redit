@@ -406,6 +406,11 @@ export function CommentThread({
           <div className="flex-1 pb-2 min-w-0">
             <div className="flex items-baseline justify-between gap-2">
               <span className="font-semibold text-[14px] hover:underline cursor-pointer truncate">{node.authorName}</span>
+              {node.isOrphanedReply && (
+                <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[9px] font-semibold text-muted-foreground">
+                  Reply to an earlier comment
+                </span>
+              )}
               {node.deliveryState === "shared" ? (
                 <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[9px] font-semibold text-primary">Shared</span>
               ) : (
