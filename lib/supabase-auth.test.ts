@@ -45,16 +45,12 @@ describe("Supabase Auth PKCE lifecycle", () => {
     expect(events).toContain("INITIAL_SESSION");
     expect(sessionStorage.getItem("brain-drain.supabase.pkce.v1")).toBeNull();
     expect(window.location.search).toBe("");
-    expect(fetchMock).toHaveBeenCalledWith(
-      "https://project.supabase.co/auth/v1/token?grant_type=pkce",
-      expect.objectContaining({
-        method: "POST",
-        headers: expect.objectContaining({
-          apikey: "sb_publishable_test",
-          Authorization: "Bearer sb_publishable_test",
-        }),
-      }),
-    );
+    const [requestUrl, requestInit] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(requestUrl).toBe("https://project.supabase.co/auth/v1/token?grant_type=pkce");
+    expect(requestInit.method).toBe("POST");
+    const requestHeaders = new Headers(requestInit.headers);
+    expect(requestHeaders.get("apikey")).toBe("sb_publishable_test");
+    expect(requestHeaders.get("Authorization")).toBe("Bearer sb_publishable_test");
   });
 
   it("sends email signup PKCE challenge in the JSON body", async () => {
