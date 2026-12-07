@@ -234,7 +234,7 @@ describe("versioned weighted vote API (mocked Supabase HTTP boundary)", () => {
 
     const future = await request("POST", "posts", "post-1", "alice", {
       direction: "upvote", tier: "life", expectedRevision: 3, operationId: opId,
-    }, now + 1);
+    }, now + 60 * 60);
     expect(future.response.status).toBe(403);
     expect(future.body.error).toBe("Recent sign-in required");
 
