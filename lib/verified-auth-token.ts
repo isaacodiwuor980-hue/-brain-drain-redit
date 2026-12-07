@@ -1,9 +1,6 @@
 import { getAuthSession } from "./auth-token";
 
-/**
- * Return a Firebase bearer token only when it was captured from the exact
- * account whose private cache/mutation is being addressed.
- */
+/** Return a Supabase bearer token only for the exact expected account. */
 export async function getVerifiedAuthToken(expectedUid: string | null | undefined): Promise<string> {
   if (!expectedUid) throw new Error("Authentication required.");
   const session = await getAuthSession();
