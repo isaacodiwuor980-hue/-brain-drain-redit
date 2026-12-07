@@ -314,9 +314,42 @@ router.delete(
       return;
     }
     try {
-      await deleteMediaPaths(paths.data);
-      res.status(200).json({ deleted: paths.data.length });
-    } catch {
+      const queued = await supabase.rpc<unknown>("queue_unpublished_story_media_delete_v1", {
+        p_owner_id: req.mappedUserId!,
+        p_object_paths: paths.data,
+      });
+      if (
+        !queued ||
+        typeof queued !== "object" ||
+        Array.isArray(queued) ||
+        (queued as Record<string, unknown>).queued !== paths.data.length ||
+        !Array.isArray((queued as Record<string, unknown>).paths) ||
+        (queued as Record<string, unknown>).paths.length !== paths.data.length ||
+        !(queued as Record<string, unknown>).paths.every((path) => paths.data.includes(path as string))
+      ) {
+        sendUnavailable(res);
+        return;
+      }
+      // Deletion is asynchronous and durable. Never remove a Storage object
+      // directly from this route: a caller may have attached it to a Story.
+      res.status(202).json({ queued: paths.data.length, deleted: 0 });
+    } catch (error) {
+      const code = postgresErrorCode(error);
+      if (code === "23514") {
+        res.status(409).json({
+          error: "This media is already attached to a published Story and cannot be deleted separately.",
+          code: "STORY_MEDIA_ALREADY_PUBLISHED",
+        });
+        return;
+      }
+      if (code === "P0002") {
+        res.status(404).json({ error: "This unpublished Story upload is no longer available.", code: "STORY_MEDIA_UPLOAD_NOT_FOUND" });
+        return;
+      }
+      if (code === "22023") {
+        res.status(400).json({ error: "Invalid Story media deletion request.", code: "INVALID_STORY_MEDIA_PATH" });
+        return;
+      }
       sendUnavailable(res);
     }
   },
