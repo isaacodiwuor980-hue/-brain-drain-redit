@@ -6,6 +6,8 @@ export type SharedComment = Omit<Comment, "localOwnerId" | "isOptimistic">;
 export interface SharedCommentsResponse {
   comments: SharedComment[];
   source: "supabase";
+  hasMore: boolean;
+  nextCursor: string | null;
 }
 
 /** Only an explicit server feature-off response permits local-only fallback. */
@@ -42,12 +44,23 @@ export async function listPostComments(
   postId: string,
   authToken?: string | null,
   signal?: AbortSignal,
+  cursor?: string | null,
 ): Promise<SharedCommentsResponse> {
+  const basePath = `/api/posts/${encodeURIComponent(postId)}/comments`;
+  const path = cursor ? `${basePath}?cursor=${encodeURIComponent(cursor)}` : basePath;
   const response = await api.get<SharedCommentsResponse>(
-    `/api/posts/${encodeURIComponent(postId)}/comments`,
+    path,
     { headers: authHeaders(authToken), cache: "no-store", retries: 0, signal },
   );
-  if (!response || response.source !== "supabase" || !Array.isArray(response.comments)) {
+  if (
+    !response ||
+    response.source !== "supabase" ||
+    !Array.isArray(response.comments) ||
+    typeof response.hasMore !== "boolean" ||
+    !(response.nextCursor === null || typeof response.nextCursor === "string") ||
+    (response.hasMore && !response.nextCursor) ||
+    (!response.hasMore && response.nextCursor !== null)
+  ) {
     throw new Error("Invalid shared comments response");
   }
   for (const comment of response.comments) assertComment(comment, undefined, postId);
