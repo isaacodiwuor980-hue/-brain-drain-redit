@@ -17,16 +17,29 @@ const ROUTES = [
 ] as const;
 
 test.describe("Production security headers", () => {
-  test("allows the Firebase Google popup flow without opening arbitrary script or frame origins", async ({ request }) => {
+  test("keeps the Supabase-only app on a restrictive same-origin policy in local-only mode", async ({ request }) => {
     const response = await request.get(BASE);
     expect(response.ok()).toBeTruthy();
 
     const csp = response.headers()["content-security-policy"] ?? "";
-    expect(csp).toContain("script-src 'self' https://apis.google.com");
-    expect(csp).toContain("https://identitytoolkit.googleapis.com");
-    expect(csp).toContain("https://securetoken.googleapis.com");
-    expect(csp).toContain("frame-src 'self' https://thin-script-nwh20.firebaseapp.com https://accounts.google.com");
-    expect(csp).toContain("frame-ancestors 'self'");
+    expect(csp).toBeTruthy();
+    const directives = new Map(
+      csp.split(";").map((entry) => {
+        const [name, ...values] = entry.trim().split(/\\s+/);
+        return [name, values] as const;
+      }).filter(([name]) => Boolean(name)),
+    );
+
+    // The CI E2E server has no Supabase URL configured. It must therefore
+    // allow only same-origin requests, scripts and frames; production can
+    // add only the exact configured Supabase Auth origin in connect-src.
+    expect(directives.get("default-src")).toEqual(["'self'"]);
+    expect(directives.get("script-src")).toEqual(["'self'"]);
+    expect(directives.get("connect-src")).toEqual(["'self'"]);
+    expect(directives.get("frame-src")).toEqual(["'self'"]);
+    expect(directives.get("frame-ancestors")).toEqual(["'self'"]);
+    expect(directives.get("object-src")).toEqual(["'none'"]);
+    expect(csp).not.toMatch(/firebaseapp\\.com|identitytoolkit\\.googleapis\\.com|securetoken\\.googleapis\\.com/i);
     expect(csp).not.toContain("https://evil.example");
   });
 });
