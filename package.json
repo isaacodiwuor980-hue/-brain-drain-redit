@@ -17,7 +17,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test:e2e": "playwright test",
-    "security:audit": "npm audit --audit-level=low"
+    "security:audit": "npm audit --audit-level=low",
+    "build:netlify": "npm run build && node scripts/prepare-netlify-site.mjs"
   },
   "dependencies": {
     "@radix-ui/react-alert-dialog": "^1.1.7",
