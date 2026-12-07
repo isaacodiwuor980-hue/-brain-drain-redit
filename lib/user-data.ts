@@ -1,7 +1,8 @@
 import { idb } from "@/lib/db";
 import { api } from "@/lib/api-client";
+import { getVerifiedAuthToken } from "@/lib/verified-auth-token";
 
-// A minimal user shape shared by real Firebase users and local guest users.
+// A minimal user shape shared by real Supabase users and local guest users.
 export interface AppUser {
   id: string;
   uid: string;
@@ -46,16 +47,14 @@ interface RemotePersonalityResult {
   createdAt?: string;
 }
 
-async function getFirebaseIdToken(user: AppUser): Promise<string | null> {
-  const { auth } = await import("@/lib/firebase-auth");
-  const currentUser = auth.currentUser;
-  if (!currentUser || currentUser.uid !== user.uid) return null;
-  return currentUser.getIdToken();
+async function getSupabaseAccessToken(user: AppUser): Promise<string | null> {
+  try { return await getVerifiedAuthToken(user.uid); }
+  catch { return null; }
 }
 
 /** Read/write the completed BFI-10 record through the authenticated API only. */
 async function loadRemotePersonality(user: AppUser): Promise<PersonalityTestData | null> {
-  const token = await getFirebaseIdToken(user);
+  const token = await getSupabaseAccessToken(user);
   if (!token) return null;
   const remote = await api.get<RemotePersonalityResult | null>("/api/personality", {
     headers: { Authorization: `Bearer ${token}` },
@@ -112,7 +111,7 @@ export async function loadPersonalityTest(user: AppUser): Promise<PersonalityTes
 
 /**
  * Writes IndexedDB first for offline responsiveness. Completed responses are
- * then submitted to the Supabase API using the current Firebase ID token.
+ * then submitted to the Supabase API using the current Supabase Auth access token.
  */
 export async function savePersonalityTest(user: AppUser, data: PersonalityTestData): Promise<void> {
   const settingsId = personalitySettingsId(user.uid);

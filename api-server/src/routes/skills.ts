@@ -7,7 +7,7 @@
  *   PUT    /api/v1/skills              — upsert a skill (used when publishing)
  *   DELETE /api/v1/skills/:id          — delete a skill (only author or moderator)
  *
- * All writes require Firebase auth. Reads of published skills are public.
+ * All writes require Supabase Auth. Reads of published skills are public.
  * Reads of private/in_review skills require the requester to be the author.
  */
 import { Router, type IRouter, type Response } from "express";
@@ -16,11 +16,11 @@ import { supabase, SupabaseError } from "../lib/supabase";
 import { logger } from "../lib/logger";
 import { optionalAuth, requireAuth } from "../middleware/auth";
 import { lookupMappedIdentity } from "../middleware/identity-map";
-import type { VerifiedAuth } from "../lib/firebase-auth";
+import type { VerifiedAuth } from "../lib/supabase-auth";
 
 const router: IRouter = Router();
 
-// Firebase subjects and Supabase UUIDs are different identity domains.
+// Supabase Auth user IDs are the canonical application UUIDs.
 async function verifiedOwner(subject: string, res: Response): Promise<string | null> {
   try {
     const uid = await lookupMappedIdentity(subject);

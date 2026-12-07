@@ -1,5 +1,3 @@
-import firebaseAppletConfig from "../../../firebase-applet-config.json";
-
 /**
  * Centralized, validated server configuration. Reads environment variables
  * once at startup so misconfiguration fails loudly instead of causing silent
@@ -90,10 +88,6 @@ function readFrameAncestors(name: string): string[] {
 // `node dist/server.cjs` works without an explicit PORT env var. PaaS
 // deploys that inject PORT=8080 etc. still override the fallback.
 const nodeEnv = readString("NODE_ENV", "development");
-const firebaseCheckRevoked = readBoolean("FIREBASE_CHECK_REVOKED", nodeEnv === "production");
-if (nodeEnv === "production" && !firebaseCheckRevoked) {
-  throw new Error("FIREBASE_CHECK_REVOKED cannot be disabled in production.");
-}
 const rawPort = process.env.PORT;
 const port = rawPort ? Number(rawPort) : 3000;
 if (!Number.isFinite(port) || port <= 0) {
@@ -134,10 +128,14 @@ export const config = {
   supabase: {
     url: readString("SUPABASE_URL"),
     serviceRoleKey: readString("SUPABASE_SERVICE_ROLE_KEY"),
+    publishableKey: readString("SUPABASE_PUBLISHABLE_KEY", readString("SUPABASE_ANON_KEY")),
     analyticsTable: readString("SUPABASE_ANALYTICS_TABLE", "analytics_events"),
     timeoutMs: readInt("SUPABASE_REQUEST_TIMEOUT_MS", 2500),
     get isConfigured() {
       return Boolean(this.url && this.serviceRoleKey);
+    },
+    get isAuthConfigured() {
+      return Boolean(this.url && this.publishableKey);
     },
   },
   analytics: {
@@ -145,20 +143,10 @@ export const config = {
     disableFileStorage: readBoolean("ANALYTICS_DISABLE_FILE_STORAGE", false),
     eventsFile: readString("ANALYTICS_EVENTS_FILE"),
   },
-  firebase: {
-    projectId: readString("FIREBASE_PROJECT_ID", firebaseAppletConfig.projectId),
-    // Firebase web API keys are public identifiers. This key is used only for
-    // Identity Toolkit account-status lookups; it is not an Admin credential.
-    webApiKey: readString("FIREBASE_WEB_API_KEY", firebaseAppletConfig.apiKey),
-    // Production checks disabled users and revoked tokens by default. This
-    // requires one bounded Identity Toolkit request when a status cache expires.
-    checkRevoked: firebaseCheckRevoked,
-  },
   // Collaborative Supabase features are opt-in only. Keep disabled until
   // database migrations, identity mapping, backup/recovery and all writers
   // have been verified for the target environment.
   features: {
-    identityProvisioningEnabled: readBoolean("SUPABASE_IDENTITY_PROVISIONING_ENABLED", false),
     sharedPostsEnabled: readBoolean("SUPABASE_SHARED_POSTS_ENABLED", false),
     sharedCommentsEnabled: readBoolean("SUPABASE_SHARED_COMMENTS_ENABLED", false),
     weightedAgreementEnabled: readBoolean("SUPABASE_WEIGHTED_AGREEMENT_ENABLED", false),

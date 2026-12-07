@@ -47,8 +47,12 @@ function normalizeBaseUrl(url: string): string {
 const localOnly = readBoolean("VITE_LOCAL_ONLY", false);
 
 export const env = {
-  /** Public Firebase web config is loaded from firebase-applet-config.json. */
+  /** Public Supabase project settings; never place a service-role key here. */
   appName: "Brain Drain",
+  supabase: {
+    url: normalizeBaseUrl(readString("VITE_SUPABASE_URL")),
+    publishableKey: readString("VITE_SUPABASE_PUBLISHABLE_KEY"),
+  },
   apiBaseUrl: normalizeBaseUrl(readString("VITE_API_BASE_URL")),
   /** Whether cloud API calls are attempted at all. Empty base URL = same-origin = enabled. */
   apiEnabled: !localOnly,
