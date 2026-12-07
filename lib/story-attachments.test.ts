@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  canAddStoryAttachment,
   hasStoryPayload,
   safeStoryLink,
+  STORY_ATTACHMENT_LIMIT,
   storyFileKind,
   storyPublicationType,
   STORY_FILE_LIMIT,
@@ -37,5 +39,16 @@ describe("Story publication payloads", () => {
     expect(storyPublicationType([{ kind: "file" }])).toBe("media");
     expect(storyPublicationType([{ kind: "video" }])).toBe("media");
     expect(storyPublicationType([{ kind: "text" }, { kind: "image" }])).toBe("media");
+  });
+});
+
+
+describe("Story attachment count limit", () => {
+  it("allows up to ten attachments and blocks an eleventh", () => {
+    expect(STORY_ATTACHMENT_LIMIT).toBe(10);
+    expect(canAddStoryAttachment([])).toBe(true);
+    expect(canAddStoryAttachment(Array.from({ length: 9 }))).toBe(true);
+    expect(canAddStoryAttachment(Array.from({ length: 10 }))).toBe(false);
+    expect(canAddStoryAttachment(Array.from({ length: 11 }))).toBe(false);
   });
 });
