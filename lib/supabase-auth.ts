@@ -164,8 +164,11 @@ function safeCallbackType(value: string | null): string | null {
 
 function storePkceVerifier(verifier: string): void {
   try {
+    // Remove a stale verifier before writing the one for this exact flow.
+    window.sessionStorage.removeItem(PKCE_KEY);
     window.sessionStorage.setItem(PKCE_KEY, verifier);
   } catch {
+    try { window.sessionStorage.removeItem(PKCE_KEY); } catch { /* best-effort */ }
     throw new Error("Supabase sign-in requires browser session storage. Enable site storage and retry.");
   }
 }
@@ -410,8 +413,7 @@ export const supabaseAuth = {
   async resetPasswordForEmail(email: string): Promise<void> {
     // Generate and persist a PKCE verifier before asking Auth to email a reset link.
     const { verifier, challenge } = await createPkcePair();
-    try { window.sessionStorage.setItem(PKCE_KEY, verifier); }
-    catch { throw new Error("Password recovery requires browser session storage. Enable site storage and request a new reset link."); }
+    storePkceVerifier(verifier);
     const redirect = new URL(callbackUrl());
     redirect.searchParams.set("flow", "recovery");
     try {
