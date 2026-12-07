@@ -3,8 +3,8 @@
 -- identity provisioning, all writers, recovery and live authorization are
 -- independently verified.
 --
--- This protocol uses server-resolved Supabase UUIDs. The API must derive
--- p_user_id from a verified Firebase subject through user_identity_map.
+-- This protocol uses the canonical Supabase Auth UUID. The API derives
+-- p_user_id from the verified Supabase access token; no legacy identity map is used.
 -- Clients never receive counts, scores, other voter IDs or operation receipts.
 
 CREATE TABLE IF NOT EXISTS public.weighted_vote_revisions (
