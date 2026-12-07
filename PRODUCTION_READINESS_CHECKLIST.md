@@ -140,3 +140,15 @@ Current review target: open draft PR #18 against `arena/7af7488e-brain-drain-red
 - `Deploy + Verify Staging` was skipped. Migrations 0058–0064 remain source-only; staging and production were not changed.
 - The application database project is hibernated and could not be re-inspected. Historical application metadata still conflicts with staging's UUID follow graph; 0062 fails closed until the graph is reconciled.
 - Production readiness remains blocked by unverified full backup/restore, production schema/grants, historical identity linking, full Brain sync, and live TSRG/voting rollout validation. Keep all feature gates false.
+
+## 2026-12-07 read-only release re-verification
+
+- Current exact-head CI before this documentation-only checkpoint: commit `e1e0cd4975b245aa21b9909008852ccc2529485c`, run `47684192246`: lint/typecheck/tests/dependency audit/build passed; Docker runtime smoke passed; browser E2E passed; staging deploy/verify was skipped.
+- Staging database remains at migration version `20261205120600` (56 ledger entries); migrations 0058–0064 are not applied. Aggregate counts show zero Auth users and zero identity mappings, so two-account authorization testing is not yet possible there.
+- Staging retains service-role execution/access on the legacy Brain writer, onboarding v1 writer/table, weighted-vote preview/legacy table and direct conversation/message tables. These are the forward-repair targets in 0059, 0061–0064; apply none until the staging backup/restore and migration review gates are satisfied.
+- All 18 staging feature flags are false. Identity provisioning and live TSRG remain hard-disabled.
+- Staging advisors: 31 INFO RLS-enabled/no-policy findings, two unindexed foreign keys (`communities.created_by`, `habits.reviewer_id`), and 47 unused-index notices. Do not add broad policies or drop indexes without table-level grant review and query telemetry.
+- Production database introspection continues to time out and an advisor call reports hibernation; production schema, migration ledger, privileges and restore state remain unverified.
+- PR #18 remains draft/unmerged. No live migration, DDL/DML, flag activation, staging deployment or production deployment occurred during this re-verification.
+
+**Release decision: NOT READY.** Required gates remain: staging backup and isolated restore; approved ordered migration review/application; synthetic Firebase/Supabase identities for two-account and concurrency tests; production catalog/schema/grant reconciliation; production backup/restore verification; and explicit rollout approval.
