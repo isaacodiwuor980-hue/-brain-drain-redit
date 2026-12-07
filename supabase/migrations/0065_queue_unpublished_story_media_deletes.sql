@@ -28,7 +28,7 @@ BEGIN
      )
      OR EXISTS (
        SELECT 1
-       FROM unnest(p_object_paths) AS item
+       FROM unnest(p_object_paths) AS input(item)
        WHERE item IS NULL
          OR item !~ (
            '^' || p_owner_id::text ||
