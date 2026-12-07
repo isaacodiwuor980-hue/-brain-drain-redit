@@ -95,8 +95,15 @@ export async function verifySupabaseToken(token: string): Promise<VerifiedAuth> 
     throw new SupabaseAuthInvalidTokenError("Supabase Auth returned an invalid user identity");
   }
   const claims = decodeClaims(token);
-  // Auth has already validated the token. This equality check prevents any
-  // mismatch between the signed subject and the canonical Auth user response.
+  const expectedIssuer = `${url.replace(/\/+$/, "")}/auth/v1`;
+  const audience = claims.aud;
+  const hasAuthenticatedAudience = audience === "authenticated" ||
+    (Array.isArray(audience) && audience.includes("authenticated"));
+  // Auth validates the signature, expiry and presented user token. These
+  // explicit claim checks exclude anon/service-role tokens and other projects.
+  if (claims.iss !== expectedIssuer || claims.role !== "authenticated" || !hasAuthenticatedAudience) {
+    throw new SupabaseAuthInvalidTokenError("Access token is not a user session for this project");
+  }
   if (claims.sub !== user.id) throw new SupabaseAuthInvalidTokenError("Access token subject mismatch");
 
   const metadata = user.user_metadata && typeof user.user_metadata === "object"

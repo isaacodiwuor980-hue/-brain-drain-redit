@@ -3,7 +3,7 @@ vi.mock("./config", () => ({ config: { supabase: { url: "https://project.supabas
 import { verifySupabaseToken, SupabaseAuthInvalidTokenError, SupabaseAuthUpstreamError } from "./supabase-auth";
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
 const uid = "00000000-0000-4000-8000-000000000001";
-const token = (claims: Record<string, unknown>) => `${encode({ alg: "HS256", typ: "JWT" })}.${encode(claims)}.synthetic-signature`;
+const token = (claims: Record<string, unknown>) => `${encode({ alg: "HS256", typ: "JWT" })}.${encode({ iss: "https://project.supabase.co/auth/v1", aud: "authenticated", role: "authenticated", ...claims })}.synthetic-signature`;
 afterEach(() => vi.unstubAllGlobals());
 describe("Supabase Auth access-token verification", () => {
   it("uses the Auth user endpoint as authority and resolves the canonical UUID", async () => {
@@ -22,6 +22,19 @@ describe("Supabase Auth access-token verification", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: "not-a-uuid" }), { status: 200 })));
     await expect(verifySupabaseToken(token({ sub: "not-a-uuid" }))).rejects.toBeInstanceOf(SupabaseAuthInvalidTokenError);
   });
+  it("rejects anon, service-role, wrong-audience and wrong-project tokens", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: uid }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    for (const claims of [
+      { sub: uid, role: "anon" },
+      { sub: uid, role: "service_role" },
+      { sub: uid, aud: "anon" },
+      { sub: uid, iss: "https://another-project.supabase.co/auth/v1" },
+    ]) {
+      await expect(verifySupabaseToken(token(claims))).rejects.toBeInstanceOf(SupabaseAuthInvalidTokenError);
+    }
+  });
+
   it("rejects credentials when Auth returns 401 or 403", async () => {
     for (const status of [401, 403]) {
       vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}", { status })));
