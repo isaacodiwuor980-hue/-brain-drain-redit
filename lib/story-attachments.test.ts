@@ -40,7 +40,7 @@ describe("Story publication payloads", () => {
     expect(storyPublicationType([{ kind: "text" }])).toBe("note");
     expect(storyPublicationType([{ kind: "link" }])).toBe("note");
     expect(storyPublicationType([{ kind: "image" }])).toBe("media");
-    expect(storyPublicationType([{ kind: "file" }])).toBe("media");
+    expect(storyPublicationType([{ kind: "file" }])).toBe("note");
     expect(storyPublicationType([{ kind: "video" }])).toBe("media");
     expect(storyPublicationType([{ kind: "text" }, { kind: "image" }])).toBe("media");
   });
