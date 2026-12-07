@@ -5,6 +5,7 @@ import { config } from "../lib/config";
 import { optionalAuth } from "../middleware/auth";
 import { lookupMappedIdentity } from "../middleware/identity-map";
 import { rankLiveTsrgWindow, type LiveTsrgVote } from "../../../lib/tsrg/live-v1";
+import { indexCompleteTsrgModerationState } from "../../../lib/tsrg/moderation-state";
 import { isFeedCursor, isFeedCursorTimestamp, type FeedCursor } from "../../../lib/feed-cursor";
 
 // Release interlock: keep live TSRG serving disabled until privacy, moderation,
@@ -340,16 +341,7 @@ async function fetchTsrgFeedPage(
     };
   });
 
-  const flags = new Map(flagRows.map((row) => {
-    if (
-      !idSet.has(row.post_id) ||
-      !Number.isFinite(row.brigade_damping) || row.brigade_damping < 0 || row.brigade_damping > 1 ||
-      !Number.isFinite(row.ring_damping) || row.ring_damping < 0 || row.ring_damping > 1 ||
-      (row.brigade_until !== null && !Number.isFinite(Date.parse(row.brigade_until))) ||
-      (row.ring_until !== null && !Number.isFinite(Date.parse(row.ring_until)))
-    ) throw new SupabaseError("Invalid TSRG moderation state", 503);
-    return [row.post_id, row] as const;
-  }));
+  const flags = indexCompleteTsrgModerationState(ids, flagRows);
 
   let followedTopics = new Set<string>();
   const subject = req.auth?.uid;
