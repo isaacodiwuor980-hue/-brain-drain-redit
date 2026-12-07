@@ -3,7 +3,6 @@ import express from "express";
 import type { Server } from "node:http";
 
 const state = vi.hoisted(() => ({
-  mappedUsers: { alice: "00000000-0000-4000-8000-000000000001" } as Record<string, string>,
   getOne: vi.fn(),
   rpc: vi.fn(),
   row: {
@@ -29,16 +28,7 @@ vi.mock("../middleware/auth", () => ({
   requireAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
     const uid = req.header("x-synthetic-user");
     if (!uid) { res.status(401).json({ error: "Authentication required" }); return; }
-    req.auth = { uid };
-    next();
-  },
-}));
-vi.mock("../middleware/identity-map", () => ({
-  lookupMappedIdentity: vi.fn(async (subject: string) => state.mappedUsers[subject] ?? null),
-  requireMappedIdentity(req: express.Request, res: express.Response, next: express.NextFunction) {
-    const id = state.mappedUsers[req.auth?.uid ?? ""];
-    if (!id) { res.status(403).json({ error: "Identity mapping required" }); return; }
-    (req as express.Request & { mappedUserId?: string }).mappedUserId = id;
+    req.auth = { uid: uid === "alice" ? "00000000-0000-4000-8000-000000000001" : uid };
     next();
   },
 }));
@@ -114,9 +104,10 @@ async function request(path: string, user: string, method = "GET", body?: unknow
 }
 
 describe("versioned onboarding identity and persistence", () => {
-  it("rejects unmapped subjects, including UUID-shaped values", async () => {
-    const result = await request("", otherId);
+  it("rejects malformed legacy identity subjects before database access", async () => {
+    const result = await request("", "legacy-firebase-subject");
     expect(result.response.status).toBe(403);
+    expect(result.body).toEqual({ error: "Authenticated account identity is invalid" });
     expect(state.getOne).not.toHaveBeenCalled();
   });
 

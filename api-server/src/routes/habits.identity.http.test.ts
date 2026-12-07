@@ -24,12 +24,12 @@ vi.mock("../middleware/auth", () => ({
   requireAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
     const subject = req.header("authorization")?.replace("Bearer ", "");
     if (!subject) { res.status(401).json({ error: "Authentication required" }); return; }
-    req.auth = { uid: subject } as express.Request["auth"];
+    req.auth = { uid: subject === "alice" ? "00000000-0000-4000-8000-000000000001" : subject === "bob" ? "00000000-0000-4000-8000-000000000002" : subject } as express.Request["auth"];
     next();
   },
   optionalAuth(req: express.Request, _res: express.Response, next: express.NextFunction) {
     const subject = req.header("authorization")?.replace("Bearer ", "");
-    if (subject) req.auth = { uid: subject } as express.Request["auth"];
+    if (subject) req.auth = { uid: subject === "alice" ? "00000000-0000-4000-8000-000000000001" : subject === "bob" ? "00000000-0000-4000-8000-000000000002" : subject } as express.Request["auth"];
     next();
   },
 }));
@@ -78,9 +78,7 @@ beforeEach(() => {
   db.get.mockResolvedValue([]);
   db.insert.mockResolvedValue(undefined);
   db.delete.mockResolvedValue(undefined);
-  identity.lookupMappedIdentity.mockImplementation(async (subject: string) =>
-    subject === "alice" ? aliceId : subject === "bob" ? bobId : null,
-  );
+  identity.lookupMappedIdentity.mockImplementation(async (subject: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(subject) ? subject : null);
 });
 const auth = (subject: string) => ({ authorization: "Bearer " + subject });
 const get = (path: string, subject?: string) => fetch(base + path, { headers: subject ? auth(subject) : {} });
@@ -103,7 +101,7 @@ describe("habits identity, privacy and availability", () => {
     const response = await get("/api/v1/habits/habit-private", "alice");
     expect(response.status).toBe(200);
     expect((await response.json()).completion_log).toEqual(["2026-01-02"]);
-    expect(identity.lookupMappedIdentity).toHaveBeenCalledWith("alice");
+    expect(identity.lookupMappedIdentity).toHaveBeenCalledWith(aliceId);
   });
 
   it("does not allow a different mapped user to read a private habit", async () => {
@@ -112,18 +110,15 @@ describe("habits identity, privacy and availability", () => {
     expect(response.status).toBe(403);
   });
 
-  it("does not allow a Firebase subject to act as a Supabase UUID", async () => {
-    db.get.mockResolvedValueOnce([privateHabit]);
-    const response = await get("/api/v1/habits/habit-private", aliceId);
+  it("rejects legacy non-UUID identity subjects", async () => {
+    const response = await get("/api/v1/habits/habit-private", "legacy-firebase-user");
     expect(response.status).toBe(403);
   });
 
-  it("fails closed when identity mapping is unavailable", async () => {
-    db.get.mockResolvedValueOnce([privateHabit]);
-    identity.lookupMappedIdentity.mockRejectedValueOnce(new Error("synthetic lookup outage"));
-    const response = await get("/api/v1/habits/habit-private", "alice");
-    expect(response.status).toBe(503);
-    expect(JSON.stringify(await response.json())).not.toContain("synthetic lookup outage");
+  it("rejects malformed legacy identity before reading private data", async () => {
+    const response = await get("/api/v1/habits/habit-private", "legacy-firebase-user");
+    expect(response.status).toBe(403);
+    expect(db.get).not.toHaveBeenCalled();
   });
 
   it("does not write or delete habits until ownership schema and moderation are verified", async () => {

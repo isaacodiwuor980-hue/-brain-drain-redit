@@ -29,7 +29,7 @@ vi.mock("../middleware/auth", () => ({
   requireAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
     const uid = req.header("x-synthetic-user");
     if (!uid) { res.status(401).json({ error: "Authentication required" }); return; }
-    req.auth = { uid };
+    req.auth = { uid: testAuthUid(uid) };
     next();
   },
 }));
@@ -39,7 +39,8 @@ import { SupabaseError } from "../lib/supabase";
 
 const alice = "00000000-0000-4000-8000-000000000001";
 const bob = "00000000-0000-4000-8000-000000000002";
-const outsider = "00000000-0000-4000-8000-000000000003";
+const outsider = "not-a-supabase-uuid";
+const testAuthUid = (value: string) => value === "alice" ? alice : value === "bob" ? bob : value;
 const expertId = "10000000-0000-4000-8000-000000000001";
 const mentorshipId = "20000000-0000-4000-8000-000000000001";
 const operationId = "30000000-0000-4000-8000-000000000001";
@@ -87,13 +88,6 @@ beforeEach(() => {
   state.db.isConfigured.mockReturnValue(true);
   state.db.get.mockResolvedValue([]);
   state.db.getOne.mockImplementation(async (table: string, options: { filters?: Record<string, string> }) => {
-    if (table === "user_identity_map") {
-      const subject = options.filters?.firebase_subject;
-      if (subject === "eq.offline") throw new Error("synthetic identity outage");
-      if (subject === "eq.alice") return { supabase_uid: alice };
-      if (subject === "eq.bob") return { supabase_uid: bob };
-      return null;
-    }
     if (table === "server_feature_flags") return { enabled: state.databaseFlag };
     return null;
   });
@@ -120,7 +114,7 @@ const createBody = {
 };
 
 describe("mentorship mapped identity, feature gates and atomic writes", () => {
-  it("does not treat an unmapped UUID-shaped Firebase subject as a database owner", async () => {
+  it("rejects malformed legacy identity subjects before database reads", async () => {
     const { response } = await request(outsider, "/me/mentee");
     expect(response.status).toBe(403);
     expect(state.db.get).not.toHaveBeenCalled();
@@ -236,10 +230,10 @@ describe("mentorship mapped identity, feature gates and atomic writes", () => {
     expect(JSON.stringify(body)).not.toContain("private row payload");
   });
 
-  it("does not leak an identity lookup outage", async () => {
-    const { response, body } = await request("offline", "/me/mentor");
-    expect(response.status).toBe(503);
-    expect(JSON.stringify(body)).not.toContain("synthetic identity outage");
+  it("rejects non-Supabase legacy subjects before database reads", async () => {
+    const { response, body } = await request("legacy-firebase-subject", "/me/mentor");
+    expect(response.status).toBe(403);
+    expect(body).toEqual({ error: "Authenticated account identity is invalid" });
     expect(state.db.get).not.toHaveBeenCalled();
   });
 });

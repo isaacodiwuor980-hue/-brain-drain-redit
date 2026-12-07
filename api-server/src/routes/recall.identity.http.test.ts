@@ -5,19 +5,22 @@ const db = vi.hoisted(() => ({ get: vi.fn(), getOne: vi.fn(), insert: vi.fn(), i
 vi.mock("../lib/supabase", () => ({ supabase: db, SupabaseError: class extends Error {} }));
 vi.mock("../middleware/auth", () => ({ requireAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
   const uid = req.header("x-synthetic-user"); if (!uid) { res.status(401).json({error:"Authentication required"}); return; }
-  req.auth = {uid}; next();
+  req.auth = {uid: testAuthUid(uid)}; next();
 } }));
 import router from "./recall";
 const a = "00000000-0000-4000-8000-000000000001", b = "00000000-0000-4000-8000-000000000002";
+const testAuthUid = (value: string) => value === "alice" ? a : value === "bob" ? b : value;
 let server: Server, base: string;
 beforeAll(async () => { const app=express();app.use(express.json());app.use("/api",router);await new Promise<void>(resolve=>{server=app.listen(0,"127.0.0.1",resolve);});const address=server.address();if(!address || typeof address === "string") throw new Error("no port");base=`http://127.0.0.1:${address.port}`; });
 afterAll(async()=>{await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));});
-beforeEach(()=>{vi.resetAllMocks();db.isConfigured.mockReturnValue(true);db.insert.mockResolvedValue(undefined);db.get.mockResolvedValue([]);db.getOne.mockImplementation(async(table:string, opts:{filters:Record<string,string>})=>{if(table!=="user_identity_map")return null;if(opts.filters.firebase_subject==="eq.unavailable") throw new Error("sensitive details");return opts.filters.firebase_subject==="eq.alice"?{supabase_uid:a}:opts.filters.firebase_subject==="eq.bob"?{supabase_uid:b}:null;});});
+beforeEach(()=>{vi.resetAllMocks();db.isConfigured.mockReturnValue(true);db.insert.mockResolvedValue(undefined);db.get.mockResolvedValue([]);});
 const get=(path:string,user:string)=>fetch(`${base}/api/recall/${path}`,{headers:{"x-synthetic-user":user}});
 const post=(user:string,body:unknown)=>fetch(`${base}/api/recall`,{method:"POST",headers:{"x-synthetic-user":user,"content-type":"application/json"},body:JSON.stringify(body)});
 describe("recall identity and privacy (mock auth and storage)",()=>{
-  it("rejects unmapped UUID-shaped subjects and mapping failure without accessing events",async()=>{
-    expect((await get("history",b)).status).toBe(403); const failed=await post("unavailable",{quality:4}); expect(failed.status).toBe(503);expect(JSON.stringify(await failed.json())).not.toContain("sensitive details");
+  it("rejects malformed legacy identity values before accessing events",async()=>{
+    const failed=await get("history","legacy-firebase-subject");
+    expect(failed.status).toBe(403);
+    expect(await failed.json()).toEqual({error:"Authenticated account identity is invalid"});
     expect(db.get).not.toHaveBeenCalled();expect(db.insert).not.toHaveBeenCalled();
   });
   it("uses the mapped owner for writes and reads and marks responses no-store",async()=>{

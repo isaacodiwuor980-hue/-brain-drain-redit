@@ -8,16 +8,17 @@ vi.mock("../middleware/auth", () => ({
     const subject = req.headers.authorization?.replace("Bearer ", "");
     if (!subject) { res.status(401).json({ error: "Authentication required" }); return; }
     const authTime = req.headers["x-test-auth-time"] === "missing" ? undefined : req.headers["x-test-auth-time"] ? Number(req.headers["x-test-auth-time"]) : Math.floor(Date.now() / 1000);
-    req.auth = { uid: subject, authTime } as express.Request["auth"]; next();
+    req.auth = { uid: testAuthUid(subject), authTime } as express.Request["auth"]; next();
   },
   optionalAuth(req: express.Request, _res: express.Response, next: express.NextFunction) {
     const subject = req.headers.authorization?.replace("Bearer ", "");
-    if (subject) req.auth = { uid: subject } as express.Request["auth"];
+    if (subject) req.auth = { uid: testAuthUid(subject) } as express.Request["auth"];
     next();
   },
 }));
 import router from "./brains";
 const a = "00000000-0000-4000-8000-000000000001", b = "00000000-0000-4000-8000-000000000002";
+const testAuthUid = (value: string) => value === "alice" ? a : value === "bob" ? b : value;
 const brain = { id: "brain1", author_id: a, title: "Private", category: "", description: "", root_node_id: null, is_public: false, is_favorite: false, repo_status: null, active_branch: null, created_at: "2025-01-01T00:00:00Z" };
 let server: Server, base: string;
 beforeAll(async () => {
@@ -29,12 +30,6 @@ afterAll(async () => { await new Promise<void>((resolve, reject) => server.close
 beforeEach(() => {
   vi.clearAllMocks(); db.isConfigured.mockReturnValue(true);
   db.getOne.mockImplementation(async (table: string, options: { filters: Record<string, string> }) => {
-    if (table === "user_identity_map") {
-      if (options.filters.firebase_subject === "eq.alice") return { supabase_uid: a };
-      if (options.filters.firebase_subject === "eq.bob") return { supabase_uid: b };
-      if (options.filters.firebase_subject === "eq.unavailable") throw new Error("db");
-      return null;
-    }
     if (table === "brains") return brain;
     return null;
   });
@@ -49,7 +44,7 @@ async function save(user: string) { return fetch(`${base}/api/brains`, { method:
 describe("brain routes with mocked identity and database", () => {
   it("pauses full-snapshot save even for mapped accounts", async () => {
     expect((await save("alice")).status).toBe(503);
-    expect((await save("unknown")).status).toBe(503);
+    expect((await save("not-a-supabase-uuid")).status).toBe(403);
     expect(db.rpc).not.toHaveBeenCalled();
     expect(db.getOne).not.toHaveBeenCalled();
   });
@@ -57,7 +52,7 @@ describe("brain routes with mocked identity and database", () => {
     const response = await fetch(`${base}/api/brains?mine=true`, { headers: auth("alice") });
     expect(response.status).toBe(200);
     expect(db.get).toHaveBeenCalledWith("brains", expect.objectContaining({ filters: { author_id: `eq.${a}` } }));
-    expect((await fetch(`${base}/api/brains?mine=true`, { headers: auth("unknown") })).status).toBe(403);
+    expect((await fetch(`${base}/api/brains?mine=true`, { headers: auth("not-a-supabase-uuid") })).status).toBe(403);
   });
   it("does not return mismatched rows from a privileged list query", async () => {
     db.get.mockResolvedValueOnce([brain, {...brain, id:"public", is_public:true}]);
@@ -81,7 +76,7 @@ describe("brain routes with mocked identity and database", () => {
     expect(db.rpc).toHaveBeenCalledWith("read_brain_detail_v2", {p_id:"brain1",p_uid:null});
     expect(db.get).not.toHaveBeenCalled();
   });
-  it("keeps public reads available without a mapping", async () => {
+  it("keeps public reads available without authentication", async () => {
     db.rpc.mockResolvedValueOnce({brain:{ ...brain, is_public: true },nodes:[]});
     expect((await fetch(`${base}/api/brains/brain1`)).status).toBe(200);
     expect(db.getOne).not.toHaveBeenCalled();
