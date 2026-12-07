@@ -37,6 +37,18 @@ async function startServer() {
   // Preview iframe allowances are development-only. Production allows
   // same-origin framing and emits a valid X-Frame-Options fallback.
   const isProduction = process.env.NODE_ENV === "production";
+  const firebaseAuthDomain = String(
+    (await import("./firebase-applet-config.json")).default.authDomain ?? "",
+  ).trim();
+  let firebaseAuthOrigin = "";
+  try {
+    const authUrl = new URL(`https://${firebaseAuthDomain}`);
+    if (authUrl.protocol === "https:" && authUrl.host === firebaseAuthDomain && authUrl.pathname === "/") {
+      firebaseAuthOrigin = authUrl.origin;
+    }
+  } catch {
+    // Invalid public auth-domain configuration must not weaken CSP.
+  }
   app.use((_req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
     if (isProduction) {
@@ -50,7 +62,7 @@ async function startServer() {
     const frameAncestors = config.frameAncestors.join(" ");
     res.setHeader(
       "Content-Security-Policy",
-      `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors ${frameAncestors};`,
+      `default-src 'self'; script-src 'self' https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; media-src 'self' blob: data: https:; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://apis.google.com https://www.googleapis.com https://accounts.google.com ${firebaseAuthOrigin}; frame-src 'self' ${firebaseAuthOrigin} https://accounts.google.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors ${frameAncestors};`,
     );
     res.removeHeader("X-Powered-By");
     next();
