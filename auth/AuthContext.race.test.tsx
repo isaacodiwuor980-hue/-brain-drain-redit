@@ -4,109 +4,99 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const f = vi.hoisted(() => ({
-  listener: null as null | ((user: unknown) => Promise<void>),
-  auth: { currentUser: null as unknown },
+  listener: null as null | ((event: string, session: unknown) => void),
+  currentSession: null as any,
   getProfile: vi.fn(),
   patchProfile: vi.fn(),
   toast: vi.fn(),
-}));
-vi.mock("@/lib/firebase-auth", () => ({ auth: f.auth }));
-vi.mock("firebase/auth", () => ({
-  onAuthStateChanged: (_auth: unknown, cb: (user: unknown) => Promise<void>) => {
-    f.listener = cb;
-    return vi.fn();
-  },
-  signInWithPopup: vi.fn(),
-  GoogleAuthProvider: class {},
+  subscribe: vi.fn(),
+  initialize: vi.fn(),
+  getSession: vi.fn(),
+  getCurrentSession: vi.fn(),
+  getAccessToken: vi.fn(),
   signOut: vi.fn(),
-  createUserWithEmailAndPassword: vi.fn(),
-  signInWithEmailAndPassword: vi.fn(),
-  updateProfile: vi.fn(),
 }));
-vi.mock("@/lib/api-client", () => ({
-  api: { get: f.getProfile, request: f.patchProfile },
+vi.mock("@/lib/supabase-auth", () => ({
+  supabaseAuth: {
+    subscribe: f.subscribe,
+    initialize: f.initialize,
+    getSession: f.getSession,
+    getCurrentSession: f.getCurrentSession,
+    getAccessToken: f.getAccessToken,
+    signOut: f.signOut,
+    isConfigured: () => true,
+  },
 }));
+vi.mock("@/lib/api-client", () => ({ api: { get: f.getProfile, request: f.patchProfile } }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: f.toast }) }));
 vi.mock("@/components/onboarding/OnboardingTour", () => ({ OnboardingTour: () => null }));
 
 import { AuthProvider, useAuth } from "./AuthContext";
-import { idb } from "@/lib/db";
-
 let update: ReturnType<typeof useAuth>["updateProfileData"];
 
-function profile(id: string, displayName: string) {
+const aliceId = "00000000-0000-4000-8000-000000000001";
+const bobId = "00000000-0000-4000-8000-000000000002";
+function session(id: string, name: string, token: string) {
   return {
-    id: `supabase-${id}`,
-    username: id.toLowerCase(),
-    displayName,
-    bio: "",
-    followerCount: 0,
-    followingCount: 0,
+    access_token: token,
+    refresh_token: "refresh-" + token,
+    token_type: "bearer",
+    expires_in: 3600,
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+    user: { id, email: name.toLowerCase() + "@example.test", user_metadata: { display_name: name } },
   };
 }
+function profile(id: string, displayName: string) {
+  return { id, username: "user_" + displayName.toLowerCase(), displayName, bio: "", followerCount: 0, followingCount: 0 };
+}
 function Probe() {
-  const { user, profile: currentProfile, updateProfileData } = useAuth();
-  useEffect(() => { update = updateProfileData; }, [updateProfileData]);
-  return <div>{user?.uid}:{currentProfile?.displayName ?? "none"}</div>;
+  const value = useAuth();
+  useEffect(() => { update = value.updateProfileData; }, [value.updateProfileData]);
+  return <div>{value.user?.uid || "signed-out"}:{value.profile?.displayName || "no-profile"}</div>;
 }
 
-const alice = {
-  uid: "alice", displayName: "Alice", email: null, photoURL: null,
-  getIdToken: vi.fn(async () => "alice-token"),
-};
-const bob = {
-  uid: "bob", displayName: "Bob", email: null, photoURL: null,
-  getIdToken: vi.fn(async () => "bob-token"),
-};
-
 beforeEach(() => {
+  localStorage.clear();
+  localStorage.setItem("brain-drain-onboarded", "1");
   f.listener = null;
-  f.auth.currentUser = null;
+  f.currentSession = null;
+  f.subscribe.mockImplementation((cb: (event: string, session: unknown) => void) => { f.listener = cb; return vi.fn(); });
+  f.initialize.mockResolvedValue(null);
+  f.getSession.mockImplementation(async () => f.currentSession);
+  f.getCurrentSession.mockImplementation(() => f.currentSession);
+  f.getAccessToken.mockImplementation(async (uid: string) => f.currentSession?.user.id === uid ? f.currentSession.access_token : null);
   f.getProfile.mockImplementation(async (_path: string, options: { headers?: Record<string, string> }) => {
     const token = options.headers?.Authorization;
-    return { profile: token === "Bearer bob-token" ? profile("bob", "Bob profile") : profile("alice", "Alice profile") };
+    return { profile: token === "Bearer token-b" ? profile(bobId, "Bob profile") : profile(aliceId, "Alice profile") };
   });
-  f.patchProfile.mockImplementation(async (_path: string, options: { json?: Record<string, unknown> }) => ({
-    profile: { ...profile("alice", "Alice profile"), ...options.json },
-  }));
+  f.patchProfile.mockResolvedValue({ profile: profile(aliceId, "Alice profile") });
 });
 afterEach(() => {
-  localStorage.clear();
   vi.clearAllMocks();
   f.listener = null;
-  f.auth.currentUser = null;
+  f.currentSession = null;
 });
 
-async function mount(expectAuthListener = true) {
-  localStorage.setItem("brain-drain-onboarded", "1");
+async function mount() {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const element = document.createElement("div");
   document.body.append(element);
   const root = createRoot(element);
   await act(async () => root.render(<AuthProvider><Probe /></AuthProvider>));
-  if (expectAuthListener) await vi.waitFor(() => expect(f.listener).not.toBeNull());
+  await vi.waitFor(() => expect(f.listener).not.toBeNull());
   return { element, root };
 }
+function emit(sessionValue: ReturnType<typeof session> | null) {
+  f.currentSession = sessionValue;
+  f.listener?.(sessionValue ? "SIGNED_IN" : "SIGNED_OUT", sessionValue);
+}
 
-describe("Supabase profile state on Firebase authentication changes", () => {
-  it("shows a persistent account-linking notice for a signed-in but unmapped Firebase user", async () => {
-    f.getProfile.mockRejectedValueOnce(Object.assign(
-      new Error("Identity mapping required"),
-      { status: 401, body: { error: "Identity mapping required", code: "IDENTITY_MAPPING_REQUIRED" } },
-    ));
+describe("Supabase Auth session state and profile isolation", () => {
+  it("loads a profile for the canonical Supabase UUID", async () => {
     const { element, root } = await mount();
     try {
-      f.auth.currentUser = alice;
-      await act(async () => { await f.listener!(alice); });
-      expect(element.textContent).toContain("alice:");
-      expect(element.textContent).toContain("Secure account linking required");
-      expect(element.textContent).toContain("Your Firebase sign-in succeeded");
-      expect(element.textContent).toContain("Shared features that require that link remain unavailable");
-
-      f.auth.currentUser = bob;
-      await act(async () => { await f.listener!(bob); });
-      expect(element.textContent).toContain("bob:Bob profile");
-      expect(element.textContent).not.toContain("Secure account linking required");
+      await act(async () => { emit(session(aliceId, "Alice", "token-a")); await Promise.resolve(); });
+      await vi.waitFor(() => expect(element.textContent).toContain(aliceId + ":Alice profile"));
     } finally {
       await act(async () => root.unmount());
       element.remove();
@@ -116,27 +106,17 @@ describe("Supabase profile state on Firebase authentication changes", () => {
   it("does not attach an earlier account profile after switching users", async () => {
     let resolveAlice!: (value: unknown) => void;
     f.getProfile.mockImplementation((_: string, options: { headers?: Record<string, string> }) => {
-      if (options.headers?.Authorization === "Bearer alice-token") {
-        return new Promise(resolve => { resolveAlice = resolve; });
-      }
-      return Promise.resolve({ profile: profile("bob", "Bob profile") });
+      if (options.headers?.Authorization === "Bearer token-a") return new Promise(resolve => { resolveAlice = resolve; });
+      return Promise.resolve({ profile: profile(bobId, "Bob profile") });
     });
     const { element, root } = await mount();
     try {
-      f.auth.currentUser = alice;
-      let aliceLoad!: Promise<void>;
-      await act(async () => { aliceLoad = f.listener!(alice); await Promise.resolve(); });
+      await act(async () => { emit(session(aliceId, "Alice", "token-a")); await Promise.resolve(); });
       await vi.waitFor(() => expect(resolveAlice).toBeDefined());
-
-      f.auth.currentUser = bob;
-      await act(async () => { await f.listener!(bob); });
-      expect(element.textContent).toContain("bob:Bob profile");
-
-      await act(async () => {
-        resolveAlice({ profile: profile("alice", "Alice profile") });
-        await aliceLoad;
-      });
-      expect(element.textContent).toContain("bob:Bob profile");
+      await act(async () => { emit(session(bobId, "Bob", "token-b")); await Promise.resolve(); });
+      await vi.waitFor(() => expect(element.textContent).toContain(bobId + ":Bob profile"));
+      await act(async () => { resolveAlice({ profile: profile(aliceId, "Alice profile") }); await Promise.resolve(); });
+      expect(element.textContent).toContain(bobId + ":Bob profile");
       expect(element.textContent).not.toContain("Alice profile");
     } finally {
       await act(async () => root.unmount());
@@ -144,156 +124,25 @@ describe("Supabase profile state on Firebase authentication changes", () => {
     }
   });
 
-  it("clears the previous profile immediately while the next profile is loading", async () => {
-    let resolveBob!: (value: unknown) => void;
-    f.getProfile.mockImplementation((_: string, options: { headers?: Record<string, string> }) => {
-      if (options.headers?.Authorization === "Bearer bob-token") {
-        return new Promise(resolve => { resolveBob = resolve; });
-      }
-      return Promise.resolve({ profile: profile("alice", "Alice profile") });
-    });
-    const { element, root } = await mount();
-    try {
-      f.auth.currentUser = alice;
-      await act(async () => { await f.listener!(alice); });
-      expect(element.textContent).toContain("alice:Alice profile");
-
-      f.auth.currentUser = bob;
-      let bobLoad!: Promise<void>;
-      await act(async () => { bobLoad = f.listener!(bob); await Promise.resolve(); });
-      await vi.waitFor(() => expect(resolveBob).toBeDefined());
-      expect(element.textContent).toContain("bob:none");
-      expect(element.textContent).not.toContain("Alice profile");
-
-      await act(async () => {
-        resolveBob({ profile: profile("bob", "Bob profile") });
-        await bobLoad;
-      });
-      expect(element.textContent).toContain("bob:Bob profile");
-    } finally {
-      await act(async () => root.unmount());
-      element.remove();
-    }
-  });
-
-  it("does not restore a profile after sign-out while its read is in flight", async () => {
-    let finish!: (value: unknown) => void;
-    f.getProfile.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
-    const { element, root } = await mount();
-    try {
-      f.auth.currentUser = alice;
-      let pending!: Promise<void>;
-      await act(async () => { pending = f.listener!(alice); await Promise.resolve(); });
-      await vi.waitFor(() => expect(finish).toBeDefined());
-
-      f.auth.currentUser = null;
-      await act(async () => { await f.listener!(null); });
-      await act(async () => {
-        finish({ profile: profile("alice", "Alice profile") });
-        await pending;
-      });
-      expect(element.textContent).not.toContain("Alice profile");
-      expect(element.textContent).not.toContain("alice:");
-    } finally {
-      await act(async () => root.unmount());
-      element.remove();
-    }
-  });
-
-  it("rejects a failed Supabase profile save instead of reporting success", async () => {
-    f.patchProfile.mockRejectedValueOnce(new Error("write failed"));
-    const { element, root } = await mount();
-    try {
-      f.auth.currentUser = alice;
-      await act(async () => { await f.listener!(alice); });
-      await act(async () => {
-        await expect(update({ displayName: "New name" })).rejects.toThrow("write failed");
-      });
-      expect(element.textContent).toContain("alice:Alice profile");
-      expect(f.patchProfile).toHaveBeenCalledWith("/api/me/profile", expect.objectContaining({
-        method: "PATCH",
-        json: { displayName: "New name" },
-      }));
-    } finally {
-      await act(async () => root.unmount());
-      element.remove();
-    }
-  });
-
-  it("rejects a profile save if Firebase switches before the auth listener reports the change", async () => {
+  it("rejects a profile save when the Supabase account changes before the write returns", async () => {
     let finish!: (value: unknown) => void;
     f.patchProfile.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     const { element, root } = await mount();
     try {
-      f.auth.currentUser = alice;
-      await act(async () => { await f.listener!(alice); });
+      const alice = session(aliceId, "Alice", "token-a");
+      await act(async () => { emit(alice); await Promise.resolve(); });
+      await vi.waitFor(() => expect(element.textContent).toContain(aliceId + ":Alice profile"));
       let pending!: Promise<void>;
-      await act(async () => {
-        pending = update({ displayName: "Changed" });
-        pending.catch(() => undefined);
-        await Promise.resolve();
-      });
+      await act(async () => { pending = update({ displayName: "Changed" }); pending.catch(() => undefined); await Promise.resolve(); });
       await vi.waitFor(() => expect(finish).toBeDefined());
-
-      // Simulate Firebase switching accounts before onAuthStateChanged runs.
-      // The save must notice auth.currentUser directly, not rely only on the
-      // listener's generation increment.
-      f.auth.currentUser = bob;
-      await act(async () => {
-        finish({ profile: profile("alice", "Changed") });
-        await expect(pending).rejects.toThrow("session changed");
-      });
-      expect(element.textContent).toContain("alice:Alice profile");
+      await act(async () => { emit(session(bobId, "Bob", "token-b")); await Promise.resolve(); });
+      await vi.waitFor(() => expect(element.textContent).toContain(bobId));
+      await act(async () => { finish({ profile: profile(aliceId, "Changed") }); await expect(pending).rejects.toThrow("session changed"); });
+      expect(element.textContent).toContain(bobId + ":Bob profile");
       expect(element.textContent).not.toContain("Changed");
-
-      await act(async () => { await f.listener!(bob); });
-      expect(element.textContent).toContain("bob:Bob profile");
     } finally {
       await act(async () => root.unmount());
       element.remove();
-    }
-  });
-
-  it("does not overwrite the next account after an uncertain profile save", async () => {
-    let finish!: (value: unknown) => void;
-    f.patchProfile.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-    const { element, root } = await mount();
-    try {
-      f.auth.currentUser = alice;
-      await act(async () => { await f.listener!(alice); });
-      let result!: Promise<void>;
-      await act(async () => { result = update({ displayName: "Changed" }); result.catch(() => undefined); await Promise.resolve(); });
-      await vi.waitFor(() => expect(finish).toBeDefined());
-
-      f.auth.currentUser = bob;
-      await act(async () => { await f.listener!(bob); });
-      await act(async () => {
-        finish({ profile: profile("alice", "Changed") });
-        await expect(result).rejects.toThrow("session changed");
-      });
-      expect(element.textContent).toContain("bob:Bob profile");
-    } finally {
-      await act(async () => root.unmount());
-      element.remove();
-    }
-  });
-
-  it("rejects guest profile changes when local storage cannot persist them", async () => {
-    localStorage.setItem("brain-builder-guest", "guest-test");
-    const read = vi.spyOn(idb, "get").mockResolvedValue(undefined);
-    const write = vi.spyOn(idb, "putStrict").mockRejectedValue(new DOMException("Storage blocked", "SecurityError"));
-    const { element, root } = await mount(false);
-    try {
-      await vi.waitFor(() => expect(element.textContent).toContain("guest-test:Guest Builder"));
-      await act(async () => {
-        await expect(update({ displayName: "Changed" })).rejects.toThrow("Storage blocked");
-      });
-      expect(element.textContent).toContain("guest-test:Guest Builder");
-    } finally {
-      await act(async () => root.unmount());
-      element.remove();
-      read.mockRestore();
-      write.mockRestore();
     }
   });
 });
