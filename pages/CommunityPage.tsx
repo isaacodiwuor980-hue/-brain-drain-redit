@@ -203,7 +203,7 @@ export function CommunityPage() {
 
   const [search, setSearch] = useState("");
   useEffect(() => {
-    const params = new URLSearchParams(routeSearch);
+    const params = new URLSearchParams(routeSearch.startsWith("?") ? routeSearch.slice(1) : routeSearch);
     setSearch(params.get("q") ?? "");
   }, [routeSearch]);
   // Phase 4: dismissible nudge prompting stewards/members to set a mission
