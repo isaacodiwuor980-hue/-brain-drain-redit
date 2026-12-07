@@ -9,7 +9,7 @@ import type { Server } from "node:http";
 // Disposable database and mocked auth; not a real provider, device or network.
 const mock=vi.hoisted(()=>({getOne:vi.fn(),rpc:vi.fn(),isConfigured:vi.fn(()=>true)}));
 vi.mock('../lib/supabase',()=>({supabase:mock,SupabaseError:class extends Error {constructor(message:string,public status:number,public body?:unknown){super(message);}}}));
-vi.mock('../middleware/auth',()=>({requireAuth(req:express.Request,res:express.Response,next:express.NextFunction){const token=req.headers.authorization;if(token!=='Bearer alice'&&token!=='Bearer bob'){res.status(401).end();return;}req.auth={uid:token.slice(7)};next();}}));
+vi.mock('../middleware/auth',()=>({requireAuth(req:express.Request,res:express.Response,next:express.NextFunction){const token=req.headers.authorization;if(token!=='Bearer alice'&&token!=='Bearer bob'){res.status(401).end();return;}req.auth={uid:token==='Bearer alice'?'00000000-0000-4000-8000-000000000001':'00000000-0000-4000-8000-000000000002'};next();}}));
 import router from './brain-sync-experiment';
 import {SupabaseError} from '../lib/supabase';
 const a='00000000-0000-4000-8000-000000000001',b='00000000-0000-4000-8000-000000000002';
@@ -17,7 +17,7 @@ let db:PGlite,server:Server,base:string;
 beforeAll(async()=>{
   db=new PGlite();await db.exec(`CREATE ROLE anon;CREATE ROLE authenticated;CREATE ROLE service_role BYPASSRLS;CREATE SCHEMA auth;CREATE TABLE auth.users(id uuid PRIMARY KEY);INSERT INTO auth.users VALUES('${a}'),('${b}');`);
   await db.exec(await readFile('supabase/proposals/0027_brain_sync_document_experiment.sql','utf8'));
-  mock.getOne.mockImplementation(async(table:string,options:{filters:Record<string,string>})=>table==='server_feature_flags'?{enabled:true}:options.filters.firebase_subject==='eq.alice'?{supabase_uid:a}:options.filters.firebase_subject==='eq.bob'?{supabase_uid:b}:null);
+  mock.getOne.mockImplementation(async(table:string)=>table==='server_feature_flags'?{enabled:true}:null);
   mock.rpc.mockImplementation(async(name:string,args:{p_owner:string;p_brain_id:string;p_operation:string;p_expected:number;p_snapshot:unknown})=>{
     if(name!=='brain_sync_save_experiment')throw new Error('unexpected RPC');
     try{return (await db.query<{result:unknown}>('SELECT public.brain_sync_save_experiment($1,$2,$3,$4,$5::jsonb) AS result',[args.p_owner,args.p_brain_id,args.p_operation,args.p_expected,JSON.stringify(args.p_snapshot)])).rows[0].result;}

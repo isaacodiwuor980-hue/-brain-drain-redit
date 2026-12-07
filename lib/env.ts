@@ -47,8 +47,12 @@ function normalizeBaseUrl(url: string): string {
 const localOnly = readBoolean("VITE_LOCAL_ONLY", false);
 
 export const env = {
-  /** Public Firebase web config is loaded from firebase-applet-config.json. */
+  /** Public Supabase project settings; never place a service-role key here. */
   appName: "Brain Drain",
+  supabase: {
+    url: normalizeBaseUrl(readString("VITE_SUPABASE_URL")),
+    publishableKey: readString("VITE_SUPABASE_PUBLISHABLE_KEY"),
+  },
   apiBaseUrl: normalizeBaseUrl(readString("VITE_API_BASE_URL")),
   /** Whether cloud API calls are attempted at all. Empty base URL = same-origin = enabled. */
   apiEnabled: !localOnly,
@@ -57,7 +61,16 @@ export const env = {
     analytics: readBoolean("VITE_ENABLE_ANALYTICS", true),
     notifications: readBoolean("VITE_ENABLE_NOTIFICATIONS", true),
     social: readBoolean("VITE_ENABLE_SOCIAL_FEATURES", true),
+    sharedPosts: readBoolean("VITE_ENABLE_SHARED_POSTS", false),
+    sharedComments: readBoolean("VITE_ENABLE_SHARED_COMMENTS", false),
+    weightedVoting: readBoolean("VITE_ENABLE_WEIGHTED_VOTING", false),
+    followingFeed: readBoolean("VITE_ENABLE_FOLLOWING_FEED", false),
+    sharedStories: readBoolean("VITE_ENABLE_SHARED_STORIES", false),
+    sharedMessaging: readBoolean("VITE_ENABLE_SHARED_MESSAGING", false),
+    sharedCommunities: readBoolean("VITE_ENABLE_SHARED_COMMUNITIES", false),
+    sharedHabits: readBoolean("VITE_ENABLE_SHARED_HABITS", false),
     experimentalTsrgFeed: readBoolean("VITE_EXPERIMENTAL_TSRG_FEED", false),
+    tsrgLive: readBoolean("VITE_ENABLE_TSRG_LIVE", false),
   },
   performance: {
     cacheDurationMs: readNumber("VITE_CACHE_DURATION", 300_000),

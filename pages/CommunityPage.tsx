@@ -64,7 +64,7 @@ function useRoomLibrary(roomId: string | undefined) {
 
   const { mutateAsync: addLibraryEntry } = useMutation({
     mutationFn: async (entry: LibraryEntry) => {
-      if (!ROOM_LIBRARY_ENABLED) throw new Error("Room library is paused pending access verification.");
+      if (!ROOM_LIBRARY_ENABLED) throw new Error("Circle library is paused pending access verification.");
       await idb.put("library_entries", entry);
     },
     onSuccess: () => {
@@ -121,7 +121,7 @@ function MembershipButton({
           className="rounded-full text-muted-foreground hover:text-destructive text-xs px-2"
           disabled={busy || isLeaving}
           onClick={(e) => { stop(e); onLeave(); }}
-          title="Leave room"
+          title="Leave circle"
         >
           {isLeaving ? <Loader2 className="w-3 h-3 animate-spin" /> : "Leave"}
         </Button>
@@ -270,7 +270,7 @@ export function CommunityPage() {
         createdAt: Date.now()
       });
 
-      toast({ title: "Checked in to Room!", description: "Points are temporarily paused." });
+      toast({ title: "Checked in to Circle!", description: "Points are temporarily paused." });
       setCheckinMessage("");
       setMoodScore(0);
     } catch (error) {
@@ -306,7 +306,7 @@ export function CommunityPage() {
         Circles, membership changes, check-ins and requests are stored on this device only. Other members cannot see them until server-side Circle services are enabled.
       </div>
       <Tabs defaultValue="connections" className="w-full">
-        <TabsList aria-label="Community sections" className="mb-6 grid w-full grid-cols-2 md:grid-cols-3 max-w-2xl mx-auto">
+        <TabsList aria-label="Circle sections" className="mb-6 grid w-full grid-cols-2 md:grid-cols-3 max-w-2xl mx-auto">
           <TabsTrigger value="civilization" className="gap-2"><Users className="w-4 h-4"/> Civilization</TabsTrigger>
           <TabsTrigger value="connections" className="gap-2 hidden md:flex"><Network className="w-4 h-4"/> Purpose-Based</TabsTrigger>
           <TabsTrigger value="connections" className="gap-2 md:hidden"><Network className="w-4 h-4"/> Purpose</TabsTrigger>
@@ -324,7 +324,7 @@ export function CommunityPage() {
                       <Activity className="w-5 h-5 text-primary" />
                       How's your momentum today?
                     </h2>
-                    <p className="text-sm text-muted-foreground">Contribute to the knowledge civilization daily to build your streak.</p>
+                    <p className="text-sm text-muted-foreground">Record a personal check-in. Point rewards and streak updates are paused.</p>
                   </div>
                   
                   <div className="flex gap-2">
@@ -361,7 +361,7 @@ export function CommunityPage() {
 
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
-              <h1 className="text-3xl font-bold tracking-tight">Rooms</h1>
+              <h1 className="text-3xl font-bold tracking-tight">Circles</h1>
               <p className="text-muted-foreground mt-1">Join specialized domains, track shared goals, and collaborate.</p>
             </div>
             <div className="flex items-center gap-3">
@@ -381,7 +381,7 @@ export function CommunityPage() {
           {!missionNudgeDismissed && filtered.some(c => c.joinStatus === "member" && !c.charter?.mission) && (
             <div className="flex items-center justify-between gap-4 rounded-[16px] border border-amber-500/30 bg-amber-500/10 px-4 py-3">
               <p className="text-sm text-amber-700 dark:text-amber-400">
-                Some of your Rooms don't have a mission yet. Set one to give members a clear charter.
+                Some of your Circles don't have a mission yet. Set one to give members a clear charter.
               </p>
               <Button variant="ghost" size="sm" onClick={() => setMissionNudgeDismissed(true)}>Dismiss</Button>
             </div>
@@ -438,7 +438,7 @@ export function CommunityPage() {
                         toast({ title: community.privacy === "restricted" ? "Request sent" : "Joined!", description: community.privacy === "restricted" ? `Your request to join ${community.name} is pending approval.` : `You joined ${community.name}.` });
                       }).catch((e) => toast({ title: "Couldn't join", description: e instanceof Error ? e.message : "Try again.", variant: "destructive" }))}
                       onLeave={() => void leaveCommunity(community.id).then(() => {
-                        toast({ title: "Left room", description: `You left ${community.name}. Your posts are preserved.` });
+                        toast({ title: "Left Circle", description: `You left ${community.name}. Your posts are preserved.` });
                       }).catch((e) => toast({ title: "Couldn't leave", description: e instanceof Error ? e.message : "Try again.", variant: "destructive" }))}
                       onCancelRequest={() => void cancelJoinRequest(community.id).then(() => {
                         toast({ title: "Request cancelled", description: `Your join request for ${community.name} was withdrawn.` });
@@ -473,7 +473,7 @@ export function CommunityPage() {
           {/* B: Joined circles quick-access section */}
           {communities.some(c => c.joinStatus === "member") && (
             <div className="mt-8">
-              <h3 className="text-lg font-bold mb-3">Your Rooms</h3>
+              <h3 className="text-lg font-bold mb-3">Your Circles</h3>
               <div className="flex gap-2 flex-wrap">
                 {communities.filter(c => c.joinStatus === "member").map(c => (
                   <Button
@@ -488,7 +488,7 @@ export function CommunityPage() {
                       role="button"
                       tabIndex={0}
                       className="text-xs text-muted-foreground hover:text-destructive ml-1"
-                      onClick={(e) => { e.stopPropagation(); void leaveCommunity(c.id); toast({ title: "Left room", description: `You left ${c.name}` }); }}
+                      onClick={(e) => { e.stopPropagation(); void leaveCommunity(c.id); toast({ title: "Left Circle", description: `You left ${c.name}` }); }}
                       onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); void leaveCommunity(c.id); } }}
                     >
                       ✕
@@ -623,7 +623,7 @@ export function CommunityPage() {
                       toast({ title: activeComm.privacy === "restricted" ? "Request sent" : "Joined!", description: activeComm.privacy === "restricted" ? `Your request to join ${activeComm.name} is pending approval.` : `You joined ${activeComm.name}.` });
                     }).catch((e) => toast({ title: "Couldn't join", description: e instanceof Error ? e.message : "Try again.", variant: "destructive" }))}
                     onLeave={() => void leaveCommunity(activeComm.id).then(() => {
-                      toast({ title: "Left room", description: `You left ${activeComm.name}. Your posts are preserved.` });
+                      toast({ title: "Left Circle", description: `You left ${activeComm.name}. Your posts are preserved.` });
                     }).catch((e) => toast({ title: "Couldn't leave", description: e instanceof Error ? e.message : "Try again.", variant: "destructive" }))}
                     onCancelRequest={() => void cancelJoinRequest(activeComm.id).then(() => {
                       toast({ title: "Request cancelled", description: `Your join request for ${activeComm.name} was withdrawn.` });
@@ -640,14 +640,14 @@ export function CommunityPage() {
                     <p className="text-sm text-muted-foreground">
                       {activeComm.joinStatus === "pending"
                         ? "Your join request is pending approval. You can browse but can't post yet."
-                        : `Join this Room to participate in discussions and check-ins.`}
+                        : `Join this Circle to participate in discussions and check-ins.`}
                     </p>
                   </div>
                 )}
 
                 {activeComm.joinStatus === "member" && getRoomRole(activeComm) === "observer" && (
                   <div className="bg-muted/30 border border-border/50 rounded-[16px] p-4 text-center">
-                    <p className="text-sm text-muted-foreground">You are an Observer in this Room — read-only access. Check-ins and posts are hidden.</p>
+                    <p className="text-sm text-muted-foreground">You are an Observer in this Circle — read-only access. Check-ins and posts are hidden.</p>
                   </div>
                 )}
 
@@ -677,7 +677,7 @@ export function CommunityPage() {
                     ))}
                   </div>
                   <Input 
-                    placeholder="Update the Room on your progress..."
+                    placeholder="Update your Circle on your progress..."
                     value={checkinMessage}
                     onChange={e => setCheckinMessage(e.target.value)}
                   />
@@ -732,7 +732,7 @@ export function CommunityPage() {
                 {/* Phase 7: Room Library — curated, versioned synthesis.
                     Listed for everyone; only Curators/Stewards can add. */}
                 {!ROOM_LIBRARY_ENABLED ? (
-                  <p className="mt-8 text-sm text-muted-foreground" role="status">Room library is paused while access and ownership are verified. Existing entries remain on this device.</p>
+                  <p className="mt-8 text-sm text-muted-foreground" role="status">Circle library is paused while access and ownership are verified. Existing entries remain on this device.</p>
                 ) : <div className="space-y-4 mt-8">
                   <h4 className="font-semibold flex items-center gap-2 border-b pb-2">
                     <BookOpen className="w-4 h-4" /> Library

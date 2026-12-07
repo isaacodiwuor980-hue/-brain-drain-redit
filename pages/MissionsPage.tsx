@@ -94,8 +94,6 @@ export function MissionsPage() {
     void resetDailyMissions();
   }, [resetDailyMissions]);
 
-  // Missing state variables for Coordination tab
-
   // Keep the milestone-note editor in sync with persisted notes.
   useEffect(() => {
     const notesByMilestone: Record<string, string> = {};

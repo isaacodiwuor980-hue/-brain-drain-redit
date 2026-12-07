@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+### Supabase Auth-only consolidation — 2026-12-07
+- Supabase Auth is the sole active authentication provider for signup, sign-in, OAuth, session refresh and recovery. API bearer tokens are verified against Supabase Auth; verified Supabase UUIDs are the canonical application identities.
+- Removed Firebase Auth, Firestore and Firebase Storage runtime modules and Firebase project configuration from the active branch. Historical migration files and audit reports remain for traceability and must not be treated as live provider dependencies.
+- Kept shared posts, comments, voting, Stories, messaging and TSRG behind default-off deployment/database gates pending real two-account staging, recovery and authorization verification.
+- Added bounded keyset pagination for comment threads and a client “Load older comments” action.
+- Added a server-side weighted-vote gate that also requires the matching shared-post or shared-comment feature state.
+- Corrected weighted agreement evidence-mass arithmetic so an additional independent agreeing position cannot reduce the agreement lower-bound heuristic.
+- Hardened Story media deletion: only unpublished registered uploads may be queued for the durable cleanup worker; published Story attachments cannot be deleted through the upload cleanup endpoint.
+
+
 All notable changes to Brain Drain are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).

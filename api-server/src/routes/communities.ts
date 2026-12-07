@@ -1,0 +1,475 @@
+import { randomUUID } from "node:crypto";
+import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
+import { z } from "zod";
+import { supabase } from "../lib/supabase";
+import { config } from "../lib/config";
+import { optionalAuth, requireAuth } from "../middleware/auth";
+import { lookupMappedIdentity, requireMappedIdentity } from "../middleware/identity-map";
+import { requireServerFeature } from "../middleware/server-feature-flag";
+
+const router: IRouter = Router();
+const IdSchema = z.string().min(1).max(120).regex(/^[A-Za-z0-9_-]+$/);
+const UsernameSchema = z.string().trim().min(3).max(32).regex(/^[A-Za-z0-9_]+$/);
+
+const CreateCircleSchema = z.object({
+  name: z.string().trim().min(3).max(60),
+  description: z.string().max(2000).default(""),
+  icon: z.string().max(60).nullable().optional(),
+  image: z.string().url().max(2000).nullable().optional(),
+  weeklyGoal: z.string().max(160).nullable().optional(),
+  privacy: z.enum(["public", "restricted"]).default("public"),
+  category: z.string().max(80).nullable().optional(),
+  tags: z.array(z.string().trim().min(1).max(40)).max(30).default([]),
+  language: z.string().max(24).nullable().optional(),
+  location: z.string().max(160).nullable().optional(),
+  allowMature: z.boolean().default(false),
+}).strict();
+
+const CharterSchema = z.object({
+  mission: z.string().trim().min(1).max(240),
+  scope: z.string().trim().min(1).max(2000),
+}).strict();
+
+const RoleSchema = z.object({
+  role: z.enum(["curator", "contributor", "observer"]),
+}).strict();
+
+interface CircleRow {
+  id: string;
+  name: string;
+  description: string;
+  image: string | null;
+  icon: string | null;
+  member_count: number;
+  weekly_goal: string | null;
+  created_at: string;
+  created_by: string | null;
+  privacy: "public" | "restricted" | "private";
+  category: string | null;
+  tags: string[];
+  language: string | null;
+  location: string | null;
+  allow_mature: boolean;
+  cover_image: string | null;
+  charter_mission: string | null;
+  charter_scope: string | null;
+  is_active: boolean;
+}
+interface MembershipRow {
+  community_id: string;
+  user_id: string;
+  role: string;
+  membership_status: "active" | "pending";
+  joined_at: string;
+}
+
+function requireSharedCircles(_req: Request, res: Response, next: NextFunction) {
+  if (!config.features.sharedCommunitiesEnabled) {
+    res.status(404).json({ error: "Shared Circles are disabled", code: "FEATURE_DISABLED" });
+    return;
+  }
+  return requireServerFeature("shared_communities_v1")(_req, res, next);
+}
+function inFilter(values: string[]) {
+  return `in.(${values.map((value) => `"${value}"`).join(",")})`;
+}
+function mapCircle(row: CircleRow, membership?: MembershipRow) {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    image: row.image ?? row.cover_image ?? undefined,
+    coverImage: row.cover_image ?? row.image ?? undefined,
+    icon: row.icon ?? undefined,
+    memberCount: row.member_count,
+    weeklyGoal: row.weekly_goal ?? undefined,
+    active: row.is_active,
+    createdBy: row.created_by ?? undefined,
+    privacy: row.privacy,
+    category: row.category ?? undefined,
+    tags: Array.isArray(row.tags) ? row.tags : [],
+    language: row.language ?? undefined,
+    location: row.location ?? undefined,
+    allowMature: row.allow_mature,
+    charter: row.charter_mission && row.charter_scope
+      ? { mission: row.charter_mission, scope: row.charter_scope }
+      : undefined,
+    isJoined: membership?.membership_status === "active",
+    joinStatus: membership?.membership_status === "active"
+      ? "member"
+      : membership?.membership_status === "pending" ? "pending" : "not_member",
+    role: membership?.role ?? undefined,
+    createdAt: Date.parse(row.created_at),
+  };
+}
+function handleUnavailable(res: Response) {
+  res.status(503).json({ error: "Circle service temporarily unavailable", code: "CIRCLES_UNAVAILABLE" });
+}
+
+router.get("/communities", requireSharedCircles, optionalAuth, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  if (!supabase.isConfigured()) {
+    handleUnavailable(res);
+    return;
+  }
+  try {
+    const rows = await supabase.get<CircleRow>("communities", {
+      select: "id,name,description,image,icon,member_count,weekly_goal,created_at,created_by,privacy,category,tags,language,location,allow_mature,cover_image,charter_mission,charter_scope,is_active",
+      filters: { is_active: "eq.true", privacy: "in.(public,restricted)" },
+      order: [
+        { column: "member_count", ascending: false },
+        { column: "created_at", ascending: false },
+      ],
+      limit: 101,
+    });
+    if (rows.length > 100) {
+      res.status(503).json({ error: "Circle catalogue needs pagination", code: "CIRCLES_PAGE_LIMIT" });
+      return;
+    }
+    if (rows.some((row) => !IdSchema.safeParse(row.id).success)) {
+      handleUnavailable(res);
+      return;
+    }
+    let memberships: MembershipRow[] = [];
+    if (req.auth?.uid && rows.length > 0) {
+      try {
+        const mapped = await lookupMappedIdentity(req.auth.uid);
+        if (mapped) {
+          memberships = await supabase.get<MembershipRow>("community_members", {
+            select: "community_id,user_id,role,membership_status,joined_at",
+            filters: { user_id: `eq.${mapped}`, community_id: inFilter(rows.map((row) => row.id)) },
+            limit: rows.length,
+          });
+        }
+      } catch {
+        // The public catalogue remains useful without personalization.
+      }
+    }
+    const memberByCircle = new Map(memberships.map((membership) => [membership.community_id, membership]));
+    res.json({
+      communities: rows.map((row) => mapCircle(row, memberByCircle.get(row.id))),
+      source: "supabase",
+    });
+  } catch {
+    handleUnavailable(res);
+  }
+});
+
+router.get("/communities/:id", requireSharedCircles, optionalAuth, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const parsed = IdSchema.safeParse(req.params.id);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid Circle ID" });
+    return;
+  }
+  try {
+    const row = await supabase.getOne<CircleRow>("communities", {
+      select: "id,name,description,image,icon,member_count,weekly_goal,created_at,created_by,privacy,category,tags,language,location,allow_mature,cover_image,charter_mission,charter_scope,is_active",
+      filters: { id: `eq.${parsed.data}`, is_active: "eq.true" },
+    });
+    if (!row) {
+      res.status(404).json({ error: "Circle not found" });
+      return;
+    }
+    let membership: MembershipRow | undefined;
+    if (req.auth?.uid) {
+      const mapped = await lookupMappedIdentity(req.auth.uid);
+      if (mapped) membership = await supabase.getOne<MembershipRow>("community_members", {
+        select: "community_id,user_id,role,membership_status,joined_at",
+        filters: { community_id: `eq.${parsed.data}`, user_id: `eq.${mapped}` },
+      }) ?? undefined;
+    }
+    if (row.privacy === "private" && !membership) {
+      res.status(404).json({ error: "Circle not found" });
+      return;
+    }
+    res.json({ community: mapCircle(row, membership), source: "supabase" });
+  } catch {
+    handleUnavailable(res);
+  }
+});
+
+router.get("/communities/:id/members", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+  const id = IdSchema.safeParse(req.params.id);
+  if (!id.success) {
+    res.status(400).json({ error: "Invalid Circle ID" });
+    return;
+  }
+  try {
+    const actor = await supabase.getOne<MembershipRow>("community_members", {
+      select: "community_id,user_id,role,membership_status,joined_at",
+      filters: { community_id: `eq.${id.data}`, user_id: `eq.${req.mappedUserId}` },
+    });
+    if (!actor || actor.membership_status !== "active") {
+      res.status(403).json({ error: "Active Circle membership required" });
+      return;
+    }
+    const memberFilters: Record<string, string> = { community_id: `eq.${id.data}` };
+    if (actor.role !== "steward" && actor.role !== "curator") {
+      memberFilters.membership_status = "eq.active";
+    }
+    const members = await supabase.get<MembershipRow>("community_members", {
+      select: "community_id,user_id,role,membership_status,joined_at",
+      filters: memberFilters,
+      order: { column: "joined_at", ascending: true },
+      limit: 201,
+    });
+    if (members.length > 200) {
+      res.status(503).json({ error: "Circle member list exceeds current page size", code: "CIRCLE_MEMBER_PAGE_LIMIT" });
+      return;
+    }
+    const userIds = [...new Set(members.map((member) => member.user_id))];
+    const profiles = userIds.length ? await supabase.get<{
+      id: string; username: string; display_name: string; avatar_url: string | null;
+    }>("profiles", {
+      select: "id,username,display_name,avatar_url",
+      filters: { id: inFilter(userIds) },
+      limit: userIds.length,
+    }) : [];
+    const profileById = new Map(profiles.map((profile) => [profile.id, profile]));
+    const visibleMembers = members.flatMap((member) => {
+      const profile = profileById.get(member.user_id);
+      if (!profile?.username) return [];
+      return [{
+        username: profile.username,
+        displayName: profile.display_name?.trim() || profile.username,
+        avatarUrl: profile.avatar_url ?? undefined,
+        role: member.role,
+        membershipStatus: member.membership_status,
+        joinedAt: Date.parse(member.joined_at),
+      }];
+    });
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ members: visibleMembers, source: "supabase" });
+  } catch {
+    handleUnavailable(res);
+  }
+});
+
+router.post("/communities", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+  const parsed = CreateCircleSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid Circle", details: parsed.error.flatten() });
+    return;
+  }
+  try {
+    const input = parsed.data;
+    const created = await supabase.rpc<CircleRow>("create_community_v1", {
+      p_community_id: randomUUID(),
+      p_user_id: req.mappedUserId!,
+      p_name: input.name,
+      p_description: input.description,
+      p_icon: input.icon ?? null,
+      p_image: input.image ?? null,
+      p_weekly_goal: input.weeklyGoal ?? null,
+      p_privacy: input.privacy,
+      p_category: input.category ?? null,
+      p_tags: input.tags,
+      p_language: input.language ?? null,
+      p_location: input.location ?? null,
+      p_allow_mature: input.allowMature,
+    });
+    if (!created || typeof created !== "object" || typeof created.id !== "string") {
+      handleUnavailable(res);
+      return;
+    }
+    const community = await supabase.getOne<CircleRow>("communities", {
+      select: "id,name,description,image,icon,member_count,weekly_goal,created_at,created_by,privacy,category,tags,language,location,allow_mature,cover_image,charter_mission,charter_scope,is_active",
+      filters: { id: `eq.${created.id}` },
+    });
+    if (!community || community.created_by !== req.mappedUserId) {
+      handleUnavailable(res);
+      return;
+    }
+    const member = await supabase.getOne<MembershipRow>("community_members", {
+      select: "community_id,user_id,role,membership_status,joined_at",
+      filters: { community_id: `eq.${community.id}`, user_id: `eq.${req.mappedUserId}` },
+    });
+    res.status(201).json({ community: mapCircle(community, member ?? undefined), source: "supabase" });
+  } catch {
+    handleUnavailable(res);
+  }
+});
+
+router.post("/communities/:id/join", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+  const id = IdSchema.safeParse(req.params.id);
+  if (!id.success) {
+    res.status(400).json({ error: "Invalid Circle ID" });
+    return;
+  }
+  try {
+    const status = await supabase.rpc<string>("join_community_v1", {
+      p_community_id: id.data,
+      p_user_id: req.mappedUserId!,
+    });
+    if (status === "not_found") {
+      res.status(404).json({ error: "Circle not found" });
+      return;
+    }
+    if (status === "invite_required") {
+      res.status(403).json({ error: "This Circle is invite-only", code: "INVITE_REQUIRED" });
+      return;
+    }
+    if (status !== "active" && status !== "pending") {
+      handleUnavailable(res);
+      return;
+    }
+    res.status(status === "pending" ? 202 : 200).json({
+      communityId: id.data,
+      joinStatus: status === "active" ? "member" : "pending",
+      source: "supabase",
+    });
+  } catch {
+    handleUnavailable(res);
+  }
+});
+
+router.post("/communities/:id/leave", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+  const id = IdSchema.safeParse(req.params.id);
+  if (!id.success) {
+    res.status(400).json({ error: "Invalid Circle ID" });
+    return;
+  }
+  try {
+    const status = await supabase.rpc<string>("leave_community_v1", {
+      p_community_id: id.data,
+      p_user_id: req.mappedUserId!,
+    });
+    if (status === "steward_transfer_required") {
+      res.status(409).json({ error: "Transfer stewardship before leaving this Circle", code: "STEWARD_TRANSFER_REQUIRED" });
+      return;
+    }
+    if (status === "not_found") {
+      res.status(404).json({ error: "Circle not found" });
+      return;
+    }
+    if (status !== "left" && status !== "not_member") {
+      handleUnavailable(res);
+      return;
+    }
+    res.json({ communityId: id.data, left: status === "left", source: "supabase" });
+  } catch {
+    handleUnavailable(res);
+  }
+});
+
+router.post("/communities/:id/members/:username/approve", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+  const id = IdSchema.safeParse(req.params.id);
+  const username = UsernameSchema.safeParse(req.params.username);
+  if (!id.success || !username.success) {
+    res.status(400).json({ error: "Invalid approval request" });
+    return;
+  }
+  try {
+    const target = await supabase.getOne<{ id: string; username: string }>("profiles", {
+      select: "id,username",
+      filters: { username: `eq.${username.data.toLowerCase()}` },
+    });
+    if (!target) {
+      res.status(404).json({ error: "Circle member not found" });
+      return;
+    }
+    const approved = await supabase.rpc<boolean>("approve_community_member_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_member_id: target.id,
+    });
+    if (approved !== true) {
+      res.status(403).json({ error: "Only an active steward or curator can approve pending members" });
+      return;
+    }
+    res.json({ communityId: id.data, username: target.username, approved: true, source: "supabase" });
+  } catch {
+    handleUnavailable(res);
+  }
+});
+
+router.patch("/communities/:id/members/:username/role", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+  const id = IdSchema.safeParse(req.params.id);
+  const username = UsernameSchema.safeParse(req.params.username);
+  const body = RoleSchema.safeParse(req.body);
+  if (!id.success || !username.success || !body.success) {
+    res.status(400).json({ error: "Invalid role change" });
+    return;
+  }
+  try {
+    const target = await supabase.getOne<{ id: string; username: string }>("profiles", {
+      select: "id,username",
+      filters: { username: `eq.${username.data.toLowerCase()}` },
+    });
+    if (!target) {
+      res.status(404).json({ error: "Circle member not found" });
+      return;
+    }
+    const changed = await supabase.rpc<boolean>("set_community_member_role_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_member_id: target.id,
+      p_role: body.data.role,
+    });
+    if (changed !== true) {
+      res.status(403).json({ error: "Only the active steward can change Circle roles" });
+      return;
+    }
+    res.json({ communityId: id.data, username: target.username, role: body.data.role, source: "supabase" });
+  } catch {
+    handleUnavailable(res);
+  }
+});
+
+router.post("/communities/:id/transfer-stewardship", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+  const id = IdSchema.safeParse(req.params.id);
+  const body = z.object({ memberUsername: UsernameSchema }).strict().safeParse(req.body);
+  if (!id.success || !body.success) {
+    res.status(400).json({ error: "Invalid stewardship transfer" });
+    return;
+  }
+  try {
+    const target = await supabase.getOne<{ id: string; username: string }>("profiles", {
+      select: "id,username",
+      filters: { username: `eq.${body.data.memberUsername.toLowerCase()}` },
+    });
+    if (!target) {
+      res.status(404).json({ error: "Circle member not found" });
+      return;
+    }
+    const transferred = await supabase.rpc<boolean>("transfer_community_stewardship_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_member_id: target.id,
+    });
+    if (transferred !== true) {
+      res.status(403).json({ error: "Only the active steward can transfer stewardship to an active member" });
+      return;
+    }
+    res.json({ communityId: id.data, memberUsername: target.username, transferred: true, source: "supabase" });
+  } catch {
+    handleUnavailable(res);
+  }
+});
+
+router.patch("/communities/:id/charter", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+  const id = IdSchema.safeParse(req.params.id);
+  const body = CharterSchema.safeParse(req.body);
+  if (!id.success || !body.success) {
+    res.status(400).json({ error: "Invalid Circle charter" });
+    return;
+  }
+  try {
+    const updated = await supabase.rpc<boolean>("update_community_charter_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_mission: body.data.mission,
+      p_scope: body.data.scope,
+    });
+    if (updated !== true) {
+      res.status(403).json({ error: "Only the active steward can change the Circle charter" });
+      return;
+    }
+    res.json({ communityId: id.data, charter: body.data, source: "supabase" });
+  } catch {
+    handleUnavailable(res);
+  }
+});
+
+export default router;

@@ -33,7 +33,7 @@ const queryClient = new QueryClient({
   },
 });
 
-// All routes are code-split so heavy vendor chunks (firebase, d3, charts,
+// All routes are code-split so heavy vendor chunks (d3, charts,
 // framer-motion) only load when the user visits the screen that needs them.
 const HomeFeed = lazy(() => import("@/pages/HomeFeed").then(module => ({ default: module.HomeFeed })));
 const LibraryPage = lazy(() => import("@/pages/LibraryPage").then(module => ({ default: module.LibraryPage })));

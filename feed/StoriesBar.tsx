@@ -1,6 +1,13 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { Story, StoryAttachment } from "@/lib/types";
-import { safeStoryLink, storyFileKind, STORY_TEXT_LIMIT } from "@/lib/story-attachments";
+import {
+  hasStoryPayload,
+  safeStoryLink,
+  STORY_ATTACHMENT_LIMIT,
+  storyFileKind,
+  storyPublicationType,
+  STORY_TEXT_LIMIT,
+} from "@/lib/story-attachments";
 import { useToast } from "@/hooks/use-toast";
 import { StorySafeText } from "./StorySafeText";
 import { useStories } from "@/hooks/use-stories";
@@ -90,7 +97,7 @@ function SmartMedia({ src, alt, isVideo, poster, eager = false }: {
 
 export function StoriesBar() {
   const { user } = useAuth();
-  const { stories, isLoading, markAsViewed, addStory } = useStories(user?.id);
+  const { stories, isLoading, storiesError, isShared, markAsViewed, addStory } = useStories(user?.id);
   const { toast } = useToast();
   const { brains } = useDatabase();
   
@@ -103,8 +110,31 @@ export function StoriesBar() {
   const [linkInput, setLinkInput] = useState("");
   const [extraText, setExtraText] = useState("");
   const [saving, setSaving] = useState(false);
+  const [pendingAttachmentCount, setPendingAttachmentCount] = useState(0);
+  const pendingAttachmentCountRef = useRef(0);
+  const attachmentSlotsRef = useRef(0);
+
+  useEffect(() => {
+    attachmentSlotsRef.current = attachments.length + pendingAttachmentCount;
+  }, [attachments.length, pendingAttachmentCount]);
+
+  const reserveAttachmentSlot = () => {
+    if (attachmentSlotsRef.current >= STORY_ATTACHMENT_LIMIT) return false;
+    attachmentSlotsRef.current += 1;
+    return true;
+  };
+  const releaseAttachmentSlot = () => {
+    attachmentSlotsRef.current = Math.max(0, attachmentSlotsRef.current - 1);
+  };
 
   const addFile = async (file: File) => {
+    if (!reserveAttachmentSlot()) {
+      toast({ title: "Attachment limit reached", description: `A Story can contain at most ${STORY_ATTACHMENT_LIMIT} attachments.`, variant: "destructive" });
+      return;
+    }
+    pendingAttachmentCountRef.current += 1;
+    setPendingAttachmentCount(pendingAttachmentCountRef.current);
+    let committed = false;
     try {
       const kind = storyFileKind(file);
       let url = "";
@@ -121,8 +151,13 @@ export function StoriesBar() {
         });
       }
       setAttachments(prev => [...prev, { id: crypto.randomUUID(), kind, url, html, name: file.name, mimeType: file.type, sizeBytes: file.size, createdAt: Date.now() }]);
+      committed = true;
     } catch (error) {
       toast({ title: "Attachment not added", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+    } finally {
+      pendingAttachmentCountRef.current = Math.max(0, pendingAttachmentCountRef.current - 1);
+      setPendingAttachmentCount(pendingAttachmentCountRef.current);
+      if (!committed) releaseAttachmentSlot();
     }
   };
 
@@ -165,8 +200,10 @@ export function StoriesBar() {
   // Sort users: Current user -> Unseen stories -> Newest seen stories
   const orderedUserIds = useMemo(() => {
     return Object.keys(groupedStories).sort((a, b) => {
-      if (a === user?.id) return -1;
-      if (b === user?.id) return 1;
+      const aIsOwn = a === user?.id || groupedStories[a].some((story) => story.isOwn === true);
+      const bIsOwn = b === user?.id || groupedStories[b].some((story) => story.isOwn === true);
+      if (aIsOwn && !bIsOwn) return -1;
+      if (bIsOwn && !aIsOwn) return 1;
       const aHasUnseen = groupedStories[a].some(s => !s.isViewed);
       const bHasUnseen = groupedStories[b].some(s => !s.isViewed);
       if (aHasUnseen && !bHasUnseen) return -1;
@@ -315,15 +352,15 @@ export function StoriesBar() {
     }
   };
 
-  const handlePublishNote = async () => {
-    if (!noteContent.trim() || !user || saving) return;
+  const handlePublishStory = async () => {
+    if (pendingAttachmentCount > 0 || !hasStoryPayload(noteContent, attachments) || !user || saving) return;
     setSaving(true);
     try {
       await addStory({
         userId: user.id,
         authorName: user.displayName || user.username || "Anonymous",
         authorAvatar: user.avatarUrl,
-        type: "note",
+        type: storyPublicationType(attachments),
         content: noteContent.trim(),
         attachments,
         brainId: selectedBrainId !== "none" ? selectedBrainId : undefined,
@@ -331,8 +368,11 @@ export function StoriesBar() {
       setIsAddingNote(false);
       setNoteContent("");
       setAttachments([]);
+      attachmentSlotsRef.current = 0;
       setSelectedBrainId("none");
-      toast({ title: "Note saved on this device", description: "Stories are not currently synced to other devices." });
+      toast(isShared
+        ? { title: "Story shared", description: "Your Story is now available to other people for 24 hours." }
+        : { title: "Note saved on this device", description: "Stories are not currently synced to other devices." });
     } catch (error) {
       toast({ title: "Couldn't save note", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
     } finally { setSaving(false); }
@@ -352,6 +392,11 @@ export function StoriesBar() {
 
   return (
     <>
+      {storiesError && (
+        <div role="status" className="mb-3 rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+          Stories are temporarily unavailable: {storiesError}
+        </div>
+      )}
       <div className="w-full overflow-x-auto pb-4 mb-2 scrollbar-hide">
         {/* snap-x: tiles align on mobile swipe instead of resting mid-card */}
         <div className="flex gap-3 px-2 snap-x snap-mandatory">
@@ -359,7 +404,7 @@ export function StoriesBar() {
               reads as one consistent row (FB-style). */}
           <button
             type="button"
-            aria-label="Add a story note"
+            aria-label="Add a story"
             className="flex-shrink-0 snap-start cursor-pointer group outline-none"
             onClick={() => setIsAddingNote(true)}
           >
@@ -367,7 +412,7 @@ export function StoriesBar() {
               <div className="w-9 h-9 rounded-full bg-primary/10 flex items-center justify-center">
                 <Plus className="w-5 h-5 text-primary" />
               </div>
-              <span className="text-[11px] font-semibold text-muted-foreground">Add Note</span>
+              <span className="text-[11px] font-semibold text-muted-foreground">Add Story</span>
             </div>
           </button>
 
@@ -458,24 +503,28 @@ export function StoriesBar() {
       <Dialog open={isAddingNote} onOpenChange={setIsAddingNote}>
         <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto rounded-[24px]">
           <DialogHeader>
-            <DialogTitle>Share a Note</DialogTitle>
+            <DialogTitle>Create a Story</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-4">
             <div className="space-y-2">
-              <Label>What's on your mind?</Label>
+              <Label>Text (optional with media)</Label>
               <textarea aria-label="Note text" value={noteContent} onChange={e => setNoteContent(e.target.value)} placeholder="Share a note..." maxLength={2000} rows={4} className="w-full rounded-md border bg-background p-3 text-sm" />
-              <p className="text-xs text-muted-foreground">Saved on this device for 24 hours. Attachments are not uploaded or shared.</p>
+              <p className="text-xs text-muted-foreground">
+                {isShared
+                  ? "Shared Stories expire after 24 hours. Photos, short videos and PDF attachments are uploaded to shared Story storage."
+                  : "Saved on this device for 24 hours. Attachments are not uploaded or shared."}
+              </p>
             </div>
             <div className="space-y-3 rounded-xl border p-3">
-              <Label htmlFor="story-file">Attach a photo, PDF, or HTML file</Label>
-              <Input id="story-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif,application/pdf,.pdf,text/html,.html,.htm" onChange={e => { const file = e.target.files?.[0]; if (file) void addFile(file); e.target.value = ""; }} />
-              <p className="text-xs text-muted-foreground">Up to 1 MB each. HTML is displayed as text, not executed.</p>
+              <Label htmlFor="story-file">Attach a photo, video, PDF, or HTML file (up to {STORY_ATTACHMENT_LIMIT} attachments)</Label>
+              <Input id="story-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,application/pdf,.pdf,text/html,.html,.htm" onChange={e => { const file = e.target.files?.[0]; if (file) void addFile(file); e.target.value = ""; }} />
+              <p className="text-xs text-muted-foreground">Photos, PDF and HTML up to 1 MB each; MP4/WebM videos up to 10 MB. HTML is displayed as text, not executed.</p>
               <Label htmlFor="story-link">Attach a link</Label>
-              <div className="flex gap-2"><Input id="story-link" value={linkInput} onChange={e => setLinkInput(e.target.value)} placeholder="https://example.com" /><Button type="button" variant="outline" onClick={() => { const url = safeStoryLink(linkInput); if (!url) { toast({ title: "Enter a valid HTTP or HTTPS link", variant: "destructive" }); return; } setAttachments(prev => [...prev, { id: crypto.randomUUID(), kind: "link", url, name: url, createdAt: Date.now() }]); setLinkInput(""); }}>Add</Button></div>
+              <div className="flex gap-2"><Input id="story-link" value={linkInput} onChange={e => setLinkInput(e.target.value)} placeholder="https://example.com" /><Button type="button" variant="outline" disabled={attachments.length + pendingAttachmentCount >= STORY_ATTACHMENT_LIMIT} onClick={() => { if (!reserveAttachmentSlot()) { toast({ title: "Attachment limit reached", description: `A Story can contain at most ${STORY_ATTACHMENT_LIMIT} attachments.`, variant: "destructive" }); return; } const url = safeStoryLink(linkInput); if (!url) { releaseAttachmentSlot(); toast({ title: "Enter a valid HTTP or HTTPS link", variant: "destructive" }); return; } setAttachments(prev => [...prev, { id: crypto.randomUUID(), kind: "link", url, name: url, createdAt: Date.now() }]); setLinkInput(""); }}>Add</Button></div>
               <Label htmlFor="story-extra">Attach text</Label>
               <textarea id="story-extra" value={extraText} maxLength={STORY_TEXT_LIMIT} onChange={e => setExtraText(e.target.value)} rows={3} className="w-full rounded-md border bg-background p-2 text-sm" />
-              <Button type="button" variant="outline" size="sm" disabled={!extraText.trim()} onClick={() => { setAttachments(prev => [...prev, { id: crypto.randomUUID(), kind: "text", url: "", html: extraText.trim(), name: "Text", createdAt: Date.now() }]); setExtraText(""); }}>Add text</Button>
-              {attachments.map(a => <div key={a.id} className="flex items-center gap-2 text-xs"><span className="flex-1 truncate">{a.kind}: {a.name}</span><Button type="button" variant="ghost" size="sm" aria-label={`Remove ${a.name || a.kind}`} onClick={() => setAttachments(prev => prev.filter(item => item.id !== a.id))}>Remove</Button></div>)}
+              <Button type="button" variant="outline" size="sm" disabled={!extraText.trim() || attachments.length + pendingAttachmentCount >= STORY_ATTACHMENT_LIMIT} onClick={() => { if (!reserveAttachmentSlot()) { toast({ title: "Attachment limit reached", description: `A Story can contain at most ${STORY_ATTACHMENT_LIMIT} attachments.`, variant: "destructive" }); return; } setAttachments(prev => [...prev, { id: crypto.randomUUID(), kind: "text", url: "", html: extraText.trim(), name: "Text", createdAt: Date.now() }]); setExtraText(""); }}>Add text</Button>
+              {attachments.map(a => <div key={a.id} className="flex items-center gap-2 text-xs"><span className="flex-1 truncate">{a.kind}: {a.name}</span><Button type="button" variant="ghost" size="sm" aria-label={`Remove ${a.name || a.kind}`} onClick={() => { releaseAttachmentSlot(); setAttachments(prev => prev.filter(item => item.id !== a.id)); }}>Remove</Button></div>)}
             </div>
             <div className="space-y-2">
               <Label>Attach a Brain (Optional)</Label>
@@ -494,7 +543,7 @@ export function StoriesBar() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setIsAddingNote(false)}>Cancel</Button>
-            <Button onClick={handlePublishNote} disabled={!noteContent.trim() || saving}>{saving ? "Saving…" : "Save Note"}</Button>
+            <Button onClick={handlePublishStory} disabled={!hasStoryPayload(noteContent, attachments) || saving || pendingAttachmentCount > 0}>{pendingAttachmentCount > 0 ? "Adding attachment…" : saving ? "Sharing…" : "Share Story"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -570,9 +619,15 @@ export function StoriesBar() {
                 <div className="flex-1 flex flex-col items-center justify-center text-center relative z-30 pointer-events-none">
                   {activeStory.type === "note" && !activeVideoUrl && !activeImageUrl ? (
                     <div className="bg-white/10 backdrop-blur-md p-8 rounded-[24px] border border-white/20">
-                      <p className="text-2xl font-serif leading-relaxed">
-                        {activeStory.content}
-                      </p>
+                      {activeStory.content?.trim() ? (
+                        <p className="text-2xl font-serif leading-relaxed">
+                          {activeStory.content}
+                        </p>
+                      ) : (
+                        <p className="text-base text-white/80">
+                          Open the attachment below to view this Story.
+                        </p>
+                      )}
                     </div>
                   ) : activeVideoUrl ? (
                     /* Video story — the user tapped to open it, so sound is
@@ -638,7 +693,8 @@ export function StoriesBar() {
                     <Button size="sm" variant="secondary" onClick={() => setViewerState(prev => prev ? { ...prev, isPaused: !prev.isPaused } : null)}>{viewerState.isPaused ? "Resume story" : "Pause to read attachments"}</Button>
                     {activeStory.attachments.map(a => {
                       const safeLink = a.kind === "link" ? safeStoryLink(a.url) : null;
-                      return <div key={a.id} className="break-words">{safeLink ? <a href={safeLink} target="_blank" rel="noopener noreferrer" className="underline">{a.name || "Open link"}</a> : a.kind === "file" && /^data:(application\/pdf|application\/octet-stream);base64,/i.test(a.url) ? <a href={a.url} download={a.name || "attachment.pdf"} className="underline">Download {a.name || "PDF"}</a> : (a.kind === "text" || a.kind === "html") ? <details onToggle={() => setViewerState(prev => prev ? { ...prev, isPaused: true } : null)}><summary>{a.name || a.kind}</summary><StorySafeText text={a.html} /></details> : <span>{a.name || a.kind}</span>}</div>;
+                      const safeFileUrl = a.kind === "file" ? safeStoryLink(a.url) : null;
+                      return <div key={a.id} className="break-words">{safeLink ? <a href={safeLink} target="_blank" rel="noopener noreferrer" className="underline">{a.name || "Open link"}</a> : a.kind === "file" && /^data:(application\/pdf|application\/octet-stream);base64,/i.test(a.url) ? <a href={a.url} download={a.name || "attachment.pdf"} className="underline">Download {a.name || "PDF"}</a> : safeFileUrl ? <a href={safeFileUrl} target="_blank" rel="noopener noreferrer" className="underline">Open {a.name || "PDF"}</a> : (a.kind === "text" || a.kind === "html") ? <details onToggle={() => setViewerState(prev => prev ? { ...prev, isPaused: true } : null)}><summary>{a.name || a.kind}</summary><StorySafeText text={a.html} /></details> : <span>{a.name || a.kind}</span>}</div>;
                     })}
                   </div>
                 )}

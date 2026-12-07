@@ -17,7 +17,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test:e2e": "playwright test",
-    "security:audit": "npm audit --audit-level=low"
+    "security:audit": "npm audit --audit-level=low",
+    "build:netlify": "npm run build && node scripts/prepare-netlify-site.mjs"
   },
   "dependencies": {
     "@radix-ui/react-alert-dialog": "^1.1.7",
@@ -45,7 +46,6 @@
     "date-fns": "^3.6.0",
     "dotenv": "^18.0.9",
     "express": "^5.2.1",
-    "firebase": "^12.15.0",
     "framer-motion": "^11.15.0",
     "ioredis": "^6.0.0",
     "lucide-react": "^0.468.0",

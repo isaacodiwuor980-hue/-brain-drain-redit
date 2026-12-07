@@ -12,7 +12,7 @@ vi.mock("../lib/supabase",()=>({supabase:fixture}));
 vi.mock("../middleware/auth",()=>({requireAuth(req:express.Request,res:express.Response,next:express.NextFunction){
   const token=req.headers.authorization;
   if(token!=="Bearer synthetic-alice" && token!=="Bearer synthetic-bob") {res.status(401).json({error:"Authentication required"});return;}
-  req.auth={uid:token=== "Bearer synthetic-alice"?"alice":"bob"};next();
+  req.auth={uid:token=== "Bearer synthetic-alice"?"00000000-0000-4000-8000-000000000001":"00000000-0000-4000-8000-000000000002"};next();
 }}));
 import router from "./feed-privacy";
 const alice="00000000-0000-4000-8000-000000000001",bob="00000000-0000-4000-8000-000000000002";
@@ -28,11 +28,6 @@ beforeAll(async()=>{
   await db.exec(await readFile("supabase/proposals/0013_feed_privacy.sql","utf8"));
   await db.exec(await readFile("supabase/proposals/0016_feed_privacy_write_grants.sql","utf8"));
   fixture.getOne.mockImplementation(async(table:string,options:{filters:Record<string,string>})=>{
-    if(table==="user_identity_map") {
-      if(options.filters.firebase_subject==="eq.alice") return {supabase_uid:alice};
-      if(options.filters.firebase_subject==="eq.bob") return {supabase_uid:bob};
-      return null;
-    }
     if(table==="server_feature_flags") return (await db.query("SELECT enabled FROM public.server_feature_flags WHERE name=$1",[options.filters.name.slice(3)])).rows[0]??null;
     if(table==="feed_personalization_preferences") return (await db.query("SELECT enabled FROM public.feed_personalization_preferences WHERE user_id=$1",[options.filters.user_id.slice(3)])).rows[0]??null;
     throw new Error("Unexpected test table");

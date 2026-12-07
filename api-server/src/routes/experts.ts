@@ -16,6 +16,7 @@
  *   POST   /api/experts/:id/submit     -- move draft -> pending_review (owner)
  *   POST   /api/experts/:id/verify     -- admin: verify or reject (admin only)
  */
+import { randomUUID } from "node:crypto";
 import { Router, type IRouter } from "express";
 import { z } from "zod";
 import { supabase, SupabaseError } from "../lib/supabase";
@@ -39,11 +40,11 @@ function isAdmin(email: string | undefined, emailVerified: boolean | undefined):
 }
 
 const SubmitApplicationSchema = z.object({
-  displayName: z.string().min(1).max(100),
+  displayName: z.string().trim().min(1).max(100),
   avatarUrl: z.string().url().max(2000).optional(),
-  bio: z.string().max(2000).optional(),
-  expertise: z.string().min(1).max(100),
-  expertiseTags: z.array(z.string().min(1).max(50)).max(20).default([]),
+  bio: z.string().trim().max(2000).optional(),
+  expertise: z.string().trim().min(1).max(100),
+  expertiseTags: z.array(z.string().trim().min(1).max(50)).max(20).default([]),
   credentials: z.object({
     orcid: z.string().regex(/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/, "Invalid ORCID").optional(),
     licenseState: z.string().max(20).optional(),
@@ -71,6 +72,63 @@ interface ExpertRow {
   updated_at: string;
 }
 
+interface ExistingExpertApplication {
+  id: string;
+  credential_status: string;
+}
+
+async function resolveExpertApplication(
+  userId: string,
+  existing: ExistingExpertApplication,
+  input: z.infer<typeof SubmitApplicationSchema>,
+): Promise<ExistingExpertApplication> {
+  if (existing.credential_status !== "draft") return existing;
+
+  const updated = await supabase.updateMatchingIds(
+    "experts",
+    { id: existing.id, user_id: userId, credential_status: "draft" },
+    {
+      display_name: input.displayName,
+      avatar_url: input.avatarUrl || null,
+      bio: input.bio || "",
+      expertise: input.expertise,
+      expertise_tags: input.expertiseTags,
+      credentials: input.credentials,
+      updated_at: new Date().toISOString(),
+    },
+  );
+  if (updated.length === 1 && updated[0] === existing.id) {
+    return { id: existing.id, credential_status: "draft" };
+  }
+
+  // Another request may have submitted the same draft while it was edited.
+  // Read the authoritative status and never change a pending/verified record.
+  const latest = await supabase.getOne<ExistingExpertApplication>("experts", {
+    select: "id,credential_status",
+    filters: { id: `eq.${existing.id}`, user_id: `eq.${userId}` },
+  });
+  if (!latest) throw new Error("Expert application could not be confirmed");
+  if (latest.credential_status !== "draft") return latest;
+
+  const retried = await supabase.updateMatchingIds(
+    "experts",
+    { id: existing.id, user_id: userId, credential_status: "draft" },
+    {
+      display_name: input.displayName,
+      avatar_url: input.avatarUrl || null,
+      bio: input.bio || "",
+      expertise: input.expertise,
+      expertise_tags: input.expertiseTags,
+      credentials: input.credentials,
+      updated_at: new Date().toISOString(),
+    },
+  );
+  if (retried.length === 1 && retried[0] === existing.id) {
+    return { id: existing.id, credential_status: "draft" };
+  }
+  throw new Error("Expert application changed while it was being saved. Refresh and retry.");
+}
+
 /**
  * POST /api/experts
  * Submit a new expert application. Creates a draft row owned by the
@@ -90,7 +148,8 @@ router.post("/experts", requireAuth, requireMappedIdentity, async (req, res) => 
 
   // One draft per user: check if there's an existing non-verified application.
   try {
-    const existing = await supabase.getOne<{ id: string; credential_status: string }>("experts", {
+    const input = parsed.data;
+    const existing = await supabase.getOne<ExistingExpertApplication>("experts", {
       select: "id,credential_status",
       filters: {
         user_id: `eq.${req.mappedUserId!}`,
@@ -99,16 +158,19 @@ router.post("/experts", requireAuth, requireMappedIdentity, async (req, res) => 
     });
 
     if (existing) {
-      res.status(409).json({
-        error: "Application already exists",
-        id: existing.id,
-        status: existing.credential_status,
+      const resolved = await resolveExpertApplication(req.mappedUserId!, existing, input);
+      res.status(200).json({
+        ok: true,
+        existing: true,
+        id: resolved.id,
+        status: resolved.credential_status,
       });
       return;
     }
 
-    const input = parsed.data;
+    const id = randomUUID();
     const row = {
+      id,
       user_id: req.mappedUserId!,
       display_name: input.displayName,
       avatar_url: input.avatarUrl || null,
@@ -121,9 +183,35 @@ router.post("/experts", requireAuth, requireMappedIdentity, async (req, res) => 
     };
 
     await supabase.insert("experts", row);
-    res.status(201).json({ ok: true, status: "draft" });
+    res.status(201).json({ ok: true, existing: false, id, status: "draft" });
   } catch (error) {
     if (error instanceof SupabaseError) {
+      // The partial unique index protects against two simultaneous requests.
+      // Resolve a conflict to the winner's application instead of turning a
+      // safe duplicate retry into a failed onboarding step.
+      if (error.status === 409) {
+        try {
+          const existing = await supabase.getOne<ExistingExpertApplication>("experts", {
+            select: "id,credential_status",
+            filters: {
+              user_id: `eq.${req.mappedUserId!}`,
+              credential_status: "in.(draft,pending_review,verified)",
+            },
+          });
+          if (existing) {
+            const resolved = await resolveExpertApplication(req.mappedUserId!, existing, parsed.data);
+            res.status(200).json({
+              ok: true,
+              existing: true,
+              id: resolved.id,
+              status: resolved.credential_status,
+            });
+            return;
+          }
+        } catch {
+          // Preserve the safe generic failure below.
+        }
+      }
       req.log?.error?.({ status: error.status }, "Expert application failed");
       res.status(502).json({ error: "Storage unavailable" });
       return;

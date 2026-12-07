@@ -1,41 +1,254 @@
-import { Router, type IRouter, type RequestHandler } from "express";
+import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
+import { z } from "zod";
+import { config } from "../lib/config";
+import { SupabaseError, supabase } from "../lib/supabase";
 import { requireAuth } from "../middleware/auth";
-import { requireRecentAuthentication } from "../middleware/recent-auth";
 import { requireMappedIdentity } from "../middleware/identity-map";
+import { requireRecentAuthentication } from "../middleware/recent-auth";
 import { requireServerFeature } from "../middleware/server-feature-flag";
-import { supabase } from "../lib/supabase";
 
 const router: IRouter = Router();
+const SafeId = z.string().min(1).max(120).regex(/^[A-Za-z0-9_-]+$/);
+const Direction = z.enum(["upvote", "downvote"]);
+const Tier = z.enum(["mouth", "lunch", "house", "life"]);
 
-/**
- * Experimental, default-off read adapter. The named RPC does not yet exist in
- * the repository or live database. Do not enable this route until the RPC can
- * atomically authorize post visibility, return a consistent own vote/revision,
- * fail on ambiguous legacy state, and all writers cooperate with the revision.
- * The route returns 503 even when the flag is on: changing a flag cannot enable
- * an unreviewed RPC. Service-role access bypasses RLS: the unmounted adapter is
- * NOT an authorization or privacy boundary. No automatic replay occurs.
- */
-router.get("/posts/:id/vote-state-v2",
-  (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
-  requireServerFeature("vote_state_v2"), requireAuth, requireRecentAuthentication, requireMappedIdentity,
-  (_req, res) => { res.status(503).json({error: "Vote status unavailable"}); },
-);
+const WriteSchema = z.object({
+  direction: Direction.nullable(),
+  tier: Tier.nullable(),
+  expectedRevision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  operationId: z.string().uuid(),
+}).strict().superRefine((value, context) => {
+  if ((value.direction === null) !== (value.tier === null)) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Direction and tier must both be selected or both be null.",
+    });
+  }
+});
 
-/** Unmounted experimental adapter, retained for synthetic tests only. */
-export const voteStateReadAdapterForTests: RequestHandler = async (req, res) => {
-    const postId = String(req.params.id ?? "");
-    if (!/^[A-Za-z0-9_-]{1,120}$/.test(postId)) { res.status(400).json({error: "Invalid post id"}); return; }
-    try {
-      const result = await supabase.rpc<unknown>("experimental_get_own_vote_v2", {p_uid: req.mappedUserId, p_post_id: postId});
-      if (!result || typeof result !== "object" || Array.isArray(result)) throw new Error("Invalid vote state");
-      const row = result as {vote?: unknown; revision?: unknown};
-      if (!(row.vote === null || row.vote === "upvote" || row.vote === "downvote") ||
-          typeof row.revision !== "number" || !Number.isSafeInteger(row.revision) || row.revision < 0) throw new Error("Invalid vote state");
-      res.json({vote: row.vote, revision: row.revision});
-    } catch {
-      // No caller IDs, tokens, post IDs, SQL or upstream error details in logs.
-      res.status(503).json({error: "Vote status unavailable"});
+interface VoteState {
+  targetType: "post" | "comment";
+  targetId: string;
+  revision: number;
+  status: "ready" | "needs_review";
+  reaction: { direction: "upvote" | "downvote"; tier: "mouth" | "lunch" | "house" | "life" } | null;
+}
+
+function unavailable(res: Response) {
+  res.status(503).json({ error: "Vote service temporarily unavailable", code: "VOTE_SERVICE_UNAVAILABLE" });
+}
+
+function featureGate(_req: Request, res: Response, next: NextFunction) {
+  // Two independent gates are required: deployment operator opt-in and
+  // database-controlled server flag. Neither is supplied by the browser.
+  if (!config.features.weightedAgreementEnabled) {
+    res.status(404).json({ error: "Feature unavailable", code: "FEATURE_DISABLED" });
+    return;
+  }
+  next();
+}
+
+function targetFeatureGate(targetType: "post" | "comment") {
+  return (_req: Request, res: Response, next: NextFunction) => {
+    const enabled = targetType === "post"
+      ? config.features.sharedPostsEnabled
+      : config.features.sharedCommentsEnabled;
+    if (!enabled) {
+      res.status(404).json({ error: "Content service unavailable", code: "CONTENT_FEATURE_DISABLED" });
+      return;
     }
-};
+    next();
+  };
+}
+
+function parseVoteState(value: unknown, expectedType: "post" | "comment", expectedId: string): VoteState | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const row = value as Record<string, unknown>;
+  if (
+    row.targetType !== expectedType ||
+    row.targetId !== expectedId ||
+    typeof row.revision !== "number" ||
+    !Number.isSafeInteger(row.revision) ||
+    row.revision < 0 ||
+    (row.status !== "ready" && row.status !== "needs_review")
+  ) return null;
+
+  let reaction: VoteState["reaction"] = null;
+  if (row.reaction !== null) {
+    if (!row.reaction || typeof row.reaction !== "object" || Array.isArray(row.reaction)) return null;
+    const own = row.reaction as Record<string, unknown>;
+    if (
+      (own.direction !== "upvote" && own.direction !== "downvote") ||
+      (own.tier !== "mouth" && own.tier !== "lunch" && own.tier !== "house" && own.tier !== "life")
+    ) return null;
+    reaction = { direction: own.direction, tier: own.tier };
+  }
+  if (row.status === "needs_review" && reaction !== null) return null;
+  return {
+    targetType: expectedType,
+    targetId: expectedId,
+    revision: row.revision,
+    status: row.status,
+    reaction,
+  };
+}
+
+function parseOperationResult(value: unknown, targetType: "post" | "comment", targetId: string) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const row = value as Record<string, unknown>;
+  if (
+    row.targetType !== targetType ||
+    row.targetId !== targetId ||
+    typeof row.revision !== "number" ||
+    !Number.isSafeInteger(row.revision) ||
+    row.revision < 0 ||
+    typeof row.replayed !== "boolean" ||
+    !(row.direction === null || row.direction === "upvote" || row.direction === "downvote") ||
+    !(row.tier === null || row.tier === "mouth" || row.tier === "lunch" || row.tier === "house" || row.tier === "life") ||
+    ((row.direction === null) !== (row.tier === null))
+  ) return null;
+  return {
+    targetType,
+    targetId,
+    revision: row.revision,
+    direction: row.direction,
+    tier: row.tier,
+    replayed: row.replayed,
+  };
+}
+
+function databaseFailure(res: Response, error: unknown) {
+  if (error instanceof SupabaseError) {
+    let code = "";
+    let message = "";
+    if (typeof error.body === "string") {
+      try {
+        const body = JSON.parse(error.body) as { code?: unknown; message?: unknown };
+        if (typeof body.code === "string") code = body.code;
+        if (typeof body.message === "string") message = body.message;
+      } catch {
+        // The raw upstream body must never be returned to the caller.
+      }
+    }
+    if (code === "40001") {
+      res.status(409).json({ error: "Vote state changed. Refresh and retry.", code: "VOTE_REVISION_CONFLICT" });
+      return;
+    }
+    if (code === "23514") {
+      const needsReview = /requires review/i.test(message);
+      res.status(409).json({
+        error: needsReview ? "This existing vote needs reconciliation." : "Remove your current position before changing it.",
+        code: needsReview ? "VOTE_NEEDS_REVIEW" : "REMOVE_POSITION_FIRST",
+      });
+      return;
+    }
+    if (code === "23505") {
+      res.status(409).json({ error: "Vote operation ID conflict.", code: "VOTE_OPERATION_CONFLICT" });
+      return;
+    }
+    if (code === "P0002") {
+      res.status(404).json({ error: "Vote target unavailable.", code: "VOTE_TARGET_UNAVAILABLE" });
+      return;
+    }
+    if (code === "22023") {
+      res.status(400).json({ error: "Invalid vote request.", code: "INVALID_VOTE_REQUEST" });
+      return;
+    }
+  }
+  unavailable(res);
+}
+
+async function readOwnVote(req: Request, res: Response) {
+  const parsedId = SafeId.safeParse(req.params.id);
+  if (!parsedId.success) {
+    res.status(400).json({ error: "Invalid vote target.", code: "INVALID_VOTE_TARGET" });
+    return;
+  }
+  const targetType = req.params.targetType as "post" | "comment";
+  try {
+    const result = await supabase.rpc<unknown>("get_weighted_reaction_state", {
+      p_user_id: req.mappedUserId,
+      p_target_type: targetType,
+      p_target_id: parsedId.data,
+    });
+    const state = parseVoteState(result, targetType, parsedId.data);
+    if (!state) {
+      unavailable(res);
+      return;
+    }
+    res.json(state);
+  } catch (error) {
+    databaseFailure(res, error);
+  }
+}
+
+async function writeOwnVote(req: Request, res: Response) {
+  const parsedId = SafeId.safeParse(req.params.id);
+  const parsedBody = WriteSchema.safeParse(req.body);
+  if (!parsedId.success) {
+    res.status(400).json({ error: "Invalid vote target.", code: "INVALID_VOTE_TARGET" });
+    return;
+  }
+  if (!parsedBody.success) {
+    res.status(400).json({ error: "Invalid vote request.", code: "INVALID_VOTE_REQUEST" });
+    return;
+  }
+  const targetType = req.params.targetType as "post" | "comment";
+  const input = parsedBody.data;
+  try {
+    const result = await supabase.rpc<unknown>("set_weighted_reaction_two_step", {
+      p_user_id: req.mappedUserId,
+      p_target_type: targetType,
+      p_target_id: parsedId.data,
+      p_desired_direction: input.direction,
+      p_desired_tier: input.tier,
+      p_expected_revision: input.expectedRevision,
+      p_operation_id: input.operationId,
+    });
+    const operation = parseOperationResult(result, targetType, parsedId.data);
+    if (!operation) {
+      unavailable(res);
+      return;
+    }
+    res.json(operation);
+  } catch (error) {
+    databaseFailure(res, error);
+  }
+}
+
+for (const targetType of ["post", "comment"] as const) {
+  const resource = targetType === "post" ? "posts" : "comments";
+  const contentFeature = targetType === "post" ? "shared_posts_v1" : "shared_comments_v1";
+  router.get(
+    `/${resource}/:id/vote-state-v2`,
+    (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
+    featureGate,
+    targetFeatureGate(targetType),
+    requireServerFeature(contentFeature),
+    requireServerFeature("weighted_votes_v2"),
+    requireAuth,
+    requireMappedIdentity,
+    (req, res) => {
+      req.params.targetType = targetType;
+      void readOwnVote(req, res);
+    },
+  );
+
+  router.post(
+    `/${resource}/:id/vote-state-v2`,
+    (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
+    featureGate,
+    targetFeatureGate(targetType),
+    requireServerFeature(contentFeature),
+    requireServerFeature("weighted_votes_v2"),
+    requireAuth,
+    requireRecentAuthentication,
+    requireMappedIdentity,
+    (req, res) => {
+      req.params.targetType = targetType;
+      void writeOwnVote(req, res);
+    },
+  );
+}
+
 export default router;

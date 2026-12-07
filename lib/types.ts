@@ -127,6 +127,8 @@ export interface Conversation {
   lastMessageAt: number;
   unreadCount: number;
   isBrain?: boolean;
+  /** Server-backed conversation returned by the Supabase messaging API. */
+  isShared?: boolean;
   /**
    * Optional — set when the conversation was started from a shared post
    * (PostCard "Send to followers" / "Share as your post" or Community
@@ -147,6 +149,9 @@ export interface Message {
   localOwnerId?: string;
   conversationId: string;
   senderId: string;
+  /** Trusted display projection supplied by the authenticated messaging API. */
+  senderName?: string;
+  isOwn?: boolean;
   content: string;
   createdAt: number;
 }
@@ -172,6 +177,12 @@ export interface Comment {
   authorId?: string;
   /** Device-local ownership boundary; legacy records without it are withheld. */
   localOwnerId?: string;
+  /** Shared comment delivery state; uncertain writes are never auto-replayed. */
+  deliveryState?: "shared" | "device_only" | "pending_verification";
+  /** Server-derived ownership permissions for shared Supabase comments. */
+  isOwn?: boolean;
+  isPostAuthor?: boolean;
+  myVoteTier?: "mouth" | "lunch" | "house" | "life";
   content: string;
   reactions: Record<string, number>;
   createdAt: number;
@@ -795,6 +806,8 @@ export interface Story {
   createdAt: number;
   expiresAt: number;
   isViewed?: boolean;
+  /** Set by the trusted shared-Stories API; never inferred from a Firebase UID. */
+  isOwn?: boolean;
   /**
    * Optional attachments for notes — pictures, files, or HTML snippets.
    * Each attachment is a small object so the storage format stays simple
@@ -1314,6 +1327,8 @@ export interface Habit {
   status?: "private" | "in_review" | "published";
   reviewerId?: string;
   publishedAt?: number;
+  /** Sync state for offline-first private habit storage. */
+  cloudSync?: "local" | "pending" | "synced";
   createdAt: number;
 }
 

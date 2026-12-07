@@ -10,6 +10,7 @@ vi.mock("../lib/auth-token",()=>({getAuthSession:m.session,getAuthToken:vi.fn()}
 vi.mock("../lib/api/feed",()=>({fetchFeed:vi.fn().mockResolvedValue({posts:[],hasMore:false}),createPost:m.create,toCreatePostInput:(post:Post)=>({id:post.id}),reactToPost:vi.fn(),isApiError:()=>false}));
 vi.mock("../lib/offline-sync",()=>({queueOfflineAction:m.queue}));
 vi.mock("../lib/analytics",()=>({trackEvent:m.track}));
+vi.mock("../lib/env",()=>({env:{apiEnabled:true,features:{sharedPosts:true,tsrgLive:false}}}));
 vi.mock("./use-online-status",()=>({useOnlineStatus:()=>m.online ? "online" : "offline"}));
 vi.mock("../auth/AuthContext",()=>({useAuth:()=>({user:{uid:"a"}})}));
 vi.mock("./use-toast",()=>({useToast:()=>({toast:m.toast})}));

@@ -62,7 +62,18 @@ function renderMessageContent(content: string, onOpenBrain?: (brainId: string) =
 export function MessagesPage() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [newMessage, setNewMessage] = useState("");
-  const { conversations, messages: storedMessages, addConversation, addMessage } = useMessages(activeId || undefined);
+  const {
+    conversations,
+    messages: storedMessages,
+    addConversation,
+    addMessage,
+    isShared,
+    isLoadingConversations,
+    messagingError,
+    hasOlderMessages,
+    isLoadingOlderMessages,
+    loadOlderMessages,
+  } = useMessages(activeId || undefined);
   const { brains } = useDatabase();
   const [isNewChatOpen, setIsNewChatOpen] = useState(false);
   const [newChatUser, setNewChatUser] = useState("");
@@ -99,6 +110,10 @@ export function MessagesPage() {
   const messages: Message[] = storedMessages;
 
   const handleAction = (action: string) => {
+    if (isShared && (action === "Attach Brain/Library" || action === "Attach Photo")) {
+      toast({ title: "Attachment not available yet", description: "Shared messages currently support text only. Attachments will be enabled after secure media delivery is added.", variant: "destructive" });
+      return;
+    }
     if (action === "Attach Brain/Library") {
       // Open the brain picker instead of routing away. The user stays in
       // the chat context and picks a brain to embed as a card.
@@ -158,20 +173,21 @@ export function MessagesPage() {
   };
 
   const handleStartConversation = async () => {
-    const participantId = newChatUser.trim();
+    const participantId = newChatUser.trim().replace(/^@/, "");
     if (!participantId) return;
     if (isSending) return; // reuse the send guard — prevents duplicate conversations on rapid Enter
     setIsSending(true);
-    const conversationId = `new-conv-${crypto.randomUUID()}`;
     try {
-      await addConversation({
-        id: conversationId,
-        participantIds: ["me", participantId],
-        lastMessage: "",
-        lastMessageAt: Date.now(),
-        unreadCount: 0,
-      });
-      setActiveId(conversationId);
+      const conversation = isShared
+        ? await addConversation({ recipientUsername: participantId })
+        : await addConversation({
+            id: `new-conv-${crypto.randomUUID()}`,
+            participantIds: ["me", participantId],
+            lastMessage: "",
+            lastMessageAt: Date.now(),
+            unreadCount: 0,
+          });
+      setActiveId(conversation.id);
       setIsNewChatOpen(false);
       setNewChatUser("");
     } catch (error) {
@@ -202,26 +218,27 @@ export function MessagesPage() {
   return (
     <div className="flex h-full max-h-[100dvh] overflow-hidden flex-col">
       <div role="status" className="border-b border-border/50 bg-muted/30 px-4 py-2 text-xs text-muted-foreground">
-        Conversations are saved on this device only. They are not delivered to other people or synced to other devices.
+        {isShared ? "Messages are synced through the secure server. You can start chats with users who follow you or whom you follow." : "Conversations are saved on this device only. They are not delivered to other people or synced to other devices."}
       </div>
+      {messagingError && <p role="alert" className="px-4 py-2 text-xs text-destructive">{messagingError}</p>}
       <div className="flex min-h-0 flex-1 overflow-hidden">
       {/* List Column */}
       <div className={`w-full md:w-80 lg:w-96 border-r border-border/50 flex flex-col ${activeView === "chat" ? "hidden md:flex" : "flex"}`}>
         <div className="p-4 border-b border-border/50 flex items-center justify-between">
-          <h1 className="text-xl font-bold">Local Conversations</h1>
+          <h1 className="text-xl font-bold">{isShared ? "Messages" : "Local Conversations"}</h1>
           <Dialog open={isNewChatOpen} onOpenChange={setIsNewChatOpen}>
             <DialogTrigger asChild>
-              <Button size="icon" aria-label="Start local conversation" variant="ghost">
+              <Button size="icon" aria-label={isShared ? "Start a message" : "Start local conversation"} variant="ghost" disabled={isLoadingConversations}>
                 <MessageSquarePlus className="w-5 h-5" />
               </Button>
             </DialogTrigger>
             <DialogContent>
               <DialogHeader>
-                <DialogTitle>New Local Conversation</DialogTitle>
+                <DialogTitle>{isShared ? "New Message" : "New Local Conversation"}</DialogTitle>
               </DialogHeader>
               <div className="space-y-4 pt-4">
                 <Input 
-                  placeholder="Conversation label (not delivered to a user)" 
+                  placeholder={isShared ? "Username (you must follow each other)" : "Conversation label (not delivered to a user)"} 
                   value={newChatUser}
                   onChange={(e) => setNewChatUser(e.target.value)}
                 />
@@ -324,8 +341,21 @@ export function MessagesPage() {
             
             <ScrollArea className="flex-1 p-4">
               <div className="space-y-4">
+                {hasOlderMessages && (
+                  <div className="flex justify-center pb-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={isLoadingOlderMessages}
+                      onClick={() => { void loadOlderMessages(); }}
+                    >
+                      {isLoadingOlderMessages ? "Loading earlier messages…" : "Load earlier messages"}
+                    </Button>
+                  </div>
+                )}
                 {messages.map((msg) => {
-                  const isMe = msg.senderId === "me";
+                  const isMe = msg.isOwn ?? msg.senderId === "me";
                   return (
                     <div key={msg.id} className={`flex ${isMe ? "justify-end" : "justify-start"}`}>
                       <div
@@ -362,7 +392,8 @@ export function MessagesPage() {
                      <MessageSquare className="w-5 h-5" />
                   </Button>
                   <Input 
-                    placeholder="Type a message..." 
+                    placeholder={isShared ? "Write a message..." : "Type a local note..."}
+                    maxLength={5000} 
                     value={newMessage}
                     onChange={(e) => setNewMessage(e.target.value)}
                     className="flex-1"
@@ -377,7 +408,7 @@ export function MessagesPage() {
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center text-muted-foreground">
             <MessageSquarePlus className="w-12 h-12 mb-4 opacity-20" />
-            <p>Select a local conversation or create one on this device</p>
+            <p>{isShared ? "Select a conversation or start a message" : "Select a local conversation or create one on this device"}</p>
           </div>
         )}
       </div>

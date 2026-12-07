@@ -1,0 +1,11 @@
+import { getAuthSession } from "./auth-token";
+
+/** Return a Supabase bearer token only for the exact expected account. */
+export async function getVerifiedAuthToken(expectedUid: string | null | undefined): Promise<string> {
+  if (!expectedUid) throw new Error("Authentication required.");
+  const session = await getAuthSession();
+  if (!session?.token || session.uid !== expectedUid) {
+    throw new Error("Your sign-in changed. Sign in again.");
+  }
+  return session.token;
+}

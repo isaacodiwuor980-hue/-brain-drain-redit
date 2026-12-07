@@ -14,7 +14,7 @@
  * 2. CORS policy for media tags — deliberately NOT blanket
  *    crossOrigin="anonymous". crossOrigin changes the fetch mode: an
  *    <img>/<video> pointing at a host that doesn't send
- *    Access-Control-Allow-Origin (Firebase Storage raw URLs, some CDNs)
+ *    Access-Control-Allow-Origin (storage object URLs, some CDNs)
  *    will REFUSE TO LOAD entirely with crossOrigin set, which is exactly
  *    the "media fails on other phones" bug we're fixing. Story media here
  *    is data: URLs or plain <img> display — canvas pixel access is never

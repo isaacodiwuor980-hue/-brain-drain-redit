@@ -1,10 +1,202 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Request } from "express";
+import { z } from "zod";
+import { supabase, SupabaseError } from "../lib/supabase";
 import { requireAuth } from "../middleware/auth";
 import { mappedIdentity } from "../middleware/identity-map";
 
 const router: IRouter = Router();
-// Only expose the caller's mapped UUID; do not fall back to a guessed ID.
-router.get("/me", (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); }, requireAuth, mappedIdentity(401), (req, res) => {
+
+const PROFILE_SELECT =
+  "id,username,display_name,bio,avatar_url,cover_url,category,pinned_details,personal_details,family,tags,follower_count,following_count";
+
+interface ProfileRow {
+  id: string;
+  username: string;
+  display_name: string;
+  bio: string;
+  avatar_url: string | null;
+  cover_url: string | null;
+  category: string | null;
+  pinned_details: string | null;
+  personal_details: UserProfileJson;
+  family: UserProfileJson;
+  tags: UserProfileJson;
+  follower_count: number;
+  following_count: number;
+}
+type UserProfileJson = Record<string, unknown>;
+
+const categories = [
+  "Blogger", "Political Figure", "Creator", "Artist", "Business",
+  "Developer", "Student", "Researcher", "Public Figure", "Personal", "Other",
+] as const;
+
+const ProfilePatchSchema = z.object({
+  username: z.string().trim().min(3).max(32).regex(/^[A-Za-z0-9_]+$/).optional(),
+  displayName: z.string().trim().min(1).max(80).optional(),
+  bio: z.string().max(1000).optional(),
+  avatarUrl: z.string().url().max(2000).refine(value => value.startsWith("https://"), "Avatar URL must use HTTPS").nullable().optional(),
+  coverUrl: z.string().url().max(2000).refine(value => value.startsWith("https://"), "Cover URL must use HTTPS").nullable().optional(),
+  category: z.enum(categories).nullable().optional(),
+  pinnedDetails: z.string().max(1000).nullable().optional(),
+  personalDetails: z.object({
+    location: z.string().max(160).optional(),
+    birthday: z.string().max(40).optional(),
+    gender: z.string().max(40).optional(),
+    languages: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
+    websiteLinks: z.array(z.string().url().max(2000)).max(10).optional(),
+    socialLinks: z.array(z.string().url().max(2000)).max(20).optional(),
+  }).strict().optional(),
+  family: z.object({
+    spouse: z.string().max(120).optional(),
+    parents: z.array(z.string().max(120)).max(10).optional(),
+    children: z.array(z.string().max(120)).max(30).optional(),
+    siblings: z.array(z.string().max(120)).max(30).optional(),
+  }).strict().optional(),
+  tags: z.object({
+    pets: z.array(z.string().max(40)).max(30).optional(),
+    sports: z.array(z.string().max(40)).max(30).optional(),
+    movies: z.array(z.string().max(80)).max(30).optional(),
+    instruments: z.array(z.string().max(60)).max(30).optional(),
+  }).strict().optional(),
+}).strict().refine(value => Object.keys(value).length > 0, "At least one profile field is required");
+
+function serializeProfile(row: ProfileRow) {
+  return {
+    id: row.id,
+    username: row.username,
+    displayName: row.display_name,
+    bio: row.bio,
+    avatarUrl: row.avatar_url || undefined,
+    coverUrl: row.cover_url || undefined,
+    category: row.category || undefined,
+    pinnedDetails: row.pinned_details || undefined,
+    personalDetails: row.personal_details || {},
+    family: row.family || {},
+    tags: row.tags || {},
+    followerCount: row.follower_count,
+    followingCount: row.following_count,
+  };
+}
+
+async function getOrCreateProfile(req: Request): Promise<ProfileRow> {
+  const userId = req.mappedUserId!;
+  let profile = await supabase.getOne<ProfileRow>("profiles", {
+    select: PROFILE_SELECT,
+    filters: { id: "eq." + userId },
+  });
+  if (profile) return profile;
+
+  const safeAvatar = req.auth?.photoURL?.startsWith("https://") ? req.auth.photoURL : null;
+  const initial: ProfileRow = {
+    id: userId,
+    // The UUID-derived default is unique and does not disclose the user's
+    // Firebase email address. Users can choose a public username later.
+    username: "u_" + userId.replace(/-/g, "").slice(0, 30),
+    display_name: req.auth?.displayName?.trim().slice(0, 80) || "New Builder",
+    bio: "",
+    avatar_url: safeAvatar,
+    cover_url: null,
+    category: null,
+    pinned_details: null,
+    personal_details: {},
+    family: {},
+    tags: {},
+    follower_count: 0,
+    following_count: 0,
+  };
+
+  try {
+    await supabase.insert("profiles", initial, "resolution=merge-duplicates");
+  } catch (error) {
+    // A concurrent first-login request may have created the same primary key.
+    // Only accept that race after reading back the row for this exact UUID.
+    if (!(error instanceof SupabaseError) || error.status !== 409) throw error;
+  }
+
+  profile = await supabase.getOne<ProfileRow>("profiles", {
+    select: PROFILE_SELECT,
+    filters: { id: "eq." + userId },
+  });
+  if (!profile) throw new Error("Profile was not available after initialization");
+  return profile;
+}
+
+// Only expose the caller's mapped UUID; never derive one from a Firebase UID.
+router.get("/me", (_req, res, next) => {
+  res.setHeader("Cache-Control", "no-store");
+  next();
+}, requireAuth, mappedIdentity(), (req, res) => {
   res.json({ uid: req.mappedUserId, mapped: true });
 });
+
+// User data belongs in Supabase. Firebase is used here only to authenticate
+// the request; the verified token is mapped to a Supabase UUID before data IO.
+router.get("/me/profile", (_req, res, next) => {
+  res.setHeader("Cache-Control", "no-store");
+  next();
+}, requireAuth, mappedIdentity(), async (req, res) => {
+  if (!supabase.isConfigured()) {
+    res.status(503).json({ error: "Profile service unavailable" });
+    return;
+  }
+  try {
+    const profile = await getOrCreateProfile(req);
+    res.json({ profile: serializeProfile(profile), source: "supabase" });
+  } catch (error) {
+    req.log?.error?.({ status: error instanceof SupabaseError ? error.status : undefined }, "Profile fetch failed");
+    res.status(502).json({ error: "Profile service unavailable" });
+  }
+});
+
+router.patch("/me/profile", (_req, res, next) => {
+  res.setHeader("Cache-Control", "no-store");
+  next();
+}, requireAuth, mappedIdentity(401), async (req, res) => {
+  const parsed = ProfilePatchSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid profile update", details: parsed.error.flatten() });
+    return;
+  }
+  if (!supabase.isConfigured()) {
+    res.status(503).json({ error: "Profile service unavailable" });
+    return;
+  }
+
+  const input = parsed.data;
+  const changes: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  if (input.username !== undefined) changes.username = input.username.toLowerCase();
+  if (input.displayName !== undefined) changes.display_name = input.displayName;
+  if (input.bio !== undefined) changes.bio = input.bio;
+  if (input.avatarUrl !== undefined) changes.avatar_url = input.avatarUrl;
+  if (input.coverUrl !== undefined) changes.cover_url = input.coverUrl;
+  if (input.category !== undefined) changes.category = input.category;
+  if (input.pinnedDetails !== undefined) changes.pinned_details = input.pinnedDetails;
+  if (input.personalDetails !== undefined) changes.personal_details = input.personalDetails;
+  if (input.family !== undefined) changes.family = input.family;
+  if (input.tags !== undefined) changes.tags = input.tags;
+
+  try {
+    // Initialize the row first so a first profile edit is not silently lost.
+    await getOrCreateProfile(req);
+    await supabase.update("profiles", { id: req.mappedUserId! }, changes);
+    const saved = await supabase.getOne<ProfileRow>("profiles", {
+      select: PROFILE_SELECT,
+      filters: { id: "eq." + req.mappedUserId! },
+    });
+    if (!saved) {
+      res.status(502).json({ error: "Profile update could not be confirmed" });
+      return;
+    }
+    res.json({ profile: serializeProfile(saved), source: "supabase" });
+  } catch (error) {
+    req.log?.error?.({ status: error instanceof SupabaseError ? error.status : undefined }, "Profile update failed");
+    if (error instanceof SupabaseError && error.status === 409) {
+      res.status(409).json({ error: "Username is already in use" });
+      return;
+    }
+    res.status(502).json({ error: "Profile update could not be confirmed" });
+  }
+});
+
 export default router;

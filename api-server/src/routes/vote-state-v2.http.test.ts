@@ -1,87 +1,410 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import express from "express";
 import type { Server } from "node:http";
-const db = vi.hoisted(() => ({ isConfigured: vi.fn(() => true), getOne: vi.fn(), rpc: vi.fn() }));
-vi.mock("../lib/supabase", () => ({ supabase: db }));
-vi.mock("../middleware/auth", () => ({
-  requireAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
-    const uid = req.header("x-synthetic-user");
-    if (!uid) { res.status(401).json({ error: "Authentication required" }); return; }
-    req.auth = { uid, authTime: req.header("x-synthetic-stale") ? Math.floor(Date.now() / 1000) - 301 : Math.floor(Date.now() / 1000) }; next();
+
+const state = vi.hoisted(() => ({
+  configured: true,
+  envEnabled: true,
+  serverFlagEnabled: true,
+  sharedPostsEnabled: true,
+  sharedCommentsEnabled: true,
+  serverFeatureFlags: {
+    weighted_votes_v2: true,
+    shared_posts_v1: true,
+    shared_comments_v1: true,
+  },
+  rpc: vi.fn(),
+  mappedUsers: new Map<string, string>([
+    ["alice", "00000000-0000-4000-8000-000000000001"],
+    ["bob", "00000000-0000-4000-8000-000000000002"],
+  ]),
+}));
+
+vi.mock("../lib/config", () => ({
+  config: {
+    features: {
+      get weightedAgreementEnabled() { return state.envEnabled; },
+      get sharedPostsEnabled() { return state.sharedPostsEnabled; },
+      get sharedCommentsEnabled() { return state.sharedCommentsEnabled; },
+    },
   },
 }));
-import router, { voteStateReadAdapterForTests } from "./vote-state-v2";
-import { requireAuth } from "../middleware/auth";
-import { requireRecentAuthentication } from "../middleware/recent-auth";
-import { requireMappedIdentity } from "../middleware/identity-map";
+
+vi.mock("../lib/supabase", () => ({
+  supabase: {
+    isConfigured: () => state.configured,
+    rpc: state.rpc,
+  },
+  SupabaseError: class SupabaseError extends Error {
+    constructor(message: string, public status: number, public body?: unknown) {
+      super(message);
+    }
+  },
+}));
+
+vi.mock("../middleware/auth", () => ({
+  requireAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
+    const subject = req.header("x-synthetic-user");
+    if (!subject) {
+      res.status(401).json({ error: "Authentication required" });
+      return;
+    }
+    const syntheticAuthTime = req.header("x-synthetic-auth-time");
+    const authTime = syntheticAuthTime === undefined
+      ? Math.floor(Date.now() / 1000)
+      : syntheticAuthTime === "missing"
+        ? undefined
+        : Number(syntheticAuthTime);
+    req.auth = {
+      uid: subject,
+      ...(authTime === undefined ? {} : { authTime }),
+    };
+    next();
+  },
+}));
+
+vi.mock("../middleware/identity-map", () => ({
+  requireMappedIdentity(req: express.Request, res: express.Response, next: express.NextFunction) {
+    const subject = req.auth?.uid ?? "";
+    const mapped = state.mappedUsers.get(subject);
+    if (!mapped) {
+      res.status(403).json({ error: "Identity mapping required" });
+      return;
+    }
+    (req as express.Request & { mappedUserId?: string }).mappedUserId = mapped;
+    next();
+  },
+}));
+
+vi.mock("../middleware/server-feature-flag", () => ({
+  requireServerFeature(name: string) {
+    return (_req: express.Request, res: express.Response, next: express.NextFunction) => {
+      if (!state.configured) {
+        res.status(503).json({ error: "Feature service unavailable" });
+        return;
+      }
+      if (name === "weighted_votes_v2" && !state.serverFlagEnabled) {
+        res.status(404).json({ error: "Feature unavailable" });
+        return;
+      }
+      if (name !== "weighted_votes_v2" && !state.serverFeatureFlags[name as keyof typeof state.serverFeatureFlags]) {
+        res.status(404).json({ error: "Content feature unavailable" });
+        return;
+      }
+      next();
+    };
+  },
+}));
+
+import router from "./vote-state-v2";
+
 const alice = "00000000-0000-4000-8000-000000000001";
 const bob = "00000000-0000-4000-8000-000000000002";
-let server: Server, base: string;
+const baseState = {
+  targetType: "post",
+  targetId: "post-1",
+  revision: 3,
+  status: "ready",
+  reaction: { direction: "upvote", tier: "life" },
+};
+const opId = "10000000-0000-4000-8000-000000000001";
+let server: Server;
+let baseUrl = "";
+
 beforeAll(async () => {
-  const app = express(); app.use("/api", router);
-  // Exercise the unmounted adapter solely in this synthetic fixture.
-  app.get("/fixture/posts/:id/vote-state-v2", (_req, res, next) => {res.setHeader("Cache-Control", "no-store"); next();}, requireAuth, requireRecentAuthentication, requireMappedIdentity, voteStateReadAdapterForTests);
-  await new Promise<void>(resolve => { server = app.listen(0, "127.0.0.1", resolve); });
-  const address = server.address(); if (!address || typeof address === "string") throw new Error("No port");
-  base = `http://127.0.0.1:${address.port}`;
+  const app = express();
+  app.use(express.json());
+  app.use("/api", router);
+  await new Promise<void>((resolve) => { server = app.listen(0, "127.0.0.1", resolve); });
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("No test server port");
+  baseUrl = `http://127.0.0.1:${address.port}`;
 });
-afterAll(async () => { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); });
+
+afterAll(async () => {
+  await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+});
+
 beforeEach(() => {
-  vi.resetAllMocks(); db.isConfigured.mockReturnValue(true);
-  db.getOne.mockImplementation(async (table: string, opts: { filters: Record<string, string> }) =>
-    table === "server_feature_flags" ? {enabled: true} : opts.filters.firebase_subject === "eq.alice" ? {supabase_uid: alice} : opts.filters.firebase_subject === "eq.bob" ? {supabase_uid: bob} : null);
-  db.rpc.mockResolvedValue({vote: "upvote", revision: 3});
+  vi.clearAllMocks();
+  state.configured = true;
+  state.envEnabled = true;
+  state.serverFlagEnabled = true;
+  state.sharedPostsEnabled = true;
+  state.sharedCommentsEnabled = true;
+  state.serverFeatureFlags = {
+    weighted_votes_v2: true,
+    shared_posts_v1: true,
+    shared_comments_v1: true,
+  };
+  state.mappedUsers = new Map([
+    ["alice", alice],
+    ["bob", bob],
+  ]);
+  state.rpc.mockResolvedValue(baseState);
 });
-async function get(user?: string, id = "post-1", stale = false, fixture = false) {
-  const response = await fetch(`${base}/${fixture ? "fixture" : "api"}/posts/${encodeURIComponent(id)}/vote-state-v2`, { headers: user ? {"x-synthetic-user": user, ...(stale ? {"x-synthetic-stale": "true"} : {})} : {} });
-  return {response, body: await response.json()};
+
+async function request(
+  method: "GET" | "POST",
+  target: "posts" | "comments" = "posts",
+  id = "post-1",
+  user = "alice",
+  body?: unknown,
+  authTime?: number | "missing",
+) {
+  const response = await fetch(`${baseUrl}/api/${target}/${encodeURIComponent(id)}/vote-state-v2`, {
+    method,
+    headers: {
+      ...(user ? { "x-synthetic-user": user } : {}),
+      ...(authTime !== undefined ? { "x-synthetic-auth-time": String(authTime) } : {}),
+      ...(body ? { "content-type": "application/json" } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  return { response, body: await response.json() };
 }
-describe("own vote-state v2 (mocked HTTP, default off)", () => {
-  it("is unavailable when the server flag is off", async () => {
-    db.getOne.mockResolvedValueOnce(null);
-    const {response} = await get("alice"); expect(response.status).toBe(404); expect(db.rpc).not.toHaveBeenCalled();
+
+describe("versioned weighted vote API (mocked Supabase HTTP boundary)", () => {
+  it("keeps the route closed unless both deployment and server flags are enabled", async () => {
+    state.envEnabled = false;
+    expect((await request("GET")).response.status).toBe(404);
+    state.envEnabled = true;
+    state.serverFlagEnabled = false;
+    expect((await request("GET")).response.status).toBe(404);
+    expect(state.rpc).not.toHaveBeenCalled();
   });
-  it("requires authenticated and mapped identity", async () => {
-    expect((await get()).response.status).toBe(401);
-    expect((await get("unknown")).response.status).toBe(403);
-    expect(db.rpc).not.toHaveBeenCalled();
+
+  it("requires the parent shared-content feature gates for post and comment votes", async () => {
+    state.sharedPostsEnabled = false;
+    const postsEnvOff = await request("GET", "posts");
+    expect(postsEnvOff.response.status).toBe(404);
+    expect(postsEnvOff.body.code).toBe("CONTENT_FEATURE_DISABLED");
+
+    state.sharedPostsEnabled = true;
+    state.serverFeatureFlags.shared_posts_v1 = false;
+    const postsServerOff = await request("GET", "posts");
+    expect(postsServerOff.response.status).toBe(404);
+
+    state.serverFeatureFlags.shared_posts_v1 = true;
+    state.sharedCommentsEnabled = false;
+    const commentsEnvOff = await request("GET", "comments", "comment-1");
+    expect(commentsEnvOff.response.status).toBe(404);
+    expect(commentsEnvOff.body.code).toBe("CONTENT_FEATURE_DISABLED");
+
+    state.sharedCommentsEnabled = true;
+    state.serverFeatureFlags.shared_comments_v1 = false;
+    const commentsServerOff = await request("GET", "comments", "comment-1");
+    expect(commentsServerOff.response.status).toBe(404);
+    expect(state.rpc).not.toHaveBeenCalled();
   });
-  it("rejects stale sessions before reading any vote", async () => {
-    const result = await get("alice", "post-1", true);
-    expect(result.response.status).toBe(403);
-    expect(result.body).toEqual({error: "Recent sign-in required"});
-    expect(db.rpc).not.toHaveBeenCalled();
+
+  it("requires verified Supabase authentication and an identity mapping", async () => {
+    expect((await request("GET", "posts", "post-1", "")).response.status).toBe(401);
+    expect((await request("GET", "posts", "post-1", "unknown")).response.status).toBe(403);
+    expect(state.rpc).not.toHaveBeenCalled();
   });
-  it("remains unavailable even if its server flag is enabled until a secure RPC is implemented", async () => {
-    const result = await get("alice");
-    expect(result.response.status).toBe(503);
-    expect(result.body).toEqual({error: "Vote status unavailable"});
-    expect(db.rpc).not.toHaveBeenCalled();
+
+  it("reads only the mapped caller's own state and never exposes aggregates", async () => {
+    state.rpc.mockResolvedValueOnce({
+      ...baseState,
+      total: 99,
+      voters: ["synthetic-private-user"],
+      score: 1000,
+    });
+    const { response, body } = await request("GET");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(body).toEqual(baseState);
+    expect(JSON.stringify(body)).not.toContain("synthetic-private-user");
+    expect(state.rpc).toHaveBeenCalledWith("get_weighted_reaction_state", {
+      p_user_id: alice,
+      p_target_type: "post",
+      p_target_id: "post-1",
+    });
   });
-  it("only requests caller's mapped state and returns an allowlisted response without counts or other identities", async () => {
-    db.rpc.mockResolvedValueOnce({vote: "upvote", revision: 3, total: 99, otherUser: "synthetic-secret"});
-    const {response, body} = await get("alice", "post-1", false, true);
-    expect(response.status).toBe(200); expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(body).toEqual({vote: "upvote", revision: 3});
-    expect(db.rpc).toHaveBeenCalledWith("experimental_get_own_vote_v2", {p_uid: alice, p_post_id: "post-1"});
+
+  it("reads comment vote state through the same private protocol", async () => {
+    state.rpc.mockResolvedValueOnce({
+      targetType: "comment",
+      targetId: "comment-1",
+      revision: 0,
+      status: "ready",
+      reaction: null,
+    });
+    const { response, body } = await request("GET", "comments", "comment-1");
+    expect(response.status).toBe(200);
+    expect(body).toEqual({
+      targetType: "comment",
+      targetId: "comment-1",
+      revision: 0,
+      status: "ready",
+      reaction: null,
+    });
+    expect(state.rpc).toHaveBeenCalledWith("get_weighted_reaction_state", {
+      p_user_id: alice,
+      p_target_type: "comment",
+      p_target_id: "comment-1",
+    });
   });
-  it("maps each request independently across devices and account switches", async () => {
-    db.rpc.mockResolvedValueOnce({vote: "upvote", revision: 2}).mockResolvedValueOnce({vote: null, revision: 0}).mockResolvedValueOnce({vote: "upvote", revision: 2});
-    const a1 = await get("alice", "post-1", false, true);
-    const b = await get("bob", "post-1", false, true);
-    const a2 = await get("alice", "post-1", false, true);
-    expect(a1.body).toEqual({vote: "upvote", revision: 2});
-    expect(b.body).toEqual({vote: null, revision: 0});
-    expect(a2.body).toEqual(a1.body);
-    expect(db.rpc.mock.calls.map(call => call[1].p_uid)).toEqual([alice, bob, alice]);
+
+  it("returns needs_review without fabricating a vote from legacy state", async () => {
+    state.rpc.mockResolvedValueOnce({
+      targetType: "post",
+      targetId: "post-1",
+      revision: 0,
+      status: "needs_review",
+      reaction: null,
+    });
+    const { response, body } = await request("GET");
+    expect(response.status).toBe(200);
+    expect(body.status).toBe("needs_review");
+    expect(body.reaction).toBeNull();
   });
-  it("rejects unsafe ids and invalid/unavailable results without leaking details", async () => {
-    expect((await get("alice", "a),bad", false, true)).response.status).toBe(400); expect(db.rpc).not.toHaveBeenCalled();
-    for (const invalid of [{vote: "both", revision: 1}, {vote: null, revision: -1}, {vote: null, revision: "1"}, null]) {
-      db.rpc.mockResolvedValueOnce(invalid); const result = await get("alice", "post-1", false, true);
-      expect(result.response.status).toBe(503); expect(result.body).toEqual({error: "Vote status unavailable"});
-    }
-    db.rpc.mockRejectedValueOnce(new Error("synthetic-private-details"));
-    const result = await get("alice", "post-1", false, true); expect(result.response.status).toBe(503); expect(JSON.stringify(result.body)).not.toContain("synthetic-private-details");
+
+  it("requires a Supabase sign-in within the last five minutes for vote writes", async () => {
+    const now = Math.floor(Date.now() / 1000);
+
+    const stale = await request("POST", "posts", "post-1", "alice", {
+      direction: "upvote", tier: "life", expectedRevision: 3, operationId: opId,
+    }, now - 301);
+    expect(stale.response.status).toBe(403);
+    expect(stale.body.error).toBe("Recent sign-in required");
+
+    const missing = await request("POST", "posts", "post-1", "alice", {
+      direction: "upvote", tier: "life", expectedRevision: 3, operationId: opId,
+    }, "missing");
+    expect(missing.response.status).toBe(403);
+    expect(missing.body.error).toBe("Recent sign-in required");
+
+    const future = await request("POST", "posts", "post-1", "alice", {
+      direction: "upvote", tier: "life", expectedRevision: 3, operationId: opId,
+    }, now + 60 * 60);
+    expect(future.response.status).toBe(403);
+    expect(future.body.error).toBe("Recent sign-in required");
+
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it("keeps own vote-state reads available to an authenticated but older session", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const result = await request("GET", "posts", "post-1", "alice", undefined, now - 301);
+    expect(result.response.status).toBe(200);
+    expect(state.rpc).toHaveBeenCalledWith("get_weighted_reaction_state", {
+      p_user_id: alice,
+      p_target_type: "post",
+      p_target_id: "post-1",
+    });
+  });
+
+  it("writes a selected tier using the mapped user, expected revision and idempotency key", async () => {
+    state.rpc.mockResolvedValueOnce({
+      targetType: "post",
+      targetId: "post-1",
+      revision: 4,
+      direction: "downvote",
+      tier: "house",
+      replayed: false,
+    });
+    const { response, body } = await request("POST", "posts", "post-1", "alice", {
+      direction: "downvote",
+      tier: "house",
+      expectedRevision: 3,
+      operationId: opId,
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(body).toEqual({
+      targetType: "post",
+      targetId: "post-1",
+      revision: 4,
+      direction: "downvote",
+      tier: "house",
+      replayed: false,
+    });
+    expect(state.rpc).toHaveBeenCalledWith("set_weighted_reaction_two_step", {
+      p_user_id: alice,
+      p_target_type: "post",
+      p_target_id: "post-1",
+      p_desired_direction: "downvote",
+      p_desired_tier: "house",
+      p_expected_revision: 3,
+      p_operation_id: opId,
+    });
+  });
+
+  it("supports removal as a separate operation and comment targets", async () => {
+    state.rpc.mockResolvedValueOnce({
+      targetType: "comment",
+      targetId: "comment-1",
+      revision: 2,
+      direction: null,
+      tier: null,
+      replayed: false,
+    });
+    const result = await request("POST", "comments", "comment-1", "bob", {
+      direction: null,
+      tier: null,
+      expectedRevision: 1,
+      operationId: opId,
+    });
+    expect(result.response.status).toBe(200);
+    expect(state.rpc).toHaveBeenCalledWith("set_weighted_reaction_two_step", {
+      p_user_id: bob,
+      p_target_type: "comment",
+      p_target_id: "comment-1",
+      p_desired_direction: null,
+      p_desired_tier: null,
+      p_expected_revision: 1,
+      p_operation_id: opId,
+    });
+  });
+
+  it("rejects invalid IDs and invalid or mismatched direction/tier payloads", async () => {
+    expect((await request("GET", "posts", "bad),id")).response.status).toBe(400);
+    expect((await request("POST", "posts", "post-1", "alice", {
+      direction: "upvote", tier: null, expectedRevision: 0, operationId: opId,
+    })).response.status).toBe(400);
+    expect((await request("POST", "posts", "post-1", "alice", {
+      direction: "upvote", tier: "unsupported", expectedRevision: 0, operationId: opId,
+    })).response.status).toBe(400);
+    expect((await request("POST", "posts", "post-1", "alice", {
+      direction: null, tier: "life", expectedRevision: 0, operationId: opId,
+    })).response.status).toBe(400);
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it("maps stale revisions and remove-first conflicts to stable client errors", async () => {
+    const SupabaseError = (await import("../lib/supabase")).SupabaseError;
+    state.rpc.mockRejectedValueOnce(new SupabaseError("conflict", 400, JSON.stringify({ code: "40001" })));
+    const stale = await request("POST", "posts", "post-1", "alice", {
+      direction: "upvote", tier: "life", expectedRevision: 2, operationId: opId,
+    });
+    expect(stale.response.status).toBe(409);
+    expect(stale.body.code).toBe("VOTE_REVISION_CONFLICT");
+
+    state.rpc.mockRejectedValueOnce(new SupabaseError("conflict", 400, JSON.stringify({ code: "23514", message: "Remove your current position before selecting another" })));
+    const removeFirst = await request("POST", "posts", "post-1", "alice", {
+      direction: "downvote", tier: "house", expectedRevision: 3, operationId: opId,
+    });
+    expect(removeFirst.response.status).toBe(409);
+    expect(removeFirst.body.code).toBe("REMOVE_POSITION_FIRST");
+
+    state.rpc.mockRejectedValueOnce(new SupabaseError("conflict", 400, JSON.stringify({ code: "23514", message: "Existing vote requires review" })));
+    const review = await request("POST", "posts", "post-1", "alice", {
+      direction: null, tier: null, expectedRevision: 3, operationId: opId,
+    });
+    expect(review.response.status).toBe(409);
+    expect(review.body.code).toBe("VOTE_NEEDS_REVIEW");
+  });
+
+  it("does not leak database errors or malformed RPC responses", async () => {
+    state.rpc.mockRejectedValueOnce(new Error("synthetic-private-database-detail"));
+    const failed = await request("GET");
+    expect(failed.response.status).toBe(503);
+    expect(JSON.stringify(failed.body)).not.toContain("synthetic-private-database-detail");
+
+    state.rpc.mockResolvedValueOnce({ ...baseState, targetId: "another-post" });
+    const malformed = await request("GET");
+    expect(malformed.response.status).toBe(503);
   });
 });

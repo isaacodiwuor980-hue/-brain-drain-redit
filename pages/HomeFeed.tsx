@@ -16,6 +16,7 @@ import { useAuth } from "@/components/auth/AuthContext";
 import { userIdOr, displayNameOr } from "@/lib/user-data";
 import type { FeedMode } from "@/lib/recommendations";
 import { selectChronologicalHomePosts } from "@/lib/home-feed-chronological";
+import { selectRankedHomePosts } from "@/lib/home-feed-ranked";
 import { triggerHaptic } from "@/lib/device";
 import { useToast } from "@/hooks/use-toast";
 import { QuickDecision } from "@/components/ui/quick-decision";
@@ -28,9 +29,6 @@ import { ViewErrorBoundary } from "@/components/ui/view-error-boundary";
 
 import { DailyChallengesSection } from "@/feed/DailyChallengesSection";
 import { LiveSessionBanner } from "@/feed/LiveSessionBanner";
-import { PeopleYouMayKnow } from "@/feed/PeopleYouMayKnow";
-import { FindFriendsFromContacts } from "@/feed/FindFriendsFromContacts";
-import { FindFriendsFromGmail } from "@/feed/FindFriendsFromGmail";
 import {
   shouldShowColdStartBanner,
   dismissColdStartBanner,
@@ -52,7 +50,7 @@ export function HomeFeed() {
   // B3: activeFeed must live ABOVE useSocial — the Following tab now drives
   // a real server query (mode=following) instead of only re-ranking locally.
   const [activeFeed, setActiveFeed] = useState<FeedMode>("foryou");
-  const { posts, isLoading, addPost, reactToPost, feedFailed, refetchFeed, fetchNextPage, hasNextPage, isFetchingNextPage } = useSocial(activeFeed, null);
+  const { posts, isLoading, addPost, reactToPost, feedFailed, refetchFeed, fetchNextPage, hasNextPage, isFetchingNextPage, ranking: serverRanking } = useSocial(activeFeed, null);
   const { topics } = useTopics();
   const { communities } = useCommunities();
   const [location, setLocation] = useLocation();
@@ -91,9 +89,9 @@ export function HomeFeed() {
   );
   // B3: the Following view gets its own honest empty state instead of the
   // For-You dry state (whose "Share Your First Brain" CTA makes no sense
-  // under Following). Keyed on feed EMPTINESS, not auth: guests may carry an
-  // anonymous Firebase session (user non-null), and signed-in users with no
-  // follows need the same message.
+  // under Following). Keyed on feed EMPTINESS, not auth: guests may carry a
+  // local guest session (user non-null), and signed-in users with no follows
+  // need the same message.
   const isFollowingEmpty = activeFeed === "following" && !isLoading && posts.length === 0;
   
   const featuredBrainConfidence = useMemo(
@@ -255,8 +253,10 @@ export function HomeFeed() {
       if (raw) hiddenIds = JSON.parse(raw) as string[];
     } catch { /* ignore */ }
     const visiblePosts = hiddenIds.length > 0 ? posts.filter(p => !hiddenIds.includes(p.id)) : posts;
-    return selectChronologicalHomePosts(visiblePosts, selectedTopicId, postId, displayLimit);
-  }, [posts, selectedTopicId, displayLimit, location]);
+    return serverRanking === "tsrg_live_v1"
+      ? selectRankedHomePosts(visiblePosts, selectedTopicId, postId, displayLimit)
+      : selectChronologicalHomePosts(visiblePosts, selectedTopicId, postId, displayLimit);
+  }, [posts, selectedTopicId, displayLimit, location, serverRanking]);
 
   if (isLoading) {
     // PHASE 1/3 — the old loading state was a wall of skeletons: on Slow 3G
@@ -365,13 +365,6 @@ export function HomeFeed() {
           </div>
         </div>
       )}
-
-      {/* Phase 3 + 6 + 7 — discovery widgets */}
-      <div className="px-3 pt-3 space-y-3">
-        <PeopleYouMayKnow />
-        <FindFriendsFromContacts />
-        <FindFriendsFromGmail />
-      </div>
 
       <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] md:top-0 z-20 bg-background/85 backdrop-blur-xl border-b border-border/40">
         <Tabs value={activeFeed} onValueChange={handleFeedChange} className="w-full">

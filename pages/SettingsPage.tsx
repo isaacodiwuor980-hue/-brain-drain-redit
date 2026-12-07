@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useTheme } from "@/lib/theme";
-import { User, Shield, Paintbrush, Database, Check, ChevronRight, ChevronDown, Monitor, Moon, Sun, Palette, LogOut, RefreshCw } from "lucide-react"
+import { User, Users, Shield, Paintbrush, Database, Check, ChevronRight, ChevronDown, Monitor, Moon, Sun, Palette, LogOut, RefreshCw } from "lucide-react"
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Card, CardContent } from "@/components/ui/card"
@@ -15,6 +15,10 @@ import { AdminGateDialog } from "@/components/ui/admin-gate-dialog";
 import { refreshLocalData } from "@/lib/data-maintenance";
 import { collectLocalExport } from "@/lib/local-data-export";
 import { clearLocalAnalytics, getLocalAnalyticsControl, LOCAL_ANALYTICS_CHANGE, setLocalAnalyticsEnabled } from "@/lib/local-analytics-control";
+import { PeopleYouMayKnow } from "@/feed/PeopleYouMayKnow";
+import { FindFriendsFromContacts } from "@/feed/FindFriendsFromContacts";
+import { FindFriendsFromGmail } from "@/feed/FindFriendsFromGmail";
+import { FollowingList } from "@/feed/FollowingList";
 
 interface SavedSettings {
   displayName: string;
@@ -167,8 +171,8 @@ export function SettingsPage() {
       privateProfile,
     };
     try {
-      // Persist profile fields through the auth layer (Firestore for signed-in
-      // users, IndexedDB for guests). Privacy toggles are stored locally.
+      // Signed-in profile fields go through AuthContext to the Supabase API;
+      // guest profile fields remain local. Privacy toggles are local only.
       await updateProfileData({ displayName: displayName.trim() || "Builder", bio });
       // Preserve legacy fields, including an earlier saved-off activity
       // preference, until the separate activity control is explicitly set.
@@ -203,6 +207,12 @@ export function SettingsPage() {
       title: "Account",
       icon: User,
       description: "Manage your profile, email, and password."
+    },
+    {
+      id: "discovery",
+      title: "Discover people",
+      icon: Users,
+      description: "Find people through shared topics and available profile discovery."
     },
     {
       id: "privacy",
@@ -349,6 +359,28 @@ export function SettingsPage() {
                     <Button variant="destructive" onClick={logOut}><LogOut className="w-4 h-4 mr-2" /> Sign Out</Button>
                   </div>
                 </div>
+              </CardContent>
+            </Card>
+          </section>
+
+          <Separator />
+
+          {/* People discovery and optional contact matching live outside the Home feed. */}
+          <section id="discovery">
+            <div className="mb-4">
+              <h2 className="text-xl font-semibold flex items-center gap-2">
+                <Users className="w-5 h-5 text-primary" /> Discover people
+              </h2>
+              <p className="text-sm text-muted-foreground mt-1">
+                Find people through shared topics and available profile discovery. Phone and Gmail matching are temporarily paused while a secure cross-account matching service is implemented.
+              </p>
+            </div>
+            <Card>
+              <CardContent className="p-4 sm:p-6 space-y-3">
+                <PeopleYouMayKnow />
+                <FindFriendsFromContacts />
+                <FindFriendsFromGmail />
+                <FollowingList />
               </CardContent>
             </Card>
           </section>
@@ -524,7 +556,7 @@ export function SettingsPage() {
                 </span>
                 <ChevronRight className="w-5 h-5 text-muted-foreground" />
               </Button>
-              <p className="px-1 text-xs text-muted-foreground">The export contains selected browser data only and may include data from other accounts on this device. It does not include cloud data.</p>
+              <p className="px-1 text-xs text-muted-foreground">The export includes supported local records explicitly owned by the active account. Other accounts, unowned legacy records, cloud data, posts, private settings and unlisted stores are excluded. This is not a complete account export or backup.</p>
               <Button onClick={() => void handleClearLocalData()} variant="outline" className="w-full justify-between h-14 px-6 font-normal text-destructive hover:text-destructive hover:bg-destructive/10">
                 <span>Clear local browser data</span>
                 <ChevronRight className="w-5 h-5 text-destructive/50" />

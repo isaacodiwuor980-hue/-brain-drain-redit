@@ -24,3 +24,7 @@ Browser-local and Firebase data were identified as potential sources, not eviden
 ## Local Express rehearsal result
 
 A production build was run locally with a scrubbed environment and no configured Supabase or Firebase credentials; the process was stopped afterward. `/api/healthz` and `/api/ready` returned 200 JSON, but readiness explicitly skips Supabase when it is unconfigured, so this is **not** evidence of backend availability. Unknown `/api` paths returned 404 JSON. `/server.cjs`, an encoded spelling, `/server.cjs.map` and an asset sourcemap path returned 404/no-store after adding an Express static guard; `/` and `/.well-known/assetlinks.json` still returned 200. This was not Netlify, a remote environment, a live security test or a load benchmark. The Express guard does not apply to a Netlify static publish; isolate/inspect the actual publish artifact before any deployment.
+
+## 2026-12-07 implementation update
+
+A repository Netlify static-site build path has now been added on the release branch: `netlify.toml`, `scripts/prepare-netlify-site.mjs`, its tests, and the `build:netlify` npm script. It publishes only `dist-netlify/`; it rejects missing cloud API URL configuration and excludes the Node server bundle and source maps. This is not a Netlify deployment and does not supply an Express API host. See `NETLIFY_DEPLOYMENT.md` for the required two-service arrangement and release checks.

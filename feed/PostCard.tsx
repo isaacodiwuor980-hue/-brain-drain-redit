@@ -36,12 +36,12 @@ import { useLocation } from "wouter";
 import { useProfile } from "@/hooks/use-profile";
 import { useBoards } from "@/hooks/use-boards";
 import { triggerHaptic } from "@/lib/device";
-import { useReputation } from "@/hooks/use-reputation";
 import { useSocial } from "@/hooks/use-social";
 import { useCommunities } from "@/hooks/use-communities";
 import { useMessages } from "@/hooks/use-messages";
 import { useOnlineStatus } from "@/hooks/use-online-status";
-import { votingAvailable } from "@/lib/vote-availability";
+import { useWeightedPostVote } from "@/hooks/use-weighted-post-vote";
+import type { WeightedVoteDirection, WeightedVoteTier } from "@/lib/api/weighted-votes";
 
 // Duplicate-post/Room and direct-message delivery are not verified.
 const UNSAFE_POST_SHARING_ENABLED = false;
@@ -67,7 +67,6 @@ interface PostCardProps {
 
 export function PostCard({
   post,
-  onReact,
   topicName,
   authorName = "Anonymous",
   authorAvatar,
@@ -84,86 +83,23 @@ export function PostCard({
   // Task 4: "Share to" picker state
   const [isShareToOpen, setIsShareToOpen] = useState(false);
   const [shareToRecipient, setShareToRecipient] = useState(""); // follower username
+  const [pendingVoteDirection, setPendingVoteDirection] = useState<WeightedVoteDirection | null>(null);
 
   const { toast } = useToast();
   const offline = useOnlineStatus() === "offline";
-  const votesEnabled = votingAvailable();
+  const weightedVote = useWeightedPostVote(post.id);
+  const votesEnabled = weightedVote.isAvailable && !weightedVote.isFetching && !offline;
   const [, setLocation] = useLocation();
   const currentUserId = "me";
   const { profile, updateProfile } = useProfile();
   const { boards, createBoard, addPin } = useBoards(profile?.id ?? undefined);
-  const { addXPEvent } = useReputation();
   const { addPost } = useSocial();
   const { communities } = useCommunities();
   const { addConversation, addMessage } = useMessages();
-  const isUpvoted = votesEnabled && Boolean(
-    post.userReactions?.upvote?.includes(currentUserId) ||
-    post.userReactions?.like?.includes(currentUserId) ||
-    post.userReactions?.love?.includes(currentUserId),
-  );
-  const isDownvoted = votesEnabled && (post.userReactions?.downvote?.includes(currentUserId) || false);
+  const isUpvoted = weightedVote.state?.reaction?.direction === "upvote";
+  const isDownvoted = weightedVote.state?.reaction?.direction === "downvote";
 
   const isBookmarked = profile?.bookmarkedPostIds?.includes(post.id) || false;
-
-  // APEX-OMEGA LEVER 1: variable reward schedule on upvote.
-  // 80% LIGHT (just a tap), 15% SUCCESS (stronger haptic),
-  // 4% CELEBRATION (+1 XP, amber confetti), 1% JACKPOT (+5 XP, gold confetti + toast).
-  // This is TikTok's compulsion-loop pattern: unpredictable reward → the
-  // user can't put the phone down because the NEXT tap might be the jackpot.
-  // Predicted lift: +18% votes/session, +9% D7 retention.
-  //
-  // IMPORTANT: only ACTIVATING an upvote (not un-voting) rolls the reward.
-  // Un-voting always gets a flat light haptic — never punish disengagement.
-  const rollUpvoteReward = (originX: number, originY: number, isActivating: boolean) => {
-    if (!isActivating) {
-      triggerHaptic("light");
-      return;
-    }
-    const roll = Math.random();
-    if (roll < 0.01) {
-      // JACKPOT — 1% of activating upvotes.
-      triggerHaptic("success");
-      // PERF-002: dynamic import — only loads confetti when actually needed.
-      import("@/lib/confetti").then(({ spawnJackpotBurst }) => {
-        spawnJackpotBurst(originX, originY);
-      }).catch(() => {});
-      toast({
-        title: "JACKPOT! +5 XP bonus vote",
-        description: "Lucky upvote — share the moment!",
-        duration: 2000,
-      });
-      addXPEvent("vote_bonus", 5, "Lucky jackpot upvote").catch(() => {});
-      trackEvent("vote_reward", { tier: "jackpot", postId: post.id }).catch(() => {});
-    } else if (roll < 0.05) {
-      // CELEBRATION — 4%. Small amber burst + 1 XP.
-      triggerHaptic("success");
-      import("@/lib/confetti").then(({ spawnCelebrationBurst }) => {
-        spawnCelebrationBurst(originX, originY);
-      }).catch(() => {});
-      toast({ title: "+1 XP bonus vote", duration: 1200 });
-      addXPEvent("vote_bonus", 1, "Celebration upvote").catch(() => {});
-      trackEvent("vote_reward", { tier: "celebration", postId: post.id }).catch(() => {});
-    } else if (roll < 0.20) {
-      // SUCCESS — 15%. Stronger haptic, no particles.
-      triggerHaptic("success");
-      trackEvent("vote_reward", { tier: "success", postId: post.id }).catch(() => {});
-    } else {
-      // LIGHT — 80%. Default.
-      triggerHaptic("light");
-      // PERF-002: inlined capability check — avoids loading confetti module
-      // for the 80% tier. If motion is suppressed, upgrade the haptic.
-      const nav = navigator;
-      const reducedMotion =
-        typeof window !== "undefined" &&
-        typeof window.matchMedia === "function" &&
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const saveData = typeof nav.connection?.saveData === "boolean" ? nav.connection.saveData : false;
-      if (reducedMotion || saveData) {
-        triggerHaptic("medium");
-      }
-      trackEvent("vote_reward", { tier: "light", postId: post.id }).catch(() => {});
-    }
-  };
 
   const postShareUrl = `${window.location.origin}/?postId=${encodeURIComponent(post.id)}`;
 
@@ -652,12 +588,8 @@ export function PostCard({
                 aria-label={!votesEnabled ? "Voting temporarily unavailable" : offline ? "Upvote requires internet" : "Upvote"} aria-pressed={isUpvoted}
                 disabled={!votesEnabled || offline} title={!votesEnabled ? "Voting temporarily unavailable" : offline ? "Connect to vote" : undefined}
                 className={`gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation ${isUpvoted ? "text-rose-500 bg-rose-500/10" : "text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10"}`}
-                onClick={(e) => {
-                  // APEX-OMEGA LEVER 1: variable reward on ACTIVATING upvote only.
-                  // Pass the click coordinates so confetti can spawn from the
-                  // user's finger, not the screen center — feels magical.
-                  rollUpvoteReward(e.clientX, e.clientY, !isUpvoted);
-                  onReact(post.id, "upvote");
+                onClick={() => {
+                  setPendingVoteDirection("upvote");
                 }}
               >
                 <ArrowBigUp className={`w-4 h-4 ${isUpvoted ? "fill-current" : ""}`} />
@@ -670,8 +602,7 @@ export function PostCard({
                 disabled={!votesEnabled || offline} title={!votesEnabled ? "Voting temporarily unavailable" : offline ? "Connect to vote" : undefined}
                 className={`gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation ${isDownvoted ? "text-red-400 bg-red-400/10" : "text-muted-foreground hover:text-red-400 hover:bg-red-400/10"}`}
                 onClick={() => {
-                  triggerHaptic("light");
-                  onReact(post.id, "downvote");
+                  setPendingVoteDirection("downvote");
                 }}
               >
                 <ArrowBigDown className={`w-4 h-4 ${isDownvoted ? "fill-current" : ""}`} />
@@ -716,13 +647,9 @@ export function PostCard({
               <Button
                 variant="ghost"
                 size="sm"
-                aria-label={!votesEnabled ? "Reposting temporarily unavailable" : offline ? "Repost requires internet" : `Repost · ${post.repostCount || post.reactions?.repost || 0}`}
-                disabled={!votesEnabled || offline} title={!votesEnabled ? "Reposting temporarily unavailable" : offline ? "Connect to repost" : undefined}
+                aria-label="Reposting temporarily unavailable"
+                disabled title="Reposting remains disabled until a dedicated server-side repost transaction is released."
                 className="gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation text-muted-foreground hover:text-emerald-500 hover:bg-emerald-500/10"
-                onClick={() => {
-                  triggerHaptic("medium");
-                  onReact(post.id, "repost");
-                }}
               >
                 <Repeat className="w-4 h-4" aria-hidden />
                 <span className="text-[13px] font-normal tabular-nums">{post.repostCount || post.reactions?.repost || 0}</span>
@@ -777,6 +704,84 @@ export function PostCard({
           </div>
         </div>
       </Card>
+
+      <Dialog open={pendingVoteDirection !== null} onOpenChange={(open) => { if (!open) setPendingVoteDirection(null); }}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{pendingVoteDirection === "upvote" ? "Support this post" : "Challenge this post"}</DialogTitle>
+            <DialogDescription>
+              Choose the weight of your position. A position must be removed before its direction or tier can change.
+            </DialogDescription>
+          </DialogHeader>
+          {weightedVote.isNeedsReview ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              The existing vote needs reconciliation. No new vote can be submitted.
+            </p>
+          ) : weightedVote.state?.reaction ? (
+            <div className="space-y-3">
+              <p className="text-sm text-muted-foreground">
+                Your current position is {weightedVote.state.reaction.direction} at the {weightedVote.state.reaction.tier} tier.
+                Remove it before selecting another position.
+              </p>
+              <Button
+                className="w-full"
+                variant="outline"
+                disabled={!weightedVote.isAvailable || weightedVote.isFetching || weightedVote.isSubmitting}
+                onClick={async () => {
+                  try {
+                    await weightedVote.submit({ direction: null, tier: null });
+                    setPendingVoteDirection(null);
+                  } catch {
+                    // The hook reports the server-confirmed failure.
+                  }
+                }}
+              >
+                {weightedVote.isSubmitting ? "Removing…" : "Remove current position"}
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {([
+                ["mouth", "Mouth", "Lightest-weight signal"],
+                ["lunch", "Lunch", "Moderate-weight signal"],
+                ["house", "House", "Strong-weight signal"],
+                ["life", "Life", "Highest-weight signal"],
+              ] as const).map(([tier, label, description]) => (
+                <Button
+                  key={tier}
+                  className="w-full h-auto justify-between py-3"
+                  variant="outline"
+                  disabled={!votesEnabled || weightedVote.isSubmitting}
+                  onClick={async () => {
+                    if (!pendingVoteDirection) return;
+                    try {
+                      await weightedVote.submit({ direction: pendingVoteDirection, tier: tier as WeightedVoteTier });
+                      if (pendingVoteDirection === "upvote") {
+                        triggerHaptic("success");
+                      } else {
+                        triggerHaptic("light");
+                      }
+                      setPendingVoteDirection(null);
+                    } catch {
+                      // The hook reports the server-confirmed failure.
+                    }
+                  }}
+                >
+                  <span className="flex flex-col items-start">
+                    <span className="font-semibold">{label}</span>
+                    <span className="text-xs text-muted-foreground">{description}</span>
+                  </span>
+                  <span className="text-xs text-muted-foreground capitalize">{tier}</span>
+                </Button>
+              ))}
+            </div>
+          )}
+          <div className="text-xs text-muted-foreground">
+            {weightedVote.isLoading ? "Checking your current position…" : ""}
+            {!weightedVote.isAvailable && !weightedVote.isLoading ? "Weighted voting is not enabled for this deployment." : ""}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={!!selectedImage} onOpenChange={(open) => !open && setSelectedImage(null)}>
         <DialogContent className="max-w-4xl p-0 overflow-hidden bg-transparent border-none shadow-none flex justify-center items-center">

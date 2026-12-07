@@ -1,3 +1,11 @@
+# Historical engineering audit — superseded architecture notice (2026-12-07)
+
+> This report was written on 2026-11-16 against an earlier Firebase Auth architecture. Its descriptions of active authentication, Firebase token use, Firebase-to-Supabase identity mapping, Firestore, and deployment state are historical findings, not current source-of-truth instructions. The active branch `work/supabase-auth-only-2026-12-07` uses Supabase Auth as its sole identity provider, validates Supabase access tokens through Supabase Auth, and uses the verified Supabase Auth UUID as the application identity. The active branch contains no Firebase runtime modules or Firebase project configuration. Historical SQL identity-map objects are retained pending a separate, reviewed database migration; do not drop them on production without catalog, ledger, row-count, grant and backup/restore verification.
+
+> Use `README.md`, `SUPABASE_AUTH_ONLY_MIGRATION.md`, `PRODUCTION_READINESS_ROADMAP.md` and the current exact-head CI/release notes for the active architecture and open release gates. The original findings below are preserved for audit traceability and must not be treated as current test results.
+
+---
+
 # Engineering investigation and issue register
 
 Date: 2026-11-16. Scope: investigation of this repository and its locally running application, including earlier work in this session. This is an **interim audit**, not evidence that every control or production integration has been tested. No production load or destructive database operation was performed. No real 1,000-agent team or 1,000-user session was deployed.

@@ -1,72 +1,51 @@
-# Terms of Service
+# Terms of Service — Draft
 
-_Last updated: 2026-10-08_
+_Last updated: December 5, 2026_
 
-These Terms of Service ("Terms") govern your use of Brain Drain ("the app"). By using the app, you agree to these Terms.
+These Terms govern use of Brain Drain. The service is under active development. Some features are experimental, disabled by server-side release gates, or limited to data stored in the current browser.
 
-## 1. Acceptance of Terms
+## 1. Acceptance and eligibility
 
-By creating an account or using the app, you agree to be bound by these Terms and our Privacy Policy. If you do not agree, do not use the app.
+By using the app, you agree to these Terms and the Privacy Policy. The current product policy states that users must be at least 13 years old. Applicable age, consent and child-safety requirements must be reviewed before launch in each jurisdiction where the app is offered.
 
-## 2. Your Account
+## 2. Accounts and authentication
 
-- You must provide accurate information when creating an account.
-- You are responsible for keeping your password secure (if applicable).
-- You are responsible for all activity under your account.
-- You must be at least 13 years old to use the app.
+Supported sign-in is provided through Firebase Authentication. Keep your sign-in credentials secure and notify the operator if you suspect unauthorized access. The application uses a server-side identity mapping to connect a verified Firebase identity to its Supabase data identity. New-account provisioning and account recovery remain subject to release controls and verification.
 
-## 3. Your Content
+## 3. Local and cloud data
 
-- You retain ownership of content you create in the app.
-- You grant us a license to host, display, and sync your content to provide the app's features.
-- You are responsible for ensuring your content does not violate any law or third-party rights.
-- We may remove content that violates these Terms.
+The app stores some records in browser IndexedDB. Guest data, drafts and other local records may remain only on that device. Supported cloud-backed features use the Supabase API and Supabase Storage. Not every screen or action is synchronized, and a local success indicator must not be treated as proof of a cloud backup unless the feature explicitly confirms a server response.
 
-## 4. Acceptable Use
+Settings provides a limited export of selected account-owned browser data. It is not a complete account export or backup. Clearing local browser data does not delete the account or cloud records.
 
-You agree NOT to:
-- Use the app for any illegal purpose
-- Post harmful, threatening, abusive, or harassing content
-- Impersonate another person
-- Attempt to disrupt or compromise the app's security
-- Use automated tools (bots, scrapers) without our permission
-- Reverse engineer or copy the app's source code
+A complete self-service cloud account deletion workflow is not currently available in Settings. The app does not promise deletion of all data within 30 days. Applicable requests, retention, legal holds, provider backups and service-level deletion procedures require a verified operator process.
 
-## 5. Intellectual Property
+## 4. Your content
 
-- The app's source code, design, and branding are our intellectual property.
-- Your content remains yours.
-- Public brains shared in the app may be subject to additional licensing terms (CC0, CC-BY, etc.) as chosen by the author.
+You retain rights you hold in the content you submit. You authorize the operator to process and display that content only as necessary to provide the features you use and as otherwise described in a reviewed Privacy Policy. Additional licensing terms for any shared knowledge library must be explicitly shown and accepted; public visibility alone should not be treated as unlimited permission for AI training or other unrelated use.
+
+You are responsible for ensuring that your content does not violate law or third-party rights. Do not post unlawful, threatening, abusive, harassing or infringing content, impersonate another person, or attempt to compromise the service.
+
+## 5. Service availability and feature gates
+
+The app may pause or disable features for maintenance, security, privacy or validation. A feature visible in the interface may still be unavailable for cloud use. The operator may restrict access where necessary to protect users or service integrity.
 
 ## 6. Disclaimers
 
-- The app is provided "as is" without warranties of any kind.
-- We do not guarantee the app will be available at all times.
-- We are not liable for any loss of data (you are responsible for exporting your data).
-- The app is not a substitute for professional advice (medical, legal, financial, etc.).
+The service is provided during development and may change. No uninterrupted availability, complete data synchronization, verified content accuracy, or lossless offline-to-cloud migration is guaranteed. The app is not a substitute for professional medical, legal, financial or other regulated advice.
 
-## 7. Limitation of Liability
+## 7. Suspension and termination
 
-To the maximum extent permitted by law, we are not liable for any indirect, incidental, or consequential damages arising from your use of the app.
+The operator may restrict or suspend access for security, abuse or legal reasons. A complete account termination and data-erasure workflow must be published and made available before public launch. Do not rely on the browser-local clearing control as account termination.
 
-## 8. Termination
+## 8. Changes
 
-- You may delete your account at any time (Settings → Advanced → Delete Account).
-- We may suspend or terminate your account if you violate these Terms.
-- Upon termination, your data will be deleted within 30 days.
+The operator may update these Terms. Material changes should be communicated through the app or another appropriate notice before they take effect.
 
-## 9. Changes to These Terms
+## 9. Governing law and contact
 
-We may update these Terms from time to time. We will notify you of significant changes by posting a notice in the app. Continued use after changes constitutes acceptance.
-
-## 10. Governing Law
-
-These Terms are governed by the laws of Kenya. Disputes will be resolved in Kenyan courts.
-
-## 11. Contact
-
-Email: legal@braindrain.app
+The earlier draft specified Kenyan law and listed a legal contact address. Both the applicable governing-law wording and the monitored legal contact must be confirmed by qualified counsel and the operator before publication.
 
 ---
 
-*These Terms are designed to comply with applicable laws including GDPR, CCPA, and the Kenya Data Protection Act (2019).*
+This is a product-behavior draft for review. It is not legal advice, a certification, or a claim of compliance with GDPR, CCPA, the Kenya Data Protection Act or any other law.

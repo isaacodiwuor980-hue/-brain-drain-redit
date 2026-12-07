@@ -20,7 +20,9 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-verified-v2-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Superseded feature-branch pushes can be cancelled; preserve default-branch
+  # release runs so a staging deployment is not interrupted by a later push.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
 
 jobs:
   quality:
@@ -52,7 +54,31 @@ jobs:
       - name: Production build
         id: build
         if: always() && steps.install.outcome == 'success'
+        env:
+          # Public .invalid values exercise the cloud bundle boundary only.
+          # This CI output is not a deployable production artifact.
+          VITE_API_BASE_URL: https://api.example.invalid
+          VITE_SUPABASE_URL: https://supabase.example.invalid
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
+          VITE_LOCAL_ONLY: "false"
         run: npm run build
+      - name: Prepare Netlify-safe static publish artifact
+        if: steps.build.outcome == 'success'
+        env:
+          # Deliberately non-routable test values. Configure real Netlify
+          # variables before a site build; never deploy this CI artifact.
+          VITE_API_BASE_URL: https://api.example.invalid
+          VITE_SUPABASE_URL: https://supabase.example.invalid
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
+          VITE_LOCAL_ONLY: "false"
+        run: node scripts/prepare-netlify-site.mjs
+      - name: Upload Netlify publish artifact
+        if: steps.build.outcome == 'success'
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: netlify-site
+          path: dist-netlify/
+          retention-days: 7
       - name: Upload build artifact
         if: steps.build.outcome == 'success'
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5

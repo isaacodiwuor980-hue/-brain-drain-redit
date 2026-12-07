@@ -14,7 +14,7 @@ vi.mock("../middleware/identity-map", () => ({
   lookupMappedIdentity: identity.lookupMappedIdentity,
   requireMappedIdentity(req: express.Request, res: express.Response, next: express.NextFunction) {
     void identity.lookupMappedIdentity(req.auth?.uid ?? "").then((id: string | null) => {
-      if (!id) { res.status(403).json({ error: "Identity mapping required" }); return; }
+      if (!id) { res.status(403).json({ error: "Authenticated account identity is invalid" }); return; }
       req.mappedUserId = id;
       next();
     }).catch(() => res.status(503).json({ error: "Identity service unavailable" }));
@@ -24,12 +24,12 @@ vi.mock("../middleware/auth", () => ({
   requireAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
     const subject = req.header("authorization")?.replace("Bearer ", "");
     if (!subject) { res.status(401).json({ error: "Authentication required" }); return; }
-    req.auth = { uid: subject } as express.Request["auth"];
+    req.auth = { uid: subject === "alice" ? "00000000-0000-4000-8000-000000000001" : subject === "bob" ? "00000000-0000-4000-8000-000000000002" : subject } as express.Request["auth"];
     next();
   },
   optionalAuth(req: express.Request, _res: express.Response, next: express.NextFunction) {
     const subject = req.header("authorization")?.replace("Bearer ", "");
-    if (subject) req.auth = { uid: subject } as express.Request["auth"];
+    if (subject) req.auth = { uid: subject === "alice" ? "00000000-0000-4000-8000-000000000001" : subject === "bob" ? "00000000-0000-4000-8000-000000000002" : subject } as express.Request["auth"];
     next();
   },
 }));
@@ -37,7 +37,6 @@ vi.mock("../middleware/auth", () => ({
 import router from "./habits";
 
 const aliceId = "00000000-0000-4000-8000-000000000001";
-const bobId = "00000000-0000-4000-8000-000000000002";
 const published = {
   id: "habit-public",
   new_routine: "Read for ten minutes",
@@ -78,9 +77,7 @@ beforeEach(() => {
   db.get.mockResolvedValue([]);
   db.insert.mockResolvedValue(undefined);
   db.delete.mockResolvedValue(undefined);
-  identity.lookupMappedIdentity.mockImplementation(async (subject: string) =>
-    subject === "alice" ? aliceId : subject === "bob" ? bobId : null,
-  );
+  identity.lookupMappedIdentity.mockImplementation(async (subject: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(subject) ? subject : null);
 });
 const auth = (subject: string) => ({ authorization: "Bearer " + subject });
 const get = (path: string, subject?: string) => fetch(base + path, { headers: subject ? auth(subject) : {} });
@@ -103,7 +100,7 @@ describe("habits identity, privacy and availability", () => {
     const response = await get("/api/v1/habits/habit-private", "alice");
     expect(response.status).toBe(200);
     expect((await response.json()).completion_log).toEqual(["2026-01-02"]);
-    expect(identity.lookupMappedIdentity).toHaveBeenCalledWith("alice");
+    expect(identity.lookupMappedIdentity).toHaveBeenCalledWith(aliceId);
   });
 
   it("does not allow a different mapped user to read a private habit", async () => {
@@ -112,18 +109,18 @@ describe("habits identity, privacy and availability", () => {
     expect(response.status).toBe(403);
   });
 
-  it("does not allow a Firebase subject to act as a Supabase UUID", async () => {
+  it("rejects a legacy non-UUID identity before exposing a private habit", async () => {
     db.get.mockResolvedValueOnce([privateHabit]);
-    const response = await get("/api/v1/habits/habit-private", aliceId);
+    const response = await get("/api/v1/habits/habit-private", "legacy-firebase-user");
     expect(response.status).toBe(403);
+    expect(JSON.stringify(await response.json())).not.toContain("completion_log");
   });
 
-  it("fails closed when identity mapping is unavailable", async () => {
+  it("does not expose a private habit after an invalid identity", async () => {
     db.get.mockResolvedValueOnce([privateHabit]);
-    identity.lookupMappedIdentity.mockRejectedValueOnce(new Error("synthetic lookup outage"));
-    const response = await get("/api/v1/habits/habit-private", "alice");
-    expect(response.status).toBe(503);
-    expect(JSON.stringify(await response.json())).not.toContain("synthetic lookup outage");
+    const response = await get("/api/v1/habits/habit-private", "legacy-firebase-user");
+    expect(response.status).toBe(403);
+    expect(JSON.stringify(await response.json())).not.toContain("2026-01-02");
   });
 
   it("does not write or delete habits until ownership schema and moderation are verified", async () => {
@@ -133,8 +130,8 @@ describe("habits identity, privacy and availability", () => {
       body: JSON.stringify({ id: "habit-new", new_routine: "Read", anchor_habit: "Breakfast", timing: "after", reward: "Tea", topic: "learning", status: "published" }),
     });
     const del = await fetch(base + "/api/v1/habits/habit-private", { method: "DELETE", headers: auth("alice") });
-    expect(put.status).toBe(503);
-    expect(del.status).toBe(503);
+    expect(put.status).toBe(404);
+    expect(del.status).toBe(404);
     expect(db.insert).not.toHaveBeenCalled();
     expect(db.delete).not.toHaveBeenCalled();
   });

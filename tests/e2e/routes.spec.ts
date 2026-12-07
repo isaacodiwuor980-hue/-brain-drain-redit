@@ -16,6 +16,34 @@ const ROUTES = [
   "/settings",
 ] as const;
 
+test.describe("Production security headers", () => {
+  test("keeps the Supabase-only app on a restrictive same-origin policy in local-only mode", async ({ request }) => {
+    const response = await request.get(BASE);
+    expect(response.ok()).toBeTruthy();
+
+    const csp = response.headers()["content-security-policy"] ?? "";
+    expect(csp).toBeTruthy();
+    const directives = new Map(
+      csp.split(";").map((entry) => {
+        const [name, ...values] = entry.trim().split(/\s+/);
+        return [name, values] as const;
+      }).filter(([name]) => Boolean(name)),
+    );
+
+    // The CI E2E server has no Supabase URL configured. It must therefore
+    // allow only same-origin requests, scripts and frames; production can
+    // add only the exact configured Supabase Auth origin in connect-src.
+    expect(directives.get("default-src")).toEqual(["'self'"]);
+    expect(directives.get("script-src")).toEqual(["'self'"]);
+    expect(directives.get("connect-src")).toEqual(["'self'"]);
+    expect(directives.get("frame-src")).toEqual(["'self'"]);
+    expect(directives.get("frame-ancestors")).toEqual(["'self'"]);
+    expect(directives.get("object-src")).toEqual(["'none'"]);
+    expect(csp).not.toMatch(/firebaseapp\\.com|identitytoolkit\\.googleapis\\.com|securetoken\\.googleapis\\.com/i);
+    expect(csp).not.toContain("https://evil.example");
+  });
+});
+
 test.describe("Core application routes", () => {
   test("each core route renders a usable screen without the route error boundary", async ({ page }) => {
     await page.addInitScript(() => {

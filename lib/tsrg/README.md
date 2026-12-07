@@ -14,6 +14,12 @@ The additive `toFixedV2` and `fromFixedV2` helpers saturate while the original s
 
 The nine-phase rollout is incomplete. No authority gating, confidence UI, bridging labels, slashing, scheduler, data-collection hooks, adversarial damping, corpus API or stress benchmark is enabled. Keep the live ranking gate disabled. Do not claim production readiness or real-world accuracy from these isolated tests.
 
+## Server-side weighted agreement baseline (feature-gated off)
+
+`weighted-agreement.ts` implements a separate raw, no-prior Wilson lower-bound heuristic over trusted distinct-voter weighted mass. It uses `evidenceMass = sum(weight) × dampening`, rejects duplicate voter IDs and non-finite inputs, and treats Mouth as zero-weight participation. Its dedicated regression checks 10,000 deterministic synthetic additions: adding positive mass cannot lower the score and adding negative mass cannot raise it (within floating-point tolerance). This is arithmetic validation only; it does not validate the trust factors, prove voter independence, detect Sybils or coordination, calibrate factual probability, or establish that any claim is true. The baseline is used only by the dormant `live-v1.ts` path, which remains hard-disabled behind server and deployment gates pending real identity, eligibility, anti-abuse and independently labelled validation.
+
+The legacy `wilsonLowerBound` described below is a separate helper and retains its documented prior/sample-size monotonicity defect. Do not treat the newer arithmetic test as a repair or approval of that legacy aggregator.
+
 ## Offline stake aggregation V3
 
 `stake-aggregate.ts` adds an isolated, unwired aggregate of explicit up/down tiers using the existing fixed-point `effectiveMass` and Wilson helper. It rejects duplicate voter IDs, wrong tags and malformed inputs; callers must independently authenticate identities, verify tier eligibility and obtain trusted authority for the exact tag. It does not resolve the 0.10/0.15 policy conflict, infer tier choices, perform detection, move points or enable ranking. Risk flags are synthetic inputs only.

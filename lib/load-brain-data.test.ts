@@ -4,9 +4,9 @@ import { idb, resetDBConnection } from "./db";
 import type { Brain, Node } from "./types";
 
 const owner = "local-user-a";
-const mocks = vi.hoisted(() => ({ getBrain: vi.fn(), getAuthToken: vi.fn(), apiEnabled: true }));
+const mocks = vi.hoisted(() => ({ getBrain: vi.fn(), getAuthSession: vi.fn(), apiEnabled: true }));
 vi.mock("./env", () => ({ env: { get apiEnabled() { return mocks.apiEnabled; } } }));
-vi.mock("./auth-token", () => ({ getAuthToken: mocks.getAuthToken }));
+vi.mock("./auth-token", () => ({ getAuthSession: mocks.getAuthSession }));
 vi.mock("./api/brains", () => ({ getBrain: mocks.getBrain }));
 import { loadBrainData } from "./load-brain-data";
 
@@ -18,7 +18,7 @@ const ownedNode: Node = { ...node, localOwnerId: owner };
 beforeEach(() => {
   vi.stubGlobal("indexedDB", new IDBFactory());
   mocks.apiEnabled = true;
-  mocks.getAuthToken.mockReset().mockResolvedValue("token");
+  mocks.getAuthSession.mockReset().mockResolvedValue({ uid: owner, token: "token" });
   mocks.getBrain.mockReset().mockResolvedValue({ brain: remoteBrain, nodes: [node], source: "test" });
 });
 afterEach(() => { resetDBConnection(); vi.unstubAllGlobals(); });
@@ -57,6 +57,12 @@ describe("owner-checked Brain detail loading", () => {
     await expect(loadBrainData("b1", owner)).rejects.toThrow("offline");
     expect(await idb.get("brains", "b1")).toMatchObject({ __cloudMetadataOnly: true });
     expect(await idb.getAllByIndex("nodes", "brain_id", "b1")).toEqual([]);
+  });
+
+  it("refuses a cloud token captured from a different Firebase account", async () => {
+    mocks.getAuthSession.mockResolvedValue({ uid: "firebase-user-b", token: "token-b" });
+    await expect(loadBrainData("b1", owner)).rejects.toThrow(/sign-in changed/i);
+    expect(mocks.getBrain).not.toHaveBeenCalled();
   });
 
   it("does not use an unowned legacy local record as account ownership proof", async () => {

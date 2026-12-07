@@ -4,7 +4,7 @@ import { idb } from "@/lib/db";
 import { Brain, Node, BrainData } from "@/lib/types";
 import { env } from "@/lib/env";
 import { listBrains, isBrainsError } from "@/lib/api/brains";
-import { getAuthToken } from "@/lib/auth-token";
+import { getVerifiedAuthToken } from "@/lib/verified-auth-token";
 import { mergeCloudWithLocal } from "@/lib/brain-merge";
 import { loadBrainData } from "@/lib/load-brain-data";
 import { deleteBrainData } from "@/lib/delete-brain";
@@ -63,7 +63,8 @@ export function useDatabase() {
       if (!env.apiEnabled) return ownedLocalBrains;
 
       try {
-        const token = await getAuthToken();
+        const guest = !user || ownerId.startsWith("guest-") || ownerId.startsWith("guest:");
+        const token = guest ? null : await getVerifiedAuthToken(ownerId);
         const response = await listBrains({ mine: Boolean(token), limit: 100, authToken: token });
         // Keep cloud results in the query cache only. Persisting a cloud
         // stub without a verified device owner would make it look locally owned.

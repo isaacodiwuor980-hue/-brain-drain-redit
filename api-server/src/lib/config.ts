@@ -87,6 +87,7 @@ function readFrameAncestors(name: string): string[] {
 // eagerly, so the throw won). Now we mirror server.ts's fallback here so
 // `node dist/server.cjs` works without an explicit PORT env var. PaaS
 // deploys that inject PORT=8080 etc. still override the fallback.
+const nodeEnv = readString("NODE_ENV", "development");
 const rawPort = process.env.PORT;
 const port = rawPort ? Number(rawPort) : 3000;
 if (!Number.isFinite(port) || port <= 0) {
@@ -95,8 +96,8 @@ if (!Number.isFinite(port) || port <= 0) {
 
 export const config = {
   port,
-  nodeEnv: readString("NODE_ENV", "development"),
-  isProduction: readString("NODE_ENV", "development") === "production",
+  nodeEnv,
+  isProduction: nodeEnv === "production",
   logLevel: readString("LOG_LEVEL", "info"),
   corsOrigins: readList("CORS_ORIGIN"),
   frameAncestors: readFrameAncestors("CSP_FRAME_ANCESTORS"),
@@ -113,18 +114,28 @@ export const config = {
     windowMs: readInt("RATE_LIMIT_WINDOW_MS", 60_000),
     max: readInt("RATE_LIMIT_MAX", 60),
   },
-  // When set, the rate limiter uses Redis (shared across instances) with an
-  // in-memory fallback if Redis is unreachable. Unset → per-instance memory.
+  // When set, the rate limiter uses shared Redis counters across instances.
+  // In production, missing or unavailable Redis fails closed with HTTP 503;
+  // only development may fall back to per-instance in-memory counters.
   redis: {
     url: readString("REDIS_URL"),
+  },
+  stories: {
+    // A high-entropy secret used only by an external scheduler to invoke
+    // POST /api/internal/stories/cleanup. Never expose it to the browser.
+    cleanupSecret: readString("STORY_CLEANUP_SECRET"),
   },
   supabase: {
     url: readString("SUPABASE_URL"),
     serviceRoleKey: readString("SUPABASE_SERVICE_ROLE_KEY"),
+    publishableKey: readString("SUPABASE_PUBLISHABLE_KEY", readString("SUPABASE_ANON_KEY")),
     analyticsTable: readString("SUPABASE_ANALYTICS_TABLE", "analytics_events"),
     timeoutMs: readInt("SUPABASE_REQUEST_TIMEOUT_MS", 2500),
     get isConfigured() {
       return Boolean(this.url && this.serviceRoleKey);
+    },
+    get isAuthConfigured() {
+      return Boolean(this.url && this.publishableKey);
     },
   },
   analytics: {
@@ -132,8 +143,20 @@ export const config = {
     disableFileStorage: readBoolean("ANALYTICS_DISABLE_FILE_STORAGE", false),
     eventsFile: readString("ANALYTICS_EVENTS_FILE"),
   },
-  firebase: {
-    projectId: readString("FIREBASE_PROJECT_ID"),
+  // Collaborative Supabase features are opt-in only. Keep disabled until
+  // database migrations, identity mapping, backup/recovery and all writers
+  // have been verified for the target environment.
+  features: {
+    sharedPostsEnabled: readBoolean("SUPABASE_SHARED_POSTS_ENABLED", false),
+    sharedCommentsEnabled: readBoolean("SUPABASE_SHARED_COMMENTS_ENABLED", false),
+    weightedAgreementEnabled: readBoolean("SUPABASE_WEIGHTED_AGREEMENT_ENABLED", false),
+    tsrgLiveEnabled: readBoolean("SUPABASE_TSRG_LIVE_ENABLED", false),
+    followingEnabled: readBoolean("SUPABASE_FOLLOWING_ENABLED", false),
+    sharedStoriesEnabled: readBoolean("SUPABASE_SHARED_STORIES_ENABLED", false),
+    sharedMessagingEnabled: readBoolean("SUPABASE_SHARED_MESSAGING_ENABLED", false),
+    sharedHabitsEnabled: readBoolean("SUPABASE_SHARED_HABITS_ENABLED", false),
+    sharedCommunitiesEnabled: readBoolean("SUPABASE_SHARED_COMMUNITIES_ENABLED", false),
+    mentorshipEnabled: readBoolean("SUPABASE_MENTORSHIP_ENABLED", false),
   },
 } as const;
 

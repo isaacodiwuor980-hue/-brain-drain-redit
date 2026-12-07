@@ -37,6 +37,17 @@ async function startServer() {
   // Preview iframe allowances are development-only. Production allows
   // same-origin framing and emits a valid X-Frame-Options fallback.
   const isProduction = process.env.NODE_ENV === "production";
+  let supabaseAuthOrigin = "";
+  try {
+    if (config.supabase.url) {
+      const authUrl = new URL(config.supabase.url);
+      if (authUrl.protocol === "https:" || authUrl.hostname === "localhost" || authUrl.hostname === "127.0.0.1") {
+        supabaseAuthOrigin = authUrl.origin;
+      }
+    }
+  } catch {
+    // An invalid Supabase URL must not weaken the CSP.
+  }
   app.use((_req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
     if (isProduction) {
@@ -50,7 +61,7 @@ async function startServer() {
     const frameAncestors = config.frameAncestors.join(" ");
     res.setHeader(
       "Content-Security-Policy",
-      `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors ${frameAncestors};`,
+      `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; media-src 'self' blob: data: https:; connect-src 'self' ${supabaseAuthOrigin}; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors ${frameAncestors};`,
     );
     res.removeHeader("X-Powered-By");
     next();

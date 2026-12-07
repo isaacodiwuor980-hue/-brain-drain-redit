@@ -1,70 +1,54 @@
-# Privacy Policy
+# Privacy Policy — Product Behavior Notice
 
-_Last updated: 2026-10-08_
+_Last updated: December 5, 2026_
 
-Brain Drain ("we", "us", "our") operates the Brain Drain application ("the app"). This Privacy Policy explains what data we collect, why we collect it, and how you can control it.
+Brain Drain is a local-first application. This notice describes the current implementation and its limitations. Some features are still being tested or are disabled by server-side feature gates. It is not a statement that every feature is available or that every item saved in the browser is synchronized to the cloud.
 
-## Data We Collect
+## Information and storage
 
-### Data you provide
-- **Account data:** display name, bio, avatar (if you sign in with Google)
-- **Content you create:** posts, comments, brains (decision trees), missions, stories, messages
-- **Profile settings:** privacy toggles, notification preferences
+### Authentication
+Supabase Auth is the sole application authentication provider. Supported sign-in methods include email/password and Google OAuth when enabled for the project. The browser uses a Supabase Auth session and the API verifies its access token through Supabase Auth. The verified Supabase user UUID is the application identity. Google Contacts discovery, when enabled, requests a separate Google Contacts permission and does not replace or switch the Brain Drain account.
 
-### Data collected automatically
-- **Usage analytics:** page views, button clicks, session start/end, feature usage — used to improve the app. No personally identifying content in payloads.
-- **Error reports:** if the app crashes, an error report (message, stack trace, route) is sent to our server to help us fix bugs.
-- **Device info:** browser type, approximate location (country-level via IP), connection type — used for performance optimization.
+### Application data
+Supabase Postgres and Supabase Storage are the application's cloud data services for supported features. Profile reads and updates use the authenticated API and a server-resolved Supabase identity. Profile avatar and cover images are uploaded through the API to the Supabase `profile-media` bucket. This bucket is public so profile image URLs can be retrieved without a signed-in session. Do not upload confidential, identity-document or otherwise private images as a profile photo.
 
-### Data we do NOT collect
-- We do not read your private messages content for advertising
-- We do not sell your data to third parties
-- We do not use your data to train AI models without explicit consent
+Legacy Firebase integration code is no longer part of the active authentication or application-data request path. Historical migration records remain for audit until the production schema and data inventory are verified.
 
-## How We Use Your Data
+### Browser-local data
+IndexedDB stores guest data, drafts, cached records and other supported device-local data. Local records are not necessarily synchronized to Supabase. Clearing browser-local data does not delete cloud records, close a Supabase Auth account or affect another device.
 
-- To provide the app's features (creating, displaying, and syncing your content)
-- To authenticate you and keep your account secure
-- To diagnose and fix bugs (via error reports)
-- To understand how features are used (via anonymized analytics)
-- To comply with legal obligations
+### Feature availability
+Posts, comments, weighted voting, Stories, messaging, Circles, Following and other collaborative features have independent server-side release gates. A visible screen or a local draft does not prove that a cloud write has been enabled or completed.
 
-## Data Storage
+## Activity and technical information
 
-- **Local storage:** most data is stored in your browser's IndexedDB. This data stays on your device unless you sign in and sync.
-- **Cloud storage:** if you sign in, your data syncs to Supabase (Postgres) and Firebase (Firestore) for cross-device access. Data is encrypted in transit (TLS) and at rest.
-- **Retention:** we retain your data for as long as your account is active. Deleted content is removed within 30 days.
+The Settings activity control applies to activity stored and used by this browser. Clearing saved browser activity does not erase data already transmitted to a service, control other devices, or disable every operational or third-party log. Do not interpret it as a complete account-wide analytics opt-out.
 
-## Your Rights
+Requests to the application API necessarily process technical request information. The exact retention and access periods for logs, diagnostics, backups and provider-level records must be confirmed by the operator before public launch. Do not assume that all event payloads are anonymous.
 
-You have the right to:
-- **Access** a copy of your data (Settings → Advanced → Export Account Data)
-- **Delete** your data (Settings → Advanced → Delete Account)
-- **Object** to processing for specific purposes
-- **Withdraw consent** for analytics (Settings → Privacy → Analytics & Telemetry)
+## Data access, export and deletion
 
-To exercise these rights, email privacy@braindrain.app.
+Settings currently offers **Export selected local data**. That export includes only supported records explicitly marked as belonging to the active account on this browser. It excludes cloud data, unowned legacy records, other accounts, posts, private settings and unlisted stores. It is not a complete account export or backup.
 
-## Third-Party Services
+Settings also offers **Clear local browser data**. This only clears qualifying records from the current browser. It does not delete the cloud account or cloud records.
 
-- **Firebase Auth** (Google) — authentication
-- **Supabase** — database hosting
-- **Google Fonts** — font delivery
+A complete authenticated cloud-account export and account-deletion workflow is not currently available in Settings. No universal 30-day deletion guarantee is made by this notice. Before public release, the operator must publish a verified request channel, define the data and services covered, and document applicable retention, legal-hold, backup and deletion procedures.
 
-Each service has its own privacy policy. We only share the minimum data necessary to use these services.
+## Service providers
 
-## Children's Privacy
+- **Supabase Auth** — user sign-in, OAuth and session management.
+- **Supabase** — Postgres application data, API access and supported object storage.
+- **Google People API** — only for a separately authorized Contacts discovery feature, when enabled.
+- **Google Fonts** — font delivery where enabled.
 
-The app is not directed to children under 13. We do not knowingly collect data from children. If you believe a child has provided data, contact us and we will delete it.
+Each provider processes information under its own service terms and privacy documentation. The application operator must confirm actual project settings, retention, access controls and any additional processors before launch.
 
-## Changes to This Policy
+## Children
 
-We may update this policy from time to time. We will notify you of significant changes by posting a notice in the app. Continued use after changes constitutes acceptance.
+The current Terms of Service state a minimum age of 13. Age-verification and child-safety requirements have not been independently validated here. The app should not be made available to children in any jurisdiction without the required policy and legal review.
 
-## Contact
+## Contact and review status
 
-Email: privacy@braindrain.app
+The contact address previously listed in this document has not been verified in this release review. The operator must confirm a monitored privacy contact before publishing this notice.
 
----
-
-*This Privacy Policy is designed to comply with GDPR (EU), CCPA (California), and the Kenya Data Protection Act (2019).*
+This document describes implementation limits; it is not a legal opinion, certification, or claim of compliance with GDPR, CCPA, the Kenya Data Protection Act or any other law. Obtain qualified privacy/legal review before public release.

@@ -4,16 +4,16 @@ import { UserProfile, AppSettings } from "@/lib/types";
 import { useAuth } from "../auth/AuthContext";
 
 /**
- * Profile documents are provided by Firebase Auth/Firestore. Browser-only
- * appearance preferences are scoped to the active Firebase/guest identity.
- * Legacy unowned preferences are left on disk and are not assigned to the
- * next account that signs in on this browser.
+ * The active profile is loaded and saved through the Supabase-backed API by
+ * AuthContext using the active Supabase Auth session.
+ * Browser appearance preferences remain local and owner-scoped; legacy
+ * unowned preferences are never assigned to whichever account signs in next.
  */
 export function useProfile() {
   const queryClient = useQueryClient();
   const {
     user,
-    profile: firebaseProfile,
+    profile: activeProfile,
     loading: authLoading,
     updateProfileData,
   } = useAuth();
@@ -57,7 +57,7 @@ export function useProfile() {
   });
 
   return {
-    profile: firebaseProfile,
+    profile: activeProfile,
     settings,
     isLoading: settingsLoading || authLoading,
     updateProfile: updateProfileMutation.mutateAsync,
