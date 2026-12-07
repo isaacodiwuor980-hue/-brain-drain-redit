@@ -1,6 +1,12 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { Story, StoryAttachment } from "@/lib/types";
-import { safeStoryLink, storyFileKind, STORY_TEXT_LIMIT } from "@/lib/story-attachments";
+import {
+  hasStoryPayload,
+  safeStoryLink,
+  storyFileKind,
+  storyPublicationType,
+  STORY_TEXT_LIMIT,
+} from "@/lib/story-attachments";
 import { useToast } from "@/hooks/use-toast";
 import { StorySafeText } from "./StorySafeText";
 import { useStories } from "@/hooks/use-stories";
@@ -317,15 +323,15 @@ export function StoriesBar() {
     }
   };
 
-  const handlePublishNote = async () => {
-    if (!noteContent.trim() || !user || saving) return;
+  const handlePublishStory = async () => {
+    if (!hasStoryPayload(noteContent, attachments) || !user || saving) return;
     setSaving(true);
     try {
       await addStory({
         userId: user.id,
         authorName: user.displayName || user.username || "Anonymous",
         authorAvatar: user.avatarUrl,
-        type: "note",
+        type: storyPublicationType(attachments),
         content: noteContent.trim(),
         attachments,
         brainId: selectedBrainId !== "none" ? selectedBrainId : undefined,
@@ -368,7 +374,7 @@ export function StoriesBar() {
               reads as one consistent row (FB-style). */}
           <button
             type="button"
-            aria-label="Add a story note"
+            aria-label="Add a story"
             className="flex-shrink-0 snap-start cursor-pointer group outline-none"
             onClick={() => setIsAddingNote(true)}
           >
@@ -376,7 +382,7 @@ export function StoriesBar() {
               <div className="w-9 h-9 rounded-full bg-primary/10 flex items-center justify-center">
                 <Plus className="w-5 h-5 text-primary" />
               </div>
-              <span className="text-[11px] font-semibold text-muted-foreground">Add Note</span>
+              <span className="text-[11px] font-semibold text-muted-foreground">Add Story</span>
             </div>
           </button>
 
@@ -467,11 +473,11 @@ export function StoriesBar() {
       <Dialog open={isAddingNote} onOpenChange={setIsAddingNote}>
         <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto rounded-[24px]">
           <DialogHeader>
-            <DialogTitle>Share a Note</DialogTitle>
+            <DialogTitle>Create a Story</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-4">
             <div className="space-y-2">
-              <Label>What's on your mind?</Label>
+              <Label>Text (optional with media)</Label>
               <textarea aria-label="Note text" value={noteContent} onChange={e => setNoteContent(e.target.value)} placeholder="Share a note..." maxLength={2000} rows={4} className="w-full rounded-md border bg-background p-3 text-sm" />
               <p className="text-xs text-muted-foreground">
                 {isShared
@@ -507,7 +513,7 @@ export function StoriesBar() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setIsAddingNote(false)}>Cancel</Button>
-            <Button onClick={handlePublishNote} disabled={!noteContent.trim() || saving}>{saving ? "Saving…" : "Save Note"}</Button>
+            <Button onClick={handlePublishStory} disabled={!hasStoryPayload(noteContent, attachments) || saving}>{saving ? "Sharing…" : "Share Story"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
