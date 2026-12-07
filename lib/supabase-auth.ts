@@ -150,7 +150,11 @@ async function createPkcePair(): Promise<{ verifier: string; challenge: string }
 }
 
 function callbackUrl(): string {
-  return `${window.location.origin}${window.location.pathname}${window.location.search.replace(/([?&])code=[^&]*/g, "$1").replace(/[?&]$/, "")}`;
+  const url = new URL(window.location.href);
+  for (const key of ["code", "error", "error_description", "token_hash", "type"]) {
+    url.searchParams.delete(key);
+  }
+  return url.toString();
 }
 
 function safeCallbackType(value: string | null): string | null {
@@ -219,7 +223,8 @@ async function refreshSession(): Promise<SupabaseAuthSession | null> {
       });
       const refreshed = sessionFromResponse(value);
       if (!refreshed) throw new Error("Supabase Auth returned an invalid refresh response.");
-      persist(refreshed);
+      currentSession = refreshed;
+      try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(refreshed)); } catch { /* memory-only session */ }
       emit("TOKEN_REFRESHED", refreshed);
       return refreshed;
     } catch (error) {

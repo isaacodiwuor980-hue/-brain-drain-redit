@@ -119,7 +119,7 @@ export async function savePersonalityTest(user: AppUser, data: PersonalityTestDa
   if (isGuestUser(user) || !isCompleteBfi10(data)) return;
 
   try {
-    const token = await getFirebaseIdToken(user);
+    const token = await getSupabaseAccessToken(user);
     if (!token) return;
     await api.post("/api/personality/submit", { responses: data.answers }, {
       headers: { Authorization: `Bearer ${token}` },

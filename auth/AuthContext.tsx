@@ -3,7 +3,7 @@ import { UserProfile } from "@/lib/types";
 import { AppUser, isGuestUser } from "@/lib/user-data";
 import { idb } from "@/lib/db";
 import { api } from "@/lib/api-client";
-import { supabaseAuth, type SupabaseAuthSession, type SupabaseAuthUser } from "@/lib/supabase-auth";
+import { supabaseAuth, type SupabaseAuthSession } from "@/lib/supabase-auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -87,6 +87,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const guestSessionActiveRef = useRef(false);
   const authGenerationRef = useRef(0);
   const providerMountedRef = useRef(false);
+  const currentUserIdRef = useRef<string | null>(null);
   const [showOnboarding, setShowOnboarding] = useState<boolean>(() => {
     try { return !localStorage.getItem(ONBOARDED_KEY); }
     catch { return true; }
@@ -121,6 +122,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!mounted) return;
       const generation = ++authGenerationRef.current;
       if (!session) {
+        currentUserIdRef.current = null;
         if (guestId && guestSessionActiveRef.current) {
           await restoreGuestSession(guestId);
         } else {
@@ -133,6 +135,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       guestSessionActiveRef.current = false;
+      currentUserIdRef.current = session.user.id;
       try { localStorage.removeItem(GUEST_STORAGE_KEY); } catch { /* best-effort */ }
       const nextUser = appUserFromSession(session);
       setUser(nextUser);
@@ -162,15 +165,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (event === "TOKEN_REFRESHED") {
-        if (session && user?.uid === session.user.id) {
+        if (session && currentUserIdRef.current === session.user.id) {
           setUser(appUserFromSession(session));
         }
         return;
       }
       if (event === "USER_UPDATED") {
-        if (session) {
+        if (session && currentUserIdRef.current === session.user.id) {
           setUser(appUserFromSession(session));
-          if (user?.uid === session.user.id) void loadSupabaseProfile(session).then(setProfile).catch(() => undefined);
+          const generation = authGenerationRef.current;
+          void loadSupabaseProfile(session)
+            .then(nextProfile => {
+              if (providerMountedRef.current && currentUserIdRef.current === session.user.id && authGenerationRef.current === generation) setProfile(nextProfile);
+            })
+            .catch(() => undefined);
         }
         return;
       }

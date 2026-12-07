@@ -102,7 +102,12 @@ export async function verifySupabaseToken(token: string): Promise<VerifiedAuth> 
     : {};
   const displayName = text(metadata.display_name) || text(metadata.full_name) || text(metadata.name);
   const photoURL = text(metadata.avatar_url) || text(metadata.picture);
-  const authTime = claims.auth_time;
+  const amr = Array.isArray(claims.amr) ? claims.amr : [];
+  const amrTimes = amr
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === "object" && !Array.isArray(entry)))
+    .map(entry => entry.timestamp)
+    .filter((value): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0);
+  const authTime = amrTimes.length ? Math.max(...amrTimes) : undefined;
   return {
     uid: user.id,
     email: text(user.email),
