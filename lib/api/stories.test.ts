@@ -97,6 +97,52 @@ describe("Supabase shared Stories client", () => {
     expect(result.id).toBe("story-1");
   });
 
+  it("queues earlier uploads when a later media upload fails before publication", async () => {
+    const path = "00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002.png";
+    mock.request
+      .mockResolvedValueOnce({
+        path,
+        mimeType: "image/png",
+        sizeBytes: 8,
+      })
+      .mockRejectedValueOnce(new Error("second upload failed"))
+      .mockResolvedValueOnce({ queued: 1, deleted: 0 });
+
+    await expect(createSharedStory({
+      id: "story-multi-upload",
+      type: "media",
+      content: "",
+      attachments: [
+        {
+          id: "attachment-a",
+          kind: "image",
+          url: "data:image/png;base64,iVBORw0KGgo=",
+          mimeType: "image/png",
+          sizeBytes: 8,
+          createdAt: 1,
+        },
+        {
+          id: "attachment-b",
+          kind: "image",
+          url: "data:image/png;base64,iVBORw0KGgo=",
+          mimeType: "image/png",
+          sizeBytes: 8,
+          createdAt: 2,
+        },
+      ],
+    }, "supabase-access-token")).rejects.toThrow("second upload failed");
+
+    expect(mock.request).toHaveBeenCalledTimes(3);
+    expect(mock.request).toHaveBeenNthCalledWith(3, "/api/stories/media", expect.objectContaining({
+      method: "DELETE",
+      headers: { Authorization: "Bearer supabase-access-token" },
+      body: JSON.stringify({ paths: [path] }),
+      retries: 0,
+    }));
+    // The publication POST never starts when an upload in the loop fails.
+    expect(mock.post).not.toHaveBeenCalled();
+  });
+
   it("rejects empty and over-limit payloads before starting any media upload", async () => {
     await expect(createSharedStory({
       id: "empty-story",
