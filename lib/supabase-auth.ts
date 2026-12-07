@@ -36,6 +36,9 @@ let currentSession: SupabaseAuthSession | null = null;
 let initialized = false;
 let initialization: Promise<SupabaseAuthSession | null> | null = null;
 let refreshInFlight: Promise<SupabaseAuthSession | null> | null = null;
+// Invalidates asynchronous refresh/update work when sign-in, sign-out or a
+// cross-tab account/session change replaces the active session.
+let sessionGeneration = 0;
 const listeners = new Set<AuthListener>();
 
 function configured(): boolean {
@@ -66,6 +69,7 @@ function readStoredSession(): SupabaseAuthSession | null {
 }
 
 function persist(session: SupabaseAuthSession | null): void {
+  sessionGeneration += 1;
   currentSession = session;
   try {
     if (session) window.localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
@@ -228,6 +232,7 @@ async function refreshSession(): Promise<SupabaseAuthSession | null> {
       latest.access_token !== starting.access_token
     )) {
       const accountChanged = latest.user.id !== starting.user.id;
+      sessionGeneration += 1;
       currentSession = latest;
       emit(accountChanged ? "SIGNED_IN" : "TOKEN_REFRESHED", latest);
       starting = latest;
@@ -236,6 +241,7 @@ async function refreshSession(): Promise<SupabaseAuthSession | null> {
       }
     }
 
+    const attemptGeneration = sessionGeneration;
     try {
       const value = await request<unknown>("token?grant_type=refresh_token", {
         method: "POST",
@@ -243,6 +249,30 @@ async function refreshSession(): Promise<SupabaseAuthSession | null> {
       });
       const refreshed = sessionFromResponse(value);
       if (!refreshed) throw new Error("Supabase Auth returned an invalid refresh response.");
+
+      // Never let a refresh that started for an old session resurrect it after
+      // sign-out or overwrite a sign-in that completed in another tab.
+      const latest = readStoredSession();
+      if (sessionGeneration !== attemptGeneration) {
+        const current = latest || currentSession;
+        if (!current) return null;
+        if (current.expires_at <= Math.floor(Date.now() / 1000)) return null;
+        return current;
+      }
+      if (latest && (
+        latest.user.id !== starting.user.id ||
+        latest.refresh_token !== starting.refresh_token ||
+        latest.access_token !== starting.access_token
+      )) {
+        const accountChanged = latest.user.id !== starting.user.id;
+        sessionGeneration += 1;
+        currentSession = latest;
+        emit(accountChanged ? "SIGNED_IN" : "TOKEN_REFRESHED", latest);
+        if (latest.expires_at > Math.floor(Date.now() / 1000) + REFRESH_SKEW_SECONDS) return latest;
+        return refreshSession();
+      }
+
+      sessionGeneration += 1;
       currentSession = refreshed;
       try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(refreshed)); } catch { /* memory-only session */ }
       emit("TOKEN_REFRESHED", refreshed);
@@ -253,12 +283,18 @@ async function refreshSession(): Promise<SupabaseAuthSession | null> {
       // was in flight. Never clear that newer session because an old refresh
       // token was rejected.
       const latestAfterFailure = readStoredSession();
+      if (sessionGeneration !== attemptGeneration) {
+        const current = latestAfterFailure || currentSession;
+        if (!current || current.expires_at <= Math.floor(Date.now() / 1000)) return null;
+        return current;
+      }
       if (
         latestAfterFailure &&
         latestAfterFailure.refresh_token !== starting.refresh_token &&
         latestAfterFailure.expires_at > Math.floor(Date.now() / 1000)
       ) {
         const accountChanged = currentSession?.user.id !== latestAfterFailure.user.id;
+        sessionGeneration += 1;
         currentSession = latestAfterFailure;
         emit(accountChanged ? "SIGNED_IN" : "TOKEN_REFRESHED", latestAfterFailure);
         return latestAfterFailure;
@@ -449,6 +485,7 @@ export const supabaseAuth = {
       throw new Error("Your sign-in changed during this account update. Refresh before trying again.");
     }
     const updated = { ...latest, user };
+    sessionGeneration += 1;
     currentSession = updated;
     try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(updated)); } catch { /* no storage */ }
     emit("USER_UPDATED", updated);
@@ -477,6 +514,7 @@ if (typeof window !== "undefined") {
     if (event.key !== STORAGE_KEY) return;
     const previousUserId = currentSession?.user.id || null;
     const next = readStoredSession();
+    sessionGeneration += 1;
     currentSession = next;
 
     if (!next) {
