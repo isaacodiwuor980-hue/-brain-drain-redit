@@ -5,6 +5,7 @@ import type { Server } from "node:http";
 const state = vi.hoisted(() => ({
   production: true,
   projectId: "firebase-project",
+  webApiKey: "test-public-web-api-key",
   supabaseConfigured: true,
   redisUrl: "redis://redis",
   checkRedis: vi.fn(),
@@ -14,7 +15,7 @@ vi.mock("../lib/config", () => ({
   config: {
     get isProduction() { return state.production; },
     get nodeEnv() { return state.production ? "production" : "development"; },
-    get firebase() { return { projectId: state.projectId }; },
+    get firebase() { return { projectId: state.projectId, webApiKey: state.webApiKey }; },
     get supabase() { return { isConfigured: state.supabaseConfigured }; },
     get redis() { return { url: state.redisUrl }; },
   },
@@ -41,6 +42,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.production = true;
   state.projectId = "firebase-project";
+  state.webApiKey = "test-public-web-api-key";
   state.supabaseConfigured = true;
   state.redisUrl = "redis://redis";
   state.checkRedis.mockResolvedValue(true);
@@ -50,6 +52,16 @@ beforeEach(() => {
 describe("production readiness gates", () => {
   it("does not report production ready when Firebase auth is misconfigured", async () => {
     state.projectId = "";
+    const response = await fetch(base + "/api/ready");
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      status: "not-ready",
+      checks: { firebase: "fail" },
+    });
+  });
+
+  it("does not report production ready when the Firebase Web API key is missing", async () => {
+    state.webApiKey = "";
     const response = await fetch(base + "/api/ready");
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({
