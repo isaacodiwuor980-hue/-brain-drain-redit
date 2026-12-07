@@ -21,14 +21,15 @@ Status: **not cleared for production**. This is an execution and evidence plan, 
 
 **Acceptance:** approved migration sequence, verified restore and rollback, sanitized per-migration staging results, no unexplained schema differences. Owner: operator plus engineering reviewer.
 
-### 2. Identity mapping and ownership — OPEN; staging and provisioning design required
+### 2. Authentication and application identity — SUPABASE AUTH ONLY; staging validation still required
 
-1. Design audited one-to-one Firebase-subject → Supabase `auth.users.id` provisioning, lifecycle, recovery, deletion and conflict handling; never infer mappings from email. Establish ownership of existing accounts and an unmapped-user support path.
-2. `api-server/src/routes/brains.ts` now resolves verified mappings for brain saves, private lists, private reads and deletes. This is a deliberate fail-closed behavior change: missing mappings deny private access and saves, while public reads remain available. Deploy only after migration 0007, audited provisioning and staging coverage; missing 0005 still makes saves fail closed. Other routes remain unmigrated.
-3. Audit every service-role route using direct Firebase subjects, including posts, feed, topics, onboarding, personality, experts, mentors and recall. Resolve ownership semantics rather than applying a blanket mapping blindly; keep intentional public reads intact.
-4. Test unauthenticated, mapped, unmapped, expired, malformed, two-user isolation, DB outage, account switching and cross-tenant cases at HTTP and real staging layers. No identifier, token or full email in logs.
+1. Supabase Auth is the only active identity provider. The browser obtains Supabase access tokens; the API validates each token against Supabase Auth and derives the application identity from the verified `auth.users.id` UUID.
+2. Active API routes must use the verified canonical Supabase UUID (or the route's explicit public-read contract). Do not read a Firebase subject from `req.auth.uid`, map by email, accept a browser-supplied owner ID, or introduce shadow-user provisioning.
+3. Historical `user_identity_map` and `provision_firebase_identity` objects remain in earlier migrations and may exist in live databases. Their retirement is a separate, forward-only migration requiring a current catalog/ledger/row-count/grant review and a verified backup/restore checkpoint. Do not edit or replay old applied migration files and do not drop those production objects based only on source-code removal.
+4. Test sign-up, email/password, Google OAuth/PKCE, refresh, recovery, expiry, sign-out, cross-tab account switch, mapped ownership and two-user isolation with disposable Supabase Auth identities in isolated staging. Staging previously had zero Auth users, so those end-to-end cases remain outstanding. No production Auth state is verified.
 
-**Acceptance:** documented mapping coverage and recovery, verified staging owner isolation across API and DB, no client-supplied identity trusted as authority, reviewed rollout and backout. Mock-only tests are insufficient.
+**Acceptance:** verified Supabase Auth provider configuration, token/owner consistency across API routes, two-account negative isolation, account-switch and recovery tests, and documented legacy schema retirement decision. Mock-only tests are insufficient.
+
 
 ### 3. RLS and privileged API authorization — OPEN; real Supabase required
 
