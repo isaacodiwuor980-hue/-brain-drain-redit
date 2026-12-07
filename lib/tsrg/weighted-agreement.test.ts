@@ -48,7 +48,7 @@ describe("TSRG weighted agreement arithmetic", () => {
     expect(lifeWithMouth.voteCount).toBe(5);
   });
 
-  it("shrinks effective sample size without inflating the share when dampened", () => {
+  it("shrinks weighted evidence mass without inflating the share when dampened", () => {
     const votes = [vote("agree", "life"), vote("disagree", "lunch")];
     const normal = estimateWeightedAgreement(votes)!;
     const damped = estimateWeightedAgreement(votes, 0.2)!;
@@ -65,7 +65,7 @@ describe("TSRG weighted agreement arithmetic", () => {
     const all = estimateWeightedAgreement([vote("agree", "life", 0.1)])!;
     expect(all.positiveWeight).toBeCloseTo(0.1);
     expect(all.weightedShare).toBe(1);
-    expect(all.evidenceMass).toBeCloseTo(1);
+    expect(all.evidenceMass).toBeCloseTo(0.1);
     expect(all.lowerBound).toBeGreaterThan(0);
   });
 
