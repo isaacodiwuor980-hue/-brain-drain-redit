@@ -35,11 +35,6 @@ interface ProfileRow {
   display_name: string | null;
   avatar_url: string | null;
 }
-interface OwnVoteRow {
-  target_id: string;
-  reaction_type: "upvote" | "downvote";
-  tier: "mouth" | "lunch" | "house" | "life";
-}
 
 async function requireSharedComments(_req: Request, res: Response, next: NextFunction) {
   if (!config.features.sharedCommentsEnabled) {
@@ -68,7 +63,6 @@ async function requireSharedComments(_req: Request, res: Response, next: NextFun
 function mapComment(
   row: CommentRow,
   profile: ProfileRow | undefined,
-  ownVote?: OwnVoteRow,
   viewerId?: string | null,
   postAuthorId?: string,
 ) {
@@ -89,10 +83,6 @@ function mapComment(
     deliveryState: "shared" as const,
     isOwn: Boolean(viewerId && viewerId === row.user_id),
     isPostAuthor: Boolean(viewerId && postAuthorId && viewerId === postAuthorId),
-    ...(ownVote ? {
-      myVote: ownVote.reaction_type === "upvote" ? "up" : "down",
-      myVoteTier: ownVote.tier,
-    } : {}),
     isConfidential: false,
   };
 }
@@ -187,38 +177,24 @@ router.get(
         : [];
       const profileById = new Map(profiles.map((profile) => [profile.id, profile]));
 
-      let ownVotes: OwnVoteRow[] = [];
       let viewerId: string | null = null;
       const subject = req.auth?.uid;
       if (subject && rows.length) {
         try {
           viewerId = await lookupMappedIdentity(subject);
-          if (viewerId) {
-            const ids = rows.map((row) => row.id);
-            ownVotes = await supabase.get<OwnVoteRow>("reactions", {
-              select: "target_id,reaction_type,tier",
-              filters: {
-                target_type: "eq.comment",
-                target_id: `in.(${ids.map((id) => `"${id}"`).join(",")})`,
-                user_id: `eq.${viewerId}`,
-                reaction_type: "in.(upvote,downvote)",
-              },
-              limit: ids.length,
-            });
-          }
         } catch {
-          // Public comment reading remains available if optional own-state
-          // lookup is unavailable. Do not guess the caller's identity.
-          ownVotes = [];
+          // Public comment reading remains available if optional identity
+          // resolution is unavailable. Do not guess the caller's ownership.
+          viewerId = null;
         }
       }
 
-      const votesByComment = new Map(ownVotes.map((vote) => [vote.target_id, vote]));
+      // Shared voting state is read only through vote-state-v2. Do not mix
+      // legacy reaction rows into the shared comment representation.
       res.json({
         comments: rows.map((row) => mapComment(
           row,
           profileById.get(row.user_id),
-          votesByComment.get(row.id),
           viewerId,
           post.user_id,
         )),
