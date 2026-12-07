@@ -55,6 +55,19 @@ jobs:
         id: build
         if: always() && steps.install.outcome == 'success'
         run: npm run build
+      - name: Prepare Netlify-safe static publish artifact
+        if: steps.build.outcome == 'success'
+        env:
+          VITE_API_BASE_URL: https://api.example.invalid
+          VITE_LOCAL_ONLY: "false"
+        run: node scripts/prepare-netlify-site.mjs
+      - name: Upload Netlify publish artifact
+        if: steps.build.outcome == 'success'
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: netlify-site
+          path: dist-netlify/
+          retention-days: 7
       - name: Upload build artifact
         if: steps.build.outcome == 'success'
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
