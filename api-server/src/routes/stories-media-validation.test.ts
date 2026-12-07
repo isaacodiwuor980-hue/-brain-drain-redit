@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { hasValidStoryMediaSignature } from "./stories";
+import { describe, expect, it, vi } from "vitest";
+import { hasValidStoryMediaSignature, storageRequest } from "./stories";
 
 const signature = (values: number[], suffix: number[] = []) => Buffer.from([...values, ...suffix]);
 
@@ -20,5 +20,42 @@ describe("Story media content validation", () => {
     expect(hasValidStoryMediaSignature(Buffer.from([0xff, 0xd8]), "image/jpeg")).toBe(false);
     expect(hasValidStoryMediaSignature(Buffer.from(""), "application/pdf")).toBe(false);
     expect(hasValidStoryMediaSignature(Buffer.from("%PDF-"), "application/x-msdownload")).toBe(false);
+  });
+});
+
+
+describe("Story Storage request deadlines", () => {
+  it("keeps the timeout active while consuming the response body", async () => {
+    const response = new Response("pending body");
+    vi.spyOn(response, "arrayBuffer").mockImplementation(
+      () => new Promise<ArrayBuffer>(() => undefined),
+    );
+    const fetchMock = vi.fn(async () => response);
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      await expect(storageRequest("object/test", { method: "GET" }, 10))
+        .rejects.toMatchObject({ name: "AbortError" });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(response.arrayBuffer).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("returns a fully buffered response when the body arrives before the deadline", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const response = await storageRequest("object/test", { method: "GET" }, 100);
+      expect(await response.json()).toEqual({ ok: true });
+      expect(response.status).toBe(200);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
