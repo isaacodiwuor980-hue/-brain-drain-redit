@@ -10,7 +10,7 @@ const vote = (
 ): AgreementVote => ({ voterId, direction, tier, trust });
 
 describe("TSRG weighted agreement arithmetic", () => {
-  it("uses the product tier scale and distinct-voter effective volume", () => {
+  it("uses the product tier scale and total distinct-voter evidence mass", () => {
     const votes = [
       vote("agree", "life"),
       vote("agree", "life"),
@@ -23,12 +23,11 @@ describe("TSRG weighted agreement arithmetic", () => {
     const expectedPositive = 2 + 3 * (2 / 3);
     const expectedNegative = 1 + 2 * (2 / 3);
     const expectedTotal = expectedPositive + expectedNegative;
-    const expectedSquares = 2 + 3 * (2 / 3) ** 2 + 1 + 2 * (2 / 3) ** 2;
     expect(result.positiveWeight).toBeCloseTo(expectedPositive, 10);
     expect(result.negativeWeight).toBeCloseTo(expectedNegative, 10);
     expect(result.voteCount).toBe(8);
     expect(result.weightedShare).toBeCloseTo(expectedPositive / expectedTotal, 10);
-    expect(result.effectiveSampleSize).toBeCloseTo(expectedTotal ** 2 / expectedSquares, 10);
+    expect(result.effectiveSampleSize).toBeCloseTo(expectedTotal, 10);
     expect(result.lowerBound).toBeGreaterThanOrEqual(0);
     expect(result.lowerBound).toBeLessThanOrEqual(result.weightedShare);
   });
@@ -102,6 +101,17 @@ describe("TSRG weighted agreement arithmetic", () => {
         }
       }
     }
+  });
+
+
+  it("does not lower agreement when a stronger independent agreeing vote is added", () => {
+    const fourLunchVotes = Array.from({ length: 4 }, () => vote("agree", "lunch"));
+    const before = estimateWeightedAgreement(fourLunchVotes)!;
+    const after = estimateWeightedAgreement([...fourLunchVotes, vote("agree", "life")])!;
+
+    expect(before.lowerBound).toBeCloseTo(0.5100999795960008, 10);
+    expect(after.effectiveSampleSize).toBeGreaterThan(before.effectiveSampleSize);
+    expect(after.lowerBound).toBeGreaterThan(before.lowerBound);
   });
 
   it("does not let a single high-tier position outweigh sustained lower-tier dissent", () => {
