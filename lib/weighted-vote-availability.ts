@@ -12,3 +12,11 @@ export function weightedCommentVotingAvailable(): boolean {
     env.features.sharedComments &&
     env.features.weightedVoting;
 }
+
+
+/** Select the correct parent-content feature gate for a vote target. */
+export function weightedVoteTargetAvailable(targetType: "post" | "comment"): boolean {
+  return targetType === "post"
+    ? weightedPostVotingAvailable()
+    : weightedCommentVotingAvailable();
+}
