@@ -8,11 +8,14 @@
  * the claim. It is still validated and participates in voter de-duplication.
  * Higher tiers alter evidence weight, never the number of independent people.
  *
- * The Wilson-style lower bound uses Kish effective sample size:
- *   n_eff = (sum(weight)^2 / sum(weight^2)) * dampening
+ * The Wilson-style comparison uses total trusted weighted evidence mass:
+ *   n_eff = sum(weight) * dampening
  *
- * This is a ranking heuristic only. It is not calibrated factual confidence,
- * a truth classifier, or a substitute for independent authority verification.
+ * This avoids a non-monotonic weighting failure where adding a stronger
+ * agreeing vote could reduce the lower-bound score. Fractional evidence mass
+ * is a ranking convention, not a statistical sample count. The result remains
+ * a heuristic; it is not calibrated factual confidence, a truth classifier,
+ * or a substitute for independent authority verification.
  */
 export type AgreementTier = "mouth" | "lunch" | "house" | "life";
 export type AgreementVote = {
@@ -41,7 +44,7 @@ export interface AgreementEstimate {
   lowerBound: number;
   /** Number of distinct valid voter identities, including zero-weight Mouth votes. */
   voteCount: number;
-  /** Kish effective sample size after the caller-supplied dampening factor. */
+  /** Total trusted weighted evidence mass after the caller-supplied dampening factor. */
   effectiveSampleSize: number;
 }
 
@@ -65,7 +68,6 @@ export function estimateWeightedAgreement(
 
   let positiveWeight = 0;
   let negativeWeight = 0;
-  let sumSquaredWeight = 0;
   let voteCount = 0;
   const voterIds = new Set<string>();
 
@@ -95,16 +97,17 @@ export function estimateWeightedAgreement(
 
     if (vote.direction === "agree") positiveWeight += weight;
     else negativeWeight += weight;
-    sumSquaredWeight += weight * weight;
   }
 
   const totalWeight = positiveWeight + negativeWeight;
   if (voteCount === 0 || totalWeight === 0) return null;
-  if (!Number.isFinite(totalWeight) || !Number.isFinite(sumSquaredWeight) || sumSquaredWeight <= 0) {
+  if (!Number.isFinite(totalWeight) || totalWeight <= 0) {
     throw new RangeError("Weighted volume out of range");
   }
 
-  const effectiveSampleSize = (totalWeight * totalWeight / sumSquaredWeight) * dampening;
+  // Using total weighted mass preserves monotonicity when an additional
+  // independent agreeing vote is added, including a higher confidence tier.
+  const effectiveSampleSize = totalWeight * dampening;
   if (!Number.isFinite(effectiveSampleSize) || effectiveSampleSize <= 0) {
     throw new RangeError("Effective sample size out of range");
   }
