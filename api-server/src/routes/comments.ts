@@ -7,6 +7,11 @@ import { requireMappedIdentity, lookupMappedIdentity } from "../middleware/ident
 
 const router: IRouter = Router();
 const SafeId = z.string().min(1).max(120).regex(/^[A-Za-z0-9_-]+$/);
+const CommentsCursorSchema = z.object({
+  createdAt: z.string().datetime({ offset: true }),
+  id: SafeId,
+}).strict();
+const COMMENTS_PAGE_SIZE = 200;
 const CreateCommentSchema = z.object({
   id: SafeId,
   parentId: SafeId.nullable(),
@@ -112,9 +117,27 @@ router.get(
   optionalAuth,
   async (req, res) => {
     const postId = SafeId.safeParse(req.params.postId);
+    const cursorToken = z.string().min(1).max(512).regex(/^[A-Za-z0-9_-]+$/).optional()
+      .safeParse(req.query.cursor);
     if (!postId.success) {
       res.status(400).json({ error: "Invalid post id" });
       return;
+    }
+    if (!cursorToken.success) {
+      res.status(400).json({ error: "Invalid comment cursor", code: "INVALID_COMMENT_CURSOR" });
+      return;
+    }
+
+    let cursor: z.infer<typeof CommentsCursorSchema> | null = null;
+    if (cursorToken.data) {
+      try {
+        cursor = CommentsCursorSchema.parse(
+          JSON.parse(Buffer.from(cursorToken.data, "base64url").toString("utf8")),
+        );
+      } catch {
+        res.status(400).json({ error: "Invalid comment cursor", code: "INVALID_COMMENT_CURSOR" });
+        return;
+      }
     }
 
     try {
@@ -127,22 +150,32 @@ router.get(
         return;
       }
 
-      const rows = await supabase.get<CommentRow>("comments", {
-        select: "id,post_id,parent_id,user_id,content,created_at,edited_at,deleted_at,is_pinned",
-        filters: { post_id: `eq.${postId.data}` },
-        order: [
-          { column: "created_at", ascending: true },
-          { column: "id", ascending: true },
-        ],
-        limit: 201,
-      });
-      if (rows.length > 200) {
-        res.status(503).json({
-          error: "This discussion has reached the current supported page size.",
-          code: "COMMENT_THREAD_PAGE_LIMIT",
-        });
-        return;
+      const commentFilters: Record<string, string> = {
+        post_id: `eq.${postId.data}`,
+      };
+      if (cursor) {
+        // Descending keyset pagination is stable when new comments are added;
+        // unlike offset pagination, new rows cannot shift an older page.
+        commentFilters.or = `(created_at.lt.${cursor.createdAt},and(created_at.eq.${cursor.createdAt},id.lt.${cursor.id}))`;
       }
+      const fetchedRows = await supabase.get<CommentRow>("comments", {
+        select: "id,post_id,parent_id,user_id,content,created_at,edited_at,deleted_at,is_pinned",
+        filters: commentFilters,
+        order: [
+          { column: "created_at", ascending: false },
+          { column: "id", ascending: false },
+        ],
+        limit: COMMENTS_PAGE_SIZE + 1,
+      });
+      const hasMore = fetchedRows.length > COMMENTS_PAGE_SIZE;
+      const rows = fetchedRows.slice(0, COMMENTS_PAGE_SIZE);
+      const lastRow = rows[rows.length - 1];
+      const nextCursor = hasMore && lastRow
+        ? Buffer.from(JSON.stringify({
+            createdAt: new Date(lastRow.created_at).toISOString(),
+            id: lastRow.id,
+          })).toString("base64url")
+        : null;
 
       const userIds = [...new Set(rows.map((row) => row.user_id))];
       const profiles = userIds.length
@@ -190,6 +223,8 @@ router.get(
           post.user_id,
         )),
         source: "supabase",
+        hasMore,
+        nextCursor,
       });
     } catch (error) {
       mapFailure(res, error, "Comments are temporarily unavailable");
