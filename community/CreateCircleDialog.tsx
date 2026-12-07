@@ -15,7 +15,7 @@ import { userIdOr } from "@/lib/user-data";
 const MAX_IMAGE_BYTES = 1024 * 1024; // 1MB cap for circle images
 
 export function CreateCircleDialog() {
-  const { addCommunity } = useCommunities();
+  const { addCommunity, isShared } = useCommunities();
   const { toast } = useToast();
   const { user } = useAuth();
 
@@ -31,7 +31,7 @@ export function CreateCircleDialog() {
   const [language, setLanguage] = useState("English");
   const [location, setLocation] = useState("");
   const [privacy, setPrivacy] = useState<"public" | "restricted" | "private">("public");
-  const [allowMature, setAllowMature] = useState(false);
+  const allowMature = false;
   // Cover + icon images — stored as data URLs (capped at 1MB each).
   // Bug fix: previously the dashed upload boxes were dead UI. Now they
   // trigger a real file input and the resulting data URL is persisted
@@ -74,7 +74,7 @@ export function CreateCircleDialog() {
   const handleCreate = async () => {
     if (!name.trim()) return;
     if (!mission.trim()) {
-      toast({ title: "Mission required", description: "Describe this Room's mission before creating it.", variant: "destructive" });
+      toast({ title: "Mission required", description: "Describe this Circle's mission before creating it.", variant: "destructive" });
       return;
     }
     if (isCreating) return; // guard against rapid double-click
@@ -120,12 +120,11 @@ export function CreateCircleDialog() {
       setLanguage("English");
       setLocation("");
       setPrivacy("public");
-      setAllowMature(false);
       setIconDataUrl(null);
       setCoverDataUrl(null);
-      toast({ title: "Room Created", description: "Your Room is now live and rooting." });
+      toast({ title: "Circle created", description: isShared ? "Your Circle is now available to members." : "Your Circle is saved on this device only." });
     } catch (error) {
-      toast({ title: "Couldn't create Room", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+      toast({ title: "Couldn't create Circle", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
     } finally {
       setIsCreating(false);
     }
@@ -141,7 +140,7 @@ export function CreateCircleDialog() {
       </DialogTrigger>
       <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle className="text-2xl">Create Room</DialogTitle>
+          <DialogTitle className="text-2xl">Create Circle</DialogTitle>
         </DialogHeader>
         
         <div className="space-y-6 pt-4">
@@ -149,22 +148,22 @@ export function CreateCircleDialog() {
             <h3 className="text-lg font-semibold">Basic Information</h3>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2 sm:col-span-2">
-                <Label>Room Name</Label>
+                <Label>Circle Name</Label>
                 <Input value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Daily Hackers" />
               </div>
               <div className="space-y-2 sm:col-span-2">
                 <Label>Description</Label>
-                <Textarea value={description} onChange={e => setDescription(e.target.value)} placeholder="What is the focus of this Room?" />
+                <Textarea value={description} onChange={e => setDescription(e.target.value)} placeholder="What is the focus of this Circle?" />
               </div>
               {/* Room migration (Phase 4): mission (required) + scope. These
                   populate the Room's charter. */}
               <div className="space-y-2 sm:col-span-2">
                 <Label>Mission <span className="text-destructive">*</span></Label>
-                <Textarea value={mission} onChange={e => setMission(e.target.value)} placeholder="One sentence: what does this Room exist to do? (e.g. Find a functional cure for HIV)" />
+                <Textarea value={mission} onChange={e => setMission(e.target.value)} placeholder="One sentence: what does this Circle exist to do? (e.g. Find a functional cure for HIV)" />
               </div>
               <div className="space-y-2 sm:col-span-2">
                 <Label>Scope (optional)</Label>
-                <Textarea value={scope} onChange={e => setScope(e.target.value)} placeholder="What's in-bounds vs out-of-bounds for this Room?" />
+                <Textarea value={scope} onChange={e => setScope(e.target.value)} placeholder="What's in-bounds vs out-of-bounds for this Circle?" />
               </div>
               <div className="space-y-2 sm:col-span-2">
                 <Label>Cover Image &amp; Icon</Label>
@@ -173,6 +172,7 @@ export function CreateCircleDialog() {
                   <button
                     type="button"
                     onClick={() => handlePickImage("icon")}
+                    disabled={isShared}
                     className="relative w-20 h-20 rounded-[16px] bg-muted border-2 border-dashed flex items-center justify-center cursor-pointer hover:bg-muted/80 overflow-hidden transition-colors group"
                     aria-label="Pick an icon image"
                   >
@@ -191,6 +191,7 @@ export function CreateCircleDialog() {
                   <button
                     type="button"
                     onClick={() => handlePickImage("cover")}
+                    disabled={isShared}
                     className="relative flex-1 h-20 rounded-[16px] bg-muted border-2 border-dashed flex items-center justify-center cursor-pointer hover:bg-muted/80 overflow-hidden transition-colors group"
                     aria-label="Pick a cover image"
                   >
@@ -218,7 +219,7 @@ export function CreateCircleDialog() {
                     </Button>
                   )}
                 </div>
-                <p className="text-[11px] text-muted-foreground">PNG/JPG, max 1MB each. Stored locally for now.</p>
+                <p className="text-[11px] text-muted-foreground">PNG/JPG, max 1MB each. Images are device-local until shared Circle Storage is implemented.</p>
               </div>
               <div className="space-y-2">
                 <Label>Category</Label>
@@ -265,13 +266,13 @@ export function CreateCircleDialog() {
               </Card>
 
               <Card
-                className={`cursor-pointer transition-colors ${privacy === 'private' ? 'border-primary ring-1 ring-primary' : 'hover:border-primary/50'}`}
-                onClick={() => setPrivacy('private')}
+                className={`cursor-pointer transition-colors ${isShared ? "opacity-50" : ""} ${privacy === 'private' ? 'border-primary ring-1 ring-primary' : 'hover:border-primary/50'}`}
+                onClick={() => { if (!isShared) setPrivacy('private'); }} aria-disabled={isShared}
               >
                 <CardHeader className="p-4">
                   <Lock className="w-6 h-6 mb-2 text-red-500" />
-                  <CardTitle className="text-base">Private · Sealed</CardTitle>
-                  <CardDescription className="text-xs">Only invited members can view. Hidden from search. (Sealed is label-only — content stays readable on-device.)</CardDescription>
+                  <CardTitle className="text-base">Private · Device-only</CardTitle>
+                  <CardDescription className="text-xs">{isShared ? "Unavailable until secure invitation and private-access controls are implemented." : "Saved on this device only. Not encrypted or shared; do not use for sensitive content."}</CardDescription>
                 </CardHeader>
               </Card>
             </div>
@@ -282,14 +283,14 @@ export function CreateCircleDialog() {
             <div className="flex items-center justify-between p-4 border rounded-[16px] bg-card">
               <div className="space-y-0.5">
                 <Label className="text-base">Allow Mature Content</Label>
-                <p className="text-sm text-muted-foreground">Enables 18+ badge, age verification, and safe search filtering.</p>
+                <p className="text-sm text-muted-foreground">Unavailable until age verification and safe-search enforcement are implemented.</p>
               </div>
-              <Switch checked={allowMature} onCheckedChange={setAllowMature} />
+              <Switch checked={false} disabled aria-label="Mature content unavailable" />
             </div>
           </div>
           
           <Button className="w-full mt-4" size="lg" onClick={handleCreate} disabled={isCreating || !name.trim() || !mission.trim()}>
-            {isCreating ? "Creating…" : "Initialize Active Relay & Create Room"}
+            {isCreating ? "Creating…" : "Create Circle"}
           </Button>
         </div>
       </DialogContent>
