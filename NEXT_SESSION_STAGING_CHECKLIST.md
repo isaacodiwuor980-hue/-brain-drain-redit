@@ -1,3 +1,5 @@
+> **Superseded on 7 December 2026:** This older checklist assumes Firebase-authenticated test users and a Firebase-to-Supabase identity map. That is no longer the active architecture. Do not create Firebase test identities or populate user_identity_map for the current application. Use [SUPABASE_AUTH_STAGING_CHECKLIST.md](SUPABASE_AUTH_STAGING_CHECKLIST.md), which tests two disposable Supabase Auth accounts directly and describes the current release gates. This file is retained only as historical migration context.
+
 ## Before you begin (the user must do these, not the agent)
 
 - Create or designate an isolated staging Supabase project, clearly separated from production, and confirm its identity and scope. Do not use production data.
