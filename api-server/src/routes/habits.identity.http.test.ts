@@ -14,7 +14,7 @@ vi.mock("../middleware/identity-map", () => ({
   lookupMappedIdentity: identity.lookupMappedIdentity,
   requireMappedIdentity(req: express.Request, res: express.Response, next: express.NextFunction) {
     void identity.lookupMappedIdentity(req.auth?.uid ?? "").then((id: string | null) => {
-      if (!id) { res.status(403).json({ error: "Identity mapping required" }); return; }
+      if (!id) { res.status(403).json({ error: "Authenticated account identity is invalid" }); return; }
       req.mappedUserId = id;
       next();
     }).catch(() => res.status(503).json({ error: "Identity service unavailable" }));
