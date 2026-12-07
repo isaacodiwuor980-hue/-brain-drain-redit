@@ -35,6 +35,25 @@ describe("Supabase Auth access-token verification", () => {
     }
   });
 
+  it("keeps the upstream timeout active until the response body is consumed", async () => {
+    const clearTimeoutSpy = vi.spyOn(globalThis, "clearTimeout");
+    const json = vi.fn(async () => {
+      expect(clearTimeoutSpy).not.toHaveBeenCalled();
+      return { id: uid };
+    });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      status: 200,
+      ok: true,
+      json,
+    }));
+    try {
+      await verifySupabaseToken(token({ sub: uid }));
+      expect(json).toHaveBeenCalledOnce();
+      expect(clearTimeoutSpy).toHaveBeenCalledOnce();
+    } finally {
+      clearTimeoutSpy.mockRestore();
+    }
+  });
   it("rejects credentials when Auth returns 401 or 403", async () => {
     for (const status of [401, 403]) {
       vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}", { status })));
