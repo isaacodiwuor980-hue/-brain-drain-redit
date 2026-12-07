@@ -115,6 +115,38 @@ describe("TSRG weighted agreement arithmetic", () => {
     expect(after.lowerBound).toBeGreaterThan(before.lowerBound);
   });
 
+  it("is directionally monotonic for added positive and negative weighted mass across 10,000 synthetic cases", () => {
+    let seed = 913;
+    const random = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 2 ** 32;
+    };
+
+    for (let index = 0; index < 10_000; index++) {
+      const positiveTrust = 0.1 + random() * 0.9;
+      const negativeTrust = 0.1 + random() * 0.9;
+      const addedTrust = 0.1 + random() * 0.9;
+      const dampening = 0.1 + random() * 0.9;
+      const baseVotes = [
+        vote("agree", "life", positiveTrust, `up-${index}`),
+        vote("disagree", "life", negativeTrust, `down-${index}`),
+      ];
+
+      const before = estimateWeightedAgreement(baseVotes, dampening)!;
+      const afterAgreement = estimateWeightedAgreement([
+        ...baseVotes,
+        vote("agree", "life", addedTrust, `extra-up-${index}`),
+      ], dampening)!;
+      const afterDisagreement = estimateWeightedAgreement([
+        ...baseVotes,
+        vote("disagree", "life", addedTrust, `extra-down-${index}`),
+      ], dampening)!;
+
+      expect(afterAgreement.lowerBound).toBeGreaterThanOrEqual(before.lowerBound - 1e-12);
+      expect(afterDisagreement.lowerBound).toBeLessThanOrEqual(before.lowerBound + 1e-12);
+    }
+  });
+
   it("does not let a single high-tier position outweigh sustained lower-tier dissent", () => {
     const votes = [
       vote("agree", "life", 1, "minority-expert-1"),
