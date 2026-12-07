@@ -23,7 +23,7 @@ describe("Supabase Auth access-token verification", () => {
     await expect(verifySupabaseToken(token({ sub: "not-a-uuid" }))).rejects.toBeInstanceOf(SupabaseAuthInvalidTokenError);
   });
   it("rejects anon, service-role, wrong-audience and wrong-project tokens", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: uid }), { status: 200 }));
+    const fetchMock = vi.fn().mockImplementation(async () => new Response(JSON.stringify({ id: uid }), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
     for (const claims of [
       { sub: uid, role: "anon" },
