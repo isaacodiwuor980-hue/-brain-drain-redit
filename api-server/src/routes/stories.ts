@@ -136,7 +136,7 @@ export async function storageRequest(
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(
-      ${config.supabase.url.replace(/\/+$/, "")}/storage/v1/${path.replace(/^\/+/, "")}\`,
+      `${config.supabase.url.replace(/\/+$/, "")}/storage/v1/${path.replace(/^\/+/, "")}`,
       { ...init, signal: controller.signal },
     );
 
