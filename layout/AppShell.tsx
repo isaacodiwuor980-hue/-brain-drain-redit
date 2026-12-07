@@ -161,8 +161,6 @@ export function AppShell({ children }: AppShellProps) {
     "/search": () => import("@/pages/SearchPage"),
     "/library": () => import("@/pages/LibraryPage"),
     "/missions": () => import("@/pages/MissionsPage"),
-    "/topics": () => import("@/pages/TopicsPage"),
-    "/topics/:id": () => import("@/pages/TopicDetailPage"),
     "/community": () => import("@/pages/CommunityPage"),
     "/messages": () => import("@/pages/MessagesPage"),
     "/notifications": () => import("@/pages/NotificationsPage"),
@@ -396,16 +394,13 @@ export function AppShell({ children }: AppShellProps) {
           </div>
         </div>
 
-        {/* Easy Back Navigation row (Only shown when deeply nested) */}
-        {((location.startsWith("/topics/") && location !== "/topics") || (location.startsWith("/missions/") && location !== "/missions")) && (
+        {/* Easy back navigation for nested mission routes. Legacy topic routes now redirect to Circles. */}
+        {location.startsWith("/missions/") && location !== "/missions" && (
           <header className="sticky top-0 z-20 w-full bg-background/80 backdrop-blur-md border-b border-border/40 py-2 px-4 flex items-center h-14">
-            <Link 
-              href={location.startsWith("/topics/") ? "/topics" : "/missions"} 
-              onClick={(e) => handleLinkClick(location.startsWith("/topics/") ? "/topics" : "/missions", e)}
-            >
+            <Link href="/missions" onClick={(e) => handleLinkClick("/missions", e)}>
               <Button variant="ghost" size="sm" className="gap-2 -ml-2 text-muted-foreground hover:text-foreground">
                 <ArrowLeft className="w-4 h-4" />
-                <span>Back to {location.startsWith("/topics/") ? "Topics" : "Missions"}</span>
+                <span>Back to Missions</span>
               </Button>
             </Link>
           </header>
