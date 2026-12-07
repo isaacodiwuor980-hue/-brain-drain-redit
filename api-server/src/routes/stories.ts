@@ -124,13 +124,59 @@ function storageHeaders(extra: Record<string, string> = {}) {
   };
 }
 
-async function storageRequest(path: string, init: RequestInit): Promise<globalThis.Response> {
+export async function storageRequest(
+  path: string,
+  init: RequestInit,
+  timeoutMs = 8_000,
+): Promise<globalThis.Response> {
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120_000) {
+    throw new RangeError("Invalid Storage request timeout");
+  }
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8_000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetch(
-      `${config.supabase.url.replace(/\/+$/, "")}/storage/v1/${path.replace(/^\/+/, "")}`,
+    const response = await fetch(
+      `${config.supabase.url.replace(/\\/+$/, "")}/storage/v1/${path.replace(/^\\/+/, "")}`,
       { ...init, signal: controller.signal },
+    );
+
+    // Keep the deadline active through response-body consumption. Fetch only
+    // resolving its headers does not mean the Storage request has completed.
+    const body = await new Promise<ArrayBuffer>((resolve, reject) => {
+      let settled = false;
+      const finish = (callback: () => void) => {
+        if (settled) return;
+        settled = true;
+        controller.signal.removeEventListener("abort", onAbort);
+        callback();
+      };
+      const onAbort = () => finish(() => reject(
+        Object.assign(new Error("Storage request timed out"), { name: "AbortError" }),
+      ));
+      controller.signal.addEventListener("abort", onAbort, { once: true });
+      if (controller.signal.aborted) {
+        onAbort();
+        return;
+      }
+      try {
+        void response.arrayBuffer().then(
+          (value) => finish(() => resolve(value)),
+          (error: unknown) => finish(() => reject(error)),
+        );
+      } catch (error) {
+        finish(() => reject(error));
+      }
+    });
+
+    // Return a buffered response so callers can parse JSON after the timeout
+    // is cleared without leaving an unread upstream response stream.
+    return new Response(
+      response.status === 204 || response.status === 205 ? null : body,
+      {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+      },
     );
   } finally {
     clearTimeout(timer);
