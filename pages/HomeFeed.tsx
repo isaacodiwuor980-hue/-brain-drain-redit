@@ -89,9 +89,9 @@ export function HomeFeed() {
   );
   // B3: the Following view gets its own honest empty state instead of the
   // For-You dry state (whose "Share Your First Brain" CTA makes no sense
-  // under Following). Keyed on feed EMPTINESS, not auth: guests may carry an
-  // anonymous Firebase session (user non-null), and signed-in users with no
-  // follows need the same message.
+  // under Following). Keyed on feed EMPTINESS, not auth: guests may carry a
+  // local guest session (user non-null), and signed-in users with no follows
+  // need the same message.
   const isFollowingEmpty = activeFeed === "following" && !isLoading && posts.length === 0;
   
   const featuredBrainConfidence = useMemo(
