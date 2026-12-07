@@ -450,3 +450,28 @@ Added a stable `IDENTITY_MAPPING_REQUIRED` response code to the shared mapped-id
 The authenticated app shell now recognizes that code from the profile endpoint and displays a persistent accessible notice that Firebase sign-in succeeded but no verified Supabase data identity is linked. It states that dependent shared features remain unavailable, that no self-service linking/recovery flow is yet available, and that the app does not guess ownership or match by email. The notice clears on a successful mapped profile load, account switch or sign-out. It does not create mappings or weaken the server authorization checks.
 
 A mocked AuthContext regression covers the notice and its removal when a different mapped account signs in. This is source/test coverage pending exact-head CI; it does not replace a real Firebase/Supabase two-account test. Staging still has zero Auth users and identity mappings, and secure account-linking/provisioning remains disabled. The release remains blocked.
+
+
+## 2026-12-07 — staged migration application and post-apply verification
+
+The seven forward-only release migrations `0058`–`0064` were reviewed and applied sequentially to `BRAIN-DRAIN-STAGING` (`gscuwaoyipuujkbvdefr`) only.
+
+Read-only preflight confirmed:
+- `public.user_follows.follower_id` and `following_id` are both UUID, satisfying migration 0062's explicit guard.
+- The mentors/experts, onboarding, conversations, conversation participants and messages relations/columns required by the migrations exist.
+- There are no duplicate open mentor/mentee/expert pairs that would prevent migration 0058's partial unique index.
+- The staging identity map has zero rows.
+
+Post-apply SQL verification confirmed all seven migration ledger entries exist; the receipt tables are empty; the new server-only RPCs have `service_role` EXECUTE; the legacy Brain writer, onboarding-v1 writer and weighted-vote preview are no longer executable by `service_role`; direct service-role access to conversation/message tables and direct onboarding writes are revoked; onboarding SELECT remains available to the API; and direct service-role SELECT on the legacy tiered-vote table is revoked. The staging feature-flag table now has 19 entries, all disabled.
+
+This is a meaningful staging schema/grant verification. It is **not** a real two-Firebase-account test, a concurrent HTTP/PostgREST test, or proof that the production project has the same schema. Do not merge this state into production through an unreviewed dashboard change or infer production compatibility.
+
+## 2026-12-07 — production project plan and recovery constraints
+
+The connected Supabase organization reports the Free plan. Supabase's current documentation states that daily automatic backups are for Pro, Team and Enterprise projects; Free projects should create regular off-site logical exports with `supabase db dump`. Storage object bytes are not included in database backups. PITR is a paid add-on for eligible paid plans/compute. Consequently, no automatic downloadable production backup or PITR guarantee is assumed here.
+
+A production backup drill must export roles/schema/data, encrypt and retain the files off-site, back up Storage objects separately, preserve migration history/configuration, restore into a separate isolated project, and verify data counts, constraints, RLS, grants, triggers, functions and application behavior. This drill has **not** been performed. Production SQL/catalog requests timed out on 2026-12-07; production ledger/grants/follow graph remain unknown. No production migration or restore was attempted.
+
+## 2026-12-07 — identity provisioning remains fail-closed
+
+Source review confirms the middleware's `IDENTITY_PROVISIONING_RELEASE_APPROVED` constant remains false. The identity-provisioning implementation only links a server-created Supabase Auth shadow row with protected `app_metadata`; it does not match by email or cast Firebase UIDs to UUIDs. Staging has zero Firebase/Auth users and zero identity mappings. Without real Firebase accounts, a genuine two-account sign-up, switch, isolation and recovery test cannot be represented by synthetic SQL rows. Keep the gate false until those tests and the recovery process are independently approved.
