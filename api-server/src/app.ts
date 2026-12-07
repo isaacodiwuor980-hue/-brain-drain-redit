@@ -25,12 +25,17 @@ if (/^\d+$/.test(tpRaw)) {
   app.set("trust proxy", tpRaw);
 }
 
-// API responses are not embeddable documents. Use a valid restrictive
-// framing header in production; development preview framing is controlled by
-// the outer server's environment-specific CSP frame-ancestors directive.
+// API responses are not embeddable documents. The production site server
+// installs the full document Content-Security-Policy before mounting this API
+// app. Preserve that policy: replacing it with a frame-ancestors-only policy
+// here would silently block Firebase's Google popup loader on the SPA routes
+// that fall through the API app to the static-file handler. When this API app
+// is mounted by itself, retain a restrictive fallback framing policy.
 app.use((_req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("Content-Security-Policy", `frame-ancestors ${config.frameAncestors.join(" ")};`);
+  if (!res.hasHeader("Content-Security-Policy")) {
+    res.setHeader("Content-Security-Policy", `frame-ancestors ${config.frameAncestors.join(" ")};`);
+  }
   if (config.nodeEnv === "production") res.setHeader("X-Frame-Options", "SAMEORIGIN");
   else res.removeHeader("X-Frame-Options");
   res.setHeader("Referrer-Policy", "no-referrer");
