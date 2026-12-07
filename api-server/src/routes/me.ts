@@ -1,4 +1,4 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Request } from "express";
 import { z } from "zod";
 import { supabase, SupabaseError } from "../lib/supabase";
 import { requireAuth } from "../middleware/auth";
@@ -79,7 +79,7 @@ function serializeProfile(row: ProfileRow) {
   };
 }
 
-async function getOrCreateProfile(req: Express.Request): Promise<ProfileRow> {
+async function getOrCreateProfile(req: Request): Promise<ProfileRow> {
   const userId = req.mappedUserId!;
   let profile = await supabase.getOne<ProfileRow>("profiles", {
     select: PROFILE_SELECT,

@@ -6,7 +6,7 @@ vi.mock('../lib/supabase',()=>({supabase:db,SupabaseError:class extends Error {c
 vi.mock('../middleware/auth',()=>({requireAuth(req:express.Request,res:express.Response,next:express.NextFunction){const user=req.headers.authorization?.replace('Bearer ','');if(!user){res.status(401).json({error:'Authentication required'});return;}req.auth={uid:user==='alice'?'00000000-0000-4000-8000-000000000001':user==='bob'?'00000000-0000-4000-8000-000000000002':user};next();}}));
 import router from './brain-sync-experiment';
 import {SupabaseError} from '../lib/supabase';
-const alice='00000000-0000-4000-8000-000000000001',bob='00000000-0000-4000-8000-000000000002';
+const bob='00000000-0000-4000-8000-000000000002';
 const input={brainId:'brain',operationId:'10000000-0000-4000-8000-000000000001',expectedRevision:0,snapshot:{id:'brain',title:'local'}};
 let server:Server,base:string;
 beforeAll(async()=>{const app=express();app.use(express.json({limit:'2mb'}));app.use('/api',router);await new Promise<void>(r=>{server=app.listen(0,'127.0.0.1',r);});const addr=server.address();if(!addr||typeof addr==='string')throw new Error('no port');base=`http://127.0.0.1:${addr.port}`;});

@@ -238,7 +238,11 @@ async function refreshSession(): Promise<SupabaseAuthSession | null> {
   };
 
   if (typeof navigator !== "undefined" && navigator.locks?.request) {
-    refreshInFlight = navigator.locks.request<SupabaseAuthSession | null>("brain-drain-supabase-auth-refresh", async () => await operation());
+    const requestWithLock = navigator.locks.request.bind(navigator.locks) as unknown as (
+      name: string,
+      callback: () => Promise<SupabaseAuthSession | null>,
+    ) => Promise<SupabaseAuthSession | null>;
+    refreshInFlight = requestWithLock("brain-drain-supabase-auth-refresh", operation);
   } else {
     refreshInFlight = operation();
   }

@@ -18,7 +18,6 @@ vi.mock("../middleware/auth", () => ({
 }));
 import router from "./brains";
 const a = "00000000-0000-4000-8000-000000000001", b = "00000000-0000-4000-8000-000000000002";
-const testAuthUid = (value: string) => value === "alice" ? a : value === "bob" ? b : value;
 const brain = { id: "brain1", author_id: a, title: "Private", category: "", description: "", root_node_id: null, is_public: false, is_favorite: false, repo_status: null, active_branch: null, created_at: "2025-01-01T00:00:00Z" };
 let server: Server, base: string;
 beforeAll(async () => {
