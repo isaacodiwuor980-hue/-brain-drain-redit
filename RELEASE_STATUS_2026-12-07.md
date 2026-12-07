@@ -50,7 +50,17 @@ This is the current release-status source of truth. Older audit documents remain
 - This migration queues owner-scoped unpublished media for the existing cleanup outbox. It does not delete Storage objects synchronously. The feature remains disabled because `shared_stories_v1` is false.
 - The repository migration numbering and live ledger names are not a guaranteed one-to-one sequence. Compare migration contents and live definitions; never replay the repository migration set wholesale.
 
-### Primary Supabase project
+### Scheduled Story cleanup workflow
+
+- The repository workflow `.github/workflows/stories-cleanup.yml` is enabled in GitHub Actions.
+- It declares an hourly schedule at minute 17 (GitHub cron/UTC). Scheduled staging execution is conditional on the repository variable `STORY_CLEANUP_STAGING_ENABLED` being exactly `true`.
+- Manual dispatch accepts `staging`, `production` or `both`. Production dispatch is additionally gated by `STORY_CLEANUP_PRODUCTION_ENABLED`.
+- The staging job requires `STORY_CLEANUP_STAGING_BASE_URL` and secret `STORY_CLEANUP_STAGING_SECRET`; production has corresponding production variables/secrets. The workflow sends the secret in `x-story-cleanup-secret`, runs at most 10 bounded batches, and fails if Storage cleanup reports failures.
+- The staging Supabase project has no deployed Edge Functions, and `pg_cron` is available but not installed. The repository's GitHub Actions workflow is the intended external scheduler.
+- GitHub Actions history currently returns **zero** runs for both `schedule` and `workflow_dispatch` events. The connected repository tool cannot read the secret/variable values, so neither the scheduled staging enablement nor the base URL/secret has been verified. The workflow definition being enabled does not prove that cleanup has executed.
+- Before Stories is enabled, verify the staging variables/secrets and obtain one successful staging cleanup run. Keep production cleanup disabled until the primary deployment and its URL/secret are independently verified.
+
+## Primary Supabase project
 
 The separate primary project `BRAIN DRAIN REDIT` (`reemwkxwtchqsjjmtjuh`) was not modified. Database inspection attempts returned a Supabase hibernation error. Do not infer its migration ledger/schema from the staging project and do not wake or migrate it as part of this verification.
 
