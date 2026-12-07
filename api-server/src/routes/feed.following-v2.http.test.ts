@@ -8,7 +8,7 @@ vi.mock("../middleware/auth", () => ({
   requireAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
     const uid = req.headers.authorization?.replace("Bearer ", "");
     if (!uid) { res.status(401).json({ error: "Authentication required" }); return; }
-    req.auth = { uid }; next();
+    req.auth = { uid: uid === "alice" ? "00000000-0000-4000-8000-000000000001" : uid === "bob" ? "00000000-0000-4000-8000-000000000002" : uid }; next();
   },
 }));
 import router, { followingV2HandlerForTests } from "./feed";
@@ -24,7 +24,7 @@ beforeAll(async () => { const app = express(); app.use("/api", router); app.get(
 afterAll(async () => { await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve())); });
 beforeEach(() => {
   vi.resetAllMocks(); db.isConfigured.mockReturnValue(true);
-  db.getOne.mockImplementation(async (table: string, opts: { filters: Record<string, string> }) => table === "server_feature_flags" ? { enabled: true } : opts.filters.firebase_subject === "eq.alice" ? { supabase_uid: alice } : opts.filters.firebase_subject === "eq.bob" ? { supabase_uid: bob } : null);
+  db.getOne.mockImplementation(async (table: string) => table === "server_feature_flags" ? { enabled: true } : null);
   db.get.mockImplementation(async (table: string, opts: { filters: Record<string, string> }) => table === "follows" ? (opts.filters.follower_id === `eq.${alice}` ? [{ following_id: author }] : []) : table === "posts" ? [post] : [{ target_id: "post-1", reaction_type: "upvote", user_id: alice }]);
 });
 async function get(user?: string, query = "", fixture = true) { const res = await fetch(`${base}/${fixture ? "fixture" : "api"}/feed/following-v2${query}`, { headers: user ? { authorization: `Bearer ${user}` } : {} }); return { res, body: await res.json() }; }

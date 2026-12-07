@@ -3,7 +3,7 @@ import express from "express";
 import type { Server } from "node:http";
 const db=vi.hoisted(()=>({getOne:vi.fn(),rpc:vi.fn(),isConfigured:vi.fn(()=>true)}));
 vi.mock('../lib/supabase',()=>({supabase:db,SupabaseError:class extends Error {constructor(message:string,public status:number,public body?:unknown){super(message);}}}));
-vi.mock('../middleware/auth',()=>({requireAuth(req:express.Request,res:express.Response,next:express.NextFunction){const user=req.headers.authorization?.replace('Bearer ','');if(!user){res.status(401).json({error:'Authentication required'});return;}req.auth={uid:user};next();}}));
+vi.mock('../middleware/auth',()=>({requireAuth(req:express.Request,res:express.Response,next:express.NextFunction){const user=req.headers.authorization?.replace('Bearer ','');if(!user){res.status(401).json({error:'Authentication required'});return;}req.auth={uid:user==='alice'?'00000000-0000-4000-8000-000000000001':user==='bob'?'00000000-0000-4000-8000-000000000002':user};next();}}));
 import router from './brain-sync-experiment';
 import {SupabaseError} from '../lib/supabase';
 const alice='00000000-0000-4000-8000-000000000001',bob='00000000-0000-4000-8000-000000000002';
@@ -11,7 +11,7 @@ const input={brainId:'brain',operationId:'10000000-0000-4000-8000-000000000001',
 let server:Server,base:string;
 beforeAll(async()=>{const app=express();app.use(express.json({limit:'2mb'}));app.use('/api',router);await new Promise<void>(r=>{server=app.listen(0,'127.0.0.1',r);});const addr=server.address();if(!addr||typeof addr==='string')throw new Error('no port');base=`http://127.0.0.1:${addr.port}`;});
 afterAll(async()=>{await new Promise<void>((r,reject)=>server.close(e=>e?reject(e):r()));});
-beforeEach(()=>{vi.resetAllMocks();db.isConfigured.mockReturnValue(true);db.rpc.mockResolvedValue({revision:1,replayed:false});db.getOne.mockImplementation(async(table:string,opts:{filters:Record<string,string>})=>table==='server_feature_flags'?{enabled:true}:opts.filters.firebase_subject==='eq.alice'?{supabase_uid:alice}:opts.filters.firebase_subject==='eq.bob'?{supabase_uid:bob}:null);});
+beforeEach(()=>{vi.resetAllMocks();db.isConfigured.mockReturnValue(true);db.rpc.mockResolvedValue({revision:1,replayed:false});db.getOne.mockImplementation(async(table:string)=>table==='server_feature_flags'?{enabled:true}:null);});
 async function save(user?:string,body:unknown=input){return fetch(`${base}/api/experimental/brain-sync`,{method:'POST',headers:{'content-type':'application/json',...(user?{authorization:`Bearer ${user}`}:{})},body:JSON.stringify(body)});}
 describe('default-off brain-sync API (isolated mocked auth and storage)',()=>{
   it('does not write when flag is absent, disabled or unavailable',async()=>{
