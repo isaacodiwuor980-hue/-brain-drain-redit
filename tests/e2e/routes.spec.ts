@@ -25,7 +25,7 @@ test.describe("Production security headers", () => {
     expect(csp).toBeTruthy();
     const directives = new Map(
       csp.split(";").map((entry) => {
-        const [name, ...values] = entry.trim().split(/\\s+/);
+        const [name, ...values] = entry.trim().split(/\s+/);
         return [name, values] as const;
       }).filter(([name]) => Boolean(name)),
     );
