@@ -28,7 +28,7 @@ if (/^\d+$/.test(tpRaw)) {
 // API responses are not embeddable documents. The production site server
 // installs the full document Content-Security-Policy before mounting this API
 // app. Preserve that policy: replacing it with a frame-ancestors-only policy
-// here would silently block Firebase's Google popup loader on the SPA routes
+// here would silently block Supabase Auth PKCE redirect flow on the SPA routes
 // that fall through the API app to the static-file handler. When this API app
 // is mounted by itself, retain a restrictive fallback framing policy.
 app.use((_req, res, next) => {
@@ -224,7 +224,7 @@ app.use("/api/posts", authLimiter);
 app.use("/api/brains", authLimiter);
 app.use("/api/feed-privacy", authLimiter);
 
-// New shared-data and account-state routes perform Firebase token verification
+// New shared-data and account-state routes perform Supabase access-token verification
 // and/or server-side Supabase writes. Keep them on the stricter auth budget
 // instead of allowing them to consume the general public-read allowance.
 app.use([
