@@ -47,4 +47,25 @@ describe("home feed discovery placement", () => {
     expect(shell).not.toContain("Back to Topics");
   });
 
+  it("uses Circles rather than Topics in global search and the command palette", () => {
+    const search = readFileSync(new URL("./SearchPage.tsx", import.meta.url), "utf8");
+    expect(search).toContain("matchingCircles");
+    expect(search).toContain('value="circles"');
+    expect(search).toContain('/community?q=');
+    expect(search).not.toContain("matchingTopics");
+    expect(search).not.toContain("/topics/");
+
+    const palette = readFileSync(new URL("../ui/command-palette.tsx", import.meta.url), "utf8");
+    expect(palette).toContain('label: "Circles", href: "/community"');
+    expect(palette).toContain("circleItems");
+    expect(palette).not.toContain("useTopics");
+    expect(palette).not.toContain("/topics");
+  });
+
+  it("prefills Circle search when opened from a search result", () => {
+    const source = readFileSync(new URL("../pages/CommunityPage.tsx", import.meta.url), "utf8");
+    expect(source).toContain("const routeSearch = useSearch()");
+    expect(source).toContain('setSearch(params.get("q") ?? "")');
+  });
+
 });
