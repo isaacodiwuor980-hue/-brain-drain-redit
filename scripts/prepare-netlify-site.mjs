@@ -62,22 +62,27 @@ async function copyStaticFiles(sourceDir, publishDir, relative = "") {
   }
 }
 
-function securityHeaders(apiOrigin) {
+function securityHeaders(apiOrigin, firebaseAuthOrigin) {
   const connect = [
     "'self'",
     "https://firestore.googleapis.com",
     "https://identitytoolkit.googleapis.com",
     "https://securetoken.googleapis.com",
+    "https://apis.google.com",
+    "https://www.googleapis.com",
+    "https://accounts.google.com",
+    firebaseAuthOrigin,
   ];
   if (apiOrigin) connect.push(apiOrigin);
   const csp = [
     "default-src 'self'",
-    "script-src 'self'",
+    "script-src 'self' https://apis.google.com",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com",
     "img-src 'self' data: https:",
     "media-src 'self' blob: data: https:",
     `connect-src ${connect.join(" ")}`,
+    `frame-src 'self' ${firebaseAuthOrigin} https://accounts.google.com`,
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
@@ -105,6 +110,19 @@ export async function prepareNetlifySite({
   env = process.env,
 } = {}) {
   const apiOrigin = resolveApiOrigin(env);
+  const firebaseConfigPath = path.join(ROOT, "firebase-applet-config.json");
+  const firebaseConfig = JSON.parse(await readFile(firebaseConfigPath, "utf8"));
+  const authDomain = typeof firebaseConfig.authDomain === "string" ? firebaseConfig.authDomain.trim() : "";
+  let firebaseAuthOrigin;
+  try {
+    const authUrl = new URL(`https://${authDomain}`);
+    if (!authDomain || authUrl.protocol !== "https:" || authUrl.host !== authDomain || authUrl.pathname !== "/") {
+      throw new Error("Invalid Firebase auth domain.");
+    }
+    firebaseAuthOrigin = authUrl.origin;
+  } catch {
+    throw new Error("firebase-applet-config.json must contain a valid HTTPS authDomain.");
+  }
   const indexPath = path.join(sourceDir, "index.html");
   await readFile(indexPath, "utf8");
 
@@ -115,7 +133,7 @@ export async function prepareNetlifySite({
   const publishedIndex = path.join(publishDir, "index.html");
   await readFile(publishedIndex, "utf8");
 
-  await writeFile(path.join(publishDir, "_headers"), securityHeaders(apiOrigin), "utf8");
+  await writeFile(path.join(publishDir, "_headers"), securityHeaders(apiOrigin, firebaseAuthOrigin), "utf8");
   await writeFile(
     path.join(publishDir, "api-not-hosted.json"),
     JSON.stringify({
