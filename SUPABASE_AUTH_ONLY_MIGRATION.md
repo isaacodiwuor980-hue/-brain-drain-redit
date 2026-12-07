@@ -43,7 +43,8 @@ Legacy `user_identity_map` schema, Firebase-specific migration SQL and provision
 
 - Exact-head CI must pass.
 - Two real staging Supabase Auth accounts must complete signup, email confirmation, Google OAuth, login, logout, refresh, recovery, account switching and cross-account API isolation.
-- Browser PKCE/OAuth/password-recovery session lifecycle needs real staging verification.\n- Phone/Gmail friend matching is deliberately disabled until the privacy model and API implementation are replaced.
+- Browser PKCE/OAuth/password-recovery session lifecycle needs real staging verification.
+- Phone/Gmail friend matching is deliberately disabled until the privacy model and API implementation are replaced.
 - Production schema, migration ledger, grants, RLS and compatibility remain unverified.
 - No production backup or isolated restore drill has been performed.
 - Netlify site, API host, real API origin, custom domain and deployment history remain unverified.
