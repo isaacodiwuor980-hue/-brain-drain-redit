@@ -152,3 +152,10 @@ Current review target: open draft PR #18 against `arena/7af7488e-brain-drain-red
 - PR #18 remains draft/unmerged. No live migration, DDL/DML, flag activation, staging deployment or production deployment occurred during this re-verification.
 
 **Release decision: NOT READY.** Required gates remain: staging backup and isolated restore; approved ordered migration review/application; synthetic Firebase/Supabase identities for two-account and concurrency tests; production catalog/schema/grant reconciliation; production backup/restore verification; and explicit rollout approval.
+
+### Account-linking UX containment — 2026-12-07
+
+- **Implemented in branch, CI pending:** mapped-identity middleware returns stable `IDENTITY_MAPPING_REQUIRED`; the authenticated app shell displays a persistent notice when the profile endpoint reports an unmapped Firebase account.
+- The notice clarifies that Firebase authentication alone does not unlock shared Supabase data, no self-service recovery/linking flow is available yet, no account ownership is inferred from email, and local browser data is not deleted by the notice.
+- Notice state is cleared when the current session resolves to a mapped profile or changes account/signs out. Mocked regression tests cover unmapped state and account-switch clearing; route tests cover the new response code.
+- This is fail-closed UX, **not identity provisioning**. Real account ownership proof, account linking/recovery, two-account staging tests and production schema/grant verification remain release blockers.
