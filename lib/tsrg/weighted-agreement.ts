@@ -45,7 +45,7 @@ export interface AgreementEstimate {
   /** Number of distinct valid voter identities, including zero-weight Mouth votes. */
   voteCount: number;
   /** Total trusted weighted evidence mass after the caller-supplied dampening factor. */
-  effectiveSampleSize: number;
+  evidenceMass: number;
 }
 
 /**
@@ -107,8 +107,8 @@ export function estimateWeightedAgreement(
 
   // Using total weighted mass preserves monotonicity when an additional
   // independent agreeing vote is added, including a higher confidence tier.
-  const effectiveSampleSize = totalWeight * dampening;
-  if (!Number.isFinite(effectiveSampleSize) || effectiveSampleSize <= 0) {
+  const evidenceMass = totalWeight * dampening;
+  if (!Number.isFinite(evidenceMass) || evidenceMass <= 0) {
     throw new RangeError("Effective sample size out of range");
   }
 
@@ -116,12 +116,12 @@ export function estimateWeightedAgreement(
   const z2 = Z * Z;
   const lowerBound = (
     weightedShare +
-    z2 / (2 * effectiveSampleSize) -
+    z2 / (2 * evidenceMass) -
     Z * Math.sqrt(
-      (weightedShare * (1 - weightedShare) + z2 / (4 * effectiveSampleSize)) /
-      effectiveSampleSize,
+      (weightedShare * (1 - weightedShare) + z2 / (4 * evidenceMass)) /
+      evidenceMass,
     )
-  ) / (1 + z2 / effectiveSampleSize);
+  ) / (1 + z2 / evidenceMass);
 
   if (!Number.isFinite(lowerBound)) throw new RangeError("Score out of range");
   return {
@@ -130,6 +130,6 @@ export function estimateWeightedAgreement(
     weightedShare,
     lowerBound: Math.max(0, Math.min(1, lowerBound)),
     voteCount,
-    effectiveSampleSize,
+    evidenceMass,
   };
 }
