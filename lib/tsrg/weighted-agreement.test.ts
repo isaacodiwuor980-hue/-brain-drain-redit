@@ -109,7 +109,8 @@ describe("TSRG weighted agreement arithmetic", () => {
     const before = estimateWeightedAgreement(fourLunchVotes)!;
     const after = estimateWeightedAgreement([...fourLunchVotes, vote("agree", "life")])!;
 
-    expect(before.lowerBound).toBeCloseTo(0.5100999795960008, 10);
+    expect(before.evidenceMass).toBeCloseTo(4 / 3, 10);
+    expect(before.lowerBound).toBeCloseTo(0.2576522724930434, 10);
     expect(after.evidenceMass).toBeGreaterThan(before.evidenceMass);
     expect(after.lowerBound).toBeGreaterThan(before.lowerBound);
   });
