@@ -1,3 +1,4 @@
+import { useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { idb } from "@/lib/db";
 import { trackEvent } from "@/lib/analytics";
@@ -44,15 +45,41 @@ export interface CommentWithChildren extends Comment {
   children: CommentWithChildren[];
 }
 
+interface CommentPageMeta {
+  hasMore: boolean;
+  nextCursor: string | null;
+  isLoadingMore: boolean;
+}
+
+const EMPTY_COMMENT_PAGE_META: CommentPageMeta = {
+  hasMore: false,
+  nextCursor: null,
+  isLoadingMore: false,
+};
+
+export function commentPaginationQueryKey(postId: string | undefined, ownerId: string | null | undefined) {
+  return [...commentQueryKey(postId, ownerId), "pagination"] as const;
+}
+
 export function useComments(postId?: string) {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const ownerId = user?.uid ?? user?.id ?? null;
   const queryKey = commentQueryKey(postId, ownerId);
+  const paginationKey = commentPaginationQueryKey(postId, ownerId);
+
+  const { data: pagination = EMPTY_COMMENT_PAGE_META } = useQuery<CommentPageMeta>({
+    queryKey: paginationKey,
+    queryFn: async () => EMPTY_COMMENT_PAGE_META,
+    enabled: false,
+    initialData: EMPTY_COMMENT_PAGE_META,
+    staleTime: Infinity,
+  });
 
   const { data: comments = [], isLoading: isLoadingComments } = useQuery<Comment[]>({
     queryKey,
     queryFn: async ({ signal }) => {
+      queryClient.setQueryData<CommentPageMeta>(paginationKey, EMPTY_COMMENT_PAGE_META);
       if (!postId) return [];
 
       let localComments: Comment[] = [];
@@ -88,17 +115,76 @@ export function useComments(postId?: string) {
       const authToken = session?.token ?? null;
       try {
         const shared = await listPostComments(postId, authToken, signal);
+        queryClient.setQueryData<CommentPageMeta>(paginationKey, {
+          hasMore: shared.hasMore,
+          nextCursor: shared.nextCursor,
+          isLoadingMore: false,
+        });
         return mergeCommentSources(shared.comments, localComments, ownerId);
       } catch (error) {
         // Local mode is a permitted fallback only when the server explicitly
         // says the feature is disabled. Network errors, auth failures and 5xx
         // must remain visible as errors rather than masquerading as sync.
-        if (isSharedCommentsFeatureDisabled(error)) return localComments;
+        if (isSharedCommentsFeatureDisabled(error)) {
+          queryClient.setQueryData<CommentPageMeta>(paginationKey, EMPTY_COMMENT_PAGE_META);
+          return localComments;
+        }
         throw error;
       }
     },
     enabled: Boolean(postId && (ownerId || (env.apiEnabled && env.features.sharedComments))),
   });
+
+  const loadMoreComments = useCallback(async () => {
+    if (!postId || !env.apiEnabled || !env.features.sharedComments) return;
+    const currentMeta = queryClient.getQueryData<CommentPageMeta>(paginationKey) ?? EMPTY_COMMENT_PAGE_META;
+    if (!currentMeta.hasMore || !currentMeta.nextCursor || currentMeta.isLoadingMore) return;
+
+    queryClient.setQueryData<CommentPageMeta>(paginationKey, {
+      ...currentMeta,
+      isLoadingMore: true,
+    });
+
+    try {
+      const session = await getAuthSession().catch(() => null);
+      if (session && (!ownerId || session.uid !== ownerId)) {
+        throw new Error("Your sign-in changed. Refresh the page before loading older comments.");
+      }
+      if (ownerId && !isGuestUser(user) && (!session?.token || session.uid !== ownerId)) {
+        throw new Error("Your sign-in changed. Sign in again to load older comments.");
+      }
+      if (isGuestUser(user) && session) {
+        throw new Error("Your sign-in changed. Refresh the page before loading older comments.");
+      }
+
+      const page = await listPostComments(
+        postId,
+        session?.token ?? null,
+        undefined,
+        currentMeta.nextCursor,
+      );
+      if (page.hasMore && page.nextCursor === currentMeta.nextCursor) {
+        throw new Error("The comment service returned a repeated pagination cursor.");
+      }
+
+      queryClient.setQueryData<Comment[]>(queryKey, (previous = []) => {
+        const existingIds = new Set(previous.map((comment) => comment.id));
+        const appended = page.comments.filter((comment) => !existingIds.has(comment.id));
+        return appended.length ? [...previous, ...appended] : previous;
+      });
+      queryClient.setQueryData<CommentPageMeta>(paginationKey, {
+        hasMore: page.hasMore,
+        nextCursor: page.nextCursor,
+        isLoadingMore: false,
+      });
+    } catch (error) {
+      queryClient.setQueryData<CommentPageMeta>(paginationKey, {
+        ...currentMeta,
+        isLoadingMore: false,
+      });
+      throw error;
+    }
+  }, [postId, ownerId, user, queryClient, queryKey, paginationKey]);
 
   const buildCommentTree = (sourceComments: Comment[]): CommentWithChildren[] => {
     const commentMap: Record<string, CommentWithChildren> = {};
@@ -572,6 +658,9 @@ export function useComments(postId?: string) {
   return {
     comments,
     isLoadingComments,
+    hasMoreComments: pagination.hasMore,
+    isLoadingMoreComments: pagination.isLoadingMore,
+    loadMoreComments,
     buildCommentTree,
     addComment,
     voteComment,
