@@ -39,6 +39,10 @@ vi.mock("../middleware/auth", () => ({
     req.auth = { uid: "supabase-subject-test" };
     next();
   },
+  optionalAuth(req: express.Request, _res: express.Response, next: express.NextFunction) {
+    req.auth = { uid: "supabase-subject-test" };
+    next();
+  },
 }));
 
 vi.mock("../middleware/identity-map", () => ({
