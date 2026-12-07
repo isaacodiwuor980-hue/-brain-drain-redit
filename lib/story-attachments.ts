@@ -1,4 +1,4 @@
-/** The story store is local-only; limit attachments to avoid exhausting quota. */
+/** Conservative client-side size cap for local and shared Story attachments. */
 export const STORY_FILE_LIMIT = 1024 * 1024;
 export const STORY_TEXT_LIMIT = 10_000;
 export function safeStoryLink(input: string): string | null {
