@@ -98,6 +98,97 @@ describe("Supabase Auth PKCE lifecycle", () => {
     expect(sessionStorage.getItem("brain-drain.supabase.pkce.v1")).toBeNull();
   });
 
+  it("fails closed when PKCE verifier storage is unavailable", async () => {
+    const original = Storage.prototype.setItem;
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (key, value) {
+      if (key === "brain-drain.supabase.pkce.v1") throw new Error("storage blocked");
+      return original.call(this, key, value);
+    });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const { supabaseAuth } = await import("./supabase-auth");
+
+    try {
+      await expect(supabaseAuth.signUpWithPassword(
+        "alice@example.test",
+        "a-long-test-password",
+        "Alice",
+      )).rejects.toThrow(/requires browser session storage/i);
+      await expect(supabaseAuth.signInWithGoogle())
+        .rejects.toThrow(/requires browser session storage/i);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(sessionStorage.getItem("brain-drain.supabase.pkce.v1")).toBeNull();
+    } finally {
+      setItem.mockRestore();
+    }
+  });
+
+  it("adopts a newer cross-tab account as SIGNED_IN before refreshing", async () => {
+    const bob = "00000000-0000-4000-8000-000000000002";
+    const bobSession = {
+      ...session(),
+      access_token: "bob-access-token",
+      refresh_token: "bob-refresh-token",
+      user: { id: bob, email: "bob@example.test", user_metadata: { display_name: "Bob" } },
+    };
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(session()), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { supabaseAuth } = await import("./supabase-auth");
+    const events: Array<{ event: string; userId: string | null }> = [];
+    const unsubscribe = supabaseAuth.subscribe((event, value) => {
+      events.push({ event, userId: value?.user.id ?? null });
+    });
+
+    try {
+      await supabaseAuth.signInWithPassword("alice@example.test", "a-long-test-password");
+      localStorage.setItem("brain-drain.supabase.auth.v1", JSON.stringify(bobSession));
+
+      await expect(supabaseAuth.getAccessToken(bob, true)).resolves.toBe("bob-access-token");
+      expect(events.at(-1)).toEqual({ event: "SIGNED_IN", userId: bob });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(supabaseAuth.getCurrentSession()?.user.id).toBe(bob);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it("does not overwrite a newer account when a user update completes late", async () => {
+    const bob = "00000000-0000-4000-8000-000000000002";
+    const bobSession = {
+      ...session(),
+      access_token: "bob-access-token",
+      refresh_token: "bob-refresh-token",
+      user: { id: bob, email: "bob@example.test", user_metadata: { display_name: "Bob" } },
+    };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify(session()), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }))
+      .mockImplementationOnce(async () => {
+        localStorage.setItem("brain-drain.supabase.auth.v1", JSON.stringify(bobSession));
+        window.dispatchEvent(new StorageEvent("storage", {
+          key: "brain-drain.supabase.auth.v1",
+          newValue: JSON.stringify(bobSession),
+        }));
+        return new Response(JSON.stringify(session().user), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      });
+    vi.stubGlobal("fetch", fetchMock);
+    const { supabaseAuth } = await import("./supabase-auth");
+
+    await supabaseAuth.signInWithPassword("alice@example.test", "a-long-test-password");
+    await expect(supabaseAuth.updateUser({ data: { display_name: "Alice updated" } }))
+      .rejects.toThrow(/sign-in changed during this account update/i);
+    expect(supabaseAuth.getCurrentSession()?.user.id).toBe(bob);
+    expect(JSON.parse(localStorage.getItem("brain-drain.supabase.auth.v1") || "{}").user.id).toBe(bob);
+  });
+
   it("rejects a non-UUID user ID returned by the Auth token endpoint", async () => {
     const badSession = { ...session(), user: { ...session().user, id: "firebase-legacy-subject" } };
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(badSession), { status: 200 })));
