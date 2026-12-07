@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NextFunction, Request, Response } from "express";
 const mock = vi.hoisted(() => ({ verify: vi.fn(), warn: vi.fn(), error: vi.fn(), UpstreamError: class extends Error {}, ConfigurationError: class extends Error {}, InvalidTokenError: class extends Error {} }));
 vi.mock("../lib/supabase-auth", () => ({
-  extractBearerToken: (header?: string) => /^Bearer\\s+(.+)$/i.exec(header || "")?.[1] || "",
+  extractBearerToken: (header?: string) => { const value = header?.trim(); if (!value || !value.toLowerCase().startsWith("bearer ")) return ""; const token = value.slice(7).trim(); return token && !token.includes(" ") ? token : ""; },
   verifySupabaseToken: mock.verify,
   SupabaseAuthUpstreamError: mock.UpstreamError,
   SupabaseAuthConfigurationError: mock.ConfigurationError,
