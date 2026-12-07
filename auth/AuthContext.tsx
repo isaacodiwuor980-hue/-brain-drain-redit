@@ -45,7 +45,6 @@ function userMetadata(user: SupabaseAuthUser, key: string): string | null {
 }
 
 function appUserFromSession(session: SupabaseAuthSession): AppUser {
-  const metadata = session.user.user_metadata ?? {};
   return {
     id: session.user.id,
     uid: session.user.id,

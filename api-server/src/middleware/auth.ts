@@ -9,11 +9,9 @@ import {
 } from "../lib/supabase-auth";
 import { logger } from "../lib/logger";
 
-declare global {
-  namespace Express {
-    interface Request {
-      auth?: VerifiedAuth;
-    }
+declare module "express-serve-static-core" {
+  interface Request {
+    auth?: VerifiedAuth;
   }
 }
 

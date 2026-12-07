@@ -129,7 +129,7 @@ async function request<T>(path: string, init: RequestInit = {}, accessToken?: st
     }
     return body as T;
   } catch (error) {
-    if (controller.signal.aborted) throw new Error("Supabase Auth request timed out. Check your connection and retry.");
+    if (controller.signal.aborted) throw new Error("Supabase Auth request timed out. Check your connection and retry.", { cause: error });
     throw error;
   } finally {
     window.clearTimeout(timeout);
@@ -186,7 +186,7 @@ async function handleAuthCallback(): Promise<{ session: SupabaseAuthSession | nu
   const code = url.searchParams.get("code");
   if (code) {
     const session = await exchangePkceCode(code);
-    const event = url.searchParams.get("flow") === "recovery" ? "PASSWORD_RECOVERY" : "SIGNED_IN";
+    const event = url.searchParams.get("type") === "recovery" || url.searchParams.get("flow") === "recovery" ? "PASSWORD_RECOVERY" : "SIGNED_IN";
     window.history.replaceState({}, document.title, callbackUrl());
     return { session, event };
   }
