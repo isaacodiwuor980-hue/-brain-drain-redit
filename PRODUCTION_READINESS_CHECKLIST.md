@@ -1,6 +1,6 @@
 # Current architecture update — December 7, 2026
 
-The active authentication migration branch is `work/supabase-auth-only-2026-12-07`. Supabase Auth is now the intended sole provider; the browser and API use verified Supabase UUIDs directly. Firebase SDK, active Firebase auth modules and configuration are being removed. Historical Firebase identity SQL and audit notes are retained and must not be dropped until production inventory and backup/restore are verified.
+The active authentication migration branch is `work/supabase-auth-only-2026-12-07`. Supabase Auth is now the sole provider in the active code path; the browser and API use verified Supabase UUIDs directly. The Firebase SDK, active Firebase auth modules, Firebase configuration and Firebase-specific build chunks have been removed from this branch. Historical Firebase identity SQL, audit notes and migration history are retained and must not be dropped until production inventory, ownership compatibility and backup/restore are verified. The separate auth branch is not yet merged into PR #18.
 
 Current release blockers:
 - Exact-head CI for the current auth branch must pass.
@@ -9,7 +9,7 @@ Current release blockers:
 - Production schema, migration ledger, RLS, grants and compatibility remain unverified; production SQL inspection timed out.
 - Backup/off-site Storage object backup and isolated restore drill have not been performed.
 - Netlify frontend, separate API hosting, API origin, domain and deployment environment are not verified.
-- Shared posts/comments/votes, Stories, messaging, Circles, habits, Following and live TSRG remain disabled.
+- Shared posts/comments/votes, Stories, messaging, Circles, habits, Following and live TSRG remain disabled. Phone and Gmail contact matching are also paused because their API endpoints are not mounted and the historic per-user-salt design cannot match across users.
 
 Use `SUPABASE_AUTH_ONLY_MIGRATION.md` for the active architecture and required environment. Older Firebase provisioning and mapping sections below are historical release evidence, not current implementation instructions.
 

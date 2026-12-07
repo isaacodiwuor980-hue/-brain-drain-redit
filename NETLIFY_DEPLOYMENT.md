@@ -60,8 +60,8 @@ Set the required backend-only environment variables using the actual provider's 
 - `NODE_ENV=production`
 - `PORT` (provider-injected)
 - `SUPABASE_URL`
-- `SUPABASE_PUBLISHABLE_KEY` (used by the API to verify Supabase Auth sessions)\n- `SUPABASE_SERVICE_ROLE_KEY`
-- `SUPABASE_PUBLISHABLE_KEY`
+- `SUPABASE_PUBLISHABLE_KEY` (used by the API to verify Supabase Auth sessions)
+- `SUPABASE_SERVICE_ROLE_KEY`
 - `REDIS_URL` (shared Redis endpoint)
 - `TRUST_PROXY=1` when the host is behind one trusted reverse-proxy hop
 - `CORS_ORIGIN` containing the exact Netlify production site origin and any approved custom domain

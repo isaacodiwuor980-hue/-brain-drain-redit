@@ -212,7 +212,7 @@ export function SettingsPage() {
       id: "discovery",
       title: "Discover people",
       icon: Users,
-      description: "Find people through shared topics or optional contact matching."
+      description: "Find people through shared topics and available profile discovery."
     },
     {
       id: "privacy",
