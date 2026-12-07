@@ -76,7 +76,7 @@ describe("GET /api/me with isolated auth and database mocks", () => {
     provision.provisionFirebaseIdentity.mockResolvedValue(null);
     const res = await fetch(`${base}/api/me`, { headers: auth });
     expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({ error: "Identity mapping required" });
+    expect(await res.json()).toEqual({ error: "Identity mapping required", code: "IDENTITY_MAPPING_REQUIRED" });
   });
   it("rejects missing authentication and fails closed on database errors", async () => {
     expect((await fetch(`${base}/api/me`)).status).toBe(401);
