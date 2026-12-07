@@ -87,7 +87,7 @@ router.get("/discover/by-topics", requireAuth, requireMappedIdentity, async (req
   }
 });
 
-/** Caller profile counts are keyed by mapped UUIDs, never raw Firebase subjects. */
+/** Caller profile counts are keyed by the canonical Supabase Auth UUID. */
 router.get("/discover/follower-count", requireAuth, requireMappedIdentity, async (req, res) => {
   if (!supabase.isConfigured()) {
     res.status(503).json({ error: "Discovery service unavailable" });
