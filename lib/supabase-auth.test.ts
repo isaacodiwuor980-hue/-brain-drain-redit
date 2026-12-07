@@ -107,6 +107,34 @@ describe("Supabase Auth PKCE lifecycle", () => {
     expect(localStorage.getItem("brain-drain.supabase.auth.v1")).toBeNull();
   });
 
+  it("distinguishes a cross-tab account switch from a token refresh and sign-out", async () => {
+    const bob = "00000000-0000-4000-8000-000000000002";
+    const { supabaseAuth } = await import("./supabase-auth");
+    const events: Array<{ event: string; userId: string | null }> = [];
+    const unsubscribe = supabaseAuth.subscribe((event, current) => {
+      events.push({ event, userId: current?.user.id || null });
+    });
+    const key = "brain-drain.supabase.auth.v1";
+    const bobSession = { ...session(), user: { ...session().user, id: bob } };
+
+    try {
+      localStorage.setItem(key, JSON.stringify(bobSession));
+      window.dispatchEvent(new StorageEvent("storage", { key, newValue: JSON.stringify(bobSession) }));
+      expect(events.at(-1)).toEqual({ event: "SIGNED_IN", userId: bob });
+
+      const refreshed = { ...bobSession, access_token: "rotated-access-token" };
+      localStorage.setItem(key, JSON.stringify(refreshed));
+      window.dispatchEvent(new StorageEvent("storage", { key, newValue: JSON.stringify(refreshed) }));
+      expect(events.at(-1)).toEqual({ event: "TOKEN_REFRESHED", userId: bob });
+
+      localStorage.removeItem(key);
+      window.dispatchEvent(new StorageEvent("storage", { key, newValue: null }));
+      expect(events.at(-1)).toEqual({ event: "SIGNED_OUT", userId: null });
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it("does not accept a missing or mismatched local PKCE verifier", async () => {
     sessionStorage.removeItem("brain-drain.supabase.pkce.v1");
     window.history.replaceState({}, "", "/?code=callback-code");
