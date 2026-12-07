@@ -86,7 +86,16 @@ Keep all feature gates off while completing auth verification. When a vertical i
 - [ ] TSRG: keep live serving disabled. Validate candidate visibility/moderation first, then trusted signal provenance, globally stable pagination, minority-evidence handling, fairness, adversarial/coordination tests, privacy and rollback in a separately reviewed process.
 - [ ] Points, stakes, truth adjudication and automatic rewards/penalties: remain out of scope until there is a trusted ledger and approved outcome process.
 
-## 7. Release evidence
+## 7. Scheduled Story cleanup verification
+
+- [x] GitHub Actions workflow `.github/workflows/stories-cleanup.yml` is enabled and contains an hourly schedule plus manual dispatch.
+- [ ] Confirm repository variable `STORY_CLEANUP_STAGING_ENABLED=true` for scheduled staging runs.
+- [ ] Confirm `STORY_CLEANUP_STAGING_BASE_URL` targets the staging API over HTTPS.
+- [ ] Confirm `STORY_CLEANUP_STAGING_SECRET` is present in GitHub Actions secrets and matches the API's `STORY_CLEANUP_SECRET`; never paste or log the value.
+- [ ] Manually dispatch the staging workflow and verify HTTP 200, completed batches and zero failed cleanup jobs. Current Actions history contains no schedule or workflow-dispatch runs.
+- [ ] Keep production cleanup disabled until the primary API deployment and production URL/secret are independently verified.
+
+## 8. Release evidence
 
 - [ ] Attach exact commit SHA and exact Actions run links.
 - [ ] Record browser/device and account-isolation results without credentials, emails, tokens, private content or complete account IDs.
