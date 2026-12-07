@@ -595,9 +595,15 @@ export function StoriesBar() {
                 <div className="flex-1 flex flex-col items-center justify-center text-center relative z-30 pointer-events-none">
                   {activeStory.type === "note" && !activeVideoUrl && !activeImageUrl ? (
                     <div className="bg-white/10 backdrop-blur-md p-8 rounded-[24px] border border-white/20">
-                      <p className="text-2xl font-serif leading-relaxed">
-                        {activeStory.content}
-                      </p>
+                      {activeStory.content?.trim() ? (
+                        <p className="text-2xl font-serif leading-relaxed">
+                          {activeStory.content}
+                        </p>
+                      ) : (
+                        <p className="text-base text-white/80">
+                          Open the attachment below to view this Story.
+                        </p>
+                      )}
                     </div>
                   ) : activeVideoUrl ? (
                     /* Video story — the user tapped to open it, so sound is
@@ -663,7 +669,8 @@ export function StoriesBar() {
                     <Button size="sm" variant="secondary" onClick={() => setViewerState(prev => prev ? { ...prev, isPaused: !prev.isPaused } : null)}>{viewerState.isPaused ? "Resume story" : "Pause to read attachments"}</Button>
                     {activeStory.attachments.map(a => {
                       const safeLink = a.kind === "link" ? safeStoryLink(a.url) : null;
-                      return <div key={a.id} className="break-words">{safeLink ? <a href={safeLink} target="_blank" rel="noopener noreferrer" className="underline">{a.name || "Open link"}</a> : a.kind === "file" && /^data:(application\/pdf|application\/octet-stream);base64,/i.test(a.url) ? <a href={a.url} download={a.name || "attachment.pdf"} className="underline">Download {a.name || "PDF"}</a> : (a.kind === "text" || a.kind === "html") ? <details onToggle={() => setViewerState(prev => prev ? { ...prev, isPaused: true } : null)}><summary>{a.name || a.kind}</summary><StorySafeText text={a.html} /></details> : <span>{a.name || a.kind}</span>}</div>;
+                      const safeFileUrl = a.kind === "file" ? safeStoryLink(a.url) : null;
+                      return <div key={a.id} className="break-words">{safeLink ? <a href={safeLink} target="_blank" rel="noopener noreferrer" className="underline">{a.name || "Open link"}</a> : a.kind === "file" && /^data:(application\/pdf|application\/octet-stream);base64,/i.test(a.url) ? <a href={a.url} download={a.name || "attachment.pdf"} className="underline">Download {a.name || "PDF"}</a> : safeFileUrl ? <a href={safeFileUrl} target="_blank" rel="noopener noreferrer" className="underline">Open {a.name || "PDF"}</a> : (a.kind === "text" || a.kind === "html") ? <details onToggle={() => setViewerState(prev => prev ? { ...prev, isPaused: true } : null)}><summary>{a.name || a.kind}</summary><StorySafeText text={a.html} /></details> : <span>{a.name || a.kind}</span>}</div>;
                     })}
                   </div>
                 )}
