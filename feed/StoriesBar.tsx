@@ -487,7 +487,7 @@ export function StoriesBar() {
               <textarea aria-label="Note text" value={noteContent} onChange={e => setNoteContent(e.target.value)} placeholder="Share a note..." maxLength={2000} rows={4} className="w-full rounded-md border bg-background p-3 text-sm" />
               <p className="text-xs text-muted-foreground">
                 {isShared
-                  ? "Shared Stories expire after 24 hours. Supported photos and PDF attachments are uploaded to shared Story storage."
+                  ? "Shared Stories expire after 24 hours. Photos, short videos and PDF attachments are uploaded to shared Story storage."
                   : "Saved on this device for 24 hours. Attachments are not uploaded or shared."}
               </p>
             </div>
