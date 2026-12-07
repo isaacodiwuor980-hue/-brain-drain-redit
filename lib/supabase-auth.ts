@@ -151,7 +151,7 @@ async function createPkcePair(): Promise<{ verifier: string; challenge: string }
 
 function callbackUrl(): string {
   const url = new URL(window.location.href);
-  for (const key of ["code", "error", "error_description", "token_hash", "type"]) {
+  for (const key of ["code", "error", "error_description", "token_hash", "type", "flow"]) {
     url.searchParams.delete(key);
   }
   return url.toString();
@@ -185,8 +185,9 @@ async function handleAuthCallback(): Promise<{ session: SupabaseAuthSession | nu
   const code = url.searchParams.get("code");
   if (code) {
     const session = await exchangePkceCode(code);
+    const event = url.searchParams.get("flow") === "recovery" ? "PASSWORD_RECOVERY" : "SIGNED_IN";
     window.history.replaceState({}, document.title, callbackUrl());
-    return { session, event: "SIGNED_IN" };
+    return { session, event };
   }
   const tokenHash = url.searchParams.get("token_hash");
   const type = safeCallbackType(url.searchParams.get("type"));
@@ -370,8 +371,9 @@ export const supabaseAuth = {
   },
 
   async resetPasswordForEmail(email: string): Promise<void> {
-    const redirect = callbackUrl();
-    await request(`recover?${new URLSearchParams({ redirect_to: redirect }).toString()}`, {
+    const redirect = new URL(callbackUrl());
+    redirect.searchParams.set("flow", "recovery");
+    await request(`recover?${new URLSearchParams({ redirect_to: redirect.toString() }).toString()}`, {
       method: "POST",
       body: JSON.stringify({ email: email.trim().toLowerCase() }),
     });
