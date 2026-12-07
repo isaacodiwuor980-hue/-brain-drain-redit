@@ -5,7 +5,7 @@ import { useAuth } from "../auth/AuthContext";
 
 /**
  * The active profile is loaded and saved through the Supabase-backed API by
- * AuthContext. Firebase supplies the verified authentication token only.
+ * AuthContext using the active Supabase Auth session.
  * Browser appearance preferences remain local and owner-scoped; legacy
  * unowned preferences are never assigned to whichever account signs in next.
  */
