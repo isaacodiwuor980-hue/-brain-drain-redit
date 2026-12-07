@@ -38,6 +38,14 @@ Configure Email and Google providers in each Supabase project. Set the exact Sit
 
 Legacy `user_identity_map` schema, Firebase-specific migration SQL and provisioning RPC history are retained for audit. They are not part of the active request path. Do not drop legacy tables, rows or functions in production until the production catalog, migration ledger, row counts, grants, foreign keys and backup/restore state have been independently verified. Any retirement should use a reviewed forward migration.
 
+## Story media deletion follow-up — migration 0065 (source only; not applied)
+
+The branch adds `supabase/migrations/0065_queue_unpublished_story_media_deletes.sql`. It introduces `queue_unpublished_story_media_delete_v1(uuid,text[])`, a service-role-only RPC that serializes deletion against Story publication by locking the upload-registry row. It rejects media already referenced by a published Story and queues cleanup only for a registered, unpublished upload. Storage deletion remains the durable outbox worker's responsibility.
+
+**Validation performed:** the new RPC is covered by a synthetic PGlite migration test, and the API route has mocked HTTP tests. These are not a live Supabase migration rehearsal or a real Storage test. The staging ledger was previously read through migration 0064; 0065 has not been applied to staging or production. No database write was performed for this change.
+
+**Apply gate:** first confirm staging still has the expected 0052/0053 tables and function signatures, inspect the current migration ledger and grants, take and verify a restorable backup, then apply 0065 to staging and test (1) attachment conflict, (2) unpublished cleanup queueing, (3) actual Storage object deletion, and (4) retry after a Storage outage. Only after that evidence and an explicit approval should it be considered for production. Keep `shared_stories_v1` and the deployment gate off until the scheduler, high-entropy environment secret and cleanup route are configured and tested.
+
 ## Release gates still open
 
 - Exact-head CI must pass.
