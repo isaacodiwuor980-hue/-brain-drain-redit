@@ -35,8 +35,12 @@ Add these non-secret build variables in the Netlify site's production build envi
 | Variable | Required value |
 | --- | --- |
 | `VITE_API_BASE_URL` | Public HTTPS origin of the Express API, e.g. `https://api.example.com` (replace with the real host) |
+| `VITE_SUPABASE_URL` | Supabase production project URL |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Active Supabase publishable key (never the service-role key) |
 | `VITE_LOCAL_ONLY` | `false` |
 | `BASE_PATH` | `/` |
+
+The Supabase URL and publishable key are public client configuration. Keep `SUPABASE_SERVICE_ROLE_KEY`, database credentials and Redis credentials on the API host only. Do not paste keys into GitHub source files or commit history. The current phone/Gmail contact-matching controls are paused; `VITE_GOOGLE_OAUTH_CLIENT_ID` is not required for this release.
 
 Netlify reads variables from its build environment; do not assume the repository's local `.env` file is loaded in the Netlify build. `VITE_API_BASE_URL` is public and compiled into the client bundle. Never put Supabase service-role credentials, Redis credentials, cleanup secrets or database URLs in any `VITE_*` variable.
 
@@ -56,7 +60,7 @@ Set the required backend-only environment variables using the actual provider's 
 - `NODE_ENV=production`
 - `PORT` (provider-injected)
 - `SUPABASE_URL`
-- `SUPABASE_SERVICE_ROLE_KEY`
+- `SUPABASE_PUBLISHABLE_KEY` (used by the API to verify Supabase Auth sessions)\n- `SUPABASE_SERVICE_ROLE_KEY`
 - `SUPABASE_PUBLISHABLE_KEY`
 - `REDIS_URL` (shared Redis endpoint)
 - `TRUST_PROXY=1` when the host is behind one trusted reverse-proxy hop

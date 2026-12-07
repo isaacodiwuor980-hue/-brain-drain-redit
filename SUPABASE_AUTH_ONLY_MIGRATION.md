@@ -10,7 +10,7 @@
 - The API uses the returned Supabase UUID directly as the canonical application user ID.
 - There is no active Firebase-to-Supabase identity-map lookup or Firebase shadow-account provisioning.
 - Recent-auth checks use the verified Supabase JWT AMR timestamp.
-- Profile-media upload uses the current Supabase session. Google Contacts uses a separate short-lived Google token scoped to contacts.readonly.
+- Profile-media upload uses the current Supabase session. Phone and Gmail contact matching are paused: the old per-user-salt hashing model cannot match different users, and the discovery API endpoints are not mounted. Do not request contact permissions until a reviewed privacy-preserving matching protocol and server endpoint are implemented.
 
 ## Environment
 
@@ -43,7 +43,7 @@ Legacy `user_identity_map` schema, Firebase-specific migration SQL and provision
 
 - Exact-head CI must pass.
 - Two real staging Supabase Auth accounts must complete signup, email confirmation, Google OAuth, login, logout, refresh, recovery, account switching and cross-account API isolation.
-- Browser PKCE/OAuth/password-recovery session lifecycle needs real staging verification.
+- Browser PKCE/OAuth/password-recovery session lifecycle needs real staging verification.\n- Phone/Gmail friend matching is deliberately disabled until the privacy model and API implementation are replaced.
 - Production schema, migration ledger, grants, RLS and compatibility remain unverified.
 - No production backup or isolated restore drill has been performed.
 - Netlify site, API host, real API origin, custom domain and deployment history remain unverified.

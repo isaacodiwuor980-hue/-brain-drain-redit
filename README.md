@@ -58,10 +58,10 @@ See [`.env.example`](.env.example) for the full list with descriptions. Key vari
 - `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` — cloud sync (optional; app runs local-only without)
 - `SUPABASE_PUBLISHABLE_KEY` — API-side Supabase Auth user verification
 - `VITE_SUPABASE_URL` + `VITE_SUPABASE_PUBLISHABLE_KEY` — browser authentication
-- `VITE_GOOGLE_OAUTH_CLIENT_ID` — optional separate Google Contacts permission
+- `VITE_GOOGLE_OAUTH_CLIENT_ID` — reserved for a future, separately consented Google Contacts integration; contact matching is currently paused
 - `CORS_ORIGIN` — comma-separated allowed origins
 - `MAINTENANCE_MODE` — `true` returns 503 on all routes except health
-- `REDIS_URL` — required in production; all API instances must use the same shared Redis endpoint for atomic, distributed rate limits. Missing/unreachable Redis fails closed with 503; in-memory fallback is development-only. `/api/healthz` is liveness and `/api/ready` checks Redis plus cloud dependencies. Authentication is Supabase Auth (Google OAuth + email/password + PKCE recovery). Configure the Supabase Auth providers and redirect allow-list before enabling sign-in.
+- `REDIS_URL` — required in production; all API instances must use the same shared Redis endpoint for atomic, distributed rate limits. Missing/unreachable Redis fails closed with 503; in-memory fallback is development-only. `/api/healthz` is liveness and `/api/ready` checks Redis plus cloud dependencies. Authentication is Supabase Auth (Google OAuth + email/password + PKCE recovery). Configure the Supabase Auth providers and redirect allow-list before enabling sign-in. Firebase is not part of the active app authentication or data path.
 
 ## Architecture
 
@@ -83,14 +83,12 @@ See [`.env.example`](.env.example) for the full list with descriptions. Key vari
 │  └── Static dist/ serving (production)                  │
 └───────┬───────────────────────┬─────────────────────────┘
         │                       │
-┌────────────────┐      ┌────────────────────────────┐
-│  Supabase      │      │  Firebase                  │
-│  Postgres +    │      │  Authentication only       │
-│  Storage       │      │                            │
-│  profiles,     │      │  Verified ID tokens        │
-│  posts, media, │      │                            │
-│  feature data  │      │                            │
-└────────────────┘      └────────────────────────────┘
+┌───────────────────────────────────────────────────────┐
+│  Supabase                                              │
+│  ├── Auth (email/password, Google OAuth, PKCE)         │
+│  ├── Postgres + Storage                                │
+│  └── Canonical Auth UUIDs for application ownership    │
+└───────────────────────────────────────────────────────┘
 ```
 
 **Data flow:** IndexedDB stores guest data, drafts and other device-local records. The browser uses Supabase Auth sessions and sends Supabase access tokens to the API. The API verifies tokens through Supabase Auth and uses the returned Supabase UUID as the application identity; there is no Firebase identity map or shadow-user provisioning in the active request path. Supabase Postgres/Storage hold supported cloud-backed profile and feature data. Collaborative features remain feature-gated, and not every local record syncs to the cloud. Real two-account staging and production authorization checks remain outstanding.

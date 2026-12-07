@@ -372,7 +372,7 @@ export function SettingsPage() {
                 <Users className="w-5 h-5 text-primary" /> Discover people
               </h2>
               <p className="text-sm text-muted-foreground mt-1">
-                Find people by shared topics, phone contacts or Google contacts. Contact matching remains optional and keeps its existing consent steps.
+                Find people through shared topics and available profile discovery. Phone and Gmail matching are temporarily paused while a secure cross-account matching service is implemented.
               </p>
             </div>
             <Card>
