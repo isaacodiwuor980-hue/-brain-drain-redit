@@ -156,6 +156,26 @@ export async function listSharedStories(
   return stories.filter((story) => story.expiresAt > Date.now());
 }
 
+async function queueUnpublishedStoryMedia(paths: string[], token: string): Promise<void> {
+  const unique = [...new Set(paths)];
+  if (!unique.length) return;
+
+  try {
+    // This route accepts only registered uploads not yet attached to a Story.
+    // It queues durable cleanup; Storage deletion is performed by the worker.
+    await api.request<unknown>("/api/stories/media", {
+      method: "DELETE",
+      headers: authHeaders(token),
+      body: JSON.stringify({ paths: unique }),
+      timeoutMs: 10_000,
+      retries: 0,
+    });
+  } catch {
+    // The registry's 24-hour orphan sweep remains the recovery path if this
+    // best-effort early cleanup request is unavailable.
+  }
+}
+
 export async function createSharedStory(
   input: Pick<Story, "id" | "type"> & {
     content?: string;
@@ -173,12 +193,23 @@ export async function createSharedStory(
     throw new Error("A Story needs text or at least one attachment.");
   }
   const attachments: StoryAttachment[] = [];
-  for (const attachment of incomingAttachments) {
-    if (["image", "video", "file"].includes(attachment.kind)) {
-      attachments.push(await uploadMedia(attachment, token));
-    } else {
-      attachments.push(attachment);
+  const uploadedMediaPaths: string[] = [];
+  try {
+    for (const attachment of incomingAttachments) {
+      if (["image", "video", "file"].includes(attachment.kind)) {
+        const uploaded = await uploadMedia(attachment, token);
+        attachments.push(uploaded);
+        uploadedMediaPaths.push(uploaded.url);
+      } else {
+        attachments.push(attachment);
+      }
     }
+  } catch (error) {
+    // Only these uploads are known to be unpublished: the Story publication
+    // request has not started. Never run this cleanup after POST /api/stories,
+    // because a lost response may mean the database commit already succeeded.
+    await queueUnpublishedStoryMedia(uploadedMediaPaths, token);
+    throw error;
   }
 
   // Never automatically retry this POST. A timeout can occur after the server
