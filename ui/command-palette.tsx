@@ -3,7 +3,6 @@ import { useLocation } from "wouter";
 import {
   Search,
   BrainCircuit,
-  Hash,
   CornerDownLeft,
   Home,
   Library,
@@ -15,11 +14,11 @@ import {
   Bell,
 } from "lucide-react";
 import { useDatabase } from "@/hooks/use-database";
-import { useTopics } from "@/hooks/use-topics";
+import { useCommunities } from "@/hooks/use-communities";
 import { cn } from "@/lib/utils";
 
 /**
- * CommandPalette — ⌘K / "/" instant search across brains, topics and routes.
+ * CommandPalette — ⌘K / "/" instant search across brains, Circles and routes.
  *
  * PHASE 3 (competitive edge): Reddit/Quora make you navigate to a search page,
  * pick a tab, then scroll. Here the whole workspace is one keystroke away and
@@ -28,11 +27,11 @@ import { cn } from "@/lib/utils";
  *
  * Loaded lazily (see AppShell) so it never touches the first-paint bundle, and
  * it reads from the already-cached TanStack queries — opening it is instant
- * and works fully offline for brains/topics stored in IndexedDB.
+ * and works with the account-scoped Circles catalog and brain library.
  */
 interface Item {
   id: string;
-  kind: "brain" | "topic" | "route";
+  kind: "brain" | "route";
   label: string;
   hint?: string;
   href?: string;
@@ -42,9 +41,8 @@ interface Item {
 const ROUTES: Array<{ label: string; href: string; icon: typeof Home }> = [
   { label: "Home feed", href: "/", icon: Home },
   { label: "Brains library", href: "/library", icon: Library },
-  { label: "Topics", href: "/topics", icon: Compass },
   { label: "Pathways", href: "/missions", icon: Rocket },
-  { label: "Community", href: "/community", icon: Users },
+  { label: "Circles", href: "/community", icon: Users },
   { label: "Messages", href: "/messages", icon: MessageSquare },
   { label: "Notifications", href: "/notifications", icon: Bell },
   { label: "Settings", href: "/settings", icon: Settings },
@@ -76,7 +74,7 @@ export function CommandPalette({
 }) {
   const [, setLocation] = useLocation();
   const { brains } = useDatabase();
-  const { topics } = useTopics();
+  const { communities } = useCommunities();
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -93,12 +91,12 @@ export function CommandPalette({
         else setLocation("/library");
       },
     }));
-    const topicItems: Item[] = topics.map((t) => ({
-      id: `topic:${t.id}`,
-      kind: "topic",
-      label: `#${t.name}`,
-      hint: t.description,
-      href: `/topics/${t.id}`,
+    const circleItems: Item[] = communities.map((circle) => ({
+      id: `circle:${circle.id}`,
+      kind: "route",
+      label: circle.name,
+      hint: `Circle · ${circle.description}`,
+      href: `/community?q=${encodeURIComponent(circle.name)}`,
     }));
     const routeItems: Item[] = ROUTES.map((r) => ({
       id: `route:${r.href}`,
@@ -106,8 +104,8 @@ export function CommandPalette({
       label: r.label,
       href: r.href,
     }));
-    return [...brainItems, ...topicItems, ...routeItems];
-  }, [brains, topics, onOpenBrain, setLocation]);
+    return [...brainItems, ...circleItems, ...routeItems];
+  }, [brains, communities, onOpenBrain, setLocation]);
 
   const filtered = useMemo(() => {
     const q = query.trim();
@@ -185,8 +183,8 @@ export function CommandPalette({
               setQuery(e.target.value);
               setActiveIndex(0);
             }}
-            placeholder="Search brains, topics, pages…"
-            aria-label="Search brains, topics and pages"
+            placeholder="Search brains, Circles, pages…"
+            aria-label="Search brains, Circles and pages"
             aria-controls="command-palette-results"
             aria-activedescendant={filtered[activeIndex] ? `cmd-${filtered[activeIndex].id}` : undefined}
             className="h-12 w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
@@ -203,7 +201,7 @@ export function CommandPalette({
             </p>
           ) : (
             filtered.map((item, index) => {
-              const Icon = item.kind === "brain" ? BrainCircuit : item.kind === "topic" ? Hash : Compass;
+              const Icon = item.kind === "brain" ? BrainCircuit : Compass;
               const isActive = index === activeIndex;
               return (
                 <button
@@ -236,7 +234,7 @@ export function CommandPalette({
           <span>↑↓ navigate</span>
           <span>↵ open</span>
           <span>esc close</span>
-          <span className="ml-auto">{brains.length} brains · {topics.length} topics</span>
+          <span className="ml-auto">{brains.length} brains · {communities.length} Circles</span>
         </div>
       </div>
     </div>
