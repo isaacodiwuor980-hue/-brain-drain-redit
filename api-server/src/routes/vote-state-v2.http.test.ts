@@ -198,7 +198,7 @@ describe("versioned weighted vote API (mocked Supabase HTTP boundary)", () => {
     expect(state.rpc).not.toHaveBeenCalled();
   });
 
-  it("requires verified Firebase authentication and an identity mapping", async () => {
+  it("requires verified Supabase authentication and an identity mapping", async () => {
     expect((await request("GET", "posts", "post-1", "")).response.status).toBe(401);
     expect((await request("GET", "posts", "post-1", "unknown")).response.status).toBe(403);
     expect(state.rpc).not.toHaveBeenCalled();
@@ -261,7 +261,7 @@ describe("versioned weighted vote API (mocked Supabase HTTP boundary)", () => {
     expect(body.reaction).toBeNull();
   });
 
-  it("requires a Firebase sign-in within the last five minutes for vote writes", async () => {
+  it("requires a Supabase sign-in within the last five minutes for vote writes", async () => {
     const now = Math.floor(Date.now() / 1000);
 
     const stale = await request("POST", "posts", "post-1", "alice", {
