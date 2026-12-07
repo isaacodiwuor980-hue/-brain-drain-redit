@@ -2,7 +2,7 @@
 
 > **Release status:** This branch includes temporary privacy and data-safety pauses. Local saves are not automatically backed up or synced; library, publication and other features may be unavailable. Do not run production migrations, the backup script or deployment instructions without reviewing `LAUNCH_REMEDIATION_EXECUTION_PLAN.md`, live schema compatibility and the exact operational effects. Local test success is not production verification.
 
-> A human knowledge engine where people structure and exchange reasoning. Local-first PWA (IndexedDB) with Firebase Authentication and a Supabase-backed application data API.
+> A human knowledge engine where people structure and exchange reasoning. Local-first PWA (IndexedDB) with Supabase Auth and a Supabase-backed application data API.
 
 ## Quick Start
 
@@ -56,10 +56,12 @@ See [`.env.example`](.env.example) for the full list with descriptions. Key vari
 - `PORT` — server port (default 3000)
 - `NODE_ENV` — MUST be `production` for the server to serve the built bundle
 - `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` — cloud sync (optional; app runs local-only without)
-- `FIREBASE_PROJECT_ID` — auth token verification
+- `SUPABASE_PUBLISHABLE_KEY` — API-side Supabase Auth user verification
+- `VITE_SUPABASE_URL` + `VITE_SUPABASE_PUBLISHABLE_KEY` — browser authentication
+- `VITE_GOOGLE_OAUTH_CLIENT_ID` — optional separate Google Contacts permission
 - `CORS_ORIGIN` — comma-separated allowed origins
 - `MAINTENANCE_MODE` — `true` returns 503 on all routes except health
-- `REDIS_URL` — required in production; all API instances must use the same shared Redis endpoint for atomic, distributed rate limits. Missing/unreachable Redis fails closed with 503; in-memory fallback is development-only. `/api/healthz` is liveness and `/api/ready` checks Redis plus cloud dependencies. Authentication is Firebase (Google popup + email/password); the unused email-OTP scaffolding was removed.
+- `REDIS_URL` — required in production; all API instances must use the same shared Redis endpoint for atomic, distributed rate limits. Missing/unreachable Redis fails closed with 503; in-memory fallback is development-only. `/api/healthz` is liveness and `/api/ready` checks Redis plus cloud dependencies. Authentication is Supabase Auth (Google OAuth + email/password + PKCE recovery). Configure the Supabase Auth providers and redirect allow-list before enabling sign-in.
 
 ## Architecture
 
@@ -69,7 +71,7 @@ See [`.env.example`](.env.example) for the full list with descriptions. Key vari
 │  ├── React 19 + wouter + TanStack Query                 │
 │  ├── IndexedDB (17 stores, local-first)                 │
 │  ├── Service Worker (offline shell + cache-first)       │
-│  └── Firebase Auth (Google popup + guest)               │
+│  └── Supabase Auth (Google OAuth + email/password)               │
 └───────────────┬─────────────────────────────────────────┘
                 │ HTTPS
 ┌───────────────▼─────────────────────────────────────────┐
@@ -91,7 +93,7 @@ See [`.env.example`](.env.example) for the full list with descriptions. Key vari
 └────────────────┘      └────────────────────────────┘
 ```
 
-**Data flow:** IndexedDB stores guest data, drafts and other device-local records. The API server uses Firebase Authentication tokens to authenticate callers and Supabase Postgres/Storage for supported cloud-backed profile and feature data. Firebase Firestore is not the active profile or application-data backend. Collaborative features remain feature-gated, and not every local record syncs to the cloud. Staging checks do not establish production identity mappings, account isolation, or cloud persistence for every feature.
+**Data flow:** IndexedDB stores guest data, drafts and other device-local records. The browser uses Supabase Auth sessions and sends Supabase access tokens to the API. The API verifies tokens through Supabase Auth and uses the returned Supabase UUID as the application identity; there is no Firebase identity map or shadow-user provisioning in the active request path. Supabase Postgres/Storage hold supported cloud-backed profile and feature data. Collaborative features remain feature-gated, and not every local record syncs to the cloud. Real two-account staging and production authorization checks remain outstanding.
 
 ## Testing
 
@@ -110,12 +112,12 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) for the step-by-step go-live guide.
 Small habits that prevent 90% of the incidents this app has ever had:
 
 - **Never bypass the gates.** `npm run typecheck && npm test && npm run build` must pass before every commit. The smoke (`scripts/feature-smoke-test.ts`) and stress (`scripts/backend-stress.mjs`) suites run against a live server after deploy.
-- **Keep the first-load budget.** The eager chunk graph is ~193 KB gzip (~3.9 s on Slow 3G). New heavy libraries (firebase, d3, charts) must stay inside lazy route chunks — check `dist/index.html` after adding a dependency; if a new big chunk appears there, fix `manualChunks` in `vite.config.ts`.
+- **Keep the first-load budget.** The eager chunk graph is ~193 KB gzip (~3.9 s on Slow 3G). New heavy libraries (Supabase Auth client, d3, charts) must stay inside lazy route chunks — check `dist/index.html` after adding a dependency; if a new big chunk appears there, fix `manualChunks` in `vite.config.ts`.
 - **Server changes**: read PORT from env, never crash on a bad request (the `uncaughtException`/`unhandledRejection` handlers + the central error middleware in `api-server/src/app.ts` exist for this — don't remove them), and mount new middleware BEFORE the SPA catch-all.
 - **New API routes** go in `api-server/src/routes/`, get zod validation + a rate-limit tier, and return JSON errors via the shared helpers (`lib/http-errors.ts`) — never leak stack traces.
 - **Local-first writes** must always succeed offline: wrap cloud sync in try/catch, log ONE compact line (`…deferred: <message>`), keep the IDB copy (see `hooks/use-social.ts` pattern).
 - **Never register a service worker** — stale SWs caused the historical "preview disappears / blank page" incidents. `/sw-killer.js` actively unregisters them; leave it in `index.html`.
-- **Restart recipe** (dev and prod are the same shape): `npm run build`, then `node dist/server.cjs`. Verify `curl localhost:3000/api/healthz` → 200 (liveness) and `curl localhost:3000/api/ready` → 200 (readiness; requires Firebase, Supabase identity mapping and Redis) before calling it deployed.
+- **Restart recipe** (dev and prod are the same shape): `npm run build`, then `node dist/server.cjs`. Verify `curl localhost:3000/api/healthz` → 200 (liveness) and `curl localhost:3000/api/ready` → 200 (readiness; requires Supabase Auth, Supabase data access and Redis) before calling it deployed.
 
 ## Operations
 

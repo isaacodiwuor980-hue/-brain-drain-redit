@@ -7,10 +7,10 @@
 - [ ] `.env` populated with production values (see `.env.example`)
 - [ ] `NODE_ENV=production` set
 - [ ] `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` set (or confirmed local-only)
-- [ ] `FIREBASE_PROJECT_ID` set
+- [ ] Supabase Auth configured for Email and Google as required
 - [ ] `CORS_ORIGIN` set to the production domain
 - [ ] Live schema/history reconciled; forward migration plan reviewed and individually approved (do not blindly apply `0001`)
-- [ ] Firestore rules deployed (`firebase deploy --only firestore:rules`)
+- [ ] Supabase Auth Site URL, exact redirect allow-list and email templates verified
 - [ ] DNS + SSL configured for the production domain
 
 ## Deploy to Render (recommended for quick launch)
@@ -124,7 +124,7 @@ curl http://localhost:3000/api/healthz
 
 ## Runtime dependencies
 
-Production requires a shared Redis service for distributed rate limiting. Set the same `REDIS_URL` on every API instance; missing or unreachable Redis causes rate-limited API routes to fail closed with HTTP 503. The in-memory fallback is development-only. Verify `/api/healthz` for liveness and `/api/ready` for dependency readiness before sending traffic. The readiness endpoint checks Firebase configuration, Supabase and identity-map reachability, and Redis; it is not a substitute for full integration or recovery tests.
+Production requires a shared Redis service for distributed rate limiting. Set the same `REDIS_URL` on every API instance; missing or unreachable Redis causes rate-limited API routes to fail closed with HTTP 503. The in-memory fallback is development-only. Verify `/api/healthz` for liveness and `/api/ready` for dependency readiness before sending traffic. The readiness endpoint checks Supabase Auth, Supabase Postgres and Redis; it is not a substitute for full integration or recovery tests.
 
 ## Database changes and recovery (Supabase)
 
@@ -138,7 +138,7 @@ The repository backup helper now requires `BACKUP_AGE_RECIPIENT` and the `age` u
 # 1. Health
 curl -sf https://your-domain.com/api/healthz | jq
 
-# 2. Readiness (requires Firebase, Supabase identity mapping and shared Redis)
+# 2. Readiness (requires Supabase Auth, Supabase data access and shared Redis)
 curl -sf https://your-domain.com/api/ready | jq
 
 # 3. All routes return 200

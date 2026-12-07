@@ -24,7 +24,7 @@ Configure alerts for:
 
 1. **Acknowledge** the alert within 5 minutes.
 2. **Check liveness and readiness:** `curl -sf https://domain.com/api/healthz` and `curl -sf https://domain.com/api/ready`.
-   - If liveness is 200 but readiness is 503, inspect the readiness checks (Firebase, Supabase, identity map and Redis).
+   - If liveness is 200 but readiness is 503, inspect the readiness checks (Supabase Auth, Supabase Postgres and Redis).
    - If liveness is non-200 or times out, SSH into the server.
 3. **Check processes:**
    ```bash
@@ -100,9 +100,10 @@ Configure alerts for:
 - **Cause:** `SUPABASE_SERVICE_ROLE_KEY` is wrong or expired.
 - **Fix:** Regenerate in Supabase dashboard → Settings → API → service_role key. Update `.env`, restart.
 
-### Failure: "Firebase token verification failed"
-- **Cause:** `FIREBASE_PROJECT_ID` mismatch or token from wrong project.
-- **Fix:** Verify `FIREBASE_PROJECT_ID` in `.env` matches the Firebase project in `firebase-applet-config.json`.
+### Failure: Supabase Auth token verification fails
+- **Cause:** missing, expired or invalid Supabase access token (401), a Supabase Auth outage (502), or API project configuration mismatch (500).
+- **Check:** Ensure the browser and API use the same Supabase project URL. Verify `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`.
+- **Fix:** Refresh the Supabase session or sign in again; check Auth availability. Never log or share access tokens.
 
 ### Failure: Rate limit (429) on legitimate traffic
 - **Cause:** `RATE_LIMIT_MAX` too low for the traffic level.
@@ -139,7 +140,7 @@ bash scripts/deploy.sh
 
 ### PostgreSQL-only encrypted backup
 
-The script `scripts/backup-supabase.sh` requires `SUPABASE_DB_URL`, `BACKUP_AGE_RECIPIENT`, `pg_dump`, `pg_restore`, `age` and `python3`. It creates a custom-format PostgreSQL dump, validates its archive listing, encrypts it with age and retains existing backups. It does not include Supabase Storage objects, Firebase Auth/Firestore, Edge Functions, project settings, secrets, deployment config or prove restoration.
+The script `scripts/backup-supabase.sh` requires `SUPABASE_DB_URL`, `BACKUP_AGE_RECIPIENT`, `pg_dump`, `pg_restore`, `age` and `python3`. It creates a custom-format PostgreSQL dump, validates its archive listing, encrypts it with age and retains existing backups. It does not include Supabase Storage objects, Supabase Auth user/session records, Edge Functions, project settings, secrets, deployment config or prove restoration.
 
 Only after exact-target approval, execute it from a controlled host with the database URL and age recipient supplied through a secure environment/secret manager—not command history, chat or logs:
 
@@ -153,7 +154,7 @@ Verify the encrypted archive file's custody, permissions, timestamp, size and ch
 
 A restore test must use a separately approved, isolated destination. **Never restore over the current production database to test a backup.** Decrypt only in a protected temporary directory using the separately held age identity, ensure the output filesystem is encrypted and access-restricted, then use `pg_restore` against the isolated database. Compare schema, constraints, indexes, functions, grants, migration history and synthetic workflows. Record aggregate outcomes and cleanup/retention; do not expose user rows or credentials.
 
-The database archive is only one recovery component. Separately inventory Storage objects, Firebase Auth/Firestore if used, Edge Functions, project settings, secrets, app/deployment config and scheduled jobs. A database-only restore is not a complete application recovery.
+The database archive is only one recovery component. Separately inventory Storage objects and Supabase Auth users/sessions, Edge Functions, project settings, secrets, app/deployment config and scheduled jobs. A database-only restore is not a complete application recovery.
 
 See `BACKUP_AND_RESTORE_REVIEW.md` and `RECOVERY_VERIFICATION_PROPOSAL.md`. Until an isolated restore drill and external-service recovery are verified, mark recovery **unverified** and do not run live migrations, destructive SQL or production deployment.
 
@@ -198,8 +199,8 @@ A future Brain sync release requires a reviewed full-schema mapping, server-issu
 - **On-call:** [PagerDuty URL]
 
 
-## Brain identity mapping integration — rollout blocker
+## Historical Firebase identity-mapping design — superseded
 
-Local code now requires the `0007` `user_identity_map` mapping for protected brain list, private read, save and delete operations; save passes the mapped UUID to the `0005` RPC. Unmapped subjects fail closed and identity lookup outages return 503. Public reads remain available without a mapping. **Do not deploy this code until** the deployed schema and both migrations are verified, mapping provisioning and recovery are reviewed, active users have verified mappings, and isolated staging tests pass for two users, no mapping, outages, existing data and concurrency. `0007`/`0005` have not been deployed by this work. This changes previous behavior for users without mappings and can block them from their cloud data. Never create mappings by guessing email or treating a Firebase subject as a Supabase UUID.
+This section is historical only. The Supabase-Auth-only branch uses the verified Supabase Auth UUID directly as the application identity; active API requests no longer query `user_identity_map` or provision Firebase-linked shadow users. Historical tables and migrations are deliberately retained until production schema, ledger, rows, grants and backup/restore state are verified. Do not drop or alter production identity-map objects based on the code migration alone.
 
 Roll back API code only after assessing the prior version's ownership and non-atomic write risks; do not drop mapping rows or database functions without a reviewed backup and explicit authorization. Preserve local data and expose failures to users. See `PRODUCTION_READINESS_ROADMAP.md` and `NEXT_SESSION_STAGING_CHECKLIST.md`.

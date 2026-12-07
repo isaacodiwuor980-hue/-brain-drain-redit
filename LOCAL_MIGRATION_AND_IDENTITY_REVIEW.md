@@ -1,3 +1,18 @@
+# Current architecture update — December 7, 2026
+
+The Firebase Auth architecture described in the historical review below has been superseded by `work/supabase-auth-only-2026-12-07`.
+
+- Supabase Auth is now the intended sole provider for signup, sessions, OAuth, email/password and recovery.
+- API access tokens are verified with Supabase Auth. Verified Supabase UUIDs are the canonical application IDs.
+- Active application requests no longer use Firebase subjects, query `user_identity_map` or provision Firebase-linked Supabase shadow accounts.
+- Historical identity-map tables, provisioning functions and migrations remain for audit. Do not drop or alter them in production without read-only catalog, migration-ledger, row-count, grant and backup/restore verification.
+- Staging previously had zero Auth users, identity-map rows and profiles. Production introspection timed out; production account/schema state remains unknown.
+- Shared feature gates remain off pending real two-account Supabase Auth integration tests.
+
+See `SUPABASE_AUTH_ONLY_MIGRATION.md` for the active design, provider setup and release gates. The sections below are historical audit evidence and not current migration instructions.
+
+---
+
 # Release branch update — 5 December 2026
 
 > **Current, verified status.** This section supersedes conflicting historical claims below. Older addenda remain for traceability; use this section and the dated 2026-12-05 audit notes for the current staging state.

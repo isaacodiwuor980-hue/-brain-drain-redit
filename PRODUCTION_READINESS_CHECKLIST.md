@@ -1,3 +1,20 @@
+# Current architecture update — December 7, 2026
+
+The active authentication migration branch is `work/supabase-auth-only-2026-12-07`. Supabase Auth is now the intended sole provider; the browser and API use verified Supabase UUIDs directly. Firebase SDK, active Firebase auth modules and configuration are being removed. Historical Firebase identity SQL and audit notes are retained and must not be dropped until production inventory and backup/restore are verified.
+
+Current release blockers:
+- Exact-head CI for the current auth branch must pass.
+- Two real Supabase Auth staging accounts must prove signup, email confirmation, login, Google OAuth, logout, session refresh, password recovery, account switching and cross-account API isolation.
+- Supabase Auth browser PKCE and email/OAuth redirect flows need live staging verification.
+- Production schema, migration ledger, RLS, grants and compatibility remain unverified; production SQL inspection timed out.
+- Backup/off-site Storage object backup and isolated restore drill have not been performed.
+- Netlify frontend, separate API hosting, API origin, domain and deployment environment are not verified.
+- Shared posts/comments/votes, Stories, messaging, Circles, habits, Following and live TSRG remain disabled.
+
+Use `SUPABASE_AUTH_ONLY_MIGRATION.md` for the active architecture and required environment. Older Firebase provisioning and mapping sections below are historical release evidence, not current implementation instructions.
+
+---
+
 # Production readiness — prioritized working checklist
 
 Status: **not production-ready**. This is a current-branch checklist, not a deployment or live-security attestation. `FEED_PROGRESS_LOG.md`, `BRAIN_SYNC_EXPERIMENT.md`, `IDENTITY_PROVISIONING_DESIGN.md` and `IDENTITY_VOTE_TSRG_MIGRATION_REQUIREMENTS.md` contain detailed evidence and limitations. Historical documents may describe superseded behavior.

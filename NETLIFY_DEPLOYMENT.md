@@ -5,9 +5,9 @@ Status: **Netlify build configuration prepared; no Netlify site has been connect
 ## Required deployment architecture
 
 - **Netlify:** hosts the browser application from `dist-netlify/`.
-- **Node API service:** runs this repository's Express server, including `/api/*`, Firebase token verification, Supabase data access and rate limiting.
+- **Node API service:** runs this repository's Express server, including `/api/*`, Supabase Auth token verification, Supabase data access and rate limiting.
 - **Supabase:** remains the application-data database and Storage provider.
-- **Firebase:** remains the authentication provider.
+- **Supabase Auth:** sole application authentication provider.
 - **Redis:** remains required by production API rate limiting.
 
 Do not point the browser at Netlify's origin for API calls. A cloud-enabled Netlify build fails unless `VITE_API_BASE_URL` is set to the HTTPS origin of the separately deployed Express API. The build script refuses a missing, non-HTTPS, or path-qualified API URL. `VITE_LOCAL_ONLY=true` is permitted only for an explicitly offline/demo site; it is not a production cloud deployment.
@@ -38,7 +38,7 @@ Add these non-secret build variables in the Netlify site's production build envi
 | `VITE_LOCAL_ONLY` | `false` |
 | `BASE_PATH` | `/` |
 
-Netlify reads variables from its build environment; do not assume the repository's local `.env` file is loaded in the Netlify build. `VITE_API_BASE_URL` is public and compiled into the client bundle. Never put Supabase service-role credentials, Firebase Admin credentials, Redis credentials, cleanup secrets or database URLs in any `VITE_*` variable.
+Netlify reads variables from its build environment; do not assume the repository's local `.env` file is loaded in the Netlify build. `VITE_API_BASE_URL` is public and compiled into the client bundle. Never put Supabase service-role credentials, Redis credentials, cleanup secrets or database URLs in any `VITE_*` variable.
 
 Set distinct values for deploy previews only after there is a verified preview API and the API's CORS allowlist includes the exact preview origin(s). Do not use a wildcard origin as a shortcut.
 
@@ -57,8 +57,7 @@ Set the required backend-only environment variables using the actual provider's 
 - `PORT` (provider-injected)
 - `SUPABASE_URL`
 - `SUPABASE_SERVICE_ROLE_KEY`
-- `FIREBASE_PROJECT_ID`
-- `FIREBASE_CHECK_REVOKED=true`
+- `SUPABASE_PUBLISHABLE_KEY`
 - `REDIS_URL` (shared Redis endpoint)
 - `TRUST_PROXY=1` when the host is behind one trusted reverse-proxy hop
 - `CORS_ORIGIN` containing the exact Netlify production site origin and any approved custom domain
@@ -70,7 +69,7 @@ Keep all cloud feature flags at their reviewed default-off state. Identity provi
 Before declaring the public site ready:
 
 1. Verify the deployed API commit matches the Netlify frontend commit and that `GET /api/healthz` succeeds.
-2. Verify `GET /api/ready` reports the required Firebase, Supabase and Redis checks healthy. A health endpoint alone is not proof of identity ownership or recovery.
+2. Verify `GET /api/ready` reports the Supabase Auth, Supabase data and Redis checks healthy. A health endpoint alone is not proof of identity ownership or recovery.
 3. Check the Netlify site has the expected HTTPS origin and the backend CORS allowlist contains that exact origin.
 4. Test a browser deep link, sign-in, an intentionally unmapped test identity, account switch, feed/API read, and disabled-feature responses. Use synthetic identities only.
 5. Verify API errors remain JSON (not the SPA HTML), that the public site does not contain `server.cjs`, source maps or secrets, and that private data is not exposed.
@@ -78,4 +77,4 @@ Before declaring the public site ready:
 
 ## Known items that still prevent a production-ready declaration
 
-The connected Netlify site, its production branch, custom domain, API origin and deployment history are not visible through the available connection. The repository does not contain a verified existing production API host URL. Production Supabase schema/grants/recovery remain unverified, staging contains no Firebase test users or identity mappings, and the latest release-head CI must pass before merge. Do not replace these unknowns with guessed domains, secrets, site IDs or deployment success claims.
+The connected Netlify site, its production branch, custom domain, API origin and deployment history are not visible through the available connection. The repository does not contain a verified existing production API host URL. Production Supabase schema/grants/recovery remain unverified, staging contains no real Supabase Auth test users or verified two-account tests, and the latest release-head CI must pass before merge. Do not replace these unknowns with guessed domains, secrets, site IDs or deployment success claims.
