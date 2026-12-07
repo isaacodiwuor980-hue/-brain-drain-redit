@@ -159,3 +159,49 @@ Current review target: open draft PR #18 against `arena/7af7488e-brain-drain-red
 - The notice clarifies that Firebase authentication alone does not unlock shared Supabase data, no self-service recovery/linking flow is available yet, no account ownership is inferred from email, and local browser data is not deleted by the notice.
 - Notice state is cleared when the current session resolves to a mapped profile or changes account/signs out. Mocked regression tests cover unmapped state and account-switch clearing; route tests cover the new response code.
 - This is fail-closed UX, **not identity provisioning**. Real account ownership proof, account linking/recovery, two-account staging tests and production schema/grant verification remain release blockers.
+
+
+## 2026-12-07 — staging release migrations applied and verified
+
+The seven reviewed release migrations were applied sequentially to **BRAIN-DRAIN-STAGING only** after read-only preflight checks. No production database was targeted.
+
+- Applied: `0058_atomic_mentorship_lifecycle`, `0059_idempotent_onboarding_operations`, `0060_atomic_conversation_history_authorization`, `0061_revoke_legacy_brain_snapshot_writer`, `0062_atomic_conversation_list_and_dm_creation`, `0063_reassert_weighted_vote_legacy_revocations`, and `0064_revoke_direct_onboarding_writes`.
+- Preflight: no duplicate open mentor/mentee/expert pairs; `user_follows.follower_id` and `following_id` are UUID; required onboarding, expert, conversation and message columns/functions exist.
+- Post-apply ledger check: all seven named migration records exist.
+- Effective grants verified: `service_role` can execute the new mentorship, onboarding-v2, conversation list/create/history/send RPCs. Legacy Brain writer, onboarding-v1 writer, weighted-vote preview and direct tiered-vote table access are no longer executable/readable by `service_role`. Direct service-role SELECT on conversations/messages and direct UPDATE on onboarding are revoked; onboarding service-role SELECT remains for the current API read path.
+- New receipt tables contain zero rows. Identity map remains empty. All 19 server feature flags remain false.
+- This validates staging schema compatibility and effective privileges. It does not prove real Firebase token exchange, two-account isolation, concurrent HTTP behavior, old-client compatibility or production schema compatibility.
+
+## 2026-12-07 — backup plan and recovery gate
+
+The Supabase organization is on the **Free** plan. Supabase does not provide downloadable daily database backups for Free projects and PITR is not available on that plan. A production release therefore requires an operator-created, encrypted, off-site logical export and a successful restore into a separate disposable project before any production migration or launch.
+
+Suggested operator runbook (never commit connection strings, passwords or access tokens):
+
+```bash
+# Install Supabase CLI and Docker first.
+# Set PROD_DB_URL in the shell from the Supabase Connect panel/session pooler.
+umask 077
+mkdir -p ./private-backups/brain-drain-$(date -u +%Y%m%dT%H%M%SZ)
+cd ./private-backups/<timestamp>
+
+supabase db dump --db-url "$PROD_DB_URL" -f roles.sql --role-only
+supabase db dump --db-url "$PROD_DB_URL" -f schema.sql
+supabase db dump --db-url "$PROD_DB_URL" -f data.sql --use-copy --data-only -x "storage.buckets_vectors" -x "storage.vector_indexes"
+
+sha256sum roles.sql schema.sql data.sql > SHA256SUMS
+```
+
+Encrypt and upload the dump to an independent private storage destination; verify checksums after download. Back up Supabase Storage objects separately: database dumps contain Storage metadata, not the object bytes. Also preserve the migration history and separately inventory Auth provider settings, secrets, Edge Functions, scheduled jobs and DNS/API configuration.
+
+Restore the logical dump into a **new isolated project**, not over production, using the current Supabase backup/restore guide's single-transaction `psql` procedure. Validate table/row counts, constraints, RLS, grants, functions, triggers, Storage objects and application smoke tests. Preserve `supabase_migrations` history if moving projects. Record measured RPO/RTO and the restore evidence before release.
+
+Status: this runbook is documented only. No production dump was generated, no backup was downloaded, no restore was performed, and no off-site destination is configured. Production recovery remains a blocker.
+
+## 2026-12-07 — identity and feature-release boundary
+
+- `IDENTITY_PROVISIONING_RELEASE_APPROVED` remains hard-coded false. The staging identity map contains zero mappings and there are no real Firebase test accounts in staging. The 24-hour account-age and five-minute `auth_time` checks are necessary controls, but they do not replace a real signup/recovery proof and two-account integration test. Do not turn on provisioning or infer old-account ownership from email.
+- All 19 staging flags are false, including shared posts/comments/votes, messaging, Stories, Circles, habits, mentorship, following and every TSRG phase/live flag.
+- Live TSRG remains disabled. Current weighted agreement and ranking heuristics must not be presented as truth probabilities, expertise scores, or proven Sybil/brigading resistance.
+- Production database SQL/catalog and migration-list requests still time out. Its ledger, follow graph, grants, RLS, backup state and schema are unknown. No staging result may be promoted to production evidence.
+- Release status remains **NOT READY**. The staging migration/privilege blocker is closed for this staging project only; identity proof, production catalog, backup/restore, live end-to-end feature tests and rollout remain open.
