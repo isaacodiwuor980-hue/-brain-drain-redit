@@ -372,7 +372,7 @@ async function fetchTsrgFeedPage(
       }
     } catch {
       // Missing/invalid mapping means no personalization; ranking remains
-      // public and does not guess identity from the Firebase subject.
+      // public and does not infer identity from an unverified token subject.
       followedTopics = new Set();
     }
   }
