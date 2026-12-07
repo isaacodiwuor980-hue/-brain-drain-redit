@@ -335,11 +335,7 @@ export const supabaseAuth = {
   async signUpWithPassword(email: string, password: string, displayName: string): Promise<SupabaseAuthSession | null> {
     const { verifier, challenge } = await createPkcePair();
     try { window.sessionStorage.setItem(PKCE_KEY, verifier); } catch { /* no storage */ }
-    const query = new URLSearchParams({
-      redirect_to: callbackUrl(),
-      code_challenge: challenge,
-      code_challenge_method: "s256",
-    });
+    const query = new URLSearchParams({ redirect_to: callbackUrl() });
     try {
       const value = await request<unknown>(`signup?${query.toString()}`, {
         method: "POST",
@@ -347,6 +343,8 @@ export const supabaseAuth = {
           email: email.trim().toLowerCase(),
           password,
           data: { display_name: displayName.trim() },
+          code_challenge: challenge,
+          code_challenge_method: "s256",
         }),
       });
       const session = sessionFromResponse(value);

@@ -1,7 +1,9 @@
 /**
  * Verify Supabase access tokens against the Supabase Auth user endpoint.
- * The Auth API validates the JWT signature, issuer, expiry, revocation and
- * account status. We only accept the UUID returned by Auth itself.
+ * The Auth API validates the presented access token and returns the canonical
+ * user. Access-token revocation semantics remain bounded by Supabase JWT
+ * lifetime; sensitive operations need explicit session checks if immediate
+ * revocation is a requirement. We only accept the UUID returned by Auth itself.
  */
 import { config } from "./config";
 

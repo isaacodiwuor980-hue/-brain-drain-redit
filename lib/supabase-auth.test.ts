@@ -57,6 +57,23 @@ describe("Supabase Auth PKCE lifecycle", () => {
     );
   });
 
+  it("sends email signup PKCE challenge in the JSON body", async () => {
+    const userResponse = new Response(JSON.stringify({ id: alice, email: "alice@example.test", user_metadata: { display_name: "Alice" } }), { status: 200, headers: { "content-type": "application/json" } });
+    const fetchMock = vi.fn().mockResolvedValue(userResponse);
+    vi.stubGlobal("fetch", fetchMock);
+    const { supabaseAuth } = await import("./supabase-auth");
+    const result = await supabaseAuth.signUpWithPassword("alice@example.test", "a-long-test-password", "Alice");
+    expect(result).toBeNull();
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const requestUrl = new URL(url);
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    expect(requestUrl.pathname).toBe("/auth/v1/signup");
+    expect(requestUrl.searchParams.get("redirect_to")).toBeTruthy();
+    expect(requestUrl.searchParams.has("code_challenge")).toBe(false);
+    expect(body).toMatchObject({ email: "alice@example.test", password: "a-long-test-password", data: { display_name: "Alice" }, code_challenge_method: "s256" });
+    expect(body.code_challenge).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(sessionStorage.getItem("brain-drain.supabase.pkce.v1")).toMatch(/^[A-Za-z0-9_-]{64}$/);
+  });
   it("sends a PKCE challenge with the password reset request", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
