@@ -1,8 +1,10 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { Story, StoryAttachment } from "@/lib/types";
 import {
+  canAddStoryAttachment,
   hasStoryPayload,
   safeStoryLink,
+  STORY_ATTACHMENT_LIMIT,
   storyFileKind,
   storyPublicationType,
   STORY_TEXT_LIMIT,
@@ -111,6 +113,10 @@ export function StoriesBar() {
   const [saving, setSaving] = useState(false);
 
   const addFile = async (file: File) => {
+    if (!canAddStoryAttachment(attachments)) {
+      toast({ title: "Attachment limit reached", description: `A Story can contain at most ${STORY_ATTACHMENT_LIMIT} attachments.`, variant: "destructive" });
+      return;
+    }
     try {
       const kind = storyFileKind(file);
       let url = "";
@@ -486,14 +492,14 @@ export function StoriesBar() {
               </p>
             </div>
             <div className="space-y-3 rounded-xl border p-3">
-              <Label htmlFor="story-file">Attach a photo, PDF, or HTML file</Label>
+              <Label htmlFor="story-file">Attach a photo, PDF, or HTML file (up to ${STORY_ATTACHMENT_LIMIT})</Label>
               <Input id="story-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif,application/pdf,.pdf,text/html,.html,.htm" onChange={e => { const file = e.target.files?.[0]; if (file) void addFile(file); e.target.value = ""; }} />
               <p className="text-xs text-muted-foreground">Up to 1 MB each. HTML is displayed as text, not executed.</p>
               <Label htmlFor="story-link">Attach a link</Label>
-              <div className="flex gap-2"><Input id="story-link" value={linkInput} onChange={e => setLinkInput(e.target.value)} placeholder="https://example.com" /><Button type="button" variant="outline" onClick={() => { const url = safeStoryLink(linkInput); if (!url) { toast({ title: "Enter a valid HTTP or HTTPS link", variant: "destructive" }); return; } setAttachments(prev => [...prev, { id: crypto.randomUUID(), kind: "link", url, name: url, createdAt: Date.now() }]); setLinkInput(""); }}>Add</Button></div>
+              <div className="flex gap-2"><Input id="story-link" value={linkInput} onChange={e => setLinkInput(e.target.value)} placeholder="https://example.com" /><Button type="button" variant="outline" disabled={!canAddStoryAttachment(attachments)} onClick={() => { const url = safeStoryLink(linkInput); if (!url) { toast({ title: "Enter a valid HTTP or HTTPS link", variant: "destructive" }); return; } setAttachments(prev => [...prev, { id: crypto.randomUUID(), kind: "link", url, name: url, createdAt: Date.now() }]); setLinkInput(""); }}>Add</Button></div>
               <Label htmlFor="story-extra">Attach text</Label>
               <textarea id="story-extra" value={extraText} maxLength={STORY_TEXT_LIMIT} onChange={e => setExtraText(e.target.value)} rows={3} className="w-full rounded-md border bg-background p-2 text-sm" />
-              <Button type="button" variant="outline" size="sm" disabled={!extraText.trim()} onClick={() => { setAttachments(prev => [...prev, { id: crypto.randomUUID(), kind: "text", url: "", html: extraText.trim(), name: "Text", createdAt: Date.now() }]); setExtraText(""); }}>Add text</Button>
+              <Button type="button" variant="outline" size="sm" disabled={!extraText.trim() || !canAddStoryAttachment(attachments)} onClick={() => { setAttachments(prev => [...prev, { id: crypto.randomUUID(), kind: "text", url: "", html: extraText.trim(), name: "Text", createdAt: Date.now() }]); setExtraText(""); }}>Add text</Button>
               {attachments.map(a => <div key={a.id} className="flex items-center gap-2 text-xs"><span className="flex-1 truncate">{a.kind}: {a.name}</span><Button type="button" variant="ghost" size="sm" aria-label={`Remove ${a.name || a.kind}`} onClick={() => setAttachments(prev => prev.filter(item => item.id !== a.id))}>Remove</Button></div>)}
             </div>
             <div className="space-y-2">
