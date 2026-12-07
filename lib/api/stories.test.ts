@@ -66,14 +66,14 @@ describe("Supabase shared Stories client", () => {
   it("uploads media as raw bytes and creates the Story only after all uploads are confirmed", async () => {
     const path = "00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002.png";
     mock.request.mockResolvedValue({ path, mimeType: "image/png", sizeBytes: 8 });
-    mock.post.mockResolvedValue({ story: { ...story, attachments: [{
+    mock.post.mockResolvedValue({ story: { ...story, type: "media", attachments: [{
       id: "attachment-1", kind: "image", url: "https://signed.example/story.png",
       mimeType: "image/png", sizeBytes: 8, createdAt: storyCreatedAt,
     }] } });
 
     const result = await createSharedStory({
       id: "story-1",
-      type: "note",
+      type: "media",
       content: "With a picture",
       attachments: [{
         id: "attachment-1",
@@ -83,11 +83,11 @@ describe("Supabase shared Stories client", () => {
         sizeBytes: 8,
         createdAt: 1796371200000,
       }],
-    }, "firebase-id-token");
+    }, "supabase-access-token");
 
     expect(mock.request).toHaveBeenCalledWith("/api/stories/media", expect.objectContaining({
       method: "POST",
-      headers: { Authorization: "Bearer firebase-id-token", "Content-Type": "image/png" },
+      headers: { Authorization: "Bearer supabase-access-token", "Content-Type": "image/png" },
       retries: 0,
     }));
     expect(mock.post).toHaveBeenCalledWith("/api/stories", expect.objectContaining({
@@ -97,6 +97,33 @@ describe("Supabase shared Stories client", () => {
     expect(result.id).toBe("story-1");
   });
 
+  it("rejects empty and over-limit payloads before starting any media upload", async () => {
+    await expect(createSharedStory({
+      id: "empty-story",
+      type: "note",
+      content: "   ",
+      attachments: [],
+    }, "supabase-access-token")).rejects.toThrow("A Story needs text or at least one attachment.");
+    expect(mock.request).not.toHaveBeenCalled();
+    expect(mock.post).not.toHaveBeenCalled();
+
+    const tooMany = Array.from({ length: 11 }, (_, index) => ({
+      id: `attachment-${index}`,
+      kind: "text" as const,
+      url: "",
+      html: `text ${index}`,
+      createdAt: index + 1,
+    }));
+    await expect(createSharedStory({
+      id: "too-many-story",
+      type: "note",
+      content: "Too many attachments",
+      attachments: tooMany,
+    }, "supabase-access-token")).rejects.toThrow("at most 10 attachments");
+    expect(mock.request).not.toHaveBeenCalled();
+    expect(mock.post).not.toHaveBeenCalled();
+  });
+
   it("does not create a Story when upload fails and sends view marks with the caller token", async () => {
     mock.request.mockRejectedValue(new Error("upload failed"));
     await expect(createSharedStory({
@@ -104,15 +131,15 @@ describe("Supabase shared Stories client", () => {
         id: "attachment-2", kind: "image", url: "data:image/png;base64,iVBORw0KGgo=",
         mimeType: "image/png", sizeBytes: 8, createdAt: 1,
       }],
-    }, "firebase-id-token")).rejects.toThrow("upload failed");
+    }, "supabase-access-token")).rejects.toThrow("upload failed");
     expect(mock.post).not.toHaveBeenCalled();
 
     mock.post.mockResolvedValue({ storyId: "story-1", viewed: true });
-    await expect(markSharedStoryViewed("story-1", "firebase-id-token")).resolves.toBeUndefined();
+    await expect(markSharedStoryViewed("story-1", "supabase-access-token")).resolves.toBeUndefined();
     expect(mock.post).toHaveBeenCalledWith(
       "/api/stories/story-1/view",
       {},
-      expect.objectContaining({ headers: { Authorization: "Bearer firebase-id-token" } }),
+      expect.objectContaining({ headers: { Authorization: "Bearer supabase-access-token" } }),
     );
   });
 });
