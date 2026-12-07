@@ -33,7 +33,7 @@ import { formatDistanceToNow } from "date-fns";
 import { triggerHaptic } from "@/lib/device";
 import { Comment } from "@/lib/types";
 import { useWeightedCommentVote } from "@/hooks/use-weighted-post-vote";
-import { weightedPostVotingAvailable } from "@/lib/weighted-vote-availability";
+import { weightedCommentVotingAvailable } from "@/lib/weighted-vote-availability";
 import type { WeightedVoteDirection, WeightedVoteTier } from "@/lib/api/weighted-votes";
 import { useOnlineStatus } from "@/hooks/use-online-status";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -55,7 +55,7 @@ function CommentVoteControls({ commentId }: { commentId: string }) {
   const online = useOnlineStatus();
   const { user } = useAuth();
   const vote = useWeightedCommentVote(commentId, dialogOpen);
-  const gateEnabled = weightedPostVotingAvailable() && online === "online" && Boolean(user && !isGuestUser(user)) && !vote.isFetching;
+  const gateEnabled = weightedCommentVotingAvailable() && online === "online" && Boolean(user && !isGuestUser(user)) && !vote.isFetching;
   const current = vote.state?.reaction ?? null;
 
   const closeDialog = () => {
