@@ -21,6 +21,7 @@ vi.mock("./env", () => ({
 import {
   weightedCommentVotingAvailable,
   weightedPostVotingAvailable,
+  weightedVoteTargetAvailable,
 } from "./weighted-vote-availability";
 
 afterEach(() => {
@@ -60,5 +61,19 @@ describe("client weighted-vote availability gates", () => {
     expect(weightedCommentVotingAvailable()).toBe(true);
     state.sharedComments = false;
     expect(weightedPostVotingAvailable()).toBe(false);
+  });
+});
+
+
+describe("target-specific weighted-vote gate selection", () => {
+  it("routes post targets through the post gate and comment targets through the comment gate", () => {
+    state.sharedPosts = false;
+    expect(weightedVoteTargetAvailable("post")).toBe(false);
+    expect(weightedVoteTargetAvailable("comment")).toBe(true);
+
+    state.sharedPosts = true;
+    state.sharedComments = false;
+    expect(weightedVoteTargetAvailable("post")).toBe(true);
+    expect(weightedVoteTargetAvailable("comment")).toBe(false);
   });
 });
