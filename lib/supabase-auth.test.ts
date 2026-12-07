@@ -74,6 +74,44 @@ describe("Supabase Auth PKCE lifecycle", () => {
     });
   });
 
+
+  it("sends a PKCE challenge with the password reset request", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { supabaseAuth } = await import("./supabase-auth");
+    await supabaseAuth.resetPasswordForEmail("alice@example.test");
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const requestUrl = new URL(url);
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    const redirectTo = requestUrl.searchParams.get("redirect_to");
+    expect(requestUrl.pathname).toBe("/auth/v1/recover");
+    expect(new URL(redirectTo!).searchParams.get("flow")).toBe("recovery");
+    expect(body).toMatchObject({
+      email: "alice@example.test",
+      code_challenge_method: "s256",
+    });
+    expect(body.code_challenge).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(sessionStorage.getItem("brain-drain.supabase.pkce.v1")).toMatch(/^[A-Za-z0-9_-]{64}$/);
+  });
+
+  it("clears its one-time PKCE verifier if Supabase rejects the reset request", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ message: "rate limited" }), { status: 429 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { supabaseAuth } = await import("./supabase-auth");
+    await expect(supabaseAuth.resetPasswordForEmail("alice@example.test")).rejects.toThrow();
+    expect(sessionStorage.getItem("brain-drain.supabase.pkce.v1")).toBeNull();
+  });
+
+  it("rejects a non-UUID user ID returned by the Auth token endpoint", async () => {
+    const badSession = { ...session(), user: { ...session().user, id: "firebase-legacy-subject" } };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(badSession), { status: 200 })));
+    const { supabaseAuth } = await import("./supabase-auth");
+    await expect(supabaseAuth.signInWithPassword("alice@example.test", "a-long-test-password"))
+      .rejects.toThrow(/Email confirmation is required/);
+    expect(localStorage.getItem("brain-drain.supabase.auth.v1")).toBeNull();
+  });
+
   it("does not accept a missing or mismatched local PKCE verifier", async () => {
     sessionStorage.removeItem("brain-drain.supabase.pkce.v1");
     window.history.replaceState({}, "", "/?code=callback-code");
