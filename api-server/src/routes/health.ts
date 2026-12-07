@@ -33,8 +33,16 @@ router.get("/healthz", (_req, res) => {
  */
 router.get("/ready", async (_req, res) => {
   const production = config.isProduction;
+  // Revocation checks call Identity Toolkit with this public Web API key.
+  // A project ID alone is insufficient: a missing key would make every
+  // otherwise-valid Firebase request fail at the provider boundary.
+  const firebaseConfigured = Boolean(
+    config.firebase.projectId &&
+    typeof config.firebase.webApiKey === "string" &&
+    config.firebase.webApiKey.trim().length >= 20
+  );
   const firebaseCheck: "ok" | "skipped" | "fail" =
-    config.firebase.projectId ? "ok" : production ? "fail" : "skipped";
+    firebaseConfigured ? "ok" : production ? "fail" : "skipped";
   let supabaseCheck: "ok" | "skipped" | "fail" =
     config.supabase.isConfigured ? "fail" : production ? "fail" : "skipped";
   let identityMapCheck: "ok" | "skipped" | "fail" =
