@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { idb } from "@/lib/db";
 import { trackEvent } from "@/lib/analytics";
 import { Comment, Post } from "@/lib/types";
-import { buildCommentTree, type CommentWithChildren } from "@/lib/comment-tree";
+import { buildCommentTree } from "@/lib/comment-tree";
 export type { CommentWithChildren } from "@/lib/comment-tree";
 import { mergeCommentSources } from "@/lib/comment-source";
 import { countSourceLinks } from "@/lib/hive-mind";
