@@ -473,7 +473,11 @@ export function StoriesBar() {
             <div className="space-y-2">
               <Label>What's on your mind?</Label>
               <textarea aria-label="Note text" value={noteContent} onChange={e => setNoteContent(e.target.value)} placeholder="Share a note..." maxLength={2000} rows={4} className="w-full rounded-md border bg-background p-3 text-sm" />
-              <p className="text-xs text-muted-foreground">Saved on this device for 24 hours. Attachments are not uploaded or shared.</p>
+              <p className="text-xs text-muted-foreground">
+                {isShared
+                  ? "Shared Stories expire after 24 hours. Supported photos and PDF attachments are uploaded to shared Story storage."
+                  : "Saved on this device for 24 hours. Attachments are not uploaded or shared."}
+              </p>
             </div>
             <div className="space-y-3 rounded-xl border p-3">
               <Label htmlFor="story-file">Attach a photo, PDF, or HTML file</Label>
