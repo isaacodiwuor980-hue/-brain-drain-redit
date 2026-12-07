@@ -37,7 +37,7 @@ vi.mock("../lib/supabase", () => ({
 
 vi.mock("../middleware/auth", () => ({
   optionalAuth(req: express.Request, _res: express.Response, next: express.NextFunction) {
-    const subject = req.header("x-firebase-subject");
+    const subject = req.header("x-supabase-subject");
     if (subject) req.auth = { uid: subject };
     next();
   },
@@ -134,7 +134,7 @@ beforeEach(() => {
 
 async function request(ranking = "tsrg", auth = true) {
   const response = await fetch(`${baseUrl}/api/feed?ranking=${ranking}&limit=10`, {
-    headers: auth ? { "x-firebase-subject": "synthetic-firebase-subject" } : {},
+    headers: auth ? { "x-supabase-subject": "synthetic-supabase-subject" } : {},
   });
   return { response, body: await response.json() as Record<string, unknown> };
 }
@@ -200,7 +200,7 @@ describe("TSRG live feed integration (mocked Supabase HTTP boundary)", () => {
   it("keeps Following disabled unless both server rollout gates are enabled", async () => {
     state.followingEnabled = false;
     const disabledByEnv = await fetch(`${baseUrl}/api/feed?mode=following`, {
-      headers: { "x-firebase-subject": "synthetic-firebase-subject" },
+      headers: { "x-supabase-subject": "synthetic-supabase-subject" },
     });
     expect(disabledByEnv.status).toBe(404);
     expect(state.get).not.toHaveBeenCalled();
@@ -208,7 +208,7 @@ describe("TSRG live feed integration (mocked Supabase HTTP boundary)", () => {
     state.followingEnabled = true;
     state.followingFlag = false;
     const disabledByDatabase = await fetch(`${baseUrl}/api/feed?mode=following`, {
-      headers: { "x-firebase-subject": "synthetic-firebase-subject" },
+      headers: { "x-supabase-subject": "synthetic-supabase-subject" },
     });
     expect(disabledByDatabase.status).toBe(404);
     expect(state.get).not.toHaveBeenCalled();
@@ -220,7 +220,7 @@ describe("TSRG live feed integration (mocked Supabase HTTP boundary)", () => {
     const { lookupMappedIdentity } = await import("../middleware/identity-map");
     vi.mocked(lookupMappedIdentity).mockResolvedValueOnce(null);
     const unmapped = await fetch(`${baseUrl}/api/feed?mode=following`, {
-      headers: { "x-firebase-subject": "synthetic-firebase-subject" },
+      headers: { "x-supabase-subject": "synthetic-supabase-subject" },
     });
     expect(unmapped.status).toBe(403);
     expect(state.get).not.toHaveBeenCalledWith("user_follows", expect.anything());
@@ -228,7 +228,7 @@ describe("TSRG live feed integration (mocked Supabase HTTP boundary)", () => {
 
   it("serves only posts authored by UUIDs in the mapped user's follow graph", async () => {
     const response = await fetch(`${baseUrl}/api/feed?mode=following&limit=10`, {
-      headers: { "x-firebase-subject": "synthetic-firebase-subject" },
+      headers: { "x-supabase-subject": "synthetic-supabase-subject" },
     });
     const body = await response.json() as { posts: Array<{ id: string }>; source: string };
     expect(response.status).toBe(200);
@@ -251,7 +251,7 @@ describe("TSRG live feed integration (mocked Supabase HTTP boundary)", () => {
       return [];
     });
     const response = await fetch(`${baseUrl}/api/feed?mode=following`, {
-      headers: { "x-firebase-subject": "synthetic-firebase-subject" },
+      headers: { "x-supabase-subject": "synthetic-supabase-subject" },
     });
     expect(response.status).toBe(503);
   });
