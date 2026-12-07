@@ -62,9 +62,9 @@ export async function verifySupabaseToken(token: string): Promise<VerifiedAuth> 
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-  let response: Response;
+  let user: SupabaseUser;
   try {
-    response = await fetch(`${url.replace(/\/+$/, "")}/auth/v1/user`, {
+    const response = await fetch(`${url.replace(/\/+$/, "")}/auth/v1/user`, {
       method: "GET",
       headers: {
         apikey: publishableKey,
@@ -73,22 +73,21 @@ export async function verifySupabaseToken(token: string): Promise<VerifiedAuth> 
       },
       signal: controller.signal,
     });
-  } catch {
+
+    if (response.status === 401 || response.status === 403) {
+      throw new SupabaseAuthInvalidTokenError("Invalid or expired access token");
+    }
+    if (!response.ok) throw new SupabaseAuthUpstreamError("Supabase Auth unavailable");
+
+    // Keep the timeout active until the response body is fully consumed.
+    user = await response.json() as SupabaseUser;
+  } catch (error) {
+    if (error instanceof SupabaseAuthInvalidTokenError || error instanceof SupabaseAuthUpstreamError) {
+      throw error;
+    }
     throw new SupabaseAuthUpstreamError("Supabase Auth unavailable");
   } finally {
     clearTimeout(timeout);
-  }
-
-  if (response.status === 401 || response.status === 403) {
-    throw new SupabaseAuthInvalidTokenError("Invalid or expired access token");
-  }
-  if (!response.ok) throw new SupabaseAuthUpstreamError("Supabase Auth unavailable");
-
-  let user: SupabaseUser;
-  try {
-    user = await response.json() as SupabaseUser;
-  } catch {
-    throw new SupabaseAuthUpstreamError("Invalid Supabase Auth response");
   }
 
   if (typeof user.id !== "string" || !UUID_PATTERN.test(user.id)) {
