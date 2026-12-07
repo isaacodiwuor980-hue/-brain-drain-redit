@@ -446,25 +446,20 @@ export function AppShell({ children }: AppShellProps) {
 
         <div className="space-y-5">
           <div className="bg-card/40 border border-border/40 p-4 rounded-[16px] space-y-4 hover:border-border/60 transition-colors">
-            <h3 className="text-sm font-bold text-foreground tracking-tight">Popular Topics</h3>
-            <div className="space-y-3">
-              {[
-                { name: "MachineLearning", count: "12.5k" },
-                { name: "ReactPatterns", count: "8.2k" },
-                { name: "SystemDesign", count: "6.1k" },
-                { name: "GraphDatabases", count: "4.3k" },
-              ].map((topic) => (
-                <button
-                  key={topic.name}
-                  onClick={() => navigate(`/search?q=${encodeURIComponent(topic.name)}`)}
-                  className="w-full text-left flex flex-col cursor-pointer hover:bg-muted/40 focus-visible:bg-muted/40 p-2.5 -mx-2.5 rounded-xl transition-all outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98]"
-                >
-                  <span className="text-[11px] text-muted-foreground font-medium">Popular</span>
-                  <span className="text-sm font-semibold text-foreground">#{topic.name}</span>
-                  <span className="text-[11px] text-muted-foreground font-mono">{topic.count} posts</span>
-                </button>
-              ))}
+            <div className="space-y-1">
+              <h3 className="text-sm font-bold text-foreground tracking-tight">Explore Circles</h3>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                Join focused spaces for shared interests, knowledge and collaboration.
+              </p>
             </div>
+            <Button
+              className="w-full justify-center gap-2"
+              variant="secondary"
+              onClick={() => navigate("/community")}
+            >
+              <Users className="w-4 h-4" />
+              Browse Circles
+            </Button>
           </div>
 
           <div className="bg-card/40 border border-border/40 p-4 rounded-[16px] space-y-4 hover:border-border/60 transition-colors">
