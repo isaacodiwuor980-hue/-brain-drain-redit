@@ -99,10 +99,10 @@ describe("Supabase Auth PKCE lifecycle", () => {
   });
 
   it("fails closed when PKCE verifier storage is unavailable", async () => {
-    const original = Storage.prototype.setItem;
-    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key: string, value: string) {
-      if (key === "brain-drain.supabase.pkce.v1") throw new Error("storage blocked");
-      return original.call(this, key, value);
+    const originalDescriptor = Object.getOwnPropertyDescriptor(window, "sessionStorage");
+    Object.defineProperty(window, "sessionStorage", {
+      configurable: true,
+      get() { throw new Error("storage blocked"); },
     });
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
@@ -117,9 +117,10 @@ describe("Supabase Auth PKCE lifecycle", () => {
       await expect(supabaseAuth.signInWithGoogle())
         .rejects.toThrow(/requires browser session storage/i);
       expect(fetchMock).not.toHaveBeenCalled();
-      expect(sessionStorage.getItem("brain-drain.supabase.pkce.v1")).toBeNull();
+      expect(localStorage.getItem("brain-drain.supabase.auth.v1")).toBeNull();
     } finally {
-      setItem.mockRestore();
+      if (originalDescriptor) Object.defineProperty(window, "sessionStorage", originalDescriptor);
+      else Reflect.deleteProperty(window, "sessionStorage");
     }
   });
 
@@ -168,6 +169,12 @@ describe("Supabase Auth PKCE lifecycle", () => {
         status: 200,
         headers: { "content-type": "application/json" },
       }))
+      // initialize() validates the persisted Alice session before updateUser.
+      .mockResolvedValueOnce(new Response(JSON.stringify(session().user), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }))
+      // Replace Alice with Bob only after the update request has started.
       .mockImplementationOnce(async () => {
         localStorage.setItem("brain-drain.supabase.auth.v1", JSON.stringify(bobSession));
         window.dispatchEvent(new StorageEvent("storage", {
@@ -232,6 +239,12 @@ describe("Supabase Auth PKCE lifecycle", () => {
     const fetchMock = vi.fn().mockImplementation((input: string | URL | Request) => {
       const url = String(input);
       if (url.includes("grant_type=refresh_token")) return refreshResponse;
+      if (url.includes("grant_type=password")) {
+        return Promise.resolve(new Response(JSON.stringify(session()), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }));
+      }
       return Promise.resolve(new Response("{}", { status: 200 }));
     });
     vi.stubGlobal("fetch", fetchMock);
