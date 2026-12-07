@@ -371,12 +371,25 @@ export const supabaseAuth = {
   },
 
   async resetPasswordForEmail(email: string): Promise<void> {
+    // Generate and persist a PKCE verifier before asking Auth to email a reset link.
+    const { verifier, challenge } = await createPkcePair();
+    try { window.sessionStorage.setItem(PKCE_KEY, verifier); }
+    catch { throw new Error("Password recovery requires browser session storage. Enable site storage and request a new reset link."); }
     const redirect = new URL(callbackUrl());
     redirect.searchParams.set("flow", "recovery");
-    await request(`recover?${new URLSearchParams({ redirect_to: redirect.toString() }).toString()}`, {
-      method: "POST",
-      body: JSON.stringify({ email: email.trim().toLowerCase() }),
-    });
+    try {
+      await request(`recover?${new URLSearchParams({ redirect_to: redirect.toString() }).toString()}`, {
+        method: "POST",
+        body: JSON.stringify({
+          email: email.trim().toLowerCase(),
+          code_challenge: challenge,
+          code_challenge_method: "s256",
+        }),
+      });
+    } catch (error) {
+      try { window.sessionStorage.removeItem(PKCE_KEY); } catch { /* best-effort */ }
+      throw error;
+    }
   },
 
   async updateUser(attributes: { password?: string; data?: Record<string, unknown> }): Promise<SupabaseAuthUser> {
