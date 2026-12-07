@@ -1,6 +1,7 @@
 /** Conservative client-side size cap for local and shared Story attachments. */
 export const STORY_FILE_LIMIT = 1024 * 1024;
 export const STORY_TEXT_LIMIT = 10_000;
+export const STORY_ATTACHMENT_LIMIT = 10;
 export function safeStoryLink(input: string): string | null {
   try {
     const url = new URL(input.trim());
@@ -33,4 +34,10 @@ export function storyPublicationType(
     attachment.kind === "video" ||
     attachment.kind === "file",
   ) ? "media" : "note";
+}
+
+
+/** Avoid starting another upload after the shared Story attachment limit. */
+export function canAddStoryAttachment(attachments: readonly unknown[]): boolean {
+  return attachments.length < STORY_ATTACHMENT_LIMIT;
 }
