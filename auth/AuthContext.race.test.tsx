@@ -89,6 +89,25 @@ async function mount(expectAuthListener = true) {
 }
 
 describe("Supabase profile state on Firebase authentication changes", () => {
+  it("shows a persistent account-linking notice for a signed-in but unmapped Firebase user", async () => {
+    f.getProfile.mockRejectedValueOnce(Object.assign(
+      new Error("Identity mapping required"),
+      { status: 401, body: { error: "Identity mapping required", code: "IDENTITY_MAPPING_REQUIRED" } },
+    ));
+    const { element, root } = await mount();
+    try {
+      f.auth.currentUser = alice;
+      await act(async () => { await f.listener!(alice); });
+      expect(element.textContent).toContain("alice:");
+      expect(element.textContent).toContain("Secure account linking required");
+      expect(element.textContent).toContain("Your Firebase sign-in succeeded");
+      expect(element.textContent).toContain("Shared features that require that link remain unavailable");
+    } finally {
+      await act(async () => root.unmount());
+      element.remove();
+    }
+  });
+
   it("does not attach an earlier account profile after switching users", async () => {
     let resolveAlice!: (value: unknown) => void;
     f.getProfile.mockImplementation((_: string, options: { headers?: Record<string, string> }) => {
