@@ -126,7 +126,7 @@ async function getOrCreateProfile(req: Express.Request): Promise<ProfileRow> {
 router.get("/me", (_req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
   next();
-}, requireAuth, mappedIdentity(401), (req, res) => {
+}, requireAuth, mappedIdentity(), (req, res) => {
   res.json({ uid: req.mappedUserId, mapped: true });
 });
 

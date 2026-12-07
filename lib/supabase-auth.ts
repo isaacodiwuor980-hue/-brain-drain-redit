@@ -238,7 +238,7 @@ async function refreshSession(): Promise<SupabaseAuthSession | null> {
   };
 
   if (typeof navigator !== "undefined" && navigator.locks?.request) {
-    refreshInFlight = navigator.locks.request("brain-drain-supabase-auth-refresh", operation);
+    refreshInFlight = navigator.locks.request<SupabaseAuthSession | null>("brain-drain-supabase-auth-refresh", async () => await operation());
   } else {
     refreshInFlight = operation();
   }
@@ -247,7 +247,7 @@ async function refreshSession(): Promise<SupabaseAuthSession | null> {
 }
 
 async function freshSession(): Promise<SupabaseAuthSession | null> {
-  if (!initialized) await initialize();
+  if (!initialized) await supabaseAuth.initialize();
   const session = currentSession || readStoredSession();
   if (!session) return null;
   const now = Math.floor(Date.now() / 1000);

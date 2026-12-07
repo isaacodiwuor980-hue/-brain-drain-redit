@@ -12,6 +12,7 @@ import { logger } from "../lib/logger";
 declare module "express-serve-static-core" {
   interface Request {
     auth?: VerifiedAuth;
+    mappedUserId?: string;
   }
 }
 

@@ -24,7 +24,7 @@ const router: IRouter = Router();
 async function verifiedOwner(subject: string, res: Response): Promise<string | null> {
   try {
     const uid = await lookupMappedIdentity(subject);
-    if (!uid) { res.set("Cache-Control", "no-store").status(403).json({ error: "Identity mapping required" }); return null; }
+    if (!uid) { res.set("Cache-Control", "no-store").status(403).json({ error: "Authenticated account identity is invalid" }); return null; }
     return uid.toLowerCase();
   } catch {
     res.set("Cache-Control", "no-store").status(503).json({ error: "Identity service unavailable" });

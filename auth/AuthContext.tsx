@@ -3,7 +3,7 @@ import { UserProfile } from "@/lib/types";
 import { AppUser, isGuestUser } from "@/lib/user-data";
 import { idb } from "@/lib/db";
 import { api } from "@/lib/api-client";
-import { supabaseAuth, type SupabaseAuthSession } from "@/lib/supabase-auth";
+import { supabaseAuth, type SupabaseAuthSession, type SupabaseAuthUser } from "@/lib/supabase-auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
