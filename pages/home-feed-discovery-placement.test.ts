@@ -7,12 +7,12 @@ describe("home feed discovery placement", () => {
     expect(source).not.toContain("PeopleYouMayKnow");
     expect(source).not.toContain("FindFriendsFromContacts");
     expect(source).not.toContain("FindFriendsFromGmail");
-  
+  });
+
   it("routes the Find Friends shortcut to Settings, where discovery lives", () => {
     const source = readFileSync(new URL("../CreateMenu.tsx", import.meta.url), "utf8");
     expect(source).toContain('onClick={() => go("/settings")}');
     expect(source).toContain("Open people discovery in Settings");
     expect(source).not.toContain('onClick={() => go("/")}');
   });
-});
 });
