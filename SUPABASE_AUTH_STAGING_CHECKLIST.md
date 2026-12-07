@@ -19,7 +19,7 @@ The staging project had zero Auth users, Stories, upload-registry rows, cleanup 
 
 **Purpose:** verify the active authentication architecture and gated application APIs without relying on Firebase identity mapping or touching production.
 
-**Current staging target:** BRAIN-DRAIN-STAGING (\`gscuwaoyipuujkbvdefr\`, eu-west-1). This is the selected isolated test project. The separate primary project was not changed and its database could not be inspected during the 7 December 2026 check.
+**Current staging target:** BRAIN-DRAIN-STAGING (`gscuwaoyipuujkbvdefr`, eu-west-1). This is the selected isolated test project. The separate primary project was not changed and its database could not be inspected during the 7 December 2026 check.
 
 **Stop condition:** never use this checklist against the primary project. Do not create/switch projects or run destructive operations. A migration may be applied to staging only after its exact SQL, prerequisites and scope have been reviewed; migration 0065 below is already applied there.
 
