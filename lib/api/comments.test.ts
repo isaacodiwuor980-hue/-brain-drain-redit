@@ -51,21 +51,31 @@ describe("Supabase shared comment client", () => {
     expect(isSharedCommentsFeatureDisabled(new Error("Network failure"))).toBe(false);
   });
 
-  it("uses no-store, no-retry reads and includes only the optional Firebase bearer token", async () => {
-    mock.get.mockResolvedValue({ comments: [{ ...comment, postId: "post/1" }], source: "supabase" });
-    await listPostComments("post/1", "firebase-id-token");
+  it("uses no-store, no-retry reads and includes only the optional Supabase bearer token", async () => {
+    mock.get.mockResolvedValue({
+      comments: [{ ...comment, postId: "post/1" }],
+      source: "supabase",
+      hasMore: false,
+      nextCursor: null,
+    });
+    await listPostComments("post/1", "supabase-access-token");
     expect(mock.get).toHaveBeenCalledWith(
       "/api/posts/post%2F1/comments",
       expect.objectContaining({
         cache: "no-store",
         retries: 0,
-        headers: { Authorization: "Bearer firebase-id-token" },
+        headers: { Authorization: "Bearer supabase-access-token" },
       }),
     );
   });
 
   it("allows unauthenticated public reads but rejects malformed responses", async () => {
-    mock.get.mockResolvedValueOnce({ comments: [comment], source: "supabase" });
+    mock.get.mockResolvedValueOnce({
+      comments: [comment],
+      source: "supabase",
+      hasMore: false,
+      nextCursor: null,
+    });
     await expect(listPostComments("post-1")).resolves.toMatchObject({ comments: [comment] });
     expect(mock.get.mock.calls[0][1].headers).toBeUndefined();
 
@@ -73,15 +83,39 @@ describe("Supabase shared comment client", () => {
     await expect(listPostComments("post-1")).rejects.toThrow("Invalid shared comments response");
   });
 
+  it("encodes a pagination cursor and validates continuation metadata", async () => {
+    mock.get.mockResolvedValueOnce({
+      comments: [comment],
+      source: "supabase",
+      hasMore: true,
+      nextCursor: "next-cursor",
+    });
+    await expect(listPostComments("post-1", null, undefined, "cursor/one"))
+      .resolves.toMatchObject({ hasMore: true, nextCursor: "next-cursor" });
+    expect(mock.get).toHaveBeenCalledWith(
+      "/api/posts/post-1/comments?cursor=cursor%2Fone",
+      expect.objectContaining({ cache: "no-store" }),
+    );
+
+    mock.get.mockResolvedValueOnce({
+      comments: [comment],
+      source: "supabase",
+      hasMore: true,
+      nextCursor: null,
+    });
+    await expect(listPostComments("post-1"))
+      .rejects.toThrow("Invalid shared comments response");
+  });
+
   it("creates with a stable comment ID and never retries a non-idempotent-looking write automatically", async () => {
     mock.post.mockResolvedValue({ comment });
     await createPostComment({
       id: "comment-1", postId: "post-1", parentId: null, content: "Shared comment",
-    }, "firebase-id-token");
+    }, "supabase-access-token");
     expect(mock.post).toHaveBeenCalledWith(
       "/api/posts/post-1/comments",
       { id: "comment-1", parentId: null, content: "Shared comment" },
-      { headers: { Authorization: "Bearer firebase-id-token" } },
+      { headers: { Authorization: "Bearer supabase-access-token" } },
     );
   });
 
@@ -89,22 +123,22 @@ describe("Supabase shared comment client", () => {
     mock.request.mockResolvedValue({ comment });
     mock.post.mockResolvedValueOnce({ comment }).mockResolvedValueOnce({ commentId: "comment-1", isPinned: true });
 
-    await editPostComment("comment-1", "Edited", "firebase-id-token");
+    await editPostComment("comment-1", "Edited", "supabase-access-token");
     expect(mock.request).toHaveBeenNthCalledWith(1, "/api/comments/comment-1", expect.objectContaining({
       method: "PATCH", json: { content: "Edited" },
     }));
 
-    await deletePostComment("comment-1", "firebase-id-token");
+    await deletePostComment("comment-1", "supabase-access-token");
     expect(mock.request).toHaveBeenNthCalledWith(2, "/api/comments/comment-1", expect.objectContaining({
       method: "DELETE",
     }));
 
-    await restorePostComment("comment-1", "firebase-id-token");
+    await restorePostComment("comment-1", "supabase-access-token");
     expect(mock.post).toHaveBeenCalledWith(
       "/api/comments/comment-1/restore", {}, expect.any(Object),
     );
 
-    await togglePostCommentPin("comment-1", "firebase-id-token");
+    await togglePostCommentPin("comment-1", "supabase-access-token");
     expect(mock.post).toHaveBeenCalledWith(
       "/api/comments/comment-1/pin", {}, expect.any(Object),
     );
@@ -114,6 +148,6 @@ describe("Supabase shared comment client", () => {
     mock.post.mockResolvedValue({ comment: { ...comment, id: "different-id" } });
     await expect(createPostComment({
       id: "comment-1", postId: "post-1", parentId: null, content: "Shared comment",
-    }, "firebase-id-token")).rejects.toThrow("Invalid shared comment response");
+    }, "supabase-access-token")).rejects.toThrow("Invalid shared comment response");
   });
 });
