@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearch } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCommunities } from "@/hooks/use-communities";
 import { useAuth } from "@/components/auth/AuthContext";
@@ -191,6 +192,7 @@ function MembershipButton({
 }
 
 export function CommunityPage() {
+  const routeSearch = useSearch();
   const { communities, joinCommunity, leaveCommunity, cancelJoinRequest, isJoining, isLeaving, isCancelling } = useCommunities();
   const { checkins, addCheckin } = useCheckins();
   const { toast } = useToast();
@@ -200,6 +202,10 @@ export function CommunityPage() {
   const currentDisplayName = displayNameOr(user);
 
   const [search, setSearch] = useState("");
+  useEffect(() => {
+    const params = new URLSearchParams(routeSearch);
+    setSearch(params.get("q") ?? "");
+  }, [routeSearch]);
   // Phase 4: dismissible nudge prompting stewards/members to set a mission
   // on Rooms created before the charter field existed. Local-only state.
   const [missionNudgeDismissed, setMissionNudgeDismissed] = useState(false);
