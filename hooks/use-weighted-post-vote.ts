@@ -5,7 +5,7 @@ import { getVerifiedAuthToken } from "@/lib/verified-auth-token";
 import { isGuestUser } from "@/lib/user-data";
 import { getWeightedVoteState, setWeightedVote } from "@/lib/api/weighted-votes";
 import type { WeightedVoteDirection, WeightedVoteState, WeightedVoteTargetType, WeightedVoteTier } from "@/lib/api/weighted-votes";
-import { weightedPostVotingAvailable } from "@/lib/weighted-vote-availability";
+import { weightedVoteTargetAvailable } from "@/lib/weighted-vote-availability";
 import { useAuth } from "@/components/auth/AuthContext";
 import { useOnlineStatus } from "@/hooks/use-online-status";
 import { useToast } from "@/hooks/use-toast";
@@ -51,7 +51,7 @@ export function useWeightedVoteTarget(targetType: WeightedVoteTargetType, target
     () => weightedVoteQueryKey(ownerId, targetId, targetType),
     [ownerId, targetId, targetType],
   );
-  const enabled = Boolean(active && ownerId && !isGuestUser(user) && online === "online" && weightedPostVotingAvailable());
+  const enabled = Boolean(active && ownerId && !isGuestUser(user) && online === "online" && weightedVoteTargetAvailable(targetType));
 
   const query = useQuery<WeightedVoteState>({
     queryKey,
