@@ -68,6 +68,21 @@ describe("Netlify static publish preparation", () => {
     })).toThrow();
   });
 
+  it("rejects cloud builds without Supabase Auth client configuration", async () => {
+    const paths = await fixture();
+    expect(() => execFileSync(process.execPath, [scriptPath], {
+      cwd: paths.root,
+      env: {
+        ...process.env,
+        VITE_LOCAL_ONLY: "false",
+        VITE_API_BASE_URL: "https://api.example.test",
+        VITE_SUPABASE_URL: "https://fixture-project.supabase.co",
+        VITE_SUPABASE_PUBLISHABLE_KEY: "",
+      },
+      stdio: "pipe",
+    })).toThrow();
+  });
+
   it("allows an explicit local-only preview without inventing a backend URL", async () => {
     const paths = await fixture();
     execFileSync(process.execPath, [scriptPath], {

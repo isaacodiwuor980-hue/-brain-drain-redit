@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { access, copyFile, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -115,15 +115,14 @@ export async function prepareNetlifySite({
   const apiOrigin = resolveApiOrigin(env);
   const supabaseAuthOrigin = resolveSupabaseAuthOrigin(env, localOnly);
   const indexPath = path.join(sourceDir, "index.html");
-  await readdir(sourceDir);
-  await import("node:fs/promises").then(({ access }) => access(indexPath));
+  await access(indexPath);
 
   await rm(publishDir, { recursive: true, force: true });
   await mkdir(publishDir, { recursive: true });
   await copyStaticFiles(sourceDir, publishDir);
 
   const publishedIndex = path.join(publishDir, "index.html");
-  await import("node:fs/promises").then(({ access }) => access(publishedIndex));
+  await access(publishedIndex);
 
   await writeFile(path.join(publishDir, "_headers"), securityHeaders(apiOrigin, supabaseAuthOrigin), "utf8");
   await writeFile(

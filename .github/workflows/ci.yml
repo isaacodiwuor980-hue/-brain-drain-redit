@@ -54,11 +54,22 @@ jobs:
       - name: Production build
         id: build
         if: always() && steps.install.outcome == 'success'
+        env:
+          # Public .invalid values exercise the cloud bundle boundary only.
+          # This CI output is not a deployable production artifact.
+          VITE_API_BASE_URL: https://api.example.invalid
+          VITE_SUPABASE_URL: https://supabase.example.invalid
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
+          VITE_LOCAL_ONLY: "false"
         run: npm run build
       - name: Prepare Netlify-safe static publish artifact
         if: steps.build.outcome == 'success'
         env:
+          # Deliberately non-routable test values. Configure real Netlify
+          # variables before a site build; never deploy this CI artifact.
           VITE_API_BASE_URL: https://api.example.invalid
+          VITE_SUPABASE_URL: https://supabase.example.invalid
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
           VITE_LOCAL_ONLY: "false"
         run: node scripts/prepare-netlify-site.mjs
       - name: Upload Netlify publish artifact

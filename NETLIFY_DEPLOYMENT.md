@@ -12,6 +12,10 @@ Status: **Netlify build configuration prepared; no Netlify site has been connect
 
 Do not point the browser at Netlify's origin for API calls. A cloud-enabled Netlify build fails unless `VITE_API_BASE_URL` is set to the HTTPS origin of the separately deployed Express API. The build script refuses a missing, non-HTTPS, or path-qualified API URL. `VITE_LOCAL_ONLY=true` is permitted only for an explicitly offline/demo site; it is not a production cloud deployment.
 
+## CI artifact safety
+
+The GitHub Actions `netlify-site` artifact is a publish-boundary smoke test only. CI builds it with non-routable `.invalid` API and Supabase URLs and a placeholder publishable key. **Do not deploy that artifact.** A real Netlify site build must use the actual production `VITE_API_BASE_URL`, `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` values in Netlify's build environment. Never commit those settings to the repository; the publishable key is public configuration, but service-role/database/Redis secrets remain server-only.
+
 ## Netlify configuration already committed to this branch
 
 - `netlify.toml` sets the build command to `npm run build:netlify` and the publish directory to `dist-netlify`.
