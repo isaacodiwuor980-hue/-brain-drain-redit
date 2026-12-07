@@ -27,7 +27,7 @@ describe("TSRG weighted agreement arithmetic", () => {
     expect(result.negativeWeight).toBeCloseTo(expectedNegative, 10);
     expect(result.voteCount).toBe(8);
     expect(result.weightedShare).toBeCloseTo(expectedPositive / expectedTotal, 10);
-    expect(result.effectiveSampleSize).toBeCloseTo(expectedTotal, 10);
+    expect(result.evidenceMass).toBeCloseTo(expectedTotal, 10);
     expect(result.lowerBound).toBeGreaterThanOrEqual(0);
     expect(result.lowerBound).toBeLessThanOrEqual(result.weightedShare);
   });
@@ -43,7 +43,7 @@ describe("TSRG weighted agreement arithmetic", () => {
     expect(lifeWithMouth.positiveWeight).toBeCloseTo(lifeOnly.positiveWeight);
     expect(lifeWithMouth.negativeWeight).toBe(0);
     expect(lifeWithMouth.weightedShare).toBeCloseTo(lifeOnly.weightedShare);
-    expect(lifeWithMouth.effectiveSampleSize).toBeCloseTo(lifeOnly.effectiveSampleSize);
+    expect(lifeWithMouth.evidenceMass).toBeCloseTo(lifeOnly.evidenceMass);
     expect(lifeWithMouth.lowerBound).toBeCloseTo(lifeOnly.lowerBound);
     expect(lifeWithMouth.voteCount).toBe(5);
   });
@@ -54,7 +54,7 @@ describe("TSRG weighted agreement arithmetic", () => {
     const damped = estimateWeightedAgreement(votes, 0.2)!;
     expect(normal.weightedShare).toBeCloseTo(0.75);
     expect(damped.weightedShare).toBeCloseTo(normal.weightedShare);
-    expect(damped.effectiveSampleSize).toBeCloseTo(normal.effectiveSampleSize * 0.2);
+    expect(damped.evidenceMass).toBeCloseTo(normal.evidenceMass * 0.2);
     expect(damped.lowerBound).toBeLessThan(normal.lowerBound);
   });
 
@@ -65,7 +65,7 @@ describe("TSRG weighted agreement arithmetic", () => {
     const all = estimateWeightedAgreement([vote("agree", "life", 0.1)])!;
     expect(all.positiveWeight).toBeCloseTo(0.1);
     expect(all.weightedShare).toBe(1);
-    expect(all.effectiveSampleSize).toBeCloseTo(1);
+    expect(all.evidenceMass).toBeCloseTo(1);
     expect(all.lowerBound).toBeGreaterThan(0);
   });
 
@@ -110,7 +110,7 @@ describe("TSRG weighted agreement arithmetic", () => {
     const after = estimateWeightedAgreement([...fourLunchVotes, vote("agree", "life")])!;
 
     expect(before.lowerBound).toBeCloseTo(0.5100999795960008, 10);
-    expect(after.effectiveSampleSize).toBeGreaterThan(before.effectiveSampleSize);
+    expect(after.evidenceMass).toBeGreaterThan(before.evidenceMass);
     expect(after.lowerBound).toBeGreaterThan(before.lowerBound);
   });
 
