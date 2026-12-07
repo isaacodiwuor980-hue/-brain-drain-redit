@@ -24,7 +24,7 @@ BEGIN
      OR cardinality(p_object_paths) NOT BETWEEN 1 AND 10
      OR cardinality(p_object_paths) <> (
        SELECT count(DISTINCT item)::integer
-       FROM unnest(p_object_paths) AS item
+       FROM unnest(p_object_paths) AS input(item)
      )
      OR EXISTS (
        SELECT 1
