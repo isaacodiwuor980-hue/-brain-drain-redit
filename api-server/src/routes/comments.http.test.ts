@@ -34,11 +34,11 @@ vi.mock("../lib/supabase", () => ({
 }));
 vi.mock("../middleware/auth", () => ({
   requireAuth(req: express.Request, _res: express.Response, next: express.NextFunction) {
-    req.auth = { uid: "firebase-subject-123", displayName: "Firebase User", email: "person@example.test" };
+    req.auth = { uid: "00000000-0000-4000-8000-000000000002", displayName: "Supabase User", email: "person@example.test" };
     next();
   },
   optionalAuth(req: express.Request, _res: express.Response, next: express.NextFunction) {
-    req.auth = { uid: "firebase-subject-123", displayName: "Firebase User", email: "person@example.test" };
+    req.auth = { uid: "00000000-0000-4000-8000-000000000002", displayName: "Supabase User", email: "person@example.test" };
     next();
   },
 }));
@@ -159,20 +159,47 @@ describe("Supabase shared comment routes", () => {
     expect(body.comments[0]).not.toHaveProperty("upvotes");
     expect(body.comments[0]).not.toHaveProperty("downvotes");
     expect(body.comments[0]).not.toHaveProperty("voters");
-    expect(state.lookup).toHaveBeenCalledWith("firebase-subject-123");
+    expect(state.lookup).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000002");
     const voteQuery = state.get.mock.calls.find((call) => call[0] === "reactions");
     expect(voteQuery?.[1].filters.user_id).toBe(`eq.${mappedUser}`);
   });
 
-  it("does not silently truncate a comment thread beyond the supported page size", async () => {
+  it("returns the first bounded page and a cursor instead of failing large discussions", async () => {
     state.get.mockResolvedValueOnce(Array.from({ length: 201 }, (_, index) => ({
       ...row,
       id: `comment-${index + 1}`,
+      created_at: new Date(Date.parse(row.created_at) - index * 1000).toISOString(),
     })));
     const response = await fetch(`${baseUrl}/api/posts/post-1/comments`);
-    expect(response.status).toBe(503);
-    expect(await response.json()).toMatchObject({ code: "COMMENT_THREAD_PAGE_LIMIT" });
-    expect(state.get).toHaveBeenCalledTimes(1);
+    const body = await response.json();
+    expect(response.status).toBe(200);
+    expect(body.comments).toHaveLength(200);
+    expect(body.hasMore).toBe(true);
+    expect(typeof body.nextCursor).toBe("string");
+    const commentQuery = state.get.mock.calls.find((call) => call[0] === "comments");
+    expect(commentQuery?.[1].limit).toBe(201);
+    expect(commentQuery?.[1].order).toEqual([
+      { column: "created_at", ascending: false },
+      { column: "id", ascending: false },
+    ]);
+  });
+
+  it("uses the supplied cursor as a stable timestamp-and-ID keyset filter", async () => {
+    const createdAt = "2026-12-04T08:00:00.000Z";
+    const cursor = Buffer.from(JSON.stringify({ createdAt, id: "comment-200" })).toString("base64url");
+    const response = await fetch(`${baseUrl}/api/posts/post-1/comments?cursor=${cursor}`);
+    expect(response.status).toBe(200);
+    const commentQuery = state.get.mock.calls.find((call) => call[0] === "comments");
+    expect(commentQuery?.[1].filters.or).toBe(
+      `(created_at.lt.${createdAt},and(created_at.eq.${createdAt},id.lt.comment-200))`,
+    );
+  });
+
+  it("rejects an invalid comment cursor before querying the thread", async () => {
+    const response = await fetch(`${baseUrl}/api/posts/post-1/comments?cursor=not-a-valid-cursor`);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: "INVALID_COMMENT_CURSOR" });
+    expect(state.get).not.toHaveBeenCalled();
   });
 
   it("preserves public comment reads when optional identity mapping is unavailable", async () => {
@@ -184,7 +211,7 @@ describe("Supabase shared comment routes", () => {
     expect(state.get).toHaveBeenCalledTimes(2);
   });
 
-  it("creates a comment with a stable client ID and mapped UUID, never the Firebase subject", async () => {
+  it("creates a comment with a stable client ID and mapped UUID, never the raw Supabase subject", async () => {
     const response = await fetch(`${baseUrl}/api/posts/post-1/comments`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
@@ -199,7 +226,7 @@ describe("Supabase shared comment routes", () => {
       p_parent_id: null,
       p_content: "New comment",
     });
-    expect(JSON.stringify(state.rpc.mock.calls)).not.toContain("firebase-subject-123");
+    expect(JSON.stringify(state.rpc.mock.calls)).not.toContain("00000000-0000-4000-8000-000000000002");
     expect(body.comment.authorId).toBe(mappedUser);
   });
 
