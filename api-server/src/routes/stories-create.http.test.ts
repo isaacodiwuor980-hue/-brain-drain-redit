@@ -36,11 +36,11 @@ vi.mock("../lib/supabase", () => ({
 
 vi.mock("../middleware/auth", () => ({
   requireAuth(req: express.Request, _res: express.Response, next: express.NextFunction) {
-    req.auth = { uid: "firebase-subject-test" };
+    req.auth = { uid: "supabase-subject-test" };
     next();
   },
   optionalAuth(req: express.Request, _res: express.Response, next: express.NextFunction) {
-    req.auth = { uid: "firebase-subject-test" };
+    req.auth = { uid: "supabase-subject-test" };
     next();
   },
 }));
