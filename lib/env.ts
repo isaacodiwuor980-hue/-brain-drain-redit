@@ -53,7 +53,6 @@ export const env = {
     url: normalizeBaseUrl(readString("VITE_SUPABASE_URL")),
     publishableKey: readString("VITE_SUPABASE_PUBLISHABLE_KEY"),
   },
-  googleOAuthClientId: readString("VITE_GOOGLE_OAUTH_CLIENT_ID"),
   apiBaseUrl: normalizeBaseUrl(readString("VITE_API_BASE_URL")),
   /** Whether cloud API calls are attempted at all. Empty base URL = same-origin = enabled. */
   apiEnabled: !localOnly,

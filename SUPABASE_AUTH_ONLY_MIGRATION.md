@@ -19,7 +19,6 @@ Browser build variables:
 - `VITE_SUPABASE_PUBLISHABLE_KEY`
 - `VITE_API_BASE_URL` for the separate Express API origin (required for a Netlify static deployment)
 - `VITE_LOCAL_ONLY=false`
-- Optional `VITE_GOOGLE_OAUTH_CLIENT_ID` for Contacts discovery only
 
 API host variables:
 - `SUPABASE_URL`
@@ -33,7 +32,7 @@ Never expose the service-role key, DB URL, Redis credentials or scheduler secret
 
 ## Supabase Auth setup
 
-Configure Email and Google providers in each Supabase project. Set the exact Site URL and redirect allow-list entries for local, staging and production. Configure signup-confirmation and password-recovery templates and verify the Supabase OAuth callback URL shown by the Google provider setup. Verify the separate Google Contacts OAuth client and People API only when that feature is needed.
+Configure Email and Google providers in each Supabase project. Set the exact Site URL and redirect allow-list entries for local, staging and production. Configure signup-confirmation and password-recovery templates and verify the Supabase OAuth callback URL shown by the Google provider setup. Phone/Gmail contact matching remains paused; no separate Google Contacts OAuth client is required.
 
 ## Historical database objects
 
