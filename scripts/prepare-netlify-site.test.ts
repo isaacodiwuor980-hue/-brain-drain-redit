@@ -13,6 +13,10 @@ async function fixture() {
   const dist = path.join(root, "dist");
   await mkdir(path.join(dist, "assets"), { recursive: true });
   await writeFile(path.join(dist, "index.html"), "<!doctype html><html></html>");
+  await writeFile(path.join(root, "firebase-applet-config.json"), JSON.stringify({
+    projectId: "fixture-project",
+    authDomain: "fixture-project.firebaseapp.com",
+  }));
   await writeFile(path.join(dist, "server.cjs"), "PRIVATE SERVER");
   await writeFile(path.join(dist, "server.cjs.map"), "{}");
   await writeFile(path.join(dist, "assets", "app.js"), "console.log('public app');");
@@ -48,6 +52,10 @@ describe("Netlify static publish preparation", () => {
 
     const headers = await readFile(path.join(paths.publish, "_headers"), "utf8");
     expect(headers).toContain("https://api.example.test");
+    expect(headers).toContain("script-src 'self' https://apis.google.com");
+    expect(headers).toContain("frame-src 'self' https://fixture-project.firebaseapp.com https://accounts.google.com");
+    expect(headers).toContain("https://identitytoolkit.googleapis.com");
+    expect(headers).toContain("https://securetoken.googleapis.com");
     expect(headers).toContain("Content-Security-Policy:");
     expect(headers).toContain("Cache-Control: public, max-age=31536000, immutable");
   });
