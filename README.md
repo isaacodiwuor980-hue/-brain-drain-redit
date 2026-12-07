@@ -1,6 +1,6 @@
 # Brain Drain
 
-> **Release status:** This branch includes temporary privacy and data-safety pauses. Local saves are not automatically backed up or synced; library, publication and other features may be unavailable. Do not run production migrations, the backup script or deployment instructions without reviewing `LAUNCH_REMEDIATION_EXECUTION_PLAN.md`, live schema compatibility and the exact operational effects. Local test success is not production verification.
+> **Release status:** Repository CI is green, but production release remains blocked on real two-account Supabase Auth staging verification, live schema/migration reconciliation, verified database + Storage recovery, and deployment configuration. See [current release verification](RELEASE_STATUS_2026-12-07.md) and the [Supabase Auth-only staging checklist](SUPABASE_AUTH_STAGING_CHECKLIST.md). Do not run production migrations or enable shared features from CI results alone.
 
 > A human knowledge engine where people structure and exchange reasoning. Local-first PWA (IndexedDB) with Supabase Auth and a Supabase-backed application data API.
 
