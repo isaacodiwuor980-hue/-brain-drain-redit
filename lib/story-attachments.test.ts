@@ -7,6 +7,7 @@ import {
   storyFileKind,
   storyPublicationType,
   STORY_FILE_LIMIT,
+  STORY_VIDEO_LIMIT,
 } from "./story-attachments";
 describe("story attachment validation", () => {
   it("accepts only web links without embedded credentials", () => {
@@ -15,6 +16,9 @@ describe("story attachment validation", () => {
   });
   it("limits types and size", () => {
     expect(storyFileKind({ name: "a.png", type: "image/png", size: 100 })).toBe("image");
+    expect(storyFileKind({ name: "a.mp4", type: "video/mp4", size: 100 })).toBe("video");
+    expect(storyFileKind({ name: "a.webm", type: "video/webm", size: 100 })).toBe("video");
+    expect(() => storyFileKind({ name: "a.mp4", type: "video/mp4", size: STORY_VIDEO_LIMIT + 1 })).toThrow(/10 MB/);
     expect(storyFileKind({ name: "a.pdf", type: "application/pdf", size: 100 })).toBe("file");
     expect(storyFileKind({ name: "a.html", type: "text/html", size: 100 })).toBe("html");
     expect(() => storyFileKind({ name: "a.svg", type: "image/svg+xml", size: 1 })).toThrow();
