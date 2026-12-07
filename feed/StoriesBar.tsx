@@ -1,7 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { Story, StoryAttachment } from "@/lib/types";
 import {
-  canAddStoryAttachment,
   hasStoryPayload,
   safeStoryLink,
   STORY_ATTACHMENT_LIMIT,
