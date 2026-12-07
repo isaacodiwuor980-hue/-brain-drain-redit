@@ -8,9 +8,9 @@ vi.mock("../middleware/auth", () => ({
   requireAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
     const subject = req.headers.authorization?.replace("Bearer ", "");
     if (!subject) { res.status(401).json({ error: "Authentication required" }); return; }
-    req.auth = { uid: subject } as express.Request["auth"]; next();
+    req.auth = { uid: subject === "alice" ? "00000000-0000-4000-8000-000000000001" : subject === "bob" ? "00000000-0000-4000-8000-000000000002" : subject } as express.Request["auth"]; next();
   },
-  optionalAuth(req: express.Request, _res: express.Response, next: express.NextFunction) { const uid = req.headers.authorization?.replace("Bearer ", ""); if (uid) req.auth = {uid}; next(); },
+  optionalAuth(req: express.Request, _res: express.Response, next: express.NextFunction) { const uid = req.headers.authorization?.replace("Bearer ", ""); if (uid) req.auth = { uid: uid === "alice" ? "00000000-0000-4000-8000-000000000001" : uid === "bob" ? "00000000-0000-4000-8000-000000000002" : uid }; next(); },
 }));
 import router from "./skills";
 import { SupabaseError } from "../lib/supabase";
@@ -18,7 +18,7 @@ let server: Server, base: string;
 beforeAll(async () => { const app = express(); app.use(express.json()); app.use("/api", router); await new Promise<void>(resolve => { server = app.listen(0, "127.0.0.1", resolve); }); const addr = server.address(); if (!addr || typeof addr === "string") throw new Error("No port"); base = `http://127.0.0.1:${addr.port}`; });
 afterAll(async () => { await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve())); });
 const aliceId = "00000000-0000-4000-8000-000000000001", bobId = "00000000-0000-4000-8000-000000000002";
-beforeEach(() => { vi.clearAllMocks(); mock.getOne.mockImplementation(async (_table: string, opts: { filters: Record<string,string> }) => opts.filters.firebase_subject === "eq.alice" ? {supabase_uid: aliceId} : opts.filters.firebase_subject === "eq.bob" ? {supabase_uid: bobId} : null); mock.isConfigured.mockReturnValue(true); mock.insert.mockResolvedValue(undefined); mock.get.mockResolvedValue([]); mock.updateMatchingIds.mockResolvedValue([]); mock.deleteMatchingIds.mockResolvedValue(["skill-1"]); });
+beforeEach(() => { vi.clearAllMocks(); mock.getOne.mockResolvedValue(null); mock.isConfigured.mockReturnValue(true); mock.insert.mockResolvedValue(undefined); mock.get.mockResolvedValue([]); mock.updateMatchingIds.mockResolvedValue([]); mock.deleteMatchingIds.mockResolvedValue(["skill-1"]); });
 const payload = { id: "skill-1", domain: "TEST", title: "Example", status: "private" };
 async function put(user: string, body: unknown = payload) { return fetch(`${base}/api/v1/skills`, { method: "PUT", headers: { authorization: `Bearer ${user}`, "content-type": "application/json" }, body: JSON.stringify(body) }); }
 describe("skill ownership with mocked service-role database", () => {
@@ -101,21 +101,20 @@ it("rejects unreviewed publication before any service-role write", async () => {
   expect(mock.insert).not.toHaveBeenCalled(); expect(mock.updateMatchingIds).not.toHaveBeenCalled();
 });
 
-it("requires verified mapping before private reads and writes", async () => {
+it("requires a valid Supabase UUID before private reads and writes", async () => {
   mock.get.mockResolvedValue([{id:"skill-1", status:"private", author_id:aliceId, steps:["secret"]}]);
   const get = (user: string) => fetch(`${base}/api/v1/skills/skill-1`, {headers:{authorization:`Bearer ${user}`}});
   expect((await get("alice")).status).toBe(200);
   expect((await get("bob")).status).toBe(403);
-  expect((await get(aliceId)).status).toBe(403);
+  expect((await get(aliceId)).status).toBe(200);
   expect((await put("unknown")).status).toBe(403);
   expect(mock.insert).not.toHaveBeenCalled();
 });
 
-it("fails closed on mapping lookup failure without exposing upstream details", async () => {
-  mock.getOne.mockRejectedValueOnce(new Error("private identity data"));
-  const res = await put("alice");
-  expect(res.status).toBe(503);
-  expect(JSON.stringify(await res.json())).not.toContain("private identity data");
+it("rejects legacy identity subjects before a private write", async () => {
+  const res = await put("legacy-firebase-subject");
+  expect(res.status).toBe(403);
+  expect(await res.json()).toEqual({ error: "Authenticated account identity is invalid" });
   expect(mock.insert).not.toHaveBeenCalled();
 });
 

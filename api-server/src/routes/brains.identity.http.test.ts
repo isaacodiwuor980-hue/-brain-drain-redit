@@ -8,11 +8,11 @@ vi.mock("../middleware/auth", () => ({
     const subject = req.headers.authorization?.replace("Bearer ", "");
     if (!subject) { res.status(401).json({ error: "Authentication required" }); return; }
     const authTime = req.headers["x-test-auth-time"] === "missing" ? undefined : req.headers["x-test-auth-time"] ? Number(req.headers["x-test-auth-time"]) : Math.floor(Date.now() / 1000);
-    req.auth = { uid: testAuthUid(subject), authTime } as express.Request["auth"]; next();
+    req.auth = { uid: subject === "alice" ? "00000000-0000-4000-8000-000000000001" : subject === "bob" ? "00000000-0000-4000-8000-000000000002" : subject, authTime } as express.Request["auth"]; next();
   },
   optionalAuth(req: express.Request, _res: express.Response, next: express.NextFunction) {
     const subject = req.headers.authorization?.replace("Bearer ", "");
-    if (subject) req.auth = { uid: testAuthUid(subject) } as express.Request["auth"];
+    if (subject) req.auth = { uid: subject === "alice" ? "00000000-0000-4000-8000-000000000001" : subject === "bob" ? "00000000-0000-4000-8000-000000000002" : subject } as express.Request["auth"];
     next();
   },
 }));

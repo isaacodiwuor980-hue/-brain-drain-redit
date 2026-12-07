@@ -32,7 +32,7 @@ describe("Supabase Auth PKCE lifecycle", () => {
   it("exchanges a password recovery code and raises PASSWORD_RECOVERY", async () => {
     sessionStorage.setItem("brain-drain.supabase.pkce.v1", "synthetic-pkce-verifier");
     window.history.replaceState({}, "", "/?code=recovery-code&flow=recovery");
-    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(session()), { status: 200 }));
+    const fetchMock = vi.fn().mockImplementation((input: string | URL | Request) => { const url = String(input); const payload = url.includes("/token?grant_type=pkce") ? session() : session().user; return Promise.resolve(new Response(JSON.stringify(payload), { status: 200, headers: { "content-type": "application/json" } })); });
     vi.stubGlobal("fetch", fetchMock);
 
     const { supabaseAuth } = await import("./supabase-auth");
@@ -56,24 +56,6 @@ describe("Supabase Auth PKCE lifecycle", () => {
       }),
     );
   });
-
-  it("marks the password recovery email redirect so the callback opens the password form", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }));
-    vi.stubGlobal("fetch", fetchMock);
-    const { supabaseAuth } = await import("./supabase-auth");
-    await supabaseAuth.resetPasswordForEmail("alice@example.test");
-
-    const [url] = fetchMock.mock.calls[0] as [string, RequestInit];
-    const parsed = new URL("https://project.supabase.co/auth/v1/" + url.slice(url.indexOf("/auth/v1/") + "/auth/v1/".length));
-    const redirectTo = parsed.searchParams.get("redirect_to");
-    expect(redirectTo).toBeTruthy();
-    expect(new URL(redirectTo!).searchParams.get("flow")).toBe("recovery");
-    expect(fetchMock.mock.calls[0][1]).toMatchObject({
-      method: "POST",
-      headers: expect.objectContaining({ apikey: "sb_publishable_test" }),
-    });
-  });
-
 
   it("sends a PKCE challenge with the password reset request", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }));

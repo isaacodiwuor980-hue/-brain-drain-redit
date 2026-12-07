@@ -5,7 +5,7 @@ const db = vi.hoisted(() => ({ getOne: vi.fn(), updateMatchingIds: vi.fn(), isCo
 vi.mock("../lib/supabase", () => ({ supabase: db, SupabaseError: class extends Error { status = 500; } }));
 vi.mock("../middleware/auth", () => ({
   requireAuth(req: express.Request, _res: express.Response, next: express.NextFunction) {
-    req.auth = { uid: "user-1", authTime: req.header("x-test-stale") ? Math.floor(Date.now() / 1000) - 301 : Math.floor(Date.now() / 1000), email: req.header("x-test-email"), emailVerified: req.header("x-test-verified") === "true" }; next();
+    req.auth = { uid: "00000000-0000-4000-8000-000000000001", authTime: req.header("x-test-stale") ? Math.floor(Date.now() / 1000) - 301 : Math.floor(Date.now() / 1000), email: req.header("x-test-email"), emailVerified: req.header("x-test-verified") === "true" }; next();
   },
   optionalAuth(_req: express.Request, _res: express.Response, next: express.NextFunction) { next(); },
 }));
@@ -22,7 +22,7 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${address.port}`;
 });
 afterAll(async () => { await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve())); vi.unstubAllEnvs(); });
-beforeEach(() => { vi.clearAllMocks(); db.isConfigured.mockReturnValue(true); db.updateMatchingIds.mockResolvedValue([id]); db.getOne.mockImplementation(async (table: string) => table === "user_identity_map" ? {supabase_uid: owner} : null); });
+beforeEach(() => { vi.clearAllMocks(); db.isConfigured.mockReturnValue(true); db.updateMatchingIds.mockResolvedValue([id]); db.getOne.mockResolvedValue({ user_id: owner, credential_status: "draft" }); });
 async function review(email: string, verified: boolean) {
   return fetch(`${base}/api/experts/${id}/verify`, { method: "POST", headers: { "content-type": "application/json", "x-test-email": email, "x-test-verified": String(verified) }, body: JSON.stringify({ decision: "verified" }) });
 }
@@ -45,16 +45,16 @@ describe("expert review authorization and conditional transitions with mocked au
     expect((await review("admin@example.test", true)).status).toBe(409);
   });
   it("conditions a submission on owner and draft state and checks the result", async () => {
-    db.getOne.mockResolvedValueOnce({supabase_uid:owner}).mockResolvedValueOnce({ user_id: owner, credential_status: "draft" });
+    db.getOne.mockResolvedValueOnce({ user_id: owner, credential_status: "draft" });
     const res = await fetch(`${base}/api/experts/${id}/submit`, { method: "POST" });
     expect(res.status).toBe(200);
     expect(db.updateMatchingIds).toHaveBeenCalledWith("experts", { id, user_id: owner, credential_status: "draft" }, { credential_status: "pending_review" });
   });
   it("rejects a nonowner or a stale submission", async () => {
-    db.getOne.mockResolvedValueOnce({supabase_uid:owner}).mockResolvedValueOnce({ user_id: "other", credential_status: "draft" });
+    db.getOne.mockResolvedValueOnce({ user_id: "other", credential_status: "draft" });
     expect((await fetch(`${base}/api/experts/${id}/submit`, { method: "POST" })).status).toBe(403);
     expect(db.updateMatchingIds).not.toHaveBeenCalled();
-    db.getOne.mockResolvedValueOnce({supabase_uid:owner}).mockResolvedValueOnce({ user_id: owner, credential_status: "draft" }); db.updateMatchingIds.mockResolvedValueOnce([]);
+    db.getOne.mockResolvedValueOnce({ user_id: owner, credential_status: "draft" }); db.updateMatchingIds.mockResolvedValueOnce([]);
     expect((await fetch(`${base}/api/experts/${id}/submit`, { method: "POST" })).status).toBe(409);
   });
 });

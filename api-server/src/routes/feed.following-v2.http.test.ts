@@ -43,7 +43,7 @@ describe("following v2 prototype (unmounted synthetic fixture)", () => {
   });
   it("is unavailable when the server flag is absent or disabled", async () => { db.getOne.mockResolvedValue(null); const { res } = await get("alice"); expect(res.status).toBe(404); expect(db.get).not.toHaveBeenCalled(); });
   it("fails closed if the flag lookup fails", async () => { db.getOne.mockRejectedValueOnce(new Error("sensitive upstream details")); const result = await get("alice"); expect(result.res.status).toBe(503); expect(JSON.stringify(result.body)).not.toContain("sensitive"); expect(db.get).not.toHaveBeenCalled(); });
-  it("requires authentication and a verified mapping", async () => { expect((await get()).res.status).toBe(401); expect((await get("unknown")).res.status).toBe(403); expect(db.get).not.toHaveBeenCalled(); });
+  it("requires authentication and a valid Supabase UUID", async () => { expect((await get()).res.status).toBe(401); expect((await get("unknown")).res.status).toBe(403); expect(db.get).not.toHaveBeenCalled(); });
   it("queries only the mapped caller's follows and their posts without shared caching", async () => {
     const first = await get("alice", "?limit=1&offset=2"); expect(first.res.status).toBe(200); expect(first.res.headers.get("cache-control")).toBe("no-store");
     expect(db.get).toHaveBeenCalledWith("follows", expect.objectContaining({ filters: { follower_id: `eq.${alice}` } }));
@@ -54,7 +54,7 @@ describe("following v2 prototype (unmounted synthetic fixture)", () => {
   });
   it("rejects malformed follows and fails closed on lookup or mapping failures", async () => {
     db.get.mockResolvedValueOnce([{ following_id: 'bad")' }]); expect((await get("alice")).res.status).toBe(502); expect(db.get.mock.calls.filter(call => call[0] === "posts")).toHaveLength(0);
-    db.getOne.mockImplementationOnce(async () => ({enabled:true})).mockRejectedValueOnce(new Error("private details")); const result = await get("alice"); expect(result.res.status).toBe(503); expect(JSON.stringify(result.body)).not.toContain("private");
+    db.get.mockRejectedValueOnce(new Error("private details")); const result = await get("alice"); expect(result.res.status).toBe(503); expect(JSON.stringify(result.body)).not.toContain("private");
   });
   it("does not silently truncate large follow graphs", async () => { db.get.mockResolvedValueOnce(Array.from({length: 501}, () => ({following_id: author}))); expect((await get("alice")).res.status).toBe(503); expect(db.get.mock.calls.filter(call => call[0] === "posts")).toHaveLength(0); });
   it("rejects invalid pagination before querying posts", async () => { expect((await get("alice", "?offset=-1")).res.status).toBe(400); expect(db.get).not.toHaveBeenCalled(); });
