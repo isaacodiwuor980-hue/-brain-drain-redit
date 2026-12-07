@@ -406,3 +406,39 @@ The staging catalog's `public.onboarding` table still grants service_role SELECT
 Added `0064_revoke_direct_onboarding_writes.sql`: it revokes all table and column privileges from PUBLIC, anon, authenticated and service_role, then grants SELECT to service_role only. The two server RPCs remain executable by service_role; their SECURITY DEFINER owner retains table write access. Added `api-server/src/routes/onboarding-write-revocation.migration.test.ts`, which seeds table-level and column-level grants, proves direct INSERT/UPDATE/DELETE fail under service_role, proves the RPCs still write successfully, and verifies the service-role read privilege remains.
 
 Migration 0064 is source-only and has not been applied to staging or production. The exact-head PGlite test passed on `e89711d56a9ff69f1f10bfe0989e87b3e89b7d94`; do not apply it until the full staging migration set and recovery checkpoint are approved.
+
+## 2026-12-07 — read-only staging re-verification and exact-head release gate
+
+A second read-only verification was performed against `BRAIN-DRAIN-STAGING` (`gscuwaoyipuujkbvdefr`) on 2026-12-07. Only aggregate row counts and catalog metadata/privileges were queried; no individual user rows, credentials, tokens, Storage objects or secrets were read. No schema, data, migration ledger, deployment or feature flag was changed.
+
+### Verified staging baseline
+
+- The project control plane reports `ACTIVE_HEALTHY`. The migration ledger contains 56 entries; its latest version is `20261205120600` (`message_history_keyset_index`). Release migrations `0058`–`0064` are absent.
+- Aggregate counts are zero for `auth.users`, `profiles`, `user_identity_map`, posts, comments, conversations, messages, stories and communities. This staging project currently has no test identities or app data with which to exercise cross-account behavior.
+- All 18 rows in `server_feature_flags` remain disabled (zero enabled flags).
+- Effective sampled browser grants remain absent on the server-owned public tables. The `private` schema has no `USAGE` for `anon`; `authenticated` has `USAGE` and `EXECUTE` on `private.is_current_user_conversation_participant(text)`, as required by the existing conversation membership RLS policies. No grant change was made.
+
+### Remaining pre-migration grants
+
+The staging catalog still confirms the exact legacy privileges addressed by the unreleased migrations:
+
+- `save_brain_atomic(uuid,jsonb,jsonb)` remains executable by `service_role` (migration 0061 not applied).
+- `advance_onboarding_v1(uuid,bigint,text,jsonb)` remains executable by `service_role`, and `onboarding` retains direct service-role DML (0059 and 0064 not applied).
+- `preview_reaction_state(uuid,text,text)` remains executable by `service_role`; `tiered_post_votes` retains service-role SELECT/INSERT/UPDATE/DELETE (0063 not applied).
+- `conversations`, `conversation_participants` and `messages` still have direct service-role table privileges (0062 not applied).
+
+The current release-branch API paths were checked against those proposed revocations: the messaging router uses the RPCs for conversation listing, deterministic DM creation, message history and message sending; the onboarding router uses service-role SELECT plus the start/advance RPCs; the mounted legacy post-reaction endpoint returns 503, while its old direct-write implementation is test-only and unmounted. This source review is not a substitute for post-migration integration tests against the actual deployed service.
+
+### Advisor findings
+
+- Security advisor: 31 INFO-level `rls_enabled_no_policy` findings. These include server-only tables intended to be reached through the API; sampled anon/authenticated direct table privileges are absent. Do not add broad client policies just to silence this notice. Review each table together with its grants and server writer paths. Remediation reference: https://supabase.com/docs/guides/database/database-linter?lint=0008_rls_enabled_no_policy
+- Performance advisor: two unindexed foreign keys, `communities.created_by` and `habits.reviewer_id`. These are low-severity performance improvements, not evidence of an authorization defect. Remediation reference: https://supabase.com/docs/guides/database/database-linter?lint=0001_unindexed_foreign_keys
+- The advisor reports 47 unused indexes. Do not drop them without representative production query telemetry.
+
+### Production access and CI status
+
+- The production project's control-plane descriptor reports `ACTIVE_HEALTHY`, but database migration-list and SQL catalog requests time out; a Supabase advisor request also returned a hibernation response. Its current migration ledger, grants, policies, triggers, follow-graph schema and recovery state remain unverified. Do not infer production compatibility from staging.
+- Exact-head GitHub Actions run `47684192246` for commit `e1e0cd4975b245aa21b9909008852ccc2529485c` passed `Lint + Typecheck + Test + Audit + Build`, `Docker Build + Runtime Smoke Test`, and `Browser E2E (Chromium + Firefox + WebKit)`. `Deploy + Verify Staging` was skipped; this was not a live staging test or deployment.
+- The PR remains draft and unmerged. Identity provisioning and live TSRG remain hard-disabled. Because staging has no Auth users or identity mappings, the required two-account and concurrent authorization tests have not been run.
+
+No migration should be applied and no feature gate should be enabled until an approved staging backup/restore checkpoint, ordered migration review, isolated test identities, two-account/concurrent authorization tests, and post-migration grant verification are complete. Production remains unverified and is not approved for rollout.
