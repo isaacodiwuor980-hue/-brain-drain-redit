@@ -182,8 +182,9 @@ Suggested operator runbook (never commit connection strings, passwords or access
 # Install Supabase CLI and Docker first.
 # Set PROD_DB_URL in the shell from the Supabase Connect panel/session pooler.
 umask 077
-mkdir -p ./private-backups/brain-drain-$(date -u +%Y%m%dT%H%M%SZ)
-cd ./private-backups/<timestamp>
+BACKUP_DIR="./private-backups/brain-drain-$(date -u +%Y%m%dT%H%M%SZ)"
+mkdir -p "$BACKUP_DIR"
+cd "$BACKUP_DIR"
 
 supabase db dump --db-url "$PROD_DB_URL" -f roles.sql --role-only
 supabase db dump --db-url "$PROD_DB_URL" -f schema.sql
