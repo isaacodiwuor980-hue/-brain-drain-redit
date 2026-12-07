@@ -24,12 +24,11 @@ export function buildCommentTree(sourceComments: readonly Comment[]): CommentWit
     }
   }
 
-  for (const comment of sourceComments) {
-    const node = commentMap.get(comment.id)!;
-    if (comment.parentId && commentMap.has(comment.parentId)) {
-      commentMap.get(comment.parentId)!.children.push(node);
+  for (const node of commentMap.values()) {
+    if (node.parentId && commentMap.has(node.parentId)) {
+      commentMap.get(node.parentId)!.children.push(node);
     } else {
-      node.isOrphanedReply = Boolean(comment.parentId);
+      node.isOrphanedReply = Boolean(node.parentId);
       roots.push(node);
     }
   }
