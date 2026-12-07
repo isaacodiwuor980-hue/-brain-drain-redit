@@ -16,6 +16,21 @@ const ROUTES = [
   "/settings",
 ] as const;
 
+test.describe("Production security headers", () => {
+  test("allows the Firebase Google popup flow without opening arbitrary script or frame origins", async ({ request }) => {
+    const response = await request.get(BASE);
+    expect(response.ok()).toBeTruthy();
+
+    const csp = response.headers()["content-security-policy"] ?? "";
+    expect(csp).toContain("script-src 'self' https://apis.google.com");
+    expect(csp).toContain("https://identitytoolkit.googleapis.com");
+    expect(csp).toContain("https://securetoken.googleapis.com");
+    expect(csp).toContain("frame-src 'self' https://thin-script-nwh20.firebaseapp.com https://accounts.google.com");
+    expect(csp).toContain("frame-ancestors 'self'");
+    expect(csp).not.toContain("https://evil.example");
+  });
+});
+
 test.describe("Core application routes", () => {
   test("each core route renders a usable screen without the route error boundary", async ({ page }) => {
     await page.addInitScript(() => {
