@@ -162,6 +162,14 @@ function safeCallbackType(value: string | null): string | null {
   return value && ["signup", "recovery", "email_change", "email", "invite", "magiclink"].includes(value) ? value : null;
 }
 
+function storePkceVerifier(verifier: string): void {
+  try {
+    window.sessionStorage.setItem(PKCE_KEY, verifier);
+  } catch {
+    throw new Error("Supabase sign-in requires browser session storage. Enable site storage and retry.");
+  }
+}
+
 async function exchangePkceCode(code: string): Promise<SupabaseAuthSession> {
   let verifier = "";
   try { verifier = window.sessionStorage.getItem(PKCE_KEY) || ""; } catch { /* no storage */ }
@@ -207,15 +215,22 @@ async function handleAuthCallback(): Promise<{ session: SupabaseAuthSession | nu
 async function refreshSession(): Promise<SupabaseAuthSession | null> {
   if (refreshInFlight) return refreshInFlight;
   const operation = async (): Promise<SupabaseAuthSession | null> => {
-    const starting = currentSession || readStoredSession();
+    let starting = currentSession || readStoredSession();
     if (!starting?.refresh_token) return null;
 
     const latest = readStoredSession();
-    if (latest && latest.refresh_token !== starting.refresh_token &&
-        latest.expires_at > Math.floor(Date.now() / 1000) + REFRESH_SKEW_SECONDS) {
+    if (latest && (
+      latest.user.id !== starting.user.id ||
+      latest.refresh_token !== starting.refresh_token ||
+      latest.access_token !== starting.access_token
+    )) {
+      const accountChanged = latest.user.id !== starting.user.id;
       currentSession = latest;
-      emit("TOKEN_REFRESHED", latest);
-      return latest;
+      emit(accountChanged ? "SIGNED_IN" : "TOKEN_REFRESHED", latest);
+      starting = latest;
+      if (latest.expires_at > Math.floor(Date.now() / 1000) + REFRESH_SKEW_SECONDS) {
+        return latest;
+      }
     }
 
     try {
@@ -231,8 +246,27 @@ async function refreshSession(): Promise<SupabaseAuthSession | null> {
       return refreshed;
     } catch (error) {
       const status = (error as { status?: number })?.status;
-      // Do not destroy a still-valid session during transient outages.
-      if (status === 400 || status === 401) persist(null);
+      // Another tab may have replaced the refresh token while this request
+      // was in flight. Never clear that newer session because an old refresh
+      // token was rejected.
+      const latestAfterFailure = readStoredSession();
+      if (
+        latestAfterFailure &&
+        latestAfterFailure.refresh_token !== starting.refresh_token &&
+        latestAfterFailure.expires_at > Math.floor(Date.now() / 1000)
+      ) {
+        const accountChanged = currentSession?.user.id !== latestAfterFailure.user.id;
+        currentSession = latestAfterFailure;
+        emit(accountChanged ? "SIGNED_IN" : "TOKEN_REFRESHED", latestAfterFailure);
+        return latestAfterFailure;
+      }
+
+      // Do not destroy a still-valid session during transient outages, and do
+      // not clear a session that was replaced after this request began.
+      if (status === 400 || status === 401) {
+        const latest = readStoredSession();
+        if (!latest || latest.refresh_token === starting.refresh_token) persist(null);
+      }
       throw error;
     }
   };
@@ -338,7 +372,7 @@ export const supabaseAuth = {
 
   async signUpWithPassword(email: string, password: string, displayName: string): Promise<SupabaseAuthSession | null> {
     const { verifier, challenge } = await createPkcePair();
-    try { window.sessionStorage.setItem(PKCE_KEY, verifier); } catch { /* no storage */ }
+    storePkceVerifier(verifier);
     const query = new URLSearchParams({ redirect_to: callbackUrl() });
     try {
       const value = await request<unknown>(`signup?${query.toString()}`, {
@@ -362,7 +396,7 @@ export const supabaseAuth = {
 
   async signInWithGoogle(): Promise<void> {
     const { verifier, challenge } = await createPkcePair();
-    try { window.sessionStorage.setItem(PKCE_KEY, verifier); } catch { /* no storage */ }
+    storePkceVerifier(verifier);
     const query = new URLSearchParams({
       provider: "google",
       redirect_to: callbackUrl(),
@@ -402,9 +436,20 @@ export const supabaseAuth = {
       method: "PUT",
       body: JSON.stringify(attributes),
     }, session.access_token);
-    currentSession = { ...session, user };
-    try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(currentSession)); } catch { /* no storage */ }
-    emit("USER_UPDATED", currentSession);
+    if (user.id !== session.user.id) {
+      throw new Error("Supabase updated a different account than the active session.");
+    }
+
+    // Preserve a same-user refresh that may have happened during the request,
+    // but never write an older account's session over a newer cross-tab sign-in.
+    const latest = readStoredSession() || currentSession;
+    if (!latest || latest.user.id !== session.user.id) {
+      throw new Error("Your sign-in changed during this account update. Refresh before trying again.");
+    }
+    const updated = { ...latest, user };
+    currentSession = updated;
+    try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(updated)); } catch { /* no storage */ }
+    emit("USER_UPDATED", updated);
     return user;
   },
 
