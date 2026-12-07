@@ -38,9 +38,7 @@ export function storyPublicationType(
   attachments: readonly { kind: string }[],
 ): "note" | "media" {
   return attachments.some((attachment) =>
-    attachment.kind === "image" ||
-    attachment.kind === "video" ||
-    attachment.kind === "file",
+    attachment.kind === "image" || attachment.kind === "video",
   ) ? "media" : "note";
 }
 
