@@ -100,7 +100,7 @@ describe("Supabase Auth PKCE lifecycle", () => {
 
   it("fails closed when PKCE verifier storage is unavailable", async () => {
     const original = Storage.prototype.setItem;
-    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (key, value) {
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key: string, value: string) {
       if (key === "brain-drain.supabase.pkce.v1") throw new Error("storage blocked");
       return original.call(this, key, value);
     });
