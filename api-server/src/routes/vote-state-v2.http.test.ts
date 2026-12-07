@@ -6,6 +6,13 @@ const state = vi.hoisted(() => ({
   configured: true,
   envEnabled: true,
   serverFlagEnabled: true,
+  sharedPostsEnabled: true,
+  sharedCommentsEnabled: true,
+  serverFeatureFlags: {
+    weighted_votes_v2: true,
+    shared_posts_v1: true,
+    shared_comments_v1: true,
+  },
   rpc: vi.fn(),
   mappedUsers: new Map<string, string>([
     ["alice", "00000000-0000-4000-8000-000000000001"],
@@ -17,6 +24,8 @@ vi.mock("../lib/config", () => ({
   config: {
     features: {
       get weightedAgreementEnabled() { return state.envEnabled; },
+      get sharedPostsEnabled() { return state.sharedPostsEnabled; },
+      get sharedCommentsEnabled() { return state.sharedCommentsEnabled; },
     },
   },
 }));
@@ -70,12 +79,16 @@ vi.mock("../middleware/identity-map", () => ({
 vi.mock("../middleware/server-feature-flag", () => ({
   requireServerFeature(name: string) {
     return (_req: express.Request, res: express.Response, next: express.NextFunction) => {
-      if (name !== "weighted_votes_v2" || !state.configured) {
+      if (!state.configured) {
         res.status(503).json({ error: "Feature service unavailable" });
         return;
       }
-      if (!state.serverFlagEnabled) {
+      if (name === "weighted_votes_v2" && !state.serverFlagEnabled) {
         res.status(404).json({ error: "Feature unavailable" });
+        return;
+      }
+      if (name !== "weighted_votes_v2" && !state.serverFeatureFlags[name as keyof typeof state.serverFeatureFlags]) {
+        res.status(404).json({ error: "Content feature unavailable" });
         return;
       }
       next();
@@ -117,6 +130,13 @@ beforeEach(() => {
   state.configured = true;
   state.envEnabled = true;
   state.serverFlagEnabled = true;
+  state.sharedPostsEnabled = true;
+  state.sharedCommentsEnabled = true;
+  state.serverFeatureFlags = {
+    weighted_votes_v2: true,
+    shared_posts_v1: true,
+    shared_comments_v1: true,
+  };
   state.mappedUsers = new Map([
     ["alice", alice],
     ["bob", bob],
@@ -151,6 +171,30 @@ describe("versioned weighted vote API (mocked Supabase HTTP boundary)", () => {
     state.envEnabled = true;
     state.serverFlagEnabled = false;
     expect((await request("GET")).response.status).toBe(404);
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it("requires the parent shared-content feature gates for post and comment votes", async () => {
+    state.sharedPostsEnabled = false;
+    const postsEnvOff = await request("GET", "posts");
+    expect(postsEnvOff.response.status).toBe(404);
+    expect(postsEnvOff.body.code).toBe("CONTENT_FEATURE_DISABLED");
+
+    state.sharedPostsEnabled = true;
+    state.serverFeatureFlags.shared_posts_v1 = false;
+    const postsServerOff = await request("GET", "posts");
+    expect(postsServerOff.response.status).toBe(404);
+
+    state.serverFeatureFlags.shared_posts_v1 = true;
+    state.sharedCommentsEnabled = false;
+    const commentsEnvOff = await request("GET", "comments", "comment-1");
+    expect(commentsEnvOff.response.status).toBe(404);
+    expect(commentsEnvOff.body.code).toBe("CONTENT_FEATURE_DISABLED");
+
+    state.sharedCommentsEnabled = true;
+    state.serverFeatureFlags.shared_comments_v1 = false;
+    const commentsServerOff = await request("GET", "comments", "comment-1");
+    expect(commentsServerOff.response.status).toBe(404);
     expect(state.rpc).not.toHaveBeenCalled();
   });
 
