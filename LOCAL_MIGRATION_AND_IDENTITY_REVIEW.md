@@ -442,3 +442,11 @@ The current release-branch API paths were checked against those proposed revocat
 - The PR remains draft and unmerged. Identity provisioning and live TSRG remain hard-disabled. Because staging has no Auth users or identity mappings, the required two-account and concurrent authorization tests have not been run.
 
 No migration should be applied and no feature gate should be enabled until an approved staging backup/restore checkpoint, ordered migration review, isolated test identities, two-account/concurrent authorization tests, and post-migration grant verification are complete. Production remains unverified and is not approved for rollout.
+
+## 2026-12-07 — fail-closed account-linking UX
+
+Added a stable `IDENTITY_MAPPING_REQUIRED` response code to the shared mapped-identity middleware while preserving route-specific HTTP status behavior (401 for `/api/me` and 403 for the default protected-route middleware). Updated middleware and affected HTTP route tests to assert the machine-readable code.
+
+The authenticated app shell now recognizes that code from the profile endpoint and displays a persistent accessible notice that Firebase sign-in succeeded but no verified Supabase data identity is linked. It states that dependent shared features remain unavailable, that no self-service linking/recovery flow is yet available, and that the app does not guess ownership or match by email. The notice clears on a successful mapped profile load, account switch or sign-out. It does not create mappings or weaken the server authorization checks.
+
+A mocked AuthContext regression covers the notice and its removal when a different mapped account signs in. This is source/test coverage pending exact-head CI; it does not replace a real Firebase/Supabase two-account test. Staging still has zero Auth users and identity mappings, and secure account-linking/provisioning remains disabled. The release remains blocked.
