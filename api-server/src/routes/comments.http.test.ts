@@ -137,7 +137,7 @@ describe("Supabase shared comment routes", () => {
     expect(state.get).not.toHaveBeenCalled();
   });
 
-  it("returns the thread and only the caller's own vote without any totals", async () => {
+  it("returns public comments without reading legacy reaction rows or vote totals", async () => {
     const response = await fetch(`${baseUrl}/api/posts/post-1/comments`, {
       headers: { authorization: "Bearer verified-test-token" },
     });
@@ -149,19 +149,18 @@ describe("Supabase shared comment routes", () => {
       authorId: mappedUser,
       authorName: "Mapped Member",
       content: "A sourced response",
-      myVote: "up",
-      myVoteTier: "house",
       isOwn: true,
       isPostAuthor: false,
       deliveryState: "shared",
       reactions: {},
     });
+    expect(body.comments[0]).not.toHaveProperty("myVote");
+    expect(body.comments[0]).not.toHaveProperty("myVoteTier");
     expect(body.comments[0]).not.toHaveProperty("upvotes");
     expect(body.comments[0]).not.toHaveProperty("downvotes");
     expect(body.comments[0]).not.toHaveProperty("voters");
     expect(state.lookup).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000002");
-    const voteQuery = state.get.mock.calls.find((call) => call[0] === "reactions");
-    expect(voteQuery?.[1].filters.user_id).toBe(`eq.${mappedUser}`);
+    expect(state.get.mock.calls.some((call) => call[0] === "reactions")).toBe(false);
   });
 
   it("returns the first bounded page and a cursor instead of failing large discussions", async () => {
