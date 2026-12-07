@@ -1,3 +1,8 @@
+# Historical identity-provisioning design — superseded 2026-12-07
+
+> **Superseded by the Supabase Auth-only architecture.** This document records an earlier Firebase-authentication / Supabase-shadow-identity proposal. The active application uses Supabase Auth as its sole identity provider; do not implement Firebase sign-in, Firebase token verification, shadow-user creation, Firebase-to-Supabase mapping, or the provisioning workflow described below. The legacy `user_identity_map` table and `provision_firebase_identity` function remain in the staging database pending a separately versioned forward migration and environment-specific verification. This document is retained only as historical audit context.
+
+---
 # Identity mapping provisioning — eligibility guard implemented; release interlock closed
 
 Existing Firebase subjects without a trusted map are not automatically linked to pre-existing Supabase accounts. The code includes a new-account eligibility heuristic, but a source-level release interlock now prevents automatic provisioning even when the environment flag is manually set. No signup/provisioning rollout is authorized. The legacy operator-reviewed process below is deferred. This document is not an executable script and does not authorize use of real data, migrations or any environment. Never map by email, display name, UUID shape, user-supplied values or other untrusted attributes.
