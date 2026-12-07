@@ -87,7 +87,7 @@ beforeEach(() => {
   state.databaseFlag = true;
   state.db.isConfigured.mockReturnValue(true);
   state.db.get.mockResolvedValue([]);
-  state.db.getOne.mockImplementation(async (table: string, options: { filters?: Record<string, string> }) => {
+  state.db.getOne.mockImplementation(async (table: string, _options: { filters?: Record<string, string> }) => {
     if (table === "server_feature_flags") return { enabled: state.databaseFlag };
     return null;
   });

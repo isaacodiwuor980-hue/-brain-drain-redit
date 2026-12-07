@@ -52,7 +52,7 @@ describe("expert identity boundary with synthetic auth and storage", () => {
 
   it("updates an existing draft instead of creating a second application", async () => {
     const application = { id, credential_status: "draft" };
-    db.getOne.mockImplementation(async (table:string, opts:{filters:Record<string,string>}) => {
+    db.getOne.mockImplementation(async (table:string, _opts:{filters:Record<string,string>}) => {
       if (table === "experts") return application;
       return null;
     });
@@ -72,7 +72,7 @@ describe("expert identity boundary with synthetic auth and storage", () => {
   });
 
   it("does not overwrite an application that has already entered review", async () => {
-    db.getOne.mockImplementation(async (table:string, opts:{filters:Record<string,string>}) => {
+    db.getOne.mockImplementation(async (table:string, _opts:{filters:Record<string,string>}) => {
       if (table === "experts") return { id, credential_status: "pending_review" };
       return null;
     });
@@ -87,7 +87,7 @@ describe("expert identity boundary with synthetic auth and storage", () => {
 
   it("resolves a concurrent unique-index conflict to the winning draft", async () => {
     let expertReads = 0;
-    db.getOne.mockImplementation(async (table:string, opts:{filters:Record<string,string>}) => {
+    db.getOne.mockImplementation(async (table:string, _opts:{filters:Record<string,string>}) => {
       if (table === "experts") {
         expertReads += 1;
         return expertReads === 1 ? null : { id, credential_status: "draft" };

@@ -29,7 +29,7 @@ beforeAll(async () => {
 afterAll(async () => { await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve())); });
 beforeEach(() => {
   vi.clearAllMocks(); db.isConfigured.mockReturnValue(true);
-  db.getOne.mockImplementation(async (table: string, options: { filters: Record<string, string> }) => {
+  db.getOne.mockImplementation(async (table: string, _options: { filters: Record<string, string> }) => {
     if (table === "brains") return brain;
     return null;
   });

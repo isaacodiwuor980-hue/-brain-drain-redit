@@ -37,7 +37,6 @@ vi.mock("../middleware/auth", () => ({
 import router from "./habits";
 
 const aliceId = "00000000-0000-4000-8000-000000000001";
-const bobId = "00000000-0000-4000-8000-000000000002";
 const published = {
   id: "habit-public",
   new_routine: "Read for ten minutes",
