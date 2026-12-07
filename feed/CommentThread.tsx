@@ -207,6 +207,9 @@ export function CommentThread({
   const {
     comments,
     isLoadingComments,
+    hasMoreComments,
+    isLoadingMoreComments,
+    loadMoreComments,
     buildCommentTree,
     addComment,
     pinReply,
@@ -581,6 +584,28 @@ export function CommentThread({
           {sortedRoots.map((node) => (
             <CommentNode key={node.id} node={node} />
           ))}
+        </div>
+      )}
+
+      {hasMoreComments && (
+        <div className="flex justify-center py-3">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="rounded-full text-xs"
+            disabled={isLoadingMoreComments}
+            onClick={() => {
+              void loadMoreComments().catch(() => {
+                toast({
+                  title: "Older comments could not be loaded",
+                  description: "Check your connection and retry.",
+                  variant: "destructive",
+                });
+              });
+            }}
+          >
+            {isLoadingMoreComments ? "Loading older comments…" : "Load older comments"}
+          </Button>
         </div>
       )}
     </div>
