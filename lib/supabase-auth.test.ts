@@ -226,6 +226,34 @@ describe("Supabase Auth PKCE lifecycle", () => {
     }
   });
 
+  it("does not restore a session when sign-out wins an in-flight refresh", async () => {
+    let finishRefresh!: (response: Response) => void;
+    const refreshResponse = new Promise<Response>((resolve) => { finishRefresh = resolve; });
+    const fetchMock = vi.fn().mockImplementation((input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes("grant_type=refresh_token")) return refreshResponse;
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const { supabaseAuth } = await import("./supabase-auth");
+
+    await supabaseAuth.signInWithPassword("alice@example.test", "a-long-test-password");
+    const refreshing = supabaseAuth.getAccessToken(alice, true);
+    await Promise.resolve();
+
+    await supabaseAuth.signOut();
+    expect(supabaseAuth.getCurrentSession()).toBeNull();
+    expect(localStorage.getItem("brain-drain.supabase.auth.v1")).toBeNull();
+
+    finishRefresh(new Response(JSON.stringify(session()), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    }));
+    await expect(refreshing).resolves.toBeNull();
+    expect(supabaseAuth.getCurrentSession()).toBeNull();
+    expect(localStorage.getItem("brain-drain.supabase.auth.v1")).toBeNull();
+  });
+
   it("does not accept a missing or mismatched local PKCE verifier", async () => {
     sessionStorage.removeItem("brain-drain.supabase.pkce.v1");
     window.history.replaceState({}, "", "/?code=callback-code");
