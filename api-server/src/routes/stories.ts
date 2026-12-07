@@ -318,14 +318,16 @@ router.delete(
         p_owner_id: req.mappedUserId!,
         p_object_paths: paths.data,
       });
+      const queuedRecord = queued && typeof queued === "object" && !Array.isArray(queued)
+        ? queued as Record<string, unknown>
+        : null;
+      const queuedPaths = queuedRecord?.paths;
       if (
-        !queued ||
-        typeof queued !== "object" ||
-        Array.isArray(queued) ||
-        (queued as Record<string, unknown>).queued !== paths.data.length ||
-        !Array.isArray((queued as Record<string, unknown>).paths) ||
-        (queued as Record<string, unknown>).paths.length !== paths.data.length ||
-        !(queued as Record<string, unknown>).paths.every((path) => paths.data.includes(path as string))
+        !queuedRecord ||
+        queuedRecord.queued !== paths.data.length ||
+        !Array.isArray(queuedPaths) ||
+        queuedPaths.length !== paths.data.length ||
+        !queuedPaths.every((path: unknown) => typeof path === "string" && paths.data.includes(path))
       ) {
         sendUnavailable(res);
         return;
