@@ -40,7 +40,7 @@ router.get("/ready", async (_req, res) => {
   if (config.supabase.isConfigured) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 2000);
-    try { await supabase.get("topics", { limit: 1, signal: controller.signal }); supabaseCheck = "ok"; }
+    try { await supabase.get("topics", { limit: 1 }); supabaseCheck = "ok"; }
     catch { supabaseCheck = "fail"; }
     finally { clearTimeout(timeout); }
   }

@@ -1,16 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NextFunction, Request, Response } from "express";
-
-const mock = vi.hoisted(() => ({
-  verify: vi.fn(),
-  warn: vi.fn(),
-  error: vi.fn(),
-  UpstreamError: class extends Error {},
-  ConfigurationError: class extends Error {},
-  InvalidTokenError: class extends Error {},
-}));
+const mock = vi.hoisted(() => ({ verify: vi.fn(), warn: vi.fn(), error: vi.fn(), UpstreamError: class extends Error {}, ConfigurationError: class extends Error {}, InvalidTokenError: class extends Error {} }));
 vi.mock("../lib/supabase-auth", () => ({
-  extractBearerToken: (header?: string) => /^Bearer\\s+(.+)$/i.exec(header || "")?.[1] || "",
+  extractBearerToken: (header?: string) => /^Bearer +(.+)$/i.exec(header || "")?.[1] || "",
   verifySupabaseToken: mock.verify,
   SupabaseAuthUpstreamError: mock.UpstreamError,
   SupabaseAuthConfigurationError: mock.ConfigurationError,
@@ -18,7 +10,6 @@ vi.mock("../lib/supabase-auth", () => ({
 }));
 vi.mock("../lib/logger", () => ({ logger: { warn: mock.warn, error: mock.error } }));
 import { optionalAuth, requireAuth } from "./auth";
-
 beforeEach(() => vi.resetAllMocks());
 function setup(authorization?: string) {
   const req = { headers: authorization ? { authorization } : {} } as Request;
@@ -26,15 +17,14 @@ function setup(authorization?: string) {
   const next = vi.fn() as NextFunction;
   return { req, res, next };
 }
-
 describe("Supabase authentication error log privacy", () => {
   it.each(["required", "optional"])("never logs upstream error details for %s auth", async kind => {
     mock.verify.mockRejectedValue(new mock.UpstreamError("fetch failure: synthetic-sensitive-token"));
     const { req, res, next } = setup("Bearer synthetic-token");
     await (kind === "required" ? requireAuth(req, res, next) : optionalAuth(req, res, next));
+    expect(mock.verify).toHaveBeenCalledWith("synthetic-token");
     expect(JSON.stringify(mock.warn.mock.calls)).not.toContain("synthetic-sensitive-token");
-    if (kind === "required") expect(res.status).toHaveBeenCalledWith(502);
-    else expect(next).toHaveBeenCalledOnce();
+    if (kind === "required") expect(res.status).toHaveBeenCalledWith(502); else expect(next).toHaveBeenCalledOnce();
   });
   it("never logs configuration error details", async () => {
     mock.verify.mockRejectedValue(new mock.ConfigurationError("secret configuration detail"));
