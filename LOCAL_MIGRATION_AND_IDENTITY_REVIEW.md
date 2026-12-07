@@ -8,6 +8,7 @@ The Firebase Auth architecture described in the historical review below has been
 - Historical identity-map tables, provisioning functions and migrations remain for audit. Do not drop or alter them in production without read-only catalog, migration-ledger, row-count, grant and backup/restore verification.
 - Staging previously had zero Auth users, identity-map rows and profiles. Production introspection timed out; production account/schema state remains unknown.
 - Shared feature gates remain off pending real two-account Supabase Auth integration tests.
+- A new source-only migration `0065_queue_unpublished_story_media_deletes.sql` protects published Story attachments from the direct media-delete endpoint. It is **not applied** to staging or production; its SQL has only synthetic PGlite coverage so far. Staging's last inspected ledger ended at `0064`. Apply only after a fresh schema/ledger/grant review and verified backup/restore; production remains uninspected.
 
 See `SUPABASE_AUTH_ONLY_MIGRATION.md` for the active design, provider setup and release gates. The sections below are historical audit evidence and not current migration instructions.
 
