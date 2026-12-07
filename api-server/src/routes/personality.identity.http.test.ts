@@ -31,7 +31,7 @@ describe("personality mapped identity (mocked auth and storage)", () => {
   it("rejects unmapped users without reading or writing results", async () => {
     for (const [path, method] of [["/personality", "GET"], ["/personality/submit", "POST"]] as const) {
       const r = await fetch(`${base}/api${path}`, { method, headers: headers("unknown"), ...(method === "POST" ? { body: JSON.stringify({ responses }) } : {}) });
-      expect(r.status).toBe(403); expect(await r.json()).toEqual({ error: "Identity mapping required" });
+      expect(r.status).toBe(403); expect(await r.json()).toEqual({ error: "Identity mapping required", code: "IDENTITY_MAPPING_REQUIRED" });
     }
     expect(db.insert).not.toHaveBeenCalled(); expect(db.getOne.mock.calls.every(c => c[0] === "user_identity_map")).toBe(true);
   });
