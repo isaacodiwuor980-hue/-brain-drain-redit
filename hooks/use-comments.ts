@@ -3,6 +3,8 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { idb } from "@/lib/db";
 import { trackEvent } from "@/lib/analytics";
 import { Comment, Post } from "@/lib/types";
+import { buildCommentTree, type CommentWithChildren } from "@/lib/comment-tree";
+export type { CommentWithChildren } from "@/lib/comment-tree";
 import { mergeCommentSources } from "@/lib/comment-source";
 import { countSourceLinks } from "@/lib/hive-mind";
 import { votingAvailable } from "@/lib/vote-availability";
@@ -40,10 +42,6 @@ const uuidv4 = () => {
     return v.toString(16);
   });
 };
-
-export interface CommentWithChildren extends Comment {
-  children: CommentWithChildren[];
-}
 
 interface CommentPageMeta {
   hasMore: boolean;
@@ -185,37 +183,6 @@ export function useComments(postId?: string) {
       throw error;
     }
   }, [postId, ownerId, user, queryClient, queryKey, paginationKey]);
-
-  const buildCommentTree = (sourceComments: Comment[]): CommentWithChildren[] => {
-    const commentMap: Record<string, CommentWithChildren> = {};
-    const roots: CommentWithChildren[] = [];
-
-    sourceComments.forEach((comment) => {
-      commentMap[comment.id] = { ...comment, children: [] };
-    });
-
-    sourceComments.forEach((comment) => {
-      const node = commentMap[comment.id];
-      if (comment.parentId && commentMap[comment.parentId]) {
-        commentMap[comment.parentId].children.push(node);
-      } else {
-        roots.push(node);
-      }
-    });
-
-    const sortNodes = (nodes: CommentWithChildren[]) => {
-      // Pinned reply always floats to the top of its sibling list so the
-      // "definitive" answer is the first thing readers see in long threads.
-      nodes.sort((a, b) => {
-        if (!!a.isPinned !== !!b.isPinned) return a.isPinned ? -1 : 1;
-        return b.createdAt - a.createdAt;
-      });
-      nodes.forEach((node) => sortNodes(node.children));
-    };
-    sortNodes(roots);
-
-    return roots;
-  };
 
   const { mutateAsync: addCommentMutation } = useMutation({
     // Optimistic UI: pre-write the new comment into the React Query cache so
