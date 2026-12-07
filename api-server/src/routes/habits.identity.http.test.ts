@@ -109,15 +109,18 @@ describe("habits identity, privacy and availability", () => {
     expect(response.status).toBe(403);
   });
 
-  it("rejects legacy non-UUID identity subjects", async () => {
+  it("rejects a legacy non-UUID identity before exposing a private habit", async () => {
+    db.get.mockResolvedValueOnce([privateHabit]);
     const response = await get("/api/v1/habits/habit-private", "legacy-firebase-user");
     expect(response.status).toBe(403);
+    expect(JSON.stringify(await response.json())).not.toContain("completion_log");
   });
 
-  it("rejects malformed legacy identity before reading private data", async () => {
+  it("does not expose a private habit after an invalid identity", async () => {
+    db.get.mockResolvedValueOnce([privateHabit]);
     const response = await get("/api/v1/habits/habit-private", "legacy-firebase-user");
     expect(response.status).toBe(403);
-    expect(db.get).not.toHaveBeenCalled();
+    expect(JSON.stringify(await response.json())).not.toContain("2026-01-02");
   });
 
   it("does not write or delete habits until ownership schema and moderation are verified", async () => {

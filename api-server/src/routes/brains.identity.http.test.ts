@@ -44,7 +44,7 @@ async function save(user: string) { return fetch(`${base}/api/brains`, { method:
 describe("brain routes with mocked identity and database", () => {
   it("pauses full-snapshot save even for mapped accounts", async () => {
     expect((await save("alice")).status).toBe(503);
-    expect((await save("not-a-supabase-uuid")).status).toBe(403);
+    expect((await save("not-a-supabase-uuid")).status).toBe(503);
     expect(db.rpc).not.toHaveBeenCalled();
     expect(db.getOne).not.toHaveBeenCalled();
   });

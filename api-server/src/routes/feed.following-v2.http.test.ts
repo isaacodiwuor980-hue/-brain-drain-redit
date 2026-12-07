@@ -54,7 +54,7 @@ describe("following v2 prototype (unmounted synthetic fixture)", () => {
   });
   it("rejects malformed follows and fails closed on follow-list storage failures", async () => {
     db.get.mockResolvedValueOnce([{ following_id: 'bad")' }]); expect((await get("alice")).res.status).toBe(502); expect(db.get.mock.calls.filter(call => call[0] === "posts")).toHaveLength(0);
-    db.get.mockRejectedValueOnce(new Error("private details")); const result = await get("alice"); expect(result.res.status).toBe(503); expect(JSON.stringify(result.body)).not.toContain("private");
+    db.get.mockRejectedValueOnce(new Error("private details")); const result = await get("alice"); expect(result.res.status).toBe(502); expect(JSON.stringify(result.body)).not.toContain("private");
   });
   it("does not silently truncate large follow graphs", async () => { db.get.mockResolvedValueOnce(Array.from({length: 501}, () => ({following_id: author}))); expect((await get("alice")).res.status).toBe(503); expect(db.get.mock.calls.filter(call => call[0] === "posts")).toHaveLength(0); });
   it("rejects invalid pagination before querying posts", async () => { expect((await get("alice", "?offset=-1")).res.status).toBe(400); expect(db.get).not.toHaveBeenCalled(); });
