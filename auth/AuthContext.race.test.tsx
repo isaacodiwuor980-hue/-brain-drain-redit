@@ -102,6 +102,11 @@ describe("Supabase profile state on Firebase authentication changes", () => {
       expect(element.textContent).toContain("Secure account linking required");
       expect(element.textContent).toContain("Your Firebase sign-in succeeded");
       expect(element.textContent).toContain("Shared features that require that link remain unavailable");
+
+      f.auth.currentUser = bob;
+      await act(async () => { await f.listener!(bob); });
+      expect(element.textContent).toContain("bob:Bob profile");
+      expect(element.textContent).not.toContain("Secure account linking required");
     } finally {
       await act(async () => root.unmount());
       element.remove();
