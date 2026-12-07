@@ -111,12 +111,31 @@ export function StoriesBar() {
   const [linkInput, setLinkInput] = useState("");
   const [extraText, setExtraText] = useState("");
   const [saving, setSaving] = useState(false);
+  const [pendingAttachmentCount, setPendingAttachmentCount] = useState(0);
+  const pendingAttachmentCountRef = useRef(0);
+  const attachmentSlotsRef = useRef(0);
+
+  useEffect(() => {
+    attachmentSlotsRef.current = attachments.length + pendingAttachmentCount;
+  }, [attachments.length, pendingAttachmentCount]);
+
+  const reserveAttachmentSlot = () => {
+    if (attachmentSlotsRef.current >= STORY_ATTACHMENT_LIMIT) return false;
+    attachmentSlotsRef.current += 1;
+    return true;
+  };
+  const releaseAttachmentSlot = () => {
+    attachmentSlotsRef.current = Math.max(0, attachmentSlotsRef.current - 1);
+  };
 
   const addFile = async (file: File) => {
-    if (!canAddStoryAttachment(attachments)) {
+    if (!reserveAttachmentSlot()) {
       toast({ title: "Attachment limit reached", description: `A Story can contain at most ${STORY_ATTACHMENT_LIMIT} attachments.`, variant: "destructive" });
       return;
     }
+    pendingAttachmentCountRef.current += 1;
+    setPendingAttachmentCount(pendingAttachmentCountRef.current);
+    let committed = false;
     try {
       const kind = storyFileKind(file);
       let url = "";
@@ -133,8 +152,13 @@ export function StoriesBar() {
         });
       }
       setAttachments(prev => [...prev, { id: crypto.randomUUID(), kind, url, html, name: file.name, mimeType: file.type, sizeBytes: file.size, createdAt: Date.now() }]);
+      committed = true;
     } catch (error) {
       toast({ title: "Attachment not added", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+    } finally {
+      pendingAttachmentCountRef.current = Math.max(0, pendingAttachmentCountRef.current - 1);
+      setPendingAttachmentCount(pendingAttachmentCountRef.current);
+      if (!committed) releaseAttachmentSlot();
     }
   };
 
@@ -330,7 +354,7 @@ export function StoriesBar() {
   };
 
   const handlePublishStory = async () => {
-    if (!hasStoryPayload(noteContent, attachments) || !user || saving) return;
+    if (pendingAttachmentCount > 0 || !hasStoryPayload(noteContent, attachments) || !user || saving) return;
     setSaving(true);
     try {
       await addStory({
@@ -345,6 +369,7 @@ export function StoriesBar() {
       setIsAddingNote(false);
       setNoteContent("");
       setAttachments([]);
+      attachmentSlotsRef.current = 0;
       setSelectedBrainId("none");
       toast(isShared
         ? { title: "Story shared", description: "Your Story is now available to other people for 24 hours." }
@@ -496,11 +521,11 @@ export function StoriesBar() {
               <Input id="story-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,application/pdf,.pdf,text/html,.html,.htm" onChange={e => { const file = e.target.files?.[0]; if (file) void addFile(file); e.target.value = ""; }} />
               <p className="text-xs text-muted-foreground">Photos, PDF and HTML up to 1 MB each; MP4/WebM videos up to 10 MB. HTML is displayed as text, not executed.</p>
               <Label htmlFor="story-link">Attach a link</Label>
-              <div className="flex gap-2"><Input id="story-link" value={linkInput} onChange={e => setLinkInput(e.target.value)} placeholder="https://example.com" /><Button type="button" variant="outline" disabled={!canAddStoryAttachment(attachments)} onClick={() => { const url = safeStoryLink(linkInput); if (!url) { toast({ title: "Enter a valid HTTP or HTTPS link", variant: "destructive" }); return; } setAttachments(prev => [...prev, { id: crypto.randomUUID(), kind: "link", url, name: url, createdAt: Date.now() }]); setLinkInput(""); }}>Add</Button></div>
+              <div className="flex gap-2"><Input id="story-link" value={linkInput} onChange={e => setLinkInput(e.target.value)} placeholder="https://example.com" /><Button type="button" variant="outline" disabled={attachments.length + pendingAttachmentCount >= STORY_ATTACHMENT_LIMIT} onClick={() => { if (!reserveAttachmentSlot()) { toast({ title: "Attachment limit reached", description: `A Story can contain at most ${STORY_ATTACHMENT_LIMIT} attachments.`, variant: "destructive" }); return; } const url = safeStoryLink(linkInput); if (!url) { releaseAttachmentSlot(); toast({ title: "Enter a valid HTTP or HTTPS link", variant: "destructive" }); return; } setAttachments(prev => [...prev, { id: crypto.randomUUID(), kind: "link", url, name: url, createdAt: Date.now() }]); setLinkInput(""); }}>Add</Button></div>
               <Label htmlFor="story-extra">Attach text</Label>
               <textarea id="story-extra" value={extraText} maxLength={STORY_TEXT_LIMIT} onChange={e => setExtraText(e.target.value)} rows={3} className="w-full rounded-md border bg-background p-2 text-sm" />
-              <Button type="button" variant="outline" size="sm" disabled={!extraText.trim() || !canAddStoryAttachment(attachments)} onClick={() => { setAttachments(prev => [...prev, { id: crypto.randomUUID(), kind: "text", url: "", html: extraText.trim(), name: "Text", createdAt: Date.now() }]); setExtraText(""); }}>Add text</Button>
-              {attachments.map(a => <div key={a.id} className="flex items-center gap-2 text-xs"><span className="flex-1 truncate">{a.kind}: {a.name}</span><Button type="button" variant="ghost" size="sm" aria-label={`Remove ${a.name || a.kind}`} onClick={() => setAttachments(prev => prev.filter(item => item.id !== a.id))}>Remove</Button></div>)}
+              <Button type="button" variant="outline" size="sm" disabled={!extraText.trim() || attachments.length + pendingAttachmentCount >= STORY_ATTACHMENT_LIMIT} onClick={() => { if (!reserveAttachmentSlot()) { toast({ title: "Attachment limit reached", description: `A Story can contain at most ${STORY_ATTACHMENT_LIMIT} attachments.`, variant: "destructive" }); return; } setAttachments(prev => [...prev, { id: crypto.randomUUID(), kind: "text", url: "", html: extraText.trim(), name: "Text", createdAt: Date.now() }]); setExtraText(""); }}>Add text</Button>
+              {attachments.map(a => <div key={a.id} className="flex items-center gap-2 text-xs"><span className="flex-1 truncate">{a.kind}: {a.name}</span><Button type="button" variant="ghost" size="sm" aria-label={`Remove ${a.name || a.kind}`} onClick={() => { releaseAttachmentSlot(); setAttachments(prev => prev.filter(item => item.id !== a.id)); }}>Remove</Button></div>)}
             </div>
             <div className="space-y-2">
               <Label>Attach a Brain (Optional)</Label>
@@ -519,7 +544,7 @@ export function StoriesBar() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setIsAddingNote(false)}>Cancel</Button>
-            <Button onClick={handlePublishStory} disabled={!hasStoryPayload(noteContent, attachments) || saving}>{saving ? "Sharing…" : "Share Story"}</Button>
+            <Button onClick={handlePublishStory} disabled={!hasStoryPayload(noteContent, attachments) || saving || pendingAttachmentCount > 0}>{pendingAttachmentCount > 0 ? "Adding attachment…" : saving ? "Sharing…" : "Share Story"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
