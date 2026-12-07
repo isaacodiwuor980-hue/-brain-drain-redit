@@ -14,3 +14,23 @@ export function storyFileKind(file: Pick<File, "name" | "type" | "size">): "imag
   if (file.type === "text/html" || (file.type === "" && /\.html?$/i.test(file.name))) return "html";
   throw new Error("Choose a JPG, PNG, GIF, WebP, PDF or HTML file.");
 }
+
+
+/** A Story may contain text, one or more attachments, or both. */
+export function hasStoryPayload(
+  content: string,
+  attachments: readonly { kind: string }[],
+): boolean {
+  return content.trim().length > 0 || attachments.length > 0;
+}
+
+/** Classify any uploaded image, video or document attachment as media. */
+export function storyPublicationType(
+  attachments: readonly { kind: string }[],
+): "note" | "media" {
+  return attachments.some((attachment) =>
+    attachment.kind === "image" ||
+    attachment.kind === "video" ||
+    attachment.kind === "file",
+  ) ? "media" : "note";
+}
