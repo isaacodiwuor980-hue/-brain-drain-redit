@@ -15,4 +15,11 @@ describe("home feed discovery placement", () => {
     expect(source).toContain("Open people discovery in Settings");
     expect(source).not.toContain('onClick={() => go("/")}');
   });
+  it("directs sidebar interest discovery to Circles rather than static topic shortcuts", () => {
+    const source = readFileSync(new URL("../layout/AppShell.tsx", import.meta.url), "utf8");
+    expect(source).toContain("Explore Circles");
+    expect(source).toContain('onClick={() => navigate("/community")}');
+    expect(source).not.toContain("Popular Topics");
+  });
+
 });
