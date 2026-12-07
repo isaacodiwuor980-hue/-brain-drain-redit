@@ -81,9 +81,21 @@ async function loadSupabaseProfile(currentUser: FirebaseProfileSource): Promise<
   return response.profile;
 }
 
+function isIdentityMappingRequired(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const body = (error as { body?: unknown }).body;
+  return Boolean(
+    body &&
+    typeof body === "object" &&
+    !Array.isArray(body) &&
+    (body as { code?: unknown }).code === "IDENTITY_MAPPING_REQUIRED",
+  );
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AppUser | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [identityMappingRequired, setIdentityMappingRequired] = useState(false);
   const [loading, setLoading] = useState(true);
   const [signingIn, setSigningIn] = useState(false);
   // useRef for the firebase auth unsubscribe function — shared between the
@@ -145,6 +157,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!isMounted || !guestSessionActive || !guestSessionActiveRef.current) return;
       setUser(guestUser);
       setProfile(guestProfile);
+      setIdentityMappingRequired(false);
       setLoading(false);
     };
 
@@ -157,6 +170,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } else if (isMounted) {
         setUser(null);
         setProfile(null);
+        setIdentityMappingRequired(false);
         setLoading(false);
       }
       toast({
@@ -189,15 +203,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               };
               setUser(appUser);
               setProfile(null);
+              setIdentityMappingRequired(false);
               setLoading(false);
 
               try {
                 const remoteProfile = await loadSupabaseProfile(currentUser);
                 if (!stillCurrent()) return;
                 setProfile(remoteProfile);
+                setIdentityMappingRequired(false);
               } catch (error: unknown) {
                 if (!stillCurrent()) return;
                 console.error("Error fetching Supabase profile:", error);
+                const mappingRequired = isIdentityMappingRequired(error);
+                setIdentityMappingRequired(mappingRequired);
                 setProfile({
                   id: currentUser.uid,
                   username: `user_${currentUser.uid.substring(0, 8)}`,
@@ -207,7 +225,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                   followerCount: 0,
                   followingCount: 0,
                 });
-                toast({ title: "Profile Sync Issue", description: "Your profile could not sync. Profile changes require a working connection." });
+                if (!mappingRequired) {
+                  toast({ title: "Profile Sync Issue", description: "Your profile could not sync. Profile changes require a working connection." });
+                }
               }
               if (stillCurrent()) setLoading(false);
             } else if (guestId && guestSessionActiveRef.current) {
@@ -216,6 +236,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             } else {
               setUser(null);
               setProfile(null);
+              setIdentityMappingRequired(false);
               setLoading(false);
             }
           },
@@ -298,13 +319,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               };
               setUser(appUser);
               setProfile(null);
+              setIdentityMappingRequired(false);
               try {
                 const remoteProfile = await loadSupabaseProfile(currentUser);
                 if (!stillCurrent()) return;
                 setProfile(remoteProfile);
+                setIdentityMappingRequired(false);
               } catch (error) {
                 if (stillCurrent()) {
                   console.error("Error fetching Supabase profile:", error);
+                  setIdentityMappingRequired(isIdentityMappingRequired(error));
                   setProfile({
                     id: currentUser.uid,
                     username: `user_${currentUser.uid.substring(0, 8)}`,
@@ -321,6 +345,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               // UI returns to the sign-in screen immediately (B.1 fix).
               setUser(null);
               setProfile(null);
+              setIdentityMappingRequired(false);
               setLoading(false);
             }
           },
@@ -618,6 +643,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider value={{ user, profile, loading, isGuest: isGuestUser(user), signIn, signInWithEmail, signUpWithEmail, logOut, updateProfileData }}>
+      {identityMappingRequired && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-3 text-foreground"
+        >
+          <div className="mx-auto max-w-screen-xl">
+            <p className="text-sm font-semibold">Secure account linking required</p>
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+              Your Firebase sign-in succeeded, but this account is not linked to a verified Brain Drain data identity yet.
+              Shared features that require that link remain unavailable. We will not guess account ownership or match accounts by email.
+              Your local data is not deleted.
+            </p>
+          </div>
+        </div>
+      )}
       {children}
     </AuthContext.Provider>
   );
