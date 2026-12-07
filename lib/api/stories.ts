@@ -1,5 +1,6 @@
 import type { Story, StoryAttachment } from "../types";
 import { api, ApiError } from "../api-client";
+import { hasStoryPayload, STORY_ATTACHMENT_LIMIT } from "../story-attachments";
 
 const MAX_MEDIA_BYTES = 10 * 1024 * 1024;
 const ALLOWED_MEDIA_TYPES = new Set([
@@ -164,8 +165,15 @@ export async function createSharedStory(
   token: string,
 ): Promise<Story> {
   if (!token) throw new Error("Sign in before publishing a shared Story.");
+  const incomingAttachments = input.attachments ?? [];
+  if (incomingAttachments.length > STORY_ATTACHMENT_LIMIT) {
+    throw new Error(`A Story can contain at most ${STORY_ATTACHMENT_LIMIT} attachments.`);
+  }
+  if (!hasStoryPayload(input.content ?? "", incomingAttachments)) {
+    throw new Error("A Story needs text or at least one attachment.");
+  }
   const attachments: StoryAttachment[] = [];
-  for (const attachment of input.attachments ?? []) {
+  for (const attachment of incomingAttachments) {
     if (["image", "video", "file"].includes(attachment.kind)) {
       attachments.push(await uploadMedia(attachment, token));
     } else {
