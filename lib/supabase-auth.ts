@@ -428,8 +428,18 @@ export const supabaseAuth = {
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (event) => {
     if (event.key !== STORAGE_KEY) return;
+    const previousUserId = currentSession?.user.id || null;
     const next = readStoredSession();
     currentSession = next;
-    emit(next ? "TOKEN_REFRESHED" : "SIGNED_OUT", next);
+
+    if (!next) {
+      emit("SIGNED_OUT", null);
+    } else if (previousUserId !== next.user.id) {
+      // A different account signed in from another tab. Consumers must
+      // reload the profile and replace the previous authenticated identity.
+      emit("SIGNED_IN", next);
+    } else {
+      emit("TOKEN_REFRESHED", next);
+    }
   });
 }
