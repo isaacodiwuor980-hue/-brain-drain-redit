@@ -492,9 +492,9 @@ export function StoriesBar() {
               </p>
             </div>
             <div className="space-y-3 rounded-xl border p-3">
-              <Label htmlFor="story-file">Attach a photo, PDF, or HTML file (up to ${STORY_ATTACHMENT_LIMIT})</Label>
-              <Input id="story-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif,application/pdf,.pdf,text/html,.html,.htm" onChange={e => { const file = e.target.files?.[0]; if (file) void addFile(file); e.target.value = ""; }} />
-              <p className="text-xs text-muted-foreground">Up to 1 MB each. HTML is displayed as text, not executed.</p>
+              <Label htmlFor="story-file">Attach a photo, video, PDF, or HTML file (up to {STORY_ATTACHMENT_LIMIT} attachments)</Label>
+              <Input id="story-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,application/pdf,.pdf,text/html,.html,.htm" onChange={e => { const file = e.target.files?.[0]; if (file) void addFile(file); e.target.value = ""; }} />
+              <p className="text-xs text-muted-foreground">Photos, PDF and HTML up to 1 MB each; MP4/WebM videos up to 10 MB. HTML is displayed as text, not executed.</p>
               <Label htmlFor="story-link">Attach a link</Label>
               <div className="flex gap-2"><Input id="story-link" value={linkInput} onChange={e => setLinkInput(e.target.value)} placeholder="https://example.com" /><Button type="button" variant="outline" disabled={!canAddStoryAttachment(attachments)} onClick={() => { const url = safeStoryLink(linkInput); if (!url) { toast({ title: "Enter a valid HTTP or HTTPS link", variant: "destructive" }); return; } setAttachments(prev => [...prev, { id: crypto.randomUUID(), kind: "link", url, name: url, createdAt: Date.now() }]); setLinkInput(""); }}>Add</Button></div>
               <Label htmlFor="story-extra">Attach text</Label>
