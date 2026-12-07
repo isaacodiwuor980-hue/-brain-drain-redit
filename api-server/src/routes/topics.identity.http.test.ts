@@ -33,7 +33,7 @@ describe("topic follow mapped identity (mocked auth and storage)", () => {
   });
   it("rejects unmapped subjects before writing", async () => {
     const response = await follow("unknown");
-    expect(response.status).toBe(403); expect(await response.json()).toEqual({ error: "Identity mapping required" });
+    expect(response.status).toBe(403); expect(await response.json()).toEqual({ error: "Identity mapping required", code: "IDENTITY_MAPPING_REQUIRED" });
     expect(db.insert).not.toHaveBeenCalled();
   });
   it("does not let a caller follow on behalf of another account", async () => {
