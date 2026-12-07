@@ -2,41 +2,50 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   request: vi.fn(),
-  getIdToken: vi.fn(async () => "verified-token"),
-  auth: { currentUser: null as null | { uid: string; getIdToken: () => Promise<string> } },
+  getAuthSession: vi.fn(),
 }));
 vi.mock("./api-client", () => ({ api: { request: mocks.request } }));
-vi.mock("./firebase-auth", () => ({ auth: mocks.auth }));
+vi.mock("./auth-token", () => ({ getAuthSession: mocks.getAuthSession }));
 
 import { PROFILE_IMAGE_MAX_BYTES, uploadProfileImage } from "./supabase-storage";
 
 const png = new File([
   new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01]),
 ], "avatar.png", { type: "image/png" });
+const alice = "00000000-0000-4000-8000-000000000001";
+const bob = "00000000-0000-4000-8000-000000000002";
+const session = (uid: string, token: string) => ({ uid, token });
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.auth.currentUser = { uid: "firebase-user", getIdToken: mocks.getIdToken };
+  mocks.getAuthSession.mockResolvedValue(session(alice, "supabase-access-token"));
   mocks.request.mockResolvedValue({
     kind: "avatar",
     url: "https://staging.example.supabase.co/storage/v1/object/public/profile-media/supabase-uuid/profile/avatar",
   });
 });
-afterEach(() => { mocks.auth.currentUser = null; });
+afterEach(() => vi.restoreAllMocks());
 
 describe("Supabase profile image client", () => {
-  it("sends bytes with a verified Firebase token and no caller-selected owner ID", async () => {
+  it("sends bytes with the active Supabase bearer token and no caller-selected owner ID", async () => {
     const url = await uploadProfileImage("avatar", png);
     expect(url).toContain("/profile-media/supabase-uuid/profile/avatar");
     expect(mocks.request).toHaveBeenCalledWith("/api/me/profile-image/avatar", expect.objectContaining({
       method: "POST",
       headers: {
-        Authorization: "Bearer verified-token",
+        Authorization: "Bearer supabase-access-token",
         "Content-Type": "image/png",
       },
       body: png,
       timeoutMs: 20_000,
     }));
+    expect(mocks.getAuthSession).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects guest sessions before network access", async () => {
+    mocks.getAuthSession.mockResolvedValue(session("guest-local", "guest-token"));
+    await expect(uploadProfileImage("avatar", png)).rejects.toThrow(/permanent account/i);
+    expect(mocks.request).not.toHaveBeenCalled();
   });
 
   it("rejects invalid image signatures and unsupported formats before network access", async () => {
@@ -53,10 +62,9 @@ describe("Supabase profile image client", () => {
     expect(mocks.request).not.toHaveBeenCalled();
   });
 
-  it("requires a current Firebase-authenticated user", async () => {
-    mocks.auth.currentUser = null;
-    await expect(uploadProfileImage("avatar", png)).rejects.toThrow(/sign in/i);
-    expect(mocks.request).not.toHaveBeenCalled();
+  it("rejects account switches before accepting the uploaded URL", async () => {
+    mocks.getAuthSession.mockResolvedValueOnce(session(alice, "supabase-access-token")).mockResolvedValueOnce(session(bob, "another-token"));
+    await expect(uploadProfileImage("avatar", png)).rejects.toThrow(/account changed/i);
   });
 
   it("does not accept a malformed server URL or response kind", async () => {

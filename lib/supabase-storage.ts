@@ -1,4 +1,5 @@
 import { api } from "./api-client";
+import { getAuthSession } from "./auth-token";
 
 export type ProfileImageKind = "avatar" | "cover";
 export const PROFILE_IMAGE_MAX_BYTES = 2 * 1024 * 1024;
@@ -23,9 +24,9 @@ async function hasMatchingImageSignature(file: File): Promise<boolean> {
 }
 
 /**
- * The browser sends the verified Firebase ID token and raw image bytes.
- * The API maps that token to a Supabase UUID and chooses the storage path;
- * no client-provided owner ID or storage path is accepted.
+ * Upload profile media through the API using the active Supabase Auth session.
+ * The API verifies the access token and derives the owner UUID server-side;
+ * the client never chooses a Storage path or owner namespace.
  */
 export async function uploadProfileImage(kind: ProfileImageKind, file: File): Promise<string> {
   if (kind !== "avatar" && kind !== "cover") throw new Error("Invalid profile image type.");
@@ -39,17 +40,17 @@ export async function uploadProfileImage(kind: ProfileImageKind, file: File): Pr
     throw new Error("The image content does not match its declared file type.");
   }
 
-  const { auth } = await import("./firebase-auth");
-  const currentUser = auth.currentUser;
-  if (!currentUser) throw new Error("Sign in before uploading profile images.");
-  const token = await currentUser.getIdToken();
+  const session = await getAuthSession();
+  if (!session?.token || !session.uid || session.uid.startsWith("guest-")) {
+    throw new Error("Sign in with a permanent account before uploading profile images.");
+  }
 
   const result = await api.request<{ url: string; kind: ProfileImageKind }>(
     `/api/me/profile-image/${kind}`,
     {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${token}`,
+        Authorization: `Bearer ${session.token}`,
         "Content-Type": file.type,
       },
       body: file,
@@ -57,6 +58,10 @@ export async function uploadProfileImage(kind: ProfileImageKind, file: File): Pr
     },
   );
 
+  const latest = await getAuthSession();
+  if (!latest?.token || latest.uid !== session.uid) {
+    throw new Error("Your account changed during the image upload. The image was not attached to the new account.");
+  }
   if (result.kind !== kind || typeof result.url !== "string" || !result.url.startsWith("https://")) {
     throw new Error("Profile image upload could not be confirmed.");
   }
