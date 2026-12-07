@@ -87,7 +87,7 @@ describe("Firebase-to-Supabase identity lookup", () => {
     const { req, res, next, status, json } = context("first-login-firebase-user");
     await requireMappedIdentity(req, res, next);
     expect(status).toHaveBeenCalledWith(403);
-    expect(json).toHaveBeenCalledWith({ error: "Identity mapping required" });
+    expect(json).toHaveBeenCalledWith({ error: "Identity mapping required", code: "IDENTITY_MAPPING_REQUIRED" });
     expect(provision.isEligibleNewFirebaseAccount).not.toHaveBeenCalled();
     expect(provision.provisionFirebaseIdentity).not.toHaveBeenCalled();
     expect(next).not.toHaveBeenCalled();
@@ -99,7 +99,7 @@ describe("Firebase-to-Supabase identity lookup", () => {
     const { req, res, next, status, json } = context("legacy-unmapped-account");
     await requireMappedIdentity(req, res, next);
     expect(status).toHaveBeenCalledWith(403);
-    expect(json).toHaveBeenCalledWith({ error: "Identity mapping required" });
+    expect(json).toHaveBeenCalledWith({ error: "Identity mapping required", code: "IDENTITY_MAPPING_REQUIRED" });
     expect(provision.provisionFirebaseIdentity).not.toHaveBeenCalled();
     expect(next).not.toHaveBeenCalled();
   });
@@ -110,7 +110,7 @@ describe("Firebase-to-Supabase identity lookup", () => {
     const unmapped = context("unlinked-firebase-account");
     await requireMappedIdentity(unmapped.req, unmapped.res, unmapped.next);
     expect(unmapped.status).toHaveBeenCalledWith(403);
-    expect(unmapped.json).toHaveBeenCalledWith({ error: "Identity mapping required" });
+    expect(unmapped.json).toHaveBeenCalledWith({ error: "Identity mapping required", code: "IDENTITY_MAPPING_REQUIRED" });
     expect(unmapped.next).not.toHaveBeenCalled();
 
     const signedOut = context();
