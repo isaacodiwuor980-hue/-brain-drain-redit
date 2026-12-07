@@ -45,7 +45,7 @@ export function mappedIdentity(unmappedStatus: 401 | 403 = 403) {
         }
         uid = await provisionFirebaseIdentity(subject, eligibility);
       }
-      if (!uid) { res.status(unmappedStatus).json({ error: "Identity mapping required" }); return; }
+      if (!uid) { res.status(unmappedStatus).json({ error: "Identity mapping required", code: "IDENTITY_MAPPING_REQUIRED" }); return; }
       req.mappedUserId = uid;
       next();
     } catch {
