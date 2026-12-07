@@ -48,6 +48,19 @@ function featureGate(_req: Request, res: Response, next: NextFunction) {
   next();
 }
 
+function targetFeatureGate(targetType: "post" | "comment") {
+  return (_req: Request, res: Response, next: NextFunction) => {
+    const enabled = targetType === "post"
+      ? config.features.sharedPostsEnabled
+      : config.features.sharedCommentsEnabled;
+    if (!enabled) {
+      res.status(404).json({ error: "Content service unavailable", code: "CONTENT_FEATURE_DISABLED" });
+      return;
+    }
+    next();
+  };
+}
+
 function parseVoteState(value: unknown, expectedType: "post" | "comment", expectedId: string): VoteState | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const row = value as Record<string, unknown>;
@@ -205,10 +218,13 @@ async function writeOwnVote(req: Request, res: Response) {
 
 for (const targetType of ["post", "comment"] as const) {
   const resource = targetType === "post" ? "posts" : "comments";
+  const contentFeature = targetType === "post" ? "shared_posts_v1" : "shared_comments_v1";
   router.get(
     `/${resource}/:id/vote-state-v2`,
     (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
     featureGate,
+    targetFeatureGate(targetType),
+    requireServerFeature(contentFeature),
     requireServerFeature("weighted_votes_v2"),
     requireAuth,
     requireMappedIdentity,
@@ -222,6 +238,8 @@ for (const targetType of ["post", "comment"] as const) {
     `/${resource}/:id/vote-state-v2`,
     (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
     featureGate,
+    targetFeatureGate(targetType),
+    requireServerFeature(contentFeature),
     requireServerFeature("weighted_votes_v2"),
     requireAuth,
     requireRecentAuthentication,
