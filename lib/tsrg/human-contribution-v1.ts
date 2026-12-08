@@ -2,9 +2,14 @@
  * Human-contribution matching for offline TSRG evaluation only.
  *
  * Uses structured post intent and normalized, privacy-approved signals.
+ * Topic capability and quality inputs carry explicit evidence provenance;
+ * follower counts, likes, raw reaction volume and self-assertion are not valid
+ * substitutes. Runtime validation checks the declared provenance shape, while
+ * trusted server ingestion must verify that the evidence is genuine.
+ *
  * It does not infer hunger, happiness, anger, fatigue, consciousness, health,
- * or any other sensitive/physiological state. Routine fit must come from a
- * user-selected routine preference, never passive device surveillance.
+ * or any other sensitive/physiological state. Routine and challenge preferences
+ * must come from explicit user choices, never passive device surveillance.
  *
  * This module is not wired to feed collection, persistence, API routes, or
  * live ranking. Its experimental weights are not approved production policy.
@@ -20,25 +25,47 @@ export const CONTRIBUTION_INTENTS = [
 
 export type ContributionIntent = typeof CONTRIBUTION_INTENTS[number];
 
+export type TopicCapabilityEvidenceSource =
+  | "independent_task_review"
+  | "verified_task_outcome";
+
+export interface TopicCapabilityEvidence {
+  /** Normalized task-relevant capability estimate, not an expertise badge. */
+  readonly score: number;
+  readonly source: TopicCapabilityEvidenceSource;
+  /** Provenance count only; not treated as an independent statistical sample. */
+  readonly evidenceCount: number;
+}
+
+export interface IndependentlyReviewedQuality {
+  /** Blinded usefulness review result, never a popularity proxy. */
+  readonly score: number;
+  readonly provenance: "blinded_usefulness_review";
+  readonly reviewCount: number;
+}
+
 export interface HumanContributionProfile {
   readonly personalizationEnabled: boolean;
   /** Explicit or privacy-approved topic interest, separate from capability. */
   readonly topicInterest?: Readonly<Record<string, number>>;
-  /** Normalized capability evidence; not a public expertise badge or truth score. */
-  readonly topicCapability?: Readonly<Record<string, number>>;
+  /**
+   * Task-evidence-backed capability, separate from interest and popularity.
+   * Missing capability is neutral so cold-start users retain opportunities.
+   */
+  readonly topicCapability?: Readonly<Record<string, TopicCapabilityEvidence>>;
   readonly intentAffinity?: Partial<Record<ContributionIntent, number>>;
-  readonly challengePreference?: number;
+  /** Stretch preference chosen by the user; absent means neutral. */
+  readonly userSelectedChallengePreference?: number;
 }
 
 export interface HumanContributionCandidate {
   readonly id: string;
   readonly topicId: string;
-  /** Structured author-selected/classified intent; no comment/post text is read here. */
+  /** Structured author-selected/classified intent; no post text is read here. */
   readonly intent: ContributionIntent;
   readonly difficulty: number;
   readonly signals: Readonly<{
-    /** Independently evaluated content usefulness, not raw popularity. */
-    quality: number;
+    quality: IndependentlyReviewedQuality;
     freshness: number;
     /** Open need, e.g. an unanswered question; normalized by a trusted caller. */
     unresolvedNeed: number;
@@ -92,10 +119,20 @@ export const HUMAN_CONTRIBUTION_EXPERIMENTAL_WEIGHTS = Object.freeze({
 });
 
 const INTENT_SET = new Set<string>(CONTRIBUTION_INTENTS);
+const CAPABILITY_SOURCES = new Set<string>([
+  "independent_task_review",
+  "verified_task_outcome",
+]);
 
 function assertUnit(value: number, name: string): void {
   if (!Number.isFinite(value) || value < 0 || value > 1) {
     throw new RangeError(`${name} must be between zero and one`);
+  }
+}
+
+function assertPositiveCount(value: number, name: string): void {
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new RangeError(`${name} must be a positive safe integer`);
   }
 }
 
@@ -119,6 +156,39 @@ function readProfileValue(
   return value;
 }
 
+function readCapabilityEvidence(
+  values: Readonly<Record<string, TopicCapabilityEvidence>> | undefined,
+  key: string,
+): number {
+  if (values !== undefined && (!values || typeof values !== "object" || Array.isArray(values))) {
+    throw new RangeError("topic capability map must be an object");
+  }
+  if (!values || !Object.prototype.hasOwnProperty.call(values, key)) return 0.5;
+
+  const evidence = values[key];
+  if (!evidence || typeof evidence !== "object" || Array.isArray(evidence)) {
+    throw new RangeError("Topic capability evidence is required");
+  }
+  assertUnit(evidence.score, "topic capability");
+  if (!CAPABILITY_SOURCES.has(evidence.source)) {
+    throw new RangeError("Topic capability must have an approved task-evidence source");
+  }
+  assertPositiveCount(evidence.evidenceCount, "topic capability evidence count");
+  return evidence.score;
+}
+
+function readReviewedQuality(value: IndependentlyReviewedQuality): number {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new RangeError("Independently reviewed quality is required");
+  }
+  assertUnit(value.score, "quality");
+  if (value.provenance !== "blinded_usefulness_review") {
+    throw new RangeError("Quality must come from a blinded usefulness review");
+  }
+  assertPositiveCount(value.reviewCount, "quality review count");
+  return value.score;
+}
+
 function clampUnit(value: number): number {
   return Math.max(0, Math.min(1, value));
 }
@@ -135,8 +205,10 @@ function validateCandidate(candidate: HumanContributionCandidate): void {
   ) throw new RangeError("Invalid human-contribution candidate");
   assertIntent(candidate.intent, "candidate intent");
   assertUnit(candidate.difficulty, "difficulty");
-  if (!candidate.signals) throw new RangeError("Candidate signals are required");
-  assertUnit(candidate.signals.quality, "quality");
+  if (!candidate.signals || typeof candidate.signals !== "object" || Array.isArray(candidate.signals)) {
+    throw new RangeError("Candidate signals are required");
+  }
+  readReviewedQuality(candidate.signals.quality);
   assertUnit(candidate.signals.freshness, "freshness");
   assertUnit(candidate.signals.unresolvedNeed, "unresolvedNeed");
   assertUnit(candidate.signals.novelty, "novelty");
@@ -165,19 +237,21 @@ export function scoreHumanContributionCandidate(
   if (context.sessionGoal !== undefined && context.sessionGoal !== null) {
     assertIntent(context.sessionGoal, "session goal");
   }
-  // Do not even read routine preference data while personalization is off.
+
+  // Personalization opt-out is a read barrier: do not access stored profile
+  // maps or stored routine/challenge preference properties after opting out.
   const personalized = profile.personalizationEnabled;
   if (personalized && context.userSelectedRoutineFit !== undefined) {
     assertUnit(context.userSelectedRoutineFit, "userSelectedRoutineFit");
   }
 
-  // When long-term personalization is off, do not read the stored profile maps.
   const topicInterest = personalized
     ? readProfileValue(profile.topicInterest, candidate.topicId, "topic interest")
     : 0.5;
   const topicCapability = personalized
-    ? readProfileValue(profile.topicCapability, candidate.topicId, "topic capability")
+    ? readCapabilityEvidence(profile.topicCapability, candidate.topicId)
     : 0.5;
+
   if (personalized && profile.intentAffinity !== undefined &&
       (!profile.intentAffinity || typeof profile.intentAffinity !== "object" || Array.isArray(profile.intentAffinity))) {
     throw new RangeError("intentAffinity must be an object");
@@ -186,13 +260,10 @@ export function scoreHumanContributionCandidate(
       Object.prototype.hasOwnProperty.call(profile.intentAffinity, candidate.intent)
     ? profile.intentAffinity[candidate.intent] as number
     : 0.5;
+  if (personalized) assertUnit(intentAffinity, "intent affinity");
 
-  if (personalized) {
-    assertUnit(intentAffinity, "intent affinity");
-  }
-
-  const preference = personalized ? (profile.challengePreference ?? 0.5) : 0.5;
-  assertUnit(preference, "challengePreference");
+  const preference = personalized ? (profile.userSelectedChallengePreference ?? 0.5) : 0.5;
+  assertUnit(preference, "userSelectedChallengePreference");
 
   // A directly selected session goal may be honored even when long-term
   // personalization is off. No mood or emotion inference is involved.
@@ -200,14 +271,12 @@ export function scoreHumanContributionCandidate(
     ? (context.sessionGoal === candidate.intent ? 1 : 0.25)
     : intentAffinity;
 
-  // A routine signal is used only when long-term personalization is enabled
-  // and the value originates from an explicit user-selected routine window.
   const routineFit = personalized
     ? (context.userSelectedRoutineFit ?? 0.5)
     : 0.5;
 
   const components: HumanContributionComponents = Object.freeze({
-    quality: candidate.signals.quality,
+    quality: candidate.signals.quality.score,
     topicInterest,
     topicCapability,
     intentFit,
@@ -240,7 +309,11 @@ export function scoreHumanContributionCandidate(
   });
 }
 
-/** Scores a candidate set without imposing tie-breaking or changing feed order. */
+/**
+ * Scores candidates without sorting or allocating exposure.
+ * Cold-start exploration and creator/topic fairness belong to a separate
+ * eligibility-aware allocator, not to this per-candidate scorer.
+ */
 export function scoreHumanContributionCandidates(
   candidates: readonly HumanContributionCandidate[],
   profile: HumanContributionProfile,
