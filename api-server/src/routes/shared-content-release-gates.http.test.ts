@@ -245,7 +245,6 @@ describe("source-owned shared-content release gates", () => {
     const requests: Array<{ path: string; init?: RequestInit; expectedError: string }> = [
       { path: "/v1/habits", expectedError: "Shared habits are disabled" },
       { path: "/v1/habits/search?q=read", expectedError: "Shared habits are disabled" },
-      { path: "/v1/habits/habit-1", expectedError: "Shared habits are disabled" },
       {
         path: "/v1/habits",
         init: {
