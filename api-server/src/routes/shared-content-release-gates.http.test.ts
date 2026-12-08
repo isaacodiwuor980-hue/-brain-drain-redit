@@ -18,6 +18,7 @@ vi.mock("../lib/config", () => ({
       sharedCommentsEnabled: true,
       sharedStoriesEnabled: true,
       sharedPostsEnabled: true,
+      sharedMessagingEnabled: true,
       sharedCommunitiesEnabled: true,
       followingEnabled: true,
       weightedAgreementEnabled: true,
@@ -68,6 +69,7 @@ vi.mock("../middleware/server-feature-flag", () => ({
 }));
 
 import commentsRouter from "./comments";
+import messagesRouter from "./messages";
 import storiesRouter from "./stories";
 import weightedVotesRouter from "./vote-state-v2";
 import postsRouter from "./posts";
@@ -81,6 +83,7 @@ beforeAll(async () => {
   const app = express();
   app.use(express.json());
   app.use("/", commentsRouter);
+  app.use("/", messagesRouter);
   app.use("/", storiesRouter);
   app.use("/", weightedVotesRouter);
   app.use("/", postsRouter);
@@ -111,6 +114,16 @@ describe("source-owned shared-content release gates", () => {
           body: JSON.stringify({ id: "post-1", topicId: "general", content: "Test", audience: "public" }),
         },
         expectedError: "Shared posts are disabled",
+      },
+      { path: "/conversations", expectedError: "Shared messaging is disabled" },
+      {
+        path: "/conversations",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ recipientUsername: "recipient" }),
+        },
+        expectedError: "Shared messaging is disabled",
       },
       { path: "/communities", expectedError: "Shared Circles are disabled" },
       {
