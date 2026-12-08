@@ -90,7 +90,7 @@ function CommentVoteControls() {
  *
  * The thread retains its existing nested structure and pin/edit/delete/restore
  * mechanics.
- *//
+ */
 export function CommentThread({
   postId,
   postAuthorId,
