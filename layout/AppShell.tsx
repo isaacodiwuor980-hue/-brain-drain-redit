@@ -270,7 +270,7 @@ export function AppShell({ children }: AppShellProps) {
             <Link
               href="/"
               onClick={(e) => handleLinkClick("/", e)}
-              aria-label="Brain Drain — Home"
+              aria-label="MindSpool — Home"
               className={cn(
                 "flex items-center gap-2.5 font-extrabold text-xl tracking-tight cursor-pointer hover:bg-muted/60 p-2 rounded-full transition-all duration-200 overflow-hidden group",
                 isSidebarCollapsed ? "w-10 h-10 justify-center mx-auto" : "w-auto inline-flex",
@@ -279,7 +279,7 @@ export function AppShell({ children }: AppShellProps) {
               <BrainCircuit className="w-6 h-6 shrink-0 text-primary group-hover:scale-105 transition-transform" />
               {!isSidebarCollapsed && (
                 <span className="truncate whitespace-nowrap bg-gradient-to-r from-foreground to-foreground/80 bg-clip-text text-transparent font-bold">
-                  Brain Drain
+                  MindSpool
                 </span>
               )}
             </Link>
@@ -384,10 +384,10 @@ export function AppShell({ children }: AppShellProps) {
             href="/"
             onClick={(e) => handleLinkClick("/", e)}
             className="flex items-center gap-2 font-bold text-foreground"
-            aria-label="Brain Drain home"
+            aria-label="MindSpool home"
           >
             <Brain className="h-5 w-5 text-primary" aria-hidden />
-            <span className="text-base tracking-tight">Brain Drain</span>
+            <span className="text-base tracking-tight">MindSpool</span>
           </Link>
           <div className="flex items-center gap-1">
             <CreateMenu variant="compact" placement="bottom" />
