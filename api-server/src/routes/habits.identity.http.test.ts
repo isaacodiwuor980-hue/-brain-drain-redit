@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import express from "express";
 import type { Server } from "node:http";
 
-const db = vi.hoisted(() => ({ get: vi.fn(), insert: vi.fn(), delete: vi.fn(), isConfigured: vi.fn(() => true) }));
+const db = vi.hoisted(() => ({ get: vi.fn(), getOne: vi.fn(), insert: vi.fn(), delete: vi.fn(), rpc: vi.fn(), isConfigured: vi.fn(() => true) }));
 const identity = vi.hoisted(() => ({ lookupMappedIdentity: vi.fn() }));
 
 vi.mock("../lib/content-release-gates", () => ({
@@ -84,8 +84,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   db.isConfigured.mockReturnValue(true);
   db.get.mockResolvedValue([]);
+  db.getOne.mockResolvedValue({ enabled: true });
   db.insert.mockResolvedValue(undefined);
   db.delete.mockResolvedValue(undefined);
+  db.rpc.mockResolvedValue(true);
   identity.lookupMappedIdentity.mockImplementation(async (subject: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(subject) ? subject : null);
 });
 const auth = (subject: string) => ({ authorization: "Bearer " + subject });
@@ -132,15 +134,20 @@ describe("habits identity, privacy and availability", () => {
     expect(JSON.stringify(await response.json())).not.toContain("2026-01-02");
   });
 
-  it("does not write or delete habits until ownership schema and moderation are verified", async () => {
+  it("rejects invalid private writes but preserves owner-authorized Habit erasure", async () => {
     const put = await fetch(base + "/api/v1/habits", {
       method: "PUT",
       headers: { ...auth("alice"), "content-type": "application/json" },
       body: JSON.stringify({ id: "habit-new", new_routine: "Read", anchor_habit: "Breakfast", timing: "after", reward: "Tea", topic: "learning", status: "published" }),
     });
+    expect(put.status).toBe(400);
+
     const del = await fetch(base + "/api/v1/habits/habit-private", { method: "DELETE", headers: auth("alice") });
-    expect(put.status).toBe(404);
-    expect(del.status).toBe(404);
+    expect(del.status).toBe(204);
+    expect(db.rpc).toHaveBeenCalledWith("delete_private_habit_v1", {
+      p_habit_id: "habit-private",
+      p_author_id: aliceId,
+    });
     expect(db.insert).not.toHaveBeenCalled();
     expect(db.delete).not.toHaveBeenCalled();
   });
