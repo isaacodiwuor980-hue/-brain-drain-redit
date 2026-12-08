@@ -15,9 +15,3 @@ export function weightedCommentVotingAvailable(): boolean {
   return false;
 }
 
-/** Select the correct parent-content feature gate for a vote target. */
-export function weightedVoteTargetAvailable(targetType: "post" | "comment"): boolean {
-  return targetType === "post"
-    ? weightedPostVotingAvailable()
-    : weightedCommentVotingAvailable();
-}

@@ -91,7 +91,7 @@ The current app's `post_type` values alone do not cover this taxonomy. A future 
 ### Separate user signals
 
 - Topic interest: what the person chooses to explore.
-- Topic capability: a task-relevant estimate backed by explicitly tagged independent task review or a verified task outcome. Interest, clicks, reaction volume, follower counts and self-declaration alone are invalid substitutes. The scorer requires this provenance shape, but trusted server-side ingestion must verify the source and evidence; it is not an expertise badge or truth score. Missing evidence stays neutral so new contributors are not filtered out.
+- Topic capability: demonstrated, sufficiently supported ability in a topic. Interest, clicks, reaction volume, and self-declaration alone do not establish expertise.
 - Intent affinity: which forms of contribution the person voluntarily tends to choose.
 - Challenge preference: the level of stretch the person chooses or demonstrates they can handle.
 - Session goal: a directly selected goal for the current session.
@@ -102,7 +102,7 @@ The current app's `post_type` values alone do not cover this taxonomy. A future 
 
 - Structured intent.
 - Difficulty.
-- Independently assessed usefulness/quality, passed with `blinded_usefulness_review` provenance and a positive review count. The scorer validates the declaration shape; server-side ingestion must verify the actual review process. Raw popularity/reaction counts are not quality evidence.
+- Independently assessed usefulness/quality.
 - Freshness.
 - Unresolved need (for example, a question still lacking a useful answer).
 - Novelty/discovery value.
@@ -124,9 +124,9 @@ The current app's `post_type` values alone do not cover this taxonomy. A future 
 | Social relevance | 0.025 |
 | **Total** | **1.00** |
 
-These coefficients are placeholders for comparative experiments only. They are not research-derived constants and are not approved live ranking weights. The quality field now requires a declared blinded-review provenance and capability requires declared task-evidence provenance. The scorer validates these shapes and counts only; it cannot prove the review was truly independent, that the task outcome was valid, or that the source data was not contaminated by popularity. Ingestion must be audited separately.
+These coefficients are placeholders for comparative experiments only. They are not research-derived constants and are not approved live ranking weights.
 
-The challenge-fit prototype uses only `userSelectedChallengePreference`, an explicit user preference; it does not infer challenge tolerance from emotion or physiological state. Missing capability/evidence remains neutral for cold-start users. The scorer does not allocate feed exposure, guarantee fairness or choose exploration quotas; candidate eligibility and cold-start/exposure parity belong to a separate authorization-aware allocator. It targets difficulty slightly above demonstrated capability:
+The challenge-fit prototype targets difficulty slightly above demonstrated capability:
 
 ```text
 targetDifficulty = clamp(topicCapability + 0.05 + challengePreference * 0.25)
@@ -135,7 +135,7 @@ challengeFit = clamp(1 - abs(candidateDifficulty - targetDifficulty) / 0.65)
 
 This should be replaced or calibrated using observed task completion, answer usefulness, self-reported challenge and fatigue/overload feedback, without physiological inference.
 
-When long-term personalization is off, the scorer does not read the stored interest, capability, intent-affinity or challenge-preference maps; it uses neutral values. Its unit tests use throwing getters to verify the read barrier. This offline function cannot enforce server-side opt-out, query exclusion, deletion or logging policy. A user-selected session goal may still be honored because it is a current explicit request. Routine fit is used only from an explicit user setting and is neutral when personalization is off.
+When long-term personalization is off, the scorer does not read the stored interest, capability, intent-affinity or challenge-preference maps; it uses neutral values. A user-selected session goal may still be honored because it is a current explicit request. Routine fit is used only from an explicit user setting and is neutral when personalization is off.
 
 ## 3. Habit and voluntary continuity
 

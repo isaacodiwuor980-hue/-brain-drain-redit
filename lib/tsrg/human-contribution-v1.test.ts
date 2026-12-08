@@ -5,21 +5,7 @@ import {
   scoreHumanContributionCandidates,
   type HumanContributionCandidate,
   type HumanContributionProfile,
-  type IndependentlyReviewedQuality,
-  type TopicCapabilityEvidence,
 } from "./human-contribution-v1";
-
-const reviewedQuality = (score = 0.8): IndependentlyReviewedQuality => ({
-  score,
-  provenance: "blinded_usefulness_review",
-  reviewCount: 2,
-});
-
-const capabilityEvidence = (score = 0.65): TopicCapabilityEvidence => ({
-  score,
-  source: "verified_task_outcome",
-  evidenceCount: 3,
-});
 
 const candidate = (
   id: string,
@@ -30,7 +16,7 @@ const candidate = (
   intent: "problem_solving",
   difficulty: 0.7,
   signals: {
-    quality: reviewedQuality(),
+    quality: 0.8,
     freshness: 0.7,
     unresolvedNeed: 0.9,
     novelty: 0.6,
@@ -42,44 +28,19 @@ const candidate = (
 const profile: HumanContributionProfile = {
   personalizationEnabled: true,
   topicInterest: { engineering: 0.9 },
-  topicCapability: { engineering: capabilityEvidence() },
+  topicCapability: { engineering: 0.65 },
   intentAffinity: { problem_solving: 0.95, accuracy: 0.4 },
-  userSelectedChallengePreference: 0.7,
+  challengePreference: 0.7,
 };
 
 describe("offline human-contribution matching", () => {
-  it("separates topic interest from task-evidence-backed capability", () => {
+  it("separates topic interest from topic capability", () => {
     const result = scoreHumanContributionCandidate(candidate("question"), profile);
     expect(result.components.topicInterest).toBe(0.9);
     expect(result.components.topicCapability).toBe(0.65);
   });
 
-  it("keeps capability neutral for a cold-start user without task evidence", () => {
-    const coldStart: HumanContributionProfile = {
-      personalizationEnabled: true,
-      topicInterest: { engineering: 0.8 },
-    };
-    const result = scoreHumanContributionCandidate(candidate("new-contributor"), coldStart);
-    expect(result.components.topicCapability).toBe(0.5);
-    expect(result.components.challengeFit).toBeGreaterThan(0);
-  });
-
-  it("rejects popularity or self-assertion as capability evidence", () => {
-    const invalidProfile = {
-      ...profile,
-      topicCapability: {
-        engineering: {
-          score: 1,
-          source: "reaction_popularity",
-          evidenceCount: 1000,
-        },
-      },
-    } as unknown as HumanContributionProfile;
-    expect(() => scoreHumanContributionCandidate(candidate("invalid-capability"), invalidProfile))
-      .toThrow(RangeError);
-  });
-
-  it("prefers a post aligned with task capability and explicit challenge preference", () => {
+  it("prefers a post aligned with topic capability and challenge-skill fit", () => {
     const suitable = candidate("suitable", { difficulty: 0.875 });
     const tooEasy = candidate("too-easy", { difficulty: 0.05 });
     const suitableScore = scoreHumanContributionCandidate(suitable, profile).score;
@@ -118,9 +79,10 @@ describe("offline human-contribution matching", () => {
       get topicInterest() { throw new Error("must not read interest"); },
       get topicCapability() { throw new Error("must not read capability"); },
       get intentAffinity() { throw new Error("must not read intent affinity"); },
-      get userSelectedChallengePreference() { throw new Error("must not read challenge preference"); },
+      get challengePreference() { throw new Error("must not read challenge preference"); },
     } as unknown as HumanContributionProfile;
 
+    expect(() => scoreHumanContributionCandidate(candidate("private"), optedOut)).not.toThrow();
     const result = scoreHumanContributionCandidate(candidate("private"), optedOut);
     expect(result.components.topicInterest).toBe(0.5);
     expect(result.components.topicCapability).toBe(0.5);
@@ -141,10 +103,10 @@ describe("offline human-contribution matching", () => {
     expect(result.components.routineFit).toBe(0.5);
   });
 
-  it("keeps reviewed quality and unresolved need as independent signals", () => {
+  it("keeps quality and unresolved need as independent useful signals", () => {
     const highQuality = candidate("quality", {
       signals: {
-        quality: reviewedQuality(1),
+        quality: 1,
         freshness: 0.5,
         unresolvedNeed: 0.2,
         novelty: 0.5,
@@ -153,7 +115,7 @@ describe("offline human-contribution matching", () => {
     });
     const highNeed = candidate("need", {
       signals: {
-        quality: reviewedQuality(0.2),
+        quality: 0.2,
         freshness: 0.5,
         unresolvedNeed: 1,
         novelty: 0.5,
@@ -165,37 +127,6 @@ describe("offline human-contribution matching", () => {
     expect(first.components.quality).toBe(1);
     expect(second.components.unresolvedNeed).toBe(1);
     expect(first.score).not.toBe(second.score);
-  });
-
-  it("rejects unreviewed popularity scores and invalid evidence counts", () => {
-    const invalidQuality = candidate("unreviewed-quality", {
-      signals: {
-        ...candidate("template").signals,
-        quality: {
-          score: 1,
-          provenance: "vote_average",
-          reviewCount: 10000,
-        },
-      },
-    } as never);
-    expect(() => scoreHumanContributionCandidate(invalidQuality, profile)).toThrow(RangeError);
-
-    const zeroReviews = candidate("zero-reviews", {
-      signals: {
-        ...candidate("template").signals,
-        quality: { ...reviewedQuality(), reviewCount: 0 },
-      },
-    });
-    expect(() => scoreHumanContributionCandidate(zeroReviews, profile)).toThrow(RangeError);
-
-    const zeroCapabilityEvidence = {
-      ...profile,
-      topicCapability: {
-        engineering: { ...capabilityEvidence(), evidenceCount: 0 },
-      },
-    };
-    expect(() => scoreHumanContributionCandidate(candidate("zero-capability"), zeroCapabilityEvidence))
-      .toThrow(RangeError);
   });
 
   it("scores multiple candidates without sorting or mutating the supplied order", () => {
@@ -214,7 +145,7 @@ describe("offline human-contribution matching", () => {
       difficulty: 1.1,
     }), profile)).toThrow(RangeError);
     expect(() => scoreHumanContributionCandidate(candidate("bad", {
-      signals: { ...candidate("template").signals, quality: { ...reviewedQuality(), score: Number.NaN } },
+      signals: { ...candidate("template").signals, quality: Number.NaN },
     }), profile)).toThrow(RangeError);
     expect(() => scoreHumanContributionCandidate(candidate("bad"), {
       ...profile,

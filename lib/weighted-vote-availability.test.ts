@@ -21,7 +21,6 @@ vi.mock("./env", () => ({
 import {
   weightedCommentVotingAvailable,
   weightedPostVotingAvailable,
-  weightedVoteTargetAvailable,
 } from "./weighted-vote-availability";
 
 afterEach(() => {
@@ -32,7 +31,7 @@ afterEach(() => {
 });
 
 describe("client weighted-vote availability gates", () => {
-  it("requires API, shared-post and weighted-vote gates for posts", () => {
+  it("requires API, shared-post and weighted-vote gates for original posts", () => {
     expect(weightedPostVotingAvailable()).toBe(true);
     state.sharedPosts = false;
     expect(weightedPostVotingAvailable()).toBe(false);
@@ -44,25 +43,15 @@ describe("client weighted-vote availability gates", () => {
     expect(weightedPostVotingAvailable()).toBe(false);
   });
 
-  it("keeps weighted comment voting disabled even when every client flag is enabled", () => {
+  it("never enables weighted voting for comments, regardless of client flags", () => {
     expect(weightedCommentVotingAvailable()).toBe(false);
-    expect(weightedVoteTargetAvailable("comment")).toBe(false);
-
     state.apiEnabled = false;
     state.sharedComments = false;
     state.weightedVoting = false;
     expect(weightedCommentVotingAvailable()).toBe(false);
-    expect(weightedVoteTargetAvailable("comment")).toBe(false);
-  });
-
-  it("keeps post target availability independent from the comment target", () => {
-    state.sharedComments = false;
-    expect(weightedPostVotingAvailable()).toBe(true);
-    expect(weightedVoteTargetAvailable("post")).toBe(true);
-    expect(weightedVoteTargetAvailable("comment")).toBe(false);
-
-    state.sharedPosts = false;
-    expect(weightedVoteTargetAvailable("post")).toBe(false);
-    expect(weightedVoteTargetAvailable("comment")).toBe(false);
+    state.apiEnabled = true;
+    state.sharedComments = true;
+    state.weightedVoting = true;
+    expect(weightedCommentVotingAvailable()).toBe(false);
   });
 });
