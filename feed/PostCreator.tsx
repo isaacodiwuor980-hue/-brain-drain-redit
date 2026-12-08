@@ -736,6 +736,9 @@ export function PostCreator({
                       ))}
                     </SelectContent>
                   </Select>
+<p role="status" className="mt-1.5 text-[11px] text-muted-foreground">
+                    Shared Circle delivery is paused while cross-account membership and post access are verified. This selection is currently a local label.
+                  </p>
                 </div>
 
                 {/* Question Title Input */}
@@ -1198,6 +1201,9 @@ export function PostCreator({
                       ))}
                     </SelectContent>
                   </Select>
+<p role="status" className="mt-1.5 text-[11px] text-muted-foreground">
+                    Shared Circle delivery is paused while cross-account membership and post access are verified. This selection is currently a local label.
+                  </p>
                 </div>
 
                 <div className="flex gap-2">
@@ -1308,6 +1314,9 @@ export function PostCreator({
                       ))}
                     </SelectContent>
                   </Select>
+<p role="status" className="mt-1.5 text-[11px] text-muted-foreground">
+                    Shared Circle delivery is paused while cross-account membership and post access are verified. This selection is currently a local label.
+                  </p>
                 </div>
 
                 {/* 2. Title Input */}
