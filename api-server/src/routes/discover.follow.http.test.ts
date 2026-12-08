@@ -190,6 +190,30 @@ describe("UUID-native follow API", () => {
     }));
   });
 
+  it("allows relationship removal while both Following feature gates are disabled", async () => {
+    state.followingEnabled = false;
+    state.featureEnabled = false;
+    state.rpc.mockResolvedValueOnce({
+      followerId: mappedUser,
+      followingId: targetUser,
+      isFollowing: false,
+    });
+
+    const response = await request({ "x-firebase-subject": "alice" }, {
+      userId: targetUser,
+      following: false,
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({ userId: targetUser, isFollowing: false });
+    expect(state.rpc).toHaveBeenCalledWith("set_user_follow_v1", {
+      p_follower_id: mappedUser,
+      p_following_id: targetUser,
+      p_follow: false,
+    });
+    expect(state.get).not.toHaveBeenCalled();
+  });
+
   it("supports desired-state unfollow through the same RPC", async () => {
     state.rpc.mockResolvedValueOnce({ followerId: mappedUser, followingId: targetUser, isFollowing: false });
     const response = await request({ "x-firebase-subject": "alice" }, {
