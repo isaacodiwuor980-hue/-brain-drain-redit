@@ -200,14 +200,21 @@ router.get("/v1/habits/:id", optionalAuth, async (req, res) => {
         res.status(503).json({ error: "Identity service unavailable" });
         return;
       }
-      if (owner) {
-        const ownedRows = await supabase.get<HabitRow>("habits", {
-          select: "id,new_routine,anchor_habit,timing,reward,topic,milestone_id,mission_id,completion_log,target_streak,author_name,author_id,status,reviewer_id,published_at,created_at,updated_at",
-          filters: { id: "eq." + id, author_id: "eq." + owner },
-          limit: 1,
-        });
-        const owned = ownedRows[0];
-        if (owned && owned.status !== "published") {
+      if (!owner) {
+        res.status(403).json({ error: "Not authorized to view this habit" });
+        return;
+      }
+      const ownedRows = await supabase.get<HabitRow>("habits", {
+        select: "id,new_routine,anchor_habit,timing,reward,topic,milestone_id,mission_id,completion_log,target_streak,author_name,author_id,status,reviewer_id,published_at,created_at,updated_at",
+        filters: { id: "eq." + id, author_id: "eq." + owner },
+        limit: 1,
+      });
+      const owned = ownedRows[0];
+      if (owned && owned.author_id?.toLowerCase() !== owner) {
+        res.status(403).json({ error: "Not authorized to view this habit" });
+        return;
+      }
+      if (owned && owned.status !== "published") {
           res.json({
             id: owned.id,
             new_routine: owned.new_routine,
