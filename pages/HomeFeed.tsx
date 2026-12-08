@@ -474,7 +474,6 @@ export function HomeFeed() {
                         authorName: qPost.userId === currentUserId ? currentDisplayName : `User ${(qPost.userId || "anon").substring(0, 4)}`,
                         communityId: qPost.communityId,
                         communityName: qPost.communityName,
-                        topicId: qPost.topicId,
                       });
                     }}
                   />
