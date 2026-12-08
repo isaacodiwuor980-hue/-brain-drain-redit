@@ -59,7 +59,6 @@ const BrainChatRuntime = lazy(() =>
 interface PostCardProps {
   post: Post;
   onReact: (postId: string, type: string) => void;
-  topicName?: string;
   authorName?: string;
   authorAvatar?: string;
   onAnswerQuestion?: (questionPost: Post) => void;
@@ -67,7 +66,6 @@ interface PostCardProps {
 
 export function PostCard({
   post,
-  topicName,
   authorName = "Anonymous",
   authorAvatar,
   onAnswerQuestion,
@@ -567,10 +565,10 @@ export function PostCard({
                 </div>
               )}
 
-              {(topicName || (post.postType && post.postType === "post")) && (
+              {(post.communityName || (post.postType && post.postType === "post")) && (
                 <div className="flex flex-wrap gap-1.5 mt-1.5">
-                  {topicName && (
-                    <span className="text-[13px] font-medium text-primary hover:underline cursor-pointer">#{topicName}</span>
+                  {post.communityName && (
+                    <span className="text-[13px] font-medium text-primary">c/{post.communityName}</span>
                   )}
                   {post.postType && post.postType === "post" && (
                     <Badge variant="outline" className="capitalize text-[11px] h-5 px-2 rounded-full border-border/60 text-muted-foreground">
