@@ -45,6 +45,14 @@ This is an API-only model, not proof that service-role reads are safe. A service
 
 ## 3. Current weighted-vote RPC boundary
 
+Staging catalog inspection confirmed the current live set_weighted_reaction_two_step function is not byte-for-byte equivalent to the repository's current migration 0024 source. The repository source contains a caller-scoped advisory transaction lock on (user_id, operation_id) before target/revision locks; the inspected live staging function does not. Both functions still accept post and comment, and the live functions retain target-specific revision locking and operation-receipt lookup.
+
+This drift matters for operation-ID reuse across different targets: the advisory lock in source migration 0024 serializes the receipt lookup, while the live staging function can reach the unique operation receipt insert in a different order and surface a uniqueness failure rather than a deterministic prior-receipt result. Same-target changes remain serialized by the revision row lock. Do not overwrite the live function from a source file until the exact primary/staging definitions, migration chain, constraints and intended operation semantics are compared.
+
+The catalog inventory found only the two current weighted-vote RPCs executable by service_role. Legacy toggle_weighted_reaction and preview_reaction_state are also SECURITY DEFINER, but execute privilege was false for anon, authenticated and service_role in the inspected staging catalog. No triggers were found on reactions, weighted_vote_revisions or weighted_vote_operations; the only relevant trigger was the existing comments-count synchronization trigger. No additional direct reaction writer was identified in this read-only inventory.
+
+
+
 Staging catalog inspection confirmed:
 
 - `public.get_weighted_reaction_state(uuid,text,text)` and `public.set_weighted_reaction_two_step(uuid,text,text,text,text,bigint,uuid)` are `SECURITY DEFINER`.
@@ -112,6 +120,10 @@ RLS and grants are defense in depth; they do not replace checks in service-role 
 7. Test forged user IDs, self-votes, two accounts, blocks, audience restrictions, moderation, operation replay, same-user concurrency, cross-user isolation, position changes, comment deletion and account deletion.
 8. Keep shared feed, shared comments and live TSRG gates disabled until those checks and real-account staging tests pass.
 9. Run the raw four-channel reception baseline and the separate explicit-tier diagnostic in read-only shadow only. Neither may change ranking until independently reviewed usefulness/resolution validation, exposure parity and manipulation testing justify it.
+
+### Unapplied database-function proposal
+
+A forward-function proposal now exists at supabase/proposals/0067_post_only_weighted_reaction_rpc.sql with a disposable PGlite test in lib/tsrg/post-only-weighted-reaction-proposal.test.ts. It narrows the two current weighted-vote RPCs to original posts, keeps table constraints/history intact, preserves the repository source advisory lock, and reasserts service-role-only execution. The PGlite test is synthetic local verification only. The SQL file is not under migrations, has not been run against either Supabase project, and must not be applied until primary-project history/function definitions are reconciled and a reviewed staging backup/rollback is verified.
 
 ## 7. Current disposition
 
