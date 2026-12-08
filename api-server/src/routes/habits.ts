@@ -2,6 +2,7 @@ import { Router, type IRouter, type Request, type Response, type NextFunction } 
 import { z } from "zod";
 import { supabase } from "../lib/supabase";
 import { config } from "../lib/config";
+import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { requireServerFeature } from "../middleware/server-feature-flag";
 import { optionalAuth, requireAuth } from "../middleware/auth";
 import { lookupMappedIdentity, requireMappedIdentity } from "../middleware/identity-map";
@@ -80,15 +81,16 @@ async function mappedOwner(subject: string): Promise<string | null> {
   return owner?.toLowerCase() ?? null;
 }
 
-function requireHabitWrites(req: Request, res: Response, next: NextFunction) {
-  if (!config.features.sharedHabitsEnabled) {
+function requireSharedHabits(req: Request, res: Response, next: NextFunction) {
+  res.setHeader("Cache-Control", "no-store");
+  if (!CONTENT_RELEASE_GATES.sharedHabits || !config.features.sharedHabitsEnabled) {
     res.status(404).json({ error: "Shared habits are disabled", code: "FEATURE_DISABLED" });
     return;
   }
   return requireServerFeature("shared_habits_v1")(req, res, next);
 }
 
-router.get("/v1/habits", optionalAuth, async (req, res) => {
+router.get("/v1/habits", requireSharedHabits, optionalAuth, async (req, res) => {
   if (!supabase.isConfigured()) {
     res.set("Cache-Control", "no-store").status(503).json({ error: "Habit storage unavailable" });
     return;
@@ -120,7 +122,7 @@ router.get("/v1/habits", optionalAuth, async (req, res) => {
   }
 });
 
-router.get("/v1/habits/search", optionalAuth, async (req, res) => {
+router.get("/v1/habits/search", requireSharedHabits, optionalAuth, async (req, res) => {
   const query = String(req.query.q ?? "").trim();
   if (!query || query.length > 120) {
     res.status(400).json({ error: "Invalid search query" });
@@ -150,7 +152,8 @@ router.get("/v1/habits/search", optionalAuth, async (req, res) => {
   }
 });
 
-router.get("/v1/habits/mine", requireAuth, requireMappedIdentity, requireHabitWrites, async (req, res) => {
+// Private owner data remains readable while shared Habit discovery is paused.
+router.get("/v1/habits/mine", requireAuth, requireMappedIdentity, async (req, res) => {
   res.set("Cache-Control", "no-store");
   if (!supabase.isConfigured()) {
     res.status(503).json({ error: "Habit storage unavailable" });
@@ -173,7 +176,7 @@ router.get("/v1/habits/mine", requireAuth, requireMappedIdentity, requireHabitWr
   }
 });
 
-router.get("/v1/habits/:id", optionalAuth, async (req, res) => {
+router.get("/v1/habits/:id", requireSharedHabits, optionalAuth, async (req, res) => {
   const id = String(req.params.id ?? "");
   if (!/^[A-Za-z0-9_-]{1,120}$/.test(id)) {
     res.status(400).json({ error: "Invalid habit id" });
@@ -234,7 +237,7 @@ router.get("/v1/habits/:id", optionalAuth, async (req, res) => {
   }
 });
 
-router.put("/v1/habits", requireAuth, requireMappedIdentity, requireHabitWrites, async (req, res) => {
+router.put("/v1/habits", requireAuth, requireMappedIdentity, requireSharedHabits, async (req, res) => {
   const parsed = HabitWriteSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid private habit", details: parsed.error.flatten() });
@@ -273,7 +276,11 @@ router.put("/v1/habits", requireAuth, requireMappedIdentity, requireHabitWrites,
   }
 });
 
-router.delete("/v1/habits/:id", requireAuth, requireMappedIdentity, requireHabitWrites, async (req, res) => {
+// Private Habit erasure remains available while shared Habit publication is off.
+router.delete("/v1/habits/:id", (_req, res, next) => {
+  res.setHeader("Cache-Control", "no-store");
+  next();
+}, requireAuth, requireMappedIdentity, async (req, res) => {
   const id = String(req.params.id ?? "");
   if (!/^[A-Za-z0-9_-]{1,120}$/.test(id)) {
     res.status(400).json({ error: "Invalid habit id" });
