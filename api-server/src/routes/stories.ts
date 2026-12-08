@@ -307,10 +307,11 @@ router.post(
   },
 );
 
+// Owner-scoped unpublished media removal remains available during the shared
+// Story shutdown. It only queues an owner-checked outbox deletion.
 router.delete(
   "/stories/media",
   (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
-  requireSharedStories,
   requireAuth,
   requireMappedIdentity,
   async (req, res) => {
@@ -799,10 +800,11 @@ router.post(
   },
 );
 
+// Owner-authorized Story erasure must remain available while shared Story
+// publication and reads are disabled. The RPC validates ownership atomically.
 router.delete(
   "/stories/:id",
   (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
-  requireSharedStories,
   requireAuth,
   requireMappedIdentity,
   async (req, res) => {
