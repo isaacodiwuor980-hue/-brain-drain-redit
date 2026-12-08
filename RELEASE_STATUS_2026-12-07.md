@@ -97,6 +97,20 @@ Keep live TSRG disabled. Its current baseline is experimental and does not yet p
 - `main` is not the default branch and has diverged substantially. Do not merge it wholesale.
 - Keep topic metadata and historical identity SQL until the primary environment has been reconciled.
 
+
+
+## 8 December 2026 addendum — Circles migration and legacy post classification
+
+- PR #22 merged into the actual default branch as merge commit `897c2024a9e467efaab02939dc13fd519ed75c6e`. It replaces user-facing Topics navigation/search/Library/feed/composer entry points with Circles and redirects legacy `/topics` URLs. Historical topic rows, IDs and existing post foreign keys remain in place.
+- PR #22 exact-head CI at `9802638c62bac4a1eaa71d0fa6657d6189a7a855` passed lint, typecheck, tests, audit, build, Docker smoke and browser E2E (Chromium, Firefox and WebKit). Staging deployment was skipped.
+- New composer-created posts use `topic_id = 'general'` only as hidden legacy classification metadata. The user-facing composer no longer exposes Topic tags. Existing post topic IDs are not rewritten.
+- Staging schema inspection confirmed `posts.topic_id` is NOT NULL and has a foreign key to `topics(id)`. Before a safe insert, staging had only three seeded topic IDs and did not have `general`; the General row is therefore required for the Circle-first composer.
+- Repository follow-up migration `supabase/migrations/0066_seed_general_legacy_topic_classification.sql` inserts `topics.id='general'` with `ON CONFLICT DO NOTHING`. It is additive, preserves existing rows and does not rewrite posts.
+- Migration 0066 was applied to `BRAIN-DRAIN-STAGING` only. Supabase ledger version: `20261208082805`, name: `seed_general_legacy_topic_classification`. Post-apply inspection confirmed the General row exists, the `posts.topic_id` foreign key remains present, and zero posts currently reference the new row.
+- Staging remains empty of real Auth identities: `auth.users=0`, `posts=0`, `stories=0`, Story uploads/jobs/Storage objects all zero at the latest preflight. The zero-user state is not evidence of two-account isolation.
+- The separate primary project `reemwkxwtchqsjjmtjuh` remains hibernated/uninspectable and was not modified. Migration 0066 is not approved for primary until its actual migration ledger/schema is inspected after the project is available.
+- Shared Circle membership and cross-account post delivery remain paused. Composer Circle selection is explicitly described as a local label while delivery is disabled. Do not enable shared Circle or post flags from this UI change.
+
 ## Safe completion order
 
 1. Complete two-account Supabase Auth and API isolation tests in staging.
@@ -105,4 +119,4 @@ Keep live TSRG disabled. Its current baseline is experimental and does not yet p
 4. Confirm deployment origins, secrets, Redis, monitoring, readiness and rollback.
 5. Test and enable one gated feature at a time. Keep TSRG disabled pending independent ranking, safety and fairness evaluation.
 
-**Scope of work recorded here:** PRs #19/#20 merged; migration 0065 applied to the isolated staging project only; no primary migration, account deletion, feature activation or production deployment was performed.
+**Scope of work recorded here:** PRs #19, #20, #21 and #22 are merged; migration 0065 and additive migration 0066 are applied to isolated staging only. No primary migration, account deletion, feature activation or production deployment was performed.
