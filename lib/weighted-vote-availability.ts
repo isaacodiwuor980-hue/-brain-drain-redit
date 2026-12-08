@@ -7,12 +7,13 @@ export function weightedPostVotingAvailable(): boolean {
     env.features.weightedVoting;
 }
 
+/**
+ * The generic weighted-vote protocol is never valid for comments.
+ * Binary comment voting requires its own API and storage contract.
+ */
 export function weightedCommentVotingAvailable(): boolean {
-  return env.apiEnabled &&
-    env.features.sharedComments &&
-    env.features.weightedVoting;
+  return false;
 }
-
 
 /** Select the correct parent-content feature gate for a vote target. */
 export function weightedVoteTargetAvailable(targetType: "post" | "comment"): boolean {

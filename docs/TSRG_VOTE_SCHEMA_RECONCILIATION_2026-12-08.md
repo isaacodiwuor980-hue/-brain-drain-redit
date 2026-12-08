@@ -1,0 +1,120 @@
+# TSRG vote schema reconciliation — 8 December 2026
+
+## Scope and safety boundary
+
+This is a read-only schema and migration reconciliation for the Brain Drain Supabase staging project, paired with a static source review of the repository. It does not read post/comment bodies or other user records. No SQL was written, no migration was applied, no feature flag was changed, no data was modified, and no migration file was created as part of the inspection.
+
+The objective is to enforce the product boundary without changing direction:
+
+- Original posts: weighted upvote/downvote with Mouth, Lunch, House and Life tiers.
+- Comments and replies: binary upvote/downvote only.
+- Parent-post positions may be used to describe reception cohorts, but not to infer truth, expertise, abuse or factuality.
+- Shared feed and live TSRG remain disabled until account visibility, blocks, moderation and isolation are verified.
+
+## 1. Live projects and migration history
+
+Two linked Supabase projects are visible:
+
+| Project | Ref | Status at inspection | Result |
+|---|---|---|---|
+| BRAIN-DRAIN-STAGING | `gscuwaoyipuujkbvdefr` | ACTIVE_HEALTHY | Migration ledger and schema metadata were read successfully |
+| BRAIN DRAIN REDIT | `reemwkxwtchqsjjmtjuh` | ACTIVE_HEALTHY | Project metadata was read; migration listing timed out |
+
+The staging migration ledger was read on 8 December 2026. It contains migration `0024_versioned_two_step_weighted_reactions` at version `20261204130100`, migration `0063_reassert_weighted_vote_legacy_revocations` at version `20261207093401`, and `0066_seed_general_legacy_topic_classification` at version `20261208082805`. The recorded ledger therefore reaches 0066.
+
+This ledger is specific to staging. The primary project's migration listing timed out during this inspection. Its migration state must not be assumed to match staging, and no production migration decision can be based on the staging ledger alone.
+
+The repository migration filenames and ledger names are not a one-to-one deployment history. The ledger includes renamed and timestamped entries; compare live function definitions, catalog state and actual recorded versions rather than replaying repository migrations by filename.
+
+## 2. Live staging schema observations
+
+Read-only catalog metadata on staging confirmed:
+
+| Object | Relevant live definition | Contract implication |
+|---|---|---|
+| `public.comments` | Comment ID, parent/post IDs, author UUID, content and lifecycle timestamps; no author-position/tier snapshot columns | Comment creation currently cannot persist the immutable author cohort snapshot required by the proposed model |
+| `public.reactions` | `target_type` accepts `post` and `comment`; includes `tier` defaulting to `mouth`, and `reaction_tier_source` defaulting to `legacy_default` | The generic reaction table still represents both target types; a stored Mouth default is not evidence of an explicit choice |
+| `public.weighted_vote_revisions` | Composite key by user, target type and target ID; `target_type` accepts `post` and `comment` | Current weighted revision model is not post-only |
+| `public.weighted_vote_operations` | Idempotency key by user and operation ID; stores target, desired direction/tier and revisions; `target_type` accepts `post` and `comment` | Current operation receipt model is not post-only |
+
+The catalog reports zero rows in staging for `comments`, `reactions`, `weighted_vote_revisions` and `weighted_vote_operations` at the time of inspection. This is a staging observation only; it says nothing about the primary project's data.
+
+The staging catalog reports RLS enabled on the inspected tables. `information_schema.role_table_grants` showed `service_role` has SELECT access to the four tables and did not report direct table grants for `anon` or `authenticated`; the database owner has its normal privileges. The `comments` table has SELECT, own-row INSERT and own-row DELETE RLS policies. The weighted revision/operation tables did not show corresponding end-user policies in the inspected `pg_policies` output.
+
+This is an API-only model, not proof that service-role reads are safe. A service-role operation bypasses RLS; every server route using it must enforce verified identity, ownership, parent visibility, blocks, moderation and account isolation itself.
+
+## 3. Current weighted-vote RPC boundary
+
+Staging catalog inspection confirmed:
+
+- `public.get_weighted_reaction_state(uuid,text,text)` and `public.set_weighted_reaction_two_step(uuid,text,text,text,text,bigint,uuid)` are `SECURITY DEFINER`.
+- Both have a pinned `search_path=pg_catalog, public`.
+- `anon` and `authenticated` do not have EXECUTE; `service_role` does.
+- Both SQL function bodies still validate `p_target_type` against `('post','comment')` and contain a comment-target branch.
+- The writer performs revision locking/CAS and replays completed operation IDs; these protections do not make the comment target contract correct.
+- The SQL function receives `p_user_id` as an argument. The trusted API must bind that value to the verified Supabase session and must not accept a client-supplied owner ID.
+
+Migration `0063` revokes legacy preview/toggle/setter paths and direct grants on the old `tiered_post_votes` table. It does not change the allowed target types or comment-target branches in the current versioned RPCs from `0024`.
+
+The mounted API now has a post-only middleware guard: weighted comment GET/POST requests return `COMMENT_VOTES_BINARY_ONLY` before the SQL RPC is called. The same feature branch now hard-disables weighted comment availability in the client regardless of environment flags. The old tier dialog still exists in the component source, but the normal client hook cannot enable that comment target. These application guards do not modify the database function itself.
+
+## 4. Comment creation and snapshots
+
+The mounted comments route calls the service-only `create_post_comment_idempotent` RPC with the verified server-side owner UUID. The staging function locks the parent post, validates the parent comment and inserts the comment idempotently. It does not capture a parent-post agree/disagree position or tier provenance.
+
+The live `comments` table also has no columns for those snapshots. The current comments GET representation does not expose cohort snapshots, and no binary comment-vote table was found in the inspected schema.
+
+Therefore the four-channel cohort scorer remains an offline pure function. Its input contract is not yet supplied by a live server-owned comment/vote lifecycle.
+
+## 5. Required target architecture — design only
+
+No SQL is proposed for direct application here. The next schema design should preserve the existing user experience while separating two contracts.
+
+### A. Weighted post votes
+
+Keep weighted positions on original posts only. Preserve the revision/CAS and idempotency semantics after the SQL function and its tests are explicitly narrowed to posts. Any historical comment-target rows or operation receipts must be inventoried and preserved or quarantined; do not delete, backfill or reinterpret them automatically.
+
+### B. Binary comment votes
+
+Build a separate comment-vote API and storage model containing only `upvote` or `downvote`. It needs one active state per `(comment_id, voter_id)`, explicit removal, self-vote rejection, revision/CAS and idempotent replay. It must not use the post weighted-vote hook or RPC.
+
+The data model should distinguish:
+- an active-vote projection for the current binary state;
+- immutable author position captured at comment creation;
+- immutable voter position captured when the vote operation occurs;
+- tier provenance and explicit tier selection when a separate commitment sensitivity view is being evaluated;
+- operation history needed for retries/audit, with explicit retention and account-deletion rules.
+
+Mouth remains a valid explicit selection for raw reception statistics but contributes zero commitment mass in the separate diagnostic. A `legacy_default` Mouth is not an explicit commitment. Missing position or invalid/legacy provenance remains unknown for the corresponding weighted diagnostic.
+
+### C. Authorization and concurrency
+
+All snapshot values and owner identifiers must be derived by the trusted server from the verified Supabase session and current server state. Clients may not submit voter IDs, author IDs, positions, tiers or claimed snapshots.
+
+The transaction path must verify the target post/comment and current audience/block/moderation permissions. It must handle comment creation racing with parent-post position changes, two concurrent vote changes, duplicate requests, response loss, stale revisions, deleted comments and explicit removal. A completed idempotency key must return its original result rather than creating a new state transition.
+
+RLS and grants are defense in depth; they do not replace checks in service-role routes or SECURITY DEFINER functions. Keep browser roles without direct write access to the vote tables. Ensure no function becomes callable by `PUBLIC`, `anon` or `authenticated` unintentionally.
+
+## 6. Acceptance gates before any migration or UI exposure
+
+1. Read the primary project's actual migration ledger and compare it with staging.
+2. Reconcile every active writer, legacy function, trigger, grant, service-role caller and generated database type.
+3. Take and verify a backup/restore point for the isolated staging database; rehearse rollback.
+4. Add migration tests covering fresh install and upgrade from the actual existing schema, preserving any historical comment-target records.
+5. Enforce weighted post-only behavior in the database function and API.
+6. Add a separate binary comment-vote table, server API and immutable snapshots; no weighted comment writes.
+7. Test forged user IDs, self-votes, two accounts, blocks, audience restrictions, moderation, operation replay, same-user concurrency, cross-user isolation, position changes, comment deletion and account deletion.
+8. Keep shared feed, shared comments and live TSRG gates disabled until those checks and real-account staging tests pass.
+9. Run the raw four-channel reception baseline and the separate explicit-tier diagnostic in read-only shadow only. Neither may change ranking until independently reviewed usefulness/resolution validation, exposure parity and manipulation testing justify it.
+
+## 7. Current disposition
+
+- Offline cohort scorer: hardened; no 55:45 blend or unvalidated multipliers.
+- Weighted comment API: blocked before the SQL RPC.
+- Weighted comment client: hard-disabled regardless of client feature flags.
+- SQL weighted comment branch: still present and must be narrowed by a reviewed forward migration after primary/staging reconciliation.
+- Binary comment vote API/storage and immutable snapshots: not implemented.
+- Supabase migration application: none performed during this work.
+- Shared-content and live TSRG release gates: unchanged and disabled.
+
+**Conclusion:** the application layer now fails closed for weighted comment votes, but the database contract is still broader than the product contract. Do not expose comment voting or enable TSRG until the post-only weighted path, separate binary comment path, snapshots, primary migration history and server authorization are reconciled and tested.

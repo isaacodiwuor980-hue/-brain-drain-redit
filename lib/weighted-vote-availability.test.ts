@@ -44,36 +44,25 @@ describe("client weighted-vote availability gates", () => {
     expect(weightedPostVotingAvailable()).toBe(false);
   });
 
-  it("requires API, shared-comment and weighted-vote gates for comments", () => {
-    expect(weightedCommentVotingAvailable()).toBe(true);
-    state.sharedComments = false;
+  it("keeps weighted comment voting disabled even when every client flag is enabled", () => {
     expect(weightedCommentVotingAvailable()).toBe(false);
-    state.sharedComments = true;
+    expect(weightedVoteTargetAvailable("comment")).toBe(false);
+
+    state.apiEnabled = false;
+    state.sharedComments = false;
     state.weightedVoting = false;
     expect(weightedCommentVotingAvailable()).toBe(false);
-    state.weightedVoting = true;
-    state.apiEnabled = false;
-    expect(weightedCommentVotingAvailable()).toBe(false);
+    expect(weightedVoteTargetAvailable("comment")).toBe(false);
   });
 
-  it("does not couple comment availability to the posts feature gate", () => {
-    state.sharedPosts = false;
-    expect(weightedCommentVotingAvailable()).toBe(true);
+  it("keeps post target availability independent from the comment target", () => {
     state.sharedComments = false;
-    expect(weightedPostVotingAvailable()).toBe(false);
-  });
-});
+    expect(weightedPostVotingAvailable()).toBe(true);
+    expect(weightedVoteTargetAvailable("post")).toBe(true);
+    expect(weightedVoteTargetAvailable("comment")).toBe(false);
 
-
-describe("target-specific weighted-vote gate selection", () => {
-  it("routes post targets through the post gate and comment targets through the comment gate", () => {
     state.sharedPosts = false;
     expect(weightedVoteTargetAvailable("post")).toBe(false);
-    expect(weightedVoteTargetAvailable("comment")).toBe(true);
-
-    state.sharedPosts = true;
-    state.sharedComments = false;
-    expect(weightedVoteTargetAvailable("post")).toBe(true);
     expect(weightedVoteTargetAvailable("comment")).toBe(false);
   });
 });
