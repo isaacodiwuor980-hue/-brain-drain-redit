@@ -126,7 +126,7 @@ export function ReportBugModal({ trigger, defaultError = "", isOpen: controlledI
             <div>
               <DialogTitle className="text-lg font-bold">Report an Issue</DialogTitle>
               <DialogDescription className="text-xs">
-                Help us improve Brain Drain by reporting errors or unexpected behavior.
+                Help us improve MindSpool by reporting errors or unexpected behavior.
               </DialogDescription>
             </div>
           </div>
