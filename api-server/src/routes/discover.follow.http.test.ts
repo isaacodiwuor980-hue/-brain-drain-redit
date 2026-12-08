@@ -10,6 +10,16 @@ const state = vi.hoisted(() => ({
   get: vi.fn(),
 }));
 
+vi.mock("../lib/content-release-gates", () => ({
+  CONTENT_RELEASE_GATES: {
+    sharedPosts: true,
+    sharedComments: true,
+    sharedStories: true,
+    sharedCircles: true,
+    following: true,
+    weightedVotes: true,
+  },
+}));
 vi.mock("../lib/config", () => ({
   config: { features: { get followingEnabled() { return state.followingEnabled; } } },
 }));
