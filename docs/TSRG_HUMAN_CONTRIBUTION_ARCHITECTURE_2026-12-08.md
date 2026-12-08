@@ -43,68 +43,33 @@ This is a signal about community reception of a contribution. It is not proof th
 
 File: `lib/tsrg/comment-cohort-v1.ts`
 
-The scorer accepts verified, distinct voter observations with structured snapshots. It does not inspect comment text.
+The scorer accepts pre-authorized, server-derived observations with immutable position snapshots. It does not inspect comment text.
 
-Tier evidence mass:
+The baseline is a **four-channel, equal-weight binary reception matrix**:
 
-- Mouth: 0
-- Lunch: 1/3
-- House: 2/3
-- Life: 1
+| Voter position relative to comment author | Comment vote | Raw count |
+|---|---|---|
+| Same side | Upvote | +1 in same-side upvotes |
+| Same side | Downvote | +1 in same-side downvotes |
+| Opposite side | Upvote | +1 in cross-side upvotes |
+| Opposite side | Downvote | +1 in cross-side downvotes |
 
-For unique, non-self votes with known snapshots, it accumulates:
+Every valid, distinct, non-self binary comment vote with both positions present contributes exactly one to one raw channel. Mouth votes remain represented in these counts. Legacy tier defaults also remain represented in the raw reception matrix when the position snapshot itself is valid. Missing positions remain unclassified rather than being guessed.
 
-- `sameSideUpvoteMass`
-- `sameSideDownvoteMass`
-- `crossSideUpvoteMass`
-- `crossSideDownvoteMass`
+A separate **commitment-weighted sensitivity view** is calculated alongside the raw matrix, never in place of it. The tier masses are Mouth = 0, Lunch = 1/3, House = 2/3, Life = 1. This diagnostic includes a voter only when the parent-post tier provenance is `explicit_choice`. `legacy_default` and `unknown` provenance never contribute commitment mass, even if a stored tier value exists. An explicitly selected Mouth tier increments the explicit-tier and zero-commitment counters, contributes to the raw channel, and contributes zero to commitment mass.
 
-Duplicate active rows for the same voter are excluded in full. Self-votes are excluded. Mouth reactions are counted as zero-weight participation, not agreement evidence. Unknown positions are not guessed.
+The output deliberately contains no 55:45 blend, 1.5/0.5 multiplier, pseudocount, calibrated confidence, or `rankingAdjustment`. The commitment-weighted view is a sensitivity analysis only: it is not a weighted comment vote, and it must not affect ranking, visibility, moderation, author reputation, truth labels, or the displayed vote total. Reception is not factual correctness or civility.
 
-The initial comparison policy is:
+The implementation excludes duplicate active voter rows and self-votes in full and reports data-quality counters. It returns four raw counters, four separate commitment masses, commitment-provenance counters, and unclassified/duplicate/self-vote counters. No cohort is inferred from comment text or a user's general profile.
 
-```text
-priorMass = 2
-sameSideDownvoteMultiplier = 1.5
-crossSideUpvoteMultiplier = 1.5
-crossSideDownvoteMultiplier = 0.5
-sameSideShare = 0.55
-crossSideShare = 0.45
-```
+**Validation rule:** preserve the raw equal-weight matrix as the baseline. Any future non-neutral use must be separately proposed and compared against independently blinded usefulness/resolution judgments, with topic/cohort exposure parity and coordination/manipulation tests. No minimum sample-size number or non-neutral coefficient is assumed by this implementation.
 
-For same-side evidence mass (m_s):
-
-```text
-sameSideSignal =
-  (sameUp - 1.5 * sameDown) / (1.5 * (m_s + 2))
-```
-
-For cross-side evidence mass (m_x):
-
-```text
-crossSideSignal =
-  (1.5 * crossUp - 0.5 * crossDown) / (1.5 * (m_x + 2))
-```
-
-Combined experimental signal:
-
-```text
-evidenceMass = m_s + m_x
-evidenceConfidence = evidenceMass / (evidenceMass + 2)
-rankingAdjustment =
-  (0.55 * sameSideSignal + 0.45 * crossSideSignal)
-  * evidenceConfidence
-```
-
-The adjustment is bounded to [-1, 1]. This is an explicit heuristic scaffold, not a calibrated probability, moderation decision, expert score, or fact-check. Its coefficients and cohort shares must be evaluated against independently reviewed contribution-quality outcomes before use in ranking.
-
-The production design must additionally ensure:
+The production data path must still ensure:
 - Server-derived identity, author-position snapshots and voter-position snapshots. Never accept client-supplied cohort identity or trust values.
-- At most one active comment vote per account/comment, with a safe revision/idempotency protocol.
-- Cohort denominators, effective sample size and confidence reporting so a handful of votes do not dominate.
+- At most one active binary comment vote per account/comment, with a safe revision/idempotency protocol.
+- Cohort denominators and privacy-safe reporting; no small-cell disclosure or public voter identity.
 - Anti-brigading, Sybil, coordinated-network and duplicate-account resistance. Cohort comparison alone is not anti-brigading.
-- No public exposure of cohort membership or individual voter identity.
-- No inference that same-side rejection means a person is a liar or abusive. Repeated reception patterns may affect ranking cautiously; actual abuse handling requires reporting, blocking and moderation safeguards.
+- No inference that same-side rejection means a person is dishonest or abusive. Actual abuse handling requires reporting, blocking and moderation safeguards.
 - Separate measurement of peer reception, cross-perspective acceptance, and independently validated answer quality.
 
 ## 2. Human-contribution matching
@@ -242,8 +207,8 @@ Clicks, session duration and comment volume are secondary diagnostics, not succe
 Verified source inspection on the parent branch found:
 - `api-server/src/routes/feed.ts` has source-owned hard-off switches for shared feed reads and live TSRG. Shared reads are disabled because visibility, block, moderation, and two-account authorization controls are incomplete.
 - `lib/content-release-gates.ts` keeps shared posts, shared comments and weighted voting disabled.
-- `api-server/src/routes/vote-state-v2.ts` currently supports weighted tiers for both post and comment targets. This conflicts with the product contract that comment votes are binary only.
-- `feed/CommentThread.tsx` currently opens a Mouth/Lunch/House/Life tier dialog for comment upvotes/downvotes. This must be redesigned after the vote API and schema contract are reconciled; changing only the UI would leave an inconsistent backend.
+- `api-server/src/routes/vote-state-v2.ts` now rejects weighted vote-state reads and writes for comment targets with `COMMENT_VOTES_BINARY_ONLY` before calling the SQL RPC. However, migration `0024` still permits `target_type = 'comment'` if a service-role caller reaches the RPC directly. The database-layer contract remains unresolved and the migration has not been changed or applied.
+- `feed/CommentThread.tsx` retains the legacy tier dialog behind the default-off weighted-comment UI gate. The API now rejects that path even if the feature flags are accidentally enabled. Do not expose the selector again; replace it only when a separate binary comment-vote API and reconciled database contract exist.
 - The current comment route does not return comment voter cohort snapshots. The required author/voter snapshot data, server-owned aggregation, and safe schema have not been implemented.
 - Habit server routes and shared publication are gated. There is no approved passive routine-event collection system.
 - Existing feed-ranking, interest and personalization modules are offline prototypes, not live candidate-generation/ranking services.
@@ -259,7 +224,7 @@ The preferred target design to review is:
 
 ### Weighted post reaction state
 
-Keep the existing post-level concept: one current explicit position per user/post, consisting of agree/disagree (mapped to the app's upvote/downvote direction) plus Mouth/Lunch/House/Life. Preserve the existing safe two-step remove-then-select and revision/idempotency semantics until a reviewed replacement is proven. The weighted endpoint and its SQL RPC must reject `target_type = 'comment'`.
+Keep the existing post-level concept: one current explicit position per user/post, consisting of agree/disagree (mapped to the app's upvote/downvote direction) plus Mouth/Lunch/House/Life. Preserve the existing safe two-step remove-then-select and revision/idempotency semantics until a reviewed replacement is proven. The weighted endpoint now rejects `target_type = 'comment'`; the SQL RPC in migration `0024` still accepts it and needs a reviewed, staged database-layer correction after schema/history reconciliation.
 
 ### Binary comment vote state
 

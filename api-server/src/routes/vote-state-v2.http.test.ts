@@ -230,28 +230,20 @@ describe("versioned weighted vote API (mocked Supabase HTTP boundary)", () => {
     });
   });
 
-  it("reads comment vote state through the same private protocol", async () => {
-    state.rpc.mockResolvedValueOnce({
-      targetType: "comment",
-      targetId: "comment-1",
-      revision: 0,
-      status: "ready",
-      reaction: null,
+  it("rejects weighted comment vote-state reads and writes before the SQL RPC", async () => {
+    const read = await request("GET", "comments", "comment-1");
+    expect(read.response.status).toBe(409);
+    expect(read.body.code).toBe("COMMENT_VOTES_BINARY_ONLY");
+
+    const write = await request("POST", "comments", "comment-1", "alice", {
+      direction: "upvote",
+      tier: "life",
+      expectedRevision: 0,
+      operationId: opId,
     });
-    const { response, body } = await request("GET", "comments", "comment-1");
-    expect(response.status).toBe(200);
-    expect(body).toEqual({
-      targetType: "comment",
-      targetId: "comment-1",
-      revision: 0,
-      status: "ready",
-      reaction: null,
-    });
-    expect(state.rpc).toHaveBeenCalledWith("get_weighted_reaction_state", {
-      p_user_id: alice,
-      p_target_type: "comment",
-      p_target_id: "comment-1",
-    });
+    expect(write.response.status).toBe(409);
+    expect(write.body.code).toBe("COMMENT_VOTES_BINARY_ONLY");
+    expect(state.rpc).not.toHaveBeenCalled();
   });
 
   it("returns needs_review without fabricating a vote from legacy state", async () => {
@@ -339,29 +331,29 @@ describe("versioned weighted vote API (mocked Supabase HTTP boundary)", () => {
     });
   });
 
-  it("supports removal as a separate operation and comment targets", async () => {
+  it("supports explicit vote removal as a separate operation for post targets", async () => {
     state.rpc.mockResolvedValueOnce({
-      targetType: "comment",
-      targetId: "comment-1",
-      revision: 2,
+      targetType: "post",
+      targetId: "post-1",
+      revision: 4,
       direction: null,
       tier: null,
       replayed: false,
     });
-    const result = await request("POST", "comments", "comment-1", "bob", {
+    const result = await request("POST", "posts", "post-1", "bob", {
       direction: null,
       tier: null,
-      expectedRevision: 1,
+      expectedRevision: 3,
       operationId: opId,
     });
     expect(result.response.status).toBe(200);
     expect(state.rpc).toHaveBeenCalledWith("set_weighted_reaction_two_step", {
       p_user_id: bob,
-      p_target_type: "comment",
-      p_target_id: "comment-1",
+      p_target_type: "post",
+      p_target_id: "post-1",
       p_desired_direction: null,
       p_desired_tier: null,
-      p_expected_revision: 1,
+      p_expected_revision: 3,
       p_operation_id: opId,
     });
   });
