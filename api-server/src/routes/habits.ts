@@ -176,7 +176,8 @@ router.get("/v1/habits/mine", requireAuth, requireMappedIdentity, async (req, re
   }
 });
 
-router.get("/v1/habits/:id", requireSharedHabits, optionalAuth, async (req, res) => {
+router.get("/v1/habits/:id", optionalAuth, async (req, res) => {
+  res.set("Cache-Control", "no-store");
   const id = String(req.params.id ?? "");
   if (!/^[A-Za-z0-9_-]{1,120}$/.test(id)) {
     res.status(400).json({ error: "Invalid habit id" });
@@ -198,6 +199,23 @@ router.get("/v1/habits/:id", requireSharedHabits, optionalAuth, async (req, res)
       return;
     }
     if (habit.status === "published") {
+      if (!CONTENT_RELEASE_GATES.sharedHabits || !config.features.sharedHabitsEnabled) {
+        res.status(404).json({ error: "Shared habits are disabled", code: "FEATURE_DISABLED" });
+        return;
+      }
+      try {
+        const flag = await supabase.getOne<{ enabled: boolean }>("server_feature_flags", {
+          select: "enabled",
+          filters: { name: "eq.shared_habits_v1" },
+        });
+        if (flag?.enabled !== true) {
+          res.status(404).json({ error: "Shared habits are disabled", code: "FEATURE_DISABLED" });
+          return;
+        }
+      } catch {
+        res.status(503).json({ error: "Habit feature status unavailable", code: "FEATURE_STATUS_UNAVAILABLE" });
+        return;
+      }
       res.json(publicHabit(habit));
       return;
     }
