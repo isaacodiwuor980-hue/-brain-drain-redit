@@ -18,6 +18,8 @@ vi.mock("../lib/config", () => ({
       sharedCommentsEnabled: true,
       sharedStoriesEnabled: true,
       sharedPostsEnabled: true,
+      sharedCommunitiesEnabled: true,
+      followingEnabled: true,
       weightedAgreementEnabled: true,
     },
     supabase: {
@@ -68,6 +70,9 @@ vi.mock("../middleware/server-feature-flag", () => ({
 import commentsRouter from "./comments";
 import storiesRouter from "./stories";
 import weightedVotesRouter from "./vote-state-v2";
+import postsRouter from "./posts";
+import communitiesRouter from "./communities";
+import discoverRouter from "./discover";
 
 let server: Server;
 let baseUrl = "";
@@ -78,6 +83,9 @@ beforeAll(async () => {
   app.use("/", commentsRouter);
   app.use("/", storiesRouter);
   app.use("/", weightedVotesRouter);
+  app.use("/", postsRouter);
+  app.use("/", communitiesRouter);
+  app.use("/", discoverRouter);
   await new Promise<void>((resolve) => {
     server = app.listen(0, "127.0.0.1", resolve);
   });
@@ -95,6 +103,35 @@ afterAll(async () => {
 describe("source-owned shared-content release gates", () => {
   it("blocks every shared content surface even when environment and database flags are enabled", async () => {
     const requests: Array<{ path: string; init?: RequestInit; expectedError: string }> = [
+      {
+        path: "/posts",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id: "post-1", topicId: "general", content: "Test", audience: "public" }),
+        },
+        expectedError: "Shared posts are disabled",
+      },
+      { path: "/communities", expectedError: "Shared Circles are disabled" },
+      {
+        path: "/communities",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name: "Test Circle" }),
+        },
+        expectedError: "Shared Circles are disabled",
+      },
+      { path: "/discover/following", expectedError: "Following is disabled" },
+      {
+        path: "/discover/follow",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ userId: "00000000-0000-4000-8000-000000000002", following: true }),
+        },
+        expectedError: "Following is disabled",
+      },
       { path: "/posts/post-1/comments", expectedError: "Shared comments are disabled" },
       {
         path: "/posts/post-1/comments",
