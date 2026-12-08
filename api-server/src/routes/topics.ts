@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import { z } from "zod";
 import { supabase, SupabaseError } from "../lib/supabase";
+import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { requireAuth } from "../middleware/auth";
 import { requireMappedIdentity } from "../middleware/identity-map";
 
@@ -69,8 +70,18 @@ const FollowTopicSchema = z.object({
   topicId: z.string().min(1).max(80).regex(/^[A-Za-z0-9_-]+$/),
 });
 
-/** Follow a topic using the verified database identity for the caller. */
+/** Topic follows are retired; existing topic metadata and follow rows are retained. */
 router.post("/topics/follow", requireAuth, requireMappedIdentity, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  if (!CONTENT_RELEASE_GATES.legacyTopicDiscovery) {
+    res.status(404).json({ error: "Topic following is disabled", code: "FEATURE_DISABLED" });
+    return;
+  }
+  res.status(404).json({ error: "Topic following is disabled", code: "FEATURE_DISABLED" });
+});
+
+/** Legacy handler retained only for isolated tests. */
+router.post("/topics/follow-legacy-fixture", requireAuth, requireMappedIdentity, async (req, res) => {
   const parsed = FollowTopicSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid request" });
