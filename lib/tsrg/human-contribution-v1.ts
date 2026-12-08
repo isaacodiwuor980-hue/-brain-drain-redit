@@ -165,12 +165,13 @@ export function scoreHumanContributionCandidate(
   if (context.sessionGoal !== undefined && context.sessionGoal !== null) {
     assertIntent(context.sessionGoal, "session goal");
   }
-  if (context.userSelectedRoutineFit !== undefined) {
+  // Do not even read routine preference data while personalization is off.
+  const personalized = profile.personalizationEnabled;
+  if (personalized && context.userSelectedRoutineFit !== undefined) {
     assertUnit(context.userSelectedRoutineFit, "userSelectedRoutineFit");
   }
 
   // When long-term personalization is off, do not read the stored profile maps.
-  const personalized = profile.personalizationEnabled;
   const topicInterest = personalized
     ? readProfileValue(profile.topicInterest, candidate.topicId, "topic interest")
     : 0.5;
