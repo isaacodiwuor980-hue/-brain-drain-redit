@@ -10,7 +10,7 @@ vi.mock("../lib/content-release-gates", () => ({
     sharedComments: false,
     sharedStories: false,
     sharedCircles: false,
-    following: false,
+    following: true,
     legacyTopicDiscovery: true,
     weightedVotes: false,
   },
