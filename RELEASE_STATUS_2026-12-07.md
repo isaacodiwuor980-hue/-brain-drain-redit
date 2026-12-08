@@ -2,86 +2,121 @@
 
 ## Decision
 
-**Repository CI is green. The application is not approved for production release yet.**
+**Repository CI is green. The application is not approved for production release yet.** The selected Supabase staging database has been inspected read-only and its missing Story-media cleanup RPC migration has been applied there only. Real account isolation, primary-project reconciliation, backup/restore, deployment and feature acceptance remain open.
 
-This file is the current release-status source of truth for the repository at the commit below. It supersedes older branch/PR status paragraphs in PRODUCTION_READINESS_CHECKLIST.md, TODAY_LAUNCH_TRIAGE.md, PHASE_1_FINAL_READINESS.md, and Firebase-auth migration instructions in older audit notes. Those files remain in history for traceability; do not follow an older Firebase identity workflow.
+This is the current release-status source of truth. Older audit documents remain for traceability; do not follow old Firebase identity/mapping instructions as active architecture.
 
-## Verified repository state
+## Repository and CI state
 
-- Actual GitHub default branch: arena/7af7488e-brain-drain-redit (the repository default is not main).
-- Verified commit: 938a1383b6c4ea581cb7c7a4417ca2892375655e.
-- PR #18, “Supabase Auth-only release integration: TSRG, Stories and comments,” is merged into the actual default branch.
-- Exact-head Actions run 47835486161 completed successfully:
-  - ESLint, TypeScript, unit/integration tests, dependency audit and production build.
-  - Browser E2E across Chromium, Firefox and WebKit.
-  - Docker build and runtime smoke test.
-- The staging deploy job was skipped. These results prove repository/isolated-CI checks only; they do not prove live Supabase connectivity, live authorization, real OAuth, Storage recovery, staging deployment or production readiness.
+- Actual GitHub default branch: `arena/7af7488e-brain-drain-redit` (not `main`).
+- Default-branch head before this documentation update: `69244a9b273a9f3e67eebb90a39a451a48cf41bc`.
+- PR #18 (Supabase Auth-only release integration), PR #19 (release verification and current Supabase checklist) and PR #20 (Settings/Circles discovery navigation) are merged.
+- PR #19 CI run [47841470698](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/47841470698): lint, typecheck, unit/integration tests, dependency audit, production build, Chromium/Firefox/WebKit E2E and Docker build/runtime smoke all passed. Deployment was skipped.
+- PR #20 CI run [47842690950](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/47842690950): lint, typecheck, unit/integration tests, dependency audit, production build, Chromium/Firefox/WebKit E2E and Docker build/runtime smoke all passed. Deployment was skipped.
+- The default-branch CI run for head `69244a9b273a9f3e67eebb90a39a451a48cf41bc` was still pending at the time of this update. Do not label that exact head green until its run completes.
 
-## Active architecture
+## Active architecture and feature decisions
 
-- Supabase Auth is the sole active authentication provider.
-- The browser uses Supabase sessions (email/password and Google OAuth with PKCE).
-- The API verifies access tokens through Supabase Auth and uses the verified Supabase UUID as the canonical application owner ID.
-- Firebase authentication, Firebase-to-Supabase identity mapping and Firebase shadow-account provisioning are not part of the active request path.
-- Historical Firebase SQL, identity tables, migration files and audit records are retained for compatibility analysis. Do not delete or rewrite them until the relevant live schema, ownership dependencies, grants and recoverability are verified.
-- The API service-role credential must remain server-only. Never place it in a VITE_* variable or browser bundle.
+- Supabase Auth is the sole active authentication provider. The browser uses Supabase sessions (email/password and Google OAuth with PKCE). The API verifies Supabase access tokens and uses the verified Supabase UUID as canonical ownership ID.
+- The active identity helper validates and returns that Supabase UUID; it does not query `user_identity_map`.
+- Firebase SDK/auth is not in the active app request path. Historical Firebase SQL and identity objects remain in the database for compatibility traceability; do not drop them until the primary database and ownership inventory are verified.
+- Stories, nested comments and weighted reactions have code foundations with server-owned APIs, idempotency/versioning and tests. Their live shared-feature flags remain off.
+- The weighted reaction tiers remain Mouth 0, Lunch 1/3, House 2/3 and Life 1. They are not a truth verdict or a calibrated trust score.
+- Circles are the interest/discovery destination. The static Popular Topics sidebar has been replaced by an Explore Circles shortcut. Find Friends now opens Settings. Phone/Gmail matching remains paused. Topic rows/IDs remain internal post-classification and foreign-key metadata; they were not deleted.
+- Live TSRG remains hard-disabled by `TSRG_LIVE_RELEASE_APPROVED = false` in `api-server/src/routes/feed.ts`. Environment/database flags cannot override this source interlock. No automatic points, stakes, refunds or truth rewards are enabled.
 
-## Implemented foundations — not equivalent to rollout approval
+## Supabase staging audit — 7 December 2026
 
-- Versioned weighted reactions for posts and comments, with server-owned state, revisions, operation IDs and idempotent receipts. The current protocol uses Mouth 0, Lunch 1/3, House 2/3 and Life 1. Legacy reaction writes are unavailable through the mounted /posts/:id/react route; the v2 endpoints are separately gated.
-- Shared Stories API/client foundations, bounded media validation, signed media URLs, upload registration, atomic publication and cleanup-outbox handling.
-- Nested comments with edit, delete/restore, pinning and keyset pagination.
-- Public post creation with an idempotent server-side receipt path.
-- Feed query and chronological fallback paths, plus an isolated TSRG ranking implementation and tests.
+**Audited project:** `BRAIN-DRAIN-STAGING`, project ref `gscuwaoyipuujkbvdefr`, region `eu-west-1`, status `ACTIVE_HEALTHY`.
 
-These are source-code capabilities. Do not infer that a live database has the required migrations, grants, buckets, policies, flags, scheduler, secrets or Storage objects.
+### Verified schema and grants
 
-## Explicitly disabled or incomplete
+- The public schema contains 58 tables. Key Auth-owned records use UUID foreign keys to `auth.users`; `profiles.id`, `posts.user_id`, `comments.user_id`, `stories.user_id`, `reactions.user_id`, and the weighted-vote owner columns use the Supabase UUID model.
+- The inspected public tables have RLS enabled. `anon` and `authenticated` have no public-schema USAGE and no direct public-table grants; `service_role` has the server grants. This is an API-only access design. The Supabase advisor reports 33 RLS-enabled tables without policies; in this project those are not browser-accessible through the public schema grants. Keep this grant boundary intact.
+- The public view `posts_with_counts` has `security_invoker=true` and only service-role grants.
+- The schema grants inspected show public-schema USAGE is false for `anon` and `authenticated`; the application uses the server API rather than direct browser table access.
+- The `profile-media` bucket is public-read, capped at 2 MiB and limited to JPEG/PNG/WebP. Authenticated upload/update/delete policies constrain object paths to the caller's Supabase UUID folder.
+- The `stories-media` bucket is private, capped at 10 MiB, and allows JPEG/PNG/WebP/GIF/MP4/WebM/PDF. The server uses signed URLs and service-role Storage calls; no direct browser Storage policy is present for this bucket.
+- All 19 server feature flags inspected are false, including `shared_posts_v1`, `shared_comments_v1`, `shared_stories_v1`, `following_feed_v1`, `weighted_votes_v2` and `tsrg_live_v1`.
+- `public.user_identity_map` exists for historical compatibility and contains zero rows. `public.provision_firebase_identity(text)` remains as a historical SECURITY DEFINER function; its EXECUTE privilege is service-role only. The active API does not call it.
+- Staging preflight counted zero Auth users, Stories, story upload-registry entries, cleanup jobs and Storage objects. Real signup/OAuth and two-account authorization tests have therefore not yet been performed.
 
-- Live TSRG is hard-disabled in api-server/src/routes/feed.ts by the source-level TSRG_LIVE_RELEASE_APPROVED = false interlock. The client feed gate also returns chronological ordering. Enabling an environment or database flag does not remove the source interlock.
-- Weighted votes, shared posts, shared comments, shared Stories and Following require independent server/environment and database gates. Keep them off until the exact feature passes its own staging acceptance checks.
-- Brain attachments and post media uploads are rejected until their visibility and upload authorization paths are complete.
-- Phone/Gmail contact discovery is paused; the former per-user-salt approach cannot match different users and the required server endpoints are not mounted.
-- No trusted truth-adjudication service or production points ledger exists. Do not implement automatic point loss, stake pricing, refunds or truth-based rewards from vote totals.
-- No factual-confidence result should be shown as a verdict. Expertise inputs, provenance, credible-minority handling, moderation and coordinated-voting review still need independent validation.
+### Migration 0065 applied to staging only
 
-## Release blockers
+- Repository source migration: `supabase/migrations/0065_queue_unpublished_story_media_deletes.sql`.
+- It was absent from the staging migration ledger at preflight. Its schema prerequisites were present, the target RPC was absent, and the staging project had no Auth users, Stories, upload records, cleanup jobs or Storage objects.
+- The additive function was applied to `BRAIN-DRAIN-STAGING` only. The staging migration ledger now records version `20261207144120`, name `queue_unpublished_story_media_deletes`.
+- Post-apply verification confirmed the RPC exists, is SECURITY DEFINER with search path `pg_catalog, public`, and has EXECUTE privileges `anon=false`, `authenticated=false`, `service_role=true`.
+- This migration queues owner-scoped unpublished media for the existing cleanup outbox. It does not delete Storage objects synchronously. The feature remains disabled because `shared_stories_v1` is false.
+- The repository migration numbering and live ledger names are not a guaranteed one-to-one sequence. Compare migration contents and live definitions; never replay the repository migration set wholesale.
 
-### P0 — real identity and authorization evidence
+### Scheduled Story cleanup workflow
 
-Use two disposable accounts in an already approved isolated Supabase staging environment. Verify signup, email confirmation, Google OAuth/PKCE, login, refresh, logout, password recovery, cross-tab account switching and API authorization. Prove account A cannot read, mutate or delete account B's private records across every enabled route. Test recent-auth requirements for sensitive writes. Mocks and local PGlite tests are not substitutes for this test.
+- The repository workflow `.github/workflows/stories-cleanup.yml` is enabled in GitHub Actions.
+- It declares an hourly schedule at minute 17 (GitHub cron/UTC). Scheduled staging execution is conditional on the repository variable `STORY_CLEANUP_STAGING_ENABLED` being exactly `true`.
+- Manual dispatch accepts `staging`, `production` or `both`. Production dispatch is additionally gated by `STORY_CLEANUP_PRODUCTION_ENABLED`.
+- The staging job requires `STORY_CLEANUP_STAGING_BASE_URL` and secret `STORY_CLEANUP_STAGING_SECRET`; production has corresponding production variables/secrets. The workflow sends the secret in `x-story-cleanup-secret`, runs at most 10 bounded batches, and fails if Storage cleanup reports failures.
+- The staging Supabase project has no deployed Edge Functions, and `pg_cron` is available but not installed. The repository's GitHub Actions workflow is the intended external scheduler.
+- GitHub Actions history currently returns **zero** runs for both `schedule` and `workflow_dispatch` events. The connected repository tool cannot read the secret/variable values, so neither the scheduled staging enablement nor the base URL/secret has been verified. The workflow definition being enabled does not prove that cleanup has executed.
+- Before Stories is enabled, verify the staging variables/secrets and obtain one successful staging cleanup run. Keep production cleanup disabled until the primary deployment and its URL/secret are independently verified.
 
-### P0 — live schema and migration reconciliation
+## Primary Supabase project
 
-Re-read the target project's migration ledger, tables, columns, constraints, RLS policies, grants, function owners/bodies, triggers and Storage configuration before any SQL operation. Historical staging reports are not current proof and production inspection has previously been unavailable. Migration 0065_queue_unpublished_story_media_deletes.sql is source-only; the last repository note said it had not been applied. Never replay or edit an applied migration. Prepare a forward-only, environment-specific plan after the actual schema is known.
+The separate primary project `BRAIN DRAIN REDIT` (`reemwkxwtchqsjjmtjuh`) was not modified. Database inspection attempts returned a Supabase hibernation error. Do not infer its migration ledger/schema from the staging project and do not wake or migrate it as part of this verification.
+
+## Remaining release blockers
+
+### P0 — identity and authorization evidence
+
+Create two disposable accounts in the already approved staging project and run the real signup/email-confirmation, Google OAuth/PKCE, login, refresh, logout, password recovery, cross-tab switching and API account-isolation tests. Verify A cannot read/mutate/delete B's private records and vice versa. Verify recent-auth requirements for sensitive writes. There are currently zero Auth users in staging, so this gate is open.
+
+### P0 — primary schema reconciliation
+
+The staging schema and grants have been inspected; the primary project's database state has not. Before any primary migration, inspect its actual migration ledger, tables/columns, constraints, RLS, grants, functions, triggers, Storage buckets/policies and object counts. Never assume staging and primary match.
 
 ### P0 — backup and restore
 
-Database backup status, Storage object coverage and a successful isolated restore rehearsal are not verified. A database dump alone does not back up Storage objects, Auth configuration, Edge Functions, secrets or deployment settings. Do not run the repository backup script against a live target or restore over the current project as a test. Do not create a new project or incur a paid service without separate approval.
+Database backup status, Storage object coverage and successful isolated restore rehearsal are not verified. A database dump alone does not cover Storage bytes, Auth configuration, Edge Functions, secrets or deployment settings. Do not run the repository backup script against primary or restore over it as a test.
 
 ### P1 — deployment and operations
 
-The CI workflow skipped staging deployment. Verify the actual frontend host, separate API host, API origin, custom domain, CORS allow-list, production secrets, shared Redis, health/readiness checks, monitoring, incident response and rollback in a controlled environment. No production deployment is recorded by this verification.
+CI staging deployment was skipped. Verify frontend and API hosts, API origin, custom domains, CORS, production secrets, shared Redis, readiness checks, monitoring, incident response and rollback in a controlled environment. No production deployment is recorded.
 
 ### P1 — feature acceptance
 
-For each gated vertical, test the actual deployed API and browser with two accounts, real Storage and current database grants. Validate upload failure/retry/cleanup, comment pagination, idempotent uncertain writes, vote recovery, visibility changes, rate limits, account deletion/export and privacy retention before enabling that vertical.
+Keep shared posts, shared comments, Stories, Following and weighted votes disabled until each is tested through the deployed API and browser with two accounts, current database grants and real Storage. Validate idempotency/retry, ownership/visibility, upload cleanup races, pagination, rate limits, privacy/export/deletion and abuse controls.
 
-## Branch and merge disposition
+### P1 — TSRG evaluation
 
-- PR #18 is merged; its source branch is now one commit behind the default branch.
-- work/supabase-auth-only-2026-12-07 is already integrated and is two commits behind the current default branch.
-- Older Firebase social/weighted-voting/Stories/comment branches are deeply diverged and conflict with the selected Supabase Auth-only architecture. Do not merge them wholesale.
-- main is not the default branch and has diverged substantially. Do not merge it wholesale into the actual default branch.
-- Older security-hardening branches inspected are already behind the current default branch with no unique commits.
-- The remaining old Android APK workflow PR targets main, not the actual default branch; review it separately rather than merging it into this release.
+Keep live TSRG disabled. Its current baseline is experimental and does not yet prove globally stable ranking across cursor pages, calibrated factuality, Sybil/brigade resistance, trusted provenance, credible-minority handling or safe moderation. Do not display its score as truth confidence.
 
-## Fastest safe completion order
+## Merge and branch disposition
 
-1. Complete the two-account Supabase Auth staging test and record sanitized evidence.
-2. Reconcile the current staging schema/ledger/grants and verify a restorable backup plus Storage recovery.
-3. Resolve only the migration differences proven by that inspection; test each forward migration and rollback/recovery in the approved environment.
-4. Validate deployment configuration and readiness checks without exposing secrets.
-5. Test and enable one shared feature at a time. Keep TSRG and all vote-derived ranking disabled until privacy, moderation, trust provenance, pagination, fairness and abuse controls are independently accepted.
+- PRs #18, #19 and #20 are merged into the actual default branch.
+- Older Firebase social/weighted-voting/Stories/comment branches are divergent and conflict with the Supabase Auth-only architecture. Do not merge them wholesale.
+- `main` is not the default branch and has diverged substantially. Do not merge it wholesale.
+- Keep topic metadata and historical identity SQL until the primary environment has been reconciled.
 
-**No production migration, account deletion, destructive action, feature activation or production deployment was performed as part of this verification.**
+
+
+## 8 December 2026 addendum — Circles migration and legacy post classification
+
+- PR #22 merged into the actual default branch as merge commit `897c2024a9e467efaab02939dc13fd519ed75c6e`. It replaces user-facing Topics navigation/search/Library/feed/composer entry points with Circles and redirects legacy `/topics` URLs. Historical topic rows, IDs and existing post foreign keys remain in place.
+- PR #22 exact-head CI at `9802638c62bac4a1eaa71d0fa6657d6189a7a855` passed lint, typecheck, tests, audit, build, Docker smoke and browser E2E (Chromium, Firefox and WebKit). Staging deployment was skipped.
+- New composer-created posts use `topic_id = 'general'` only as hidden legacy classification metadata. The user-facing composer no longer exposes Topic tags. Existing post topic IDs are not rewritten.
+- Staging schema inspection confirmed `posts.topic_id` is NOT NULL and has a foreign key to `topics(id)`. Before a safe insert, staging had only three seeded topic IDs and did not have `general`; the General row is therefore required for the Circle-first composer.
+- Repository follow-up migration `supabase/migrations/0066_seed_general_legacy_topic_classification.sql` inserts `topics.id='general'` with `ON CONFLICT DO NOTHING`. It is additive, preserves existing rows and does not rewrite posts.
+- Migration 0066 was applied to `BRAIN-DRAIN-STAGING` only. Supabase ledger version: `20261208082805`, name: `seed_general_legacy_topic_classification`. Post-apply inspection confirmed the General row exists, the `posts.topic_id` foreign key remains present, and zero posts currently reference the new row.
+- Staging remains empty of real Auth identities: `auth.users=0`, `posts=0`, `stories=0`, Story uploads/jobs/Storage objects all zero at the latest preflight. The zero-user state is not evidence of two-account isolation.
+- The separate primary project `reemwkxwtchqsjjmtjuh` remains hibernated/uninspectable and was not modified. Migration 0066 is not approved for primary until its actual migration ledger/schema is inspected after the project is available.
+- Shared Circle membership and cross-account post delivery remain paused. Composer Circle selection is explicitly described as a local label while delivery is disabled. Do not enable shared Circle or post flags from this UI change.
+
+## Safe completion order
+
+1. Complete two-account Supabase Auth and API isolation tests in staging.
+2. Reconcile the primary database once it is available; compare its migration ledger and object definitions with the repository and staging.
+3. Verify database + Storage backup coverage and rehearse an isolated restore.
+4. Confirm deployment origins, secrets, Redis, monitoring, readiness and rollback.
+5. Test and enable one gated feature at a time. Keep TSRG disabled pending independent ranking, safety and fairness evaluation.
+
+**Scope of work recorded here:** PRs #19, #20, #21 and #22 are merged; migration 0065 and additive migration 0066 are applied to isolated staging only. No primary migration, account deletion, feature activation or production deployment was performed.
