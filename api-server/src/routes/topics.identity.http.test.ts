@@ -2,6 +2,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import express from "express";
 import type { Server } from "node:http";
 const db = vi.hoisted(() => ({ insert: vi.fn(), getOne: vi.fn(), isConfigured: vi.fn(() => true) }));
+vi.mock("../lib/content-release-gates", () => ({
+  CONTENT_RELEASE_GATES: {
+    legacyTopicDiscovery: true,
+  },
+}));
 vi.mock("../lib/supabase", () => ({ supabase: db, SupabaseError: class extends Error {} }));
 vi.mock("../middleware/auth", () => ({ requireAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
   const subject = req.headers.authorization?.replace("Bearer ", "");

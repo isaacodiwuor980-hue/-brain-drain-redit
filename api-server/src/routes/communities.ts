@@ -3,6 +3,7 @@ import { Router, type IRouter, type Request, type Response, type NextFunction } 
 import { z } from "zod";
 import { supabase } from "../lib/supabase";
 import { config } from "../lib/config";
+import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { optionalAuth, requireAuth } from "../middleware/auth";
 import { lookupMappedIdentity, requireMappedIdentity } from "../middleware/identity-map";
 import { requireServerFeature } from "../middleware/server-feature-flag";
@@ -64,6 +65,11 @@ interface MembershipRow {
 }
 
 function requireSharedCircles(_req: Request, res: Response, next: NextFunction) {
+  res.setHeader("Cache-Control", "no-store");
+  if (!CONTENT_RELEASE_GATES.sharedCircles) {
+    res.status(404).json({ error: "Shared Circles are disabled", code: "FEATURE_DISABLED" });
+    return;
+  }
   if (!config.features.sharedCommunitiesEnabled) {
     res.status(404).json({ error: "Shared Circles are disabled", code: "FEATURE_DISABLED" });
     return;
@@ -324,7 +330,12 @@ router.post("/communities/:id/join", requireSharedCircles, requireAuth, requireM
   }
 });
 
-router.post("/communities/:id/leave", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+// Leaving a Circle is an owner-authorized membership erasure operation. It
+// remains available while Circle discovery and joining are disabled.
+router.post("/communities/:id/leave", (_req, res, next) => {
+  res.setHeader("Cache-Control", "no-store");
+  next();
+}, requireAuth, requireMappedIdentity, async (req, res) => {
   const id = IdSchema.safeParse(req.params.id);
   if (!id.success) {
     res.status(400).json({ error: "Invalid Circle ID" });

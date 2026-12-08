@@ -7,6 +7,16 @@ const state = vi.hoisted(() => ({
   getOne: vi.fn(),
   rpc: vi.fn(),
 }));
+vi.mock("../lib/content-release-gates", () => ({
+  CONTENT_RELEASE_GATES: {
+    sharedPosts: true,
+    sharedComments: true,
+    sharedStories: true,
+    sharedCircles: true,
+    following: true,
+    weightedVotes: true,
+  },
+}));
 vi.mock("../lib/config", () => ({ config: { features: { sharedPostsEnabled: true } } }));
 vi.mock("../lib/supabase", () => ({
   supabase: { isConfigured: () => true, getOne: state.getOne, rpc: state.rpc },

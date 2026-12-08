@@ -3,6 +3,7 @@ import { Router, type IRouter, type RequestHandler } from "express";
 import { z } from "zod";
 import { supabase, SupabaseError } from "../lib/supabase";
 import { config } from "../lib/config";
+import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { requireAuth } from "../middleware/auth";
 import { requireMappedIdentity } from "../middleware/identity-map";
 import type { NextFunction, Request, Response } from "express";
@@ -39,6 +40,11 @@ const CreatePostSchema = z.object({
 }).strict();
 
 async function requireSharedPosts(_req: Request, res: Response, next: NextFunction) {
+  res.setHeader("Cache-Control", "no-store");
+  if (!CONTENT_RELEASE_GATES.sharedPosts) {
+    res.status(404).json({ error: "Shared posts are disabled", code: "FEATURE_DISABLED" });
+    return;
+  }
   if (!config.features.sharedPostsEnabled) {
     res.status(404).json({ error: "Shared posts are disabled", code: "FEATURE_DISABLED" });
     return;

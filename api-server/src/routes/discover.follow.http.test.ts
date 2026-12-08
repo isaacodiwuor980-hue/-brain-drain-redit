@@ -10,6 +10,16 @@ const state = vi.hoisted(() => ({
   get: vi.fn(),
 }));
 
+vi.mock("../lib/content-release-gates", () => ({
+  CONTENT_RELEASE_GATES: {
+    sharedPosts: true,
+    sharedComments: true,
+    sharedStories: true,
+    sharedCircles: true,
+    following: true,
+    weightedVotes: true,
+  },
+}));
 vi.mock("../lib/config", () => ({
   config: { features: { get followingEnabled() { return state.followingEnabled; } } },
 }));
@@ -178,6 +188,30 @@ describe("UUID-native follow API", () => {
       filters: { follower_id: `eq.${mappedUser}` },
       limit: 501,
     }));
+  });
+
+  it("allows relationship removal while both Following feature gates are disabled", async () => {
+    state.followingEnabled = false;
+    state.featureEnabled = false;
+    state.rpc.mockResolvedValueOnce({
+      followerId: mappedUser,
+      followingId: targetUser,
+      isFollowing: false,
+    });
+
+    const response = await request({ "x-firebase-subject": "alice" }, {
+      userId: targetUser,
+      following: false,
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({ userId: targetUser, isFollowing: false });
+    expect(state.rpc).toHaveBeenCalledWith("set_user_follow_v1", {
+      p_follower_id: mappedUser,
+      p_following_id: targetUser,
+      p_follow: false,
+    });
+    expect(state.get).not.toHaveBeenCalled();
   });
 
   it("supports desired-state unfollow through the same RPC", async () => {

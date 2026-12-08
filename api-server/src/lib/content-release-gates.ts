@@ -7,7 +7,13 @@
  * cannot override these approvals.
  */
 export const CONTENT_RELEASE_GATES = Object.freeze({
+  sharedPosts: false,
+  sharedHabits: false,
+  sharedMessaging: false,
   sharedComments: false,
   sharedStories: false,
+  sharedCircles: false,
+  following: false,
+  legacyTopicDiscovery: false,
   weightedVotes: false,
 });

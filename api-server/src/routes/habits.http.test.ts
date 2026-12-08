@@ -4,6 +4,7 @@ import type { Server } from "node:http";
 
 const state = vi.hoisted(() => ({
   enabled: true,
+  releaseApproved: true,
   dbFlagEnabled: true,
   configured: true,
   rpc: vi.fn(),
@@ -31,6 +32,11 @@ const state = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("../lib/content-release-gates", () => ({
+  CONTENT_RELEASE_GATES: {
+    get sharedHabits() { return state.releaseApproved; },
+  },
+}));
 vi.mock("../lib/config", () => ({
   config: { features: { get sharedHabitsEnabled() { return state.enabled; } } },
 }));
@@ -48,7 +54,11 @@ vi.mock("../middleware/auth", () => ({
     next();
   },
   optionalAuth(req: express.Request, _res: express.Response, next: express.NextFunction) {
-    req.auth = undefined;
+    if (req.header("authorization")) {
+      req.auth = { uid: "firebase-subject-123", displayName: "Verified Member" };
+    } else {
+      req.auth = undefined;
+    }
     next();
   },
 }));
@@ -89,6 +99,7 @@ afterAll(async () => {
 beforeEach(() => {
   vi.clearAllMocks();
   state.enabled = true;
+  state.releaseApproved = true;
   state.dbFlagEnabled = true;
   state.configured = true;
   state.rpc.mockResolvedValue(undefined);
@@ -122,6 +133,81 @@ describe("private habit persistence route", () => {
     });
     expect(response.status).toBe(404);
     expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it("blocks public Habit reads and writes while the source release approval is false", async () => {
+    state.releaseApproved = false;
+    for (const request of [
+      fetch(`${baseUrl}/api/v1/habits`),
+      fetch(`${baseUrl}/api/v1/habits/search?q=read`),
+      fetch(`${baseUrl}/api/v1/habits/habit-1`),
+      fetch(`${baseUrl}/api/v1/habits`, {
+        method: "PUT",
+        headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+        body: JSON.stringify({
+          id: "habit-1", newRoutine: "Read", anchorHabit: "Breakfast",
+          timing: "after", reward: "Tea", topic: "learning", completionLog: [], targetStreak: 7,
+        }),
+      }),
+    ]) {
+      const response = await request;
+      expect(response.status).toBe(404);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(await response.json()).toMatchObject({ code: "FEATURE_DISABLED" });
+    }
+    expect(state.get).not.toHaveBeenCalled();
+    expect(state.getOne).not.toHaveBeenCalled();
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it("keeps a private Habit detail available to its mapped owner while shared gates are off", async () => {
+    state.enabled = false;
+    state.releaseApproved = false;
+    state.dbFlagEnabled = false;
+    state.get.mockResolvedValueOnce([state.habit]);
+
+    const response = await fetch(`${baseUrl}/api/v1/habits/habit-1`, {
+      headers: { authorization: "Bearer firebase-token" },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toMatchObject({
+      id: "habit-1",
+      status: "private",
+      completion_log: [],
+    });
+    expect(state.get).toHaveBeenCalledWith("habits", expect.objectContaining({
+      filters: { id: "eq.habit-1", author_id: `eq.${state.mappedId}` },
+    }));
+    expect(state.getOne).not.toHaveBeenCalled();
+  });
+
+  it("keeps private owner reads and deletion available while shared Habit gates are disabled", async () => {
+    state.enabled = false;
+    state.releaseApproved = false;
+    state.dbFlagEnabled = false;
+    state.get.mockResolvedValueOnce([]);
+
+    const mine = await fetch(`${baseUrl}/api/v1/habits/mine`, {
+      headers: { authorization: "Bearer firebase-token" },
+    });
+    expect(mine.status).toBe(200);
+    expect(mine.headers.get("cache-control")).toBe("no-store");
+    expect(await mine.json()).toEqual({ habits: [], source: "supabase" });
+    expect(state.get).toHaveBeenCalledWith("habits", expect.objectContaining({
+      filters: { author_id: `eq.${state.mappedId}` },
+    }));
+
+    state.rpc.mockResolvedValueOnce(true);
+    const deleted = await fetch(`${baseUrl}/api/v1/habits/habit-1`, {
+      method: "DELETE",
+      headers: { authorization: "Bearer firebase-token" },
+    });
+    expect(deleted.status).toBe(204);
+    expect(state.rpc).toHaveBeenCalledWith("delete_private_habit_v1", {
+      p_habit_id: "habit-1",
+      p_author_id: state.mappedId,
+    });
   });
 
   it("saves private habits with the mapped UUID and verified Firebase display name", async () => {

@@ -10,6 +10,16 @@ const state = vi.hoisted(() => ({
   getOne: vi.fn(),
   mappedId: "00000000-0000-4000-8000-000000000001",
 }));
+vi.mock("../lib/content-release-gates", () => ({
+  CONTENT_RELEASE_GATES: {
+    sharedPosts: true,
+    sharedComments: true,
+    sharedStories: true,
+    sharedCircles: true,
+    following: true,
+    weightedVotes: true,
+  },
+}));
 vi.mock("../lib/config", () => ({
   config: { features: { get sharedCommunitiesEnabled() { return state.enabled; } } },
 }));
@@ -70,6 +80,29 @@ describe("shared Circle API", () => {
     state.dbFlagEnabled = false;
     response = await fetch(`${baseUrl}/api/communities`);
     expect(response.status).toBe(404);
+  });
+
+  it("allows a member to leave while both Circle feature gates are disabled", async () => {
+    state.enabled = false;
+    state.dbFlagEnabled = false;
+    state.rpc.mockResolvedValueOnce("left");
+
+    const response = await fetch(`${baseUrl}/api/communities/circle-1/leave`, {
+      method: "POST",
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({
+      communityId: "circle-1",
+      left: true,
+      source: "supabase",
+    });
+    expect(state.rpc).toHaveBeenCalledWith("leave_community_v1", {
+      p_community_id: "circle-1",
+      p_user_id: state.mappedId,
+    });
+    expect(state.get).not.toHaveBeenCalled();
+    expect(state.getOne).not.toHaveBeenCalled();
   });
 
   it("creates Circles using only the mapped Supabase identity", async () => {

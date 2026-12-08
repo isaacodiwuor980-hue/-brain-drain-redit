@@ -3,6 +3,18 @@ import express from "express";
 import type { Server } from "node:http";
 
 const db = vi.hoisted(() => ({ insert: vi.fn(), get: vi.fn(), isConfigured: vi.fn(() => true) }));
+vi.mock("../lib/content-release-gates", () => ({
+  CONTENT_RELEASE_GATES: {
+    sharedPosts: false,
+    sharedMessaging: false,
+    sharedComments: false,
+    sharedStories: false,
+    sharedCircles: false,
+    following: true,
+    legacyTopicDiscovery: true,
+    weightedVotes: false,
+  },
+}));
 vi.mock("../lib/supabase", () => ({
   supabase: db,
   SupabaseError: class extends Error { constructor(public status: number, public body: unknown) { super("upstream"); } },

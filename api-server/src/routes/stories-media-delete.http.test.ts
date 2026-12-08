@@ -103,7 +103,8 @@ async function remove(paths: unknown) {
 }
 
 describe("Story media deletion", () => {
-  it("queues only owner-registered, unpublished media for asynchronous deletion", async () => {
+  it("queues only owner-registered, unpublished media for asynchronous deletion while Stories are disabled", async () => {
+    state.enabled = false;
     const response = await remove([pathA, pathB]);
     expect(response.status).toBe(202);
     expect(await response.json()).toEqual({ queued: 2, deleted: 0 });

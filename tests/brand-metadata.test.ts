@@ -20,6 +20,8 @@ describe("MindSpool public identity", () => {
     expect(manifest.description).toContain("social intelligence network");
     expect(manifest.description).not.toContain("4-river");
     expect(html).not.toContain("The Next Human LLM");
+    expect(html).toMatch(/name="twitter:description"\s+content="[^"]*"\s*\/>/);
+    expect(html).not.toMatch(/name="twitter:description"\s+content="[^"]*\n\s*\/>/);
   });
 
   it("documents Supabase Auth rather than the retired Firebase sign-in flow", () => {

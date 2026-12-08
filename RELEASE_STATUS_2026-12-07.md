@@ -191,3 +191,16 @@ Keep live TSRG disabled. Its current baseline is experimental and does not yet p
 - Exact-head CI run [48037341337](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/48037341337) passed lint, typecheck, unit/integration tests, dependency audit, production build, Docker build/runtime smoke and Chromium/Firefox/WebKit E2E. Staging deployment was skipped.
 - The change updates public app naming, Home/sign-in copy, SEO/PWA metadata, README and legal notices. The Terms of Service now correctly describes Supabase Auth as the active provider.
 - Internal `brains` table/domain identifiers, API paths, UUID ownership, and local-storage contracts were intentionally preserved; no database rename or migration was performed.
+
+
+
+### PR #35 — social-surface interlocks and personal erasure exceptions
+
+- The PR #35 hardening patch extends the non-overridable source-owned release gates to shared post creation, shared messaging, shared Circles, Following, legacy topic discovery/follow, and shared Habit publication/discovery, in addition to the comments, Stories, and weighted-vote gates from PR #34.
+- Source approvals remain `false`. Enabling only an environment variable or database feature flag cannot activate these routes. Public Habit lists/search and published-Habit detail are blocked until the shared-Habit gate is approved; private Habit detail is looked up with both the Habit ID and the verified mapped owner UUID.
+- Private owner data access and user-requested relationship/content erasure remain available: read a user's private Habit list/detail, delete their private Habit, delete their own comment, delete their own Story, queue deletion of their own unpublished Story media, leave a Circle (subject to the existing steward-transfer rule), and unfollow an account. Each path retains Supabase authentication/mapped identity and an owner-scoped service-only RPC; it does not reopen shared discovery, feeds, publication, joins, follows, messages or votes.
+- The Story cleanup worker remains separately guarded by its high-entropy scheduler secret and is not disabled by the shared-Story gate.
+- There is no owner-delete API route for shared Posts or Messages in the current API surface. Treat these as unresolved data-erasure/product gaps: do not enable those shared features until atomic owner deletion, notification/media cleanup and retention behavior are designed and tested.
+- The dedicated HTTP release-gate suite simulates environment and database flags enabled and verifies ordinary shared reads/writes return no-store `FEATURE_DISABLED` responses before database access. Separate owner-erasure tests verify only the approved owner-scoped removal RPCs run.
+- None of the source gates is approved for activation by this PR. Staging still has zero Auth users and no real two-account authorization run, so synthetic CI is not evidence of real-user isolation.
+
