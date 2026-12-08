@@ -249,7 +249,52 @@ Verified source inspection on the parent branch found:
 - Existing feed-ranking, interest and personalization modules are offline prototypes, not live candidate-generation/ranking services.
 - The current repository release status explicitly says production release is not approved. Do not flip any hard-off gate, apply Supabase migrations, enable points/stakes, or expose a shared-content fallback until the documented security and data-authorization gates pass.
 
-## 7. Implementation sequence
+## 7. Proposed vote-storage contract (design only; no SQL migration)
+
+Source inspection found that migration `0024_versioned_two_step_weighted_reactions.sql` currently accepts both `post` and `comment` as targets and stores a direction plus tier in the shared `public.reactions` table. The API's `vote-state-v2` route and `feed/CommentThread.tsx` therefore permit weighted comment votes, which conflicts with this product contract.
+
+Do not fix this by merely hiding the tier picker: the backend would still accept weighted comment writes. Do not alter or deploy the existing migration chain without reconciling the real Supabase migration history and schema.
+
+The preferred target design to review is:
+
+### Weighted post reaction state
+
+Keep the existing post-level concept: one current explicit position per user/post, consisting of agree/disagree (mapped to the app's upvote/downvote direction) plus Mouth/Lunch/House/Life. Preserve the existing safe two-step remove-then-select and revision/idempotency semantics until a reviewed replacement is proven. The weighted endpoint and its SQL RPC must reject `target_type = 'comment'`.
+
+### Binary comment vote state
+
+Use a distinct server-owned comment vote contract with only `upvote` or `downvote`, and explicit removal. One current row per `(comment_id, voter_id)`; server derives the voter from verified Supabase Auth. Use a revision and unique operation ID or equivalent CAS protocol to handle retries, stale tabs and concurrent changes. A user's own comment vote must be rejected. No tier field is part of the comment vote itself.
+
+### Immutable cohort snapshots
+
+At comment creation, the server records the author's current explicit post position and tier for that parent post. At comment vote time, the server records the voter's current explicit post position and tier. These are internal snapshots used only to classify the four cohort signals. A post reaction with legacy/default tier provenance is not an explicit commitment and must be treated as unclassified for weighted cohort evidence.
+
+A candidate schema could add nullable author snapshot fields to `comments` and store voter snapshot fields alongside each current `comment_votes` row. Both position and tier must be null together or valid together. The snapshot must be derived by the server from the current post reaction while holding appropriate row locks/transaction consistency; clients must not submit a claimed cohort. Historical snapshots must not be silently recomputed when a user changes their post reaction. If an append-only event ledger is required for audit, it must be designed with retention/deletion and privacy requirements before migration.
+
+The new binary comment vote table, snapshots, RPC, RLS/grants, indexes, triggers and data reconciliation need:
+- An additive, reviewed migration on an isolated staging database with the actual Supabase schema and migration history.
+- A compatibility/retirement plan for old comment reaction rows and the current generic weighted-vote RPC.
+- Server-only read/write permissions and explicit account/parent-comment authorization; never trust service-role calls without authorization.
+- Tests for two-account isolation, self-vote rejection, deleted comments, post deletion, operation replay, revision conflict, concurrent vote changes, comment creation/voting racing with post reaction updates, missing/legacy post snapshots, export/deletion and rollback.
+- No direct browser grant to the new tables and no public voter/cohort identities or vote aggregates until a separate disclosure policy is approved.
+
+This schema is a proposal only. No migration file has been created or applied in this branch.
+
+## 8. Proposed simulated engineering review
+
+Before any production wiring, run separate reviews with explicit deliverables:
+
+- **Social ranking reviewer:** challenge cold start, popularity domination, topic/creator concentration, opposing-view discovery and feedback loops.
+- **Statistical reviewer:** inspect cohort normalization, effective sample size, priors, calibration and false confidence.
+- **Behavioral-science reviewer:** challenge habit and motivation assumptions; ensure autonomy and task-fit are measured rather than inferred from emotion or physiology.
+- **Distributed-systems reviewer:** test snapshot consistency, CAS/version semantics, retries, concurrent writers, idempotency and cursor stability.
+- **Database/security reviewer:** inspect Supabase RLS, service-role authorization, migration history, identity mapping, deletion and data retention.
+- **Reliability/QA reviewer:** produce reproducible adversarial test cases, regression coverage, failure-injection and release evidence.
+- **Product/UX reviewer:** ensure simple post reactions, binary comment voting and familiar nested threads remain understandable.
+
+These are simulated review roles, not actual employees or endorsements by Meta, Google, X or other companies. Each review must deliver findings, severity, reproduction steps, a recommended fix and an acceptance test. Independent human engineers should review high-risk database/security work before release.
+
+## 9. Implementation sequence
 
 1. Add and run unit/property tests for the two isolated scorers.
 2. Review the formulas and experiment coefficients with independent engineers and behavioral-science reviewers.
