@@ -23,6 +23,17 @@ The staging project had zero Auth users, Stories, upload-registry rows, cleanup 
 
 **Stop condition:** never use this checklist against the primary project. Do not create/switch projects or run destructive operations. A migration may be applied to staging only after its exact SQL, prerequisites and scope have been reviewed; migration 0065 below is already applied there.
 
+## Circle-first UI migration — 8 December 2026
+
+- [x] PR #22 merged to default branch at `897c2024a9e467efaab02939dc13fd519ed75c6e`.
+- [x] Legacy Topics routes redirect to Circles; old standalone Topics pages and Saved Topics component removed.
+- [x] Search, command palette, Library, Home feed, post cards, and post/question/note composer UX use Circles.
+- [x] Existing topic IDs and database relationships preserved as hidden compatibility metadata; new posts use `general` rather than arbitrary first-topic classification.
+- [x] Composer discloses that Circle selection is currently a local label while shared delivery is paused.
+- [x] PR CI run `48018655357` passed lint/typecheck/tests/audit/build, Docker smoke, and Chromium/Firefox/WebKit E2E.
+- [ ] Post-merge default-branch run `48019495764` must complete successfully before the exact merge head is marked CI-green.
+- [ ] Keep shared-Circle delivery disabled until real two-account membership, content authorization, moderation, and privacy tests pass.
+
 ## 1. Confirm the environment
 
 - [ ] Confirm the project is the intended isolated staging project; record its non-secret project name/region privately.
@@ -92,7 +103,7 @@ Keep all feature gates off while completing auth verification. When a vertical i
 - [ ] Confirm repository variable `STORY_CLEANUP_STAGING_ENABLED=true` for scheduled staging runs.
 - [ ] Confirm `STORY_CLEANUP_STAGING_BASE_URL` targets the staging API over HTTPS.
 - [ ] Confirm `STORY_CLEANUP_STAGING_SECRET` is present in GitHub Actions secrets and matches the API's `STORY_CLEANUP_SECRET`; never paste or log the value.
-- [ ] Manually dispatch the staging workflow and verify HTTP 200, completed batches and zero failed cleanup jobs. Current Actions history contains no schedule or workflow-dispatch runs.
+- [ ] Manually dispatch the staging workflow and verify HTTP 200, completed batches and zero failed cleanup jobs. Latest observed scheduled invocation `47979272764` (8 December 2026) skipped both cleanup jobs; there is no successful cleanup execution and no manual dispatch run yet.
 - [ ] Keep production cleanup disabled until the primary API deployment and production URL/secret are independently verified.
 
 ## 8. Release evidence
