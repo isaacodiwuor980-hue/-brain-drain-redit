@@ -334,7 +334,7 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
       if (!env.apiEnabled) return;
 
       // The local post/reaction belongs to the UID captured by this hook.
-      // Refuse a cloud write if the active Firebase account changed after the
+      // Refuse a cloud write if the active Supabase account changed after the
       // local mutation began; never substitute another account's bearer token.
       if (!ownerId || ownerId.startsWith("guest-")) return;
       let token: string;
