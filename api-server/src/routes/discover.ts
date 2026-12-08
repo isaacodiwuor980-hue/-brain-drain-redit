@@ -1,11 +1,21 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { supabase, SupabaseError } from "../lib/supabase";
 import { config } from "../lib/config";
+import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { requireAuth } from "../middleware/auth";
 import { requireMappedIdentity } from "../middleware/identity-map";
 import { requireServerFeature } from "../middleware/server-feature-flag";
 
 const router: IRouter = Router();
+
+function requireFollowingRelease(_req: Request, res: Response, next: NextFunction) {
+  res.setHeader("Cache-Control", "no-store");
+  if (!CONTENT_RELEASE_GATES.following || !config.features.followingEnabled) {
+    res.status(404).json({ error: "Following is disabled", code: "FEATURE_DISABLED" });
+    return;
+  }
+  next();
+}
 
 /** Topic-overlap recommendations require a verified Supabase owner identity. */
 router.get("/discover/by-topics", requireAuth, requireMappedIdentity, async (req, res) => {
@@ -114,13 +124,7 @@ router.get("/discover/follower-count", requireAuth, requireMappedIdentity, async
 router.get(
   "/discover/following",
   (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
-  (req, res, next) => {
-    if (!config.features.followingEnabled) {
-      res.status(404).json({ error: "Following is disabled", code: "FEATURE_DISABLED" });
-      return;
-    }
-    next();
-  },
+  requireFollowingRelease,
   requireAuth,
   requireMappedIdentity,
   requireServerFeature("following_feed_v1"),
@@ -192,13 +196,7 @@ router.get(
 router.post(
   "/discover/follow",
   (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
-  (req, res, next) => {
-    if (!config.features.followingEnabled) {
-      res.status(404).json({ error: "Following is disabled", code: "FEATURE_DISABLED" });
-      return;
-    }
-    next();
-  },
+  requireFollowingRelease,
   requireAuth,
   requireMappedIdentity,
   requireServerFeature("following_feed_v1"),
