@@ -207,7 +207,7 @@ app.use("/api/client-errors", writeLimiter);
  * AUTH TIER — tighter budget than reads, separate from writes.
  *
  * Why a third tier: at 20k concurrent users the expensive paths are the ones
- * that verify a Firebase ID token (a network + crypto round trip) or hit
+ * that verify a Supabase Auth access token (a network round trip) or hit
  * PostgREST with a write. Letting those share the read budget meant a burst
  * of writes could exhaust the allowance for anonymous feed browsing and make
  * the whole product look down. Writes now have their own (smaller) budget, so
