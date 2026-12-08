@@ -1,8 +1,27 @@
 # Supabase Auth-only staging acceptance checklist
 
+
+## Current verified staging status — 7 December 2026
+
+- [x] Staging project reports ACTIVE_HEALTHY.
+- [x] Public schema metadata, table grants, RLS policies, server functions, view options, Storage buckets/policies and server feature flags inspected.
+- [x] No public-schema USAGE or direct public-table grants for anon/authenticated; service-role server grants are present.
+- [x] All 19 shared-feature/TSRG flags inspected are disabled.
+- [x] Migration 0065 applied to staging as ledger version 20261207144120, name queue_unpublished_story_media_deletes.
+- [x] Confirmed the cleanup RPC exists and EXECUTE is denied to anon/authenticated and granted only to service_role.
+- [ ] Real Supabase Auth test accounts and OAuth lifecycle tests. Staging currently has zero Auth users.
+- [ ] Two-account API isolation tests.
+- [ ] Backup/Storage coverage and isolated restore rehearsal.
+- [ ] Staging deployment and health/readiness verification.
+- [ ] Feature-specific acceptance tests before any shared feature gate is enabled.
+
+The staging project had zero Auth users, Stories, upload-registry rows, cleanup jobs and Storage objects at preflight. This is a clean test environment, not evidence that real-user flows or backup recovery work.
+
 **Purpose:** verify the active authentication architecture and gated application APIs without relying on Firebase identity mapping or touching production.
 
-**Stop condition:** use only an already designated, explicitly authorized isolated staging project. Do not create/switch projects, use production data, request credentials in chat, or execute database writes/migrations until the target, exact operation, backup and rollback have been reviewed and approved.
+**Current staging target:** BRAIN-DRAIN-STAGING (`gscuwaoyipuujkbvdefr`, eu-west-1). This is the selected isolated test project. The separate primary project was not changed and its database could not be inspected during the 7 December 2026 check.
+
+**Stop condition:** never use this checklist against the primary project. Do not create/switch projects or run destructive operations. A migration may be applied to staging only after its exact SQL, prerequisites and scope have been reviewed; migration 0065 below is already applied there.
 
 ## 1. Confirm the environment
 
@@ -51,7 +70,7 @@ For both A and B, test and record sanitized outcomes for:
 - [ ] Check the actual follow graph shape; do not assume follows and user_follows are interchangeable.
 - [ ] Identify any already-applied SQL by actual ledger version and object definitions. Never edit/replay an applied migration.
 - [ ] Verify database and Storage backup/recovery coverage. Database backup alone does not include Storage object bytes or all Auth/project settings.
-- [ ] Treat 0065_queue_unpublished_story_media_deletes.sql as unapplied until the current ledger and object definitions prove otherwise. Review and test it in the approved isolated environment before requesting approval to apply it.
+- [x] Migration 0065_queue_unpublished_story_media_deletes.sql has been reviewed and applied to BRAIN-DRAIN-STAGING only. Ledger version 20261207144120 records name queue_unpublished_story_media_deletes. Post-apply RPC existence and service-role-only EXECUTE grants were verified.
 - [ ] For every proposed migration, record exact SQL, intended objects, lock/availability impact, preconditions, verification queries and recovery plan. Obtain separate explicit approval before applying it.
 
 ## 6. Test features only after their own approval
@@ -67,7 +86,16 @@ Keep all feature gates off while completing auth verification. When a vertical i
 - [ ] TSRG: keep live serving disabled. Validate candidate visibility/moderation first, then trusted signal provenance, globally stable pagination, minority-evidence handling, fairness, adversarial/coordination tests, privacy and rollback in a separately reviewed process.
 - [ ] Points, stakes, truth adjudication and automatic rewards/penalties: remain out of scope until there is a trusted ledger and approved outcome process.
 
-## 7. Release evidence
+## 7. Scheduled Story cleanup verification
+
+- [x] GitHub Actions workflow `.github/workflows/stories-cleanup.yml` is enabled and contains an hourly schedule plus manual dispatch.
+- [ ] Confirm repository variable `STORY_CLEANUP_STAGING_ENABLED=true` for scheduled staging runs.
+- [ ] Confirm `STORY_CLEANUP_STAGING_BASE_URL` targets the staging API over HTTPS.
+- [ ] Confirm `STORY_CLEANUP_STAGING_SECRET` is present in GitHub Actions secrets and matches the API's `STORY_CLEANUP_SECRET`; never paste or log the value.
+- [ ] Manually dispatch the staging workflow and verify HTTP 200, completed batches and zero failed cleanup jobs. Current Actions history contains no schedule or workflow-dispatch runs.
+- [ ] Keep production cleanup disabled until the primary API deployment and production URL/secret are independently verified.
+
+## 8. Release evidence
 
 - [ ] Attach exact commit SHA and exact Actions run links.
 - [ ] Record browser/device and account-isolation results without credentials, emails, tokens, private content or complete account IDs.
@@ -77,4 +105,4 @@ Keep all feature gates off while completing auth verification. When a vertical i
 - [ ] Record deployment origin, health/readiness result, monitoring and rollback details.
 - [ ] Mark a gate complete only when its real test evidence exists. Mocks, synthetic PGlite tests and green CI must be labeled as such.
 
-**Expected result before staging sign-off:** both test accounts pass the Auth lifecycle and account isolation checks, the exact environment and schema are known, recovery is verified, and every feature left enabled has passed its own two-account tests. Otherwise report BLOCKED with the exact failing gate; do not infer success.
+**Expected result before staging sign-off:** both test accounts pass the Auth lifecycle and account isolation checks, the exact environment and schema are known, recovery is verified, and every feature left enabled has passed its own two-account tests. The current staging result remains BLOCKED until real Auth identities, account isolation, backup/restore and deployment checks pass. The primary project must be reconciled separately; do not infer its state from staging.
