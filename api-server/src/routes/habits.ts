@@ -221,24 +221,24 @@ router.get("/v1/habits/:id", optionalAuth, async (req, res) => {
         return;
       }
       if (owned && owned.status !== "published") {
-          res.json({
-            id: owned.id,
-            new_routine: owned.new_routine,
-            anchor_habit: owned.anchor_habit,
-            timing: owned.timing,
-            reward: owned.reward,
-            topic: owned.topic,
-            milestone_id: owned.milestone_id,
-            mission_id: owned.mission_id,
-            completion_log: owned.completion_log,
-            target_streak: owned.target_streak,
-            author_name: owned.author_name,
-            status: owned.status,
-            created_at: owned.created_at,
-            updated_at: owned.updated_at,
-          });
-          return;
-        }
+        res.json({
+          id: owned.id,
+          new_routine: owned.new_routine,
+          anchor_habit: owned.anchor_habit,
+          timing: owned.timing,
+          reward: owned.reward,
+          topic: owned.topic,
+          milestone_id: owned.milestone_id,
+          mission_id: owned.mission_id,
+          completion_log: owned.completion_log,
+          target_streak: owned.target_streak,
+          author_name: owned.author_name,
+          status: owned.status,
+          created_at: owned.created_at,
+          updated_at: owned.updated_at,
+        });
+        return;
+      }
       }
     }
 
