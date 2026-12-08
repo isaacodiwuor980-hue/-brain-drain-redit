@@ -37,6 +37,7 @@ describe("staging Supabase Auth smoke", () => {
   });
 
   it("creates two disposable accounts, tests real API ownership and removes test data", async () => {
+    const requests = [];
     const users = new Map();
     const tokens = new Map();
     const profiles = new Map();
@@ -50,6 +51,7 @@ describe("staging Supabase Auth smoke", () => {
 
     const fetchImpl = vi.fn(async (input, init = {}) => {
       const url = new URL(input);
+      requests.push({ url, init });
       const method = init.method ?? "GET";
       const body = init.body ? JSON.parse(init.body) : null;
 
