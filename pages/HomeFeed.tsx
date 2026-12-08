@@ -1,6 +1,5 @@
 import { useEffect, useState, useMemo, useCallback, useRef, lazy, Suspense } from "react";
 import { useSocial } from "@/hooks/use-social";
-import { useTopics } from "@/hooks/use-topics";
 import { PostCard } from "@/components/feed/PostCard";
 import { PostSkeleton } from "@/components/feed/PostSkeleton";
 import { FloatingCreateButton } from "@/components/ui/CreateExperienceModal";
@@ -51,7 +50,6 @@ export function HomeFeed() {
   // a real server query (mode=following) instead of only re-ranking locally.
   const [activeFeed, setActiveFeed] = useState<FeedMode>("foryou");
   const { posts, isLoading, addPost, reactToPost, feedFailed, refetchFeed, fetchNextPage, hasNextPage, isFetchingNextPage, ranking: serverRanking } = useSocial(activeFeed, null);
-  const { topics } = useTopics();
   const { communities } = useCommunities();
   const [location, setLocation] = useLocation();
   const { toast } = useToast();
@@ -612,7 +610,6 @@ export function HomeFeed() {
               setSelectedQuestionForAnswer(null);
             }}
             onPostCreated={handleCreatePost}
-            topics={topics}
             communities={communities}
             postType={creatorPostType}
             existingQuestions={existingQuestionsList}
