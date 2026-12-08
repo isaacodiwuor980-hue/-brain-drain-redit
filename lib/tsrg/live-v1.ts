@@ -86,10 +86,6 @@ export function rankLiveTsrgWindow(
     voteGroups.set(vote.postId, voters);
   }
 
-  const maxEngagement = Math.max(
-    0,
-    ...candidates.map((candidate) => candidate.commentCount + candidate.repostCount * 2),
-  );
   const ranked = candidates.map((candidate) => {
     const voters = voteGroups.get(candidate.id) ?? new Map<string, LiveTsrgVote[]>();
     const trustedVotes: Array<{
@@ -123,10 +119,10 @@ export function rankLiveTsrgWindow(
     const topicInterest = followedTopicIds.size === 0
       ? 0.5
       : followedTopicIds.has(candidate.topicId) ? 1 : 0.35;
-    const engagementVolume = candidate.commentCount + candidate.repostCount * 2;
-    const engagement = maxEngagement === 0
-      ? 0.5
-      : Math.log1p(engagementVolume) / Math.log1p(maxEngagement);
+    // Engagement is neutral until a globally normalized, exposure-qualified
+    // signal exists. Normalizing against this page's maximum made the same
+    // post's score change when a cursor page contained different candidates.
+    const engagement = 0.5;
     const ambiguityRatio = ambiguousVoteCount /
       Math.max(1, ambiguousVoteCount + trustedVotes.length);
     const ambiguityFactor = 1 - Math.min(0.5, ambiguityRatio * 0.5);
