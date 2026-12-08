@@ -26,6 +26,17 @@ const state = vi.hoisted(() => ({
   follows: new Set<string>(),
 }));
 
+vi.mock("../lib/content-release-gates", () => ({
+  CONTENT_RELEASE_GATES: {
+    sharedPosts: true,
+    sharedMessaging: true,
+    sharedComments: true,
+    sharedStories: true,
+    sharedCircles: true,
+    following: true,
+    weightedVotes: true,
+  },
+}));
 vi.mock("../lib/config", () => ({
   config: { features: { get sharedMessagingEnabled() { return state.enabled; } } },
 }));
