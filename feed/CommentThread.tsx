@@ -32,13 +32,8 @@ import {
 import { formatDistanceToNow } from "date-fns";
 import { triggerHaptic } from "@/lib/device";
 import { Comment } from "@/lib/types";
-import { useWeightedCommentVote } from "@/hooks/use-weighted-post-vote";
-import { weightedCommentVotingAvailable } from "@/lib/weighted-vote-availability";
-import type { WeightedVoteDirection, WeightedVoteTier } from "@/lib/api/weighted-votes";
-import { useOnlineStatus } from "@/hooks/use-online-status";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useAuth } from "@/components/auth/AuthContext";
-import { displayNameOr, userIdOr, isGuestUser } from "@/lib/user-data";
+import { displayNameOr, userIdOr } from "@/lib/user-data";
 import { visibleCommentsWhilePrivacyUnverified } from "@/lib/confidential-comment-safety";
 
 interface CommentThreadProps {
@@ -49,151 +44,53 @@ interface CommentThreadProps {
 
 type SortMode = "newest" | "qa";
 
-function CommentVoteControls({ commentId }: { commentId: string }) {
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [pendingDirection, setPendingDirection] = useState<WeightedVoteDirection | null>(null);
-  const online = useOnlineStatus();
-  const { user } = useAuth();
-  const vote = useWeightedCommentVote(commentId, dialogOpen);
-  const gateEnabled = weightedCommentVotingAvailable() && online === "online" && Boolean(user && !isGuestUser(user)) && !vote.isFetching;
-  const current = vote.state?.reaction ?? null;
-
-  const closeDialog = () => {
-    setDialogOpen(false);
-    setPendingDirection(null);
-  };
+function CommentVoteControls() {
+  const unavailableTitle =
+    "Binary comment voting is unavailable until the server-side vote and snapshot contract is implemented.";
 
   return (
-    <>
-      <div className="flex items-center gap-0.5 rounded-full bg-muted/30 py-0.5 px-0.5">
-        <Button
-          variant="ghost"
-          size="sm"
-          className={`h-6 w-6 p-0 rounded-full active:scale-90 ${current?.direction === "upvote" ? "text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20" : "text-muted-foreground hover:text-emerald-500 hover:bg-emerald-500/10"}`}
-          onClick={() => { triggerHaptic("light"); setPendingDirection("upvote"); setDialogOpen(true); }}
-          aria-label="Support comment"
-          disabled={!gateEnabled || vote.isSubmitting}
-          aria-pressed={current?.direction === "upvote"}
-          title={!gateEnabled ? "Weighted voting is temporarily unavailable" : undefined}
-        >
-          <ArrowBigUp className={`w-3.5 h-3.5 ${current?.direction === "upvote" ? "fill-current" : ""}`} />
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className={`h-6 w-6 p-0 rounded-full active:scale-90 ${current?.direction === "downvote" ? "text-red-500 bg-red-500/10 hover:bg-red-500/20" : "text-muted-foreground hover:text-red-500 hover:bg-red-500/10"}`}
-          onClick={() => { triggerHaptic("light"); setPendingDirection("downvote"); setDialogOpen(true); }}
-          aria-label="Challenge comment"
-          disabled={!gateEnabled || vote.isSubmitting}
-          aria-pressed={current?.direction === "downvote"}
-          title={!gateEnabled ? "Weighted voting is temporarily unavailable" : undefined}
-        >
-          <ArrowBigDown className={`w-3.5 h-3.5 ${current?.direction === "downvote" ? "fill-current" : ""}`} />
-        </Button>
-      </div>
-      <Dialog open={dialogOpen} onOpenChange={(open) => { if (open) setDialogOpen(true); else closeDialog(); }}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>{pendingDirection === "upvote" ? "Support this reply" : "Challenge this reply"}</DialogTitle>
-            <DialogDescription>
-              Choose Mouth, Lunch, House or Life. Remove your current position before changing its direction or tier.
-            </DialogDescription>
-          </DialogHeader>
-          {vote.isLoading ? (
-            <p className="text-sm text-muted-foreground">Checking your current position…</p>
-          ) : vote.isNeedsReview ? (
-            <p role="status" className="text-sm text-muted-foreground">
-              This reply's legacy vote needs reconciliation. No new position can be submitted.
-            </p>
-          ) : current ? (
-            <div className="space-y-3">
-              <p className="text-sm text-muted-foreground">
-                Your current position is {current.direction} at the {current.tier} tier.
-              </p>
-              <Button
-                className="w-full"
-                variant="outline"
-                disabled={vote.isSubmitting}
-                onClick={async () => {
-                  try {
-                    await vote.submit({ direction: null, tier: null });
-                    closeDialog();
-                  } catch {
-                    // The vote hook presents the server-confirmed failure.
-                  }
-                }}
-              >
-                {vote.isSubmitting ? "Removing…" : "Remove current position"}
-              </Button>
-            </div>
-          ) : !vote.state ? (
-            <p role="status" className="text-sm text-muted-foreground">
-              Your current position could not be loaded. Close and retry before submitting.
-            </p>
-          ) : (
-            <div className="space-y-2">
-              {([
-                ["mouth", "Mouth", "Lightest-weight signal"],
-                ["lunch", "Lunch", "Moderate-weight signal"],
-                ["house", "House", "Strong-weight signal"],
-                ["life", "Life", "Highest-weight signal"],
-              ] as const).map(([tier, title, description]) => (
-                <Button
-                  key={tier}
-                  className="w-full h-auto justify-between py-3"
-                  variant="outline"
-                  disabled={!pendingDirection || !gateEnabled || vote.isSubmitting}
-                  onClick={async () => {
-                    if (!pendingDirection) return;
-                    try {
-                      await vote.submit({ direction: pendingDirection, tier: tier as WeightedVoteTier });
-                      triggerHaptic("success");
-                      closeDialog();
-                    } catch {
-                      // The vote hook presents the server-confirmed failure.
-                    }
-                  }}
-                >
-                  <span className="flex flex-col items-start">
-                    <span className="font-semibold">{title}</span>
-                    <span className="text-xs text-muted-foreground">{description}</span>
-                  </span>
-                </Button>
-              ))}
-            </div>
-          )}
-          {!gateEnabled ? (
-            <p className="text-xs text-muted-foreground">Weighted voting is unavailable while offline or disabled on this deployment.</p>
-          ) : null}
-        </DialogContent>
-      </Dialog>
-    </>
+    <div
+      className="flex items-center gap-0.5 rounded-full bg-muted/30 py-0.5 px-0.5"
+      aria-label="Comment voting"
+    >
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="h-6 w-6 p-0 rounded-full text-muted-foreground opacity-50"
+        aria-label="Upvote comment (unavailable)"
+        title={unavailableTitle}
+        disabled
+      >
+        <ArrowBigUp className="w-3.5 h-3.5" />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="h-6 w-6 p-0 rounded-full text-muted-foreground opacity-50"
+        aria-label="Downvote comment (unavailable)"
+        title={unavailableTitle}
+        disabled
+      >
+        <ArrowBigDown className="w-3.5 h-3.5" />
+      </Button>
+    </div>
   );
 }
 
-
 /**
- * CommentThread — unified thread (4-river system removed).
+ * CommentThread — one familiar nested discussion tree.
  *
- * The old design split comments into 4 author-picked "rivers"
- * (facts/experience/debate/breakthrough) with structural gatekeeping —
- * every commenter had to self-classify before writing and the discussion
- * fragmented into silos. Replaced with ONE threaded list plus READER
- * classification votes on every comment:
+ * Comments and replies use binary up/down voting by product contract; they
+ * never receive Mouth/Lunch/House/Life tiers. The controls remain disabled
+ * until server-side binary vote storage, authorization and immutable cohort
+ * snapshot handling are complete. Reception is not truth, expertise, abuse
+ * or factual accuracy.
  *
- *  - 赞/踩 (upvote/downvote) — quality signal, feeds gravity ranking
- *  - House vote (Landmark)  — "House view": institutional / verifiable
- *    evidence (facts, official sources, expert consensus)
- *  - Mouth vote (Users)     — "Word of mouth": crowd sentiment / lived
- *    experience
- *
- * House/Mouth are mutually exclusive and community-driven — the streams
- * emerge from votes instead of being declared at entry. Old records may
- * still carry a legacy `stream` property; it is ignored everywhere.
- *
- * Kept mechanics: gravity ranking, fossilized Consensus Summary crown,
- * pin/edit/delete/restore, confidential replies, collapse at depth 3.
- */
+ * The thread retains its existing nested structure and pin/edit/delete/restore
+ * mechanics.
+ *//
 export function CommentThread({
   postId,
   postAuthorId,
@@ -453,7 +350,7 @@ export function CommentThread({
             <div className="flex items-center justify-between pt-1.5 pb-0.5 -ml-2 gap-2">
               <div className="flex items-center gap-1.5 flex-wrap">
                 {/* Vote controls omit visible totals; this is not an API privacy boundary. */}
-                <CommentVoteControls commentId={node.id} />
+                <CommentVoteControls />
                 <Button variant="ghost" size="sm" className="h-7 px-2.5 text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-full active:scale-90"
                   onClick={() => { triggerHaptic("selection"); setReplyToId(isReplying ? null : node.id); setIsConfidentialReply(false); if (isEditing) cancelEdit(); }}>
                   <MessageCircle className="w-3.5 h-3.5" />

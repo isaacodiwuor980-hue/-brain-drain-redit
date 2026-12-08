@@ -22,7 +22,7 @@ Two linked Supabase projects are visible:
 
 The staging migration ledger was read on 8 December 2026. It contains migration `0024_versioned_two_step_weighted_reactions` at version `20261204130100`, migration `0063_reassert_weighted_vote_legacy_revocations` at version `20261207093401`, and `0066_seed_general_legacy_topic_classification` at version `20261208082805`. The recorded ledger therefore reaches 0066.
 
-This ledger is specific to staging. The primary project's migration listing timed out during this inspection. Its migration state must not be assumed to match staging, and no production migration decision can be based on the staging ledger alone.
+This ledger is specific to staging. The primary project's migration listing timed out. Three subsequent read-only catalog/ledger/function queries also timed out. Its migration state and live vote schema therefore remain unverified; they must not be assumed to match staging, and no production migration decision can be based on the staging ledger alone.
 
 The repository migration filenames and ledger names are not a one-to-one deployment history. The ledger includes renamed and timestamped entries; compare live function definitions, catalog state and actual recorded versions rather than replaying repository migrations by filename.
 
@@ -56,7 +56,7 @@ Staging catalog inspection confirmed:
 
 Migration `0063` revokes legacy preview/toggle/setter paths and direct grants on the old `tiered_post_votes` table. It does not change the allowed target types or comment-target branches in the current versioned RPCs from `0024`.
 
-The mounted API now has a post-only middleware guard: weighted comment GET/POST requests return `COMMENT_VOTES_BINARY_ONLY` before the SQL RPC is called. The same feature branch now hard-disables weighted comment availability in the client regardless of environment flags. The old tier dialog still exists in the component source, but the normal client hook cannot enable that comment target. These application guards do not modify the database function itself.
+The mounted API now has a post-only middleware guard: weighted comment GET/POST requests return `COMMENT_VOTES_BINARY_ONLY` before the SQL RPC is called. The same feature branch now hard-disables weighted comment availability in the client regardless of environment flags. The old tier dialog and weighted-comment hook have been removed from the component source. Only disabled binary up/down placeholders remain. These application guards do not modify the database function itself.
 
 ## 4. Comment creation and snapshots
 
