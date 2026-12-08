@@ -79,7 +79,7 @@ describe("staging Supabase Auth smoke", () => {
         const token = (init.headers?.Authorization ?? "").replace(/^Bearer\s+/, "");
         const uid = tokens.get(token);
         return uid
-          ? jsonResponse({ uid, mapped: true })
+          ? new Response(JSON.stringify({ uid, mapped: true }), { status: 200, headers: { "content-type": "application/json", "cache-control": "no-store" } })
           : jsonResponse({ error: "Authentication required" }, 401);
       }
 
