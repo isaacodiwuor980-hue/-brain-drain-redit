@@ -57,7 +57,7 @@ This is the current release-status source of truth. Older audit documents remain
 - Manual dispatch accepts `staging`, `production` or `both`. Production dispatch is additionally gated by `STORY_CLEANUP_PRODUCTION_ENABLED`.
 - The staging job requires `STORY_CLEANUP_STAGING_BASE_URL` and secret `STORY_CLEANUP_STAGING_SECRET`; production has corresponding production variables/secrets. The workflow sends the secret in `x-story-cleanup-secret`, runs at most 10 bounded batches, and fails if Storage cleanup reports failures.
 - The staging Supabase project has no deployed Edge Functions, and `pg_cron` is available but not installed. The repository's GitHub Actions workflow is the intended external scheduler.
-- GitHub Actions history currently returns **zero** runs for both `schedule` and `workflow_dispatch` events. The connected repository tool cannot read the secret/variable values, so neither the scheduled staging enablement nor the base URL/secret has been verified. The workflow definition being enabled does not prove that cleanup has executed.
+- The latest observed scheduled invocation on 8 December 2026 (run `47979272764`) completed with both cleanup jobs **skipped**. There are still zero successful cleanup executions and no manual `workflow_dispatch` run. The connected repository tool cannot read secret/variable values, so staging enablement and the base URL/secret remain unverified. The workflow definition being enabled does not prove that cleanup has executed.
 - Before Stories is enabled, verify the staging variables/secrets and obtain one successful staging cleanup run. Keep production cleanup disabled until the primary deployment and its URL/secret are independently verified.
 
 ## Primary Supabase project
@@ -90,9 +90,19 @@ Keep shared posts, shared comments, Stories, Following and weighted votes disabl
 
 Keep live TSRG disabled. Its current baseline is experimental and does not yet prove globally stable ranking across cursor pages, calibrated factuality, Sybil/brigade resistance, trusted provenance, credible-minority handling or safe moderation. Do not display its score as truth confidence.
 
+## Circle-first UI migration — 8 December 2026
+
+- PR #22, merged at `897c2024a9e467efaab02939dc13fd519ed75c6e`, replaces the standalone Topics UI with Circles across the main navigation, Library, Search, command palette, Home feed, post cards, onboarding copy and all composer modes.
+- Legacy `/topics` and `/topics/:id` links redirect to Circles. The retired Topic pages and Saved Topics component were removed.
+- New post, question and note composers select a Circle. Circle attribution replaces visible `#Topic` badges.
+- Existing topic tables, APIs, post `topic_id` values and historical relationships remain intact as compatibility metadata. New content uses the neutral `general` legacy classification rather than being incorrectly assigned to the first former topic.
+- The composer explicitly tells users that Circle delivery is paused and the selected Circle is currently only a local label. Shared-Circle feature flags remain off; no cross-account delivery is claimed or enabled.
+- Pre-merge PR CI run [48018655357](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/48018655357) passed lint, typecheck, unit/integration tests, dependency audit, production build, Docker smoke and Chromium/Firefox/WebKit E2E. Staging deployment was skipped.
+- The post-merge default-branch CI run [48019495764](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/48019495764) was still running when this note was prepared. Do not claim the exact default-branch merge head is green until that run completes.
+
 ## Merge and branch disposition
 
-- PRs #18, #19 and #20 are merged into the actual default branch.
+- PRs #18, #19, #20, #21 and #22 are merged into the actual default branch.
 - Older Firebase social/weighted-voting/Stories/comment branches are divergent and conflict with the Supabase Auth-only architecture. Do not merge them wholesale.
 - `main` is not the default branch and has diverged substantially. Do not merge it wholesale.
 - Keep topic metadata and historical identity SQL until the primary environment has been reconciled.
@@ -105,4 +115,4 @@ Keep live TSRG disabled. Its current baseline is experimental and does not yet p
 4. Confirm deployment origins, secrets, Redis, monitoring, readiness and rollback.
 5. Test and enable one gated feature at a time. Keep TSRG disabled pending independent ranking, safety and fairness evaluation.
 
-**Scope of work recorded here:** PRs #19/#20 merged; migration 0065 applied to the isolated staging project only; no primary migration, account deletion, feature activation or production deployment was performed.
+**Scope of work recorded here:** PRs #19/#20/#21/#22 merged; Circle-first UI migration complete with shared-Circle delivery still paused; migration 0065 applied to the isolated staging project only; no primary migration, account deletion, feature activation or production deployment was performed.
