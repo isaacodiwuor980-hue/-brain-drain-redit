@@ -90,8 +90,9 @@ describe("home feed discovery placement", () => {
     expect(composer).not.toContain("question-topic");
     expect(composer).not.toContain("selectedTopicId");
     expect(composer).not.toContain("topicName");
-    expect(composer).toContain('topicId: topics[0]?.id || "general"');
-    expect(composer).toContain('topicId: selectedQuestion?.topicId || topics[0]?.id || "general"');
+    expect(composer).toContain('topicId: "general"');
+    expect(composer).toContain('topicId: selectedQuestion?.topicId || "general"');
+    expect(composer).not.toContain("topics[0]");
   });
 
   it("renders Circle attribution instead of legacy Topic badges on posts", () => {
