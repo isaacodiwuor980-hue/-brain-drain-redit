@@ -12,7 +12,7 @@
 - Hardened Story media deletion: only unpublished registered uploads may be queued for the durable cleanup worker; published Story attachments cannot be deleted through the upload cleanup endpoint.
 
 
-All notable changes to Brain Drain are documented here.
+All notable changes to MindSpool are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 

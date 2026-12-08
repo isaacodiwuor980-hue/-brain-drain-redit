@@ -86,7 +86,7 @@ export function HomeFeed() {
     [saveBrainData, toast],
   );
   // B3: the Following view gets its own honest empty state instead of the
-  // For-You dry state (whose "Share Your First Brain" CTA makes no sense
+  // For-You dry state (whose "Share Your First Idea" CTA makes no sense
   // under Following). Keyed on feed EMPTINESS, not auth: guests may carry a
   // local guest session (user non-null), and signed-in users with no follows
   // need the same message.
@@ -513,13 +513,13 @@ export function HomeFeed() {
               </div>
               <h3 className="font-bold text-lg text-foreground">Your Knowledge Feed Awaits</h3>
               <p className="text-sm text-muted-foreground leading-relaxed">
-                Brain Drain is a human knowledge engine. Every post can have a
-                structured decision Brain attached. Readers vote every comment
-                up or down and classify it House or Mouth — the strongest
-                reasoning rises into a living consensus library.
+                MindSpool is a social intelligence network for sharing ideas, asking
+                useful questions, and building practical knowledge together.
+                Structured Brains help people organize complex decisions and
+                make useful reasoning easier to revisit.
               </p>
               <p className="text-xs text-muted-foreground/70 italic">
-                This is not a social feed. It's a living library of expert reasoning.
+                Built for collective learning, useful discussion, and practical thinking.
               </p>
               <div className="flex flex-col gap-2 pt-2">
                 <Button onClick={() => openCreator("post")}>
