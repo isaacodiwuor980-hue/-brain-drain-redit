@@ -91,7 +91,10 @@ describe("staging Supabase Auth smoke", () => {
           if (!profiles.has(uid)) {
             profiles.set(uid, { id: uid, displayName: users.get(uid).displayName });
           }
-          return jsonResponse({ profile: profiles.get(uid) });
+          return new Response(JSON.stringify({ profile: profiles.get(uid) }), {
+            status: 200,
+            headers: { "content-type": "application/json", "cache-control": "no-store" },
+          });
         }
         if (method === "PATCH") {
           if (Object.hasOwn(body, "id")) return jsonResponse({ error: "Invalid profile update" }, 400);
@@ -106,6 +109,10 @@ describe("staging Supabase Auth smoke", () => {
         profiles.delete(id);
         return new Response(null, { status: 204 });
       }
+      if (url.pathname === "/rest/v1/profiles" && method === "GET") {
+        const id = url.searchParams.get("id")?.replace(/^eq\./, "");
+        return jsonResponse(id && profiles.has(id) ? [{ id }] : []);
+      }
 
       const deleteUser = url.pathname.match(/^\/auth\/v1\/admin\/users\/([^/]+)$/);
       if (deleteUser && method === "DELETE") {
@@ -113,6 +120,10 @@ describe("staging Supabase Auth smoke", () => {
         users.delete(id);
         for (const [token, uid] of tokens) if (uid === id) tokens.delete(token);
         return jsonResponse({ id });
+      }
+      if (deleteUser && method === "GET") {
+        const id = decodeURIComponent(deleteUser[1]);
+        return users.has(id) ? jsonResponse({ id }) : jsonResponse({ error: "user not found" }, 404);
       }
 
       if (url.pathname === "/auth/v1/logout" && method === "POST") {
@@ -142,5 +153,11 @@ describe("staging Supabase Auth smoke", () => {
     }
     expect(allLogs).not.toContain("access-");
     expect(allLogs).toContain("cross-account identity override is rejected");
+    expect(allLogs).toContain("global refresh-token sessions were revoked");
+    const foreignProfileRead = requests.find(({ url, init }) =>
+      url.pathname === "/api/me/profile" &&
+      url.searchParams.get("id") === ids[1] &&
+      init.headers?.Authorization === `Bearer access-${ids[0]}`);
+    expect(foreignProfileRead).toBeDefined();
   });
 });
