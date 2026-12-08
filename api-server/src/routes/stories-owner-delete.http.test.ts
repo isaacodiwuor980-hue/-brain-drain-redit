@@ -94,7 +94,7 @@ describe("owner Story deletion cleanup outbox", () => {
     });
     expect(state.delete).not.toHaveBeenCalled();
     expect(state.get).not.toHaveBeenCalled();
-    expect(state.getOne).toHaveBeenCalledTimes(1);
+    expect(state.getOne).not.toHaveBeenCalled();
   });
 
   it("returns not found when the authenticated user does not own the Story", async () => {
