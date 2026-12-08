@@ -135,7 +135,7 @@ ${urls.map((u) => `  <url>\n    <loc>${origin}${u.loc}</loc>\n    <lastmod>${u.l
     // merely stubbed). Advertising them in llms.txt pointed LLMs/crawlers
     // at 404s. Only list real pages.
     const origin = `${_req.protocol}://${_req.get("host")}`;
-    res.type("text/plain").send(`# Brain Drain\n\n> A human knowledge engine.\n\n## Crawlable pages\n- ${origin}/\n- ${origin}/data-quality\n`);
+    res.type("text/plain").send(`# MindSpool\n\n> A social intelligence network for sharing ideas, asking questions, and building practical knowledge together.\n\n## Crawlable pages\n- ${origin}/\n- ${origin}/data-quality\n`);
   });
 
   app.get("/data-quality", (_req, res) => {

@@ -14,7 +14,7 @@ export const STAGING_PROJECT_REF = "gscuwaoyipuujkbvdefr";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SAMPLE_CONTENT = [
   {
-    content: "Welcome to Brain Drain. The default-mode network is a set of brain regions active during rest, mind-wandering and self-referential thought.",
+    content: "Welcome to MindSpool. The default-mode network is a set of brain regions active during rest, mind-wandering and self-referential thought.",
     post_type: "post",
   },
   {

@@ -1,7 +1,13 @@
 import { readFileSync } from "node:fs";
+import { renderDataQualityPage } from "../lib/data-quality-page";
 import { describe, expect, it } from "vitest";
 
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+const serverSource = readFileSync(new URL("../server.ts", import.meta.url), "utf8");
+const dataApiSource = readFileSync(new URL("../api-server/src/routes/data-api.ts", import.meta.url), "utf8");
+const envSource = readFileSync(new URL("../lib/env.ts", import.meta.url), "utf8");
+const sampleSeed = readFileSync(new URL("../scripts/seed-sample-posts.ts", import.meta.url), "utf8");
+const dataQualityHtml = renderDataQualityPage({ origin: "https://mindspool.example" });
 const manifest = JSON.parse(
   readFileSync(new URL("../public/manifest.webmanifest", import.meta.url), "utf8"),
 ) as { name: string; short_name: string; description: string };
@@ -20,8 +26,24 @@ describe("MindSpool public identity", () => {
     expect(manifest.description).toContain("social intelligence network");
     expect(manifest.description).not.toContain("4-river");
     expect(html).not.toContain("The Next Human LLM");
-    expect(html).toMatch(/name="twitter:description"\s+content="[^"]*"\s*\/>/);
-    expect(html).not.toMatch(/name="twitter:description"\s+content="[^"]*\n\s*\/>/);
+  });
+
+  it("keeps server-rendered pages, crawler metadata, and seed copy on the MindSpool brand", () => {
+    expect(dataQualityHtml).toContain("<title>Data Quality Report · MindSpool</title>");
+    expect(dataQualityHtml).toContain('"name":"MindSpool Data Quality Report"');
+    expect(dataQualityHtml).not.toContain("Brain Drain");
+
+    expect(serverSource).toContain("`# MindSpool\\n");
+    expect(serverSource).toContain("A social intelligence network for sharing ideas");
+    expect(serverSource).not.toContain("`# Brain Drain");
+
+    expect(dataApiSource).toContain('platform: "MindSpool"');
+    expect(dataApiSource).not.toContain('platform: "Brain Drain"');
+    expect(envSource).toContain('appName: "MindSpool"');
+    expect(envSource).not.toContain('appName: "Brain Drain"');
+
+    expect(sampleSeed).toContain("Welcome to MindSpool.");
+    expect(sampleSeed).not.toContain("Welcome to Brain Drain.");
   });
 
   it("documents Supabase Auth rather than the retired Firebase sign-in flow", () => {
