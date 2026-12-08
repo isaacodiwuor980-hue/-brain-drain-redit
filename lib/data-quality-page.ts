@@ -2,7 +2,7 @@
  * lib/data-quality-page.ts — SSR template for /data-quality.
  *
  * Public data quality dashboard. This is what AI labs look at before
- * licensing data from Brain Drain. Shows:
+ * licensing data from MindSpool. Shows:
  *  - Total records, verified contributors, provenance chains
  *  - Confidence score distribution
  *  - Dispute resolution metrics
@@ -25,26 +25,26 @@ export function renderDataQualityPage(input: DataQualityPageInput): string {
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Data Quality Report · Brain Drain</title>
-<meta name="description" content="Brain Drain data quality concepts and implementation status; live metrics are not available." />
+<title>Data Quality Report · MindSpool</title>
+<meta name="description" content="MindSpool data quality concepts and implementation status; live metrics are not available." />
 <meta name="robots" content="index, follow" />
 <link rel="canonical" href="${origin}/data-quality" />
 <meta property="og:type" content="website" />
-<meta property="og:title" content="Brain Drain — Data Quality Report" />
-<meta property="og:description" content="Brain Drain data quality concepts and implementation status." />
+<meta property="og:title" content="MindSpool — Data Quality Report" />
+<meta property="og:description" content="MindSpool data quality concepts and implementation status." />
 <link rel="icon" href="/favicon.svg" />
 <script type="application/ld+json">
 ${JSON.stringify({
   "@context": "https://schema.org",
   "@type": "Dataset",
-  "name": "Brain Drain Data Quality Report",
+  "name": "MindSpool Data Quality Report",
   "description": "Data quality concepts and implementation status; not live verification metrics.",
   "url": `${origin}/data-quality`,
   "datePublished": now,
   "dateModified": now,
   "publisher": {
     "@type": "Organization",
-    "name": "Brain Drain",
+    "name": "MindSpool",
     "url": origin,
   },
   "isAccessibleForFree": true,
@@ -99,7 +99,7 @@ ${JSON.stringify({
 <body>
 <header>
   <h1>Data Quality Report</h1>
-  <p class="meta">Brain Drain · last updated ${now} · <a href="${origin}/llms.txt">llms.txt</a> · <a href="${origin}/sitemap.xml">sitemap.xml</a></p>
+  <p class="meta">MindSpool · last updated ${now} · <a href="${origin}/llms.txt">llms.txt</a> · <a href="${origin}/sitemap.xml">sitemap.xml</a></p>
 </header>
 
 <section class="card">
@@ -190,7 +190,7 @@ ${JSON.stringify({
 
 <footer>
   <p>This page is server-rendered and crawlable. Programmatic access: <code>GET /api/healthz</code> for liveness.</p>
-  <p>Brain Drain does not guarantee accuracy. Provenance, verification, and confidence information are not available for every record.</p>
+  <p>MindSpool does not guarantee accuracy. Provenance, verification, and confidence information are not available for every record.</p>
 </footer>
 </body>
 </html>`;

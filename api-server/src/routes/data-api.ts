@@ -7,7 +7,7 @@
  *
  * GET /api/v1/search?q=...
  *   Semantic search across all public records. Returns JSON results
- *   with provenance + confidence scores. This is what makes Brain Drain
+ *   with provenance + confidence scores. This is what makes MindSpool
  *   outperform Google for expert knowledge — structured, verified,
  *   confidence-scored answers instead of SEO-optimized blog posts.
  *
@@ -25,7 +25,7 @@ router.get("/v1/datasets", (_req, res) => {
   // Existing metadata endpoint; it is not a dataset or corpus access API.
   // Metadata describes ideas only, not datasets for sale or live metrics.
   res.json({
-    platform: "Brain Drain",
+    platform: "MindSpool",
     status: "not yet available",
     description: "Conceptual dataset categories only; availability, verification, provenance and licensing are not established.",
     datasets: [

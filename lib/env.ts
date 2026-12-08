@@ -48,7 +48,7 @@ const localOnly = readBoolean("VITE_LOCAL_ONLY", false);
 
 export const env = {
   /** Public Supabase project settings; never place a service-role key here. */
-  appName: "Brain Drain",
+  appName: "MindSpool",
   supabase: {
     url: normalizeBaseUrl(readString("VITE_SUPABASE_URL")),
     publishableKey: readString("VITE_SUPABASE_PUBLISHABLE_KEY"),
