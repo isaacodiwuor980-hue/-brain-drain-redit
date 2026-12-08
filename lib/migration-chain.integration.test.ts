@@ -53,6 +53,20 @@ describe("complete local migration chain (no vector)", () => {
         try { await db.exec(sql); } catch (e) { throw new Error(`Migration ${name} failed`, { cause: e }); }
       }
       expect((await db.query("SELECT to_regclass('public.tiered_post_votes') AS votes")).rows).toEqual([{ votes: "tiered_post_votes" }]);
+      expect((await db.query("SELECT id, name FROM public.topics WHERE id = 'general'")).rows).toEqual([
+        { id: "general", name: "General" },
+      ]);
+      expect((await db.query(`
+        SELECT EXISTS (
+          SELECT 1
+          FROM pg_constraint c
+          JOIN pg_class t ON t.oid = c.conrelid
+          JOIN pg_namespace n ON n.oid = t.relnamespace
+          WHERE n.nspname = 'public' AND t.relname = 'posts'
+            AND c.contype = 'f'
+            AND pg_get_constraintdef(c.oid) LIKE '%topic_id%'
+        ) AS has_topic_foreign_key
+      `)).rows).toEqual([{ has_topic_foreign_key: true }]);
       expect((await db.query(
         "SELECT id, name, public, file_size_limit, allowed_mime_types FROM storage.buckets WHERE id='profile-media'",
       )).rows).toEqual([{
