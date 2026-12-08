@@ -1,0 +1,146 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  runStagingAuthSmoke,
+  STAGING_PROJECT_REF,
+  validateStagingConfig,
+} from "./supabase-staging-auth-smoke.mjs";
+
+const validEnv = {
+  STAGING_SUPABASE_URL: `https://${STAGING_PROJECT_REF}.supabase.co`,
+  STAGING_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_staging-test",
+  STAGING_SUPABASE_SERVICE_ROLE_KEY: "sb_secret_staging-test",
+  STAGING_API_BASE_URL: "https://api.staging.example.test",
+};
+
+function jsonResponse(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+describe("staging Supabase Auth smoke", () => {
+  it("requires the exact isolated staging project and a separate HTTPS API origin", () => {
+    expect(validateStagingConfig(validEnv).supabaseUrl).toBe(validEnv.STAGING_SUPABASE_URL);
+    expect(() => validateStagingConfig({
+      ...validEnv,
+      STAGING_SUPABASE_URL: "https://reemwkxwtchqsjjmtjuh.supabase.co",
+    })).toThrow("Refusing to run");
+    expect(() => validateStagingConfig({
+      ...validEnv,
+      STAGING_API_BASE_URL: "http://api.example.test",
+    })).toThrow("HTTPS");
+    expect(() => validateStagingConfig({
+      ...validEnv,
+      STAGING_SUPABASE_SERVICE_ROLE_KEY: validEnv.STAGING_SUPABASE_PUBLISHABLE_KEY,
+    })).toThrow("must be different");
+  });
+
+  it("creates two disposable accounts, tests real API ownership and removes test data", async () => {
+    const users = new Map();
+    const tokens = new Map();
+    const profiles = new Map();
+    const createdCredentials = [];
+    const logs = [];
+    let nextId = 1;
+    const ids = [
+      "00000000-0000-4000-8000-000000000001",
+      "00000000-0000-4000-8000-000000000002",
+    ];
+
+    const fetchImpl = vi.fn(async (input, init = {}) => {
+      const url = new URL(input);
+      const method = init.method ?? "GET";
+      const body = init.body ? JSON.parse(init.body) : null;
+
+      if (url.pathname === "/auth/v1/admin/users" && method === "POST") {
+        expect(body.email_confirm).toBe(true);
+        const id = ids[nextId - 1];
+        nextId += 1;
+        users.set(id, {
+          id,
+          email: body.email,
+          password: body.password,
+          displayName: body.user_metadata.display_name,
+        });
+        createdCredentials.push({ email: body.email, password: body.password });
+        return jsonResponse({ id, email: body.email });
+      }
+
+      if (url.pathname === "/auth/v1/token" && url.searchParams.get("grant_type") === "password") {
+        const user = [...users.values()].find((entry) => entry.email === body.email && entry.password === body.password);
+        if (!user) return jsonResponse({ error: "invalid grant" }, 400);
+        const accessToken = `access-${user.id}`;
+        tokens.set(accessToken, user.id);
+        return jsonResponse({ access_token: accessToken, user: { id: user.id } });
+      }
+
+      if (url.pathname === "/api/me") {
+        const token = (init.headers?.Authorization ?? "").replace(/^Bearer\s+/, "");
+        const uid = tokens.get(token);
+        return uid
+          ? jsonResponse({ uid, mapped: true })
+          : jsonResponse({ error: "Authentication required" }, 401);
+      }
+
+      if (url.pathname === "/api/me/profile") {
+        const token = (init.headers?.Authorization ?? "").replace(/^Bearer\s+/, "");
+        const uid = tokens.get(token);
+        if (!uid) return jsonResponse({ error: "Authentication required" }, 401);
+        if (method === "GET") {
+          if (!profiles.has(uid)) {
+            profiles.set(uid, { id: uid, displayName: users.get(uid).displayName });
+          }
+          return jsonResponse({ profile: profiles.get(uid) });
+        }
+        if (method === "PATCH") {
+          if (Object.hasOwn(body, "id")) return jsonResponse({ error: "Invalid profile update" }, 400);
+          const profile = profiles.get(uid) ?? { id: uid };
+          profiles.set(uid, { ...profile, ...body });
+          return jsonResponse({ profile: profiles.get(uid) });
+        }
+      }
+
+      if (url.pathname === "/rest/v1/profiles" && method === "DELETE") {
+        const id = url.searchParams.get("id")?.replace(/^eq\./, "");
+        profiles.delete(id);
+        return new Response(null, { status: 204 });
+      }
+
+      const deleteUser = url.pathname.match(/^\/auth\/v1\/admin\/users\/([^/]+)$/);
+      if (deleteUser && method === "DELETE") {
+        const id = decodeURIComponent(deleteUser[1]);
+        users.delete(id);
+        for (const [token, uid] of tokens) if (uid === id) tokens.delete(token);
+        return jsonResponse({ id });
+      }
+
+      if (url.pathname === "/auth/v1/logout" && method === "POST") {
+        const token = (init.headers?.Authorization ?? "").replace(/^Bearer\s+/, "");
+        tokens.delete(token);
+        return new Response(null, { status: 204 });
+      }
+
+      return jsonResponse({ error: "unexpected test request" }, 404);
+    });
+
+    const result = await runStagingAuthSmoke({
+      env: validEnv,
+      fetchImpl,
+      log: (message) => logs.push(message),
+    });
+
+    expect(result).toEqual({ createdUsers: 2, cleanedUsers: 2 });
+    expect(users.size).toBe(0);
+    expect(tokens.size).toBe(0);
+    expect(profiles.size).toBe(0);
+    expect(createdCredentials).toHaveLength(2);
+    const allLogs = logs.join("\n");
+    for (const credentials of createdCredentials) {
+      expect(allLogs).not.toContain(credentials.email);
+      expect(allLogs).not.toContain(credentials.password);
+    }
+    expect(allLogs).not.toContain("access-");
+    expect(allLogs).toContain("cross-account identity override is rejected");
+  });
+});
