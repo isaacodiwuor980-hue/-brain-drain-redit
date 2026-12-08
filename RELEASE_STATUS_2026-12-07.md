@@ -122,7 +122,7 @@ Keep live TSRG disabled. Its current baseline is experimental and does not yet p
 
 ## Merge and branch disposition
 
-- Merged PRs: #18, #19, #20, #21, #22, #24 and #27. PRs #23, #25, #26 and #28 were closed as stale, conflicted or superseded; their required release evidence or code changes are preserved in merged commits or this consolidated release record.
+- Merged PRs: #18, #19, #20, #21, #22, #24, #27, #30 and #31. PRs #23, #25, #26 and #28 were closed as stale, conflicted or superseded; their required release evidence or code changes are preserved in merged commits or this consolidated release record.
 - Older Firebase social/weighted-voting/Stories/comment branches are divergent and conflict with the Supabase Auth-only architecture. Do not merge them wholesale.
 - `main` is not the default branch and has diverged substantially. Do not merge it wholesale.
 - Keep topic metadata and historical identity SQL until the primary environment has been reconciled.
@@ -135,7 +135,7 @@ Keep live TSRG disabled. Its current baseline is experimental and does not yet p
 4. Confirm deployment origins, secrets, Redis, monitoring, readiness and rollback.
 5. Test and enable one gated feature at a time. Keep TSRG disabled pending independent ranking, safety and fairness evaluation.
 
-**Scope of work recorded here:** PRs #19, #20, #21, #22, #24 and #27 merged; Circle-first UI and composer migration complete with shared-Circle delivery still paused; migrations 0065 and 0066 applied to isolated staging only; no primary migration, account deletion, feature activation or production deployment was performed.
+**Scope of work recorded here:** PRs #19, #20, #21, #22, #24, #27, #30 and #31 merged; Circle-first UI and composer migration complete with shared-Circle delivery still paused; shared feed reads hard-disabled pending privacy enforcement; migrations 0065 and 0066 applied to isolated staging only; no primary migration, account deletion, feature activation or production deployment was performed.
 
 
 ## Follow-up verification — 8 December 2026
@@ -147,7 +147,7 @@ Keep live TSRG disabled. Its current baseline is experimental and does not yet p
 - The route-level release interlock is in `api-server/src/routes/feed.ts`: both For You and Following return a non-cacheable `FEATURE_DISABLED` response before any service-role post/graph/reaction query. Environment and database flags cannot override the source interlock.
 - Updated HTTP regression tests verify that the closed gate does not read posts, follows, linked brains, vote/repost rows or moderation aggregates; malformed query/cursor input remains rejected before the gate.
 - Client feed failure and offline paths return no shared feed posts rather than rendering stale cached shared content. Local drafts remain device-local and are not converted to shared feed data.
-- The post-merge default-branch workflow for `17041c53a2945f0203887592778654b89d503cdd` was started as run [48036150089](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/48036150089). Its final result must be checked before treating the merge commit itself as fully re-verified.
+- The post-merge default-branch workflow for `17041c53a2945f0203887592778654b89d503cdd` (run [48036150089](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/48036150089)) passed lint, typecheck, unit/integration tests, dependency audit, production build/artifact upload, Docker build/runtime smoke and Chromium/Firefox/WebKit E2E. Staging deployment was skipped.
 
 ### Additional P0 content authorization findings
 
