@@ -74,3 +74,17 @@ V5 is an additive comparison: for pages of at least five items, when V4's larges
 This fixes only the per-candidate score's page-composition dependency. The API still ranks a bounded chronological cursor page rather than constructing one globally ranked candidate pool; ordering can therefore still differ across cursor pages. Vote identity/independence, topic provenance, moderation/block policy, trusted authority inputs, fairness, cold-start, credible-minority handling and independent factual calibration remain unresolved. `rankLiveTsrgWindow` remains synthetic/experimental and the server/client TSRG release gates remain hard-disabled.
 
 `bridgingBonusSymmetricV3` already exists in `lib/tsrg/index.ts` with a symmetric regression test in `lib/tsrg/symmetric-bridge.test.ts`. It remains an offline-only arithmetic helper; it is not wired into `live-v1.ts`, a live ranking endpoint, labels or trust decisions.
+
+
+## Human-contribution matching and cohort-sensitive comment reception (offline only)
+
+The isolated branch `codex/tsrg-human-contribution-v1-2026-12-08` adds two pure offline experiments:
+
+- `comment-cohort-v1.ts` groups a comment's **binary** upvotes/downvotes by the author's explicit post position captured at comment creation and each voter's explicit post position/tier captured when the comment vote is cast. The contextual same-side and cross-side signals are distinct; duplicate active voter rows and self-votes are excluded; unknown cohorts are not guessed; Mouth has zero evidence mass. The initial multipliers are experimental only. The output measures reception, not truth, dishonesty, abuse, or factual accuracy.
+- `human-contribution-v1.ts` compares structured post intent and difficulty with a user's separately represented topic interest, topic capability, intent affinity, challenge preference, explicit session goal, and user-selected routine fit. It also considers independently assessed quality, unresolved need, freshness, novelty and explicit social relevance. Its weights are an uncalibrated comparison fixture, not production policy.
+
+Both modules include unit-test files but have not yet been executed in this environment. They are not connected to feed collection, live ranking, API routes, Supabase, migrations, telemetry or feature flags. No database change or production vote write is authorized by these files.
+
+The current comment UI and shared weighted-vote API still support weighted comment tiers behind closed feature gates. This differs from the product contract (weighted tiers on original posts; only ordinary upvote/downvote on comments). Reconcile the server vote contract, schema, snapshot provenance and release controls before changing the UI or enabling comment voting. See `docs/TSRG_HUMAN_CONTRIBUTION_ARCHITECTURE_2026-12-08.md` for formulas, evaluation requirements and release gates.
+
+Human-behaviour matching must not infer hunger, happiness, anger, consciousness, fatigue, depression, health or physiological state. Routine fit must come from an explicit user preference. Personalization-off must stop reading stored profile signals. Neither click prediction nor time spent is the product objective; measure independently reviewed useful contributions, question resolution, accuracy/corrections, constructive cross-perspective exchange, voluntary continuity, user-reported value and fairness.
