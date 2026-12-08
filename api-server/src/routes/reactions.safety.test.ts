@@ -11,6 +11,16 @@ const db = vi.hoisted(() => ({
   isConfigured: vi.fn(() => true),
   mappedId: "00000000-0000-4000-8000-000000000001",
 }));
+vi.mock("../lib/content-release-gates", () => ({
+  CONTENT_RELEASE_GATES: {
+    sharedPosts: true,
+    sharedComments: true,
+    sharedStories: true,
+    sharedCircles: true,
+    following: true,
+    weightedVotes: true,
+  },
+}));
 vi.mock("../lib/config", () => ({
   config: { features: { sharedPostsEnabled: true } },
 }));
