@@ -17,18 +17,20 @@ function requireFollowingRelease(_req: Request, res: Response, next: NextFunctio
   next();
 }
 
-/** Legacy topic-overlap discovery is retired in favor of Circle discovery. */
-router.get("/discover/by-topics", (req, res) => {
-  res.setHeader("Cache-Control", "no-store");
-  if (!CONTENT_RELEASE_GATES.legacyTopicDiscovery) {
-    res.status(404).json({ error: "Topic discovery is disabled", code: "FEATURE_DISABLED" });
-    return;
-  }
-  res.status(404).json({ error: "Topic discovery is disabled", code: "FEATURE_DISABLED" });
-});
-
-/** Topic-overlap recommendations are retained only for isolated test fixtures. */
-router.get("/discover/by-topics-legacy-fixture", requireAuth, requireMappedIdentity, async (req, res) => {
+/** Legacy topic-overlap recommendations are closed pending Circle-first discovery. */
+router.get(
+  "/discover/by-topics",
+  (_req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    if (!CONTENT_RELEASE_GATES.legacyTopicDiscovery) {
+      res.status(404).json({ error: "Topic discovery is disabled", code: "FEATURE_DISABLED" });
+      return;
+    }
+    next();
+  },
+  requireAuth,
+  requireMappedIdentity,
+  async (req, res) => {
   if (!supabase.isConfigured()) {
     res.status(503).json({ error: "Discovery service unavailable" });
     return;
