@@ -13,5 +13,6 @@ export const CONTENT_RELEASE_GATES = Object.freeze({
   sharedStories: false,
   sharedCircles: false,
   following: false,
+  legacyTopicDiscovery: false,
   weightedVotes: false,
 });
