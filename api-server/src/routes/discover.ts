@@ -31,176 +31,176 @@ router.get(
   requireAuth,
   requireMappedIdentity,
   async (req, res) => {
-  if (!supabase.isConfigured()) {
-    res.status(503).json({ error: "Discovery service unavailable" });
-    return;
-  }
-  const rawLimit = req.query.limit;
-  const limit = rawLimit === undefined ? 20 : Number(rawLimit);
-  if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
-    res.status(400).json({ error: "Invalid limit" });
-    return;
-  }
-  const currentUserId = req.mappedUserId!;
-  try {
-    const myFollows = await supabase.get<{ topic_id: string }>("topic_followers", {
-      select: "topic_id",
-      filters: { user_id: "eq." + currentUserId },
-      limit: 200,
-    });
-    if (myFollows.length === 0) {
-      res.json({ suggestions: [], source: "no-topics" });
+    if (!supabase.isConfigured()) {
+      res.status(503).json({ error: "Discovery service unavailable" });
       return;
     }
-    const topicIds = Array.from(new Set(myFollows.map((item) => item.topic_id)));
-    if (topicIds.some((id) => typeof id !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(id))) {
-      res.status(502).json({ error: "Discovery data unavailable" });
+    const rawLimit = req.query.limit;
+    const limit = rawLimit === undefined ? 20 : Number(rawLimit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+      res.status(400).json({ error: "Invalid limit" });
       return;
     }
-    const topicFilter = "in.(" + topicIds.map((id) => '"' + id + '"').join(",") + ")";
-    const overlapRows = await supabase.get<{ user_id: string }>("topic_followers", {
-      select: "user_id",
-      filters: { topic_id: topicFilter, user_id: "neq." + currentUserId },
-      limit: 500,
-    });
-    const overlapMap = new Map<string, number>();
-    for (const row of overlapRows) {
-      if (typeof row.user_id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(row.user_id)) {
+    const currentUserId = req.mappedUserId!;
+    try {
+      const myFollows = await supabase.get<{ topic_id: string }>("topic_followers", {
+        select: "topic_id",
+        filters: { user_id: "eq." + currentUserId },
+        limit: 200,
+      });
+      if (myFollows.length === 0) {
+        res.json({ suggestions: [], source: "no-topics" });
+        return;
+      }
+      const topicIds = Array.from(new Set(myFollows.map((item) => item.topic_id)));
+      if (topicIds.some((id) => typeof id !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(id))) {
         res.status(502).json({ error: "Discovery data unavailable" });
         return;
       }
-      overlapMap.set(row.user_id, (overlapMap.get(row.user_id) || 0) + 1);
-    }
-    const ranked = Array.from(overlapMap.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, limit);
-    if (ranked.length === 0) {
-      res.json({ suggestions: [], source: "no-overlap" });
-      return;
-    }
-    const userFilter = "in.(" + ranked.map(([id]) => '"' + id + '"').join(",") + ")";
-    const profiles = await supabase.get<{
-      id: string; username: string; display_name: string;
-      avatar_url: string | null; follower_count: number;
-    }>("profiles", {
-      select: "id,username,display_name,avatar_url,follower_count",
-      filters: { id: userFilter },
-      limit,
-    });
-    const profileMap = new Map(profiles.map((profile) => [profile.id, profile]));
-    const suggestions = ranked.flatMap(([userId, overlap]) => {
-      const profile = profileMap.get(userId);
-      return profile ? [{
-        id: profile.id,
-        username: profile.username,
-        displayName: profile.display_name || profile.username,
-        avatarUrl: profile.avatar_url,
-        followerCount: profile.follower_count,
-        overlap,
-      }] : [];
-    });
-    res.json({ suggestions, source: "supabase" });
-  } catch (error) {
-    if (error instanceof SupabaseError) {
+      const topicFilter = "in.(" + topicIds.map((id) => '"' + id + '"').join(",") + ")";
+      const overlapRows = await supabase.get<{ user_id: string }>("topic_followers", {
+        select: "user_id",
+        filters: { topic_id: topicFilter, user_id: "neq." + currentUserId },
+        limit: 500,
+      });
+      const overlapMap = new Map<string, number>();
+      for (const row of overlapRows) {
+        if (typeof row.user_id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(row.user_id)) {
+          res.status(502).json({ error: "Discovery data unavailable" });
+          return;
+        }
+        overlapMap.set(row.user_id, (overlapMap.get(row.user_id) || 0) + 1);
+      }
+      const ranked = Array.from(overlapMap.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, limit);
+      if (ranked.length === 0) {
+        res.json({ suggestions: [], source: "no-overlap" });
+        return;
+      }
+      const userFilter = "in.(" + ranked.map(([id]) => '"' + id + '"').join(",") + ")";
+      const profiles = await supabase.get<{
+        id: string; username: string; display_name: string;
+        avatar_url: string | null; follower_count: number;
+      }>("profiles", {
+        select: "id,username,display_name,avatar_url,follower_count",
+        filters: { id: userFilter },
+        limit,
+      });
+      const profileMap = new Map(profiles.map((profile) => [profile.id, profile]));
+      const suggestions = ranked.flatMap(([userId, overlap]) => {
+        const profile = profileMap.get(userId);
+        return profile ? [{
+          id: profile.id,
+          username: profile.username,
+          displayName: profile.display_name || profile.username,
+          avatarUrl: profile.avatar_url,
+          followerCount: profile.follower_count,
+          overlap,
+        }] : [];
+      });
+      res.json({ suggestions, source: "supabase" });
+    } catch (error) {
+      if (error instanceof SupabaseError) {
+        res.status(502).json({ error: "Discovery service unavailable" });
+        return;
+      }
       res.status(502).json({ error: "Discovery service unavailable" });
-      return;
     }
-    res.status(502).json({ error: "Discovery service unavailable" });
-  }
-});
+  });
 
-/** Caller profile counts are keyed by the canonical Supabase Auth UUID. */
-router.get("/discover/follower-count", requireAuth, requireMappedIdentity, async (req, res) => {
-  if (!supabase.isConfigured()) {
-    res.status(503).json({ error: "Discovery service unavailable" });
-    return;
-  }
-  try {
-    const rows = await supabase.get<{ follower_count: number }>("profiles", {
-      select: "follower_count",
-      filters: { id: "eq." + req.mappedUserId! },
-      limit: 1,
-    });
-    const count = rows[0]?.follower_count;
-    if (count !== undefined && (!Number.isSafeInteger(count) || count < 0)) {
-      res.status(502).json({ error: "Discovery service unavailable" });
-      return;
-    }
-    res.json({ followerCount: count ?? 0, source: "supabase" });
-  } catch {
-    res.status(502).json({ error: "Discovery service unavailable" });
-  }
-});
-
-/** Return only the current caller's followed public profile projections. */
-router.get(
-  "/discover/following",
-  (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
-  requireFollowingRelease,
-  requireAuth,
-  requireMappedIdentity,
-  requireServerFeature("following_feed_v1"),
-  async (req, res) => {
+  /** Caller profile counts are keyed by the canonical Supabase Auth UUID. */
+  router.get("/discover/follower-count", requireAuth, requireMappedIdentity, async (req, res) => {
     if (!supabase.isConfigured()) {
-      res.status(503).json({ error: "Following service unavailable", code: "FOLLOWING_BACKEND_UNAVAILABLE" });
+      res.status(503).json({ error: "Discovery service unavailable" });
       return;
     }
     try {
-      const rows = await supabase.get<{ following_id: string }>("user_follows", {
-        select: "following_id",
-        filters: { follower_id: `eq.${req.mappedUserId}` },
-        order: { column: "created_at", ascending: false },
-        limit: 501,
+      const rows = await supabase.get<{ follower_count: number }>("profiles", {
+        select: "follower_count",
+        filters: { id: "eq." + req.mappedUserId! },
+        limit: 1,
       });
-      if (rows.length > 500 || rows.some((row) =>
-        typeof row.following_id !== "string" ||
-        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(row.following_id)
-      )) {
-        res.status(503).json({ error: "Following list unavailable", code: "FOLLOWING_LIST_UNAVAILABLE" });
+      const count = rows[0]?.follower_count;
+      if (count !== undefined && (!Number.isSafeInteger(count) || count < 0)) {
+        res.status(502).json({ error: "Discovery service unavailable" });
         return;
       }
-      const ids = [...new Set(rows.map((row) => row.following_id))];
-      if (ids.length === 0) {
-        res.json({ following: [], source: "supabase" });
-        return;
-      }
-      const idFilter = `in.(${ids.map((id) => `"${id}"`).join(",")})`;
-      const profiles = await supabase.get<{
-        id: string;
-        username: string;
-        display_name: string | null;
-        avatar_url: string | null;
-        follower_count: number;
-      }>("profiles", {
-        select: "id,username,display_name,avatar_url,follower_count",
-        filters: { id: idFilter },
-        limit: ids.length,
-      });
-      const profileById = new Map(profiles.map((profile) => [profile.id, profile]));
-      const following = ids.flatMap((id) => {
-        const profile = profileById.get(id);
-        if (!profile) return [];
-        if (
-          typeof profile.username !== "string" ||
-          !Number.isSafeInteger(profile.follower_count) ||
-          profile.follower_count < 0
-        ) return [];
-        return [{
-          id: profile.id,
-          username: profile.username,
-          displayName: profile.display_name?.trim() || profile.username,
-          avatarUrl: profile.avatar_url,
-          followerCount: profile.follower_count,
-        }];
-      });
-      if (following.length !== ids.length) {
-        res.status(503).json({ error: "Following list unavailable", code: "FOLLOWING_LIST_INCOMPLETE" });
-        return;
-      }
-      res.json({ following, source: "supabase" });
+      res.json({ followerCount: count ?? 0, source: "supabase" });
     } catch {
-      res.status(503).json({ error: "Following list unavailable", code: "FOLLOWING_LIST_UNAVAILABLE" });
+      res.status(502).json({ error: "Discovery service unavailable" });
     }
+  });
+
+  /** Return only the current caller's followed public profile projections. */
+  router.get(
+    "/discover/following",
+    (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
+    requireFollowingRelease,
+    requireAuth,
+    requireMappedIdentity,
+    requireServerFeature("following_feed_v1"),
+    async (req, res) => {
+      if (!supabase.isConfigured()) {
+        res.status(503).json({ error: "Following service unavailable", code: "FOLLOWING_BACKEND_UNAVAILABLE" });
+        return;
+      }
+      try {
+        const rows = await supabase.get<{ following_id: string }>("user_follows", {
+          select: "following_id",
+          filters: { follower_id: `eq.${req.mappedUserId}` },
+          order: { column: "created_at", ascending: false },
+          limit: 501,
+        });
+        if (rows.length > 500 || rows.some((row) =>
+          typeof row.following_id !== "string" ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(row.following_id)
+        )) {
+          res.status(503).json({ error: "Following list unavailable", code: "FOLLOWING_LIST_UNAVAILABLE" });
+          return;
+        }
+        const ids = [...new Set(rows.map((row) => row.following_id))];
+        if (ids.length === 0) {
+          res.json({ following: [], source: "supabase" });
+          return;
+        }
+        const idFilter = `in.(${ids.map((id) => `"${id}"`).join(",")})`;
+        const profiles = await supabase.get<{
+          id: string;
+          username: string;
+          display_name: string | null;
+          avatar_url: string | null;
+          follower_count: number;
+        }>("profiles", {
+          select: "id,username,display_name,avatar_url,follower_count",
+          filters: { id: idFilter },
+          limit: ids.length,
+        });
+        const profileById = new Map(profiles.map((profile) => [profile.id, profile]));
+        const following = ids.flatMap((id) => {
+          const profile = profileById.get(id);
+          if (!profile) return [];
+          if (
+            typeof profile.username !== "string" ||
+            !Number.isSafeInteger(profile.follower_count) ||
+            profile.follower_count < 0
+          ) return [];
+          return [{
+            id: profile.id,
+            username: profile.username,
+            displayName: profile.display_name?.trim() || profile.username,
+            avatarUrl: profile.avatar_url,
+            followerCount: profile.follower_count,
+          }];
+        });
+        if (following.length !== ids.length) {
+          res.status(503).json({ error: "Following list unavailable", code: "FOLLOWING_LIST_INCOMPLETE" });
+          return;
+        }
+        res.json({ following, source: "supabase" });
+      } catch {
+        res.status(503).json({ error: "Following list unavailable", code: "FOLLOWING_LIST_UNAVAILABLE" });
+      }
   },
 );
 
