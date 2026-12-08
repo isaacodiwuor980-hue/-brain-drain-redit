@@ -106,7 +106,6 @@ export function HomeFeed() {
     authorName?: string;
     communityId?: string;
     communityName?: string;
-    topicId?: string;
   } | null>(null);
 
   // CreateMenu deep link: /?compose=1 auto-opens the post composer once
@@ -144,7 +143,6 @@ export function HomeFeed() {
           authorName: p.userId === currentUserId ? currentDisplayName : `User ${(p.userId || "anon").substring(0, 4)}`,
           communityId: p.communityId,
           communityName: p.communityName,
-          topicId: p.topicId,
           createdAt: p.createdAt,
           answerCount: p.commentCount || 0,
         };
@@ -213,7 +211,6 @@ export function HomeFeed() {
       authorName?: string;
       communityId?: string;
       communityName?: string;
-      topicId?: string;
     } | null = null,
   ) => {
     setCreatorPostType(postType);
