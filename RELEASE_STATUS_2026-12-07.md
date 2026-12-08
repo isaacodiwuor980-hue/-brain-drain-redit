@@ -25,6 +25,8 @@ This is the current release-status source of truth. Older audit documents remain
 - The weighted reaction tiers remain Mouth 0, Lunch 1/3, House 2/3 and Life 1. They are not a truth verdict or a calibrated trust score.
 - Circles are the interest/discovery destination. The static Popular Topics sidebar has been replaced by an Explore Circles shortcut. Find Friends now opens Settings. Phone/Gmail matching remains paused. Topic rows/IDs remain internal post-classification and foreign-key metadata; they were not deleted.
 - Live TSRG remains hard-disabled by `TSRG_LIVE_RELEASE_APPROVED = false` in `api-server/src/routes/feed.ts`. Environment/database flags cannot override this source interlock. No automatic points, stakes, refunds or truth rewards are enabled.
+- Shared feed reads are now separately hard-disabled by `SHARED_POST_FEED_READ_RELEASE_APPROVED = false` in `api-server/src/routes/feed.ts`. Both For You and Following return `FEATURE_DISABLED` before any post query, even when deployment and database flags are set true in a test. The client hides cached feed content when the cloud read fails; it does not turn that content into a fallback result.
+- Staging schema inspection confirmed `public.posts` has no persisted audience/visibility column, no block-list table exists, and `post_flag_state` is a TSRG dampening table rather than a complete moderation/visibility policy. The feed query uses the server-held service role, so RLS does not filter these reads. No safe chronological fallback can be served until the visibility, blocks, moderation and two-account access rules are implemented and verified.
 
 ## Supabase staging audit — 7 December 2026
 
@@ -75,6 +77,13 @@ This is the current release-status source of truth. Older audit documents remain
 The separate primary project `BRAIN DRAIN REDIT` (`reemwkxwtchqsjjmtjuh`) was not modified. On 8 December the Supabase project lookup returned `ACTIVE_HEALTHY`, but database migration/table/SQL requests timed out and the issues endpoint reported the project as hibernated. Its actual migration ledger and schema therefore remain unverified. Do not infer them from staging; no primary database migration or write was performed.
 
 ## Remaining release blockers
+
+### P0 — shared content read privacy
+
+- The feed route's previous chronological path read all `public.posts` rows through the service-role API without an audience/visibility filter, block filter or moderation eligibility filter. The posts schema has no visibility column, and the staging schema contains no user-blocks table.
+- A fail-closed source interlock `SHARED_POST_FEED_READ_RELEASE_APPROVED = false` now blocks both For You and Following reads before database access. Environment and database feature flags cannot override it. The chronological fallback remains unavailable until content policy is enforced in the same server-side query or an equivalent reviewed database primitive.
+- Before approving this gate, design and verify: post audience/visibility ownership, blocked-user exclusion in both directions, deletion/moderation tombstones, author/profile visibility, private brain/media attachment authorization, stable keyset paging after filtering, and two-account tests proving no blocked/private/removed post can be read via For You, Following, Search, comments, reactions or direct links.
+- Staging's `shared_posts_v1` and `following_feed_v1` database flags are false. No post rows currently exist in staging. No production or primary-project writes were made.
 
 ### P0 — identity and authorization evidence
 

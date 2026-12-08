@@ -8,9 +8,15 @@ import { rankLiveTsrgWindow, type LiveTsrgVote } from "../../../lib/tsrg/live-v1
 import { indexCompleteTsrgModerationState } from "../../../lib/tsrg/moderation-state";
 import { isFeedCursor, isFeedCursorTimestamp, type FeedCursor } from "../../../lib/feed-cursor";
 
-// Release interlock: keep live TSRG serving disabled until privacy, moderation,
-// account-isolation, writer inventory and calibrated ranking evaluation are signed
-// off. Environment and database feature flags cannot override this source gate.
+// Release interlocks: no shared post body may be read through this service-role
+// API until the stored audience/visibility model, blocks, moderation, account
+// isolation and writer inventory are verified. RLS does not protect service-role
+// reads, and the current posts schema has no visibility column or block table.
+// Chronological ordering is not a safe fallback until those protections exist.
+const SHARED_POST_FEED_READ_RELEASE_APPROVED = false;
+
+// TSRG remains a separate, stricter release gate and cannot override the
+// shared-content privacy interlock above.
 const TSRG_LIVE_RELEASE_APPROVED = false;
 
 const router: IRouter = Router();
@@ -159,8 +165,30 @@ router.get("/feed", (_req, res, next) => { res.setHeader("Cache-Control", "no-st
     return;
   }
 
-  // Do not serve old post bodies after deletion or a visibility change. A
-  // no-store header also prevents compliant intermediaries from caching them.
+  // Fail closed for BOTH For You and Following. The current posts table has no
+  // persisted audience/visibility state, the service-role query bypasses RLS,
+  // and blocks/moderation are not enforced by this read path. Neither an
+  // environment flag nor a database flag can override this source-level gate.
+  if (!SHARED_POST_FEED_READ_RELEASE_APPROVED || !config.features.sharedPostsEnabled) {
+    res.status(404).json({ error: "Shared feed is disabled", code: "FEATURE_DISABLED" });
+    return;
+  }
+
+  // A future release must pass the source approval above and the normal
+  // deployment/database gates. An unavailable flag is a failure, never allow.
+  try {
+    const sharedPostsFlag = await supabase.getOne<{ enabled: boolean }>("server_feature_flags", {
+      select: "enabled",
+      filters: { name: "eq.shared_posts_v1" },
+    });
+    if (sharedPostsFlag?.enabled !== true) {
+      res.status(404).json({ error: "Shared feed is disabled", code: "FEATURE_DISABLED" });
+      return;
+    }
+  } catch {
+    res.status(503).json({ error: "Shared feed status unavailable", code: "FEATURE_STATUS_UNAVAILABLE" });
+    return;
+  }
 
   try {
     if (mode === "following") {
