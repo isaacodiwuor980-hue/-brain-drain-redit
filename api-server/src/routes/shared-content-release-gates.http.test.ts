@@ -151,13 +151,49 @@ describe("source-owned shared-content release gates", () => {
       p_comment_id: "comment-1",
     });
 
+    db.rpc.mockResolvedValueOnce("left");
+    const circleLeave = await fetch(`${baseUrl}/communities/circle-1/leave`, {
+      method: "POST",
+    });
+    expect(circleLeave.status).toBe(200);
+    expect(circleLeave.headers.get("cache-control")).toBe("no-store");
+    expect(await circleLeave.json()).toEqual({
+      communityId: "circle-1",
+      left: true,
+      source: "supabase",
+    });
+    expect(db.rpc).toHaveBeenLastCalledWith("leave_community_v1", {
+      p_community_id: "circle-1",
+      p_user_id: ownerId,
+    });
+
+    const targetUserId = "00000000-0000-4000-8000-000000000002";
+    db.rpc.mockResolvedValueOnce({
+      followerId: ownerId,
+      followingId: targetUserId,
+      isFollowing: false,
+    });
+    const unfollow = await fetch(`${baseUrl}/discover/follow`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ userId: targetUserId, following: false }),
+    });
+    expect(unfollow.status).toBe(200);
+    expect(unfollow.headers.get("cache-control")).toBe("no-store");
+    expect(await unfollow.json()).toEqual({ userId: targetUserId, isFollowing: false });
+    expect(db.rpc).toHaveBeenLastCalledWith("set_user_follow_v1", {
+      p_follower_id: ownerId,
+      p_following_id: targetUserId,
+      p_follow: false,
+    });
+
     expect(db.get).not.toHaveBeenCalled();
     expect(db.getOne).not.toHaveBeenCalled();
     expect(db.insert).not.toHaveBeenCalled();
     expect(db.update).not.toHaveBeenCalled();
     expect(db.delete).not.toHaveBeenCalled();
     expect(db.isConfigured).not.toHaveBeenCalled();
-    expect(db.rpc).toHaveBeenCalledTimes(3);
+    expect(db.rpc).toHaveBeenCalledTimes(5);
   });
 
   it("blocks every shared content surface even when environment and database flags are enabled", async () => {
