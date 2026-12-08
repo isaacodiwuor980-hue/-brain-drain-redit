@@ -1,8 +1,8 @@
 # Terms of Service — Draft
 
-_Last updated: December 5, 2026_
+_Last updated: December 8, 2026_
 
-These Terms govern use of Brain Drain. The service is under active development. Some features are experimental, disabled by server-side release gates, or limited to data stored in the current browser.
+These Terms govern use of MindSpool. The service is under active development. Some features are experimental, disabled by server-side release gates, or limited to data stored in the current browser.
 
 ## 1. Acceptance and eligibility
 
@@ -10,7 +10,7 @@ By using the app, you agree to these Terms and the Privacy Policy. The current p
 
 ## 2. Accounts and authentication
 
-Supported sign-in is provided through Firebase Authentication. Keep your sign-in credentials secure and notify the operator if you suspect unauthorized access. The application uses a server-side identity mapping to connect a verified Firebase identity to its Supabase data identity. New-account provisioning and account recovery remain subject to release controls and verification.
+Supported sign-in is provided through Supabase Auth using email/password and Google OAuth when enabled for the project. Keep your credentials secure and notify the operator if you suspect unauthorized access. The API verifies Supabase access tokens and uses the verified Supabase user UUID as the canonical application identity. Firebase Authentication is not part of the active sign-in flow. Account provisioning and recovery remain subject to release controls and verification.
 
 ## 3. Local and cloud data
 
