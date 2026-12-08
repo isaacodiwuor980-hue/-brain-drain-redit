@@ -1,0 +1,341 @@
+#!/usr/bin/env node
+/**
+ * Disposable, staging-only Supabase Auth and API ownership smoke test.
+ *
+ * Creates two auto-confirmed test users through the Supabase Auth Admin API,
+ * exercises the real API with each user's access token, then revokes sessions
+ * and removes only the two users and their profiles. Never run against primary.
+ */
+import { randomBytes, randomUUID } from "node:crypto";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+export const STAGING_PROJECT_REF = "gscuwaoyipuujkbvdefr";
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const REQUEST_TIMEOUT_MS = 15_000;
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+export function validateStagingConfig(env = process.env) {
+  const required = [
+    "STAGING_SUPABASE_URL",
+    "STAGING_SUPABASE_PUBLISHABLE_KEY",
+    "STAGING_SUPABASE_SERVICE_ROLE_KEY",
+    "STAGING_API_BASE_URL",
+  ];
+  const missing = required.filter((name) => typeof env[name] !== "string" || !env[name].trim());
+  if (missing.length) {
+    throw new Error(`Missing required staging settings: ${missing.join(", ")}.`);
+  }
+  if (env.STAGING_SUPABASE_PUBLISHABLE_KEY === env.STAGING_SUPABASE_SERVICE_ROLE_KEY) {
+    throw new Error("The staging publishable key and service-role key must be different.");
+  }
+
+  let supabaseUrl;
+  let apiUrl;
+  try {
+    supabaseUrl = new URL(env.STAGING_SUPABASE_URL);
+    apiUrl = new URL(env.STAGING_API_BASE_URL);
+  } catch {
+    throw new Error("Staging Supabase URL or API base URL is invalid.");
+  }
+
+  const expectedHost = `${STAGING_PROJECT_REF}.supabase.co`;
+  if (
+    supabaseUrl.protocol !== "https:" ||
+    supabaseUrl.hostname !== expectedHost ||
+    supabaseUrl.pathname !== "/" ||
+    supabaseUrl.search ||
+    supabaseUrl.hash ||
+    supabaseUrl.username ||
+    supabaseUrl.password
+  ) {
+    throw new Error(`Refusing to run: Supabase URL must target the isolated staging project ${STAGING_PROJECT_REF}.`);
+  }
+  if (
+    apiUrl.protocol !== "https:" ||
+    apiUrl.pathname !== "/" ||
+    apiUrl.search ||
+    apiUrl.hash ||
+    apiUrl.username ||
+    apiUrl.password ||
+    apiUrl.hostname === expectedHost
+  ) {
+    throw new Error("Staging API base URL must be a separate HTTPS origin with no path, query or credentials.");
+  }
+
+  return {
+    supabaseUrl: supabaseUrl.origin,
+    apiBaseUrl: apiUrl.origin,
+    publishableKey: env.STAGING_SUPABASE_PUBLISHABLE_KEY,
+    serviceRoleKey: env.STAGING_SUPABASE_SERVICE_ROLE_KEY,
+  };
+}
+
+async function requestJson(fetchImpl, url, init, label, allowedStatuses = [200]) {
+  let response;
+  try {
+    response = await fetchImpl(url, {
+      ...init,
+      signal: init?.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch {
+    throw new Error(`${label} request failed because the endpoint was unreachable or timed out.`);
+  }
+
+  let body = null;
+  if (response.status !== 204) {
+    try {
+      body = await response.json();
+    } catch {
+      body = null;
+    }
+  }
+  if (!allowedStatuses.includes(response.status)) {
+    throw new Error(`${label} returned HTTP ${response.status}.`);
+  }
+  return { status: response.status, body, headers: response.headers };
+}
+
+function serviceHeaders(serviceRoleKey) {
+  return {
+    apikey: serviceRoleKey,
+    Authorization: `Bearer ${serviceRoleKey}`,
+    "Content-Type": "application/json",
+  };
+}
+
+async function createDisposableUser(fetchImpl, config, label) {
+  const email = `brain-drain-auth-smoke+${randomUUID()}@example.com`;
+  const password = randomBytes(36).toString("base64url");
+  const created = await requestJson(
+    fetchImpl,
+    `${config.supabaseUrl}/auth/v1/admin/users`,
+    {
+      method: "POST",
+      headers: serviceHeaders(config.serviceRoleKey),
+      body: JSON.stringify({
+        email,
+        password,
+        email_confirm: true,
+        user_metadata: { display_name: `Staging Auth Smoke ${label}` },
+      }),
+    },
+    `Create disposable account ${label}`,
+    [200, 201],
+  );
+  const user = created.body?.user ?? created.body;
+  assert(user && typeof user.id === "string" && UUID_PATTERN.test(user.id),
+    `Supabase did not return a valid user ID for account ${label}.`);
+  return { id: user.id, email, password, accessToken: null, label };
+}
+
+async function signInDisposableUser(fetchImpl, config, account) {
+  const result = await requestJson(
+    fetchImpl,
+    `${config.supabaseUrl}/auth/v1/token?grant_type=password`,
+    {
+      method: "POST",
+      headers: {
+        apikey: config.publishableKey,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ email: account.email, password: account.password }),
+    },
+    `Sign in disposable account ${account.label}`,
+  );
+  const sessionUser = result.body?.user;
+  assert(typeof result.body?.access_token === "string" && sessionUser?.id === account.id,
+    `Supabase returned an invalid session for account ${account.label}.`);
+  account.accessToken = result.body.access_token;
+}
+
+async function apiRequest(fetchImpl, config, path, { token, method = "GET", body } = {}, label, statuses = [200]) {
+  const headers = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  return requestJson(
+    fetchImpl,
+    `${config.apiBaseUrl}${path}`,
+    {
+      method,
+      headers,
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    },
+    label,
+    statuses,
+  );
+}
+
+async function cleanupDisposableUser(fetchImpl, config, account) {
+  const failures = [];
+  const profileUrl = new URL("/rest/v1/profiles", config.supabaseUrl);
+  profileUrl.searchParams.set("id", `eq.${account.id}`);
+
+  try {
+    await requestJson(
+      fetchImpl,
+      profileUrl,
+      { method: "DELETE", headers: serviceHeaders(config.serviceRoleKey) },
+      `Remove profile for account ${account.label}`,
+      [200, 204],
+    );
+  } catch {
+    failures.push(`profile cleanup failed for account ${account.label}`);
+  }
+
+  if (account.accessToken) {
+    try {
+      await requestJson(
+        fetchImpl,
+        `${config.supabaseUrl}/auth/v1/logout?scope=global`,
+        {
+          method: "POST",
+          headers: {
+            apikey: config.publishableKey,
+            Authorization: `Bearer ${account.accessToken}`,
+          },
+        },
+        `Revoke sessions for account ${account.label}`,
+        [200, 204],
+      );
+    } catch {
+      failures.push(`session revocation failed for account ${account.label}`);
+    }
+  }
+
+  try {
+    await requestJson(
+      fetchImpl,
+      `${config.supabaseUrl}/auth/v1/admin/users/${encodeURIComponent(account.id)}`,
+      { method: "DELETE", headers: serviceHeaders(config.serviceRoleKey) },
+      `Delete disposable account ${account.label}`,
+      [200, 204],
+    );
+  } catch {
+    failures.push(`Auth user cleanup failed for account ${account.label}`);
+  }
+  return failures;
+}
+
+export async function runStagingAuthSmoke({
+  env = process.env,
+  fetchImpl = globalThis.fetch,
+  log = (message) => console.log(message),
+} = {}) {
+  const config = validateStagingConfig(env);
+  assert(typeof fetchImpl === "function", "A fetch implementation is required.");
+  const accounts = [];
+  let testFailure = null;
+  let cleanupFailures = [];
+
+  try {
+    const accountA = await createDisposableUser(fetchImpl, config, "A");
+    accounts.push(accountA);
+    const accountB = await createDisposableUser(fetchImpl, config, "B");
+    accounts.push(accountB);
+    assert(accountA.id !== accountB.id, "Supabase returned the same ID for both disposable accounts.");
+
+    await Promise.all(accounts.map((account) => signInDisposableUser(fetchImpl, config, account)));
+
+    const [meA, meB] = await Promise.all([
+      apiRequest(fetchImpl, config, "/api/me", { token: accountA.accessToken }, "Resolve account A"),
+      apiRequest(fetchImpl, config, "/api/me", { token: accountB.accessToken }, "Resolve account B"),
+    ]);
+    assert(meA.body?.uid === accountA.id && meA.body?.mapped === true,
+      "Account A did not resolve to its own Supabase UUID.");
+    assert(meB.body?.uid === accountB.id && meB.body?.mapped === true,
+      "Account B did not resolve to its own Supabase UUID.");
+    assert(meA.headers.get("cache-control")?.includes("no-store"),
+      "The account identity response is missing Cache-Control: no-store.");
+
+    const [profileA, profileB] = await Promise.all([
+      apiRequest(fetchImpl, config, "/api/me/profile", { token: accountA.accessToken }, "Read account A profile"),
+      apiRequest(fetchImpl, config, "/api/me/profile", { token: accountB.accessToken }, "Read account B profile"),
+    ]);
+    assert(profileA.body?.profile?.id === accountA.id, "Account A received a profile owned by another account.");
+    assert(profileB.body?.profile?.id === accountB.id, "Account B received a profile owned by another account.");
+    const originalBDisplayName = profileB.body.profile.displayName;
+
+    const changedName = `Staging Smoke A ${randomUUID().slice(0, 8)}`;
+    const updatedA = await apiRequest(
+      fetchImpl,
+      config,
+      "/api/me/profile",
+      { token: accountA.accessToken, method: "PATCH", body: { displayName: changedName } },
+      "Update account A profile",
+    );
+    assert(updatedA.body?.profile?.id === accountA.id && updatedA.body?.profile?.displayName === changedName,
+      "Account A profile update was not saved to account A.");
+
+    await apiRequest(
+      fetchImpl,
+      config,
+      "/api/me/profile",
+      { token: accountA.accessToken, method: "PATCH", body: { id: accountB.id, displayName: "Cross-account overwrite" } },
+      "Reject account A identity override",
+      [400],
+    );
+    const unchangedB = await apiRequest(
+      fetchImpl,
+      config,
+      "/api/me/profile",
+      { token: accountB.accessToken },
+      "Re-read account B profile",
+    );
+    assert(unchangedB.body?.profile?.id === accountB.id &&
+      unchangedB.body?.profile?.displayName === originalBDisplayName,
+    "Account A was able to alter account B's profile.");
+
+    await apiRequest(fetchImpl, config, "/api/me", {}, "Reject missing API token", [401]);
+    await apiRequest(
+      fetchImpl,
+      config,
+      "/api/me",
+      { token: config.serviceRoleKey },
+      "Reject service-role key as a user session",
+      [401],
+    );
+    await apiRequest(
+      fetchImpl,
+      config,
+      "/api/me",
+      { token: config.publishableKey },
+      "Reject publishable key as a user session",
+      [401],
+    );
+
+    log("PASS: two independent Supabase sessions resolve to their own API UUIDs.");
+    log("PASS: profile writes remain caller-owned; cross-account identity override is rejected.");
+    log("PASS: missing, publishable and service-role credentials are not accepted as user sessions.");
+  } catch (error) {
+    testFailure = error instanceof Error ? error : new Error("Staging Auth smoke test failed.");
+  } finally {
+    for (const account of [...accounts].reverse()) {
+      cleanupFailures.push(...await cleanupDisposableUser(fetchImpl, config, account));
+    }
+  }
+
+  if (cleanupFailures.length) {
+    const detail = cleanupFailures.join("; ");
+    throw new Error(testFailure
+      ? `${testFailure.message} Cleanup also failed: ${detail}.`
+      : `Staging Auth smoke test completed but cleanup failed: ${detail}.`);
+  }
+  if (testFailure) throw testFailure;
+  log("PASS: both disposable Auth users and their profiles were removed; sessions were revoked.");
+  return { createdUsers: 2, cleanedUsers: 2 };
+}
+
+const isDirectRun = process.argv[1] &&
+  pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
+if (isDirectRun) {
+  runStagingAuthSmoke().then(() => {
+    console.log("Staging Auth acceptance smoke completed.");
+  }).catch((error) => {
+    console.error(error instanceof Error ? error.message : "Staging Auth acceptance smoke failed.");
+    process.exitCode = 1;
+  });
+}
