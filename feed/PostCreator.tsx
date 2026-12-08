@@ -17,8 +17,6 @@ import {
   CalendarPlus,
   Image as ImageIcon,
   BrainCircuit,
-  Hash,
-  Plus,
   X,
   CircleHelp,
   MessageSquare,
@@ -92,7 +90,6 @@ export interface QuestionTarget {
   communityId?: string;
   communityName?: string;
   topicId?: string;
-  topicName?: string;
   createdAt?: number;
   answerCount?: number;
 }
@@ -116,7 +113,6 @@ const DEFAULT_COMMUNITY_QUESTIONS: QuestionTarget[] = [
     details: "Looking for practical mental models on when to use reducer patterns, directed graphs, vs standard local hooks.",
     authorName: "Alex Rivera",
     communityName: "React / Frontend",
-    topicName: "React",
     topicId: "t3",
     createdAt: Date.now() - 7200000,
     answerCount: 4,
@@ -127,7 +123,6 @@ const DEFAULT_COMMUNITY_QUESTIONS: QuestionTarget[] = [
     details: "In diagnostic scenarios where multiple symptoms co-occur with confounding factors, how do you verify causal pathways?",
     authorName: "Dr. Sarah Chen",
     communityName: "Medical Diagnosis",
-    topicName: "Philosophy",
     topicId: "t2",
     createdAt: Date.now() - 14400000,
     answerCount: 2,
@@ -138,7 +133,6 @@ const DEFAULT_COMMUNITY_QUESTIONS: QuestionTarget[] = [
     details: "Focusing on feedback loops, reward hacking, and cascading failure containment strategies.",
     authorName: "Elena Rostova",
     communityName: "AI Safety",
-    topicName: "Engineering",
     topicId: "t1",
     createdAt: Date.now() - 28800000,
     answerCount: 6,
@@ -149,7 +143,6 @@ const DEFAULT_COMMUNITY_QUESTIONS: QuestionTarget[] = [
     details: "Comparing Bayesian updating, weighted epistemic confidence scores, and minimax regret models.",
     authorName: "Marcus Vance",
     communityName: "Philosophy",
-    topicName: "Philosophy",
     topicId: "t2",
     createdAt: Date.now() - 43200000,
     answerCount: 1,
@@ -160,7 +153,6 @@ const DEFAULT_COMMUNITY_QUESTIONS: QuestionTarget[] = [
     details: "Techniques for converging nodes, state tracking flags, and emotional illusion of choice without infinite work.",
     authorName: "Kai Takahashi",
     communityName: "Game Dev",
-    topicName: "Engineering",
     topicId: "t1",
     createdAt: Date.now() - 86400000,
     answerCount: 3,
@@ -194,7 +186,6 @@ export function PostCreator({
   const [postTags, setPostTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState("");
   const [questionDetails, setQuestionDetails] = useState("");
-  const [selectedTopicId, setSelectedTopicId] = useState("");
   const [selectedCommunityId, setSelectedCommunityId] = useState("");
   const [mediaUrls, setMediaUrls] = useState<string[]>([]);
   const [attachedBrainId, setAttachedBrainId] = useState<string | null>(null);
@@ -282,7 +273,6 @@ export function PostCreator({
     setPostTags([]);
     setTagInput("");
     setQuestionDetails("");
-    setSelectedTopicId("");
     setSelectedCommunityId("");
     setPostType("post");
     setMediaUrls([]);
@@ -305,7 +295,7 @@ export function PostCreator({
       content, title: postTitle, tags: postTags, details: questionDetails,
       media: mediaUrls, noteAttachments, brainId: attachedBrainId, isEventMode,
       eventTitle, eventDate, eventTime, eventLocation, depositType, depositFields,
-      pendingTag: tagInput, topicId: selectedTopicId, communityId: selectedCommunityId,
+      pendingTag: tagInput, communityId: selectedCommunityId,
       questionId: selectedQuestion?.id, editPolicy,
     });
     if (hasUnsavedContent && !isPublishing && !window.confirm(
@@ -406,7 +396,7 @@ export function PostCreator({
         id: crypto.randomUUID(),
         userId: currentUserId,
         authorName: currentDisplayName,
-        topicId: selectedTopicId || topics[0]?.id || "general",
+        topicId: topics[0]?.id || "general",
         content: trimmedContent,
         postType: "question",
         questionDetails: questionDetails.trim() || undefined,
@@ -440,7 +430,7 @@ export function PostCreator({
         id: crypto.randomUUID(),
         userId: currentUserId,
         authorName: currentDisplayName,
-        topicId: selectedQuestion?.topicId || selectedTopicId || topics[0]?.id || "general",
+        topicId: selectedQuestion?.topicId || topics[0]?.id || "general",
         content: trimmedContent,
         postType: "answer",
         answeredPostId: selectedQuestion?.id,
@@ -477,7 +467,7 @@ export function PostCreator({
         id: crypto.randomUUID(),
         userId: currentUserId,
         authorName: currentDisplayName,
-        topicId: selectedTopicId || topics[0]?.id || "general",
+        topicId: topics[0]?.id || "general",
         content: trimmedContent || "Note",
         postType: "note",
         noteAttachments: validAttachments,
@@ -512,7 +502,7 @@ export function PostCreator({
       id: crypto.randomUUID(),
       userId: currentUserId,
       authorName: currentDisplayName,
-      topicId: selectedTopicId || topics[0]?.id || "general",
+      topicId: topics[0]?.id || "general",
       title: postTitle.trim() || undefined,
       tags: postTags.length > 0 ? postTags : undefined,
       content: trimmedContent || (event ? `Join us for ${event.title}.` : ""),
@@ -722,50 +712,27 @@ export function PostCreator({
                   </div>
                 </div>
 
-                {/* Target Community & Topic Selector (Reddit flair / subreddit style) */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="question-community" className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
-                      <Users className="w-3.5 h-3.5" /> Target Community
-                    </Label>
-                    <Select
-                      value={selectedCommunityId || "general"}
-                      onValueChange={(val) => setSelectedCommunityId(val === "general" ? "" : val)}
-                    >
-                      <SelectTrigger id="question-community" className="h-9 text-xs rounded-xl border-border/60 bg-muted/20">
-                        <SelectValue placeholder="Select a community" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="general">🌍 General (All Communities)</SelectItem>
-                        {communities.map((c) => (
-                          <SelectItem key={c.id} value={c.id}>
-                            c/{c.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="question-topic" className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
-                      <Hash className="w-3.5 h-3.5" /> Topic Tag
-                    </Label>
-                    <Select
-                      value={selectedTopicId || topics[0]?.id || ""}
-                      onValueChange={(val) => setSelectedTopicId(val)}
-                    >
-                      <SelectTrigger id="question-topic" className="h-9 text-xs rounded-xl border-border/60 bg-muted/20">
-                        <SelectValue placeholder="Choose a topic" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {topics.map((t) => (
-                          <SelectItem key={t.id} value={t.id}>
-                            #{t.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                {/* Questions are published into a Circle; legacy topic IDs stay internal for older feed records. */}
+                <div className="space-y-1.5 max-w-md">
+                  <Label htmlFor="question-community" className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5" /> Target Circle
+                  </Label>
+                  <Select
+                    value={selectedCommunityId || "general"}
+                    onValueChange={(val) => setSelectedCommunityId(val === "general" ? "" : val)}
+                  >
+                    <SelectTrigger id="question-community" className="h-9 text-xs rounded-xl border-border/60 bg-muted/20">
+                      <SelectValue placeholder="Select a Circle" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="general">🌍 General Feed</SelectItem>
+                      {communities.map((c) => (
+                        <SelectItem key={c.id} value={c.id}>
+                          c/{c.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
 
                 {/* Question Title Input */}
@@ -961,7 +928,7 @@ export function PostCreator({
                           id="search-questions-input"
                           value={questionSearchQuery}
                           onChange={(e) => setQuestionSearchQuery(e.target.value)}
-                          placeholder="Search questions or topics..."
+                          placeholder="Search questions or Circles..."
                           className="pl-9 h-9 text-xs bg-muted/20 border-border/60 rounded-xl"
                         />
                       </div>
@@ -1028,9 +995,6 @@ export function PostCreator({
                                   <Badge variant="secondary" className="bg-sky-500/10 text-sky-600 dark:text-sky-400 border-none text-[10px] font-semibold h-4.5 px-2 rounded-full">
                                     c/{q.communityName}
                                   </Badge>
-                                )}
-                                {q.topicName && (
-                                  <span className="text-[11px] text-muted-foreground font-medium">#{q.topicName}</span>
                                 )}
                                 <span className="text-[11px] text-muted-foreground/60">• Asked by {q.authorName || "Community Member"}</span>
                               </div>
@@ -1301,53 +1265,26 @@ export function PostCreator({
               <div id="standard-post-section" className="space-y-4 animate-in fade-in duration-200">
                 {/* Reddit Style Post Format */}
                 
-                {/* 1. Community Selection + B: Recent circles shortcut */}
-                <div className="flex items-center justify-between mb-2 gap-2">
-                  <div className="flex-1 min-w-0">
-                    <Select
-                      value={selectedCommunityId || "general"}
-                      onValueChange={(val) => setSelectedCommunityId(val === "general" ? "" : val)}
-                    >
-                      <SelectTrigger id="post-community" className="h-10 text-sm font-semibold rounded-full border-border/60 bg-muted/20 hover:bg-muted/40 transition-colors w-full focus:ring-0">
-                        <SelectValue placeholder="Choose a community" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="general" className="font-semibold">
-                          <span className="flex items-center gap-2"><Users className="w-4 h-4 text-muted-foreground"/> 🌍 General Feed</span>
+                {/* 1. Circle selection — topic IDs stay hidden legacy metadata for older records. */}
+                <div className="mb-2 max-w-md">
+                  <Select
+                    value={selectedCommunityId || "general"}
+                    onValueChange={(val) => setSelectedCommunityId(val === "general" ? "" : val)}
+                  >
+                    <SelectTrigger id="post-community" className="h-10 text-sm font-semibold rounded-full border-border/60 bg-muted/20 hover:bg-muted/40 transition-colors w-full focus:ring-0">
+                      <SelectValue placeholder="Choose a Circle" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="general" className="font-semibold">
+                        <span className="flex items-center gap-2"><Users className="w-4 h-4 text-muted-foreground"/> 🌍 General Feed</span>
+                      </SelectItem>
+                      {communities.map((c) => (
+                        <SelectItem key={c.id} value={c.id} className="font-semibold">
+                          c/{c.name}
                         </SelectItem>
-                        {communities.map((c) => (
-                          <SelectItem key={c.id} value={c.id} className="font-semibold">
-                            c/{c.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  
-                  {/* Small topic selector if needed */}
-                  <div className="w-[140px] flex items-center gap-1">
-                    <Select value={selectedTopicId || topics[0]?.id || ""} onValueChange={(val) => setSelectedTopicId(val)}>
-                      <SelectTrigger className="h-8 text-xs rounded-full border-none bg-transparent hover:bg-muted/30 focus:ring-0 flex-1">
-                        <SelectValue placeholder="Topic" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {topics.map((t) => (
-                          <SelectItem key={t.id} value={t.id}>#{t.name}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <Button type="button" variant="ghost" size="icon" aria-label="Cancel" className="h-7 w-7 rounded-full bg-muted/40 text-muted-foreground hover:bg-muted/60" onClick={() => {
-                        const newTopic = prompt("Enter custom topic name (without #):");
-                        if (newTopic && newTopic.trim()) {
-                            // Add handling for custom topics if the parent allows, otherwise just select it locally if supported
-                            // For UI preview, we just show a toast or alert since topic creation is usually complex
-                            // Here, we can spoof it by adding it to tags
-                            setPostTags(prev => prev.includes(newTopic) ? prev : [...prev, newTopic.trim()]);
-                        }
-                    }}>
-                      <Plus className="w-3.5 h-3.5" />
-                    </Button>
-                  </div>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
 
                 {/* 2. Title Input */}
