@@ -13,10 +13,10 @@ import { getAuthToken } from "@/lib/auth-token";
  * from fully signed-in users, returned 401 and dead-ended onboarding with
  * "Please sign in to continue."
  *
- * The token is attached per-module (not globally in api-client) so guest
- * traffic never loads the firebase-auth chunk: getAuthToken() resolves to
- * null for guests, and the heavy SDK import only happens inside the
- * signed-in flows that actually need it.
+ * The bearer token comes from the active Supabase Auth session and is
+ * attached only to these protected community endpoints. Guests have no
+ * session, so getAuthToken() returns null without importing a second identity
+ * provider or inventing an account mapping.
  */
 async function withAuth(options?: RequestOptions): Promise<RequestOptions> {
   const token = await getAuthToken();
@@ -27,7 +27,7 @@ async function withAuth(options?: RequestOptions): Promise<RequestOptions> {
   };
 }
 
-/** `api`, but every request carries the signed-in user's Firebase token. */
+/** `api`, but every request carries the signed-in user's Supabase Auth access token. */
 const authedApi = {
   get: <T>(path: string, options?: RequestOptions) =>
     withAuth(options).then((o) => api.get<T>(path, o)),

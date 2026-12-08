@@ -122,7 +122,7 @@ async function getOrCreateProfile(req: Request): Promise<ProfileRow> {
   return profile;
 }
 
-// Only expose the caller's mapped UUID; never derive one from a Firebase UID.
+// Only expose the verified Supabase Auth UUID bound to this request.
 router.get("/me", (_req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
   next();
@@ -130,8 +130,8 @@ router.get("/me", (_req, res, next) => {
   res.json({ uid: req.mappedUserId, mapped: true });
 });
 
-// User data belongs in Supabase. Firebase is used here only to authenticate
-// the request; the verified token is mapped to a Supabase UUID before data IO.
+// Supabase Auth verifies the access token; profile reads and writes use the
+// canonical UUID attached to that verified request.
 router.get("/me/profile", (_req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
   next();

@@ -539,9 +539,9 @@ export const idb = {
 
   /**
    * Persist a brain and its nodes as one owner-checked transaction.
-   * The owner is a Firebase identity from the active session, not a UUID
-   * chosen by the caller. Cloud stubs and legacy unowned rows cannot be
-   * silently claimed or overwritten.
+   * The owner must be the UUID from the verified current Supabase Auth
+   * session; callers must not accept it from user input. Cloud stubs and
+   * legacy unowned rows cannot be silently claimed or overwritten.
    */
   async saveBrainWithNodes(
     brain: { id: string; localOwnerId?: string; __cloudMetadataOnly?: boolean },

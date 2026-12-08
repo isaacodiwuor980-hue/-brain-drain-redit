@@ -806,7 +806,7 @@ export interface Story {
   createdAt: number;
   expiresAt: number;
   isViewed?: boolean;
-  /** Set by the trusted shared-Stories API; never inferred from a Firebase UID. */
+  /** Set by the trusted shared-Stories API; never inferred from an unverified external identity. */
   isOwn?: boolean;
   /**
    * Optional attachments for notes — pictures, files, or HTML snippets.
