@@ -65,7 +65,8 @@ describe("home feed discovery placement", () => {
   it("prefills Circle search when opened from a search result", () => {
     const source = readFileSync(new URL("../pages/CommunityPage.tsx", import.meta.url), "utf8");
     expect(source).toContain("const routeSearch = useSearch()");
-    expect(source).toContain('setSearch(params.get("q") ?? "")');
+    expect(source).toContain('const routeQuery = routeParams.get("q") ?? ""');
+    expect(source).toContain("searchDraft?.routeSearch === routeSearch ? searchDraft.value : routeQuery");
   });
 
 });
