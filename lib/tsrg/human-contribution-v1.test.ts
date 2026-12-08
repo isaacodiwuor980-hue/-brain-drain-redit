@@ -138,6 +138,12 @@ describe("offline human-contribution matching", () => {
       ...profile,
       topicInterest: { engineering: 2 },
     })).toThrow(RangeError);
+    expect(() => scoreHumanContributionCandidate(candidate("bad"), {
+      ...profile,
+      topicInterest: [] as unknown as Record<string, number>,
+    })).toThrow(RangeError);
+    expect(() => scoreHumanContributionCandidate(candidate("bad"), profile, null as never))
+      .toThrow(RangeError);
     expect(() => scoreHumanContributionCandidates(
       [candidate("duplicate"), candidate("duplicate")],
       profile,
