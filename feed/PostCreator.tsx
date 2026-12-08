@@ -98,7 +98,6 @@ interface PostCreatorProps {
   isOpen: boolean;
   onClose: () => void;
   onPostCreated: (post: Post) => Promise<void>;
-  topics: { id: string; name: string }[];
   communities?: CommunityOption[];
   postType?: PostType;
   existingQuestions?: QuestionTarget[];
@@ -163,7 +162,6 @@ export function PostCreator({
   isOpen,
   onClose,
   onPostCreated,
-  topics,
   communities = [],
   postType: initialPostType = "post",
   existingQuestions = [],
@@ -396,7 +394,7 @@ export function PostCreator({
         id: crypto.randomUUID(),
         userId: currentUserId,
         authorName: currentDisplayName,
-        topicId: topics[0]?.id || "general",
+        topicId: "general",
         content: trimmedContent,
         postType: "question",
         questionDetails: questionDetails.trim() || undefined,
@@ -430,7 +428,7 @@ export function PostCreator({
         id: crypto.randomUUID(),
         userId: currentUserId,
         authorName: currentDisplayName,
-        topicId: selectedQuestion?.topicId || topics[0]?.id || "general",
+        topicId: selectedQuestion?.topicId || "general",
         content: trimmedContent,
         postType: "answer",
         answeredPostId: selectedQuestion?.id,
@@ -468,7 +466,7 @@ export function PostCreator({
         id: crypto.randomUUID(),
         userId: currentUserId,
         authorName: currentDisplayName,
-        topicId: topics[0]?.id || "general",
+        topicId: "general",
         communityId: community?.id || undefined,
         communityName: community?.name || undefined,
         content: trimmedContent || "Note",
@@ -505,7 +503,7 @@ export function PostCreator({
       id: crypto.randomUUID(),
       userId: currentUserId,
       authorName: currentDisplayName,
-      topicId: topics[0]?.id || "general",
+      topicId: "general",
       title: postTitle.trim() || undefined,
       tags: postTags.length > 0 ? postTags : undefined,
       content: trimmedContent || (event ? `Join us for ${event.title}.` : ""),
