@@ -1,4 +1,4 @@
-# Release verification — 7 December 2026
+# Release verification — 8 December 2026
 
 ## Decision
 
@@ -10,7 +10,7 @@ This is the current release-status source of truth. Older audit documents remain
 
 - Actual GitHub default branch: `arena/7af7488e-brain-drain-redit` (not `main`).
 - Default-branch head before this documentation update: `fe00b7d2e5f4b6f05dd52fd287daba1109e9c9fb`.
-- PRs #18–#27 are merged into the actual default branch, covering Supabase Auth-only integration, release verification, Settings/Circles discovery, Story cleanup, Circle-first navigation and the General compatibility classification.
+- PRs #18, #19, #20, #21, #22, #24 and #27 are merged into the actual default branch, covering Supabase Auth-only integration, release verification, Settings/Circles discovery, Story cleanup, Circle-first navigation and the General compatibility classification.
 - PR #19 CI run [47841470698](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/47841470698): lint, typecheck, unit/integration tests, dependency audit, production build, Chromium/Firefox/WebKit E2E and Docker build/runtime smoke all passed. Deployment was skipped.
 - PR #20 CI run [47842690950](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/47842690950): lint, typecheck, unit/integration tests, dependency audit, production build, Chromium/Firefox/WebKit E2E and Docker build/runtime smoke all passed. Deployment was skipped.
 - PR #22 exact-head CI run [48018655357](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/48018655357) passed lint, typecheck, tests, dependency audit, production build, Docker smoke and Chromium/Firefox/WebKit E2E; staging deployment was skipped. PR #27 exact-head CI run [48022495087](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/48022495087) passed the same gates; staging deployment was skipped.
@@ -113,7 +113,7 @@ Keep live TSRG disabled. Its current baseline is experimental and does not yet p
 
 ## Merge and branch disposition
 
-- PRs #18 through #27 are merged into the actual default branch. Stale/conflicted duplicate follow-ups #23, #26 and #28 were closed after their release evidence or code changes were incorporated elsewhere.
+- Merged PRs: #18, #19, #20, #21, #22, #24 and #27. PRs #23, #25, #26 and #28 were closed as stale, conflicted or superseded; their required release evidence or code changes are preserved in merged commits or this consolidated release record.
 - Older Firebase social/weighted-voting/Stories/comment branches are divergent and conflict with the Supabase Auth-only architecture. Do not merge them wholesale.
 - `main` is not the default branch and has diverged substantially. Do not merge it wholesale.
 - Keep topic metadata and historical identity SQL until the primary environment has been reconciled.
@@ -126,4 +126,4 @@ Keep live TSRG disabled. Its current baseline is experimental and does not yet p
 4. Confirm deployment origins, secrets, Redis, monitoring, readiness and rollback.
 5. Test and enable one gated feature at a time. Keep TSRG disabled pending independent ranking, safety and fairness evaluation.
 
-**Scope of work recorded here:** PRs #19–#27 merged; Circle-first UI and composer migration complete with shared-Circle delivery still paused; migrations 0065 and 0066 applied to isolated staging only; no primary migration, account deletion, feature activation or production deployment was performed.
+**Scope of work recorded here:** PRs #19, #20, #21, #22, #24 and #27 merged; Circle-first UI and composer migration complete with shared-Circle delivery still paused; migrations 0065 and 0066 applied to isolated staging only; no primary migration, account deletion, feature activation or production deployment was performed.
