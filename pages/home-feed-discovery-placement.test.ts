@@ -80,4 +80,28 @@ describe("home feed discovery placement", () => {
     expect(home).toContain("joinedCircleCount");
   });
 
+  it("uses Circle destinations in every post-composer mode and retains topic IDs only internally", () => {
+    const composer = readFileSync(new URL("../feed/PostCreator.tsx", import.meta.url), "utf8");
+    expect(composer).toContain("Target Circle");
+    expect(composer).toContain('id="question-community"');
+    expect(composer).toContain('id="post-community"');
+    expect(composer).toContain('id="note-community"');
+    expect(composer).not.toContain("Topic Tag");
+    expect(composer).not.toContain("question-topic");
+    expect(composer).not.toContain("selectedTopicId");
+    expect(composer).not.toContain("topicName");
+    expect(composer).toContain('topicId: topics[0]?.id || "general"');
+    expect(composer).toContain('topicId: selectedQuestion?.topicId || topics[0]?.id || "general"');
+  });
+
+  it("renders Circle attribution instead of legacy Topic badges on posts", () => {
+    const card = readFileSync(new URL("../feed/PostCard.tsx", import.meta.url), "utf8");
+    expect(card).toContain("post.communityName");
+    expect(card).toContain("c/{post.communityName}");
+    expect(card).not.toContain("topicName");
+    const home = readFileSync(new URL("./HomeFeed.tsx", import.meta.url), "utf8");
+    expect(home).not.toContain("topicName=");
+    expect(home).toContain("Explore Circles");
+  });
+
 });
