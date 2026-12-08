@@ -31,7 +31,7 @@ The staging project had zero Auth users, Stories, upload-registry rows, cleanup 
 - [x] Existing topic IDs and database relationships preserved as hidden compatibility metadata; new posts use `general` rather than arbitrary first-topic classification.
 - [x] Composer discloses that Circle selection is currently a local label while shared delivery is paused.
 - [x] PR CI run `48018655357` passed lint/typecheck/tests/audit/build, Docker smoke, and Chromium/Firefox/WebKit E2E.
-- [ ] Post-merge default-branch run `48019495764` must complete successfully before the exact merge head is marked CI-green.
+- [x] Post-merge default-branch run `48019495764` passed lint/typecheck/tests/audit/build, Docker smoke and Chromium/Firefox/WebKit E2E; deployment was skipped.
 - [ ] Keep shared-Circle delivery disabled until real two-account membership, content authorization, moderation, and privacy tests pass.
 
 ## 1. Confirm the environment
@@ -82,6 +82,7 @@ For both A and B, test and record sanitized outcomes for:
 - [ ] Identify any already-applied SQL by actual ledger version and object definitions. Never edit/replay an applied migration.
 - [ ] Verify database and Storage backup/recovery coverage. Database backup alone does not include Storage object bytes or all Auth/project settings.
 - [x] Migration 0065_queue_unpublished_story_media_deletes.sql has been reviewed and applied to BRAIN-DRAIN-STAGING only. Ledger version 20261207144120 records name queue_unpublished_story_media_deletes. Post-apply RPC existence and service-role-only EXECUTE grants were verified.
+- [x] Migration 0066_seed_general_legacy_topic_classification.sql is present in the default branch. Staging ledger version 20261208082805 records `seed_general_legacy_topic_classification`; a read-only query verified the single General row and the existing NOT NULL `posts.topic_id` foreign key. Do not replay the already-applied staging migration.
 - [ ] For every proposed migration, record exact SQL, intended objects, lock/availability impact, preconditions, verification queries and recovery plan. Obtain separate explicit approval before applying it.
 
 ## 6. Test features only after their own approval
