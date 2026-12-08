@@ -6,7 +6,7 @@ import { PostSkeleton } from "@/components/feed/PostSkeleton";
 import { FloatingCreateButton } from "@/components/ui/CreateExperienceModal";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
-import { CircleHelp, MessageSquare, PenSquare, BrainCircuit, X } from "lucide-react";
+import { CircleHelp, MessageSquare, PenSquare, BrainCircuit, Users, X } from "lucide-react";
 import { Post, PostType } from "@/lib/types";
 import { useCommunities } from "@/hooks/use-communities";
 import { MomentumWidget } from "@/components/momentum/MomentumWidget";
@@ -99,7 +99,6 @@ export function HomeFeed() {
     [],
   );
 
-  const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
   const [isCreatorOpen, setIsCreatorOpen] = useState(false);
   const [creatorPostType, setCreatorPostType] = useState<PostType>("post");
   const [selectedQuestionForAnswer, setSelectedQuestionForAnswer] = useState<{
@@ -157,13 +156,13 @@ export function HomeFeed() {
       });
   }, [posts, topics, currentDisplayName, currentUserId]);
 
-  // Phase 5 — Cold-start banner state. Shown when user follows <3 topics
-  // and hasn't dismissed it explicitly.
+  // Phase 5 — prompt new users to explore Circles until they have joined a few.
+  const joinedCircleCount = communities.filter((circle) => circle.joinStatus === "member").length;
   const [showColdStartBanner, setShowColdStartBanner] = useState(false);
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- legitimate sync of external storage flag (banner dismissal) + topics.length → banner visibility; refactoring to derived state would change behavior (dismissal is an optimistic local override reset on topics change).
-    setShowColdStartBanner(shouldShowColdStartBanner(topics.length));
-  }, [topics.length]);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- synchronizes the persisted banner-dismissal flag with the active account's joined-Circle count.
+    setShowColdStartBanner(shouldShowColdStartBanner(joinedCircleCount));
+  }, [joinedCircleCount]);
   const handleDismissBanner = () => {
     dismissColdStartBanner();
     setShowColdStartBanner(false);
@@ -173,9 +172,9 @@ export function HomeFeed() {
   const [observerRef, setObserverRef] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- legitimate event-driven reset: reset displayLimit to 5 when the feed mode or selected topic changes; refactoring to derived state would change behavior (displayLimit is user-incremented via IntersectionObserver).
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the progressive reveal window when switching feed mode.
     setDisplayLimit(5);
-  }, [activeFeed, selectedTopicId]);
+  }, [activeFeed]);
 
   const handleFeedChange = (value: string) => {
     triggerHaptic("selection");
@@ -183,15 +182,6 @@ export function HomeFeed() {
     setActiveFeed(nextFeed);
     void trackEvent("feed_mode_selected", { mode: nextFeed });
   };
-
-  const handleTopicSelect = (topicId: string | null) => {
-    triggerHaptic("selection");
-    setSelectedTopicId(topicId);
-    void trackEvent("topic_selected", { topicId: topicId || "all" });
-  };
-
-  // Avoid learning topic preferences from local behavioral events.
-  const recommendedTopics = topics.slice(0, 5);
 
   useEffect(() => {
     if (typeof IntersectionObserver === "undefined") return undefined;
@@ -254,9 +244,9 @@ export function HomeFeed() {
     } catch { /* ignore */ }
     const visiblePosts = hiddenIds.length > 0 ? posts.filter(p => !hiddenIds.includes(p.id)) : posts;
     return serverRanking === "tsrg_live_v1"
-      ? selectRankedHomePosts(visiblePosts, selectedTopicId, postId, displayLimit)
-      : selectChronologicalHomePosts(visiblePosts, selectedTopicId, postId, displayLimit);
-  }, [posts, selectedTopicId, displayLimit, location, serverRanking]);
+      ? selectRankedHomePosts(visiblePosts, null, postId, displayLimit)
+      : selectChronologicalHomePosts(visiblePosts, null, postId, displayLimit);
+  }, [posts, displayLimit, location, serverRanking]);
 
   if (isLoading) {
     // PHASE 1/3 — the old loading state was a wall of skeletons: on Slow 3G
@@ -348,7 +338,7 @@ export function HomeFeed() {
           <div className="flex items-start gap-3">
             <div className="flex-1">
               <p className="text-sm font-medium text-foreground">
-                Browse recent posts and explore topics.
+                Browse recent posts and discover Circles.
               </p>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 Personalized feed ranking is currently unavailable.
@@ -390,11 +380,7 @@ export function HomeFeed() {
 
       </div>
 
-      {/* Topic filter chips removed — the homepage now feels like a
-          coherent expert-system social network rather than an engineering
-          dashboard. The feed logic (selectedTopicId, handleTopicSelect)
-          is preserved for use by the Topics page and deep links; the
-          chips just no longer clutter the home feed. */}
+      {/* Circle discovery is presented below the feed; post topic IDs remain internal classification metadata. */}
 
       <div className="p-4 border-b border-border/40">
         <LiveSessionBanner />
@@ -568,19 +554,32 @@ export function HomeFeed() {
       {posts.length > 0 && (
         <>
           <div className="p-6 border-t border-border/50 bg-muted/20">
-            <h3 className="font-semibold text-lg mb-4">Related Topics</h3>
-            <div className="flex flex-wrap gap-2">
-              {recommendedTopics.map(topic => (
-                <Button
-                  key={topic.id}
-                  variant="outline"
-                  className="rounded-full"
-                  onClick={() => handleTopicSelect(topic.id)}
-                >
-                  #{topic.name}
-                </Button>
-              ))}
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <div>
+                <h3 className="font-semibold text-lg">Explore Circles</h3>
+                <p className="text-xs text-muted-foreground">Find focused spaces around shared interests and work.</p>
+              </div>
+              <Button variant="ghost" size="sm" className="shrink-0" onClick={() => setLocation("/community")}>
+                Browse all
+              </Button>
             </div>
+            {communities.length > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                {communities.slice(0, 5).map((circle) => (
+                  <Button
+                    key={circle.id}
+                    variant="outline"
+                    className="rounded-full gap-2"
+                    onClick={() => setLocation("/community?q=" + encodeURIComponent(circle.name))}
+                  >
+                    <Users className="h-3.5 w-3.5" aria-hidden />
+                    {circle.name}
+                  </Button>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">No Circles are available in this account yet. Browse Circles to explore the current catalogue.</p>
+            )}
           </div>
 
           {/* PHASE 3 — "Neural Framework" used to be a random force-graph of
