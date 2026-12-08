@@ -295,9 +295,10 @@ router.patch(
   },
 );
 
+// Owner-authorized deletion remains available while shared comments are disabled,
+ // so users can exercise erasure rights without reopening reads or writes.
 router.delete(
   "/comments/:commentId",
-  requireSharedComments,
   (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
   requireAuth,
   requireMappedIdentity,
