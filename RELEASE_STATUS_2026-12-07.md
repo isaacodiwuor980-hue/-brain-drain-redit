@@ -9,8 +9,8 @@ This is the current release-status source of truth. Older audit documents remain
 ## Repository and CI state
 
 - Actual GitHub default branch: `arena/7af7488e-brain-drain-redit` (not `main`).
-- Default-branch head before this documentation update: `fe00b7d2e5f4b6f05dd52fd287daba1109e9c9fb`.
-- PRs #18, #19, #20, #21, #22, #24 and #27 are merged into the actual default branch, covering Supabase Auth-only integration, release verification, Settings/Circles discovery, Story cleanup, Circle-first navigation and the General compatibility classification.
+- Current default-branch head after PR #31 merge: `17041c53a2945f0203887592778654b89d503cdd`.
+- PRs #18, #19, #20, #21, #22, #24, #27, #30 and #31 are merged into the actual default branch. PR #30 adds staging-only Supabase ownership smoke coverage; PR #31 closes shared feed reads until the content-privacy model is enforceable.
 - PR #19 CI run [47841470698](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/47841470698): lint, typecheck, unit/integration tests, dependency audit, production build, Chromium/Firefox/WebKit E2E and Docker build/runtime smoke all passed. Deployment was skipped.
 - PR #20 CI run [47842690950](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/47842690950): lint, typecheck, unit/integration tests, dependency audit, production build, Chromium/Firefox/WebKit E2E and Docker build/runtime smoke all passed. Deployment was skipped.
 - PR #22 exact-head CI run [48018655357](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/48018655357) passed lint, typecheck, tests, dependency audit, production build, Docker smoke and Chromium/Firefox/WebKit E2E; staging deployment was skipped. PR #27 exact-head CI run [48022495087](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/48022495087) passed the same gates; staging deployment was skipped.
@@ -136,3 +136,38 @@ Keep live TSRG disabled. Its current baseline is experimental and does not yet p
 5. Test and enable one gated feature at a time. Keep TSRG disabled pending independent ranking, safety and fairness evaluation.
 
 **Scope of work recorded here:** PRs #19, #20, #21, #22, #24 and #27 merged; Circle-first UI and composer migration complete with shared-Circle delivery still paused; migrations 0065 and 0066 applied to isolated staging only; no primary migration, account deletion, feature activation or production deployment was performed.
+
+
+## Follow-up verification — 8 December 2026
+
+### PR #31 — fail-closed shared-feed reads
+
+- PR #31 was merged into the actual default branch on 8 December 2026 at merge commit `17041c53a2945f0203887592778654b89d503cdd`.
+- Its exact-head workflow [48035271985](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/48035271985) passed lint, TypeScript typecheck, unit/integration tests, dependency security audit, production build, Docker build/runtime smoke and Chromium/Firefox/WebKit browser E2E. Staging deployment was skipped.
+- The route-level release interlock is in `api-server/src/routes/feed.ts`: both For You and Following return a non-cacheable `FEATURE_DISABLED` response before any service-role post/graph/reaction query. Environment and database flags cannot override the source interlock.
+- Updated HTTP regression tests verify that the closed gate does not read posts, follows, linked brains, vote/repost rows or moderation aggregates; malformed query/cursor input remains rejected before the gate.
+- Client feed failure and offline paths return no shared feed posts rather than rendering stale cached shared content. Local drafts remain device-local and are not converted to shared feed data.
+- The post-merge default-branch workflow for `17041c53a2945f0203887592778654b89d503cdd` was started as run [48036150089](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/48036150089). Its final result must be checked before treating the merge commit itself as fully re-verified.
+
+### Additional P0 content authorization findings
+
+- **Comments:** `api-server/src/routes/comments.ts` checks the `shared_comments_v1` deployment/database gates, then the GET thread path looks up a post by ID and reads comments using the service-role client. It does not enforce the future post audience/visibility, block, or moderation rules on that parent post. The comment lifecycle SQL functions also check post existence/ownership, not whether a caller is allowed to view that post. Keep `shared_comments_v1` off until parent-post visibility and block/moderation authorization are enforced atomically for reads and writes, with two-account tests.
+- **Stories:** `api-server/src/routes/stories.ts` filters Story reads to public, unexpired rows and rechecks attached Brain publicity, but does not apply blocked-author or a complete moderation eligibility filter. Keep `shared_stories_v1` off until those controls and real media-cleanup execution are verified. The staging cleanup workflow had no successful execution at the last audit; required secrets/variables could not be independently inspected.
+- **Weighted reactions:** `api-server/src/routes/vote-state-v2.ts` requires a valid Supabase Auth identity, recent authentication for writes, server feature flags, and uses revisioned idempotent RPCs. The database RPC verifies that a target row exists, but does not itself prove the caller is permitted to view that post/comment under the pending visibility/block/moderation policy. Keep `weighted_votes_v2` off until target visibility is enforced in the same transaction and cross-account tests prove a user cannot vote on a private, blocked, removed or moderated target.
+- These are gated release blockers, not evidence that the currently inspected staging project exposed those features: all inspected shared-content, Following, and weighted-vote feature flags remain false. Do not enable them by turning on only the environment or database flag.
+- Do not enable shared posts, comments, Stories, Following, weighted reactions or live TSRG merely because CI is green. CI validates repository behavior under synthetic tests; it does not replace live Supabase schema/account/Storage/deployment acceptance.
+
+### Branch consolidation review
+
+- The active default branch remains `arena/7af7488e-brain-drain-redit`; `main` is not the repository default.
+- `work/supabase-auth-only-2026-12-07` and `work/supabase-backend-release-fixes-2026-12-04` are behind the active default with no unique commits to merge.
+- `work/supabase-auth-voting-tsrg` is heavily diverged from the active default (100 commits ahead reported and 794 behind; compare response capped at 100 commits) and includes legacy Firebase-era changes. Do not merge it wholesale. Its Supabase Auth migration and current weighted-reaction code have already been integrated through later reviewed PRs.
+- `main` is also heavily diverged (10 commits ahead and 1,392 behind in the compare result) and must not be merged wholesale into the active default.
+- PR #1 remains open against stale `main` and only adds a workflow that calls `./gradlew assembleDebug`. The active default contains no Gradle wrapper, Android project, Android manifest or Capacitor Android project; this PR does not currently produce an APK and is not merge-ready.
+- Preserve closed/old branches for traceability. No branch deletion or wholesale merge was performed.
+
+### Current release disposition
+
+- PR #31 is merged, but no staging or production deployment was performed.
+- No primary Supabase database migration, destructive schema operation, Auth-user deletion, feature activation or production data change was performed.
+- Production readiness remains blocked by real two-account staging authorization evidence, safe parent/author visibility and block/moderation authorization across every shared-content endpoint, primary-project schema reconciliation, backup/restore rehearsal, successful Story-media cleanup execution, and deployment/operations verification.
