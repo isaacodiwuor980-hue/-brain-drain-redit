@@ -89,7 +89,6 @@ export interface QuestionTarget {
   authorAvatar?: string;
   communityId?: string;
   communityName?: string;
-  topicId?: string;
   createdAt?: number;
   answerCount?: number;
 }
@@ -112,7 +111,6 @@ const DEFAULT_COMMUNITY_QUESTIONS: QuestionTarget[] = [
     details: "Looking for practical mental models on when to use reducer patterns, directed graphs, vs standard local hooks.",
     authorName: "Alex Rivera",
     communityName: "React / Frontend",
-    topicId: "t3",
     createdAt: Date.now() - 7200000,
     answerCount: 4,
   },
@@ -122,7 +120,6 @@ const DEFAULT_COMMUNITY_QUESTIONS: QuestionTarget[] = [
     details: "In diagnostic scenarios where multiple symptoms co-occur with confounding factors, how do you verify causal pathways?",
     authorName: "Dr. Sarah Chen",
     communityName: "Medical Diagnosis",
-    topicId: "t2",
     createdAt: Date.now() - 14400000,
     answerCount: 2,
   },
@@ -132,7 +129,6 @@ const DEFAULT_COMMUNITY_QUESTIONS: QuestionTarget[] = [
     details: "Focusing on feedback loops, reward hacking, and cascading failure containment strategies.",
     authorName: "Elena Rostova",
     communityName: "AI Safety",
-    topicId: "t1",
     createdAt: Date.now() - 28800000,
     answerCount: 6,
   },
@@ -142,7 +138,6 @@ const DEFAULT_COMMUNITY_QUESTIONS: QuestionTarget[] = [
     details: "Comparing Bayesian updating, weighted epistemic confidence scores, and minimax regret models.",
     authorName: "Marcus Vance",
     communityName: "Philosophy",
-    topicId: "t2",
     createdAt: Date.now() - 43200000,
     answerCount: 1,
   },
@@ -152,7 +147,6 @@ const DEFAULT_COMMUNITY_QUESTIONS: QuestionTarget[] = [
     details: "Techniques for converging nodes, state tracking flags, and emotional illusion of choice without infinite work.",
     authorName: "Kai Takahashi",
     communityName: "Game Dev",
-    topicId: "t1",
     createdAt: Date.now() - 86400000,
     answerCount: 3,
   },
@@ -428,7 +422,7 @@ export function PostCreator({
         id: crypto.randomUUID(),
         userId: currentUserId,
         authorName: currentDisplayName,
-        topicId: selectedQuestion?.topicId || "general",
+        topicId: "general",
         content: trimmedContent,
         postType: "answer",
         answeredPostId: selectedQuestion?.id,
