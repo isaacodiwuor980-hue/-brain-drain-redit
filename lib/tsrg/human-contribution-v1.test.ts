@@ -90,6 +90,19 @@ describe("offline human-contribution matching", () => {
     expect(result.components.routineFit).toBe(0.5);
   });
 
+  it("does not read a stored routine preference after personalization is disabled", () => {
+    const optedOutContext = {
+      get userSelectedRoutineFit() {
+        throw new Error("must not read routine preference");
+      },
+    } as never;
+    const result = scoreHumanContributionCandidate(candidate("routine-opted-out"), {
+      ...profile,
+      personalizationEnabled: false,
+    }, optedOutContext);
+    expect(result.components.routineFit).toBe(0.5);
+  });
+
   it("keeps quality and unresolved need as independent useful signals", () => {
     const highQuality = candidate("quality", {
       signals: {
