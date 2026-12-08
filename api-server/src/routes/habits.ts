@@ -184,74 +184,78 @@ router.get("/v1/habits/:id", optionalAuth, async (req, res) => {
     return;
   }
   if (!supabase.isConfigured()) {
-    res.set("Cache-Control", "no-store").status(503).json({ error: "Habit storage unavailable" });
+    res.status(503).json({ error: "Habit storage unavailable" });
     return;
   }
+
   try {
+    // Resolve private owner detail first, using both the requested ID and the
+    // mapped owner UUID in the service-role query. This never scans a private
+    // record belonging to another user.
+    if (req.auth?.uid) {
+      let owner: string | null;
+      try {
+        owner = await mappedOwner(req.auth.uid);
+      } catch {
+        res.status(503).json({ error: "Identity service unavailable" });
+        return;
+      }
+      if (owner) {
+        const ownedRows = await supabase.get<HabitRow>("habits", {
+          select: "id,new_routine,anchor_habit,timing,reward,topic,milestone_id,mission_id,completion_log,target_streak,author_name,author_id,status,reviewer_id,published_at,created_at,updated_at",
+          filters: { id: "eq." + id, author_id: "eq." + owner },
+          limit: 1,
+        });
+        const owned = ownedRows[0];
+        if (owned && owned.status !== "published") {
+          res.json({
+            id: owned.id,
+            new_routine: owned.new_routine,
+            anchor_habit: owned.anchor_habit,
+            timing: owned.timing,
+            reward: owned.reward,
+            topic: owned.topic,
+            milestone_id: owned.milestone_id,
+            mission_id: owned.mission_id,
+            completion_log: owned.completion_log,
+            target_streak: owned.target_streak,
+            author_name: owned.author_name,
+            status: owned.status,
+            created_at: owned.created_at,
+            updated_at: owned.updated_at,
+          });
+          return;
+        }
+      }
+    }
+
+    // Public published records are not queried while the source-owned,
+    // environment and database gates are closed.
+    if (!CONTENT_RELEASE_GATES.sharedHabits || !config.features.sharedHabitsEnabled) {
+      res.status(404).json({ error: "Shared habits are disabled", code: "FEATURE_DISABLED" });
+      return;
+    }
+    const flag = await supabase.getOne<{ enabled: boolean }>("server_feature_flags", {
+      select: "enabled",
+      filters: { name: "eq.shared_habits_v1" },
+    });
+    if (flag?.enabled !== true) {
+      res.status(404).json({ error: "Shared habits are disabled", code: "FEATURE_DISABLED" });
+      return;
+    }
     const rows = await supabase.get<HabitRow>("habits", {
-      select: "id,new_routine,anchor_habit,timing,reward,topic,milestone_id,mission_id,completion_log,target_streak,author_name,author_id,status,reviewer_id,published_at,created_at,updated_at",
-      filters: { id: "eq." + id },
+      select: "id,new_routine,anchor_habit,timing,reward,topic,target_streak,author_name,status,created_at",
+      filters: { id: "eq." + id, status: "eq.published" },
       limit: 1,
     });
-    const habit = rows[0];
-    if (!habit) {
+    const published = rows[0];
+    if (!published || published.status !== "published") {
       res.status(404).json({ error: "Habit not found" });
       return;
     }
-    if (habit.status === "published") {
-      if (!CONTENT_RELEASE_GATES.sharedHabits || !config.features.sharedHabitsEnabled) {
-        res.status(404).json({ error: "Shared habits are disabled", code: "FEATURE_DISABLED" });
-        return;
-      }
-      try {
-        const flag = await supabase.getOne<{ enabled: boolean }>("server_feature_flags", {
-          select: "enabled",
-          filters: { name: "eq.shared_habits_v1" },
-        });
-        if (flag?.enabled !== true) {
-          res.status(404).json({ error: "Shared habits are disabled", code: "FEATURE_DISABLED" });
-          return;
-        }
-      } catch {
-        res.status(503).json({ error: "Habit feature status unavailable", code: "FEATURE_STATUS_UNAVAILABLE" });
-        return;
-      }
-      res.json(publicHabit(habit));
-      return;
-    }
-    if (!req.auth) {
-      res.status(403).json({ error: "Not authorized to view this habit" });
-      return;
-    }
-    let owner: string | null;
-    try {
-      owner = await mappedOwner(req.auth.uid);
-    } catch {
-      res.status(503).json({ error: "Identity service unavailable" });
-      return;
-    }
-    if (!owner || owner !== habit.author_id?.toLowerCase()) {
-      res.status(403).json({ error: "Not authorized to view this habit" });
-      return;
-    }
-    res.set("Cache-Control", "no-store").json({
-      id: habit.id,
-      new_routine: habit.new_routine,
-      anchor_habit: habit.anchor_habit,
-      timing: habit.timing,
-      reward: habit.reward,
-      topic: habit.topic,
-      milestone_id: habit.milestone_id,
-      mission_id: habit.mission_id,
-      completion_log: habit.completion_log,
-      target_streak: habit.target_streak,
-      author_name: habit.author_name,
-      status: habit.status,
-      created_at: habit.created_at,
-      updated_at: habit.updated_at,
-    });
+    res.json(publicHabit(published));
   } catch {
-    res.set("Cache-Control", "no-store").status(503).json({ error: "Habit storage unavailable" });
+    res.status(503).json({ error: "Habit storage unavailable" });
   }
 });
 
