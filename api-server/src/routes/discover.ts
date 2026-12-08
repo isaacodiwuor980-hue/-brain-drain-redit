@@ -17,6 +17,28 @@ function requireFollowingRelease(_req: Request, res: Response, next: NextFunctio
   next();
 }
 
+// Removing an existing follow edge is a privacy/relationship-erasure action.
+// Only the exact desired state false bypasses the feature gates; positive or
+// malformed requests still require source, environment, and DB opt-in.
+function requireFollowingRemovalOrRelease(req: Request, res: Response, next: NextFunction) {
+  res.setHeader("Cache-Control", "no-store");
+  if (req.body?.following === false) {
+    next();
+    return;
+  }
+  requireFollowingRelease(req, res, next);
+}
+
+const requireFollowingServerFeature = requireServerFeature("following_feed_v1");
+
+function requireFollowingServerFlagOrRemoval(req: Request, res: Response, next: NextFunction) {
+  if (req.body?.following === false) {
+    next();
+    return;
+  }
+  requireFollowingServerFeature(req, res, next);
+}
+
 /** Legacy topic-overlap recommendations are closed pending Circle-first discovery. */
 router.get(
   "/discover/by-topics",
@@ -207,11 +229,10 @@ router.get(
 /** Desired-state follow write over the UUID-native graph. */
 router.post(
   "/discover/follow",
-  (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
-  requireFollowingRelease,
+  requireFollowingRemovalOrRelease,
   requireAuth,
   requireMappedIdentity,
-  requireServerFeature("following_feed_v1"),
+  requireFollowingServerFlagOrRemoval,
   async (req, res) => {
     const targetUserId = typeof req.body?.userId === "string" ? req.body.userId : "";
     const desiredFollowing = req.body?.following === undefined ? true : req.body.following;
