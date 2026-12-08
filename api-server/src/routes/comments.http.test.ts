@@ -13,6 +13,13 @@ const state = vi.hoisted(() => ({
   mappedId: "00000000-0000-4000-8000-000000000001",
 }));
 
+vi.mock("../lib/content-release-gates", () => ({
+  CONTENT_RELEASE_GATES: {
+    sharedComments: true,
+    sharedStories: true,
+    weightedVotes: true,
+  },
+}));
 vi.mock("../lib/config", () => ({
   config: {
     features: {

@@ -1,6 +1,7 @@
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { z } from "zod";
 import { config } from "../lib/config";
+import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { SupabaseError, supabase } from "../lib/supabase";
 import { requireAuth } from "../middleware/auth";
 import { requireMappedIdentity } from "../middleware/identity-map";
@@ -39,6 +40,10 @@ function unavailable(res: Response) {
 }
 
 function featureGate(_req: Request, res: Response, next: NextFunction) {
+  if (!CONTENT_RELEASE_GATES.weightedVotes) {
+    res.status(404).json({ error: "Feature unavailable", code: "FEATURE_DISABLED" });
+    return;
+  }
   // Two independent gates are required: deployment operator opt-in and
   // database-controlled server flag. Neither is supplied by the browser.
   if (!config.features.weightedAgreementEnabled) {

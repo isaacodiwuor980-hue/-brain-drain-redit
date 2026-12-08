@@ -20,6 +20,13 @@ const state = vi.hoisted(() => ({
   ]),
 }));
 
+vi.mock("../lib/content-release-gates", () => ({
+  CONTENT_RELEASE_GATES: {
+    sharedComments: true,
+    sharedStories: true,
+    weightedVotes: true,
+  },
+}));
 vi.mock("../lib/config", () => ({
   config: {
     features: {

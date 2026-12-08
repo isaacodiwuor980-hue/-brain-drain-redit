@@ -9,8 +9,8 @@ This is the current release-status source of truth. Older audit documents remain
 ## Repository and CI state
 
 - Actual GitHub default branch: `arena/7af7488e-brain-drain-redit` (not `main`).
-- Current default-branch head after PR #31 merge: `17041c53a2945f0203887592778654b89d503cdd`.
-- PRs #18, #19, #20, #21, #22, #24, #27, #30 and #31 are merged into the actual default branch. PR #30 adds staging-only Supabase ownership smoke coverage; PR #31 closes shared feed reads until the content-privacy model is enforceable.
+- Current default-branch head after PR #33 merge: `da505f5bf37dda0227daac86b21aea8580b25233`.
+- PRs #18, #19, #20, #21, #22, #24, #27, #30, #31, #32 and #33 are merged into the actual default branch. PR #30 adds staging-only Supabase ownership smoke coverage; PR #31 closes shared feed reads; PR #32 records release blockers; PR #33 applies the MindSpool public-facing identity.
 - PR #19 CI run [47841470698](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/47841470698): lint, typecheck, unit/integration tests, dependency audit, production build, Chromium/Firefox/WebKit E2E and Docker build/runtime smoke all passed. Deployment was skipped.
 - PR #20 CI run [47842690950](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/47842690950): lint, typecheck, unit/integration tests, dependency audit, production build, Chromium/Firefox/WebKit E2E and Docker build/runtime smoke all passed. Deployment was skipped.
 - PR #22 exact-head CI run [48018655357](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/48018655357) passed lint, typecheck, tests, dependency audit, production build, Docker smoke and Chromium/Firefox/WebKit E2E; staging deployment was skipped. PR #27 exact-head CI run [48022495087](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/48022495087) passed the same gates; staging deployment was skipped.
@@ -122,7 +122,7 @@ Keep live TSRG disabled. Its current baseline is experimental and does not yet p
 
 ## Merge and branch disposition
 
-- Merged PRs: #18, #19, #20, #21, #22, #24, #27, #30 and #31. PRs #23, #25, #26 and #28 were closed as stale, conflicted or superseded; their required release evidence or code changes are preserved in merged commits or this consolidated release record.
+- Merged PRs: #18, #19, #20, #21, #22, #24, #27, #30, #31, #32 and #33. PRs #23, #25, #26 and #28 were closed as stale, conflicted or superseded; their required release evidence or code changes are preserved in merged commits or this consolidated release record.
 - Older Firebase social/weighted-voting/Stories/comment branches are divergent and conflict with the Supabase Auth-only architecture. Do not merge them wholesale.
 - `main` is not the default branch and has diverged substantially. Do not merge it wholesale.
 - Keep topic metadata and historical identity SQL until the primary environment has been reconciled.
@@ -135,7 +135,7 @@ Keep live TSRG disabled. Its current baseline is experimental and does not yet p
 4. Confirm deployment origins, secrets, Redis, monitoring, readiness and rollback.
 5. Test and enable one gated feature at a time. Keep TSRG disabled pending independent ranking, safety and fairness evaluation.
 
-**Scope of work recorded here:** PRs #19, #20, #21, #22, #24, #27, #30 and #31 merged; Circle-first UI and composer migration complete with shared-Circle delivery still paused; shared feed reads hard-disabled pending privacy enforcement; migrations 0065 and 0066 applied to isolated staging only; no primary migration, account deletion, feature activation or production deployment was performed.
+**Scope of work recorded here:** PRs #19, #20, #21, #22, #24, #27, #30, #31, #32 and #33 merged; Circle-first UI and composer migration complete with shared-Circle delivery still paused; shared feed reads hard-disabled pending privacy enforcement; migrations 0065 and 0066 applied to isolated staging only; no primary migration, account deletion, feature activation or production deployment was performed.
 
 
 ## Follow-up verification — 8 December 2026
@@ -171,3 +171,23 @@ Keep live TSRG disabled. Its current baseline is experimental and does not yet p
 - PR #31 is merged, but no staging or production deployment was performed.
 - No primary Supabase database migration, destructive schema operation, Auth-user deletion, feature activation or production data change was performed.
 - Production readiness remains blocked by real two-account staging authorization evidence, safe parent/author visibility and block/moderation authorization across every shared-content endpoint, primary-project schema reconciliation, backup/restore rehearsal, successful Story-media cleanup execution, and deployment/operations verification.
+
+
+### Further source-level interlocks and staging verification — 8 December 2026
+
+- The follow-up hardening branch adds non-overridable source-owned release gates for shared comments, Stories, and weighted votes. The gates default to false and execute before any service-role query or RPC. Even if the environment and database feature flags are both changed to true, these API surfaces continue to return non-cacheable `FEATURE_DISABLED` responses.
+- The Story cleanup worker `POST /internal/stories/cleanup` deliberately remains outside the shared-Story release gate. It still requires its separate high-entropy scheduler secret, allowing expiry/orphan-media maintenance to operate while Story publication and reads remain disabled.
+- The new HTTP regression test simulates deployment/database flags enabled and verifies reads, writes, uploads and deletion requests remain disabled without calling the Supabase service-role client. Existing focused behavior tests mock the source gate open only within their test process to continue exercising the underlying RPC contracts.
+- Staging project `BRAIN-DRAIN-STAGING` (`gscuwaoyipuujkbvdefr`) is queryable. Its migration ledger's newest observed entry is `20261208082805 seed_general_legacy_topic_classification`.
+- A read-only staging count query returned zero Auth users, profiles, posts, comments, Stories, Story upload-registry rows, pending Story-media cleanup jobs, and legacy Firebase-to-Supabase identity-map rows. Therefore the live two-account Auth/ownership acceptance test still cannot be claimed complete.
+- All 19 inspected shared-content, Following, weighted-vote and TSRG feature flags are false. Direct public-schema usage and direct SELECT grants on posts/comments/Stories are false for both `anon` and `authenticated`; the `service_role` retains SELECT privileges, which is why API-side authorization and fail-closed release gates remain essential.
+- Supabase's staging critical-issue query returned no critical findings. Its informational linter results include 33 RLS-enabled tables with no policies, three unindexed foreign keys and 46 unused-index advisories. The no-policy findings must be reviewed in the context of the API-only grants; they do not replace route-level security tests. Unused-index advisories on an empty staging dataset are not sufficient grounds for dropping indexes.
+- The primary project is listed as `ACTIVE_HEALTHY` by the project inventory, but primary migration/table queries still time out and the issue checks report the project as hibernated/unavailable. Primary schema and migration ownership therefore remain unverified; do not apply/replay migrations or remove legacy identity objects until the primary database can be inspected.
+
+
+### PR #33 — MindSpool public identity
+
+- PR #33 merged into the active default branch on 8 December 2026 at `da505f5bf37dda0227daac86b21aea8580b25233`.
+- Exact-head CI run [48037341337](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/48037341337) passed lint, typecheck, unit/integration tests, dependency audit, production build, Docker build/runtime smoke and Chromium/Firefox/WebKit E2E. Staging deployment was skipped.
+- The change updates public app naming, Home/sign-in copy, SEO/PWA metadata, README and legal notices. The Terms of Service now correctly describes Supabase Auth as the active provider.
+- Internal `brains` table/domain identifiers, API paths, UUID ownership, and local-storage contracts were intentionally preserved; no database rename or migration was performed.
