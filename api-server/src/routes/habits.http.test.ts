@@ -54,7 +54,11 @@ vi.mock("../middleware/auth", () => ({
     next();
   },
   optionalAuth(req: express.Request, _res: express.Response, next: express.NextFunction) {
-    req.auth = undefined;
+    if (req.header("authorization")) {
+      req.auth = { uid: "firebase-subject-123", displayName: "Verified Member" };
+    } else {
+      req.auth = undefined;
+    }
     next();
   },
 }));
@@ -154,6 +158,28 @@ describe("private habit persistence route", () => {
     expect(state.get).not.toHaveBeenCalled();
     expect(state.getOne).not.toHaveBeenCalled();
     expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it("keeps a private Habit detail available to its mapped owner while shared gates are off", async () => {
+    state.enabled = false;
+    state.releaseApproved = false;
+    state.dbFlagEnabled = false;
+    state.get.mockResolvedValueOnce([state.habit]);
+
+    const response = await fetch(`${baseUrl}/api/v1/habits/habit-1`, {
+      headers: { authorization: "Bearer firebase-token" },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toMatchObject({
+      id: "habit-1",
+      status: "private",
+      completion_log: [],
+    });
+    expect(state.get).toHaveBeenCalledWith("habits", expect.objectContaining({
+      filters: { id: "eq.habit-1" },
+    }));
+    expect(state.getOne).not.toHaveBeenCalled();
   });
 
   it("keeps private owner reads and deletion available while shared Habit gates are disabled", async () => {
