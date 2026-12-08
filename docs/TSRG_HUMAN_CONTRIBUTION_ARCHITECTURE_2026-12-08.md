@@ -1,0 +1,263 @@
+# TSRG human-contribution and cohort-sensitive discussion architecture
+
+**Status: isolated offline experiment on `codex/tsrg-human-contribution-v1-2026-12-08`. Not connected to live ranking, API routes, database writes, or user-event collection. Experimental coefficients are not production policy.**
+
+## Product objective
+
+TSRG should optimize for productive intellectual tension and mutual knowledge value, not raw clicks, attention, time spent, or the manufacture of anger. It should match a post to people who may answer accurately, solve a problem, contribute useful experience, generate ideas, or advance a substantive disagreement.
+
+The surface remains simple:
+
+- Original post: upvote/downvote plus the existing weighted post reactions Mouth, Lunch, House, and Life.
+- Comment and reply: ordinary upvote/downvote only.
+- Discussion: familiar nested thread. No visible argument graph, mandatory argument labels, or extra debate controls.
+
+The weighted tiers apply to the original post only. The tier scale retained from the product's current TSRG documentation is Mouth = 0, Lunch = 1/3, House = 2/3, Life = 1. A tier is a contribution/commitment input, not a truth label or calibrated trust score.
+
+## 1. Cohort-sensitive comment reception
+
+### Contextual cohorts
+
+Cohorts are calculated separately for each parent post. They are not permanent identities, ideology labels, or long-lived user groups.
+
+For a particular comment:
+
+- The comment author's explicit agree/disagree position on the parent post is captured when the comment is created.
+- A comment voter's explicit agree/disagree position and selected post tier are captured when the binary comment vote is cast.
+- The comment voter chooses only upvote or downvote on the comment. No weighted tier is offered for the comment vote.
+- If either position is missing, the vote is unclassified and does not get assigned to a side.
+- Snapshot timing must be explicit. Later edits to a user's post reaction must not silently rewrite the interpretation of historical comment votes. A separately designed, audited recalculation policy would be required to change historical cohorts.
+
+### Four independent signals
+
+| Voter position relative to comment author | Comment vote | Interpretation |
+|---|---|---|
+| Same side | Upvote | Peer acceptance |
+| Same side | Downvote | Stronger peer rejection signal |
+| Opposite side | Upvote | Cross-perspective acceptance |
+| Opposite side | Downvote | Weaker negative signal; disagreement with the author's position may explain it |
+
+This is a signal about community reception of a contribution. It is not proof that a comment is true, false, dishonest, abusive, or harmful. A valid minority criticism must not be automatically demoted because its author's own side dislikes it.
+
+### Offline aggregation currently implemented
+
+File: `lib/tsrg/comment-cohort-v1.ts`
+
+The scorer accepts verified, distinct voter observations with structured snapshots. It does not inspect comment text.
+
+Tier evidence mass:
+
+- Mouth: 0
+- Lunch: 1/3
+- House: 2/3
+- Life: 1
+
+For unique, non-self votes with known snapshots, it accumulates:
+
+- `sameSideUpvoteMass`
+- `sameSideDownvoteMass`
+- `crossSideUpvoteMass`
+- `crossSideDownvoteMass`
+
+Duplicate active rows for the same voter are excluded in full. Self-votes are excluded. Mouth reactions are counted as zero-weight participation, not agreement evidence. Unknown positions are not guessed.
+
+The initial comparison policy is:
+
+```text
+priorMass = 2
+sameSideDownvoteMultiplier = 1.5
+crossSideUpvoteMultiplier = 1.5
+crossSideDownvoteMultiplier = 0.5
+sameSideShare = 0.55
+crossSideShare = 0.45
+```
+
+For same-side evidence mass (m_s):
+
+```text
+sameSideSignal =
+  (sameUp - 1.5 * sameDown) / (1.5 * (m_s + 2))
+```
+
+For cross-side evidence mass (m_x):
+
+```text
+crossSideSignal =
+  (1.5 * crossUp - 0.5 * crossDown) / (1.5 * (m_x + 2))
+```
+
+Combined experimental signal:
+
+```text
+evidenceMass = m_s + m_x
+evidenceConfidence = evidenceMass / (evidenceMass + 2)
+rankingAdjustment =
+  (0.55 * sameSideSignal + 0.45 * crossSideSignal)
+  * evidenceConfidence
+```
+
+The adjustment is bounded to [-1, 1]. This is an explicit heuristic scaffold, not a calibrated probability, moderation decision, expert score, or fact-check. Its coefficients and cohort shares must be evaluated against independently reviewed contribution-quality outcomes before use in ranking.
+
+The production design must additionally ensure:
+- Server-derived identity, author-position snapshots and voter-position snapshots. Never accept client-supplied cohort identity or trust values.
+- At most one active comment vote per account/comment, with a safe revision/idempotency protocol.
+- Cohort denominators, effective sample size and confidence reporting so a handful of votes do not dominate.
+- Anti-brigading, Sybil, coordinated-network and duplicate-account resistance. Cohort comparison alone is not anti-brigading.
+- No public exposure of cohort membership or individual voter identity.
+- No inference that same-side rejection means a person is a liar or abusive. Repeated reception patterns may affect ranking cautiously; actual abuse handling requires reporting, blocking and moderation safeguards.
+- Separate measurement of peer reception, cross-perspective acceptance, and independently validated answer quality.
+
+## 2. Human-contribution matching
+
+File: `lib/tsrg/human-contribution-v1.ts`
+
+This offline scorer compares a structured post candidate with a user profile and optional, explicitly selected session context.
+
+### Structured contribution intents
+
+- `accuracy`: precise answers, verification, evidence and explanation.
+- `problem_solving`: difficult questions, troubleshooting and unresolved challenges.
+- `debate`: substantive disagreement and examination of assumptions.
+- `idea_generation`: open-ended creativity and innovation.
+- `experience_exchange`: practical knowledge and lived/professional experience.
+
+The current app's `post_type` values alone do not cover this taxonomy. A future implementation needs a reviewed structured intent field or safe classification pipeline. Do not silently overload existing post types or topic foreign keys.
+
+### Separate user signals
+
+- Topic interest: what the person chooses to explore.
+- Topic capability: demonstrated, sufficiently supported ability in a topic. Interest, clicks, reaction volume, and self-declaration alone do not establish expertise.
+- Intent affinity: which forms of contribution the person voluntarily tends to choose.
+- Challenge preference: the level of stretch the person chooses or demonstrates they can handle.
+- Session goal: a directly selected goal for the current session.
+- Routine fit: match to a routine window the person explicitly configures.
+- Social relevance: explicit follow/circle relationships and reciprocal interactions, not inferred intimacy.
+
+### Separate post signals
+
+- Structured intent.
+- Difficulty.
+- Independently assessed usefulness/quality.
+- Freshness.
+- Unresolved need (for example, a question still lacking a useful answer).
+- Novelty/discovery value.
+- Explicit social/circle relevance.
+
+### Initial offline weights
+
+| Component | Experimental weight |
+|---|---:|
+| Content quality | 0.15 |
+| Topic interest | 0.15 |
+| Topic capability | 0.15 |
+| Intent fit | 0.15 |
+| Challenge-skill fit | 0.15 |
+| Unresolved need | 0.10 |
+| Freshness | 0.05 |
+| Novelty | 0.05 |
+| User-selected routine fit | 0.025 |
+| Social relevance | 0.025 |
+| **Total** | **1.00** |
+
+These coefficients are placeholders for comparative experiments only. They are not research-derived constants and are not approved live ranking weights.
+
+The challenge-fit prototype targets difficulty slightly above demonstrated capability:
+
+```text
+targetDifficulty = clamp(topicCapability + 0.05 + challengePreference * 0.25)
+challengeFit = clamp(1 - abs(candidateDifficulty - targetDifficulty) / 0.65)
+```
+
+This should be replaced or calibrated using observed task completion, answer usefulness, self-reported challenge and fatigue/overload feedback, without physiological inference.
+
+When long-term personalization is off, the scorer does not read the stored interest, capability, intent-affinity or challenge-preference maps; it uses neutral values. A user-selected session goal may still be honored because it is a current explicit request. Routine fit is used only from an explicit user setting and is neutral when personalization is off.
+
+## 3. Habit and voluntary continuity
+
+Habit support must help users resume valuable work, not manufacture compulsive use.
+
+Permitted future signals, subject to explicit controls:
+- User-configured preferred activity windows.
+- Repeated voluntary participation in a topic or contribution type.
+- Ongoing discussions the user chose to follow.
+- Unanswered questions or tasks the user saved.
+- Replies or evidence requested by another participant.
+- User-selected reminders and notification preferences.
+
+Do not infer or collect hunger, happiness, anger, depression, consciousness, fatigue, health, or physiological state. Do not use camera, microphone, location, keystrokes or passive sensors to guess readiness. Do not hardcode a supposed 40% habit coefficient: study estimates from particular settings are not a universal individual constant.
+
+The existing `habits` feature is a private/local habit and routine authoring feature with gated shared publication. It is not authorization to collect passive behavioural telemetry or publish user habit records.
+
+A useful return loop is: a user-chosen cue or notification -> relevant unfinished intellectual task -> meaningful contribution -> useful feedback or progress -> optional continuation. Streaks and time-spent rewards must not become the optimization target.
+
+## 4. Ranking and distribution contract
+
+A future candidate-generation and ranking service should run only after server-side visibility, blocking, moderation, authorship, circle membership and account-isolation checks. High relevance must never bypass content authorization.
+
+The conceptual objective is expected mutual contribution value, not click probability:
+
+```text
+expected value =
+  probability of a meaningful contribution
+  * estimated value of that contribution to the community
+  * user-goal / challenge fit
+```
+
+Then apply quality, topic relevance, freshness, diversity, discovery and integrity constraints. A person may be shown a post because they can answer it accurately, solve a problem, add useful experience or engage in a high-quality disagreement. A user must not be trapped in an agreement bubble; strong opposing perspectives should be available when relevant, but not forced when a post needs a precise technical answer.
+
+Downvotes are not disinterest. A lack of reaction is not proof of dislike, low expertise or low value. Any interest model must use qualified, privacy-approved exposures and explicit hide/show-less controls, with opt-out and deletion enforced server-side.
+
+## 5. Experiment and evaluation plan
+
+Start offline with synthetic, adversarially varied datasets, then proceed only to privacy-reviewed isolated staging and read-only shadow evaluation. Do not dual-write production vote tables for shadow scoring.
+
+Required experiment dimensions:
+- Sparse, dense and highly imbalanced same-side/cross-side voting.
+- New and established contributors; niche and mainstream topics.
+- New authors, cold-start users, opted-out users and missing position snapshots.
+- Coordinated brigading, Sybil clusters, repeated vote revisions and stale requests.
+- A valid minority criticism rejected by its own side.
+- An irrelevant comment accepted by a large group.
+- An opposing voter upvoting an argument without changing their original post position.
+- Users changing their post reaction after a comment or vote was created.
+- Post intents with no available expert, no answer, and multiple valid intents.
+- Users with no activity history and users changing session goals.
+- Topic fairness, creator exposure, accessibility, opt-out, deletion and retention.
+- Full end-to-end latency, failure injection and concurrent server-side writes.
+
+Primary success measures:
+- Independently reviewed answer correctness and completeness.
+- Useful question-resolution rate.
+- Correction and retraction quality.
+- Quality-adjusted cross-perspective interaction.
+- Useful idea generation and practical outcomes.
+- Voluntary return to unfinished discussions.
+- User-reported value and agency.
+- Topic/creator exposure and unfair suppression.
+
+Clicks, session duration and comment volume are secondary diagnostics, not success criteria.
+
+## 6. Current implementation mismatches and release gates
+
+Verified source inspection on the parent branch found:
+- `api-server/src/routes/feed.ts` has source-owned hard-off switches for shared feed reads and live TSRG. Shared reads are disabled because visibility, block, moderation, and two-account authorization controls are incomplete.
+- `lib/content-release-gates.ts` keeps shared posts, shared comments and weighted voting disabled.
+- `api-server/src/routes/vote-state-v2.ts` currently supports weighted tiers for both post and comment targets. This conflicts with the product contract that comment votes are binary only.
+- `feed/CommentThread.tsx` currently opens a Mouth/Lunch/House/Life tier dialog for comment upvotes/downvotes. This must be redesigned after the vote API and schema contract are reconciled; changing only the UI would leave an inconsistent backend.
+- The current comment route does not return comment voter cohort snapshots. The required author/voter snapshot data, server-owned aggregation, and safe schema have not been implemented.
+- Habit server routes and shared publication are gated. There is no approved passive routine-event collection system.
+- Existing feed-ranking, interest and personalization modules are offline prototypes, not live candidate-generation/ranking services.
+- The current repository release status explicitly says production release is not approved. Do not flip any hard-off gate, apply Supabase migrations, enable points/stakes, or expose a shared-content fallback until the documented security and data-authorization gates pass.
+
+## 7. Implementation sequence
+
+1. Add and run unit/property tests for the two isolated scorers.
+2. Review the formulas and experiment coefficients with independent engineers and behavioral-science reviewers.
+3. Define a versioned, server-owned vote and snapshot schema; reconcile comment binary voting with the existing weighted-vote RPC without unsafe migration or dual writes.
+4. Complete post visibility, blocks, moderation, ownership and two-account authorization before any shared feed read.
+5. Implement a consented, minimal user-preference profile and structured post intent, with server-enforced opt-out/export/deletion and no sensitive-state inference.
+6. Build an offline candidate matcher and controlled evaluation harness; measure quality, fairness, latency and privacy.
+7. Add isolated staging integration, concurrency and fault-injection tests.
+8. Only after accepted evidence, run privacy-reviewed read-only shadow comparison and separately approve a gradual, reversible live rollout.
+
+**Release rule:** Offline tests passing is not production approval. No feature is live until the schema, server authorization, privacy/retention, end-to-end behavior, monitoring and rollback have all been independently verified.
