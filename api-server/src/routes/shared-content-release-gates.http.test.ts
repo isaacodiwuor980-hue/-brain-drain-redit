@@ -1,0 +1,163 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import express from "express";
+import type { Server } from "node:http";
+
+const db = vi.hoisted(() => ({
+  isConfigured: vi.fn(() => true),
+  get: vi.fn(),
+  getOne: vi.fn(),
+  insert: vi.fn(),
+  update: vi.fn(),
+  delete: vi.fn(),
+  rpc: vi.fn(),
+}));
+
+vi.mock("../lib/config", () => ({
+  config: {
+    features: {
+      sharedCommentsEnabled: true,
+      sharedStoriesEnabled: true,
+      sharedPostsEnabled: true,
+      weightedAgreementEnabled: true,
+    },
+    supabase: {
+      url: "https://release-gate.invalid",
+      serviceRoleKey: "test-only-service-role-key",
+    },
+    stories: { cleanupSecret: "test-only-cleanup-secret-with-at-least-32-bytes" },
+  },
+}));
+
+vi.mock("../lib/supabase", () => ({
+  supabase: db,
+  SupabaseError: class SupabaseError extends Error {
+    constructor(message: string, public status: number, public body?: unknown) {
+      super(message);
+    }
+  },
+}));
+
+vi.mock("../middleware/auth", () => ({
+  requireAuth(_req: express.Request, _res: express.Response, next: express.NextFunction) {
+    next();
+  },
+  optionalAuth(_req: express.Request, _res: express.Response, next: express.NextFunction) {
+    next();
+  },
+}));
+
+vi.mock("../middleware/identity-map", () => ({
+  lookupMappedIdentity: vi.fn(),
+  requireMappedIdentity(_req: express.Request, _res: express.Response, next: express.NextFunction) {
+    next();
+  },
+}));
+
+vi.mock("../middleware/recent-auth", () => ({
+  requireRecentAuthentication(_req: express.Request, _res: express.Response, next: express.NextFunction) {
+    next();
+  },
+}));
+
+vi.mock("../middleware/server-feature-flag", () => ({
+  requireServerFeature(_name: string) {
+    return (_req: express.Request, _res: express.Response, next: express.NextFunction) => next();
+  },
+}));
+
+import commentsRouter from "./comments";
+import storiesRouter from "./stories";
+import weightedVotesRouter from "./vote-state-v2";
+
+let server: Server;
+let baseUrl = "";
+
+beforeAll(async () => {
+  const app = express();
+  app.use(express.json());
+  app.use("/", commentsRouter);
+  app.use("/", storiesRouter);
+  app.use("/", weightedVotesRouter);
+  await new Promise<void>((resolve) => {
+    server = app.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("No HTTP test port");
+  baseUrl = `http://127.0.0.1:${address.port}`;
+});
+
+afterAll(async () => {
+  await new Promise<void>((resolve, reject) => {
+    server.close((error) => error ? reject(error) : resolve());
+  });
+});
+
+describe("source-owned shared-content release gates", () => {
+  it("blocks every shared content surface even when environment and database flags are enabled", async () => {
+    const requests: Array<{ path: string; init?: RequestInit; expectedError: string }> = [
+      { path: "/posts/post-1/comments", expectedError: "Shared comments are disabled" },
+      {
+        path: "/posts/post-1/comments",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id: "comment-1", parentId: null, content: "Test" }),
+        },
+        expectedError: "Shared comments are disabled",
+      },
+      { path: "/stories", expectedError: "Shared Stories are disabled" },
+      {
+        path: "/stories",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id: "story-1", content: "Test", attachments: [] }),
+        },
+        expectedError: "Shared Stories are disabled",
+      },
+      {
+        path: "/stories/media",
+        init: { method: "POST", headers: { "content-type": "image/jpeg" } },
+        expectedError: "Shared Stories are disabled",
+      },
+      {
+        path: "/stories/story-1",
+        init: { method: "DELETE" },
+        expectedError: "Shared Stories are disabled",
+      },
+      { path: "/posts/post-1/vote-state-v2", expectedError: "Feature unavailable" },
+      {
+        path: "/posts/post-1/vote-state-v2",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            direction: "upvote",
+            tier: "life",
+            expectedRevision: 0,
+            operationId: "00000000-0000-4000-8000-000000000001",
+          }),
+        },
+        expectedError: "Feature unavailable",
+      },
+    ];
+
+    for (const request of requests) {
+      const response = await fetch(`${baseUrl}${request.path}`, request.init);
+      expect(response.status, request.path).toBe(404);
+      expect(response.headers.get("cache-control"), request.path).toBe("no-store");
+      expect(await response.json(), request.path).toMatchObject({
+        error: request.expectedError,
+        code: "FEATURE_DISABLED",
+      });
+    }
+
+    expect(db.isConfigured).not.toHaveBeenCalled();
+    expect(db.get).not.toHaveBeenCalled();
+    expect(db.getOne).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+    expect(db.delete).not.toHaveBeenCalled();
+    expect(db.rpc).not.toHaveBeenCalled();
+  });
+});

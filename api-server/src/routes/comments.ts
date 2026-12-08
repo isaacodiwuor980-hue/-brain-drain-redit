@@ -1,6 +1,7 @@
 import { Router, type IRouter, type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
 import { config } from "../lib/config";
+import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { supabase, SupabaseError } from "../lib/supabase";
 import { optionalAuth, requireAuth } from "../middleware/auth";
 import { requireMappedIdentity, lookupMappedIdentity } from "../middleware/identity-map";
@@ -37,6 +38,11 @@ interface ProfileRow {
 }
 
 async function requireSharedComments(_req: Request, res: Response, next: NextFunction) {
+  res.setHeader("Cache-Control", "no-store");
+  if (!CONTENT_RELEASE_GATES.sharedComments) {
+    res.status(404).json({ error: "Shared comments are disabled", code: "FEATURE_DISABLED" });
+    return;
+  }
   if (!config.features.sharedCommentsEnabled) {
     res.status(404).json({ error: "Shared comments are disabled", code: "FEATURE_DISABLED" });
     return;

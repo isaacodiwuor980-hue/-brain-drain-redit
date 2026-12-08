@@ -2,6 +2,7 @@ import express, { Router, type IRouter, type Request, type Response } from "expr
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { config } from "../lib/config";
+import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { supabase, SupabaseError } from "../lib/supabase";
 import { requireAuth, optionalAuth } from "../middleware/auth";
 import { requireMappedIdentity, lookupMappedIdentity } from "../middleware/identity-map";
@@ -93,6 +94,11 @@ function postgresErrorCode(error: unknown): string | null {
 }
 
 async function requireSharedStories(_req: Request, res: Response, next: () => void) {
+  res.setHeader("Cache-Control", "no-store");
+  if (!CONTENT_RELEASE_GATES.sharedStories) {
+    res.status(404).json({ error: "Shared Stories are disabled", code: "FEATURE_DISABLED" });
+    return;
+  }
   if (!config.features.sharedStoriesEnabled) {
     res.status(404).json({ error: "Shared Stories are disabled", code: "FEATURE_DISABLED" });
     return;
