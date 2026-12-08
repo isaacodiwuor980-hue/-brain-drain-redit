@@ -52,6 +52,18 @@ describe("server-side TSRG v1 baseline", () => {
       .toBe(expiredDamping.find((item) => item.id === "neutral")?.rankingScore);
   });
 
+  it("keeps a candidate's score stable when cursor-page composition changes", () => {
+    const target = candidate("target", { commentCount: 5, repostCount: 2 });
+    const alone = rankLiveTsrgWindow([target], [], new Set(), now)
+      .find((item) => item.id === "target")!;
+    const withHighEngagementPeer = rankLiveTsrgWindow([
+      target,
+      candidate("high-engagement", { commentCount: 50_000, repostCount: 20_000 }),
+    ], [], new Set(), now).find((item) => item.id === "target")!;
+
+    expect(withHighEngagementPeer.rankingScore).toBe(alone.rankingScore);
+  });
+
   it("excludes dual-direction voter rows from the evidence and records ambiguity", () => {
     const ranked = rankLiveTsrgWindow(
       [candidate("mixed")],
