@@ -18,6 +18,7 @@ vi.mock("../lib/config", () => ({
       sharedCommentsEnabled: true,
       sharedStoriesEnabled: true,
       sharedPostsEnabled: true,
+      sharedHabitsEnabled: true,
       sharedMessagingEnabled: true,
       sharedCommunitiesEnabled: true,
       followingEnabled: true,
@@ -69,6 +70,7 @@ vi.mock("../middleware/server-feature-flag", () => ({
   },
 }));
 
+import habitsRouter from "./habits";
 import commentsRouter from "./comments";
 import messagesRouter from "./messages";
 import storiesRouter from "./stories";
@@ -84,6 +86,7 @@ let baseUrl = "";
 beforeAll(async () => {
   const app = express();
   app.use(express.json());
+  app.use("/", habitsRouter);
   app.use("/", commentsRouter);
   app.use("/", messagesRouter);
   app.use("/", storiesRouter);
@@ -193,11 +196,41 @@ describe("source-owned shared-content release gates", () => {
     expect(db.update).not.toHaveBeenCalled();
     expect(db.delete).not.toHaveBeenCalled();
     expect(db.isConfigured).not.toHaveBeenCalled();
-    expect(db.rpc).toHaveBeenCalledTimes(5);
+    db.get.mockResolvedValueOnce([]);
+    const privateHabits = await fetch(`${baseUrl}/v1/habits/mine`);
+    expect(privateHabits.status).toBe(200);
+    expect(await privateHabits.json()).toEqual({ habits: [], source: "supabase" });
+    expect(db.get).toHaveBeenCalledWith("habits", expect.objectContaining({
+      filters: { author_id: "eq." + ownerId },
+    }));
+
+    db.rpc.mockResolvedValueOnce(true);
+    const deleteHabit = await fetch(`${baseUrl}/v1/habits/habit-1`, { method: "DELETE" });
+    expect(deleteHabit.status).toBe(204);
+    expect(db.rpc).toHaveBeenLastCalledWith("delete_private_habit_v1", {
+      p_habit_id: "habit-1",
+      p_author_id: ownerId,
+    });
+    expect(db.rpc).toHaveBeenCalledTimes(6);
   });
 
   it("blocks every shared content surface even when environment and database flags are enabled", async () => {
     const requests: Array<{ path: string; init?: RequestInit; expectedError: string }> = [
+      { path: "/v1/habits", expectedError: "Shared habits are disabled" },
+      { path: "/v1/habits/search?q=read", expectedError: "Shared habits are disabled" },
+      { path: "/v1/habits/habit-1", expectedError: "Shared habits are disabled" },
+      {
+        path: "/v1/habits",
+        init: {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            id: "habit-1", newRoutine: "Read", anchorHabit: "Breakfast",
+            timing: "after", reward: "Tea", topic: "learning", completionLog: [], targetStreak: 7,
+          }),
+        },
+        expectedError: "Shared habits are disabled",
+      },
       {
         path: "/posts",
         init: {
