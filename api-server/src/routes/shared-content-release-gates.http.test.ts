@@ -214,37 +214,11 @@ describe("source-owned shared-content release gates", () => {
     expect(db.rpc).toHaveBeenCalledTimes(6);
   });
 
-  it("blocks published Habit detail after resolving its visibility", async () => {
-    db.get.mockResolvedValueOnce([{
-      id: "public-habit-1",
-      new_routine: "Read",
-      anchor_habit: "Breakfast",
-      timing: "after",
-      reward: "Tea",
-      topic: "learning",
-      target_streak: 7,
-      author_name: "Member",
-      author_id: "00000000-0000-4000-8000-000000000002",
-      status: "published",
-      reviewer_id: null,
-      published_at: "2026-01-01T00:00:00.000Z",
-      created_at: "2026-01-01T00:00:00.000Z",
-    }]);
-    const response = await fetch(`${baseUrl}/v1/habits/public-habit-1`);
-    expect(response.status).toBe(404);
-    expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(await response.json()).toEqual({
-      error: "Shared habits are disabled",
-      code: "FEATURE_DISABLED",
-    });
-    expect(db.get).toHaveBeenCalledTimes(1);
-    expect(db.getOne).not.toHaveBeenCalled();
-  });
-
   it("blocks every shared content surface even when environment and database flags are enabled", async () => {
     const requests: Array<{ path: string; init?: RequestInit; expectedError: string }> = [
       { path: "/v1/habits", expectedError: "Shared habits are disabled" },
       { path: "/v1/habits/search?q=read", expectedError: "Shared habits are disabled" },
+      { path: "/v1/habits/habit-1", expectedError: "Shared habits are disabled" },
       {
         path: "/v1/habits",
         init: {
