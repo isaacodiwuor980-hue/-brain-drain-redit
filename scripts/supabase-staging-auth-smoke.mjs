@@ -217,6 +217,37 @@ async function cleanupDisposableUser(fetchImpl, config, account) {
   } catch {
     failures.push(`Auth user cleanup failed for account ${account.label}`);
   }
+
+  // Verify that neither the Auth identity nor the API-created profile remains.
+  try {
+    await requestJson(
+      fetchImpl,
+      `${config.supabaseUrl}/auth/v1/admin/users/${encodeURIComponent(account.id)}`,
+      { method: "GET", headers: serviceHeaders(config.serviceRoleKey) },
+      `Verify Auth user removal for account ${account.label}`,
+      [404],
+    );
+  } catch {
+    failures.push(`Auth user still exists or could not be verified as removed for account ${account.label}`);
+  }
+
+  try {
+    const verifyProfileUrl = new URL("/rest/v1/profiles", config.supabaseUrl);
+    verifyProfileUrl.searchParams.set("select", "id");
+    verifyProfileUrl.searchParams.set("id", `eq.${account.id}`);
+    const remainingProfiles = await requestJson(
+      fetchImpl,
+      verifyProfileUrl,
+      { method: "GET", headers: serviceHeaders(config.serviceRoleKey) },
+      `Verify profile removal for account ${account.label}`,
+      [200],
+    );
+    if (!Array.isArray(remainingProfiles.body) || remainingProfiles.body.length !== 0) {
+      failures.push(`Profile row remains or could not be verified as removed for account ${account.label}`);
+    }
+  } catch {
+    failures.push(`Profile removal could not be verified for account ${account.label}`);
+  }
   return failures;
 }
 
@@ -257,6 +288,18 @@ export async function runStagingAuthSmoke({
     ]);
     assert(profileA.body?.profile?.id === accountA.id, "Account A received a profile owned by another account.");
     assert(profileB.body?.profile?.id === accountB.id, "Account B received a profile owned by another account.");
+    assert(profileA.headers.get("cache-control")?.includes("no-store") &&
+      profileB.headers.get("cache-control")?.includes("no-store"),
+    "Profile responses must include Cache-Control: no-store.");
+    const profileAWithForeignQuery = await apiRequest(
+      fetchImpl,
+      config,
+      `/api/me/profile?id=${encodeURIComponent(accountB.id)}`,
+      { token: accountA.accessToken },
+      "Reject account A profile query override",
+    );
+    assert(profileAWithForeignQuery.body?.profile?.id === accountA.id,
+      "Account A was able to select account B's profile through a query parameter.");
     const originalBDisplayName = profileB.body.profile.displayName;
 
     const changedName = `Staging Smoke A ${randomUUID().slice(0, 8)}`;
@@ -325,7 +368,7 @@ export async function runStagingAuthSmoke({
       : `Staging Auth smoke test completed but cleanup failed: ${detail}.`);
   }
   if (testFailure) throw testFailure;
-  log("PASS: both disposable Auth users and their profiles were removed; sessions were revoked.");
+  log("PASS: both disposable Auth users and their profiles were removed; global refresh-token sessions were revoked (short-lived access JWTs expire naturally).");
   return { createdUsers: 2, cleanedUsers: 2 };
 }
 
