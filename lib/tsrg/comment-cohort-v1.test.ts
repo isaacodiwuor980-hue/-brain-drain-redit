@@ -2,31 +2,38 @@ import { describe, expect, it } from "vitest";
 import {
   scoreCommentCohorts,
   type CommentVoteObservation,
+  type ParentPostTierSource,
   type PostReactionTier,
-  type PostReactionTierSource,
 } from "./comment-cohort-v1";
 
-const author = { authorId: "author-a", postPosition: "agree" as const };
+const author = {
+  commentAuthorId: "author-a",
+  parentPostPosition: "agree" as const,
+};
 
-const observation = (
+const vote = (
   voterId: string,
   direction: "upvote" | "downvote",
   position: "agree" | "disagree",
-  tier: PostReactionTier | null = "life",
-  tierSource: PostReactionTierSource = "explicit_choice",
+  parentPostTier: PostReactionTier | null = "life",
+  parentPostTierSource: ParentPostTierSource = "explicit_choice",
 ): CommentVoteObservation => ({
   voterId,
   direction,
-  voterPostPosition: { position, tier, tierSource },
+  voterParentPostSnapshot: {
+    position,
+    parentPostTier,
+    parentPostTierSource,
+  },
 });
 
 describe("offline cohort-sensitive comment reception", () => {
-  it("keeps the four raw binary channels equal-weighted and separate", () => {
+  it("keeps all four raw binary channels equal-weighted regardless of voter tier", () => {
     const result = scoreCommentCohorts(author, [
-      observation("peer-up", "upvote", "agree"),
-      observation("peer-down", "downvote", "agree"),
-      observation("cross-up", "upvote", "disagree"),
-      observation("cross-down", "downvote", "disagree"),
+      vote("peer-up", "upvote", "agree", "mouth"),
+      vote("peer-down", "downvote", "agree", "lunch"),
+      vote("cross-up", "upvote", "disagree", "house"),
+      vote("cross-down", "downvote", "disagree", "life"),
     ]);
 
     expect(result.rawSameSideUpvotes).toBe(1);
@@ -36,54 +43,67 @@ describe("offline cohort-sensitive comment reception", () => {
     expect(result.rawClassifiedVotes).toBe(4);
   });
 
-  it("retains Mouth participation in raw reception while assigning zero commitment mass", () => {
+  it("retains Mouth participation in raw reception while assigning zero voter-commitment mass", () => {
     const result = scoreCommentCohorts(author, [
-      observation("mouth-peer", "downvote", "agree", "mouth"),
+      vote("mouth-peer", "downvote", "agree", "mouth"),
     ]);
 
     expect(result.rawSameSideDownvotes).toBe(1);
     expect(result.rawClassifiedVotes).toBe(1);
-    expect(result.explicitTierVotes).toBe(1);
-    expect(result.zeroCommitmentTierVotes).toBe(1);
-    expect(result.commitmentWeightedSameSideDownvoteMass).toBe(0);
-    expect(result.commitmentMass).toBe(0);
+    expect(result.explicitVoterParentPostTierVotes).toBe(1);
+    expect(result.zeroCommitmentVoterParentPostTierVotes).toBe(1);
+    expect(result.voterCommitmentWeightedSameSideDownvoteMass).toBe(0);
+    expect(result.voterCommitmentMass).toBe(0);
   });
 
-  it("uses explicit tier choices only in the separate commitment sensitivity view", () => {
+  it("uses only the voter's explicit parent-post tier in a separate sensitivity view", () => {
     const result = scoreCommentCohorts(author, [
-      observation("lunch", "upvote", "agree", "lunch"),
-      observation("house", "upvote", "agree", "house"),
-      observation("life", "upvote", "agree", "life"),
+      vote("lunch", "upvote", "agree", "lunch"),
+      vote("house", "upvote", "agree", "house"),
+      vote("life", "upvote", "agree", "life"),
     ]);
 
     expect(result.rawSameSideUpvotes).toBe(3);
-    expect(result.commitmentWeightedSameSideUpvoteMass).toBeCloseTo(2);
-    expect(result.commitmentMass).toBeCloseTo(2);
+    expect(result.voterCommitmentWeightedSameSideUpvoteMass).toBeCloseTo(2);
+    expect(result.voterCommitmentMass).toBeCloseTo(2);
   });
 
-  it("counts legacy defaults and unknown tier provenance in raw reception but never as explicit commitment", () => {
+  it("does not use a comment author's tier even if an accidental extra field is supplied", () => {
+    const votes = [vote("reader", "downvote", "agree", "house")];
+    const plain = scoreCommentCohorts(author, votes);
+    const authorWithUnrelatedTier = {
+      ...author,
+      parentPostTier: "life",
+      parentPostTierSource: "explicit_choice",
+    };
+    const withExtra = scoreCommentCohorts(authorWithUnrelatedTier, votes);
+
+    expect(withExtra).toEqual(plain);
+  });
+
+  it("counts legacy defaults and unknown voter tier provenance in raw reception but never as explicit commitment", () => {
     const result = scoreCommentCohorts(author, [
-      observation("legacy-life", "downvote", "agree", "life", "legacy_default"),
-      observation("unknown-mouth", "upvote", "agree", "mouth", "unknown"),
+      vote("legacy-life", "downvote", "agree", "life", "legacy_default"),
+      vote("unknown-mouth", "upvote", "agree", "mouth", "unknown"),
     ]);
 
     expect(result.rawSameSideDownvotes).toBe(1);
     expect(result.rawSameSideUpvotes).toBe(1);
     expect(result.rawClassifiedVotes).toBe(2);
-    expect(result.nonExplicitTierProvenanceVotes).toBe(2);
-    expect(result.explicitTierVotes).toBe(0);
-    expect(result.commitmentMass).toBe(0);
+    expect(result.nonExplicitVoterParentPostTierVotes).toBe(2);
+    expect(result.explicitVoterParentPostTierVotes).toBe(0);
+    expect(result.voterCommitmentMass).toBe(0);
   });
 
   it("does not guess cohorts when the author or voter position is missing", () => {
     const noAuthorPosition = scoreCommentCohorts(
-      { authorId: "author-a", postPosition: null },
-      [observation("peer", "upvote", "agree")],
+      { commentAuthorId: "author-a", parentPostPosition: null },
+      [vote("peer", "upvote", "agree")],
     );
     const noVoterPosition = scoreCommentCohorts(author, [{
       voterId: "unknown-position",
       direction: "upvote",
-      voterPostPosition: null,
+      voterParentPostSnapshot: null,
     }]);
 
     expect(noAuthorPosition.unclassifiedVotes).toBe(1);
@@ -94,10 +114,10 @@ describe("offline cohort-sensitive comment reception", () => {
 
   it("excludes self-votes and ambiguous duplicate active voter rows", () => {
     const result = scoreCommentCohorts(author, [
-      observation("author-a", "upvote", "agree"),
-      observation("duplicate", "upvote", "agree"),
-      observation("duplicate", "downvote", "agree"),
-      observation("valid", "upvote", "disagree"),
+      vote("author-a", "upvote", "agree"),
+      vote("duplicate", "upvote", "agree"),
+      vote("duplicate", "downvote", "agree"),
+      vote("valid", "upvote", "disagree"),
     ]);
 
     expect(result.selfVotes).toBe(1);
@@ -107,7 +127,7 @@ describe("offline cohort-sensitive comment reception", () => {
   });
 
   it("does not mutate supplied snapshots or observations", () => {
-    const votes = [observation("peer", "upvote", "agree", "lunch")];
+    const votes = [vote("peer", "upvote", "agree", "lunch")];
     const before = structuredClone(votes);
     scoreCommentCohorts(author, votes);
     expect(votes).toEqual(before);
@@ -117,25 +137,41 @@ describe("offline cohort-sensitive comment reception", () => {
     expect(() => scoreCommentCohorts(author, [{
       voterId: "x",
       direction: "neutral" as never,
-      voterPostPosition: { position: "agree", tier: "life", tierSource: "explicit_choice" },
+      voterParentPostSnapshot: {
+        position: "agree",
+        parentPostTier: "life",
+        parentPostTierSource: "explicit_choice",
+      },
     }])).toThrow(RangeError);
 
     expect(() => scoreCommentCohorts(author, [{
       voterId: "x",
       direction: "upvote",
-      voterPostPosition: { position: "neutral", tier: "life", tierSource: "explicit_choice" } as never,
-    }])).toThrow(RangeError);
+      voterParentPostSnapshot: {
+        position: "neutral",
+        parentPostTier: "life",
+        parentPostTierSource: "explicit_choice",
+      },
+    } as never])).toThrow(RangeError);
 
     expect(() => scoreCommentCohorts(author, [{
       voterId: "x",
       direction: "upvote",
-      voterPostPosition: { position: "agree", tier: "life", tierSource: "inferred" } as never,
-    }])).toThrow(RangeError);
+      voterParentPostSnapshot: {
+        position: "agree",
+        parentPostTier: "life",
+        parentPostTierSource: "inferred",
+      },
+    } as never])).toThrow(RangeError);
 
     expect(() => scoreCommentCohorts(author, [{
       voterId: "x",
       direction: "upvote",
-      voterPostPosition: { position: "agree", tier: null, tierSource: "explicit_choice" },
+      voterParentPostSnapshot: {
+        position: "agree",
+        parentPostTier: null,
+        parentPostTierSource: "explicit_choice",
+      },
     }])).toThrow(RangeError);
   });
 });

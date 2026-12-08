@@ -22,22 +22,22 @@ Cohorts are calculated separately for each parent post. They are not permanent i
 
 For a particular comment:
 
-- The comment author's explicit agree/disagree position on the parent post is captured when the comment is created.
-- A comment voter's explicit agree/disagree position and selected post tier are captured when the binary comment vote is cast.
+- The comment author's explicit agree/disagree position on the parent post is captured when the comment is created. The author's tier is not part of the cohort contract.
+- A comment voter's explicit agree/disagree position is captured when the binary comment vote is cast. A separate optional snapshot may retain that voter's own parent-post tier and provenance for an offline sensitivity analysis only.
 - The comment voter chooses only upvote or downvote on the comment. No weighted tier is offered for the comment vote.
-- If either position is missing, the vote is unclassified and does not get assigned to a side.
+- If either position is missing, the vote is unclassified and does not get assigned to a side. Tier presence/provenance does not affect raw four-channel classification.
 - Snapshot timing must be explicit. Later edits to a user's post reaction must not silently rewrite the interpretation of historical comment votes. A separately designed, audited recalculation policy would be required to change historical cohorts.
 
 ### Four independent signals
 
 | Voter position relative to comment author | Comment vote | Interpretation |
 |---|---|---|
-| Same side | Upvote | Peer acceptance |
-| Same side | Downvote | Stronger peer rejection signal |
-| Opposite side | Upvote | Cross-perspective acceptance |
-| Opposite side | Downvote | Weaker negative signal; disagreement with the author's position may explain it |
+| Same side | Upvote | Same-side upvote reception |
+| Same side | Downvote | Same-side downvote reception |
+| Opposite side | Upvote | Cross-side upvote reception |
+| Opposite side | Downvote | Cross-side downvote reception |
 
-This is a signal about community reception of a contribution. It is not proof that a comment is true, false, dishonest, abusive, or harmful. A valid minority criticism must not be automatically demoted because its author's own side dislikes it.
+The original product hypothesis was that same-side downvotes may represent stronger peer rejection and opposite-side downvotes may more often reflect position disagreement. That interpretation is not established. The scorer keeps all four channels descriptive and equal-weighted; it does not encode stronger/weaker meanings. Validate each channel independently against blinded usefulness and resolution outcomes before proposing any differential weight. Reception is not proof that a comment is true, false, dishonest, abusive, or harmful. A valid minority criticism must not be automatically demoted because its author's own side dislikes it.
 
 ### Offline aggregation currently implemented
 
@@ -56,11 +56,11 @@ The baseline is a **four-channel, equal-weight binary reception matrix**:
 
 Every valid, distinct, non-self binary comment vote with both positions present contributes exactly one to one raw channel. Mouth votes remain represented in these counts. Legacy tier defaults also remain represented in the raw reception matrix when the position snapshot itself is valid. Missing positions remain unclassified rather than being guessed.
 
-A separate **commitment-weighted sensitivity view** is calculated alongside the raw matrix, never in place of it. The tier masses are Mouth = 0, Lunch = 1/3, House = 2/3, Life = 1. This diagnostic includes a voter only when the parent-post tier provenance is `explicit_choice`. `legacy_default` and `unknown` provenance never contribute commitment mass, even if a stored tier value exists. An explicitly selected Mouth tier increments the explicit-tier and zero-commitment counters, contributes to the raw channel, and contributes zero to commitment mass.
+A separate **voter-commitment sensitivity view** is calculated alongside the raw matrix, never in place of it. It uses each comment voter's own tier on the parent post, not the comment author's tier and not a tier on the comment vote. The tier masses are Mouth = 0, Lunch = 1/3, House = 2/3, Life = 1. This diagnostic includes a voter only when the voter's parent-post tier provenance is `explicit_choice`. `legacy_default` and `unknown` provenance never contribute commitment mass, even if a stored tier value exists. An explicitly selected Mouth tier increments the explicit-tier and zero-commitment counters, contributes to the raw channel, and contributes zero to commitment mass.
 
 The output deliberately contains no 55:45 blend, 1.5/0.5 multiplier, pseudocount, calibrated confidence, or `rankingAdjustment`. The commitment-weighted view is a sensitivity analysis only: it is not a weighted comment vote, and it must not affect ranking, visibility, moderation, author reputation, truth labels, or the displayed vote total. Reception is not factual correctness or civility.
 
-The implementation excludes duplicate active voter rows and self-votes in full and reports data-quality counters. It returns four raw counters, four separate commitment masses, commitment-provenance counters, and unclassified/duplicate/self-vote counters. No cohort is inferred from comment text or a user's general profile.
+The implementation excludes duplicate active voter rows and self-votes in full and reports data-quality counters. It accepts only the author's parent-post position; an extra author tier field is ignored. It returns four raw counters, four separate voter-commitment masses, tier-provenance counters, and unclassified/duplicate/self-vote counters. No cohort is inferred from comment text or a user's general profile.
 
 **Validation rule:** preserve the raw equal-weight matrix as the baseline. Any future non-neutral use must be separately proposed and compared against independently blinded usefulness/resolution judgments, with topic/cohort exposure parity and coordination/manipulation tests. No minimum sample-size number or non-neutral coefficient is assumed by this implementation.
 
@@ -232,9 +232,9 @@ Use a distinct server-owned comment vote contract with only `upvote` or `downvot
 
 ### Immutable cohort snapshots
 
-At comment creation, the server records the author's current explicit post position and tier for that parent post. At comment vote time, the server records the voter's current explicit post position and tier. These are internal snapshots used only to classify the four cohort signals. A post reaction with legacy/default tier provenance is not an explicit commitment and must be treated as unclassified for weighted cohort evidence.
+At comment creation, the server records only the author's current explicit position on that parent post. At comment vote time, it records the voter's current explicit position on the same parent post. The voter's own selected tier and tier provenance may be copied into a separate, access-controlled sensitivity snapshot, but that tier is not part of the comment vote and never changes its unit weight. Legacy/default tier provenance is excluded only from the optional voter-commitment sensitivity view; it does not invalidate a raw position-based cohort classification.
 
-A candidate schema could add nullable author snapshot fields to `comments` and store voter snapshot fields alongside each current `comment_votes` row. Both position and tier must be null together or valid together. The snapshot must be derived by the server from the current post reaction while holding appropriate row locks/transaction consistency; clients must not submit a claimed cohort. Historical snapshots must not be silently recomputed when a user changes their post reaction. If an append-only event ledger is required for audit, it must be designed with retention/deletion and privacy requirements before migration.
+A candidate schema could add an `author_parent_position` snapshot to `comments` and store `voter_parent_position`, plus optional `voter_parent_tier` and `voter_parent_tier_source`, alongside each current `comment_votes` row. Raw channel classification requires both positions; it does not require a tier. The optional tier may be null or have non-explicit provenance and is used only in the offline sensitivity view. If its source is `explicit_choice`, its tier must be non-null and valid. Every snapshot must be derived by the server from the current parent-post reaction while holding appropriate row locks/transaction consistency; clients must not submit a claimed cohort. Historical snapshots must not be silently recomputed when a user changes their post reaction. If an append-only event ledger is required for audit, it must be designed with retention/deletion and privacy requirements before migration.
 
 The new binary comment vote table, snapshots, RPC, RLS/grants, indexes, triggers and data reconciliation need:
 - An additive, reviewed migration on an isolated staging database with the actual Supabase schema and migration history.

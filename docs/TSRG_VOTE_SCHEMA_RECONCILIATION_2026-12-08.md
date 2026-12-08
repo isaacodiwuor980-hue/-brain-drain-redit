@@ -94,12 +94,12 @@ Build a separate comment-vote API and storage model containing only `upvote` or 
 
 The data model should distinguish:
 - an active-vote projection for the current binary state;
-- immutable author position captured at comment creation;
-- immutable voter position captured when the vote operation occurs;
-- tier provenance and explicit tier selection when a separate commitment sensitivity view is being evaluated;
+- immutable author parent-post position captured at comment creation (no author tier);
+- immutable voter parent-post position captured when the binary comment vote occurs;
+- optional voter parent-post tier and provenance for offline sensitivity analysis only; this is not a field or weight on the comment vote;
 - operation history needed for retries/audit, with explicit retention and account-deletion rules.
 
-Mouth remains a valid explicit selection for raw reception statistics but contributes zero commitment mass in the separate diagnostic. A `legacy_default` Mouth is not an explicit commitment. Missing position or invalid/legacy provenance remains unknown for the corresponding weighted diagnostic.
+Mouth remains a valid explicit selection for raw reception statistics but contributes zero voter-commitment mass in the separate diagnostic. A `legacy_default` Mouth remains part of the raw position-based reception count but is not an explicit commitment. Missing either position makes the raw cohort unclassified; missing, legacy or unknown tier provenance excludes only the optional sensitivity mass.
 
 ### C. Authorization and concurrency
 

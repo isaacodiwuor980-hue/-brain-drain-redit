@@ -5,37 +5,43 @@
  * Mouth participation and never interprets reception as truth, expertise,
  * abuse, or factuality.
  *
- * A separate commitment-weighted sensitivity view is emitted only for
- * explicit parent-post tier choices. Legacy defaults are never treated as
- * explicit commitments. Neither view is connected to live ranking or APIs.
+ * A separate voter-commitment sensitivity view uses only an explicitly
+ * selected tier on the VOTER'S OWN parent-post reaction. It is not part of the
+ * comment vote and cannot alter comment vote totals, ranking, visibility,
+ * moderation, or author reputation.
+ *
+ * The input must already be authorized and server-derived. This module is
+ * not connected to live ranking, API routes, database writes, or event capture.
  */
 
 export type PostPosition = "agree" | "disagree";
 export type PostReactionTier = "mouth" | "lunch" | "house" | "life";
-export type PostReactionTierSource = "explicit_choice" | "legacy_default" | "unknown";
+export type ParentPostTierSource = "explicit_choice" | "legacy_default" | "unknown";
 export type CommentVoteDirection = "upvote" | "downvote";
 
-export interface PostPositionSnapshot {
+export interface VoterParentPostSnapshot {
+  /** Voter's explicit position on the comment's parent post at vote time. */
   readonly position: PostPosition;
-  readonly tier: PostReactionTier | null;
-  readonly tierSource: PostReactionTierSource;
+  /** Voter's own parent-post reaction tier, not a tier on the comment vote. */
+  readonly parentPostTier: PostReactionTier | null;
+  readonly parentPostTierSource: ParentPostTierSource;
 }
 
 export interface CommentVoteObservation {
   readonly voterId: string;
   readonly direction: CommentVoteDirection;
-  /** Snapshot captured when the binary comment vote was cast. */
-  readonly voterPostPosition: PostPositionSnapshot | null;
+  /** Immutable parent-post snapshot captured when the binary comment vote was cast. */
+  readonly voterParentPostSnapshot: VoterParentPostSnapshot | null;
 }
 
 export interface CommentAuthorSnapshot {
-  readonly authorId: string;
-  /** Explicit parent-post position captured when the comment was created. */
-  readonly postPosition: PostPosition | null;
+  readonly commentAuthorId: string;
+  /** Author's explicit position on the parent post, captured at comment creation. */
+  readonly parentPostPosition: PostPosition | null;
 }
 
 export interface CommentCohortSignals {
-  /** Equal-weight raw counts. Mouth and legacy-tier voters remain represented. */
+  /** Equal-weight raw counts. Tier provenance never changes these four counts. */
   readonly rawSameSideUpvotes: number;
   readonly rawSameSideDownvotes: number;
   readonly rawCrossSideUpvotes: number;
@@ -43,18 +49,17 @@ export interface CommentCohortSignals {
   readonly rawClassifiedVotes: number;
 
   /**
-   * Separate sensitivity-analysis masses. These are not comment-vote weights
-   * and must not affect ranking, display, moderation, or author reputation.
-   * Only explicit parent-post tier choices contribute.
+   * Separate offline sensitivity analysis, weighted by each voter's own
+   * explicit tier on the parent post. These are not comment-vote weights.
    */
-  readonly commitmentWeightedSameSideUpvoteMass: number;
-  readonly commitmentWeightedSameSideDownvoteMass: number;
-  readonly commitmentWeightedCrossSideUpvoteMass: number;
-  readonly commitmentWeightedCrossSideDownvoteMass: number;
-  readonly explicitTierVotes: number;
-  readonly nonExplicitTierProvenanceVotes: number;
-  readonly zeroCommitmentTierVotes: number;
-  readonly commitmentMass: number;
+  readonly voterCommitmentWeightedSameSideUpvoteMass: number;
+  readonly voterCommitmentWeightedSameSideDownvoteMass: number;
+  readonly voterCommitmentWeightedCrossSideUpvoteMass: number;
+  readonly voterCommitmentWeightedCrossSideDownvoteMass: number;
+  readonly explicitVoterParentPostTierVotes: number;
+  readonly nonExplicitVoterParentPostTierVotes: number;
+  readonly zeroCommitmentVoterParentPostTierVotes: number;
+  readonly voterCommitmentMass: number;
 
   /** Data-quality and exclusion counters. */
   readonly unclassifiedVotes: number;
@@ -87,19 +92,22 @@ function validatePosition(value: unknown, label: string): asserts value is PostP
   }
 }
 
-function validateSnapshot(snapshot: PostPositionSnapshot): void {
+function validateVoterSnapshot(snapshot: VoterParentPostSnapshot): void {
   if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) {
-    throw new RangeError("Invalid post-position snapshot");
+    throw new RangeError("Invalid voter parent-post snapshot");
   }
-  validatePosition(snapshot.position, "post position");
-  if (!TIER_SOURCES.has(snapshot.tierSource)) {
-    throw new RangeError("Invalid post reaction tier provenance");
+  validatePosition(snapshot.position, "voter parent-post position");
+  if (!TIER_SOURCES.has(snapshot.parentPostTierSource)) {
+    throw new RangeError("Invalid voter parent-post tier provenance");
   }
-  if (snapshot.tier !== null && !Object.prototype.hasOwnProperty.call(TIER_COMMITMENT_MASS, snapshot.tier)) {
-    throw new RangeError("Invalid post reaction tier");
+  if (
+    snapshot.parentPostTier !== null &&
+    !Object.prototype.hasOwnProperty.call(TIER_COMMITMENT_MASS, snapshot.parentPostTier)
+  ) {
+    throw new RangeError("Invalid voter parent-post tier");
   }
-  if (snapshot.tierSource === "explicit_choice" && snapshot.tier === null) {
-    throw new RangeError("An explicit tier choice must include its tier");
+  if (snapshot.parentPostTierSource === "explicit_choice" && snapshot.parentPostTier === null) {
+    throw new RangeError("An explicit voter parent-post tier choice must include its tier");
   }
 }
 
@@ -111,17 +119,21 @@ function validateObservation(vote: CommentVoteObservation): void {
   if (vote.direction !== "upvote" && vote.direction !== "downvote") {
     throw new RangeError("Invalid comment vote direction");
   }
-  if (vote.voterPostPosition !== null) validateSnapshot(vote.voterPostPosition);
+  if (vote.voterParentPostSnapshot !== null) {
+    validateVoterSnapshot(vote.voterParentPostSnapshot);
+  }
 }
 
 /**
- * Counts binary comment reception by the comment author's immutable
+ * Counts binary comment reception using the comment author's immutable
  * parent-post position versus each voter's immutable vote-time position.
  *
- * The raw four-channel matrix is unit-weighted. Commitment masses are a
- * separate sensitivity view and require provenance === "explicit_choice".
+ * The raw four-channel matrix is unit-weighted. The optional commitment
+ * sensitivity view uses only the voter's own explicit parent-post tier.
+ * The author's tier is neither accepted nor read by this contract.
+ *
  * Duplicate active rows and self-votes are excluded; missing positions remain
- * unclassified. The input must already be authorized and server-derived.
+ * unclassified. No tier is attached to, or changes the weight of, a comment vote.
  */
 export function scoreCommentCohorts(
   author: CommentAuthorSnapshot,
@@ -130,8 +142,10 @@ export function scoreCommentCohorts(
   if (!author || typeof author !== "object" || Array.isArray(author)) {
     throw new RangeError("Invalid comment author snapshot");
   }
-  validateId(author.authorId, "comment author id", 128);
-  if (author.postPosition !== null) validatePosition(author.postPosition, "author post-position snapshot");
+  validateId(author.commentAuthorId, "comment author id", 128);
+  if (author.parentPostPosition !== null) {
+    validatePosition(author.parentPostPosition, "author parent-post position");
+  }
   if (!Array.isArray(observations)) throw new RangeError("Comment votes must be an array");
   observations.forEach(validateObservation);
 
@@ -147,13 +161,13 @@ export function scoreCommentCohorts(
   let rawCrossSideUpvotes = 0;
   let rawCrossSideDownvotes = 0;
 
-  let commitmentWeightedSameSideUpvoteMass = 0;
-  let commitmentWeightedSameSideDownvoteMass = 0;
-  let commitmentWeightedCrossSideUpvoteMass = 0;
-  let commitmentWeightedCrossSideDownvoteMass = 0;
-  let explicitTierVotes = 0;
-  let nonExplicitTierProvenanceVotes = 0;
-  let zeroCommitmentTierVotes = 0;
+  let voterCommitmentWeightedSameSideUpvoteMass = 0;
+  let voterCommitmentWeightedSameSideDownvoteMass = 0;
+  let voterCommitmentWeightedCrossSideUpvoteMass = 0;
+  let voterCommitmentWeightedCrossSideDownvoteMass = 0;
+  let explicitVoterParentPostTierVotes = 0;
+  let nonExplicitVoterParentPostTierVotes = 0;
+  let zeroCommitmentVoterParentPostTierVotes = 0;
 
   let unclassifiedVotes = 0;
   let duplicateVoters = 0;
@@ -167,59 +181,60 @@ export function scoreCommentCohorts(
     }
 
     const vote = rows[0];
-    if (voterId === author.authorId) {
+    if (voterId === author.commentAuthorId) {
       selfVotes += 1;
       continue;
     }
 
-    if (!author.postPosition || !vote.voterPostPosition) {
+    const voterSnapshot = vote.voterParentPostSnapshot;
+    if (author.parentPostPosition === null || voterSnapshot === null) {
       unclassifiedVotes += 1;
       continue;
     }
 
-    const sameSide = vote.voterPostPosition.position === author.postPosition;
+    const sameSide = voterSnapshot.position === author.parentPostPosition;
     if (sameSide && vote.direction === "upvote") rawSameSideUpvotes += 1;
     else if (sameSide) rawSameSideDownvotes += 1;
     else if (vote.direction === "upvote") rawCrossSideUpvotes += 1;
     else rawCrossSideDownvotes += 1;
 
-    // Tier provenance affects only the separate sensitivity view. A legacy
-    // default (even if it stores "life") is not evidence of explicit stake.
-    if (vote.voterPostPosition.tierSource !== "explicit_choice") {
-      nonExplicitTierProvenanceVotes += 1;
+    // The voter's parent-post tier affects only the separate sensitivity view.
+    // It never changes the raw binary comment-vote count.
+    if (voterSnapshot.parentPostTierSource !== "explicit_choice") {
+      nonExplicitVoterParentPostTierVotes += 1;
       continue;
     }
 
-    explicitTierVotes += 1;
-    const tier = vote.voterPostPosition.tier;
+    explicitVoterParentPostTierVotes += 1;
+    const tier = voterSnapshot.parentPostTier;
     if (tier === null) {
-      // validateSnapshot already prevents this; retain a defensive guard.
-      nonExplicitTierProvenanceVotes += 1;
-      explicitTierVotes -= 1;
+      // validateVoterSnapshot already prevents this; retain a defensive guard.
+      nonExplicitVoterParentPostTierVotes += 1;
+      explicitVoterParentPostTierVotes -= 1;
       continue;
     }
 
     const mass = TIER_COMMITMENT_MASS[tier];
     if (mass === 0) {
-      // Mouth remains visible in the raw reception matrix, but has no
-      // commitment mass in this separate sensitivity calculation.
-      zeroCommitmentTierVotes += 1;
+      // An explicitly selected Mouth tier remains in the raw channel but has
+      // zero mass in this separate voter-commitment sensitivity calculation.
+      zeroCommitmentVoterParentPostTierVotes += 1;
       continue;
     }
 
-    if (sameSide && vote.direction === "upvote") commitmentWeightedSameSideUpvoteMass += mass;
-    else if (sameSide) commitmentWeightedSameSideDownvoteMass += mass;
-    else if (vote.direction === "upvote") commitmentWeightedCrossSideUpvoteMass += mass;
-    else commitmentWeightedCrossSideDownvoteMass += mass;
+    if (sameSide && vote.direction === "upvote") voterCommitmentWeightedSameSideUpvoteMass += mass;
+    else if (sameSide) voterCommitmentWeightedSameSideDownvoteMass += mass;
+    else if (vote.direction === "upvote") voterCommitmentWeightedCrossSideUpvoteMass += mass;
+    else voterCommitmentWeightedCrossSideDownvoteMass += mass;
   }
 
   const rawClassifiedVotes =
     rawSameSideUpvotes + rawSameSideDownvotes + rawCrossSideUpvotes + rawCrossSideDownvotes;
-  const commitmentMass =
-    commitmentWeightedSameSideUpvoteMass +
-    commitmentWeightedSameSideDownvoteMass +
-    commitmentWeightedCrossSideUpvoteMass +
-    commitmentWeightedCrossSideDownvoteMass;
+  const voterCommitmentMass =
+    voterCommitmentWeightedSameSideUpvoteMass +
+    voterCommitmentWeightedSameSideDownvoteMass +
+    voterCommitmentWeightedCrossSideUpvoteMass +
+    voterCommitmentWeightedCrossSideDownvoteMass;
 
   return Object.freeze({
     rawSameSideUpvotes,
@@ -227,14 +242,14 @@ export function scoreCommentCohorts(
     rawCrossSideUpvotes,
     rawCrossSideDownvotes,
     rawClassifiedVotes,
-    commitmentWeightedSameSideUpvoteMass,
-    commitmentWeightedSameSideDownvoteMass,
-    commitmentWeightedCrossSideUpvoteMass,
-    commitmentWeightedCrossSideDownvoteMass,
-    explicitTierVotes,
-    nonExplicitTierProvenanceVotes,
-    zeroCommitmentTierVotes,
-    commitmentMass,
+    voterCommitmentWeightedSameSideUpvoteMass,
+    voterCommitmentWeightedSameSideDownvoteMass,
+    voterCommitmentWeightedCrossSideUpvoteMass,
+    voterCommitmentWeightedCrossSideDownvoteMass,
+    explicitVoterParentPostTierVotes,
+    nonExplicitVoterParentPostTierVotes,
+    zeroCommitmentVoterParentPostTierVotes,
+    voterCommitmentMass,
     unclassifiedVotes,
     duplicateVoters,
     selfVotes,
