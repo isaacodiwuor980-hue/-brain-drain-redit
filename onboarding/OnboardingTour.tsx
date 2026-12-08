@@ -30,7 +30,7 @@ const SLIDES: Slide[] = [
   {
     icon: <PlayCircle className="w-10 h-10" />,
     title: "Share in one tap",
-    body: "Send a brain to a friend with a link. No account needed to try one. You can also post, follow topics, and join communities when you're ready.",
+    body: "Send a brain to a friend with a link. No account needed to try one. You can also post, join Circles, and connect with people when you're ready.",
     accent: "text-sky-500 bg-sky-500/10",
   },
 ];
