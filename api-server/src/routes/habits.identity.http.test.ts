@@ -5,6 +5,15 @@ import type { Server } from "node:http";
 const db = vi.hoisted(() => ({ get: vi.fn(), insert: vi.fn(), delete: vi.fn(), isConfigured: vi.fn(() => true) }));
 const identity = vi.hoisted(() => ({ lookupMappedIdentity: vi.fn() }));
 
+vi.mock("../lib/content-release-gates", () => ({
+  CONTENT_RELEASE_GATES: { sharedHabits: true },
+}));
+vi.mock("../lib/config", () => ({
+  config: { features: { sharedHabitsEnabled: true } },
+}));
+vi.mock("../middleware/server-feature-flag", () => ({
+  requireServerFeature: () => (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
+}));
 vi.mock("../lib/supabase", () => ({
   supabase: db,
   SupabaseError: class extends Error { constructor(public status: number, public body?: unknown) { super("upstream"); } },
