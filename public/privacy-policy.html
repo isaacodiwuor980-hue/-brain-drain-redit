@@ -1,13 +1,13 @@
 # Privacy Policy — Product Behavior Notice
 
-_Last updated: December 5, 2026_
+_Last updated: December 8, 2026_
 
-Brain Drain is a local-first application. This notice describes the current implementation and its limitations. Some features are still being tested or are disabled by server-side feature gates. It is not a statement that every feature is available or that every item saved in the browser is synchronized to the cloud.
+MindSpool is a local-first application. This notice describes the current implementation and its limitations. Some features are still being tested or are disabled by server-side feature gates. It is not a statement that every feature is available or that every item saved in the browser is synchronized to the cloud.
 
 ## Information and storage
 
 ### Authentication
-Supabase Auth is the sole application authentication provider. Supported sign-in methods include email/password and Google OAuth when enabled for the project. The browser uses a Supabase Auth session and the API verifies its access token through Supabase Auth. The verified Supabase user UUID is the application identity. Google Contacts discovery, when enabled, requests a separate Google Contacts permission and does not replace or switch the Brain Drain account.
+Supabase Auth is the sole application authentication provider. Supported sign-in methods include email/password and Google OAuth when enabled for the project. The browser uses a Supabase Auth session and the API verifies its access token through Supabase Auth. The verified Supabase user UUID is the application identity. Phone and Gmail contact matching are currently paused. Any future contact-based discovery will require a separate permission and privacy-reviewed matching protocol; it will not replace or switch the MindSpool account.
 
 ### Application data
 Supabase Postgres and Supabase Storage are the application's cloud data services for supported features. Profile reads and updates use the authenticated API and a server-resolved Supabase identity. Profile avatar and cover images are uploaded through the API to the Supabase `profile-media` bucket. This bucket is public so profile image URLs can be retrieved without a signed-in session. Do not upload confidential, identity-document or otherwise private images as a profile photo.
