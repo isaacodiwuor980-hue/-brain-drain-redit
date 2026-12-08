@@ -31,6 +31,9 @@ The staging project had zero Auth users, Stories, upload-registry rows, cleanup 
 - [x] Existing topic IDs and database relationships preserved as hidden compatibility metadata; new posts use `general` rather than arbitrary first-topic classification.
 - [x] Composer discloses that Circle selection is currently a local label while shared delivery is paused.
 - [x] PR CI run `48018655357` passed lint/typecheck/tests/audit/build, Docker smoke, and Chromium/Firefox/WebKit E2E.
+- [x] PR #27 merged at `fe00b7d2e5f4b6f05dd52fd287daba1109e9c9fb`; answer posts no longer inherit legacy sample IDs `t1`, `t2` or `t3`.
+- [x] PR #27 exact-head CI run `48022495087` passed lint/typecheck/tests/audit/build, Docker smoke and Chromium/Firefox/WebKit E2E.
+- [x] Post-merge default-branch CI run `48023294041` passed lint/typecheck/tests/audit/build, Docker smoke and Chromium/Firefox/WebKit E2E; staging deployment was skipped.
 - [x] Post-merge default-branch run `48019495764` passed lint/typecheck/tests/audit/build, Docker smoke and Chromium/Firefox/WebKit E2E; deployment was skipped.
 - [ ] Keep shared-Circle delivery disabled until real two-account membership, content authorization, moderation, and privacy tests pass.
 
