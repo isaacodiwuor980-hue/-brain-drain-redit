@@ -459,12 +459,12 @@ function SignInScreen({ signingIn, onGoogleSignIn, onEmailSignIn, onEmailSignUp,
     <div className="h-screen w-full flex flex-col items-center justify-center bg-background p-6 overflow-y-auto">
       <div className="max-w-md w-full bg-card border rounded-[16px] p-8 text-center shadow-lg">
         <div className="w-16 h-16 bg-primary/10 text-primary rounded-[16px] flex items-center justify-center mx-auto mb-6"><BrainCircuit className="w-8 h-8" /></div>
-        <h1 className="text-2xl font-bold mb-2">Welcome to Brain Drain</h1>
-        <p className="text-sm font-semibold text-primary mb-1">The Next Human LLM</p>
+        <h1 className="text-2xl font-bold mb-2">Welcome to MindSpool</h1>
+        <p className="text-sm font-semibold text-primary mb-1">A Social Intelligence Network</p>
         <p className="text-muted-foreground mb-6 text-sm leading-relaxed">
-          A human knowledge engine where experts drain their reasoning into structured decision brains. Readers evaluate ideas and the strongest reasoning rises into a living consensus library.
+          A social intelligence network for sharing ideas, asking better questions, and building practical knowledge together.
         </p>
-        <p className="text-xs text-muted-foreground/70 italic mb-6">A living library of shared human knowledge.</p>
+        <p className="text-xs text-muted-foreground/70 italic mb-6">Built for learning, useful discussion, and collective thinking.</p>
         <form onSubmit={handleSubmit} className="space-y-3 text-left mb-3">
           {mode === "signup" && <div className="space-y-1.5"><Label htmlFor="displayName" className="text-xs font-medium">Display name</Label><div className="relative"><UserIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" /><Input id="displayName" type="text" placeholder="Your name" value={displayName} onChange={e => setDisplayName(e.target.value)} className="pl-9" required autoComplete="name" /></div></div>}
           <div className="space-y-1.5"><Label htmlFor="email" className="text-xs font-medium">Email</Label><div className="relative"><Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" /><Input id="email" type="email" placeholder="you@example.com" value={email} onChange={e => setEmail(e.target.value)} className="pl-9" required autoComplete="email" /></div></div>
