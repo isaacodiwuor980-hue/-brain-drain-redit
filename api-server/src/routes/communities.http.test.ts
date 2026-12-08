@@ -82,6 +82,29 @@ describe("shared Circle API", () => {
     expect(response.status).toBe(404);
   });
 
+  it("allows a member to leave while both Circle feature gates are disabled", async () => {
+    state.enabled = false;
+    state.dbFlagEnabled = false;
+    state.rpc.mockResolvedValueOnce("left");
+
+    const response = await fetch(`${baseUrl}/api/communities/circle-1/leave`, {
+      method: "POST",
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({
+      communityId: "circle-1",
+      left: true,
+      source: "supabase",
+    });
+    expect(state.rpc).toHaveBeenCalledWith("leave_community_v1", {
+      p_community_id: "circle-1",
+      p_user_id: state.mappedId,
+    });
+    expect(state.get).not.toHaveBeenCalled();
+    expect(state.getOne).not.toHaveBeenCalled();
+  });
+
   it("creates Circles using only the mapped Supabase identity", async () => {
     state.rpc.mockResolvedValue({ id: "circle-1" });
     state.getOne.mockImplementation(async (table: string) => {
