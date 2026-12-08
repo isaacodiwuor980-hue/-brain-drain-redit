@@ -239,7 +239,6 @@ router.get("/v1/habits/:id", optionalAuth, async (req, res) => {
         });
         return;
       }
-      }
     }
 
     // Public published records are not queried while the source-owned,
