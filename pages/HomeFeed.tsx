@@ -109,7 +109,6 @@ export function HomeFeed() {
     communityId?: string;
     communityName?: string;
     topicId?: string;
-    topicName?: string;
   } | null>(null);
 
   // CreateMenu deep link: /?compose=1 auto-opens the post composer once
@@ -140,7 +139,6 @@ export function HomeFeed() {
     return posts
       .filter((p) => p.postType === "question")
       .map((p) => {
-        const topic = topics.find((t) => t.id === p.topicId);
         return {
           id: p.id,
           title: p.content,
@@ -149,12 +147,11 @@ export function HomeFeed() {
           communityId: p.communityId,
           communityName: p.communityName,
           topicId: p.topicId,
-          topicName: topic?.name,
           createdAt: p.createdAt,
           answerCount: p.commentCount || 0,
         };
       });
-  }, [posts, topics, currentDisplayName, currentUserId]);
+  }, [posts, currentDisplayName, currentUserId]);
 
   // Phase 5 — prompt new users to explore Circles until they have joined a few.
   const joinedCircleCount = communities.filter((circle) => circle.joinStatus === "member").length;
@@ -219,7 +216,6 @@ export function HomeFeed() {
       communityId?: string;
       communityName?: string;
       topicId?: string;
-      topicName?: string;
     } | null = null,
   ) => {
     setCreatorPostType(postType);
@@ -451,7 +447,6 @@ export function HomeFeed() {
         {displayedPosts.length > 0 ? (
           <>
             {displayedPosts.map(post => {
-              const topic = topics.find(t => t.id === post.topicId);
               return (
                 // content-visibility:auto lets the browser skip rendering
                 // off-screen posts entirely (paint, layout, the works).
@@ -475,10 +470,8 @@ export function HomeFeed() {
                   <PostCard
                     post={post}
                     onReact={reactToPost}
-                    topicName={topic?.name}
                     authorName={post.userId === currentUserId ? currentDisplayName : `User ${(post.userId || "anon").substring(0, 4)}`}
                     onAnswerQuestion={(qPost) => {
-                      const qTopic = topics.find(t => t.id === qPost.topicId);
                       openCreator("answer", {
                         id: qPost.id,
                         title: qPost.content,
@@ -487,7 +480,6 @@ export function HomeFeed() {
                         communityId: qPost.communityId,
                         communityName: qPost.communityName,
                         topicId: qPost.topicId,
-                        topicName: qTopic?.name,
                       });
                     }}
                   />
