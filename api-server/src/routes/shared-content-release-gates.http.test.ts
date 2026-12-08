@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import express from "express";
 import type { Server } from "node:http";
 
@@ -104,6 +104,11 @@ afterAll(async () => {
   await new Promise<void>((resolve, reject) => {
     server.close((error) => error ? reject(error) : resolve());
   });
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  db.isConfigured.mockReturnValue(true);
 });
 
 describe("source-owned shared-content release gates", () => {
