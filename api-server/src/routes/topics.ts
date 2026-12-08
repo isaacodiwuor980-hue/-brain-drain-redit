@@ -71,17 +71,19 @@ const FollowTopicSchema = z.object({
 });
 
 /** Topic follows are retired; existing topic metadata and follow rows are retained. */
-router.post("/topics/follow", requireAuth, requireMappedIdentity, async (req, res) => {
-  res.setHeader("Cache-Control", "no-store");
-  if (!CONTENT_RELEASE_GATES.legacyTopicDiscovery) {
-    res.status(404).json({ error: "Topic following is disabled", code: "FEATURE_DISABLED" });
-    return;
-  }
-  res.status(404).json({ error: "Topic following is disabled", code: "FEATURE_DISABLED" });
-});
-
-/** Legacy handler retained only for isolated tests. */
-router.post("/topics/follow-legacy-fixture", requireAuth, requireMappedIdentity, async (req, res) => {
+router.post(
+  "/topics/follow",
+  (_req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    if (!CONTENT_RELEASE_GATES.legacyTopicDiscovery) {
+      res.status(404).json({ error: "Topic following is disabled", code: "FEATURE_DISABLED" });
+      return;
+    }
+    next();
+  },
+  requireAuth,
+  requireMappedIdentity,
+  async (req, res) => {
   const parsed = FollowTopicSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid request" });
