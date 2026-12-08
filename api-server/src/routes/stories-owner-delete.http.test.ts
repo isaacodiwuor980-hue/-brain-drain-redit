@@ -105,17 +105,17 @@ describe("owner Story deletion cleanup outbox", () => {
     expect(state.delete).not.toHaveBeenCalled();
   });
 
-  it("fails closed when either shared Stories gate is disabled", async () => {
+  it("still permits owner-authorized deletion when both shared Story gates are disabled", async () => {
     state.enabled = false;
-    let response = await fetch(`${baseUrl}/api/stories/story-1`, { method: "DELETE" });
-    expect(response.status).toBe(404);
-    expect(state.rpc).not.toHaveBeenCalled();
-
-    state.enabled = true;
     state.dbEnabled = false;
-    response = await fetch(`${baseUrl}/api/stories/story-1`, { method: "DELETE" });
-    expect(response.status).toBe(404);
-    expect(state.rpc).not.toHaveBeenCalled();
+    const response = await fetch(`${baseUrl}/api/stories/story-1`, { method: "DELETE" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ deleted: true, queuedMedia: 2 });
+    expect(state.rpc).toHaveBeenCalledWith("delete_story_with_media_cleanup_v1", {
+      p_story_id: "story-1",
+      p_owner_id: state.mappedId,
+    });
+    expect(state.getOne).not.toHaveBeenCalled();
   });
 
   it("rejects malformed database confirmations rather than claiming deletion", async () => {
