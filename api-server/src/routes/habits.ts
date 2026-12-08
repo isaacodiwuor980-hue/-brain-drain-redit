@@ -183,6 +183,12 @@ router.get("/v1/habits/:id", optionalAuth, async (req, res) => {
     res.status(400).json({ error: "Invalid habit id" });
     return;
   }
+  // Anonymous callers cannot inspect public Habit detail while the
+  // source-owned release interlock is closed.
+  if (!req.auth?.uid && (!CONTENT_RELEASE_GATES.sharedHabits || !config.features.sharedHabitsEnabled)) {
+    res.status(404).json({ error: "Shared habits are disabled", code: "FEATURE_DISABLED" });
+    return;
+  }
   if (!supabase.isConfigured()) {
     res.status(503).json({ error: "Habit storage unavailable" });
     return;
