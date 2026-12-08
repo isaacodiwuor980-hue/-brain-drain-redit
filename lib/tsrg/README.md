@@ -97,3 +97,6 @@ Human-behaviour matching must not infer hunger, happiness, anger, consciousness,
 
 
 - A post-only SQL function change is prepared only as an unapplied proposal in supabase/proposals/0067_post_only_weighted_reaction_rpc.sql. It has a disposable PGlite test, but is not a migration and has not been applied to staging or primary. The live staging set_weighted_reaction_two_step body also lacks an advisory operation-ID lock present in the current repository migration source; reconcile this drift and the primary migration history before any database update.
+
+
+Human-contribution signal provenance: topic capability must carry explicit `independent_task_review` or `verified_task_outcome` provenance; quality must carry `blinded_usefulness_review` provenance. Runtime checks validate these declarations, not the underlying evidence records, so ingestion must independently verify them and exclude popularity, follower counts, raw reaction volume, exposure, clicks and future outcomes. For a cold-start topic with no task evidence, both capability and challenge-fit components stay neutral at 0.5, regardless of candidate difficulty or the user's selected stretch preference. The scorer does not allocate exposure or claim a fairness guarantee.
