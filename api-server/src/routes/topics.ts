@@ -84,29 +84,29 @@ router.post(
   requireAuth,
   requireMappedIdentity,
   async (req, res) => {
-  const parsed = FollowTopicSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: "Invalid request" });
-    return;
-  }
-  if (!supabase.isConfigured()) {
-    res.status(503).json({ error: "Topics not configured" });
-    return;
-  }
-  try {
-    await supabase.insert(
-      "topic_followers",
-      { topic_id: parsed.data.topicId, user_id: req.mappedUserId! },
-      "resolution=merge-duplicates",
-    );
-    res.status(204).end();
-  } catch (error) {
-    if (error instanceof SupabaseError) {
-      res.status(502).json({ error: "Could not follow topic" });
+    const parsed = FollowTopicSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Invalid request" });
       return;
     }
-    throw error;
-  }
+    if (!supabase.isConfigured()) {
+      res.status(503).json({ error: "Topics not configured" });
+      return;
+    }
+    try {
+      await supabase.insert(
+        "topic_followers",
+        { topic_id: parsed.data.topicId, user_id: req.mappedUserId! },
+        "resolution=merge-duplicates",
+      );
+      res.status(204).end();
+    } catch (error) {
+      if (error instanceof SupabaseError) {
+        res.status(502).json({ error: "Could not follow topic" });
+        return;
+      }
+      throw error;
+    }
 });
 
 export default router;
