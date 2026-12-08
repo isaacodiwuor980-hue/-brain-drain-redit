@@ -75,6 +75,7 @@ import weightedVotesRouter from "./vote-state-v2";
 import postsRouter from "./posts";
 import communitiesRouter from "./communities";
 import discoverRouter from "./discover";
+import topicsRouter from "./topics";
 
 let server: Server;
 let baseUrl = "";
@@ -89,6 +90,7 @@ beforeAll(async () => {
   app.use("/", postsRouter);
   app.use("/", communitiesRouter);
   app.use("/", discoverRouter);
+  app.use("/", topicsRouter);
   await new Promise<void>((resolve) => {
     server = app.listen(0, "127.0.0.1", resolve);
   });
@@ -134,6 +136,16 @@ describe("source-owned shared-content release gates", () => {
           body: JSON.stringify({ name: "Test Circle" }),
         },
         expectedError: "Shared Circles are disabled",
+      },
+      { path: "/discover/by-topics", expectedError: "Topic discovery is disabled" },
+      {
+        path: "/topics/follow",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ topicId: "legacy-topic" }),
+        },
+        expectedError: "Topic following is disabled",
       },
       { path: "/discover/following", expectedError: "Following is disabled" },
       {
