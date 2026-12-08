@@ -330,7 +330,12 @@ router.post("/communities/:id/join", requireSharedCircles, requireAuth, requireM
   }
 });
 
-router.post("/communities/:id/leave", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+// Leaving a Circle is an owner-authorized membership erasure operation. It
+// remains available while Circle discovery and joining are disabled.
+router.post("/communities/:id/leave", (_req, res, next) => {
+  res.setHeader("Cache-Control", "no-store");
+  next();
+}, requireAuth, requireMappedIdentity, async (req, res) => {
   const id = IdSchema.safeParse(req.params.id);
   if (!id.success) {
     res.status(400).json({ error: "Invalid Circle ID" });
