@@ -416,8 +416,9 @@ function InterestsStep({ scratch, setScratch, phase, onBack, onNext }: Interests
       <CardContent className="p-6 space-y-4">
         <h2 className="text-xl font-bold">What are you curious about?</h2>
         <p className="text-sm text-muted-foreground">
-          Pick a few topics. We'll use these to seed your feed and recommend
-          experts. You can change these later.
+          Choose a few interests you want to explore. We'll use them to suggest
+          relevant Circles and people. You can change these later; Circle membership
+          is managed separately in Circles.
         </p>
         <div className="flex flex-wrap gap-2">
           {SUGGESTED_INTERESTS.map((interest) => {
