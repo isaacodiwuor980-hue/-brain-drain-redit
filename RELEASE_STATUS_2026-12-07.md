@@ -50,7 +50,16 @@ This is the current release-status source of truth. Older audit documents remain
 - This migration queues owner-scoped unpublished media for the existing cleanup outbox. It does not delete Storage objects synchronously. The feature remains disabled because `shared_stories_v1` is false.
 - The repository migration numbering and live ledger names are not a guaranteed one-to-one sequence. Compare migration contents and live definitions; never replay the repository migration set wholesale.
 
-### Scheduled Story cleanup workflow
+#### Migration 0066 — general legacy post classification
+
+- Source migration: `supabase/migrations/0066_seed_general_legacy_topic_classification.sql`, merged in PR #24 at commit `e4500da280866d59b7116b415aef0537ebdd8b66`.
+- The staging migration ledger records version `20261208082805`, name `seed_general_legacy_topic_classification`.
+- A read-only check confirmed exactly one `topics.id='general'` row, a `posts.topic_id NOT NULL` column and the retained `posts.topic_id REFERENCES topics(id)` foreign key.
+- Migration 0066 is an additive `INSERT ... ON CONFLICT DO NOTHING`; it does not alter existing topic rows, labels or post relationships.
+- The staging migration had already been applied before PR #24 merged. It was not replayed. The primary project was not changed.
+- The migration-chain integration test now asserts both the catch-all row and the foreign-key presence on a fresh local test database.
+
+## Scheduled Story cleanup workflow
 
 - The repository workflow `.github/workflows/stories-cleanup.yml` is enabled in GitHub Actions.
 - It declares an hourly schedule at minute 17 (GitHub cron/UTC). Scheduled staging execution is conditional on the repository variable `STORY_CLEANUP_STAGING_ENABLED` being exactly `true`.
@@ -98,11 +107,11 @@ Keep live TSRG disabled. Its current baseline is experimental and does not yet p
 - Existing topic tables, APIs, post `topic_id` values and historical relationships remain intact as compatibility metadata. New content uses the neutral `general` legacy classification rather than being incorrectly assigned to the first former topic.
 - The composer explicitly tells users that Circle delivery is paused and the selected Circle is currently only a local label. Shared-Circle feature flags remain off; no cross-account delivery is claimed or enabled.
 - Pre-merge PR CI run [48018655357](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/48018655357) passed lint, typecheck, unit/integration tests, dependency audit, production build, Docker smoke and Chromium/Firefox/WebKit E2E. Staging deployment was skipped.
-- The post-merge default-branch CI run [48019495764](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/48019495764) was still running when this note was prepared. Do not claim the exact default-branch merge head is green until that run completes.
+- The post-merge default-branch CI run [48019495764](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/48019495764) passed lint, typecheck, unit/integration tests, dependency audit, production build, Docker smoke and Chromium/Firefox/WebKit E2E. Deployment was skipped.
 
 ## Merge and branch disposition
 
-- PRs #18, #19, #20, #21 and #22 are merged into the actual default branch.
+- PRs #18, #19, #20, #21, #22 and #24 are merged into the actual default branch; PR #23 is the current documentation-only update.
 - Older Firebase social/weighted-voting/Stories/comment branches are divergent and conflict with the Supabase Auth-only architecture. Do not merge them wholesale.
 - `main` is not the default branch and has diverged substantially. Do not merge it wholesale.
 - Keep topic metadata and historical identity SQL until the primary environment has been reconciled.
@@ -115,4 +124,4 @@ Keep live TSRG disabled. Its current baseline is experimental and does not yet p
 4. Confirm deployment origins, secrets, Redis, monitoring, readiness and rollback.
 5. Test and enable one gated feature at a time. Keep TSRG disabled pending independent ranking, safety and fairness evaluation.
 
-**Scope of work recorded here:** PRs #19/#20/#21/#22 merged; Circle-first UI migration complete with shared-Circle delivery still paused; migration 0065 applied to the isolated staging project only; no primary migration, account deletion, feature activation or production deployment was performed.
+**Scope of work recorded here:** PRs #19/#20/#21/#22/#24 merged; Circle-first UI migration complete with shared-Circle delivery still paused; migrations 0065 and 0066 applied to the isolated staging project only; no primary migration, account deletion, feature activation or production deployment was performed.
