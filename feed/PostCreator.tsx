@@ -463,11 +463,14 @@ export function PostCreator({
         });
         return;
       }
+      const community = communities.find((item) => item.id === selectedCommunityId);
       const newPost: Post = {
         id: crypto.randomUUID(),
         userId: currentUserId,
         authorName: currentDisplayName,
         topicId: topics[0]?.id || "general",
+        communityId: community?.id || undefined,
+        communityName: community?.name || undefined,
         content: trimmedContent || "Note",
         postType: "note",
         noteAttachments: validAttachments,
@@ -1175,6 +1178,26 @@ export function PostCreator({
                       Attach a photo, text snippet, or HTML. The content shows inline in the feed — no tap needed.
                     </p>
                   </div>
+                </div>
+
+                <div className="max-w-md">
+                  <Label htmlFor="note-community" className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                    <Users className="h-3.5 w-3.5" /> Target Circle
+                  </Label>
+                  <Select
+                    value={selectedCommunityId || "general"}
+                    onValueChange={(val) => setSelectedCommunityId(val === "general" ? "" : val)}
+                  >
+                    <SelectTrigger id="note-community" className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs">
+                      <SelectValue placeholder="Choose a Circle" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="general">🌍 General Feed</SelectItem>
+                      {communities.map((circle) => (
+                        <SelectItem key={circle.id} value={circle.id}>c/{circle.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
 
                 <div className="flex gap-2">
