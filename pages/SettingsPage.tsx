@@ -212,7 +212,7 @@ export function SettingsPage() {
       id: "discovery",
       title: "Discover people",
       icon: Users,
-      description: "Find people through shared topics and available profile discovery."
+      description: "Find people through shared Circles and declared profile interests."
     },
     {
       id: "privacy",
@@ -372,7 +372,7 @@ export function SettingsPage() {
                 <Users className="w-5 h-5 text-primary" /> Discover people
               </h2>
               <p className="text-sm text-muted-foreground mt-1">
-                Find people through shared topics and available profile discovery. Phone and Gmail matching are temporarily paused while a secure cross-account matching service is implemented.
+                Find people through shared Circles and declared profile interests. Phone and Gmail matching are temporarily paused while a secure cross-account matching service is implemented.
               </p>
             </div>
             <Card>
@@ -511,7 +511,7 @@ export function SettingsPage() {
                   <div className="flex items-center justify-between gap-4">
                     <div className="space-y-1">
                       <h3 id="local-activity-label" className="font-medium flex items-center gap-2"><Shield className="w-4 h-4 text-primary" aria-hidden="true" /> Activity on this browser</h3>
-                      <p id="local-activity-description" className="text-sm text-muted-foreground">When off, this browser stops saving and sending app activity events and stops using saved activity for recommendations. Your followed topics still affect the feed.</p>
+                      <p id="local-activity-description" className="text-sm text-muted-foreground">When off, this browser stops saving and sending app activity events and stops using saved activity for recommendations. Your Circle memberships and profile interests are not cleared.</p>
                     </div>
                     <Switch aria-labelledby="local-activity-label" aria-describedby="local-activity-description" checked={localActivity === true} disabled={localActivity === null || activityBusy} onCheckedChange={value => void changeLocalActivity(value)} />
                   </div>

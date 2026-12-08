@@ -22,4 +22,98 @@ describe("home feed discovery placement", () => {
     expect(source).not.toContain("Popular Topics");
   });
 
+  it("redirects legacy Topics URLs to Circles instead of rendering old topic pages", () => {
+    const app = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+    expect(app).toContain('<Route path="/topics"><LegacyTopicsRedirect /></Route>');
+    expect(app).toContain('<Route path="/topics/:id"><LegacyTopicsRedirect /></Route>');
+    expect(app).toContain('setLocation("/community")');
+    expect(app).not.toContain("component={TopicsPage}");
+    expect(app).not.toContain("component={TopicDetailPage}");
+  });
+
+  it("replaces the Library Saved Topics tab with a Circles destination", () => {
+    const library = readFileSync(new URL("./LibraryPage.tsx", import.meta.url), "utf8");
+    expect(library).toContain('value="circles"');
+    expect(library).toContain("Explore Circles");
+    expect(library).toContain('href="/community"');
+    expect(library).not.toContain("SavedTopicsTab");
+    expect(library).not.toContain("Saved Topics");
+  });
+
+  it("removes obsolete Topics prefetching and nested back navigation", () => {
+    const shell = readFileSync(new URL("../layout/AppShell.tsx", import.meta.url), "utf8");
+    expect(shell).not.toContain('"/topics": () => import');
+    expect(shell).not.toContain('"/topics/:id": () => import');
+    expect(shell).not.toContain("Back to Topics");
+  });
+
+  it("uses Circles rather than Topics in global search and the command palette", () => {
+    const search = readFileSync(new URL("./SearchPage.tsx", import.meta.url), "utf8");
+    expect(search).toContain("matchingCircles");
+    expect(search).toContain('value="circles"');
+    expect(search).toContain('/community?q=');
+    expect(search).not.toContain("matchingTopics");
+    expect(search).not.toContain("/topics/");
+
+    const palette = readFileSync(new URL("../ui/command-palette.tsx", import.meta.url), "utf8");
+    expect(palette).toContain('label: "Circles", href: "/community"');
+    expect(palette).toContain("circleItems");
+    expect(palette).not.toContain("useTopics");
+    expect(palette).not.toContain("/topics");
+  });
+
+  it("prefills Circle search when opened from a search result", () => {
+    const source = readFileSync(new URL("../pages/CommunityPage.tsx", import.meta.url), "utf8");
+    expect(source).toContain("const routeSearch = useSearch()");
+    expect(source).toContain('const routeQuery = routeParams.get("q") ?? ""');
+    expect(source).toContain("searchDraft?.routeSearch === routeSearch ? searchDraft.value : routeQuery");
+  });
+
+  it("replaces the Home feed Related Topics panel with Circle discovery", () => {
+    const home = readFileSync(new URL("./HomeFeed.tsx", import.meta.url), "utf8");
+    expect(home).toContain("Explore Circles");
+    expect(home).toContain("communities.slice(0, 5)");
+    expect(home).toContain('/community?q=');
+    expect(home).not.toContain("Related Topics");
+    expect(home).not.toContain("recommendedTopics");
+    expect(home).not.toContain("handleTopicSelect");
+    expect(home).toContain("joinedCircleCount");
+  });
+
+  it("uses Circle destinations in every post-composer mode and retains topic IDs only internally", () => {
+    const composer = readFileSync(new URL("../feed/PostCreator.tsx", import.meta.url), "utf8");
+    expect(composer).toContain("Target Circle");
+    expect(composer).toContain('id="question-community"');
+    expect(composer).toContain('id="post-community"');
+    expect(composer).toContain('id="note-community"');
+    expect(composer).not.toContain("Topic Tag");
+    expect(composer).not.toContain("question-topic");
+    expect(composer).not.toContain("selectedTopicId");
+    expect(composer).not.toContain("topicName");
+    expect(composer).toContain('topicId: "general"');
+    expect(composer).toContain('topicId: selectedQuestion?.topicId || "general"');
+    expect(composer).not.toContain("topics[0]");
+  });
+
+  it("renders Circle attribution instead of legacy Topic badges on posts", () => {
+    const card = readFileSync(new URL("../feed/PostCard.tsx", import.meta.url), "utf8");
+    expect(card).toContain("post.communityName");
+    expect(card).toContain("c/{post.communityName}");
+    expect(card).not.toContain("topicName");
+    const home = readFileSync(new URL("./HomeFeed.tsx", import.meta.url), "utf8");
+    expect(home).not.toContain("topicName=");
+    expect(home).toContain("Explore Circles");
+  });
+
+  it("discloses that cross-account Circle delivery is paused in every composer mode", () => {
+    const composer = readFileSync(new URL("../feed/PostCreator.tsx", import.meta.url), "utf8");
+    expect(composer).toContain('id="question-community"');
+    expect(composer).toContain('id="note-community"');
+    expect(composer).toContain('id="post-community"');
+    expect(composer.match(/Shared Circle delivery is paused/g)).toHaveLength(3);
+    expect(composer).toContain("This selection is currently a local label.");
+    expect(composer).not.toContain("Topic Tag");
+    expect(composer).not.toContain("selectedTopicId");
+  });
+
 });

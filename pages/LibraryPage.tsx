@@ -1,14 +1,14 @@
 import { useState } from "react";
+import { Link } from "wouter";
 import { format } from "date-fns";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dashboard } from "@/components/Dashboard";
 import { PathwaysTab } from "@/components/library/PathwaysTab";
-import { SavedTopicsTab } from "@/components/library/SavedTopicsTab";
 import { ShareModal } from "@/components/library/ShareModal";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Brain } from "@/lib/types";
-import { Database, Network, Clock, Files, Library, Map as MapIcon, Hash, Lock, Globe } from "lucide-react";
+import { Database, Network, Clock, Files, Library, Map as MapIcon, Users, Lock, Globe } from "lucide-react";
 import { useDatabase } from "@/hooks/use-database";
 import { BrainCard } from "@/components/BrainCard";
 import { PublicBrainLibrary } from "./PublicBrainLibrary";
@@ -229,8 +229,8 @@ function LibraryContent() {
             <TabsTrigger value="modules" className="flex items-center gap-2 data-[state=active]:bg-background">
               <Library className="w-4 h-4" /> Brain Modules
             </TabsTrigger>
-            <TabsTrigger value="topics" className="flex items-center gap-2 data-[state=active]:bg-background">
-              <Hash className="w-4 h-4" /> Saved Topics
+            <TabsTrigger value="circles" className="flex items-center gap-2 data-[state=active]:bg-background">
+              <Users className="w-4 h-4" /> Circles
             </TabsTrigger>
             <TabsTrigger value="shared" className="flex items-center gap-2 data-[state=active]:bg-background">
               <Network className="w-4 h-4" /> Shared Brains
@@ -266,8 +266,24 @@ function LibraryContent() {
             <ModulesTab onView={setDetailBrain} />
           </TabsContent>
 
-          <TabsContent value="topics" className="flex-1">
-            <SavedTopicsTab />
+          <TabsContent value="circles" className="flex-1">
+            <div className="rounded-2xl border border-border/60 bg-card/40 p-8 md:p-12 text-center space-y-4">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
+                <Users className="h-6 w-6" aria-hidden />
+              </div>
+              <div className="space-y-2">
+                <h2 className="text-xl font-semibold">Explore Circles</h2>
+                <p className="mx-auto max-w-lg text-sm text-muted-foreground">
+                  Topic-based discovery has moved into Circles, where focused spaces bring people together around shared interests and work.
+                </p>
+              </div>
+              <Link href="/community">
+                <Button className="gap-2">
+                  <Users className="h-4 w-4" />
+                  Browse Circles
+                </Button>
+              </Link>
+            </div>
           </TabsContent>
 
           <TabsContent value="shared" className="flex-1">

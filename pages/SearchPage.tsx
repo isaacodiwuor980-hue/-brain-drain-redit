@@ -1,13 +1,12 @@
-import { useState, useEffect, useRef, useMemo } from "react";
-import { Search as SearchIcon, Clock, X, BrainCircuit, Hash, MessageSquare, ArrowRight, Play, Eye } from "lucide-react";
+import { useState, useRef, useMemo } from "react";
+import { Search as SearchIcon, Clock, X, BrainCircuit, Users, MessageSquare, ArrowRight, Play, Eye } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { trackEvent } from "@/lib/analytics";
-import { idb } from "@/lib/db";
 import { collectLocalBrainExport } from "@/lib/brain-local-export";
-import { Brain, Topic, Post } from "@/lib/types";
+import { Brain, Post } from "@/lib/types";
 import { useLocation, useSearch } from "wouter";
 import { useToast } from "@/hooks/use-toast";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -17,6 +16,7 @@ import { useUserSearch } from "@/hooks/use-discover";
 import { safeStorage } from "@/lib/safe-storage";
 import { deleteBrainData } from "@/lib/delete-brain";
 import { useAuth } from "@/components/auth/AuthContext";
+import { useCommunities } from "@/hooks/use-communities";
 
 export function SearchPage() {
   const search = useSearch();
@@ -46,12 +46,11 @@ export function SearchPage() {
   const { toast } = useToast();
   const { user } = useAuth();
   const ownerId = user?.uid ?? user?.id ?? null;
+  const { communities, isLoading: circlesLoading } = useCommunities();
 
   // Search Results State
   const [brains, setBrains] = useState<Brain[]>([]);
-  const [topics, setTopics] = useState<Topic[]>([]);
   const [posts] = useState<Post[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
 
   // Phase 4 — server-side user search (fires when query is 3+ chars).
   const userSearch = useUserSearch(query);
@@ -62,23 +61,6 @@ export function SearchPage() {
   const [drawerBrain, setDrawerBrain] = useState<Brain | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   
-  useEffect(() => {
-    async function loadData() {
-      setIsLoading(true);
-      try {
-        // Shared local records have no reliable current visibility or owner.
-        // Do not display them as search results until authorization is verified.
-        const allTopics = await idb.getAll<Topic>("topics");
-        setTopics(allTopics || []);
-      } catch (err) {
-        console.error("Failed to load search index data", err);
-      } finally {
-        setIsLoading(false);
-      }
-    }
-    loadData();
-  }, []);
-
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedQuery = query.trim();
@@ -141,13 +123,13 @@ export function SearchPage() {
   // Filtered collections
   const q = query.trim().toLowerCase();
 
-  const matchingTopics = useMemo(() => {
+  const matchingCircles = useMemo(() => {
     if (!q) return [];
-    return topics.filter(t => 
-      t.name.toLowerCase().includes(q) || 
-      (t.description && t.description.toLowerCase().includes(q))
+    return communities.filter(circle =>
+      circle.name.toLowerCase().includes(q) ||
+      circle.description.toLowerCase().includes(q)
     );
-  }, [topics, q]);
+  }, [communities, q]);
 
   const matchingBrains = useMemo(() => {
     if (!q) return [];
@@ -170,7 +152,8 @@ export function SearchPage() {
 
 
 
-  const totalResults = matchingTopics.length + matchingBrains.length + matchingPosts.length + (userSearch.data?.length ?? 0);
+  const totalResults = matchingCircles.length + matchingBrains.length + matchingPosts.length + (userSearch.data?.length ?? 0);
+  const isLoading = circlesLoading || userSearch.isLoading;
 
   return (
     <div className="max-w-3xl mx-auto p-4 sm:p-6 min-h-screen">
@@ -181,7 +164,7 @@ export function SearchPage() {
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search brains, topics, people, and posts..." 
+            placeholder="Search brains, Circles, people, and posts..." 
             className="w-full pl-12 pr-12 py-6 text-base rounded-full bg-muted/30 border border-border/40 focus-visible:ring-1 focus-visible:ring-primary/50 focus-visible:border-primary focus-visible:bg-background transition-all"
           />
           {query && (
@@ -258,8 +241,8 @@ export function SearchPage() {
             <TabsTrigger value="brains" className="rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold data-[state=active]:border-b-[3px] data-[state=active]:border-primary h-full px-5 text-sm text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
               Brains ({matchingBrains.length})
             </TabsTrigger>
-            <TabsTrigger value="topics" className="rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold data-[state=active]:border-b-[3px] data-[state=active]:border-primary h-full px-5 text-sm text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
-              Topics ({matchingTopics.length})
+            <TabsTrigger value="circles" className="rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold data-[state=active]:border-b-[3px] data-[state=active]:border-primary h-full px-5 text-sm text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
+              Circles ({matchingCircles.length})
             </TabsTrigger>
             <TabsTrigger value="posts" className="rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold data-[state=active]:border-b-[3px] data-[state=active]:border-primary h-full px-5 text-sm text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
               Posts ({matchingPosts.length})
@@ -345,22 +328,26 @@ export function SearchPage() {
                   </div>
                 )}
 
-                {/* Matching Topics Section */}
-                {matchingTopics.length > 0 && (
+                {/* Matching Circles Section */}
+                {matchingCircles.length > 0 && (
                   <div className="space-y-3">
-                    <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-                      <Hash className="w-3.5 h-3.5 text-primary" /> Topics ({matchingTopics.length})
-                    </h3>
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+                        <Users className="w-3.5 h-3.5 text-primary" /> Circles ({matchingCircles.length})
+                      </h3>
+                      <Button variant="link" size="sm" onClick={() => setActiveTab("circles")} className="text-xs text-primary p-0 h-auto">
+                        View all
+                      </Button>
+                    </div>
                     <div className="flex flex-wrap gap-2">
-                      {matchingTopics.map(topic => (
+                      {matchingCircles.slice(0, 6).map(circle => (
                         <button
-                          key={topic.id}
-                          onClick={() => setLocation(`/topics/${topic.id}`)}
+                          key={circle.id}
+                          onClick={() => setLocation(`/community?q=${encodeURIComponent(circle.name)}`)}
                           className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-muted/30 border border-border/40 hover:border-primary/40 hover:bg-muted/60 transition-all text-sm font-semibold cursor-pointer group active:scale-95"
                         >
-                          <Hash className="w-4 h-4 text-primary group-hover:scale-110 transition-transform" />
-                          <span>{topic.name}</span>
-                          <span className="text-xs text-muted-foreground font-normal">#{topic.id}</span>
+                          <Users className="w-4 h-4 text-primary group-hover:scale-110 transition-transform" />
+                          <span>{circle.name}</span>
                         </button>
                       ))}
                     </div>
@@ -465,27 +452,30 @@ export function SearchPage() {
                 </div>
               </TabsContent>
 
-              {/* TOPICS TAB */}
-              <TabsContent value="topics" className="space-y-3 mt-0">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {matchingTopics.map(topic => (
-                    <div
-                      key={topic.id}
-                      onClick={() => setLocation(`/topics/${topic.id}`)}
-                      className="p-4 rounded-2xl bg-card/40 border border-border/40 hover:border-primary/40 hover:bg-muted/20 transition-all cursor-pointer space-y-1.5"
-                    >
-                      <div className="flex items-center justify-between">
-                        <h4 className="text-base font-bold text-foreground flex items-center gap-1.5">
-                          <Hash className="w-4 h-4 text-primary" /> {topic.name}
-                        </h4>
-                        <ArrowRight className="w-4 h-4 text-muted-foreground" />
-                      </div>
-                      <p className="text-xs text-muted-foreground line-clamp-2">
-                        {topic.description || "Explore decision brains, conversations, and contributors."}
-                      </p>
-                    </div>
-                  ))}
-                </div>
+              {/* CIRCLES TAB */}
+              <TabsContent value="circles" className="space-y-3 mt-0">
+                {matchingCircles.length === 0 ? (
+                  <p className="py-10 text-center text-sm text-muted-foreground">No matching Circles found.</p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {matchingCircles.map(circle => (
+                      <button
+                        type="button"
+                        key={circle.id}
+                        onClick={() => setLocation(`/community?q=${encodeURIComponent(circle.name)}`)}
+                        className="text-left p-4 rounded-2xl bg-card/40 border border-border/40 hover:border-primary/40 hover:bg-muted/20 transition-all cursor-pointer space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between">
+                          <h4 className="text-base font-bold text-foreground flex items-center gap-1.5">
+                            <Users className="w-4 h-4 text-primary" /> {circle.name}
+                          </h4>
+                          <ArrowRight className="w-4 h-4 text-muted-foreground" />
+                        </div>
+                        <p className="text-xs text-muted-foreground line-clamp-2">{circle.description}</p>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </TabsContent>
 
               {/* POSTS TAB */}

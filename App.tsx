@@ -37,8 +37,6 @@ const queryClient = new QueryClient({
 // framer-motion) only load when the user visits the screen that needs them.
 const HomeFeed = lazy(() => import("@/pages/HomeFeed").then(module => ({ default: module.HomeFeed })));
 const LibraryPage = lazy(() => import("@/pages/LibraryPage").then(module => ({ default: module.LibraryPage })));
-const TopicsPage = lazy(() => import("@/pages/TopicsPage").then(module => ({ default: module.TopicsPage })));
-const TopicDetailPage = lazy(() => import("@/pages/TopicDetailPage").then(module => ({ default: module.TopicDetailPage })));
 const ProfilePage = lazy(() => import("@/pages/ProfilePage").then(module => ({ default: module.ProfilePage })));
 const SearchPage = lazy(() => import("@/pages/SearchPage").then(module => ({ default: module.SearchPage })));
 const SettingsPage = lazy(() => import("@/pages/SettingsPage").then(module => ({ default: module.SettingsPage })));
@@ -307,6 +305,16 @@ function RouteErrorBoundary({ children }: { children: ReactNode }) {
   return <ErrorBoundary toast={toast}>{children}</ErrorBoundary>;
 }
 
+function LegacyTopicsRedirect() {
+  const [, setLocation] = useLocation();
+
+  useEffect(() => {
+    setLocation("/community");
+  }, [setLocation]);
+
+  return null;
+}
+
 function Router() {
   const { paletteOpen, setPaletteOpen } = useShortcuts();
   usePrefetch();
@@ -331,8 +339,9 @@ function Router() {
             <Route path="/notifications" component={NotificationsPage} />
             <Route path="/profile" component={ProfilePage} />
             <Route path="/library" component={LibraryPage} />
-            <Route path="/topics" component={TopicsPage} />
-            <Route path="/topics/:id" component={TopicDetailPage} />
+            {/* Legacy topic bookmarks now land in Circles. Topic IDs remain internal post metadata. */}
+            <Route path="/topics"><LegacyTopicsRedirect /></Route>
+            <Route path="/topics/:id"><LegacyTopicsRedirect /></Route>
             <Route path="/settings" component={SettingsPage} />
             <Route component={NotFound} />
           </Switch>

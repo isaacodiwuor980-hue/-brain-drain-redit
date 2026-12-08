@@ -18,8 +18,8 @@ describe("shared navigation matching", () => {
   });
 
   it("highlights a parent route for nested paths", () => {
-    expect(isNavActive("/topics", "/topics/react")).toBe(true);
-    expect(isNavActive("/topics", "/topics")).toBe(true);
+    expect(isNavActive("/community", "/community/circle-1")).toBe(true);
+    expect(isNavActive("/community", "/community/circle-1?tab=posts")).toBe(true);
     expect(isNavActive("/community", "/community/circle-1?tab=posts")).toBe(true);
   });
 
@@ -29,7 +29,7 @@ describe("shared navigation matching", () => {
   });
 
   it("does not treat a sibling path as a child", () => {
-    expect(isNavActive("/topic", "/topics")).toBe(false);
+    expect(isNavActive("/community", "/communities")).toBe(false);
     expect(isNavActive("/library", "/libraries")).toBe(false);
   });
 });
