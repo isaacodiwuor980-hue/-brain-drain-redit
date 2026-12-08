@@ -219,9 +219,9 @@ export const COLD_START_POSTS: Post[] = [
 
 const BANNER_DISMISSAL_KEY = "brain-drain-cold-start-banner-dismissed";
 
-/** Show the cold-start banner when the user follows <3 topics and hasn't dismissed it. */
-export function shouldShowColdStartBanner(followedTopicCount: number): boolean {
-  if (followedTopicCount >= 3) return false;
+/** Show the cold-start banner until the user has joined three Circles or dismissed it. */
+export function shouldShowColdStartBanner(joinedCircleCount: number): boolean {
+  if (joinedCircleCount >= 3) return false;
   try {
     return localStorage.getItem(BANNER_DISMISSAL_KEY) !== "1";
   } catch {
