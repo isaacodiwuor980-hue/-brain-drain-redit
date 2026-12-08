@@ -9,11 +9,12 @@ This is the current release-status source of truth. Older audit documents remain
 ## Repository and CI state
 
 - Actual GitHub default branch: `arena/7af7488e-brain-drain-redit` (not `main`).
-- Default-branch head before this documentation update: `69244a9b273a9f3e67eebb90a39a451a48cf41bc`.
-- PR #18 (Supabase Auth-only release integration), PR #19 (release verification and current Supabase checklist) and PR #20 (Settings/Circles discovery navigation) are merged.
+- Default-branch head before this documentation update: `fe00b7d2e5f4b6f05dd52fd287daba1109e9c9fb`.
+- PRs #18–#27 are merged into the actual default branch, covering Supabase Auth-only integration, release verification, Settings/Circles discovery, Story cleanup, Circle-first navigation and the General compatibility classification.
 - PR #19 CI run [47841470698](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/47841470698): lint, typecheck, unit/integration tests, dependency audit, production build, Chromium/Firefox/WebKit E2E and Docker build/runtime smoke all passed. Deployment was skipped.
 - PR #20 CI run [47842690950](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/47842690950): lint, typecheck, unit/integration tests, dependency audit, production build, Chromium/Firefox/WebKit E2E and Docker build/runtime smoke all passed. Deployment was skipped.
-- The default-branch CI run for head `69244a9b273a9f3e67eebb90a39a451a48cf41bc` was still pending at the time of this update. Do not label that exact head green until its run completes.
+- PR #22 exact-head CI run [48018655357](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/48018655357) passed lint, typecheck, tests, dependency audit, production build, Docker smoke and Chromium/Firefox/WebKit E2E; staging deployment was skipped. PR #27 exact-head CI run [48022495087](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/48022495087) passed the same gates; staging deployment was skipped.
+- Post-merge default-branch CI for head `fe00b7d2e5f4b6f05dd52fd287daba1109e9c9fb` (run [48023294041](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/48023294041)) passed lint, typecheck, unit/integration tests, dependency audit, production build, Docker smoke and Chromium/Firefox/WebKit E2E. Deployment was skipped.
 
 ## Active architecture and feature decisions
 
@@ -50,19 +51,28 @@ This is the current release-status source of truth. Older audit documents remain
 - This migration queues owner-scoped unpublished media for the existing cleanup outbox. It does not delete Storage objects synchronously. The feature remains disabled because `shared_stories_v1` is false.
 - The repository migration numbering and live ledger names are not a guaranteed one-to-one sequence. Compare migration contents and live definitions; never replay the repository migration set wholesale.
 
-### Scheduled Story cleanup workflow
+#### Migration 0066 — general legacy post classification
+
+- Source migration: `supabase/migrations/0066_seed_general_legacy_topic_classification.sql`, merged in PR #24 at commit `e4500da280866d59b7116b415aef0537ebdd8b66`.
+- The staging migration ledger records version `20261208082805`, name `seed_general_legacy_topic_classification`.
+- A read-only check confirmed exactly one `topics.id='general'` row, a `posts.topic_id NOT NULL` column and the retained `posts.topic_id REFERENCES topics(id)` foreign key.
+- Migration 0066 is an additive `INSERT ... ON CONFLICT DO NOTHING`; it does not alter existing topic rows, labels or post relationships.
+- The staging migration had already been applied before PR #24 merged. It was not replayed. The primary project was not changed.
+- The migration-chain integration test now asserts both the catch-all row and the foreign-key presence on a fresh local test database.
+
+## Scheduled Story cleanup workflow
 
 - The repository workflow `.github/workflows/stories-cleanup.yml` is enabled in GitHub Actions.
 - It declares an hourly schedule at minute 17 (GitHub cron/UTC). Scheduled staging execution is conditional on the repository variable `STORY_CLEANUP_STAGING_ENABLED` being exactly `true`.
 - Manual dispatch accepts `staging`, `production` or `both`. Production dispatch is additionally gated by `STORY_CLEANUP_PRODUCTION_ENABLED`.
 - The staging job requires `STORY_CLEANUP_STAGING_BASE_URL` and secret `STORY_CLEANUP_STAGING_SECRET`; production has corresponding production variables/secrets. The workflow sends the secret in `x-story-cleanup-secret`, runs at most 10 bounded batches, and fails if Storage cleanup reports failures.
 - The staging Supabase project has no deployed Edge Functions, and `pg_cron` is available but not installed. The repository's GitHub Actions workflow is the intended external scheduler.
-- GitHub Actions history currently returns **zero** runs for both `schedule` and `workflow_dispatch` events. The connected repository tool cannot read the secret/variable values, so neither the scheduled staging enablement nor the base URL/secret has been verified. The workflow definition being enabled does not prove that cleanup has executed.
+- The latest observed scheduled invocation on 8 December 2026 (run `47979272764`) completed with both cleanup jobs **skipped**. There are still zero successful cleanup executions and no manual `workflow_dispatch` run. The connected repository tool cannot read secret/variable values, so staging enablement and the base URL/secret remain unverified. The workflow definition being enabled does not prove that cleanup has executed.
 - Before Stories is enabled, verify the staging variables/secrets and obtain one successful staging cleanup run. Keep production cleanup disabled until the primary deployment and its URL/secret are independently verified.
 
 ## Primary Supabase project
 
-The separate primary project `BRAIN DRAIN REDIT` (`reemwkxwtchqsjjmtjuh`) was not modified. Database inspection attempts returned a Supabase hibernation error. Do not infer its migration ledger/schema from the staging project and do not wake or migrate it as part of this verification.
+The separate primary project `BRAIN DRAIN REDIT` (`reemwkxwtchqsjjmtjuh`) was not modified. On 8 December the Supabase project lookup returned `ACTIVE_HEALTHY`, but database migration/table/SQL requests timed out and the issues endpoint reported the project as hibernated. Its actual migration ledger and schema therefore remain unverified. Do not infer them from staging; no primary database migration or write was performed.
 
 ## Remaining release blockers
 
@@ -90,26 +100,23 @@ Keep shared posts, shared comments, Stories, Following and weighted votes disabl
 
 Keep live TSRG disabled. Its current baseline is experimental and does not yet prove globally stable ranking across cursor pages, calibrated factuality, Sybil/brigade resistance, trusted provenance, credible-minority handling or safe moderation. Do not display its score as truth confidence.
 
+## Circle-first UI migration — 8 December 2026
+
+- PR #22, merged at `897c2024a9e467efaab02939dc13fd519ed75c6e`, replaces the standalone Topics UI with Circles across the main navigation, Library, Search, command palette, Home feed, post cards, onboarding copy and all composer modes.
+- Legacy `/topics` and `/topics/:id` links redirect to Circles. The retired Topic pages and Saved Topics component were removed.
+- New post, question, note and answer composers select a Circle. Circle attribution replaces visible `#Topic` badges.
+- PR #27 (merged at `fe00b7d2e5f4b6f05dd52fd287daba1109e9c9fb`) removes old sample IDs `t1`, `t2` and `t3` from the answer-to-composer path. All new post types use the neutral `general` legacy classification; existing posts and topic relationships are unchanged.
+- Existing topic tables, APIs, post `topic_id` values and historical relationships remain intact as compatibility metadata. New content uses the neutral `general` legacy classification rather than being incorrectly assigned to the first former topic.
+- The composer explicitly tells users that Circle delivery is paused and the selected Circle is currently only a local label. Shared-Circle feature flags remain off; no cross-account delivery is claimed or enabled.
+- Pre-merge PR CI run [48018655357](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/48018655357) passed lint, typecheck, unit/integration tests, dependency audit, production build, Docker smoke and Chromium/Firefox/WebKit E2E. Staging deployment was skipped.
+- The post-merge default-branch CI run [48019495764](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/48019495764) passed lint, typecheck, unit/integration tests, dependency audit, production build, Docker smoke and Chromium/Firefox/WebKit E2E. Deployment was skipped.
+
 ## Merge and branch disposition
 
-- PRs #18, #19 and #20 are merged into the actual default branch.
+- PRs #18 through #27 are merged into the actual default branch. Stale/conflicted duplicate follow-ups #23, #26 and #28 were closed after their release evidence or code changes were incorporated elsewhere.
 - Older Firebase social/weighted-voting/Stories/comment branches are divergent and conflict with the Supabase Auth-only architecture. Do not merge them wholesale.
 - `main` is not the default branch and has diverged substantially. Do not merge it wholesale.
 - Keep topic metadata and historical identity SQL until the primary environment has been reconciled.
-
-
-
-## 8 December 2026 addendum — Circles migration and legacy post classification
-
-- PR #22 merged into the actual default branch as merge commit `897c2024a9e467efaab02939dc13fd519ed75c6e`. It replaces user-facing Topics navigation/search/Library/feed/composer entry points with Circles and redirects legacy `/topics` URLs. Historical topic rows, IDs and existing post foreign keys remain in place.
-- PR #22 exact-head CI at `9802638c62bac4a1eaa71d0fa6657d6189a7a855` passed lint, typecheck, tests, audit, build, Docker smoke and browser E2E (Chromium, Firefox and WebKit). Staging deployment was skipped.
-- New composer-created posts use `topic_id = 'general'` only as hidden legacy classification metadata. The user-facing composer no longer exposes Topic tags. Existing post topic IDs are not rewritten.
-- Staging schema inspection confirmed `posts.topic_id` is NOT NULL and has a foreign key to `topics(id)`. Before a safe insert, staging had only three seeded topic IDs and did not have `general`; the General row is therefore required for the Circle-first composer.
-- Repository follow-up migration `supabase/migrations/0066_seed_general_legacy_topic_classification.sql` inserts `topics.id='general'` with `ON CONFLICT DO NOTHING`. It is additive, preserves existing rows and does not rewrite posts.
-- Migration 0066 was applied to `BRAIN-DRAIN-STAGING` only. Supabase ledger version: `20261208082805`, name: `seed_general_legacy_topic_classification`. Post-apply inspection confirmed the General row exists, the `posts.topic_id` foreign key remains present, and zero posts currently reference the new row.
-- Staging remains empty of real Auth identities: `auth.users=0`, `posts=0`, `stories=0`, Story uploads/jobs/Storage objects all zero at the latest preflight. The zero-user state is not evidence of two-account isolation.
-- The separate primary project `reemwkxwtchqsjjmtjuh` remains hibernated/uninspectable and was not modified. Migration 0066 is not approved for primary until its actual migration ledger/schema is inspected after the project is available.
-- Shared Circle membership and cross-account post delivery remain paused. Composer Circle selection is explicitly described as a local label while delivery is disabled. Do not enable shared Circle or post flags from this UI change.
 
 ## Safe completion order
 
@@ -119,4 +126,4 @@ Keep live TSRG disabled. Its current baseline is experimental and does not yet p
 4. Confirm deployment origins, secrets, Redis, monitoring, readiness and rollback.
 5. Test and enable one gated feature at a time. Keep TSRG disabled pending independent ranking, safety and fairness evaluation.
 
-**Scope of work recorded here:** PRs #19, #20, #21 and #22 are merged; migration 0065 and additive migration 0066 are applied to isolated staging only. No primary migration, account deletion, feature activation or production deployment was performed.
+**Scope of work recorded here:** PRs #19–#27 merged; Circle-first UI and composer migration complete with shared-Circle delivery still paused; migrations 0065 and 0066 applied to isolated staging only; no primary migration, account deletion, feature activation or production deployment was performed.
