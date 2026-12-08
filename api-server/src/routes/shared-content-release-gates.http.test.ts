@@ -140,7 +140,7 @@ describe("source-owned shared-content release gates", () => {
     const commentDelete = await fetch(`${baseUrl}/comments/comment-1`, { method: "DELETE" });
     expect(commentDelete.status).toBe(200);
     expect(commentDelete.headers.get("cache-control")).toBe("no-store");
-    expect(await commentDelete.json()).toEqual({ id: "comment-1", deleted: true });
+    expect(await commentDelete.json()).toEqual({ comment: { id: "comment-1", deleted: true } });
     expect(db.rpc).toHaveBeenLastCalledWith("delete_post_comment", {
       p_user_id: ownerId,
       p_comment_id: "comment-1",
