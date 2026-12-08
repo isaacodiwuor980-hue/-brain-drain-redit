@@ -177,7 +177,7 @@ describe("private habit persistence route", () => {
       completion_log: [],
     });
     expect(state.get).toHaveBeenCalledWith("habits", expect.objectContaining({
-      filters: { id: "eq.habit-1" },
+      filters: { id: "eq.habit-1", author_id: `eq.${state.mappedId}` },
     }));
     expect(state.getOne).not.toHaveBeenCalled();
   });
