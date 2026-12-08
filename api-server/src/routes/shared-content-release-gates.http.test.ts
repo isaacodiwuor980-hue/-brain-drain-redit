@@ -51,7 +51,8 @@ vi.mock("../middleware/auth", () => ({
 
 vi.mock("../middleware/identity-map", () => ({
   lookupMappedIdentity: vi.fn(),
-  requireMappedIdentity(_req: express.Request, _res: express.Response, next: express.NextFunction) {
+  requireMappedIdentity(req: express.Request, _res: express.Response, next: express.NextFunction) {
+    req.mappedUserId = "00000000-0000-4000-8000-000000000001";
     next();
   },
 }));
@@ -106,6 +107,54 @@ afterAll(async () => {
 });
 
 describe("source-owned shared-content release gates", () => {
+  it("keeps owner-authorized erasure available while shared content remains disabled", async () => {
+    const ownerId = "00000000-0000-4000-8000-000000000001";
+    const objectId = "00000000-0000-4000-8000-000000000002";
+    const mediaPath = `${ownerId}/${objectId}.jpg`;
+
+    db.rpc.mockResolvedValueOnce({ queued: 1, paths: [mediaPath] });
+    const mediaDelete = await fetch(`${baseUrl}/stories/media`, {
+      method: "DELETE",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ paths: [mediaPath] }),
+    });
+    expect(mediaDelete.status).toBe(202);
+    expect(mediaDelete.headers.get("cache-control")).toBe("no-store");
+    expect(await mediaDelete.json()).toEqual({ queued: 1, deleted: 0 });
+    expect(db.rpc).toHaveBeenLastCalledWith("queue_unpublished_story_media_delete_v1", {
+      p_owner_id: ownerId,
+      p_object_paths: [mediaPath],
+    });
+
+    db.rpc.mockResolvedValueOnce({ deleted: true, queuedMedia: 0 });
+    const storyDelete = await fetch(`${baseUrl}/stories/story-1`, { method: "DELETE" });
+    expect(storyDelete.status).toBe(200);
+    expect(storyDelete.headers.get("cache-control")).toBe("no-store");
+    expect(await storyDelete.json()).toEqual({ deleted: true, queuedMedia: 0 });
+    expect(db.rpc).toHaveBeenLastCalledWith("delete_story_with_media_cleanup_v1", {
+      p_story_id: "story-1",
+      p_owner_id: ownerId,
+    });
+
+    db.rpc.mockResolvedValueOnce({ id: "comment-1", deleted: true });
+    const commentDelete = await fetch(`${baseUrl}/comments/comment-1`, { method: "DELETE" });
+    expect(commentDelete.status).toBe(200);
+    expect(commentDelete.headers.get("cache-control")).toBe("no-store");
+    expect(await commentDelete.json()).toEqual({ id: "comment-1", deleted: true });
+    expect(db.rpc).toHaveBeenLastCalledWith("delete_post_comment", {
+      p_user_id: ownerId,
+      p_comment_id: "comment-1",
+    });
+
+    expect(db.get).not.toHaveBeenCalled();
+    expect(db.getOne).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+    expect(db.delete).not.toHaveBeenCalled();
+    expect(db.isConfigured).not.toHaveBeenCalled();
+    expect(db.rpc).toHaveBeenCalledTimes(3);
+  });
+
   it("blocks every shared content surface even when environment and database flags are enabled", async () => {
     const requests: Array<{ path: string; init?: RequestInit; expectedError: string }> = [
       {
@@ -180,11 +229,6 @@ describe("source-owned shared-content release gates", () => {
       {
         path: "/stories/media",
         init: { method: "POST", headers: { "content-type": "image/jpeg" } },
-        expectedError: "Shared Stories are disabled",
-      },
-      {
-        path: "/stories/story-1",
-        init: { method: "DELETE" },
         expectedError: "Shared Stories are disabled",
       },
       { path: "/posts/post-1/vote-state-v2", expectedError: "Feature unavailable" },
