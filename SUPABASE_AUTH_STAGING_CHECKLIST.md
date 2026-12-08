@@ -8,6 +8,7 @@
 - [x] No public-schema USAGE or direct public-table grants for anon/authenticated; service-role server grants are present.
 - [x] All 19 shared-feature/TSRG flags inspected are disabled.
 - [x] Migration 0065 applied to staging as ledger version 20261207144120, name queue_unpublished_story_media_deletes.
+- [x] Migration 0066 applied to staging as ledger version 20261208082805, name seed_general_legacy_topic_classification; verified the `general` topic row and retained `posts.topic_id` foreign key.
 - [x] Confirmed the cleanup RPC exists and EXECUTE is denied to anon/authenticated and granted only to service_role.
 - [ ] Real Supabase Auth test accounts and OAuth lifecycle tests. Staging currently has zero Auth users.
 - [ ] Two-account API isolation tests.
@@ -71,6 +72,7 @@ For both A and B, test and record sanitized outcomes for:
 - [ ] Identify any already-applied SQL by actual ledger version and object definitions. Never edit/replay an applied migration.
 - [ ] Verify database and Storage backup/recovery coverage. Database backup alone does not include Storage object bytes or all Auth/project settings.
 - [x] Migration 0065_queue_unpublished_story_media_deletes.sql has been reviewed and applied to BRAIN-DRAIN-STAGING only. Ledger version 20261207144120 records name queue_unpublished_story_media_deletes. Post-apply RPC existence and service-role-only EXECUTE grants were verified.
+- [x] For staging migration 0066, reviewed the exact additive SQL, verified the `posts.topic_id` FK and absent `general` row before applying, then verified the inserted row and unchanged FK. This check is staging-only; repeat the metadata/preflight process against primary before any primary migration.
 - [ ] For every proposed migration, record exact SQL, intended objects, lock/availability impact, preconditions, verification queries and recovery plan. Obtain separate explicit approval before applying it.
 
 ## 6. Test features only after their own approval

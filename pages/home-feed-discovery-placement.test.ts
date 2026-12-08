@@ -91,7 +91,11 @@ describe("home feed discovery placement", () => {
     expect(composer).not.toContain("selectedTopicId");
     expect(composer).not.toContain("topicName");
     expect(composer).toContain('topicId: "general"');
-    expect(composer).toContain('topicId: selectedQuestion?.topicId || "general"');
+    expect(composer).toContain('topicId: "general"');
+    expect(composer).not.toContain("selectedQuestion?.topicId");
+    expect(composer).not.toContain('topicId: "t1"');
+    expect(composer).not.toContain('topicId: "t2"');
+    expect(composer).not.toContain('topicId: "t3"');
     expect(composer).not.toContain("topics[0]");
   });
 
