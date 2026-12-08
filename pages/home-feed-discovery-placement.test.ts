@@ -69,4 +69,15 @@ describe("home feed discovery placement", () => {
     expect(source).toContain("searchDraft?.routeSearch === routeSearch ? searchDraft.value : routeQuery");
   });
 
+  it("replaces the Home feed Related Topics panel with Circle discovery", () => {
+    const home = readFileSync(new URL("./HomeFeed.tsx", import.meta.url), "utf8");
+    expect(home).toContain("Explore Circles");
+    expect(home).toContain("communities.slice(0, 5)");
+    expect(home).toContain('/community?q=');
+    expect(home).not.toContain("Related Topics");
+    expect(home).not.toContain("recommendedTopics");
+    expect(home).not.toContain("handleTopicSelect");
+    expect(home).toContain("joinedCircleCount");
+  });
+
 });
