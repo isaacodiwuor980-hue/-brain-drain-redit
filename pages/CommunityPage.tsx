@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useSearch } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCommunities } from "@/hooks/use-communities";
@@ -201,11 +201,11 @@ export function CommunityPage() {
   const currentUserId = userIdOr(user);
   const currentDisplayName = displayNameOr(user);
 
-  const [search, setSearch] = useState("");
-  useEffect(() => {
-    const params = new URLSearchParams(routeSearch.startsWith("?") ? routeSearch.slice(1) : routeSearch);
-    setSearch(params.get("q") ?? "");
-  }, [routeSearch]);
+  const routeParams = new URLSearchParams(routeSearch.startsWith("?") ? routeSearch.slice(1) : routeSearch);
+  const routeQuery = routeParams.get("q") ?? "";
+  const [searchDraft, setSearchDraft] = useState<{ routeSearch: string; value: string } | null>(null);
+  const search = searchDraft?.routeSearch === routeSearch ? searchDraft.value : routeQuery;
+  const setSearch = (value: string) => setSearchDraft({ routeSearch, value });
   // Phase 4: dismissible nudge prompting stewards/members to set a mission
   // on Rooms created before the charter field existed. Local-only state.
   const [missionNudgeDismissed, setMissionNudgeDismissed] = useState(false);
