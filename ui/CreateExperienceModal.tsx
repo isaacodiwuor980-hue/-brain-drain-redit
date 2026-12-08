@@ -81,7 +81,7 @@ export function CreateExperienceModal({ isOpen, onClose, onCreatePost }: CreateE
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
               <Input 
-                placeholder="Search ideas, topics, inspiration..." 
+                placeholder="Search ideas, Circles, inspiration..." 
                 className="pl-10 rounded-[16px] bg-background border-muted-foreground/20"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
