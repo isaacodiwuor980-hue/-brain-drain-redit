@@ -110,6 +110,9 @@ function readProfileValue(
   key: string,
   label: string,
 ): number {
+  if (values !== undefined && (!values || typeof values !== "object" || Array.isArray(values))) {
+    throw new RangeError(`${label} map must be an object`);
+  }
   if (!values || !Object.prototype.hasOwnProperty.call(values, key)) return 0.5;
   const value = values[key];
   assertUnit(value, label);
@@ -152,8 +155,12 @@ export function scoreHumanContributionCandidate(
   context: HumanContributionContext = {},
 ): HumanContributionScore {
   validateCandidate(candidate);
-  if (!profile || typeof profile.personalizationEnabled !== "boolean") {
+  if (!profile || typeof profile !== "object" || Array.isArray(profile) ||
+      typeof profile.personalizationEnabled !== "boolean") {
     throw new RangeError("Invalid human-contribution profile");
+  }
+  if (!context || typeof context !== "object" || Array.isArray(context)) {
+    throw new RangeError("Invalid human-contribution context");
   }
   if (context.sessionGoal !== undefined && context.sessionGoal !== null) {
     assertIntent(context.sessionGoal, "session goal");
@@ -170,6 +177,10 @@ export function scoreHumanContributionCandidate(
   const topicCapability = personalized
     ? readProfileValue(profile.topicCapability, candidate.topicId, "topic capability")
     : 0.5;
+  if (personalized && profile.intentAffinity !== undefined &&
+      (!profile.intentAffinity || typeof profile.intentAffinity !== "object" || Array.isArray(profile.intentAffinity))) {
+    throw new RangeError("intentAffinity must be an object");
+  }
   const intentAffinity = personalized && profile.intentAffinity &&
       Object.prototype.hasOwnProperty.call(profile.intentAffinity, candidate.intent)
     ? profile.intentAffinity[candidate.intent] as number
