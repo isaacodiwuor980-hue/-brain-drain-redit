@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { z } from "zod";
 import { config } from "../lib/config";
+import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { SupabaseError, supabase } from "../lib/supabase";
 import { requireAuth } from "../middleware/auth";
 import { requireMappedIdentity } from "../middleware/identity-map";
@@ -94,6 +95,11 @@ function isConversationMembershipDenied(error: unknown): boolean {
 }
 
 async function requireSharedMessaging(_req: Request, res: Response, next: NextFunction): Promise<void> {
+  res.setHeader("Cache-Control", "no-store");
+  if (!CONTENT_RELEASE_GATES.sharedMessaging) {
+    res.status(404).json({ error: "Shared messaging is disabled", code: "FEATURE_DISABLED" });
+    return;
+  }
   if (!config.features.sharedMessagingEnabled) {
     res.status(404).json({ error: "Shared messaging is disabled", code: "FEATURE_DISABLED" });
     return;
