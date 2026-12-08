@@ -104,4 +104,15 @@ describe("home feed discovery placement", () => {
     expect(home).toContain("Explore Circles");
   });
 
+  it("discloses that cross-account Circle delivery is paused in every composer mode", () => {
+    const composer = readFileSync(new URL("../feed/PostCreator.tsx", import.meta.url), "utf8");
+    expect(composer).toContain('id="question-community"');
+    expect(composer).toContain('id="note-community"');
+    expect(composer).toContain('id="post-community"');
+    expect(composer.match(/Shared Circle delivery is paused/g)).toHaveLength(3);
+    expect(composer).toContain("This selection is currently a local label.");
+    expect(composer).not.toContain("Topic Tag");
+    expect(composer).not.toContain("selectedTopicId");
+  });
+
 });
