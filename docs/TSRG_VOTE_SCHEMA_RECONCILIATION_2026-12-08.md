@@ -58,6 +58,12 @@ Migration `0063` revokes legacy preview/toggle/setter paths and direct grants on
 
 The mounted API now has a post-only middleware guard: weighted comment GET/POST requests return `COMMENT_VOTES_BINARY_ONLY` before the SQL RPC is called. The same feature branch now hard-disables weighted comment availability in the client regardless of environment flags. The old tier dialog and weighted-comment hook have been removed from the component source. Only disabled binary up/down placeholders remain. These application guards do not modify the database function itself.
 
+## 3A. Test interpretation
+
+The PGlite migration tests under lib/tsrg/versioned-two-step-weighted-reactions.migration.test.ts and api-server/src/routes/weighted-votes.migration.test.ts still exercise the behavior of the existing migration 0024, including its acceptance of weighted comment targets. Those cases are now explicitly named **characterization tests for the known SQL gap**. They verify the existing migration behavior for audit/compatibility purposes; they are not a product acceptance criterion and do not authorize comment-tier voting.
+
+The separate HTTP route tests verify the application-level contract: weighted comment reads/writes return COMMENT_VOTES_BINARY_ONLY before any SQL RPC. A future forward migration must change the database contract after both staging and primary histories are reconciled, then replace these characterization cases with DB rejection tests.
+
 ## 4. Comment creation and snapshots
 
 The mounted comments route calls the service-only `create_post_comment_idempotent` RPC with the verified server-side owner UUID. The staging function locks the parent post, validates the parent comment and inserts the comment idempotently. It does not capture a parent-post agree/disagree position or tier provenance.

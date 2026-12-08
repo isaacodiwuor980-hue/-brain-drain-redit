@@ -164,7 +164,9 @@ describe("versioned two-step weighted reaction migration (disposable PGlite)", (
       .rejects.toMatchObject({ code: "P0002" });
   });
 
-  it("keeps post and comment vote targets separate", async () => {
+  // Characterization only: the current SQL migration still accepts comments.
+  // HTTP API and client contracts are post-only; this test is not release approval.
+  it("characterizes the legacy SQL gap: comment targets remain accepted by migration 0024", async () => {
     const postVote = await vote(alice, "post", "post-1", "upvote", "house", 0, op1);
     const commentVote = await vote(alice, "comment", "comment-1", "downvote", "lunch", 0, op2);
     expect(postVote).toMatchObject({ targetType: "post", revision: 1 });
