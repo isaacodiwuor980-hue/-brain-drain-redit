@@ -75,6 +75,12 @@ function assertWriteInput(input: SetBinaryCommentVoteInput): void {
   if (
     !input ||
     typeof input !== "object" ||
+    Array.isArray(input) ||
+    !hasExactKeys(input as unknown as Record<string, unknown>, [
+      "direction",
+      "expectedRevision",
+      "operationId",
+    ]) ||
     !(input.direction === null || input.direction === "upvote" || input.direction === "downvote") ||
     !Number.isSafeInteger(input.expectedRevision) ||
     input.expectedRevision < 0 ||

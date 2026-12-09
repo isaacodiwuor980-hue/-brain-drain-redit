@@ -88,6 +88,21 @@ describe("binary comment vote client contract", () => {
     }, "supabase-access-token")).rejects.toThrow("Invalid binary comment vote operation");
   });
 
+  it("rejects extra client write fields before any network request", async () => {
+    const input = {
+      direction: "upvote" as const,
+      expectedRevision: 0,
+      operationId: "10000000-0000-4000-8000-000000000009",
+      tier: "life",
+    };
+    await expect(setBinaryCommentVote(
+      "comment-1",
+      input as unknown as Parameters<typeof setBinaryCommentVote>[1],
+      "supabase-access-token",
+    )).rejects.toThrow(RangeError);
+    expect(mock.request).not.toHaveBeenCalled();
+  });
+
   it("rejects invalid IDs, directions, revisions, operation IDs and blank tokens", async () => {
     await expect(getBinaryCommentVote("bad/id", "token")).rejects.toThrow(RangeError);
     await expect(setBinaryCommentVote("comment-1", {
