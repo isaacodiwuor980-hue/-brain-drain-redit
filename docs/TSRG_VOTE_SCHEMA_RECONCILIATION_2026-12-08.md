@@ -125,6 +125,23 @@ RLS and grants are defense in depth; they do not replace checks in service-role 
 
 A forward-function proposal now exists at supabase/proposals/0067_post_only_weighted_reaction_rpc.sql with a disposable PGlite test in lib/tsrg/post-only-weighted-reaction-proposal.test.ts. It narrows the two current weighted-vote RPCs to original posts, keeps table constraints/history intact, preserves the repository source advisory lock, and reasserts service-role-only execution. The PGlite test is synthetic local verification only. The SQL file is not under migrations, has not been run against either Supabase project, and must not be applied until primary-project history/function definitions are reconciled and a reviewed staging backup/rollback is verified.
 
+## 6A. Binary comment-vote contract — proposal only
+
+A new unnumbered proposal exists at `supabase/proposals/comment_binary_votes_v1.sql`, with a disposable PGlite test at `lib/tsrg/comment-binary-votes-proposal.test.ts`. It is not a migration and has not been applied to staging or primary.
+
+Design details:
+- The existing `create_post_comment_idempotent` RPC remains the comment creation path. An AFTER INSERT trigger writes the author's parent-post position once into a separate access-controlled snapshot table. Idempotent comment replay does not run the trigger again. Existing comments receive no inferred/backfilled position and remain unknown.
+- Position is derived only from the user's parent-post `reactions.reaction_type`: exactly one upvote maps to agree; exactly one downvote maps to disagree; no row or conflicting rows remain NULL/unknown. Tier and `reaction_tier_source` are not used for raw position classification.
+- One active `comment_votes` row per `(comment_id,user_id)`, with direction limited to `upvote` or `downvote`, voter parent-post position snapshot, and a revision. No tier, stake, confidence or aggregate fields exist.
+- `comment_vote_revisions` preserves the revision after a vote is removed. `comment_vote_operations` stores immutable operation receipts keyed by `(user_id,operation_id)`; receipts preserve result revision/direction and the voter snapshot for the completed request.
+- A shared snapshot helper locks the same `weighted_vote_revisions` row as the weighted post-vote RPC, after the parent post lock. This gives comment creation and voting a consistent serialization point relative to a user's explicit post-position changes.
+- `set_binary_comment_vote` is desired-state based: up/down creates or switches the current vote; NULL removes it. Same-state requests are no-ops. Successful same-ID retries replay the receipt; reusing an operation ID for different intent is rejected; stale revisions fail with a serialization conflict. The unique active-vote key is not used as an idempotency substitute.
+- A separate own-state RPC returns only the caller's direction and revision. It does not expose snapshots, voters, totals or any other account's state. Direct table grants are revoked, RLS is enabled with no client policies, and service-role function execution is the only server interface.
+
+The proposal intentionally does not persist the optional voter-tier sensitivity diagnostic. It is not required for binary comment voting or raw four-channel reception; adding it later would require a separate privacy-reviewed storage/retention decision. No feed ranking, moderation, UI wiring, API route or aggregate read is added by this fragment.
+
+Synthetic PGlite tests cover author/voter snapshot timing, stable comment replay, unknown and ambiguous positions, tier-provenance independence, up/down/switch/remove, retries, operation-ID misuse, CAS conflicts, self-vote rejection, own-state separation, immutable receipts, RLS/grants and absence of comment tier fields. They do not prove real independent-session PostgreSQL locking, connected-project grants, viewer visibility/block/moderation policy or two-account HTTP isolation.
+
 ## 7. Current disposition
 
 - Offline cohort scorer: hardened; no 55:45 blend or unvalidated multipliers.

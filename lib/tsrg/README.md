@@ -100,3 +100,6 @@ Human-behaviour matching must not infer hunger, happiness, anger, consciousness,
 
 
 Human-contribution signal provenance: topic capability must carry explicit `independent_task_review` or `verified_task_outcome` provenance; quality must carry `blinded_usefulness_review` provenance. Runtime checks validate these declarations, not the underlying evidence records, so ingestion must independently verify them and exclude popularity, follower counts, raw reaction volume, exposure, clicks and future outcomes. For a cold-start topic with no task evidence, both capability and challenge-fit components stay neutral at 0.5, regardless of candidate difficulty or the user's selected stretch preference. The scorer does not allocate exposure or claim a fairness guarantee.
+
+
+- Binary comment-vote storage is prepared only as an unnumbered proposal in `supabase/proposals/comment_binary_votes_v1.sql`. It reuses the current idempotent comment creation RPC via an AFTER INSERT snapshot trigger, stores the author's parent-post position separately, captures the voter's position at vote mutation, keeps one active binary vote per comment/user, and uses revision plus operation receipts. It is not an applied migration and has no client/API wiring. PGlite coverage is synthetic; real Postgres concurrency and two-account HTTP isolation remain unverified.
