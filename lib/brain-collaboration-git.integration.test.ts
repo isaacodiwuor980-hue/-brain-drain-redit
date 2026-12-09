@@ -258,6 +258,17 @@ describe("Brain collaboration Git workflow (synthetic PostgreSQL)", () => {
     await expect(appendCommit(branchId, head, invalidBrain)).rejects.toMatchObject({ code: "22023" });
   });
 
+  it("does not allow an empty contributor branch to open a change request", async () => {
+    const branchResult = await createContributorBranch();
+    const branchId = branchResult.rows[0].result.branchId as string;
+    await expect(openRequest(branchId)).rejects.toMatchObject({ code: "55000" });
+    const requests = await asOwner<{ count: number }>(
+      "SELECT count(*)::int AS count FROM public.brain_collaboration_change_requests WHERE brain_id=$1",
+      [brainId],
+    );
+    expect(requests.rows[0].count).toBe(0);
+  });
+
   it("appends immutable contributor commits and opens an owner-reviewable change request", async () => {
     const branchResult = await createContributorBranch();
     const branchId = branchResult.rows[0].result.branchId as string;
