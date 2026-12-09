@@ -17,6 +17,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test:e2e": "playwright test",
+    "test:postgres:comment-votes": "tsx scripts/test/comment-binary-votes-postgres.ts",
     "security:audit": "npm audit --audit-level=low",
     "build:netlify": "npm run build && node scripts/prepare-netlify-site.mjs"
   },
