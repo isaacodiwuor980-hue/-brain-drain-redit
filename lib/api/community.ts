@@ -38,6 +38,109 @@ const authedApi = {
 };
 
 // ===========================================================================
+// Real Human Coordination — explicit Brain access grants
+// ===========================================================================
+
+export type BrainAccessPermission = "view" | "comment" | "contribute" | "review";
+
+export interface BrainAccessGrant {
+  id: string;
+  brainId: string;
+  collaboratorId: string;
+  permission: BrainAccessPermission;
+  status: "active" | "revoked";
+  expiresAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  revokedAt?: string | null;
+}
+
+export interface SharedBrainSummary {
+  brain: {
+    id: string;
+    authorId: string | null;
+    title: string;
+    category: string;
+    description: string;
+    createdAt: string;
+  };
+  grant: {
+    id: string;
+    permission: BrainAccessPermission;
+    expiresAt: string | null;
+  };
+}
+
+export interface CollaboratorBrainDetail {
+  brain: {
+    id: string;
+    author_id: string | null;
+    title: string;
+    category: string;
+    description: string;
+    root_node_id: string | null;
+    is_public: boolean;
+    is_favorite: boolean;
+    repo_status: string | null;
+    active_branch: string | null;
+    created_at: string;
+  };
+  nodes: Array<{
+    id: string;
+    brain_id: string;
+    node_type: "question" | "outcome";
+    question_text?: string;
+    result_text?: string;
+    next_steps?: string;
+    if_true_node_id: string | null;
+    if_false_node_id: string | null;
+    attachments: unknown[];
+  }>;
+  access: {
+    permission: BrainAccessPermission;
+    grant_id: string;
+    expires_at: string | null;
+  };
+  source: "supabase";
+}
+
+export const brainCollaborationApi = {
+  /** Brains deliberately shared with the signed-in collaborator. */
+  listShared: () =>
+    authedApi.get<{ brains: SharedBrainSummary[]; source: "supabase" }>("/api/brains/shared", { cache: "no-store" }),
+
+  /** Read only a Brain for which this account has an active collaboration grant. */
+  getSharedBrain: (brainId: string) =>
+    authedApi.get<CollaboratorBrainDetail>(`/api/brains/${encodeURIComponent(brainId)}/collaboration`, { cache: "no-store" }),
+
+  /** Owner-only list of the selected Brain's grants. */
+  listGrants: (brainId: string) =>
+    authedApi.get<{ grants: BrainAccessGrant[] }>(
+      `/api/brains/${encodeURIComponent(brainId)}/access-grants`,
+      { cache: "no-store" },
+    ),
+
+  /** Owner explicitly grants one collaborator a scoped permission. */
+  grant: (brainId: string, input: {
+    collaboratorId: string;
+    permission: BrainAccessPermission;
+    expiresAt?: string;
+    operationId: string;
+  }) =>
+    authedApi.post<{ grant: BrainAccessGrant; replayed: boolean }>(
+      `/api/brains/${encodeURIComponent(brainId)}/access-grants`,
+      input,
+    ),
+
+  /** Owner revokes one grant; future server reads and writes must be denied. */
+  revoke: (brainId: string, grantId: string, operationId: string) =>
+    authedApi.request<{ grantId: string; status: "revoked"; replayed: boolean }>(
+      `/api/brains/${encodeURIComponent(brainId)}/access-grants/${encodeURIComponent(grantId)}`,
+      { method: "DELETE", json: { operationId } },
+    ),
+};
+
+// ===========================================================================
 // Onboarding
 // ===========================================================================
 
