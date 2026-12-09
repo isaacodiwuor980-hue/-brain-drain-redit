@@ -374,6 +374,23 @@ describe("Brain collaboration access API", () => {
     });
   });
 
+  it("maps a resubmission with no new commit to a safe HTTP conflict", async () => {
+    const changeRequestId = "20000000-0000-4000-8000-000000000071";
+    state.supabase.rpc.mockRejectedValueOnce(new SupabaseError(
+      "The branch has no new commit",
+      400,
+      JSON.stringify({ code: "55000", message: "internal proposal state detail" }),
+    ));
+    const response = await fetch(`${base}/api/change-requests/${changeRequestId}/resubmit`, {
+      method: "POST",
+      headers: { ...auth("expert"), "content-type": "application/json" },
+      body: JSON.stringify({ title: "Revised proposal", operationId }),
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "BRAIN_COLLABORATION_STATE_CONFLICT" });
+    expect(JSON.stringify(await response.json())).not.toContain("internal proposal state detail");
+  });
+
   it("returns HTTP conflict when the main branch moved before proposal resubmission", async () => {
     const changeRequestId = "20000000-0000-4000-8000-000000000061";
     state.supabase.rpc.mockResolvedValueOnce({
