@@ -836,6 +836,196 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.brain_collaboration_list_change_requests_v1(
+  p_actor_id uuid, p_brain_id text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $
+DECLARE
+  v_owner uuid;
+  v_allowed boolean := false;
+  v_result jsonb;
+BEGIN
+  IF p_actor_id IS NULL OR p_brain_id IS NULL OR p_brain_id = '' THEN
+    RAISE EXCEPTION 'Invalid change request list' USING ERRCODE = '22023';
+  END IF;
+  SELECT author_id INTO v_owner FROM public.brains WHERE id = p_brain_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Brain not found' USING ERRCODE = 'P0002'; END IF;
+  IF p_actor_id = v_owner THEN
+    v_allowed := true;
+  ELSE
+    SELECT EXISTS (
+      SELECT 1 FROM public.brain_collaboration_grants
+      WHERE brain_id = p_brain_id AND owner_id = v_owner AND collaborator_id = p_actor_id
+        AND permission IN ('comment', 'contribute', 'review') AND status = 'active'
+        AND (expires_at IS NULL OR expires_at > now())
+    ) INTO v_allowed;
+  END IF;
+  IF NOT v_allowed THEN RAISE EXCEPTION 'No permission to list Brain change requests' USING ERRCODE = '42501'; END IF;
+
+  SELECT coalesce(jsonb_agg(jsonb_build_object(
+    'id', cr.id,
+    'brainId', cr.brain_id,
+    'title', cr.title,
+    'description', cr.description,
+    'status', cr.status,
+    'sourceBranchId', cr.source_branch_id,
+    'sourceBranchName', source_branch.name,
+    'targetBranchId', cr.target_branch_id,
+    'sourceCommitId', cr.source_commit_id,
+    'baseTargetCommitId', cr.base_target_commit_id,
+    'createdBy', cr.created_by,
+    'createdAt', cr.created_at,
+    'updatedAt', cr.updated_at,
+    'reviewedBy', cr.reviewed_by,
+    'reviewedAt', cr.reviewed_at
+  ) ORDER BY cr.created_at DESC), '[]'::jsonb)
+  INTO v_result
+  FROM public.brain_collaboration_change_requests cr
+  JOIN public.brain_collaboration_branches source_branch ON source_branch.id = cr.source_branch_id
+  WHERE cr.brain_id = p_brain_id
+    AND (p_actor_id = v_owner OR cr.created_by = p_actor_id OR EXISTS (
+      SELECT 1 FROM public.brain_collaboration_grants g
+      WHERE g.brain_id = p_brain_id AND g.owner_id = v_owner AND g.collaborator_id = p_actor_id
+        AND g.permission IN ('comment', 'contribute', 'review') AND g.status = 'active'
+        AND (g.expires_at IS NULL OR g.expires_at > now())
+    ));
+  RETURN v_result;
+END;
+$;
+
+CREATE OR REPLACE FUNCTION public.brain_collaboration_get_change_request_v1(
+  p_actor_id uuid, p_change_request_id uuid
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $
+DECLARE
+  v_request public.brain_collaboration_change_requests%rowtype;
+  v_owner uuid;
+  v_allowed boolean := false;
+  v_result jsonb;
+BEGIN
+  IF p_actor_id IS NULL OR p_change_request_id IS NULL THEN
+    RAISE EXCEPTION 'Invalid change request read' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO v_request FROM public.brain_collaboration_change_requests WHERE id = p_change_request_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Change request not found' USING ERRCODE = 'P0002'; END IF;
+  SELECT author_id INTO v_owner FROM public.brains WHERE id = v_request.brain_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Brain not found' USING ERRCODE = 'P0002'; END IF;
+  IF p_actor_id = v_owner OR p_actor_id = v_request.created_by THEN
+    v_allowed := true;
+  ELSE
+    SELECT EXISTS (
+      SELECT 1 FROM public.brain_collaboration_grants
+      WHERE brain_id = v_request.brain_id AND owner_id = v_owner AND collaborator_id = p_actor_id
+        AND permission IN ('comment', 'contribute', 'review') AND status = 'active'
+        AND (expires_at IS NULL OR expires_at > now())
+    ) INTO v_allowed;
+  END IF;
+  IF NOT v_allowed THEN RAISE EXCEPTION 'No permission to read this change request' USING ERRCODE = '42501'; END IF;
+
+  SELECT jsonb_build_object(
+    'request', jsonb_build_object(
+      'id', r.id,
+      'brainId', r.brain_id,
+      'title', r.title,
+      'description', r.description,
+      'status', r.status,
+      'sourceBranchId', r.source_branch_id,
+      'sourceBranchName', source_branch.name,
+      'targetBranchId', r.target_branch_id,
+      'sourceCommitId', r.source_commit_id,
+      'baseTargetCommitId', r.base_target_commit_id,
+      'createdBy', r.created_by,
+      'createdAt', r.created_at,
+      'reviewedBy', r.reviewed_by,
+      'reviewedAt', r.reviewed_at
+    ),
+    'baseSnapshot', base_commit.snapshot,
+    'proposedSnapshot', source_commit.snapshot,
+    'comments', coalesce((
+      SELECT jsonb_agg(jsonb_build_object(
+        'id', c.id, 'authorId', c.author_id, 'nodeId', c.node_id,
+        'body', c.body, 'createdAt', c.created_at, 'resolvedAt', c.resolved_at
+      ) ORDER BY c.created_at)
+      FROM public.brain_collaboration_review_comments c
+      WHERE c.change_request_id = r.id
+    ), '[]'::jsonb)
+  ) INTO v_result
+  FROM public.brain_collaboration_change_requests r
+  JOIN public.brain_collaboration_branches source_branch ON source_branch.id = r.source_branch_id
+  JOIN public.brain_collaboration_commits source_commit ON source_commit.id = r.source_commit_id
+  LEFT JOIN public.brain_collaboration_commits base_commit ON base_commit.id = r.base_target_commit_id
+  WHERE r.id = p_change_request_id;
+
+  RETURN v_result;
+END;
+$;
+
+CREATE OR REPLACE FUNCTION public.brain_collaboration_read_branch_v1(
+  p_actor_id uuid, p_brain_id text, p_branch_id uuid
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $
+DECLARE
+  v_owner uuid;
+  v_branch public.brain_collaboration_branches%rowtype;
+  v_grant public.brain_collaboration_grants%rowtype;
+  v_commit public.brain_collaboration_commits%rowtype;
+  v_result jsonb;
+BEGIN
+  IF p_actor_id IS NULL OR p_brain_id IS NULL OR p_branch_id IS NULL THEN
+    RAISE EXCEPTION 'Invalid Brain branch read' USING ERRCODE = '22023';
+  END IF;
+  SELECT author_id INTO v_owner FROM public.brains WHERE id = p_brain_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Brain not found' USING ERRCODE = 'P0002'; END IF;
+  SELECT * INTO v_branch FROM public.brain_collaboration_branches
+    WHERE id = p_branch_id AND brain_id = p_brain_id AND state <> 'closed';
+  IF NOT FOUND THEN RAISE EXCEPTION 'Branch not found' USING ERRCODE = 'P0002'; END IF;
+
+  IF p_actor_id <> v_owner THEN
+    SELECT * INTO v_grant FROM public.brain_collaboration_grants
+      WHERE brain_id = p_brain_id AND owner_id = v_owner AND collaborator_id = p_actor_id
+        AND status = 'active' AND (expires_at IS NULL OR expires_at > now())
+        AND (
+          (v_branch.is_main IS TRUE AND permission IN ('view', 'comment', 'contribute', 'review'))
+          OR (v_branch.is_main IS FALSE AND permission IN ('contribute', 'review')
+              AND (v_branch.created_by = p_actor_id OR permission = 'review'))
+        )
+      FOR SHARE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'No permission to read this branch' USING ERRCODE = '42501'; END IF;
+  END IF;
+
+  SELECT * INTO v_commit FROM public.brain_collaboration_commits WHERE id = v_branch.head_commit_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Branch has no commit' USING ERRCODE = '55000'; END IF;
+
+  v_result := jsonb_build_object(
+    'branch', jsonb_build_object(
+      'id', v_branch.id, 'brainId', v_branch.brain_id,
+      'name', v_branch.name, 'isMain', v_branch.is_main,
+      'state', v_branch.state, 'createdBy', v_branch.created_by,
+      'baseCommitId', v_branch.base_commit_id, 'headCommitId', v_branch.head_commit_id
+    ),
+    'commit', jsonb_build_object(
+      'id', v_commit.id, 'parentCommitId', v_commit.parent_commit_id,
+      'authorId', v_commit.author_id, 'committedBy', v_commit.committed_by,
+      'message', v_commit.message, 'createdAt', v_commit.created_at,
+      'snapshot', v_commit.snapshot
+    )
+  );
+  RETURN v_result;
+END;
+$;
+
 -- Browser roles cannot call SECURITY DEFINER functions or touch tables. The
 -- API server first verifies the Supabase Auth token, derives actor UUID from
 -- that session, then calls these RPCs with the service role.
@@ -848,6 +1038,10 @@ REVOKE ALL ON FUNCTION public.brain_collaboration_open_change_request_v1(uuid,te
 REVOKE ALL ON FUNCTION public.brain_collaboration_review_comment_v1(uuid,uuid,text,text,uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.brain_collaboration_review_change_request_v1(uuid,uuid,text,uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.brain_collaboration_merge_change_request_v1(uuid,uuid,uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.brain_collaboration_list_change_requests_v1(uuid,text) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.brain_collaboration_get_change_request_v1(uuid,uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.brain_collaboration_read_branch_v1(uuid,text,uuid) FROM PUBLIC, anon, authenticated, service_role;
+
 
 GRANT EXECUTE ON FUNCTION public.brain_collaboration_init_repository_v1(uuid,text,uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.brain_collaboration_create_branch_v1(uuid,text,text,uuid) TO service_role;
@@ -856,4 +1050,8 @@ GRANT EXECUTE ON FUNCTION public.brain_collaboration_open_change_request_v1(uuid
 GRANT EXECUTE ON FUNCTION public.brain_collaboration_review_comment_v1(uuid,uuid,text,text,uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.brain_collaboration_review_change_request_v1(uuid,uuid,text,uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.brain_collaboration_merge_change_request_v1(uuid,uuid,uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.brain_collaboration_list_change_requests_v1(uuid,text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.brain_collaboration_get_change_request_v1(uuid,uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.brain_collaboration_read_branch_v1(uuid,text,uuid) TO service_role;
+
 
