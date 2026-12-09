@@ -366,32 +366,6 @@ BEGIN
     RAISE EXCEPTION 'Invalid binary comment vote request' USING ERRCODE = '22023';
   END IF;
 
-  -- Same user + operation ID serializes retries even when a buggy client
-  -- submits that ID concurrently for different comments.
-  PERFORM pg_advisory_xact_lock(hashtextextended(
-    'binary-comment-vote-operation:' || p_user_id::text || ':' || p_operation_id::text, 0
-  ));
-
-  SELECT * INTO v_previous
-    FROM public.comment_vote_operations
-    WHERE user_id = p_user_id AND operation_id = p_operation_id;
-
-  IF FOUND THEN
-    IF v_previous.comment_id IS DISTINCT FROM p_comment_id
-       OR v_previous.desired_direction IS DISTINCT FROM p_desired_direction
-       OR v_previous.expected_revision IS DISTINCT FROM p_expected_revision THEN
-      RAISE EXCEPTION 'Comment vote operation ID reused with different intent'
-        USING ERRCODE = '23505';
-    END IF;
-
-    RETURN jsonb_build_object(
-      'commentId', p_comment_id,
-      'revision', v_previous.result_revision,
-      'direction', v_previous.result_direction,
-      'replayed', true
-    );
-  END IF;
-
   -- Match the established comment lifecycle lock order: post, then comment.
   -- The initial lookup is not a lock; the locked re-read validates the row.
   SELECT post_id INTO v_post_id
@@ -420,6 +394,38 @@ BEGIN
     RAISE EXCEPTION 'Self-voting on a comment is not allowed' USING ERRCODE = '42501';
   END IF;
 
+  -- RELEASE BLOCKER: the centralized transactional visibility/audience/Circle,
+  -- two-way block, moderation and account-eligibility authorization primitive
+  -- must run here before replay lookup. It is not represented in the verified
+  -- schema yet, so the source and SQL release interlocks must remain false.
+  -- Resolve and lock the current target before replay so deleted/tombstoned
+  -- comments cannot reveal a prior operation receipt.
+  -- Same user + operation ID serializes retries even when a buggy client
+  -- submits that ID concurrently for different comments.
+  PERFORM pg_advisory_xact_lock(hashtextextended(
+    'binary-comment-vote-operation:' || p_user_id::text || ':' || p_operation_id::text, 0
+  ));
+
+  SELECT * INTO v_previous
+    FROM public.comment_vote_operations
+    WHERE user_id = p_user_id AND operation_id = p_operation_id;
+
+  IF FOUND THEN
+    IF v_previous.comment_id IS DISTINCT FROM p_comment_id
+       OR v_previous.desired_direction IS DISTINCT FROM p_desired_direction
+       OR v_previous.expected_revision IS DISTINCT FROM p_expected_revision THEN
+      RAISE EXCEPTION 'Comment vote operation ID reused with different intent'
+        USING ERRCODE = '23505';
+    END IF;
+
+    RETURN jsonb_build_object(
+      'commentId', p_comment_id,
+      'revision', v_previous.result_revision,
+      'direction', v_previous.result_direction,
+      'replayed', true
+    );
+  END IF;
+
   INSERT INTO public.comment_vote_revisions(user_id, comment_id)
     VALUES (p_user_id, p_comment_id)
     ON CONFLICT (user_id, comment_id) DO NOTHING;
@@ -438,6 +444,15 @@ BEGIN
     FROM public.comment_votes
     WHERE user_id = p_user_id AND comment_id = p_comment_id
     FOR UPDATE;
+
+  -- Product rule: an existing direction cannot be changed in one operation.
+  -- Remove first, then submit a separate operation selecting the other side.
+  IF v_current_direction IS NOT NULL
+     AND p_desired_direction IS NOT NULL
+     AND v_current_direction IS DISTINCT FROM p_desired_direction THEN
+    RAISE EXCEPTION 'Remove your current comment vote before changing direction'
+      USING ERRCODE = '23514';
+  END IF;
 
   IF v_current_direction IS NOT DISTINCT FROM p_desired_direction THEN
     -- Same desired state is a no-op. In particular, a later edit to the

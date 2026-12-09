@@ -130,6 +130,22 @@ async function setupDatabase(): Promise<void> {
     ),
     0,
   );
+  await expectCode(
+    () => commentVote(bob, gateOffComment, "upvote", 0, opId(900)),
+    "42501",
+  );
+  await expectCode(() => ownVote(bob, gateOffComment), "42501");
+  for (const table of [
+    "public.comment_vote_revisions",
+    "public.comment_votes",
+    "public.comment_vote_operations",
+  ]) {
+    assert.equal(
+      await scalar<number>("SELECT count(*)::int AS value FROM " + table + " WHERE comment_id=$1", [gateOffComment]),
+      0,
+      `default-off comment vote gate must not mutate ${table}`,
+    );
+  }
 
   await pool.query(`
     CREATE OR REPLACE FUNCTION tsrg_private.binary_comment_vote_release_approved()
@@ -206,9 +222,89 @@ async function testRevisionRace(): Promise<void> {
   assert.equal(results.filter(result => result.status === "fulfilled").length, 1);
   const rejected = results.filter(result => result.status === "rejected") as PromiseRejectedResult[];
   assert.equal(rejected.length, 1);
-  assert.equal((rejected[0].reason as { code?: string }).code, "40001");
+  assert.ok(["40001", "23514"].includes((rejected[0].reason as { code?: string }).code ?? ""));
   assert.equal((await ownVote(bob, commentId)).revision, 2);
   await expectCode(() => commentVote(bob, commentId, "downvote", 0, opId(30)), "23505");
+}
+
+async function testTwoStepDirectionChange(): Promise<void> {
+  const commentId = "pg-two-step-direction";
+  await createComment(commentId);
+
+  const first = await commentVote(bob, commentId, "upvote", 0, opId(50));
+  assert.equal(first.revision, 1);
+  assert.equal(first.direction, "upvote");
+
+  await expectCode(
+    () => commentVote(bob, commentId, "downvote", 1, opId(51)),
+    "23514",
+  );
+  assert.deepEqual(await ownVote(bob, commentId), {
+    commentId,
+    revision: 1,
+    direction: "upvote",
+  });
+  assert.equal(
+    await scalar<number>(
+      "SELECT count(*)::int AS value FROM public.comment_vote_operations WHERE user_id=$1 AND operation_id=$2",
+      [bob, opId(51)],
+    ),
+    0,
+  );
+
+  const removed = await commentVote(bob, commentId, null, 1, opId(52));
+  assert.equal(removed.revision, 2);
+  assert.equal(removed.direction, null);
+
+  const selectedDown = await commentVote(bob, commentId, "downvote", 2, opId(53));
+  assert.equal(selectedDown.revision, 3);
+  assert.equal(selectedDown.direction, "downvote");
+
+  await expectCode(
+    () => commentVote(bob, commentId, "upvote", 3, opId(54)),
+    "23514",
+  );
+  assert.deepEqual(await ownVote(bob, commentId), {
+    commentId,
+    revision: 3,
+    direction: "downvote",
+  });
+
+  const removedAgain = await commentVote(bob, commentId, null, 3, opId(55));
+  assert.equal(removedAgain.revision, 4);
+  const selectedUp = await commentVote(bob, commentId, "upvote", 4, opId(56));
+  assert.equal(selectedUp.revision, 5);
+  assert.equal(selectedUp.direction, "upvote");
+}
+
+async function testDeletedTargetDoesNotReplayReceipt(): Promise<void> {
+  const commentId = "pg-deleted-replay";
+  const operationId = opId(60);
+  await createComment(commentId);
+  const created = await commentVote(bob, commentId, "upvote", 0, operationId);
+  assert.equal(created.revision, 1);
+
+  await pool.query("UPDATE public.comments SET deleted_at=now() WHERE id=$1", [commentId]);
+
+  await expectCode(
+    () => commentVote(bob, commentId, "upvote", 0, operationId),
+    "P0002",
+  );
+  await expectCode(() => ownVote(bob, commentId), "P0002");
+  assert.equal(
+    await scalar<number>(
+      "SELECT count(*)::int AS value FROM public.comment_votes WHERE comment_id=$1 AND user_id=$2",
+      [commentId, bob],
+    ),
+    1,
+  );
+  assert.equal(
+    await scalar<number>(
+      "SELECT count(*)::int AS value FROM public.comment_vote_operations WHERE comment_id=$1 AND user_id=$2",
+      [commentId, bob],
+    ),
+    1,
+  );
 }
 
 async function testAuthorization(): Promise<void> {
@@ -264,6 +360,8 @@ async function main(): Promise<void> {
     await testSnapshots();
     await testConcurrentRetry();
     await testRevisionRace();
+    await testTwoStepDirectionChange();
+    await testDeletedTargetDoesNotReplayReceipt();
     await testAuthorization();
     process.stdout.write("PASS: PostgreSQL 17 binary comment-vote snapshots, concurrent replay, CAS and authorization.\n");
   } finally {

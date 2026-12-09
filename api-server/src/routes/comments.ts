@@ -203,6 +203,13 @@ function mapBinaryCommentVoteFailure(res: Response, error: unknown) {
       });
       return;
     }
+    if (code === "23514") {
+      res.status(409).json({
+        error: "Remove your current comment vote before changing direction.",
+        code: "COMMENT_VOTE_REMOVE_FIRST",
+      });
+      return;
+    }
     if (code === "42501") {
       res.status(403).json({ error: "Comment voting is not permitted.", code: "COMMENT_VOTE_FORBIDDEN" });
       return;

@@ -73,6 +73,7 @@ All authorization rules must be applied before ranking. A score, topic match, Ci
 - Allowed states are upvote, downvote, and remove.
 - There is no tier, stake, confidence, or weighted comment vote.
 - One active vote per user/comment; server-derived identity; transactional operation ID and revision/CAS handling.
+- Changing direction is a two-step action: remove the current vote, then select the opposite direction in a separate operation. A direct upvote-to-downvote or downvote-to-upvote transition is rejected.
 - Comment cohort analysis, if later approved, uses immutable server-created author/voter parent-post positions. It is a separate descriptive diagnostic and must not silently change binary vote totals or feed ranking.
 - The API and SQL release interlocks remain false until audience authorization, blocks, moderation, deletion semantics and real Supabase testing are complete.
 
