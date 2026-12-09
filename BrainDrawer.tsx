@@ -1046,7 +1046,7 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
           </TabsContent>
 
           <TabsContent value="collaboration" className="flex-1 overflow-y-auto m-0 p-6 space-y-6">
-            <BrainCollaborationPanel brainId={brain.id} />
+            <BrainCollaborationPanel key={brain.id} brainId={brain.id} />
           </TabsContent>
 
           <TabsContent value="settings" className="flex-1 overflow-y-auto m-0 p-6 space-y-8">
