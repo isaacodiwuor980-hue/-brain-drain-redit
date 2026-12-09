@@ -243,6 +243,28 @@ router.post("/brains/:id/repository/init", requireAuth, requireMappedIdentity, r
   }
 });
 
+router.get("/brains/:id/branches", requireAuth, requireMappedIdentity, featureGate, async (req, res) => {
+  const brain = BrainId.safeParse(req.params.id);
+  if (!brain.success) {
+    res.status(400).json({ error: "Invalid Brain ID." });
+    return;
+  }
+  if (!requireStorage(res)) return;
+  try {
+    const result = await supabase.rpc<unknown>("brain_collaboration_list_branches_v1", {
+      p_actor_id: req.mappedUserId!,
+      p_brain_id: brain.data,
+    });
+    if (!Array.isArray(result) || result.length > 250) {
+      res.status(502).json({ error: "Brain branch list unavailable." });
+      return;
+    }
+    res.json({ branches: result });
+  } catch (error) {
+    fail(res, error, "Brain branches could not be loaded.");
+  }
+});
+
 router.post("/brains/:id/branches", requireAuth, requireMappedIdentity, requireRecentAuthentication, featureGate, async (req, res) => {
   const brain = BrainId.safeParse(req.params.id);
   const parsed = BranchSchema.safeParse(req.body);
