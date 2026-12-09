@@ -157,6 +157,7 @@ export const config = {
     sharedHabitsEnabled: readBoolean("SUPABASE_SHARED_HABITS_ENABLED", false),
     sharedCommunitiesEnabled: readBoolean("SUPABASE_SHARED_COMMUNITIES_ENABLED", false),
     mentorshipEnabled: readBoolean("SUPABASE_MENTORSHIP_ENABLED", false),
+    brainCollaborationEnabled: readBoolean("SUPABASE_BRAIN_COLLABORATION_ENABLED", false),
   },
 } as const;
 
