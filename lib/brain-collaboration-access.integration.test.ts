@@ -236,6 +236,47 @@ describe("Brain collaboration access grants (synthetic PostgreSQL)", () => {
     expect(events.rows[0].count).toBe(1);
   });
 
+  it("invalidates old grants after Brain ownership transfer and lets the new owner revoke them", async () => {
+    const created = await setGrant(owner, expertId, "view", grantOperation);
+    const grantId = (created.rows[0].result.grant as Record<string, unknown>).id as string;
+
+    await db.query("UPDATE public.brains SET author_id = $1::uuid WHERE id = $2", [stranger, brainId]);
+
+    const shared = await asService<{ result: unknown[] }>(
+      "SELECT public.brain_collaboration_list_shared_v1($1::uuid) AS result",
+      [collaborator],
+    );
+    expect(shared.rows[0].result).toHaveLength(0);
+    await expect(asService(
+      "SELECT public.brain_collaboration_read_detail_v1($1::uuid,$2::text)",
+      [collaborator, brainId],
+    )).rejects.toMatchObject({ code: "42501" });
+
+    await expect(asService(
+      "SELECT public.brain_collaboration_list_grants_v1($1::uuid,$2::text)",
+      [owner, brainId],
+    )).rejects.toMatchObject({ code: "42501" });
+
+    const newOwnerList = await asService<{ result: Array<Record<string, unknown>> }>(
+      "SELECT public.brain_collaboration_list_grants_v1($1::uuid,$2::text) AS result",
+      [stranger, brainId],
+    );
+    expect(newOwnerList.rows[0].result).toHaveLength(1);
+    expect(newOwnerList.rows[0].result[0]).toMatchObject({ id: grantId, status: "active" });
+
+    const revoked = await asService<{ result: Record<string, unknown> }>(
+      "SELECT public.brain_collaboration_revoke_grant_v1($1::uuid,$2::text,$3::uuid,$4::uuid) AS result",
+      [stranger, brainId, grantId, revokeOperation],
+    );
+    expect(revoked.rows[0].result).toMatchObject({ grantId, status: "revoked", replayed: false });
+
+    const stillListed = await asService<{ result: Array<Record<string, unknown>> }>(
+      "SELECT public.brain_collaboration_list_grants_v1($1::uuid,$2::text) AS result",
+      [stranger, brainId],
+    );
+    expect(stillListed.rows[0].result[0].status).toBe("revoked");
+  });
+
   it("does not expose direct tables or privileged RPCs to browser roles", async () => {
     for (const role of ["anon", "authenticated"]) {
       await db.exec(`SET ROLE ${role}`);
