@@ -579,6 +579,173 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.brain_collaboration_resubmit_change_request_v1(
+  p_actor_id uuid,
+  p_change_request_id uuid,
+  p_title text,
+  p_description text,
+  p_operation_id uuid
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $
+DECLARE
+  v_request public.brain_collaboration_change_requests%rowtype;
+  v_owner uuid;
+  v_source public.brain_collaboration_branches%rowtype;
+  v_main public.brain_collaboration_branches%rowtype;
+  v_grant public.brain_collaboration_grants%rowtype;
+  v_fingerprint text;
+  v_receipt public.brain_collaboration_git_receipts%rowtype;
+  v_result jsonb;
+BEGIN
+  IF p_actor_id IS NULL OR p_change_request_id IS NULL OR
+     p_title IS NULL OR length(btrim(p_title)) NOT BETWEEN 1 AND 160 OR
+     length(coalesce(p_description, '')) > 20000 OR p_operation_id IS NULL THEN
+    RAISE EXCEPTION 'Invalid Brain change-request resubmission' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT * INTO v_request
+  FROM public.brain_collaboration_change_requests
+  WHERE id = p_change_request_id
+  FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Change request not found' USING ERRCODE = 'P0002';
+  END IF;
+  IF v_request.created_by IS DISTINCT FROM p_actor_id THEN
+    RAISE EXCEPTION 'Only the original contributor can resubmit this proposal' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT author_id INTO v_owner
+  FROM public.brains
+  WHERE id = v_request.brain_id
+  FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Brain not found' USING ERRCODE = 'P0002';
+  END IF;
+
+  SELECT * INTO v_source
+  FROM public.brain_collaboration_branches
+  WHERE id = v_request.source_branch_id
+    AND brain_id = v_request.brain_id
+    AND is_main IS FALSE
+    AND created_by = p_actor_id
+    AND state = 'active'
+  FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Original contributor branch is unavailable' USING ERRCODE = 'P0002';
+  END IF;
+
+  SELECT * INTO v_grant
+  FROM public.brain_collaboration_grants
+  WHERE id = v_source.grant_id
+    AND brain_id = v_request.brain_id
+    AND owner_id = v_owner
+    AND collaborator_id = p_actor_id
+    AND permission = 'contribute'
+    AND status = 'active'
+    AND (expires_at IS NULL OR expires_at > now())
+  FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Active contribute permission required' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT * INTO v_main
+  FROM public.brain_collaboration_branches
+  WHERE id = v_request.target_branch_id
+    AND brain_id = v_request.brain_id
+    AND is_main IS TRUE
+    AND state = 'active'
+  FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Main repository branch is unavailable' USING ERRCODE = '55000';
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_actor_id::text || ':' || p_operation_id::text, 0));
+  v_fingerprint := md5(concat_ws(
+    '|',
+    'resubmit_change_request',
+    p_change_request_id::text,
+    v_source.head_commit_id::text,
+    btrim(p_title),
+    coalesce(p_description, '')
+  ));
+
+  SELECT * INTO v_receipt
+  FROM public.brain_collaboration_git_receipts
+  WHERE actor_id = p_actor_id AND operation_id = p_operation_id;
+  IF FOUND THEN
+    IF v_receipt.action <> 'resubmit_change_request' OR v_receipt.request_fingerprint <> v_fingerprint THEN
+      RAISE EXCEPTION 'Operation ID reused with different resubmission' USING ERRCODE = '22023';
+    END IF;
+    RETURN jsonb_set(v_receipt.result, '{replayed}', 'true'::jsonb, true);
+  END IF;
+
+  IF v_request.status <> 'changes_requested' THEN
+    RAISE EXCEPTION 'Only proposals with requested changes can be resubmitted' USING ERRCODE = '55000';
+  END IF;
+  IF v_source.head_commit_id IS NULL OR
+     v_source.head_commit_id IS NOT DISTINCT FROM v_request.source_commit_id THEN
+    RAISE EXCEPTION 'Commit your requested revisions before resubmitting' USING ERRCODE = '55000';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.brain_collaboration_commits
+    WHERE id = v_source.head_commit_id
+      AND brain_id = v_request.brain_id
+      AND branch_id = v_source.id
+  ) THEN
+    RAISE EXCEPTION 'Latest contributor commit is unavailable' USING ERRCODE = '55000';
+  END IF;
+
+  IF v_main.head_commit_id IS DISTINCT FROM v_request.base_target_commit_id THEN
+    UPDATE public.brain_collaboration_change_requests
+    SET status = 'conflicted', reviewed_by = v_owner, reviewed_at = now(), updated_at = now()
+    WHERE id = p_change_request_id;
+    v_result := jsonb_build_object(
+      'status', 'conflicted',
+      'changeRequestId', p_change_request_id,
+      'expectedTargetCommitId', v_request.base_target_commit_id,
+      'currentTargetCommitId', v_main.head_commit_id,
+      'replayed', false
+    );
+    INSERT INTO public.brain_collaboration_git_receipts(
+      actor_id, operation_id, action, request_fingerprint, result
+    ) VALUES (
+      p_actor_id, p_operation_id, 'resubmit_change_request', v_fingerprint, v_result
+    );
+    RETURN v_result;
+  END IF;
+
+  UPDATE public.brain_collaboration_change_requests
+  SET source_commit_id = v_source.head_commit_id,
+      title = btrim(p_title),
+      description = coalesce(p_description, ''),
+      status = 'open',
+      reviewed_by = NULL,
+      reviewed_at = NULL,
+      updated_at = now()
+  WHERE id = p_change_request_id
+  RETURNING * INTO v_request;
+
+  v_result := jsonb_build_object(
+    'changeRequestId', v_request.id,
+    'status', v_request.status,
+    'sourceCommitId', v_request.source_commit_id,
+    'baseTargetCommitId', v_request.base_target_commit_id,
+    'replayed', false
+  );
+  INSERT INTO public.brain_collaboration_git_receipts(
+    actor_id, operation_id, action, request_fingerprint, result
+  ) VALUES (
+    p_actor_id, p_operation_id, 'resubmit_change_request', v_fingerprint, v_result
+  );
+  RETURN v_result;
+END;
+$;
+
 CREATE OR REPLACE FUNCTION public.brain_collaboration_review_comment_v1(
   p_actor_id uuid, p_change_request_id uuid, p_node_id text, p_body text, p_operation_id uuid
 )
@@ -1109,6 +1276,7 @@ REVOKE ALL ON FUNCTION public.brain_collaboration_init_repository_v1(uuid,text,u
 REVOKE ALL ON FUNCTION public.brain_collaboration_create_branch_v1(uuid,text,text,uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.brain_collaboration_append_commit_v1(uuid,text,uuid,uuid,text,jsonb,uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.brain_collaboration_open_change_request_v1(uuid,text,uuid,text,text,uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.brain_collaboration_resubmit_change_request_v1(uuid,uuid,text,text,uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.brain_collaboration_review_comment_v1(uuid,uuid,text,text,uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.brain_collaboration_review_change_request_v1(uuid,uuid,text,uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.brain_collaboration_merge_change_request_v1(uuid,uuid,uuid) FROM PUBLIC, anon, authenticated, service_role;
@@ -1122,6 +1290,7 @@ GRANT EXECUTE ON FUNCTION public.brain_collaboration_init_repository_v1(uuid,tex
 GRANT EXECUTE ON FUNCTION public.brain_collaboration_create_branch_v1(uuid,text,text,uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.brain_collaboration_append_commit_v1(uuid,text,uuid,uuid,text,jsonb,uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.brain_collaboration_open_change_request_v1(uuid,text,uuid,text,text,uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.brain_collaboration_resubmit_change_request_v1(uuid,uuid,text,text,uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.brain_collaboration_review_comment_v1(uuid,uuid,text,text,uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.brain_collaboration_review_change_request_v1(uuid,uuid,text,uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.brain_collaboration_merge_change_request_v1(uuid,uuid,uuid) TO service_role;
