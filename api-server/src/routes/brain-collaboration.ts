@@ -30,7 +30,9 @@ const RevokeSchema = z.object({ operationId: UUID }).strict();
 interface AccessGrant {
   id: string;
   brainId: string;
-  collaboratorId: string;
+  expertId: string;
+  displayName: string;
+  expertise: string;
   permission: z.infer<typeof Permission>;
   status: "active" | "revoked";
   expiresAt: string | null;
