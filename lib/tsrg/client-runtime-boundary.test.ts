@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const clientRoots = ["components", "hooks", "pages", "lib", "src"];
 const sourceExtensions = new Set([".ts", ".tsx", ".js", ".jsx"]);
-const runtimeImport = /(?:from\\s*|import\\s*\\(\\s*)["'][^"']*(?:\\/tsrg(?:\\/|["'])|^tsrg(?:\\/|["'])/g;
+const runtimeImport = /(?:from\s*|import\s*\()\s*["'](?:[^"']*\/)?tsrg(?:\/|["'])/g;
 
 function collectClientRuntimeFiles(directory: string, output: string[] = []): string[] {
   if (!existsSync(directory)) return output;
@@ -21,7 +21,7 @@ function collectClientRuntimeFiles(directory: string, output: string[] = []): st
       continue;
     }
     if (!sourceExtensions.has(path.extname(entry))) continue;
-    if (/\\.(?:test|spec)\\.[^.]+$/.test(entry)) continue;
+    if (/\.(?:test|spec)\.[^.]+$/.test(entry)) continue;
     output.push(absolute);
   }
   return output;
