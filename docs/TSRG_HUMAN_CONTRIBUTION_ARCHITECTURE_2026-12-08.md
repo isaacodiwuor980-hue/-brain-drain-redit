@@ -108,6 +108,21 @@ The current app's `post_type` values alone do not cover this taxonomy. A future 
 - Novelty/discovery value.
 - Explicit social/circle relevance.
 
+### Automated capability assessment protocol (design; not yet implemented)
+
+Human review is not a routine requirement for capability scoring. The intended production path is an automated assessment service based on verified, task-specific outcomes. The service must estimate a narrow competency (for example, debugging a particular class of issue), not declare a person a universal expert.
+
+1. **Versioned task bank.** Each task declares its domain, competency, difficulty, allowed resources, task variant, expected output, rubric version and outcome verifier. Use varied task formats and randomized or seeded variants to reduce answer-sharing and memorization. Do not silently change a task or rubric while retaining the same version.
+2. **Verifiable outcome.** Prefer deterministic checks where the domain supports them: unit/integration tests, reproducible calculations, schema validation, executable outputs, known-answer checks or externally verifiable completion. For open-ended work, use a structured rubric with explicit dimensions and reference exemplars. A model grader may assist, but it must be calibrated against held-out benchmark cases and an independently audited sample; a model's unsupported confidence is not ground truth.
+3. **Evidence record.** Persist only the minimum server-side evidence needed: account ID, task/variant/rubric versions, attempt nonce, timestamps, outcome vector, verifier/grader version, integrity result and a reference to the relevant artifact. Never put task history, raw capability vectors or scoring corpora on the user's device. Do not infer capability from passive surveillance, contacts, location, emotional state, health or physiological data.
+4. **Estimate and uncertainty.** Aggregate repeated, domain-relevant outcomes into a competency-specific estimate with uncertainty and evidence coverage. Sparse history remains neutral with wide uncertainty; absence of evidence is not evidence of poor ability. Avoid a single permanent score. Keep separate estimates for different competencies and refresh them when task/rubric versions or evidence drift.
+5. **Integrity and abuse resistance.** Use signed task versions, single-use attempt IDs, replay protection, server-side verification, randomized variants, rate limits, duplicate-artifact checks and anomaly review. Treat these as integrity safeguards, not as proof of cheating; allow correction and appeal. Do not use keystroke, camera, microphone or biometric surveillance.
+6. **Calibration before use.** Build held-out, representative benchmark sets and evaluate correctness/error, calibration of uncertainty, test-retest reliability, robustness across task variants, rubric disagreement, drift, gaming resistance, cold-start coverage and unequal error/exposure. Pre-register acceptance thresholds after a baseline is measured; no arbitrary numeric threshold or coefficient is selected in this document.
+7. **Product safeguards.** Keep estimates private by default and describe exactly which competency and evidence they represent. Do not publish a badge, deny participation, punish an account or make consequential decisions from an unvalidated score. Use mature, calibrated evidence only as one bounded matching signal after opt-in. Provide evidence inspection, correction, deletion, opt-out and a challenge path. Human review may be used for appeals, edge cases and sampled quality audits, but not as a per-user prerequisite.
+
+Until the automated system passes the calibration, privacy, fairness and abuse gates, missing capability remains neutral and capability is excluded from live ranking. The current `human-contribution-v1` function is only a pure experimental candidate scorer; it does not implement task delivery, grading, evidence storage, calibration, integrity detection or capability-model training.
+
+
 ### Uncalibrated comparison coefficients (not production policy)
 
 | Component | Experimental weight |
