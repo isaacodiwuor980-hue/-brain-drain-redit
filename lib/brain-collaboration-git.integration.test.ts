@@ -194,8 +194,9 @@ describe("Brain collaboration Git workflow (synthetic PostgreSQL)", () => {
     );
     expect(commit.rows[0].snapshot).toMatchObject({
       brain: { id: brainId, title: "Original Brain" },
-      nodes: [{ id: rootNodeId, attachments: undefined }],
+      nodes: [{ id: rootNodeId }],
     });
+    expect(JSON.stringify(commit.rows[0].snapshot)).not.toContain("attachments");
     expect(JSON.stringify(commit.rows[0].snapshot)).not.toContain("owner-only");
   });
 
@@ -241,7 +242,7 @@ describe("Brain collaboration Git workflow (synthetic PostgreSQL)", () => {
     invalid.nodes[0].if_true_node_id = "missing-node";
     await expect(appendCommit(branchId, head, invalid)).rejects.toMatchObject({ code: "22023" });
     const invalidType = changedSnapshot();
-    invalidType.nodes[1].node_type = "unsupported";
+    (invalidType.nodes[1] as { node_type: string }).node_type = "unsupported";
     await expect(appendCommit(branchId, head, invalidType)).rejects.toMatchObject({ code: "22023" });
     const invalidBrain = changedSnapshot();
     invalidBrain.brain.id = "some-other-brain";
