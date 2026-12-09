@@ -196,6 +196,21 @@ describe("Brain collaboration access API", () => {
     });
   });
 
+  it("lists branches through the grant-scoped branch RPC", async () => {
+    const branchId = "20000000-0000-4000-8000-000000000041";
+    state.supabase.rpc.mockResolvedValueOnce([
+      { id: "main", brainId, name: "main", isMain: true, state: "active" },
+      { id: branchId, brainId, name: "expert/analysis", isMain: false, state: "active" },
+    ]);
+    const response = await fetch(`${base}/api/brains/${brainId}/branches`, { headers: auth("expert") });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ branches: [{ name: "main" }, { id: branchId, name: "expert/analysis" }] });
+    expect(state.supabase.rpc).toHaveBeenLastCalledWith("brain_collaboration_list_branches_v1", {
+      p_actor_id: "00000000-0000-4000-8000-000000000002",
+      p_brain_id: brainId,
+    });
+  });
+
   it("routes owner initialization and contributor branch operations through verified identity", async () => {
     const branchId = "20000000-0000-4000-8000-000000000011";
     const commitId = "20000000-0000-4000-8000-000000000012";
