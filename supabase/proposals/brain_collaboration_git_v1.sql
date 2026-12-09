@@ -846,7 +846,7 @@ RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, public
-AS $
+AS $$
 DECLARE
   v_owner uuid;
   v_allowed boolean := false;
@@ -898,7 +898,7 @@ BEGIN
     ));
   RETURN v_result;
 END;
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION public.brain_collaboration_get_change_request_v1(
   p_actor_id uuid, p_change_request_id uuid
@@ -907,7 +907,7 @@ RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, public
-AS $
+AS $$
 DECLARE
   v_request public.brain_collaboration_change_requests%rowtype;
   v_owner uuid;
@@ -969,7 +969,7 @@ BEGIN
 
   RETURN v_result;
 END;
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION public.brain_collaboration_read_branch_v1(
   p_actor_id uuid, p_brain_id text, p_branch_id uuid
@@ -978,7 +978,7 @@ RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, public
-AS $
+AS $$
 DECLARE
   v_owner uuid;
   v_branch public.brain_collaboration_branches%rowtype;
@@ -1027,7 +1027,7 @@ BEGIN
   );
   RETURN v_result;
 END;
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION public.brain_collaboration_list_branches_v1(
   p_actor_id uuid, p_brain_id text
@@ -1036,7 +1036,7 @@ RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, public
-AS $
+AS $$
 DECLARE
   v_owner uuid;
   v_permission text;
@@ -1098,7 +1098,7 @@ BEGIN
 
   RETURN v_result;
 END;
-$;
+$$;
 
 -- Browser roles cannot call SECURITY DEFINER functions or touch tables. The
 -- API server first verifies the Supabase Auth token, derives actor UUID from
