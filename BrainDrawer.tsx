@@ -193,7 +193,7 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
     }
   };
 
-  const visibleSelectedChangeRequest = selectedChangeRequest?.request.id === selectedChangeRequestId
+  const visibleSelectedChangeRequest = grantServiceReady && selectedChangeRequest?.request.id === selectedChangeRequestId
     ? selectedChangeRequest
     : null;
 
