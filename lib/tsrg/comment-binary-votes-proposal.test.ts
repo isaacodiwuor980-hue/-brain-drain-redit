@@ -220,7 +220,12 @@ describe("binary comment-vote proposal (disposable PGlite only)", () => {
     );
     expect(unchanged.rows[0].position).toBe("disagree");
 
-    await setCommentVote(bob, "downvote", 1, op(6));
+    // Product rule: remove first, then choose the opposite direction.
+    const removedVote = await setCommentVote(bob, null, 1, op(6));
+    expect(removedVote).toMatchObject({ revision: 2, direction: null });
+    expect(await activeVoteCount()).toBe(0);
+
+    await setCommentVote(bob, "downvote", 2, op(7));
     const changedVote = await db.query<{ position: string | null }>(
       "SELECT voter_parent_post_position AS position FROM public.comment_votes WHERE comment_id=$1 AND user_id=$2",
       [commentId, bob],
@@ -233,6 +238,7 @@ describe("binary comment-vote proposal (disposable PGlite only)", () => {
     );
     expect(receipts.rows.map(row => row.result_voter_parent_post_position)).toContain("disagree");
     expect(receipts.rows.map(row => row.result_voter_parent_post_position)).toContain("agree");
+    expect(receipts.rows.map(row => row.desired_direction)).toEqual(["upvote", null, "downvote"]);
   });
 
   it("keeps missing or ambiguous post positions unknown, and ignores legacy tier provenance for raw position capture", async () => {
@@ -277,16 +283,20 @@ describe("binary comment-vote proposal (disposable PGlite only)", () => {
     await expect(setCommentVote(bob, "downvote", 0, op(10)))
       .rejects.toMatchObject({ code: "23505" });
 
-    const switched = await setCommentVote(bob, "downvote", 1, op(12));
-    expect(switched).toMatchObject({ revision: 2, direction: "downvote", replayed: false });
+    const removeFirst = await setCommentVote(bob, null, 1, op(12));
+    expect(removeFirst).toMatchObject({ revision: 2, direction: null, replayed: false });
+    expect(await activeVoteCount()).toBe(0);
 
-    const removed = await setCommentVote(bob, null, 2, op(13));
-    expect(removed).toMatchObject({ revision: 3, direction: null, replayed: false });
+    const switched = await setCommentVote(bob, "downvote", 2, op(13));
+    expect(switched).toMatchObject({ revision: 3, direction: "downvote", replayed: false });
+
+    const removed = await setCommentVote(bob, null, 3, op(14));
+    expect(removed).toMatchObject({ revision: 4, direction: null, replayed: false });
     expect(await activeVoteCount()).toBe(0);
 
     const oldReplay = await setCommentVote(bob, "upvote", 0, op(10));
     expect(oldReplay).toMatchObject({ revision: 1, direction: "upvote", replayed: true });
-    expect(await ownCommentVote(bob)).toMatchObject({ revision: 3, direction: null });
+    expect(await ownCommentVote(bob)).toMatchObject({ revision: 4, direction: null });
   });
 
   it("treats repeated desired state as a no-op and prevents self-voting", async () => {
