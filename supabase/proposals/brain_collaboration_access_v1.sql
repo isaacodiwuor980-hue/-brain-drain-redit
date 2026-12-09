@@ -250,7 +250,7 @@ BEGIN
     IF v_receipt.action <> 'revoke_grant' OR v_receipt.request_fingerprint <> v_fingerprint THEN
       RAISE EXCEPTION 'Operation ID was reused with a different request' USING ERRCODE = '22023';
     END IF;
-    RETURN v_receipt.result;
+    RETURN jsonb_set(v_receipt.result, '{replayed}', 'true'::jsonb, true);
   END IF;
 
   UPDATE public.brain_collaboration_grants
@@ -390,7 +390,8 @@ BEGIN
 
   SELECT author_id INTO v_owner
   FROM public.brains
-  WHERE id = p_brain_id;
+  WHERE id = p_brain_id
+  FOR SHARE;
   IF NOT FOUND THEN RAISE EXCEPTION 'Brain not found' USING ERRCODE = 'P0002'; END IF;
 
   SELECT * INTO v_grant
@@ -398,7 +399,8 @@ BEGIN
   WHERE brain_id = p_brain_id
     AND collaborator_id = p_actor_id
     AND status = 'active'
-    AND (expires_at IS NULL OR expires_at > now());
+    AND (expires_at IS NULL OR expires_at > now())
+  FOR SHARE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Active Brain collaboration grant not found' USING ERRCODE = '42501';
   END IF;
