@@ -118,7 +118,7 @@ DECLARE
 BEGIN
   IF p_actor_id IS NULL OR p_brain_id IS NULL OR p_brain_id = '' OR
      p_collaborator_id IS NULL OR p_operation_id IS NULL OR
-     p_permission NOT IN ('view', 'comment', 'contribute', 'review') OR
+     p_permission IS NULL OR p_permission NOT IN ('view', 'comment', 'contribute', 'review') OR
      p_actor_id = p_collaborator_id OR
      (p_expires_at IS NOT NULL AND p_expires_at <= now()) THEN
     RAISE EXCEPTION 'Invalid Brain collaboration grant' USING ERRCODE = '22023';
@@ -146,7 +146,7 @@ BEGIN
     IF v_receipt.action <> 'set_grant' OR v_receipt.request_fingerprint <> v_fingerprint THEN
       RAISE EXCEPTION 'Operation ID was reused with a different request' USING ERRCODE = '22023';
     END IF;
-    RETURN v_receipt.result;
+    RETURN jsonb_set(v_receipt.result, '{replayed}', 'true'::jsonb, true);
   END IF;
 
   SELECT status INTO v_previous_status
