@@ -122,7 +122,7 @@ describe("Brain collaboration access grants (synthetic PostgreSQL)", () => {
     expect(response.rows[0].result).toMatchObject({
       grant: {
         brainId,
-        collaboratorId: collaborator,
+        expertId,
         permission: "view",
         status: "active",
       },
@@ -134,7 +134,7 @@ describe("Brain collaboration access grants (synthetic PostgreSQL)", () => {
 
   it("replays the same operation without creating another grant or audit event", async () => {
     const first = await setGrant(owner, expertId, "comment", grantOperation);
-    const second = await setGrant(owner, collaborator, "comment", grantOperation);
+    const second = await setGrant(owner, expertId, "comment", grantOperation);
     expect(second.rows[0].result).toMatchObject({
       grant: { id: (first.rows[0].result.grant as Record<string, unknown>).id, permission: "comment" },
       replayed: true,
@@ -190,7 +190,7 @@ describe("Brain collaboration access grants (synthetic PostgreSQL)", () => {
   });
 
   it("permits a grantee to read the Brain while withholding private attachment payloads", async () => {
-    await setGrant(owner, collaborator, "contribute", grantOperation);
+    await setGrant(owner, expertId, "contribute", grantOperation);
     const result = await asService<{ result: Record<string, unknown> }>(
       "SELECT public.brain_collaboration_read_detail_v1($1::uuid,$2::text) AS result",
       [collaborator, brainId],
