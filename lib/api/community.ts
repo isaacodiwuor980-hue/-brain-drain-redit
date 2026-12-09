@@ -212,6 +212,12 @@ export const brainCollaborationApi = {
       `/api/brains/${encodeURIComponent(brainId)}/repository/init`, { operationId },
     ),
 
+  listBranches: (brainId: string) =>
+    authedApi.get<{ branches: BrainCollaborationBranch[] }>(
+      `/api/brains/${encodeURIComponent(brainId)}/branches`,
+      { cache: "no-store" },
+    ),
+
   createBranch: (brainId: string, name: string, operationId: string) =>
     authedApi.post<{ branchId: string; brainId: string; name: string; baseCommitId: string; headCommitId: string; replayed: boolean }>(
       `/api/brains/${encodeURIComponent(brainId)}/branches`, { name, operationId },
