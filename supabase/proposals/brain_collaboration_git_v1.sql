@@ -132,7 +132,7 @@ CREATE INDEX brain_collaboration_review_comments_request
 CREATE TABLE public.brain_collaboration_git_receipts (
   actor_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   operation_id uuid NOT NULL,
-  action text NOT NULL CHECK (action IN ('init_repository', 'create_branch', 'append_commit', 'open_change_request', 'review_comment', 'review_change_request', 'merge_change_request')),
+  action text NOT NULL CHECK (action IN ('init_repository', 'create_branch', 'append_commit', 'open_change_request', 'resubmit_change_request', 'review_comment', 'review_change_request', 'merge_change_request')),
   request_fingerprint text NOT NULL,
   result jsonb NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
