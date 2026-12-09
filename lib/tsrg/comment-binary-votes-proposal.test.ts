@@ -470,12 +470,12 @@ describe("binary comment-vote proposal (disposable PGlite only)", () => {
     await expect(db.query(
       "UPDATE public.comment_author_position_snapshots SET author_position='disagree' WHERE comment_id=$1",
       [commentId],
-    )).rejects.toMatchObject({ code: "P1001" });
+    )).rejects.toMatchObject({ code: "23514" });
 
     await setCommentVote(bob, "upvote", 0, op(40));
     await expect(db.query(
       "UPDATE public.comment_vote_operations SET result_direction='downvote' WHERE user_id=$1 AND operation_id=$2",
       [bob, op(40)],
-    )).rejects.toMatchObject({ code: "P1001" });
+    )).rejects.toMatchObject({ code: "23514" });
   });
 });

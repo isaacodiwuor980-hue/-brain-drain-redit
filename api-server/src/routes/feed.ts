@@ -306,7 +306,7 @@ router.get("/feed", (_req, res, next) => { res.setHeader("Cache-Control", "no-st
 /**
  * Rank one cursor-bounded candidate page using server-owned signals only.
  * Vote aggregates are read in memory and never included in the client payload.
- * If reaction volume exceeds the bounded aggregate cap, or moderation dampening
+ * If reaction volume exceeds the bounded aggregate cap, or coordination damping
  * cannot be verified, the caller falls back to chronological ordering.
  */
 async function fetchTsrgFeedPage(
@@ -321,7 +321,7 @@ async function fetchTsrgFeedPage(
   if (!ids.length) return page;
   const idList = `in.(${ids.map((id) => `"${id}"`).join(",")})`;
 
-  const [reactionRows, flagRows] = await Promise.all([
+  const [reactionRows, dampingRows] = await Promise.all([
     supabase.get<{
       target_id: string;
       user_id: string;
@@ -369,7 +369,7 @@ async function fetchTsrgFeedPage(
     };
   });
 
-  const dampingByPost = indexCompleteTsrgDampingState(ids, flagRows);
+  const dampingByPost = indexCompleteTsrgDampingState(ids, dampingRows);
 
   let followedTopics = new Set<string>();
   const subject = req.auth?.uid;
