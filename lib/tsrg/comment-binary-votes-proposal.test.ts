@@ -83,13 +83,13 @@ beforeAll(async () => {
     CREATE ROLE service_role BYPASSRLS;
     CREATE SCHEMA auth;
     CREATE FUNCTION auth.jwt() RETURNS jsonb
-      LANGUAGE sql STABLE AS $
+      LANGUAGE sql STABLE AS $jwt$
         SELECT coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb
-      $;
+      $jwt$;
     CREATE FUNCTION auth.uid() RETURNS uuid
-      LANGUAGE sql STABLE AS $
+      LANGUAGE sql STABLE AS $jwt$
         SELECT nullif(auth.jwt() ->> 'sub', '')::uuid
-      $;
+      $jwt$;
     SELECT set_config('request.jwt.claims', '{"role":"service_role"}', false);
     CREATE TABLE auth.users(id uuid PRIMARY KEY);
     CREATE TABLE public.posts(
