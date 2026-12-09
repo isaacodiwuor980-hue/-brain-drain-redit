@@ -8,6 +8,8 @@ const contributor = "00000000-0000-4000-8000-000000000012";
 const stranger = "00000000-0000-4000-8000-000000000013";
 const expertId = "20000000-0000-4000-8000-000000000011";
 const ownerExpertId = "20000000-0000-4000-8000-000000000012";
+const reviewer = "00000000-0000-4000-8000-000000000014";
+const reviewerExpertId = "20000000-0000-4000-8000-000000000014";
 const brainId = "brain-collaboration-git-1";
 const rootNodeId = "brain-collaboration-root";
 
@@ -21,7 +23,7 @@ beforeAll(async () => {
     CREATE ROLE service_role BYPASSRLS;
     CREATE SCHEMA auth;
     CREATE TABLE auth.users(id uuid PRIMARY KEY);
-    INSERT INTO auth.users(id) VALUES ('${owner}'), ('${contributor}'), ('${stranger}');
+    INSERT INTO auth.users(id) VALUES ('${owner}'), ('${contributor}'), ('${stranger}'), ('${reviewer}');
 
     CREATE TABLE public.experts (
       id uuid PRIMARY KEY,
@@ -34,7 +36,8 @@ beforeAll(async () => {
     INSERT INTO public.experts(id,user_id,display_name,expertise,credential_status,is_public)
       VALUES
         ('${expertId}','${contributor}','Contributor Expert','Systems','verified',true),
-        ('${ownerExpertId}','${owner}','Owner Expert','Research','verified',true);
+        ('${ownerExpertId}','${owner}','Owner Expert','Research','verified',true),
+        ('${reviewerExpertId}','${reviewer}','Review Expert','Research','verified',true);
 
     CREATE TABLE public.brains (
       id text PRIMARY KEY,
@@ -112,6 +115,13 @@ async function grantContributor() {
   return asService<{ result: Record<string, unknown> }>(
     "SELECT public.brain_collaboration_set_grant_v1($1::uuid,$2::text,$3::uuid,$4::text,NULL,$5::uuid) AS result",
     [owner, brainId, expertId, "contribute", operation(1)],
+  );
+}
+
+async function grantAccess(expert: string, permission: string, op: number) {
+  return asService<{ result: Record<string, unknown> }>(
+    "SELECT public.brain_collaboration_set_grant_v1($1::uuid,$2::text,$3::uuid,$4::text,NULL,$5::uuid) AS result",
+    [owner, brainId, expert, permission, operation(op)],
   );
 }
 
@@ -256,6 +266,33 @@ describe("Brain collaboration Git workflow (synthetic PostgreSQL)", () => {
     const invalidBrain = changedSnapshot();
     invalidBrain.brain.id = "some-other-brain";
     await expect(appendCommit(branchId, head, invalidBrain)).rejects.toMatchObject({ code: "22023" });
+  });
+
+  it("lists only branches allowed by the active Brain collaboration grant", async () => {
+    const branchResult = await createContributorBranch();
+    const contributorBranchId = branchResult.rows[0].result.branchId as string;
+
+    const ownerList = await asService<{ result: Array<Record<string, unknown>> }>(
+      "SELECT public.brain_collaboration_list_branches_v1($1::uuid,$2::text) AS result",
+      [owner, brainId],
+    );
+    expect(ownerList.rows[0].result).toHaveLength(2);
+    expect(ownerList.rows[0].result.some((item) => item.id === contributorBranchId)).toBe(true);
+
+    const contributorList = await asService<{ result: Array<Record<string, unknown>> }>(
+      "SELECT public.brain_collaboration_list_branches_v1($1::uuid,$2::text) AS result",
+      [contributor, brainId],
+    );
+    expect(contributorList.rows[0].result).toHaveLength(2);
+    expect(contributorList.rows[0].result.every((item) => item.isMain === true || item.id === contributorBranchId)).toBe(true);
+
+    await grantAccess(reviewerExpertId, "view", 19);
+    const viewerList = await asService<{ result: Array<Record<string, unknown>> }>(
+      "SELECT public.brain_collaboration_list_branches_v1($1::uuid,$2::text) AS result",
+      [reviewer, brainId],
+    );
+    expect(viewerList.rows[0].result).toHaveLength(1);
+    expect(viewerList.rows[0].result[0].isMain).toBe(true);
   });
 
   it("does not allow an empty contributor branch to open a change request", async () => {
@@ -422,6 +459,14 @@ describe("Brain collaboration Git workflow (synthetic PostgreSQL)", () => {
     await expect(asService(
       "SELECT public.brain_collaboration_get_change_request_v1($1::uuid,$2::uuid)",
       [contributor, requestId],
+    )).rejects.toMatchObject({ code: "42501" });
+    await expect(asService(
+      "SELECT public.brain_collaboration_list_branches_v1($1::uuid,$2::text)",
+      [contributor, brainId],
+    )).rejects.toMatchObject({ code: "42501" });
+    await expect(asService(
+      "SELECT public.brain_collaboration_read_branch_v1($1::uuid,$2::text,$3::uuid)",
+      [contributor, brainId, branchId],
     )).rejects.toMatchObject({ code: "42501" });
     await expect(asService(
       "SELECT public.brain_collaboration_review_comment_v1($1::uuid,$2::uuid,NULL,'after revocation',$3::uuid)",
