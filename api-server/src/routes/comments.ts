@@ -5,6 +5,7 @@ import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { supabase, SupabaseError } from "../lib/supabase";
 import { optionalAuth, requireAuth } from "../middleware/auth";
 import { requireMappedIdentity, lookupMappedIdentity } from "../middleware/identity-map";
+import { BINARY_COMMENT_VOTE_RELEASE_APPROVED } from "../lib/binary-comment-vote-release";
 
 const router: IRouter = Router();
 
@@ -12,8 +13,6 @@ const router: IRouter = Router();
 // It cannot be enabled by environment variables or database flags.
 // Keep it false until centralized visibility, block, audience, circle-membership
 // and moderation authorization is implemented and verified.
-const BINARY_COMMENT_VOTE_RELEASE_APPROVED = false;
-
 function requireBinaryCommentVoteRelease(_req: Request, res: Response, next: NextFunction) {
   res.setHeader("Cache-Control", "no-store");
   if (!BINARY_COMMENT_VOTE_RELEASE_APPROVED) {
