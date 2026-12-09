@@ -130,13 +130,19 @@ function parseBinaryCommentVoteState(
     row.commentId !== expectedCommentId ||
     typeof row.revision !== "number" ||
     !Number.isSafeInteger(row.revision) ||
-    row.revision < 0 ||
-    !(row.direction === null || row.direction === "upvote" || row.direction === "downvote")
+    row.revision < 0
   ) return null;
+
+  let direction: BinaryCommentVoteState["direction"];
+  if (row.direction === "upvote") direction = "upvote";
+  else if (row.direction === "downvote") direction = "downvote";
+  else if (row.direction === null) direction = null;
+  else return null;
+
   return {
     commentId: expectedCommentId,
     revision: row.revision,
-    direction: row.direction,
+    direction,
   };
 }
 
