@@ -99,6 +99,15 @@ async function asService<T>(query: string, params: unknown[] = []) {
   finally { await db.exec("RESET ROLE"); }
 }
 
+async function asOwner<T>(query: string, params: unknown[] = []) {
+  // The proposal revokes direct table access from service_role as well as
+  // browser roles. Test assertions that inspect protected internals run under
+  // the database owner, not by weakening the production grants.
+  await db.exec("SET ROLE postgres");
+  try { return await db.query<T>(query, params); }
+  finally { await db.exec("RESET ROLE"); }
+}
+
 async function grantContributor() {
   return asService<{ result: Record<string, unknown> }>(
     "SELECT public.brain_collaboration_set_grant_v1($1::uuid,$2::text,$3::uuid,$4::text,NULL,$5::uuid) AS result",
@@ -183,12 +192,12 @@ describe("Brain collaboration Git workflow (synthetic PostgreSQL)", () => {
       commitId: first.rows[0].result.commitId,
       replayed: true,
     });
-    const main = await db.query<{ count: number }>(
+    const main = await asOwner<{ count: number }>(
       "SELECT count(*)::int AS count FROM public.brain_collaboration_branches WHERE brain_id=$1 AND is_main",
       [brainId],
     );
     expect(main.rows[0].count).toBe(1);
-    const commit = await asService<{ snapshot: Record<string, unknown> }>(
+    const commit = await asOwner<{ snapshot: Record<string, unknown }>(
       "SELECT snapshot FROM public.brain_collaboration_commits WHERE id=$1::uuid",
       [first.rows[0].result.commitId],
     );
@@ -208,7 +217,7 @@ describe("Brain collaboration Git workflow (synthetic PostgreSQL)", () => {
 
     const result = await createContributorBranch();
     const branchId = result.rows[0].result.branchId;
-    const main = await asService<{ head_commit_id: string }>(
+    const main = await asOwner<{ head_commit_id: string }>(
       "SELECT head_commit_id FROM public.brain_collaboration_branches WHERE brain_id=$1 AND is_main",
       [brainId],
     );
@@ -227,7 +236,7 @@ describe("Brain collaboration Git workflow (synthetic PostgreSQL)", () => {
       "SELECT public.brain_collaboration_create_branch_v1($1::uuid,$2::text,'expert/analysis',$3::uuid)",
       [contributor, brainId, operation(7)],
     )).rejects.toMatchObject({ code: "23505" });
-    const count = await db.query<{ count: number }>(
+    const count = await asOwner<{ count: number }>(
       "SELECT count(*)::int AS count FROM public.brain_collaboration_branches WHERE brain_id=$1 AND is_main=false",
       [brainId],
     );
@@ -265,14 +274,14 @@ describe("Brain collaboration Git workflow (synthetic PostgreSQL)", () => {
     const requestId = request.rows[0].result.changeRequestId as string;
     expect(request.rows[0].result).toMatchObject({ status: "open" });
 
-    const stored = await asService<{ snapshot: Record<string, unknown> }>(
+    const stored = await asOwner<{ snapshot: Record<string, unknown }>(
       "SELECT snapshot FROM public.brain_collaboration_commits WHERE id=$1::uuid",
       [commitId],
     );
     expect(JSON.stringify(stored.rows[0].snapshot)).not.toContain("must-not-enter-shared-commit");
     expect(stored.rows[0].snapshot).toMatchObject({ nodes: [{ id: rootNodeId, question_text: "Expert's improved question" }] });
 
-    const requestRow = await db.query<{ status: string; source_commit_id: string }>(
+    const requestRow = await asOwner<{ status: string; source_commit_id: string }>(
       "SELECT status, source_commit_id FROM public.brain_collaboration_change_requests WHERE id=$1::uuid",
       [requestId],
     );
@@ -326,12 +335,12 @@ describe("Brain collaboration Git workflow (synthetic PostgreSQL)", () => {
       [owner, requestId, operation(12)],
     );
     expect(merged.rows[0].result).toMatchObject({ status: "merged", changeRequestId: requestId });
-    const canonical = await db.query<{ title: string; root_node_id: string }>(
+    const canonical = await asOwner<{ title: string; root_node_id: string }>(
       "SELECT title, root_node_id FROM public.brains WHERE id=$1",
       [brainId],
     );
     expect(canonical.rows[0]).toEqual({ title: "Improved Brain", root_node_id: rootNodeId });
-    const nodes = await db.query<{ id: string; question_text: string; attachments: unknown; if_true_node_id: string | null }>(
+    const nodes = await asOwner<{ id: string; question_text: string; attachments: unknown; if_true_node_id: string | null }>(
       "SELECT id, question_text, attachments, if_true_node_id FROM public.brain_nodes WHERE brain_id=$1 ORDER BY id",
       [brainId],
     );
@@ -367,9 +376,9 @@ describe("Brain collaboration Git workflow (synthetic PostgreSQL)", () => {
       [owner, requestId, operation(14)],
     );
     expect(result.rows[0].result).toMatchObject({ status: "conflicted", changeRequestId: requestId });
-    const brain = await db.query<{ title: string }>("SELECT title FROM public.brains WHERE id=$1", [brainId]);
+    const brain = await asOwner<{ title: string }>("SELECT title FROM public.brains WHERE id=$1", [brainId]);
     expect(brain.rows[0].title).toBe("Owner updated main");
-    const requestRow = await db.query<{ status: string }>(
+    const requestRow = await asOwner<{ status: string }>(
       "SELECT status FROM public.brain_collaboration_change_requests WHERE id=$1::uuid",
       [requestId],
     );
