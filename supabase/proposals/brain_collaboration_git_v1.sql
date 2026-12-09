@@ -211,8 +211,8 @@ DECLARE
   v_root text;
 BEGIN
   IF p_snapshot IS NULL OR jsonb_typeof(p_snapshot) <> 'object'
-     OR jsonb_typeof(p_snapshot->'brain') <> 'object'
-     OR jsonb_typeof(p_snapshot->'nodes') <> 'array' THEN
+     OR jsonb_typeof(p_snapshot->'brain') IS DISTINCT FROM 'object'
+     OR jsonb_typeof(p_snapshot->'nodes') IS DISTINCT FROM 'array' THEN
     RAISE EXCEPTION 'Invalid Brain snapshot shape' USING ERRCODE = '22023';
   END IF;
 
@@ -240,7 +240,7 @@ BEGIN
     IF jsonb_typeof(v_node) <> 'object'
        OR coalesce(v_node->>'id', '') = ''
        OR length(v_node->>'id') > 128
-       OR v_node->>'node_type' NOT IN ('question', 'outcome')
+       OR v_node->>'node_type' IS DISTINCT FROM ALL (ARRAY['question', 'outcome'])
        OR (v_node->>'brain_id') IS DISTINCT FROM p_brain_id THEN
       RAISE EXCEPTION 'Brain snapshot contains an invalid node' USING ERRCODE = '22023';
     END IF;
@@ -267,12 +267,12 @@ BEGIN
 
   IF EXISTS (
     SELECT 1
-    FROM jsonb_array_elements(v_nodes) node
-    CROSS JOIN LATERAL (VALUES (node->>'if_true_node_id'), (node->>'if_false_node_id')) edge(target_id)
+    FROM jsonb_array_elements(v_nodes) AS node(value)
+    CROSS JOIN LATERAL (VALUES (node.value->>'if_true_node_id'), (node.value->>'if_false_node_id')) edge(target_id)
     WHERE edge.target_id IS NOT NULL
       AND NOT EXISTS (
-        SELECT 1 FROM jsonb_array_elements(v_nodes) candidate
-        WHERE candidate->>'id' = edge.target_id
+        SELECT 1 FROM jsonb_array_elements(v_nodes) AS candidate(value)
+        WHERE candidate.value->>'id' = edge.target_id
       )
   ) THEN
     RAISE EXCEPTION 'Brain snapshot contains a dangling graph edge' USING ERRCODE = '22023';
@@ -280,7 +280,7 @@ BEGIN
 
   v_root := coalesce(p_snapshot->'brain'->>'root_node_id', v_brain.root_node_id);
   IF v_root IS NOT NULL AND NOT EXISTS (
-    SELECT 1 FROM jsonb_array_elements(v_nodes) node WHERE node->>'id' = v_root
+    SELECT 1 FROM jsonb_array_elements(v_nodes) AS node(value) WHERE node.value->>'id' = v_root
   ) THEN
     RAISE EXCEPTION 'Brain root does not exist in snapshot' USING ERRCODE = '22023';
   END IF;
@@ -653,7 +653,7 @@ DECLARE
   v_result jsonb;
 BEGIN
   IF p_actor_id IS NULL OR p_change_request_id IS NULL OR p_operation_id IS NULL
-    OR p_decision NOT IN ('changes_requested', 'rejected') THEN
+    OR p_decision IS NULL OR p_decision NOT IN ('changes_requested', 'rejected') THEN
     RAISE EXCEPTION 'Invalid change request review' USING ERRCODE = '22023';
   END IF;
   SELECT * INTO v_request FROM public.brain_collaboration_change_requests
@@ -733,9 +733,11 @@ BEGIN
   END IF;
   SELECT * INTO v_source_branch FROM public.brain_collaboration_branches
     WHERE id = v_request.source_branch_id AND brain_id = v_request.brain_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Source branch not found' USING ERRCODE = 'P0002'; END IF;
   SELECT * INTO v_target FROM public.brain_collaboration_branches
     WHERE id = v_request.target_branch_id AND brain_id = v_request.brain_id
       AND is_main IS TRUE AND state = 'active' FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Main target branch not found' USING ERRCODE = 'P0002'; END IF;
   SELECT * INTO v_source FROM public.brain_collaboration_commits WHERE id = v_request.source_commit_id;
   IF NOT FOUND OR v_source_branch.head_commit_id IS DISTINCT FROM v_source.id THEN
     RAISE EXCEPTION 'Source branch changed after this proposal was opened; refresh the change request' USING ERRCODE = '40001';
