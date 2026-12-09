@@ -106,7 +106,7 @@ describe("Brain collaboration access API", () => {
     const response = await fetch(`${base}/api/brains/shared`, { headers: auth("expert") });
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ brains: [{ brain: { id: brainId } }], source: "supabase" });
-    expect(state.supabase.rpc).toHaveBeenCalledWith("brain_collaboration_list_shared_v1", { p_actor_id: expertId });
+    expect(state.supabase.rpc).toHaveBeenCalledWith("brain_collaboration_list_shared_v1", { p_actor_id: "00000000-0000-4000-8000-000000000002" });
   });
 
   it("loads a shared Brain by the verified caller's identity, never a body-supplied actor", async () => {
@@ -116,7 +116,7 @@ describe("Brain collaboration access API", () => {
     const response = await fetch(`${base}/api/brains/${brainId}/collaboration`, { headers: auth("expert") });
     expect(response.status).toBe(200);
     expect(state.supabase.rpc).toHaveBeenCalledWith("brain_collaboration_read_detail_v1", {
-      p_actor_id: expertId,
+      p_actor_id: "00000000-0000-4000-8000-000000000002",
       p_brain_id: brainId,
     });
   });
