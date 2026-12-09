@@ -205,9 +205,10 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
     );
     const added = proposed.filter((node) => !baseMap.has(String(node.id)));
     const removed = base.filter((node) => !proposedMap.has(String(node.id)));
-    const changed = proposed.filter((node) => {
+    const changed = proposed.flatMap((node) => {
       const previous = baseMap.get(String(node.id));
-      return previous && JSON.stringify(previous) !== JSON.stringify(node);
+      if (!previous || JSON.stringify(previous) === JSON.stringify(node)) return [];
+      return [{ id: String(node.id), before: previous, after: node }];
     });
     return { added, removed, changed };
   })();
@@ -393,9 +394,15 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
               <div className="rounded-lg bg-muted/40 p-3"><p className="text-xs text-muted-foreground">Removed nodes</p><p className="text-xl font-semibold">{selectedDiff.removed.length}</p></div>
             </div>
             <div className="space-y-2 max-h-72 overflow-y-auto">
-              {selectedDiff.added.map((node) => <div key={String(node.id)} className="rounded-md border border-emerald-500/30 p-2 text-sm"><Badge className="mb-1" variant="outline">Added</Badge><p className="font-medium">{String(node.question_text ?? node.result_text ?? node.id)}</p></div>)}
-              {selectedDiff.changed.map((node) => <div key={String(node.id)} className="rounded-md border border-primary/30 p-2 text-sm"><Badge className="mb-1" variant="outline">Changed</Badge><p className="font-medium">{String(node.question_text ?? node.result_text ?? node.id)}</p></div>)}
-              {selectedDiff.removed.map((node) => <div key={String(node.id)} className="rounded-md border border-destructive/30 p-2 text-sm"><Badge className="mb-1" variant="outline">Removed</Badge><p className="font-medium">{String(node.question_text ?? node.result_text ?? node.id)}</p></div>)}
+              {selectedDiff.added.map((node) => <div key={String(node.id)} className="rounded-md border border-emerald-500/30 p-3 text-sm space-y-1"><Badge variant="outline">Added</Badge><p className="font-medium">{String(node.question_text ?? node.result_text ?? node.id)}</p><pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/40 p-2 text-xs">{JSON.stringify(node, null, 2)}</pre></div>)}
+              {selectedDiff.changed.map((change) => <div key={change.id} className="rounded-md border border-primary/30 p-3 text-sm space-y-2">
+                <Badge variant="outline">Changed · {change.id}</Badge>
+                <div className="grid gap-2 md:grid-cols-2">
+                  <div><p className="mb-1 text-xs font-semibold text-muted-foreground">Before</p><pre className="max-h-52 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/40 p-2 text-xs">{JSON.stringify(change.before, null, 2)}</pre></div>
+                  <div><p className="mb-1 text-xs font-semibold text-muted-foreground">Proposed</p><pre className="max-h-52 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/40 p-2 text-xs">{JSON.stringify(change.after, null, 2)}</pre></div>
+                </div>
+              </div>)}
+              {selectedDiff.removed.map((node) => <div key={String(node.id)} className="rounded-md border border-destructive/30 p-3 text-sm space-y-1"><Badge variant="outline">Removed</Badge><p className="font-medium">{String(node.question_text ?? node.result_text ?? node.id)}</p><pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/40 p-2 text-xs">{JSON.stringify(node, null, 2)}</pre></div>)}
             </div>
             <div className="space-y-2">
               <h6 className="text-sm font-semibold">Review discussion</h6>
