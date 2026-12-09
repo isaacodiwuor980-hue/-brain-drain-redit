@@ -197,7 +197,7 @@ describe("Brain collaboration Git workflow (synthetic PostgreSQL)", () => {
       [brainId],
     );
     expect(main.rows[0].count).toBe(1);
-    const commit = await asOwner<{ snapshot: Record<string, unknown }>(
+    const commit = await asOwner<{ snapshot: Record<string, unknown>>(
       "SELECT snapshot FROM public.brain_collaboration_commits WHERE id=$1::uuid",
       [first.rows[0].result.commitId],
     );
@@ -274,7 +274,7 @@ describe("Brain collaboration Git workflow (synthetic PostgreSQL)", () => {
     const requestId = request.rows[0].result.changeRequestId as string;
     expect(request.rows[0].result).toMatchObject({ status: "open" });
 
-    const stored = await asOwner<{ snapshot: Record<string, unknown }>(
+    const stored = await asOwner<{ snapshot: Record<string, unknown>>(
       "SELECT snapshot FROM public.brain_collaboration_commits WHERE id=$1::uuid",
       [commitId],
     );
