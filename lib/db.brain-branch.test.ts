@@ -4,6 +4,7 @@ import { idb, resetDBConnection } from "./db";
 
 afterEach(() => {
   resetDBConnection();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -15,45 +16,96 @@ const makeBranch = (id: string, name: string, brain_id = "brain-1", isMain = fal
   created_at: 1,
 });
 
-const makeNode = (id: string, brain_id: string, branch_id?: string) => ({
+const makeNode = (
+  id: string,
+  brain_id: string,
+  branch_id: string | undefined,
+  edges: { if_true_node_id?: string | null; if_false_node_id?: string | null } = {},
+) => ({
   id,
   brain_id,
   branch_id,
   node_type: "question" as const,
   question_text: id,
+  if_true_node_id: edges.if_true_node_id ?? null,
+  if_false_node_id: edges.if_false_node_id ?? null,
 });
 
 describe("atomic local Brain branch persistence", () => {
-  it("saves a branch and all forked nodes together", async () => {
+  it("forks the default branch and remaps graph edges in one transaction", async () => {
     vi.stubGlobal("indexedDB", new IDBFactory());
-    const branch = makeBranch("feature-id", "feature/solver");
-    const nodes = [
-      makeNode("feature-node-1", "brain-1", "feature-id"),
-      makeNode("feature-node-2", "brain-1", "feature-id"),
-    ];
+    const main = makeBranch("main-id", "main", "brain-1", true);
+    await idb.putStrict("branches", main);
+    await idb.putStrict("nodes", makeNode("main-root", "brain-1", undefined, {
+      if_true_node_id: "main-yes",
+      if_false_node_id: "outside-branch",
+    }));
+    await idb.putStrict("nodes", makeNode("main-yes", "brain-1", "main-id"));
+    await idb.putStrict("nodes", makeNode("outside-branch", "brain-1", "other-branch"));
 
-    await idb.saveLocalBrainBranch(branch, nodes);
+    const result = await idb.forkLocalBrainBranch(makeBranch("feature-id", "feature/solver"));
 
-    expect(await idb.get("branches", branch.id)).toEqual(branch);
-    expect(await idb.get("nodes", "feature-node-1")).toEqual(nodes[0]);
-    expect(await idb.get("nodes", "feature-node-2")).toEqual(nodes[1]);
+    expect(result.branch).toMatchObject({
+      id: "feature-id",
+      name: "feature/solver",
+      parent_branch_id: "main-id",
+    });
+    expect(result.copiedNodeCount).toBe(2);
+    const all = await idb.getAllByIndex<Record<string, unknown>>("nodes", "brain_id", "brain-1");
+    const forked = all.filter((node) => node.branch_id === "feature-id");
+    expect(forked).toHaveLength(2);
+    const root = forked.find((node) => node.forked_from_node_id === "main-root");
+    const answer = forked.find((node) => node.forked_from_node_id === "main-yes");
+    expect(root).toBeDefined();
+    expect(answer).toBeDefined();
+    expect(root?.if_true_node_id).toBe(answer?.id);
+    expect(root?.if_false_node_id).toBeNull();
+    expect(await idb.get("branches", "main-id")).toEqual(main);
+    expect(await idb.get("nodes", "main-root")).toBeDefined();
   });
 
-  it("rolls back the branch if a forked node cannot be cloned", async () => {
+  it("forks from the selected default branch rather than always copying main", async () => {
     vi.stubGlobal("indexedDB", new IDBFactory());
-    const branch = makeBranch("feature-id", "feature/solver");
-    const invalid = { ...makeNode("bad-node", "brain-1", "feature-id"), invalid: () => undefined };
+    await idb.putStrict("branches", makeBranch("main-id", "main", "brain-1", false));
+    await idb.putStrict("branches", makeBranch("default-id", "research", "brain-1", true));
+    await idb.putStrict("nodes", makeNode("main-node", "brain-1", "main-id"));
+    await idb.putStrict("nodes", makeNode("research-node", "brain-1", "default-id"));
 
-    await expect(idb.saveLocalBrainBranch(branch, [invalid])).rejects.toThrow();
-    expect(await idb.get("branches", branch.id)).toBeUndefined();
-    expect(await idb.get("nodes", "bad-node")).toBeUndefined();
+    const result = await idb.forkLocalBrainBranch(makeBranch("feature-id", "analysis"));
+
+    expect(result.branch.parent_branch_id).toBe("default-id");
+    const all = await idb.getAllByIndex<Record<string, unknown>>("nodes", "brain_id", "brain-1");
+    expect(all.filter((node) => node.branch_id === "feature-id").map((node) => node.forked_from_node_id)).toEqual(["research-node"]);
+  });
+
+  it("does not persist a partial branch if a node ID collision aborts the transaction", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    vi.spyOn(crypto, "randomUUID").mockReturnValue("duplicate-node-id");
+    const main = makeBranch("main-id", "main", "brain-1", true);
+    await idb.putStrict("branches", main);
+    await idb.putStrict("nodes", makeNode("first", "brain-1", "main-id"));
+    await idb.putStrict("nodes", makeNode("second", "brain-1", "main-id"));
+
+    await expect(idb.forkLocalBrainBranch(makeBranch("feature-id", "feature"))).rejects.toThrow();
+    expect(await idb.get("branches", "feature-id")).toBeUndefined();
+    const nodes = await idb.getAllByIndex<Record<string, unknown>>("nodes", "brain_id", "brain-1");
+    expect(nodes).toHaveLength(2);
+    expect(nodes.every((node) => node.branch_id === "main-id")).toBe(true);
   });
 
   it("rejects duplicate branch names case-insensitively within one Brain", async () => {
     vi.stubGlobal("indexedDB", new IDBFactory());
-    await idb.saveLocalBrainBranch(makeBranch("one", "feature/solver"), []);
-    await expect(idb.saveLocalBrainBranch(makeBranch("two", "FEATURE/SOLVER"), [])).rejects.toThrow(/already exists/i);
+    await idb.putStrict("branches", makeBranch("main-id", "main", "brain-1", true));
+    await idb.forkLocalBrainBranch(makeBranch("one", "feature/solver"));
+    await expect(idb.forkLocalBrainBranch(makeBranch("two", "FEATURE/SOLVER"))).rejects.toThrow(/already exists/i);
     expect(await idb.get("branches", "two")).toBeUndefined();
+  });
+
+  it("refuses to fork if branches exist but no default is selected", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    await idb.putStrict("branches", makeBranch("work-id", "work", "brain-1", false));
+    await expect(idb.forkLocalBrainBranch(makeBranch("new-id", "new"))).rejects.toThrow(/no default branch/i);
+    expect(await idb.get("branches", "new-id")).toBeUndefined();
   });
 
   it("deletes one branch and its forked nodes without touching main or other branches", async () => {
@@ -64,7 +116,7 @@ describe("atomic local Brain branch persistence", () => {
     await idb.putStrict("branches", main);
     await idb.putStrict("branches", feature);
     await idb.putStrict("branches", another);
-    await idb.putStrict("nodes", makeNode("main-node", "brain-1"));
+    await idb.putStrict("nodes", makeNode("main-node", "brain-1", "main-id"));
     await idb.putStrict("nodes", makeNode("feature-node", "brain-1", feature.id));
     await idb.putStrict("nodes", makeNode("another-node", "brain-1", another.id));
 
