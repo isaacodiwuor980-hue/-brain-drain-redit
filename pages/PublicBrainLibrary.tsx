@@ -742,7 +742,7 @@ export function PublicBrainLibrary() {
                   <Textarea id="contribution-proposal-description" rows={3} value={proposalDescription} onChange={(event) => setProposalDescription(event.target.value)} maxLength={20000} placeholder="Describe the problem, reasoning, evidence, inspiration and unresolved questions." />
                   {activeContributorProposal && (
                     <p className="text-xs text-muted-foreground">
-                      Existing proposal: {activeContributorProposal.status.replaceAll("_", " ")} · ${activeContributorProposal.id.slice(0, 8)}
+                      Existing proposal: {activeContributorProposal.status.replaceAll("_", " ")} · {activeContributorProposal.id.slice(0, 8)}
                     </p>
                   )}
                   {activeContributorProposal?.status === "open" ? (
