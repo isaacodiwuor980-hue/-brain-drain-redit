@@ -138,6 +138,15 @@ Design details:
 - `set_binary_comment_vote` is desired-state based: up/down creates or switches the current vote; NULL removes it. Same-state requests are no-ops. Successful same-ID retries replay the receipt; reusing an operation ID for different intent is rejected; stale revisions fail with a serialization conflict. The unique active-vote key is not used as an idempotency substitute.
 - A separate own-state RPC returns only the caller's direction and revision. It does not expose snapshots, voters, totals or any other account's state. Direct table grants are revoked, RLS is enabled with no client policies, and service-role function execution is the only server interface.
 
+The mounted comments route now exposes a gated server contract for this proposal:
+- `GET /api/comments/:commentId/vote` returns only the authenticated caller's own direction and revision.
+- `PUT /api/comments/:commentId/vote` accepts only `direction` (upvote/downvote/null), `expectedRevision`, and `operationId`.
+- Both endpoints use the existing `requireSharedComments`, verified Supabase Auth and canonical mapped identity middleware. They pass `req.mappedUserId` to the service-only RPC; there is no client-supplied account ID, position, tier, snapshot or vote count.
+- The existing application auth limiter covers the `/api/comments` prefix. Responses are `no-store`.
+- Revision and idempotency errors are mapped to stable 409 responses; self-vote/authorization is 403; missing/deleted comment is 404. Raw SQL details are not returned.
+
+These handlers are still behind `CONTENT_RELEASE_GATES.sharedComments = false` and the existing deployment/database gates. No UI uses them, and no feature has been enabled. The HTTP tests are mocked contract tests; they do not prove the live Supabase functions exist or have the intended grants.
+
 The proposal intentionally does not persist the optional voter-tier sensitivity diagnostic. It is not required for binary comment voting or raw four-channel reception; adding it later would require a separate privacy-reviewed storage/retention decision. No feed ranking, moderation, UI wiring, API route or aggregate read is added by this fragment.
 
 Synthetic PGlite tests cover author/voter snapshot timing, stable comment replay, unknown and ambiguous positions, tier-provenance independence, up/down/switch/remove, retries, operation-ID misuse, CAS conflicts, self-vote rejection, own-state separation, immutable receipts, RLS/grants and absence of comment tier fields. They do not prove real independent-session PostgreSQL locking, connected-project grants, viewer visibility/block/moderation policy or two-account HTTP isolation.

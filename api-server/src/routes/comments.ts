@@ -19,6 +19,22 @@ const CreateCommentSchema = z.object({
   content: z.string().trim().min(1).max(10000),
 }).strict();
 const EditCommentSchema = z.object({ content: z.string().trim().min(1).max(10000) }).strict();
+const BinaryCommentVoteDirection = z.enum(["upvote", "downvote"]);
+const BinaryCommentVoteWriteSchema = z.object({
+  direction: BinaryCommentVoteDirection.nullable(),
+  expectedRevision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  operationId: z.string().uuid(),
+}).strict();
+
+interface BinaryCommentVoteState {
+  commentId: string;
+  revision: number;
+  direction: "upvote" | "downvote" | null;
+}
+
+interface BinaryCommentVoteOperation extends BinaryCommentVoteState {
+  replayed: boolean;
+}
 
 interface CommentRow {
   id: string;
@@ -102,6 +118,86 @@ function mapFailure(res: Response, error: unknown, action: string) {
     return;
   }
   res.status(503).json({ error: action });
+}
+
+function parseBinaryCommentVoteState(
+  value: unknown,
+  expectedCommentId: string,
+): BinaryCommentVoteState | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const row = value as Record<string, unknown>;
+  if (
+    row.commentId !== expectedCommentId ||
+    typeof row.revision !== "number" ||
+    !Number.isSafeInteger(row.revision) ||
+    row.revision < 0 ||
+    !(row.direction === null || row.direction === "upvote" || row.direction === "downvote")
+  ) return null;
+  return {
+    commentId: expectedCommentId,
+    revision: row.revision,
+    direction: row.direction,
+  };
+}
+
+function parseBinaryCommentVoteOperation(
+  value: unknown,
+  expectedCommentId: string,
+): BinaryCommentVoteOperation | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const row = value as Record<string, unknown>;
+  const state = parseBinaryCommentVoteState(row, expectedCommentId);
+  if (!state || typeof row.replayed !== "boolean") return null;
+  return { ...state, replayed: row.replayed };
+}
+
+function mapBinaryCommentVoteFailure(res: Response, error: unknown) {
+  if (error instanceof SupabaseError) {
+    let code = "";
+    if (typeof error.body === "string") {
+      try {
+        const body = JSON.parse(error.body) as { code?: unknown };
+        if (typeof body.code === "string") code = body.code;
+      } catch {
+        // Never return the raw upstream database response.
+      }
+    } else if (error.body && typeof error.body === "object" && !Array.isArray(error.body)) {
+      const body = error.body as Record<string, unknown>;
+      if (typeof body.code === "string") code = body.code;
+    }
+
+    if (code === "40001") {
+      res.status(409).json({
+        error: "Comment vote state changed. Refresh and retry.",
+        code: "COMMENT_VOTE_REVISION_CONFLICT",
+      });
+      return;
+    }
+    if (code === "23505") {
+      res.status(409).json({
+        error: "Comment vote operation ID conflicts with an earlier request.",
+        code: "COMMENT_VOTE_OPERATION_CONFLICT",
+      });
+      return;
+    }
+    if (code === "42501") {
+      res.status(403).json({ error: "Comment voting is not permitted.", code: "COMMENT_VOTE_FORBIDDEN" });
+      return;
+    }
+    if (code === "P0002") {
+      res.status(404).json({ error: "Comment vote target unavailable.", code: "COMMENT_VOTE_TARGET_UNAVAILABLE" });
+      return;
+    }
+    if (code === "22023") {
+      res.status(400).json({ error: "Invalid comment vote request.", code: "INVALID_COMMENT_VOTE" });
+      return;
+    }
+  }
+
+  res.status(503).json({
+    error: "Comment vote service temporarily unavailable.",
+    code: "COMMENT_VOTE_UNAVAILABLE",
+  });
 }
 
 // Public comment reads never disclose vote totals, individual voters, or
@@ -265,6 +361,79 @@ router.post(
       res.status(result.replayed === true ? 200 : 201).json({ comment });
     } catch (error) {
       mapFailure(res, error, "Comment could not be saved or verified");
+    }
+  },
+);
+
+// Binary comment voting is deliberately separate from weighted post voting.
+// The database owns the authenticated voter ID, vote-time position snapshot,
+// revision and operation receipt. The browser sends no identity or snapshot data.
+router.get(
+  "/comments/:commentId/vote",
+  requireSharedComments,
+  (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
+  requireAuth,
+  requireMappedIdentity,
+  async (req, res) => {
+    const commentId = SafeId.safeParse(req.params.commentId);
+    if (!commentId.success) {
+      res.status(400).json({ error: "Invalid comment id", code: "INVALID_COMMENT_ID" });
+      return;
+    }
+
+    try {
+      const result = await supabase.rpc<unknown>("get_own_binary_comment_vote", {
+        p_user_id: req.mappedUserId,
+        p_comment_id: commentId.data,
+      });
+      const state = parseBinaryCommentVoteState(result, commentId.data);
+      if (!state) {
+        res.status(503).json({ error: "Comment vote state could not be confirmed.", code: "COMMENT_VOTE_UNAVAILABLE" });
+        return;
+      }
+      // Deliberately return only this account's direction and revision.
+      // No cohort positions, other voter IDs, counts, or weighted tiers.
+      res.json(state);
+    } catch (error) {
+      mapBinaryCommentVoteFailure(res, error);
+    }
+  },
+);
+
+router.put(
+  "/comments/:commentId/vote",
+  requireSharedComments,
+  (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
+  requireAuth,
+  requireMappedIdentity,
+  async (req, res) => {
+    const commentId = SafeId.safeParse(req.params.commentId);
+    const parsed = BinaryCommentVoteWriteSchema.safeParse(req.body);
+    if (!commentId.success) {
+      res.status(400).json({ error: "Invalid comment id", code: "INVALID_COMMENT_ID" });
+      return;
+    }
+    if (!parsed.success) {
+      res.status(400).json({ error: "Invalid binary comment vote request.", code: "INVALID_COMMENT_VOTE" });
+      return;
+    }
+
+    try {
+      const result = await supabase.rpc<unknown>("set_binary_comment_vote", {
+        p_user_id: req.mappedUserId,
+        p_comment_id: commentId.data,
+        p_desired_direction: parsed.data.direction,
+        p_expected_revision: parsed.data.expectedRevision,
+        p_operation_id: parsed.data.operationId,
+      });
+      const operation = parseBinaryCommentVoteOperation(result, commentId.data);
+      if (!operation) {
+        res.status(503).json({ error: "Comment vote result could not be confirmed.", code: "COMMENT_VOTE_UNAVAILABLE" });
+        return;
+      }
+      res.json(operation);
+    } catch (error) {
+      mapBinaryCommentVoteFailure(res, error);
     }
   },
 );

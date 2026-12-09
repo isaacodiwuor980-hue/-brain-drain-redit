@@ -103,3 +103,6 @@ Human-contribution signal provenance: topic capability must carry explicit `inde
 
 
 - Binary comment-vote storage is prepared only as an unnumbered proposal in `supabase/proposals/comment_binary_votes_v1.sql`. It reuses the current idempotent comment creation RPC via an AFTER INSERT snapshot trigger, stores the author's parent-post position separately, captures the voter's position at vote mutation, keeps one active binary vote per comment/user, and uses revision plus operation receipts. It is not an applied migration and has no client/API wiring. PGlite coverage is synthetic; real Postgres concurrency and two-account HTTP isolation remain unverified.
+
+
+The binary comment-vote proposal now has a gated HTTP surface in `api-server/src/routes/comments.ts`: GET returns only the caller's own direction/revision, PUT submits desired binary state/removal with revision and operation ID. It uses verified Supabase Auth + mapped identity, strict payloads (no tier/user/snapshot), no-store and the existing /api/comments auth-rate-limit prefix. These endpoints remain unreachable while the shared-comment source release gate is false. No client hook/UI wiring or database deployment was performed.
