@@ -91,7 +91,7 @@ The current app's `post_type` values alone do not cover this taxonomy. A future 
 ### Separate user signals
 
 - Topic interest: what the person chooses to explore.
-- Topic capability: a task-relevant estimate backed by explicitly tagged independent task review or a verified task outcome. Interest, clicks, reaction volume, follower counts and self-declaration alone are invalid substitutes. The scorer requires this provenance shape, but trusted server-side ingestion must verify the source and evidence; it is not an expertise badge or truth score. Missing evidence stays neutral so new contributors are not filtered out.
+- Topic capability: a task-relevant estimate derived primarily from verified outcomes in domain-specific tasks, with explicit provenance and repeatable automated scoring. Independent task review may be used as supporting evidence or for audits, but routine human review is not required to produce the estimate. Interest, clicks, reaction volume, follower counts and self-declaration alone are invalid substitutes. Trusted server-side ingestion must verify task identity, version, rubric, outcome and integrity metadata; a provenance label by itself is not proof. Capability is not a universal expertise badge or a truth score. Missing evidence stays neutral so cold-start contributors are not filtered out.
 - Intent affinity: which forms of contribution the person voluntarily tends to choose.
 - Challenge preference: the level of stretch the person chooses or demonstrates they can handle.
 - Session goal: a directly selected goal for the current session.
@@ -124,7 +124,7 @@ The current app's `post_type` values alone do not cover this taxonomy. A future 
 | Social relevance | 0.025 |
 | **Total** | **1.00** |
 
-These coefficients are placeholders for comparative experiments only. They are not research-derived constants and are not approved live ranking weights. The quality field requires declared blinded-review provenance and capability requires declared task-evidence provenance. The scorer validates those shapes and counts only; it cannot prove the review was genuinely independent, the task outcome valid, or the source uncontaminated by popularity. Ingestion must be audited separately.
+These coefficients are placeholders for comparative experiments only. They are not research-derived constants and are not approved live ranking weights. The current experimental quality input declares blinded-usefulness-review provenance, while capability accepts task-evidence provenance. Those are data-contract checks only: the scorer cannot prove the review was genuinely blinded, the task outcome valid, or the source uncontaminated by popularity. A production evaluator should support independently verifiable automated task outcomes and preserve evidence provenance; it must not require a human reviewer for every assessment. Audit ingestion, rubric versioning and task integrity separately.
 
 The challenge-fit prototype uses only an explicit `userSelectedChallengePreference`; it does not infer challenge tolerance from emotion or physiology. Missing capability/evidence keeps both capability and challenge-fit neutral at 0.5. The scorer does not allocate feed exposure or set exploration quotas; these belong to a separate authorization-aware allocator. When task evidence exists, the prototype targets difficulty slightly above demonstrated capability:
 
@@ -133,7 +133,7 @@ targetDifficulty = clamp(topicCapability + 0.05 + challengePreference * 0.25)
 challengeFit = clamp(1 - abs(candidateDifficulty - targetDifficulty) / 0.65)
 ```
 
-This should be replaced or calibrated using observed task completion, answer usefulness, self-reported challenge and fatigue/overload feedback, without physiological inference.
+This should be replaced or calibrated using verifiable task completion and outcome quality, rubric agreement, repeatability across task variants, calibration error and explicit user feedback about task difficulty. Do not infer fatigue, emotion, health or physiology. Human review can audit samples and handle appeals, but it is not a prerequisite for each capability score.
 
 When long-term personalization is off, the scorer does not read stored interest, capability, intent-affinity, challenge-preference or routine-fit inputs; it uses neutral values. Unit tests use throwing getters to verify this read barrier. This pure function cannot enforce server-side opt-out, query exclusion, deletion or logging policy; those controls must be enforced by the service before reading profile signals. A user-selected session goal may still be honored because it is a current explicit request. Routine fit is used only from an explicit user setting and is neutral when personalization is off.
 
