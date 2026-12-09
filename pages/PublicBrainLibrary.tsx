@@ -479,6 +479,11 @@ export function PublicBrainLibrary() {
             setDraftNodes([]);
             setCollaborationError(null);
             setProposalNotice(null);
+            setSelectedChangeRequestId(null);
+            setSelectedChangeRequest(null);
+            setReviewCommentBody("");
+            setReviewCommentNodeId("");
+            setReviewError(null);
             setSharedDetail(null);
             setSelectedSharedId(item.brain.id);
           }}>Open shared Brain</Button>
@@ -573,9 +578,22 @@ export function PublicBrainLibrary() {
                       })}
                     </select>
                     <Textarea rows={3} value={reviewCommentBody} onChange={(event) => setReviewCommentBody(event.target.value)} placeholder="Suggest missing evidence, a clearer path, an alternative or an unresolved question…" maxLength={10000} />
-                    <Button size="sm" variant="outline" onClick={() => void submitReviewComment()} disabled={reviewBusy || !network.online || !reviewCommentBody.trim()}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void submitReviewComment()}
+                      disabled={
+                        reviewBusy ||
+                        !network.online ||
+                        !reviewCommentBody.trim() ||
+                        !["open", "changes_requested", "conflicted"].includes(visibleSelectedChangeRequest.request.status)
+                      }
+                    >
                       {reviewBusy ? "Saving feedback…" : "Send contextual feedback"}
                     </Button>
+                    {!["open", "changes_requested", "conflicted"].includes(visibleSelectedChangeRequest.request.status) && (
+                      <p className="text-xs text-muted-foreground">This proposal is closed to further comments.</p>
+                    )}
                   </div>
                 </div>
               )}
