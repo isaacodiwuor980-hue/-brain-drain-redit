@@ -41,7 +41,7 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
   const [grants, setGrants] = useState<BrainAccessGrant[]>([]);
   const [selectedExpertId, setSelectedExpertId] = useState("");
   const [selectedPermission, setSelectedPermission] = useState<BrainAccessPermission>("view");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [grantServiceReady, setGrantServiceReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -93,7 +93,6 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
     Promise.allSettled([
       expertsApi.list(),
       brainCollaborationApi.listGrants(brainId),
@@ -131,10 +130,7 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
   }, [brainId]);
 
   useEffect(() => {
-    if (!selectedChangeRequestId || !grantServiceReady) {
-      setSelectedChangeRequest(null);
-      return;
-    }
+    if (!selectedChangeRequestId || !grantServiceReady) return;
     let active = true;
     void brainCollaborationApi.getChangeRequest(selectedChangeRequestId)
       .then(detail => { if (active) setSelectedChangeRequest(detail); })
@@ -197,9 +193,13 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
     }
   };
 
+  const visibleSelectedChangeRequest = selectedChangeRequest?.request.id === selectedChangeRequestId
+    ? selectedChangeRequest
+    : null;
+
   const selectedDiff = (() => {
-    const base = selectedChangeRequest?.baseSnapshot?.nodes ?? [];
-    const proposed = selectedChangeRequest?.proposedSnapshot?.nodes ?? [];
+    const base = visibleSelectedChangeRequest?.baseSnapshot?.nodes ?? [];
+    const proposed = visibleSelectedChangeRequest?.proposedSnapshot?.nodes ?? [];
     const baseMap = new Map<string, Record<string, unknown>>(
       base.map((node) => [String(node.id), node] as const),
     );
@@ -399,19 +399,19 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
                   <p className="text-sm font-medium truncate">{request.title}</p>
                   <p className="text-xs text-muted-foreground">{request.sourceBranchName} · {request.status}</p>
                 </div>
-                <Button size="sm" variant="outline" onClick={() => setSelectedChangeRequestId(request.id)}>
+                <Button size="sm" variant="outline" onClick={() => { setSelectedChangeRequest(null); setSelectedChangeRequestId(request.id); }}>
                   Review
                 </Button>
               </div>
             ))}
           </div>
         )}
-        {selectedChangeRequestId && selectedChangeRequest && (
+        {selectedChangeRequestId && visibleSelectedChangeRequest && (
           <div className="space-y-3 border-t pt-3">
             <div>
-              <h5 className="font-semibold">{selectedChangeRequest.request.title}</h5>
-              <p className="text-xs text-muted-foreground">{selectedChangeRequest.request.description}</p>
-              <p className="mt-1 text-xs text-muted-foreground">Status: {selectedChangeRequest.request.status} · Branch: {selectedChangeRequest.request.sourceBranchName}</p>
+              <h5 className="font-semibold">{visibleSelectedChangeRequest.request.title}</h5>
+              <p className="text-xs text-muted-foreground">{visibleSelectedChangeRequest.request.description}</p>
+              <p className="mt-1 text-xs text-muted-foreground">Status: {visibleSelectedChangeRequest.request.status} · Branch: {visibleSelectedChangeRequest.request.sourceBranchName}</p>
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
               <div className="rounded-lg bg-muted/40 p-3"><p className="text-xs text-muted-foreground">Added nodes</p><p className="text-xl font-semibold">{selectedDiff.added.length}</p></div>
@@ -431,7 +431,7 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
             </div>
             <div className="space-y-2">
               <h6 className="text-sm font-semibold">Review discussion</h6>
-              {selectedChangeRequest.comments.map((comment) => (
+              {visibleSelectedChangeRequest.comments.map((comment) => (
                 <div key={comment.id} className="rounded-lg bg-muted/40 p-2 text-sm">
                   <p>{comment.body}</p>
                   {comment.nodeId && <p className="text-[11px] text-muted-foreground mt-1">Node: {comment.nodeId}</p>}
@@ -449,7 +449,7 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
                 Add review comment
               </Button>
             </div>
-            {["open", "changes_requested", "conflicted"].includes(selectedChangeRequest.request.status) && (
+            {["open", "changes_requested", "conflicted"].includes(visibleSelectedChangeRequest.request.status) && (
               <div className="flex flex-wrap gap-2 border-t pt-3">
                 <Button size="sm" variant="outline" disabled={reviewBusy} onClick={() => void handleChangeRequestDecision("changes_requested")}>
                   Request changes
@@ -457,7 +457,7 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
                 <Button size="sm" variant="outline" disabled={reviewBusy} onClick={() => void handleChangeRequestDecision("rejected")}>
                   Reject proposal
                 </Button>
-                <Button size="sm" disabled={reviewBusy || selectedChangeRequest.request.status === "conflicted"} onClick={() => void handleMergeChangeRequest()}>
+                <Button size="sm" disabled={reviewBusy || visibleSelectedChangeRequest.request.status === "conflicted"} onClick={() => void handleMergeChangeRequest()}>
                   {reviewBusy ? "Working…" : "Approve & merge into main"}
                 </Button>
               </div>
