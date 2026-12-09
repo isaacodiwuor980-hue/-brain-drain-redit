@@ -1,6 +1,6 @@
-# TSRG human-contribution and cohort-sensitive discussion architecture
+# TSRG server-side human-contribution and cohort-sensitive discussion architecture
 
-**Status: isolated offline experiment on `codex/tsrg-human-contribution-v1-2026-12-08`. Not connected to live ranking, API routes, database writes, or user-event collection. Experimental coefficients are not production policy.**
+**Runtime direction:** Any eventual TSRG cohort analysis and human-contribution matching execute server-side only. The current pure modules are unmounted experiments used for CI/backend evaluation; they are not a phone-side runtime and must not be imported into the mobile/web bundle or backed by local TSRG datasets. They are not connected to live ranking, API routes, database writes, or user-event collection. Experimental coefficients are not production policy. See [the online runtime architecture](TSRG_ONLINE_RUNTIME_ARCHITECTURE_2026-12-09.md).
 
 ## Product objective
 
@@ -23,7 +23,7 @@ Cohorts are calculated separately for each parent post. They are not permanent i
 For a particular comment:
 
 - The comment author's explicit agree/disagree position on the parent post is captured when the comment is created. The author's tier is not part of the cohort contract.
-- A comment voter's explicit agree/disagree position is captured when the binary comment vote is cast. A separate optional snapshot may retain that voter's own parent-post tier and provenance for an offline sensitivity analysis only.
+- A comment voter's explicit agree/disagree position is captured when the binary comment vote is cast. A separate optional snapshot may retain that voter's own parent-post tier and provenance for a server-side sensitivity diagnostic only, if separately approved.
 - The comment voter chooses only upvote or downvote on the comment. No weighted tier is offered for the comment vote.
 - If either position is missing, the vote is unclassified and does not get assigned to a side. Tier presence/provenance does not affect raw four-channel classification.
 - Snapshot timing must be explicit. Later edits to a user's post reaction must not silently rewrite the interpretation of historical comment votes. A separately designed, audited recalculation policy would be required to change historical cohorts.
@@ -39,7 +39,7 @@ For a particular comment:
 
 The original product hypothesis was that same-side downvotes may represent stronger peer rejection and opposite-side downvotes may more often reflect position disagreement. That interpretation is not established. The scorer keeps all four channels descriptive and equal-weighted; it does not encode stronger/weaker meanings. Validate each channel independently against blinded usefulness and resolution outcomes before proposing any differential weight. Reception is not proof that a comment is true, false, dishonest, abusive, or harmful. A valid minority criticism must not be automatically demoted because its author's own side dislikes it.
 
-### Offline aggregation currently implemented
+### Current pure module implementation (not mobile runtime)
 
 File: `lib/tsrg/comment-cohort-v1.ts`
 
@@ -76,7 +76,7 @@ The production data path must still ensure:
 
 File: `lib/tsrg/human-contribution-v1.ts`
 
-This offline scorer compares a structured post candidate with a user profile and optional, explicitly selected session context.
+This pure experimental scorer compares a structured post candidate with a user profile and optional, explicitly selected session context. If retained, it is invoked only by an authorized server-side matching service; it is not a browser or mobile dependency.
 
 ### Structured contribution intents
 
@@ -108,7 +108,7 @@ The current app's `post_type` values alone do not cover this taxonomy. A future 
 - Novelty/discovery value.
 - Explicit social/circle relevance.
 
-### Initial offline weights
+### Uncalibrated comparison coefficients (not production policy)
 
 | Component | Experimental weight |
 |---|---:|
@@ -135,7 +135,7 @@ challengeFit = clamp(1 - abs(candidateDifficulty - targetDifficulty) / 0.65)
 
 This should be replaced or calibrated using observed task completion, answer usefulness, self-reported challenge and fatigue/overload feedback, without physiological inference.
 
-When long-term personalization is off, the scorer does not read stored interest, capability, intent-affinity, challenge-preference or routine-fit inputs; it uses neutral values. Unit tests use throwing getters to verify this read barrier. This offline function cannot enforce server-side opt-out, query exclusion, deletion or logging policy. A user-selected session goal may still be honored because it is a current explicit request. Routine fit is used only from an explicit user setting and is neutral when personalization is off.
+When long-term personalization is off, the scorer does not read stored interest, capability, intent-affinity, challenge-preference or routine-fit inputs; it uses neutral values. Unit tests use throwing getters to verify this read barrier. This pure function cannot enforce server-side opt-out, query exclusion, deletion or logging policy; those controls must be enforced by the service before reading profile signals. A user-selected session goal may still be honored because it is a current explicit request. Routine fit is used only from an explicit user setting and is neutral when personalization is off.
 
 ## 3. Habit and voluntary continuity
 
@@ -174,7 +174,7 @@ Downvotes are not disinterest. A lack of reaction is not proof of dislike, low e
 
 ## 5. Experiment and evaluation plan
 
-Start offline with synthetic, adversarially varied datasets, then proceed only to privacy-reviewed isolated staging and read-only shadow evaluation. Do not dual-write production vote tables for shadow scoring.
+Start with automated CI tests over synthetic, adversarially varied fixtures that exercise server-side functions, then proceed only to privacy-reviewed connected staging and read-only server-side shadow evaluation. CI fixtures are not a client-side/offline runtime and must not be shipped in the mobile bundle. Do not dual-write production vote tables for shadow scoring.
 
 Required experiment dimensions:
 - Sparse, dense and highly imbalanced same-side/cross-side voting.
@@ -211,7 +211,7 @@ Verified source inspection on the parent branch found:
 - `feed/CommentThread.tsx` no longer contains the legacy weighted-comment hook or tier dialog. It renders disabled binary up/down placeholders only. The API independently rejects weighted comment targets with `COMMENT_VOTES_BINARY_ONLY`. Replace the placeholders with functional binary voting only after a separate comment-vote API, storage, authorization and immutable snapshot contract exist.
 - The current comment route does not return comment voter cohort snapshots. The required author/voter snapshot data, server-owned aggregation, and safe schema have not been implemented.
 - Habit server routes and shared publication are gated. There is no approved passive routine-event collection system.
-- Existing feed-ranking, interest and personalization modules are offline prototypes, not live candidate-generation/ranking services.
+- Existing feed-ranking, interest and personalization modules are unmounted experimental prototypes, not live candidate-generation/ranking services. Any production integration must be server-side.
 - The current repository release status explicitly says production release is not approved. Do not flip any hard-off gate, apply Supabase migrations, enable points/stakes, or expose a shared-content fallback until the documented security and data-authorization gates pass.
 
 ## 7. Proposed vote-storage contract (design only; no SQL migration)
@@ -234,7 +234,7 @@ Use a distinct server-owned comment vote contract with only `upvote` or `downvot
 
 At comment creation, the server records only the author's current explicit position on that parent post. At comment vote time, it records the voter's current explicit position on the same parent post. The voter's own selected tier and tier provenance may be copied into a separate, access-controlled sensitivity snapshot, but that tier is not part of the comment vote and never changes its unit weight. Legacy/default tier provenance is excluded only from the optional voter-commitment sensitivity view; it does not invalidate a raw position-based cohort classification.
 
-A candidate schema could add an `author_parent_position` snapshot to `comments` and store `voter_parent_position`, plus optional `voter_parent_tier` and `voter_parent_tier_source`, alongside each current `comment_votes` row. Raw channel classification requires both positions; it does not require a tier. The optional tier may be null or have non-explicit provenance and is used only in the offline sensitivity view. If its source is `explicit_choice`, its tier must be non-null and valid. Every snapshot must be derived by the server from the current parent-post reaction while holding appropriate row locks/transaction consistency; clients must not submit a claimed cohort. Historical snapshots must not be silently recomputed when a user changes their post reaction. If an append-only event ledger is required for audit, it must be designed with retention/deletion and privacy requirements before migration.
+A candidate schema could add an `author_parent_position` snapshot to `comments` and store `voter_parent_position`, plus optional `voter_parent_tier` and `voter_parent_tier_source`, alongside each current `comment_votes` row. Raw channel classification requires both positions; it does not require a tier. The optional tier may be null or have non-explicit provenance and is used only in a separate server-side sensitivity view. If its source is `explicit_choice`, its tier must be non-null and valid. Every snapshot must be derived by the server from the current parent-post reaction while holding appropriate row locks/transaction consistency; clients must not submit a claimed cohort. Historical snapshots must not be silently recomputed when a user changes their post reaction. If an append-only event ledger is required for audit, it must be designed with retention/deletion and privacy requirements before migration.
 
 The new binary comment vote table, snapshots, RPC, RLS/grants, indexes, triggers and data reconciliation need:
 - An additive, reviewed migration on an isolated staging database with the actual Supabase schema and migration history.
@@ -266,8 +266,8 @@ These are simulated review roles, not actual employees or endorsements by Meta, 
 3. Define a versioned, server-owned vote and snapshot schema; reconcile comment binary voting with the existing weighted-vote RPC without unsafe migration or dual writes.
 4. Complete post visibility, blocks, moderation, ownership and two-account authorization before any shared feed read.
 5. Implement a consented, minimal user-preference profile and structured post intent, with server-enforced opt-out/export/deletion and no sensitive-state inference.
-6. Build an offline candidate matcher and controlled evaluation harness; measure quality, fairness, latency and privacy.
+6. Build a server-side candidate matcher and controlled CI/staging evaluation harness; measure quality, fairness, latency and privacy.
 7. Add isolated staging integration, concurrency and fault-injection tests.
 8. Only after accepted evidence, run privacy-reviewed read-only shadow comparison and separately approve a gradual, reversible live rollout.
 
-**Release rule:** Offline tests passing is not production approval. No feature is live until the schema, server authorization, privacy/retention, end-to-end behavior, monitoring and rollback have all been independently verified.
+**Release rule:** CI tests passing is not production approval. No feature is live until the schema, server authorization, privacy/retention, end-to-end behavior, monitoring and rollback have all been independently verified.
