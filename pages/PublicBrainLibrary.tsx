@@ -1,6 +1,12 @@
 import { useEffect, useState } from "react";
 import { getBrain, listBrains, type BrainDetailResponse, type CloudBrain } from "@/lib/api/brains";
 import { Button } from "@/components/ui/button";
+import { useAuth } from "@/components/auth/AuthContext";
+import {
+  brainCollaborationApi,
+  type SharedBrainSummary,
+  type CollaboratorBrainDetail,
+} from "@/lib/api/community";
 
 const PAGE_SIZE = 30;
 type Result<T> = { key: string; value: T | null };
@@ -12,6 +18,11 @@ export function PublicBrainLibrary() {
   const [detail, setDetail] = useState<Result<BrainDetailResponse> | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [network, setNetwork] = useState(() => ({ online: typeof navigator === "undefined" || navigator.onLine !== false, generation: 0 }));
+  const { user } = useAuth();
+  const [sharedItems, setSharedItems] = useState<Result<SharedBrainSummary[]> | null>(null);
+  const [selectedSharedId, setSelectedSharedId] = useState<string | null>(null);
+  const [sharedDetail, setSharedDetail] = useState<Result<CollaboratorBrainDetail> | null>(null);
+  const [sharedRefresh, setSharedRefresh] = useState(0);
   const listKey = `${page}:${refresh}:${network.generation}`;
   const detailKey = `${selected}:${network.generation}`;
   const visibleList = list?.key === listKey ? list.value : undefined;
@@ -23,6 +34,41 @@ export function PublicBrainLibrary() {
     window.addEventListener("online", online); window.addEventListener("offline", offline);
     return () => { window.removeEventListener("online", online); window.removeEventListener("offline", offline); };
   }, []);
+  const sharedKey = `${user?.uid ?? user?.id ?? "guest"}:${sharedRefresh}:${network.generation}`;
+  const visibleSharedItems = sharedItems?.key === sharedKey ? sharedItems.value : undefined;
+  const sharedDetailKey = `${selectedSharedId}:${network.generation}`;
+  const visibleSharedDetail = sharedDetail?.key === sharedDetailKey ? sharedDetail.value : undefined;
+
+  useEffect(() => {
+    if (!network.online || !user) return;
+    let active = true;
+    void brainCollaborationApi.listShared()
+      .then(result => {
+        if (!active) return;
+        if (!Array.isArray(result.brains) || result.source !== "supabase") throw new Error("Unverified shared Brain list");
+        setSharedItems({ key: sharedKey, value: result.brains });
+      })
+      .catch(() => {
+        if (active) setSharedItems({ key: sharedKey, value: null });
+      });
+    return () => { active = false; };
+  }, [sharedKey, network.online, user]);
+
+  useEffect(() => {
+    if (!selectedSharedId || !network.online || !user) return;
+    let active = true;
+    void brainCollaborationApi.getSharedBrain(selectedSharedId)
+      .then(result => {
+        if (!active) return;
+        if (!result?.brain || result.brain.id !== selectedSharedId || !Array.isArray(result.nodes) || result.source !== "supabase") {
+          throw new Error("Unverified shared Brain detail");
+        }
+        setSharedDetail({ key: sharedDetailKey, value: result });
+      })
+      .catch(() => { if (active) setSharedDetail({ key: sharedDetailKey, value: null }); });
+    return () => { active = false; };
+  }, [selectedSharedId, sharedDetailKey, network.online, user]);
+
   useEffect(() => {
     if (!network.online) return;
     const controller = new AbortController();
@@ -52,6 +98,37 @@ export function PublicBrainLibrary() {
   return <div className="container mx-auto p-6 space-y-6">
     <header className="space-y-2"><h1 className="text-2xl font-bold">Public brain library</h1>
       <p className="text-muted-foreground">Browse brains shared publicly. Your device-only and private brains are not shown here.</p></header>
+    {user && <section aria-label="Brains shared with you" className="rounded-xl border bg-card p-4 space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <div><h2 className="font-semibold">Shared with me</h2><p className="text-sm text-muted-foreground">Private Brains an owner has explicitly shared with your account.</p></div>
+        <Button size="sm" variant="outline" onClick={() => setSharedRefresh(value => value + 1)}>Refresh</Button>
+      </div>
+      {visibleSharedItems === undefined && <p role="status" className="text-sm text-muted-foreground">Loading shared Brains…</p>}
+      {visibleSharedItems === null && <p role="status" className="text-sm text-muted-foreground">Shared Brain access is not available on this server yet. No private Brain has been exposed.</p>}
+      {Array.isArray(visibleSharedItems) && visibleSharedItems.length === 0 && <p className="text-sm text-muted-foreground">No Brains have been shared with this account.</p>}
+      {Array.isArray(visibleSharedItems) && visibleSharedItems.length > 0 && <ul className="grid gap-3 md:grid-cols-2">
+        {visibleSharedItems.map(item => <li key={item.brain.id} className="rounded-lg border p-3 space-y-2">
+          <h3 className="font-medium">{item.brain.title}</h3>
+          <p className="text-sm text-muted-foreground line-clamp-2">{item.brain.description}</p>
+          <p className="text-xs text-muted-foreground">Permission: {item.grant.permission}{item.grant.expiresAt ? ` · Expires ${new Date(item.grant.expiresAt).toLocaleDateString()}` : ""}</p>
+          <Button size="sm" variant="outline" onClick={() => { setSharedDetail(null); setSelectedSharedId(item.brain.id); }}>Open shared Brain</Button>
+        </li>)}
+      </ul>}
+      {selectedSharedId && <div className="border-t pt-3 space-y-3">
+        <Button size="sm" variant="ghost" onClick={() => { setSelectedSharedId(null); setSharedDetail(null); }}>Close shared Brain</Button>
+        {visibleSharedDetail === undefined && <p role="status" className="text-sm text-muted-foreground">Loading approved Brain content…</p>}
+        {visibleSharedDetail === null && <p role="alert" className="text-sm text-muted-foreground">This access was revoked, expired or is no longer available.</p>}
+        {visibleSharedDetail && <div className="space-y-3">
+          <div><h3 className="text-lg font-semibold">{visibleSharedDetail.brain.title}</h3><p className="text-sm text-muted-foreground">{visibleSharedDetail.brain.description}</p><p className="text-xs text-muted-foreground">Shared by the owner · {visibleSharedDetail.access.permission} access</p></div>
+          {visibleSharedDetail.nodes.map(node => <article key={node.id} className="rounded-lg border p-3 space-y-1">
+            {node.question_text && <p className="font-medium">{node.question_text}</p>}
+            {node.result_text && <p className="text-sm">{node.result_text}</p>}
+            {node.next_steps && <p className="text-sm text-muted-foreground">{node.next_steps}</p>}
+          </article>)}
+          <p className="text-xs text-muted-foreground">This first shared view is read-only. Attachments, branch editing and change requests are not exposed until their separate authorization and review paths are released.</p>
+        </div>}
+      </div>}
+    </section>}
     <p role="status" className="text-sm text-muted-foreground">Private and device-only library views remain paused; existing work is retained on this device.</p>
     {!network.online ? <p role="status">Connect to view public brains.</p> : <>
       {visibleList === undefined && <p role="status">Loading public brains…</p>}
