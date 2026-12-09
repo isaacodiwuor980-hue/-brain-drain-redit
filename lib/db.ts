@@ -828,7 +828,7 @@ export const idb = {
           return;
         }
         branchStore.delete(branchId);
-        const cursorRequest = nodeStore.index("brain_id").openCursor(IDBKeyRange.only(brainId));
+        const cursorRequest = nodeStore.index("brain_id").openCursor(brainId);
         cursorRequest.onerror = () => abortWith(cursorRequest.error ?? new Error("Could not find branch nodes."));
         cursorRequest.onsuccess = () => {
           const cursor = cursorRequest.result;
@@ -896,7 +896,7 @@ export const idb = {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not update default Brain branch."));
       tx.onabort = () => reject(failure ?? new Error("Default branch update was aborted."));
-      const request = store.index("brain_id").getAll(IDBKeyRange.only(brainId));
+      const request = store.index("brain_id").getAll(brainId);
       request.onerror = () => abortWith(request.error ?? new Error("Could not load Brain branches."));
       request.onsuccess = () => {
         const current = request.result as Array<{ id: string; name: string; isMain?: boolean }>;
