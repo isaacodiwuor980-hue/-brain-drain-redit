@@ -185,7 +185,9 @@ Never edit old migration 0024 in place, fake entries in `supabase_migrations.sch
 
 ## 6. Automated PostgreSQL CI coverage and remaining connected-project acceptance
 
-The CI workflow now runs `scripts/test/comment-binary-votes-postgres.ts` in a disposable PostgreSQL 17 service, using independent pooled connections (not one PGlite connection). On the current branch head this job passed:
+The CI workflow runs `scripts/test/comment-binary-votes-postgres.ts` in a disposable PostgreSQL 17 service, using independent pooled connections (not one PGlite connection). The first run on the amended branch failed because the harness expected snapshot capture while the SQL proposal's default-false release interlock correctly skipped the trigger. The harness was corrected to assert the shipped default is false and only then override the interlock inside the disposable database. A rerun was requested; do not mark this job passed until its final GitHub Actions result is recorded.
+
+The harness exercises:
 - 24 concurrent identical operations from the same account/comment: one state transition, remaining calls replay the exact receipt.
 - A retry of an already completed operation after later state changes replays the old result without changing current state.
 - Two competing requests using the same expected revision: exactly one wins and the stale request receives SQLSTATE `40001`.
@@ -193,7 +195,7 @@ The CI workflow now runs `scripts/test/comment-binary-votes-postgres.ts` in a di
 - Self-votes and forged/non-service JWT claims are rejected.
 - Service-role direct reads of all four vote/snapshot tables are denied despite `BYPASSRLS`; RLS is enabled and function grants are checked.
 
-This establishes that the checked-in SQL proposal behaves under real PostgreSQL transaction/lock semantics in a clean disposable database. The following checks still require the actual Supabase PostgREST/service environment after a reviewed migration is applied to isolated staging:
+When this job passes, it establishes that the checked-in SQL proposal behaves under real PostgreSQL transaction/lock semantics in a clean disposable database. It does not establish real Supabase/PostgREST authorization. The following checks still require the actual Supabase PostgREST/service environment after a reviewed migration is applied to isolated staging:
 - Verify the actual service-role JWT claims satisfy the SQL role guard through PostgREST.
 - Verify function owner, grants, schema USAGE and all four table grants on the connected project.
 - Verify audience visibility, blocks, moderation, ownership and two-account HTTP isolation through the service-role API.
@@ -258,3 +260,14 @@ The API-side and proposal-SQL default-false comment-vote interlocks added on the
 - Code commit inspected for this reinspection: 2631b5d521016e83c5e48ad63eca0963e67e390e. This documentation entry was committed separately afterward.
 - GitHub Actions PR run #2684 for that code commit was in progress. Lint and typecheck passed; unit/integration tests were still running at the time of this note. Do not attribute the earlier green run to this newer code commit.
 - No Supabase migration, SQL write, feature-flag change, deployment, or primary-project data operation was performed in this inspection.
+
+
+## 9. Primary-project access retry — 2026-12-09
+
+A new read-only retry was performed after `get_project` again reported the primary project ACTIVE_HEALTHY (PostgreSQL 17.11.0.003, region eu-west-1). The following calls still failed with connection timeouts:
+
+- `list_tables` for `public` and `auth`, verbose column/constraint inventory.
+- `list_migrations` for the primary migration ledger.
+- A direct read-only `information_schema.tables` query limited to `public` and `auth`.
+
+This confirms the blocker is not explained by a paused/inactive project status. It does not reveal whether the underlying cause is connectivity, connection saturation, or another database/tool-path issue. The primary schema and migration history remain UNVERIFIED. No SQL mutation, migration, flag update, or data change was attempted. Do not substitute the staging schema for primary or author a primary migration against assumptions.
