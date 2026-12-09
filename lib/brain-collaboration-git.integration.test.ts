@@ -192,6 +192,13 @@ async function openRequest(branchId: string) {
   );
 }
 
+async function resubmitRequest(changeRequestId: string, operationId = operation(31)) {
+  return asService<{ result: Record<string, unknown> }>(
+    "SELECT public.brain_collaboration_resubmit_change_request_v1($1::uuid,$2::uuid,$3::text,$4::text,$5::uuid) AS result",
+    [contributor, changeRequestId, "Revised Brain reasoning", "Addressed the owner's requested changes.", operationId],
+  );
+}
+
 describe("Brain collaboration Git workflow (synthetic PostgreSQL)", () => {
   it("initializes one owner-controlled main branch from the live Brain and replays idempotently", async () => {
     const first = await initRepository();
@@ -356,6 +363,128 @@ describe("Brain collaboration Git workflow (synthetic PostgreSQL)", () => {
       [stranger, requestId, operation(9)],
     )).rejects.toMatchObject({ code: "42501" });
     expect(commit.rows[0].result.status).toBe("committed");
+  });
+
+  it("resubmits requested changes on the same proposal after a new contributor commit", async () => {
+    const branchResult = await createContributorBranch();
+    const branchId = branchResult.rows[0].result.branchId as string;
+    const firstCommit = await appendCommit(branchId, branchResult.rows[0].result.headCommitId as string);
+    const request = await openRequest(branchId);
+    const requestId = request.rows[0].result.changeRequestId as string;
+
+    const requested = await asService<{ result: Record<string, unknown> }>(
+      "SELECT public.brain_collaboration_review_change_request_v1($1::uuid,$2::uuid,'changes_requested',$3::uuid) AS result",
+      [owner, requestId, operation(29)],
+    );
+    expect(requested.rows[0].result).toMatchObject({ status: "changes_requested" });
+
+    const revision = await appendCommit(
+      branchId,
+      firstCommit.rows[0].result.commitId as string,
+      changedSnapshot("Revised after owner feedback"),
+      operation(30),
+    );
+    const resubmitted = await resubmitRequest(requestId);
+    expect(resubmitted.rows[0].result).toMatchObject({
+      status: "open",
+      changeRequestId: requestId,
+      sourceCommitId: revision.rows[0].result.commitId,
+      replayed: false,
+    });
+
+    const replay = await resubmitRequest(requestId);
+    expect(replay.rows[0].result).toMatchObject({
+      status: "open",
+      changeRequestId: requestId,
+      sourceCommitId: revision.rows[0].result.commitId,
+      replayed: true,
+    });
+
+    const stored = await asOwner<{ id: string; status: string; source_commit_id: string; title: string }>(
+      "SELECT id, status, source_commit_id, title FROM public.brain_collaboration_change_requests WHERE id=$1::uuid",
+      [requestId],
+    );
+    expect(stored.rows[0]).toEqual({
+      id: requestId,
+      status: "open",
+      source_commit_id: revision.rows[0].result.commitId,
+      title: "Revised Brain reasoning",
+    });
+    const count = await asOwner<{ count: number }>(
+      "SELECT count(*)::int AS count FROM public.brain_collaboration_change_requests WHERE brain_id=$1",
+      [brainId],
+    );
+    expect(count.rows[0].count).toBe(1);
+  });
+
+  it("requires a new contributor commit before resubmission", async () => {
+    const branchResult = await createContributorBranch();
+    const branchId = branchResult.rows[0].result.branchId as string;
+    await appendCommit(branchId, branchResult.rows[0].result.headCommitId as string);
+    const request = await openRequest(branchId);
+    const requestId = request.rows[0].result.changeRequestId as string;
+    await asService(
+      "SELECT public.brain_collaboration_review_change_request_v1($1::uuid,$2::uuid,'changes_requested',$3::uuid)",
+      [owner, requestId, operation(32)],
+    );
+
+    await expect(resubmitRequest(requestId, operation(33))).rejects.toMatchObject({ code: "55000" });
+    const stored = await asOwner<{ status: string }>(
+      "SELECT status FROM public.brain_collaboration_change_requests WHERE id=$1::uuid",
+      [requestId],
+    );
+    expect(stored.rows[0].status).toBe("changes_requested");
+  });
+
+  it("conflicts a resubmission when main moved after the proposal's original base", async () => {
+    const branchResult = await createContributorBranch();
+    const branchId = branchResult.rows[0].result.branchId as string;
+    const firstCommit = await appendCommit(branchId, branchResult.rows[0].result.headCommitId as string);
+    const request = await openRequest(branchId);
+    const requestId = request.rows[0].result.changeRequestId as string;
+    await asService(
+      "SELECT public.brain_collaboration_review_change_request_v1($1::uuid,$2::uuid,'changes_requested',$3::uuid)",
+      [owner, requestId, operation(34)],
+    );
+
+    const main = await asOwner<{ id: string; head_commit_id: string }>(
+      "SELECT id, head_commit_id FROM public.brain_collaboration_branches WHERE brain_id=$1 AND is_main",
+      [brainId],
+    );
+    const ownerSnapshot = {
+      brain: { id: brainId, title: "Owner advanced main", category: "Research", description: "New owner baseline", root_node_id: rootNodeId },
+      nodes: [{ id: rootNodeId, brain_id: brainId, node_type: "question", question_text: "New owner-approved question", if_true_node_id: null, if_false_node_id: null, position: { x: 10, y: 20 } }],
+    };
+    const ownerCommitId = operation(35);
+    await asOwner(
+      "INSERT INTO public.brain_collaboration_commits (id, brain_id, branch_id, parent_commit_id, author_id, committed_by, message, snapshot) VALUES ($1::uuid,$2::text,$3::uuid,$4::uuid,$5::uuid,$5::uuid,$6,$7::jsonb)",
+      [ownerCommitId, brainId, main.rows[0].id, main.rows[0].head_commit_id, owner, "Owner advances main", JSON.stringify(ownerSnapshot)],
+    );
+    await asOwner(
+      "UPDATE public.brain_collaboration_branches SET head_commit_id=$1::uuid WHERE id=$2::uuid",
+      [ownerCommitId, main.rows[0].id],
+    );
+
+    const revision = await appendCommit(
+      branchId,
+      firstCommit.rows[0].result.commitId as string,
+      changedSnapshot("Contributor revision on older base"),
+      operation(36),
+    );
+    const result = await resubmitRequest(requestId, operation(37));
+    expect(result.rows[0].result).toMatchObject({
+      status: "conflicted",
+      changeRequestId: requestId,
+      expectedTargetCommitId: main.rows[0].head_commit_id,
+      currentTargetCommitId: ownerCommitId,
+      replayed: false,
+    });
+    const stored = await asOwner<{ status: string; source_commit_id: string }>(
+      "SELECT status, source_commit_id FROM public.brain_collaboration_change_requests WHERE id=$1::uuid",
+      [requestId],
+    );
+    expect(stored.rows[0]).toEqual({ status: "conflicted", source_commit_id: firstCommit.rows[0].result.commitId });
+    expect(revision.rows[0].result.status).toBe("committed");
   });
 
   it("allows the owner to request changes or reject, but not a contributor to decide their own review", async () => {
