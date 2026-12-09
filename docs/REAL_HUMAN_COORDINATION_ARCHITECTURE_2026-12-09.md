@@ -1,0 +1,210 @@
+# Real Human Coordination — Expert and Brain Collaboration
+
+**Product decision (9 December 2026): Real Human Coordination is a required product capability. It must not be deleted or treated as an abandoned tab.** Stories are an existing product feature to preserve; this work must not redesign or remove Stories.
+
+This document corrects the scope of prior cleanup notes and defines how Real Human Coordination should extend the existing Brain/branch workflow. It is a design and implementation contract, not a claim that multi-user cloud collaboration is already live.
+
+## 1. Product purpose
+
+Real Human Coordination connects a person with an expert, mentor, collaborator or trusted peer who can help them make progress on real work stored in their Brain library.
+
+With the owner's explicit permission, a connected expert can:
+
+- inspect the selected Brains and their reasoning structures;
+- identify missing context, unresolved nodes, weak assumptions, gaps in evidence or implementation risks;
+- ask focused questions and leave contextual comments;
+- suggest improvements, alternative paths, sources, examples and next steps;
+- work on an isolated branch, propose edits and submit a Git-style change request;
+- help the owner compare alternatives, resolve a problem and decide what to merge;
+- inspire new directions, projects or learning pathways without silently changing the owner's work.
+
+The purpose is not merely a mentorship appointment or a messaging screen. It is an ongoing, permissioned collaboration workspace over selected knowledge artifacts.
+
+## 2. Preserve and extend existing systems
+
+Do not create a second Brain engine, version system, branch system, merge system, social graph or notification system.
+
+Existing implementation findings at the current PR head:
+
+- `api-server/src/routes/experts.ts` provides expert applications, a public verified-expert directory, owner application status and an administrative credential-review flow.
+- `api-server/src/routes/mentors.ts` provides a mentorship request lifecycle with versioned transitions and default-off release gates. A mentorship record alone does not grant access to any Brain.
+- `lib/api/community.ts` exposes the corresponding expert and mentor client APIs.
+- `lib/types.ts` already defines `BrainVersion`, `Branch` and `PullRequest` types.
+- `hooks/use-brain-repo.ts` currently stores branches and pull requests in IndexedDB; versions are in memory. Forking copies local nodes and remaps graph edges.
+- `BranchManagerSidebar.tsx` and `BrainDrawer.tsx` present a Git-like interface, but some displayed commit/author metadata is placeholder text and the PR review/proposal actions currently show toast messages instead of performing a shared review.
+- `api-server/src/routes/brains.ts` has public/private reads, while `POST /api/brains` deliberately returns 503. The current API does not provide an approved durable cloud save/commit path.
+- No verified server-backed multi-user Brain branch, change-request, review-comment or library-access-grant API was found in the inspected route set.
+
+These distinctions matter: the expert directory and mentorship lifecycle exist, but they are not the collaboration feature. Local IndexedDB branches are not shared branches.
+
+## 3. Permission model
+
+A connection is not blanket permission to inspect a person's entire account.
+
+The owner must deliberately choose the library scope and grant. Support these levels:
+
+| Permission | Expert can do | Expert cannot do |
+|---|---|---|
+| View | Read the selected Brain and permitted attachments | Edit or export other library content |
+| Comment | View and leave contextual feedback | Change Brain content |
+| Contribute | Create a private branch, commit changes and open a change request | Write to the owner's main branch |
+| Review | Inspect diffs, discuss and suggest changes | Merge unless separately granted by the owner |
+| Manage (owner only by default) | Change collaborators and access grants | Transfer ownership implicitly |
+
+Grant scope is an explicit list of selected Brains or a deliberately shared collection. Do not default to whole-library access. If a collection is selected, show its contents and the permission level before confirmation. A user may grant different permissions to different experts.
+
+A mentorship connection may make an expert discoverable and provide collaboration context, but it must never silently create a Brain permission. The owner confirms the exact scope. Revocation is immediate for subsequent server reads and writes. Previously downloaded information cannot be remotely recalled; communicate that limitation honestly.
+
+Private attachments, uploaded documents, external references and any sensitive fields require their own access checks. A Brain grant must not become a path to unrelated private library records.
+
+## 4. Git-style collaboration workflow
+
+1. The owner selects one or more Brains from the library.
+2. The owner connects with an expert or accepts a collaboration request.
+3. The owner reviews the access scope and chooses View, Comment or Contribute.
+4. The expert sees only the approved workspace and its current revision.
+5. The expert can inspect the structure, highlight gaps, ask questions, provide inspiration and propose an improvement plan.
+6. To edit, the expert creates or continues an isolated branch based on a specific main revision.
+7. The expert makes changes on that branch, with a message explaining the rationale and evidence/source references.
+8. The expert opens a change request against the owner's main branch.
+9. The owner sees the contributor, branch, base revision, changed nodes, before/after values, evidence, comments and timestamp.
+10. The owner may merge, merge selected non-conflicting changes, request clarification or reject/close the request.
+11. A successful merge creates an immutable version/commit and updates the main Brain atomically. Rejected or unmerged branches remain separate and do not alter main.
+12. Notifications and the collaboration activity trail record invitations, suggestions, reviews, merges, requests for clarification and revocations.
+
+Never silently merge an expert's edits into the owner's main Brain. A contributor cannot approve their own merge by default.
+
+## 5. Change integrity and conflict handling
+
+- A branch records the exact main commit/revision from which it was created.
+- Every branch commit is immutable and attributable to an authenticated user.
+- Writes require an operation ID and an expected revision; retries must be idempotent.
+- Main-branch merges use a transaction and compare the proposal's base with the current main revision.
+- Non-overlapping node changes may be merged only when the server can prove they do not overwrite a newer main change.
+- Same-node edits, deleted/changed references and graph-edge conflicts must be shown to the owner and resolved explicitly.
+- Preserve node IDs where the semantic object is unchanged. When a fork requires new IDs, remap all graph references and retain fork lineage.
+- Keep an auditable history of branch creation, commits, change requests, review decisions and merges.
+- Brain completeness is not a precondition for contribution. Incomplete and unresolved nodes are valid collaboration targets.
+
+## 6. Inspiration and problem resolution
+
+Real Human Coordination should support more than editing:
+
+- **Brain review:** identify missing context, unsupported assumptions, stale material, broken links and unresolved decisions.
+- **Inspiration:** suggest alternative approaches, related Brains, research directions, examples and learning pathways. Suggestions must be labelled as suggestions, not verified facts.
+- **Problem-solving:** create an actionable plan with questions, evidence needed, candidate solutions, implementation steps and an outcome to verify.
+- **Expert feedback:** contextual comments attached to a Brain/node or change request, rather than detached chat alone.
+- **Progress:** show open questions, proposed changes, requests for clarification, accepted changes and verified outcomes.
+
+Where existing messaging and notifications support the workflow, reuse them. Do not add a parallel notification or chat system. Do not fabricate expertise, references, evidence, project outcomes or certainty.
+
+## 7. Expert identity and assessment
+
+Keep credential verification separate from task-specific capability assessment.
+
+- The existing expert credential application/review flow can remain for credentials that genuinely require documentary verification.
+- Automated, task-specific evidence assessment remains the preferred normal capability-assessment path; routine manual review must not be required for every user or task.
+- A verified credential is not blanket authority over every Brain domain.
+- A capability estimate is scoped to a competency and evidence provenance; it is not a truth score or universal expert label.
+- Users can inspect and revoke access regardless of an expert's credential status.
+
+## 8. Data and API design requirements
+
+The current database must be reconciled before any migration is finalized or applied. The repository's current `brains` and `brain_nodes` foundation uses text IDs; do not copy a proposal that assumes UUID Brain IDs.
+
+The eventual additive server model must support, at minimum:
+
+- per-Brain access grants (owner, grantee, permission, state, scope, created/revoked/expiry times);
+- a server-authoritative repository head and immutable commits/snapshots;
+- branch records with creator, base commit, head commit and lifecycle state;
+- change requests with source/target branch, base/head revisions, status and reviewer;
+- contextual review comments and operation receipts;
+- atomic compare-and-swap commits and merges;
+- private attachment authorization and notification events.
+
+All reads and writes go through verified Supabase Auth identity and centralized server authorization. The API currently uses service-role Supabase access in places, so route-level authorization must be explicit; browser-supplied owner IDs or permission levels are never trusted. Do not assume that the mentorship feature flag or a public expert profile proves Brain access.
+
+Do not apply a new migration until the primary schema, migration ledger, effective grants, policies, triggers, RPC definitions and backup/restore state are reconciled. Staging is not a substitute for primary.
+
+## 9. Implementation fragments and acceptance tests
+
+### F1 — Correct the product and surface audit (repository-only)
+
+Preserve Stories and Real Human Coordination in navigation/product scope. Distinguish existing local branch UI from actual shared collaboration. Remove misleading placeholder commit hashes, fake authors and success-style toasts from actions that do not perform a server operation; explain the current state without deleting the capability.
+
+**Accept:** no product document describes Real Human Coordination as a feature to delete; no fake metadata/action claims remain in the inspected Brain collaboration surface.
+
+### F2 — Durable Brain repository foundation (repository work first; database gate for activation)
+
+Design and test revisioned Brain snapshots and operation receipts using the existing Brain/Node model. Preserve offline local editing, but never confuse local-only data with cloud-synced data. Reconcile the blocked cloud-save endpoint and legacy snapshot writer before enabling collaborative writes.
+
+**Accept:** owner-only saves are atomic, versioned, idempotent and conflict-aware; failures preserve local edits; two devices do not silently overwrite each other.
+
+### F3 — Library access grants (database and connected-auth gate)
+
+Add owner-created, per-Brain grants with explicit view/comment/contribute/review rights, expiry and revocation. Reuse existing expert/mentor identity and connection data only after proving its current schema and canonical user identity.
+
+**Accept:** account B cannot see a private Brain before a grant; a grant exposes only selected Brains; view/comment users cannot write; revoked access is denied on subsequent requests; unauthorized attachment reads are denied.
+
+### F4 — Shared branches and immutable commits (database gate)
+
+Extend the existing Brain branch/version concepts into the server repository. Do not create a new frontend-only store or pretend IndexedDB is shared.
+
+**Accept:** a contributor can branch from a known revision and submit an immutable commit; main remains unchanged until owner merge; operation retries do not duplicate commits.
+
+### F5 — Change requests, diffs and review (repository + database gate)
+
+Implement before/after node diffs, contextual comments, request-clarification, approve, reject and owner-authorized merge. Add explicit conflict results for stale base revisions and overlapping changes.
+
+**Accept:** independent contributors cannot overwrite each other; rejected/unmerged changes never alter main; approved merges produce a traceable revision; stale merges return a reviewable conflict.
+
+### F6 — Expert guidance and inspiration (repository + service gate)
+
+Provide contextual review prompts, gap detection, alternative suggestions, evidence links and actionable next steps. Keep generated recommendations visibly labelled and user-editable. Reuse existing messaging/notifications.
+
+**Accept:** suggestions are attached to the relevant Brain/node/request, sources and uncertainty are preserved, and AI output never commits changes automatically.
+
+### F7 — End-to-end privacy and release verification (connected staging gate)
+
+Use at least two ordinary Supabase Auth accounts (owner and expert), with anon and unauthorized third-user cases. Verify read, comment, branch, commit, change request, diff, merge, conflict, revocation, attachment access and notification paths through the deployed API—not service-role test shortcuts alone.
+
+**Accept:** access-matrix tests pass, no private library data leaks through list/detail/search/cache/attachment paths, and restore/rollback has been rehearsed before database rollout.
+
+## 10. Required test matrix
+
+- No grant: expert cannot list or read owner's private Brain.
+- View grant: expert can read the selected Brain, but cannot comment or contribute.
+- Comment grant: comments work; Brain content remains unchanged.
+- Contribute grant: expert can create a branch and change request; main remains unchanged.
+- Reviewer: can inspect and comment on a proposal; cannot merge without owner authority.
+- Owner merge: merge creates one atomic revision and preserves attribution.
+- Concurrent merge: stale base is rejected or produces an explicit conflict; never silently overwrites main.
+- Revocation: subsequent reads, writes, branch fetches and attachment retrieval are denied.
+- Cross-user isolation: one expert cannot enumerate another owner's Brains or infer private item titles/counts.
+- Offline: local draft remains intact and is not shown as shared until server confirmation.
+- Retry: repeated operation IDs return the original result without duplicate commits/comments/notifications.
+- Expert disconnect: mentorship completion/decline does not silently grant or retain broad access; the owner can revoke grants independently.
+- Stories regression: existing Stories composer/media/preview behavior remains unchanged by this work.
+
+## 11. Explicit current blockers
+
+This PR head does not yet provide the above end-to-end collaboration:
+
+- Cloud Brain POST/save is intentionally disabled with HTTP 503.
+- Current branch and pull-request state is local IndexedDB; version history is in memory.
+- The visible BrainDrawer review/proposal actions contain placeholder toast behavior and BranchManagerSidebar shows placeholder commit/author metadata.
+- Experts and mentors routes cover applications and mentorship lifecycle, not library access grants or Brain reviews.
+- The primary Supabase catalog/migration reads are still timing out; primary schema and grants are not reconciled.
+- No backup/restore rehearsal or connected two-account staging verification has been completed for this workflow.
+
+Keep collaborative cloud writes disabled until these blockers are closed. This is a dependency gate, not a cancellation of the feature.
+
+## 12. Stories preservation decision
+
+Stories is an existing product feature and is outside the Real Human Coordination redesign. Preserve its current composer, media attachment, preview, expiry and existing implementation. Do not remove Stories, replace its UI, or use it as a reason to defer the independent expert/Brain collaboration work. Any separate shared-Story deployment gate must be reported independently and must not be described as a failure of the Stories product concept.
+
+## 13. Product acceptance statement
+
+Real Human Coordination is successful when a person can deliberately connect an expert to selected Brain-library material, receive useful feedback and inspiration, collaborate on an isolated branch, review concrete changes, and merge only the improvements they approve—with permissions, provenance, privacy, conflict handling and history intact.
+
+The feature is not complete merely because an expert profile, mentorship request, local branch, or "Review Diffs" button exists.
