@@ -752,6 +752,164 @@ export const idb = {
     });
   },
 
+  /** Persist a local Brain branch and its forked nodes atomically. */
+  async saveLocalBrainBranch<
+    TBranch extends { id: string; brain_id: string; name: string },
+    TNode extends { id: string; brain_id: string; branch_id?: string },
+  >(branch: TBranch, nodes: TNode[]): Promise<void> {
+    if (
+      !branch.id ||
+      !branch.brain_id ||
+      !branch.name?.trim() ||
+      nodes.some((node) => !node.id || node.brain_id !== branch.brain_id || node.branch_id !== branch.id) ||
+      new Set(nodes.map((node) => node.id)).size !== nodes.length
+    ) {
+      throw new Error("Brain branch or forked node references are invalid.");
+    }
+    const db = await openDB();
+    return new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(["branches", "nodes"], "readwrite");
+      const branchStore = tx.objectStore("branches");
+      const nodeStore = tx.objectStore("nodes");
+      let failure: Error | null = null;
+      const abortWith = (error: Error) => {
+        if (failure) return;
+        failure = error;
+        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not save local Brain branch."));
+      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Local Brain branch save was aborted."));
+      const existing = branchStore.getAll();
+      existing.onerror = () => abortWith(existing.error ?? new Error("Could not validate branch names."));
+      existing.onsuccess = () => {
+        const sameBrain = (existing.result as Array<{ brain_id: string; name: string }>).filter((item) => item.brain_id === branch.brain_id);
+        if (sameBrain.some((item) => item.name.toLowerCase() === branch.name.trim().toLowerCase())) {
+          abortWith(new Error("A branch with that name already exists in this Brain."));
+          return;
+        }
+        try {
+          branchStore.add(branch);
+          for (const node of nodes) nodeStore.add(node);
+        } catch (error) {
+          abortWith(error instanceof Error ? error : new Error("Could not save branch and forked nodes."));
+        }
+      };
+    });
+  },
+
+  /** Delete a local branch and only its copied nodes in one transaction. */
+  async deleteLocalBrainBranch(branchId: string, brainId: string, activeBranchName: string): Promise<void> {
+    if (!branchId || !brainId) throw new Error("Brain and branch IDs are required.");
+    const db = await openDB();
+    return new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(["branches", "nodes"], "readwrite");
+      const branchStore = tx.objectStore("branches");
+      const nodeStore = tx.objectStore("nodes");
+      let failure: Error | null = null;
+      const abortWith = (error: Error) => {
+        if (failure) return;
+        failure = error;
+        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not delete local Brain branch."));
+      tx.onabort = () => reject(failure ?? new Error("Local Brain branch deletion was aborted."));
+      const request = branchStore.get(branchId);
+      request.onerror = () => abortWith(request.error ?? new Error("Could not verify branch ownership."));
+      request.onsuccess = () => {
+        const branch = request.result as { brain_id?: string; name?: string; isMain?: boolean } | undefined;
+        if (!branch || branch.brain_id !== brainId) {
+          abortWith(new Error("Branch not found in this Brain."));
+          return;
+        }
+        if (branch.isMain === true || branch.name === activeBranchName) {
+          abortWith(new Error("The default or active branch cannot be deleted."));
+          return;
+        }
+        branchStore.delete(branchId);
+        const cursorRequest = nodeStore.index("brain_id").openCursor(IDBKeyRange.only(brainId));
+        cursorRequest.onerror = () => abortWith(cursorRequest.error ?? new Error("Could not find branch nodes."));
+        cursorRequest.onsuccess = () => {
+          const cursor = cursorRequest.result;
+          if (!cursor) return;
+          const node = cursor.value as { branch_id?: string };
+          if (node.branch_id === branchId) cursor.delete();
+          cursor.continue();
+        };
+      };
+    });
+  },
+
+  /** Rename a branch, enforcing case-insensitive uniqueness within one Brain. */
+  async renameLocalBrainBranch(branchId: string, brainId: string, name: string): Promise<void> {
+    const cleanName = name.trim();
+    if (!cleanName || cleanName.length > 80) throw new Error("Branch names must contain 1–80 characters.");
+    const db = await openDB();
+    return new Promise<void>((resolve, reject) => {
+      const tx = db.transaction("branches", "readwrite");
+      const store = tx.objectStore("branches");
+      let failure: Error | null = null;
+      const abortWith = (error: Error) => {
+        if (failure) return;
+        failure = error;
+        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not rename local Brain branch."));
+      tx.onabort = () => reject(failure ?? new Error("Local Brain branch rename was aborted."));
+      const request = store.getAll();
+      request.onerror = () => abortWith(request.error ?? new Error("Could not validate branch names."));
+      request.onsuccess = () => {
+        const all = request.result as Array<{ id: string; brain_id: string; name: string }>;
+        const current = all.find((item) => item.id === branchId && item.brain_id === brainId);
+        if (!current) {
+          abortWith(new Error("Branch not found in this Brain."));
+          return;
+        }
+        if (all.some((item) =>
+          item.brain_id === brainId &&
+          item.id !== branchId &&
+          item.name.toLowerCase() === cleanName.toLowerCase()
+        )) {
+          abortWith(new Error("A branch with that name already exists in this Brain."));
+          return;
+        }
+        store.put({ ...current, name: cleanName });
+      };
+    });
+  },
+
+  /** Set the default local branch without touching any other Brain. */
+  async setLocalBrainDefaultBranch(brainId: string, name: string): Promise<void> {
+    if (!brainId || !name) throw new Error("Brain and default branch are required.");
+    const db = await openDB();
+    return new Promise<void>((resolve, reject) => {
+      const tx = db.transaction("branches", "readwrite");
+      const store = tx.objectStore("branches");
+      let failure: Error | null = null;
+      const abortWith = (error: Error) => {
+        if (failure) return;
+        failure = error;
+        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not update default Brain branch."));
+      tx.onabort = () => reject(failure ?? new Error("Default branch update was aborted."));
+      const request = store.index("brain_id").getAll(IDBKeyRange.only(brainId));
+      request.onerror = () => abortWith(request.error ?? new Error("Could not load Brain branches."));
+      request.onsuccess = () => {
+        const current = request.result as Array<{ id: string; name: string; isMain?: boolean }>;
+        const target = current.find((item) => item.name === name);
+        if (!target) {
+          abortWith(new Error("Default branch not found in this Brain."));
+          return;
+        }
+        for (const item of current) store.put({ ...item, isMain: item.id === target.id });
+      };
+    });
+  },
+
   async getAll<T>(storeName: string): Promise<T[]> {
     return withStorageFallback(`getAll(${storeName})`, async () => {
       const db = await openDB();
