@@ -122,7 +122,7 @@ describe("Brain collaboration access API", () => {
   });
 
   it("lets the owner list grants for one selected Brain", async () => {
-    state.supabase.rpc.mockResolvedValueOnce([{ id: "grant-1", collaboratorId: expertId, permission: "contribute" }]);
+    state.supabase.rpc.mockResolvedValueOnce([{ id: "grant-1", expertId, displayName: "Verified Expert", expertise: "Systems", permission: "contribute" }]);
     const response = await fetch(`${base}/api/brains/${brainId}/access-grants`, { headers: auth("owner") });
     expect(response.status).toBe(200);
     expect(state.supabase.rpc).toHaveBeenCalledWith("brain_collaboration_list_grants_v1", {
