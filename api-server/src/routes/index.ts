@@ -48,8 +48,9 @@ router.use(messagesRouter);
 router.use(communitiesRouter);
 router.use(voteStateV2Router);
 router.use(topicsRouter);
-router.use(brainsRouter);
+// Reserve /brains/shared before the generic /brains/:id owner/public read route.
 router.use(brainCollaborationRouter);
+router.use(brainsRouter);
 // Phase 3: verify + provenance routers removed (501 stubs that advertised
 // non-existent functionality in llms.txt and /data-quality). Restore them
 // only when the real SSR implementations land.
