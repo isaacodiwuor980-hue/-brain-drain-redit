@@ -153,7 +153,7 @@ Security hardening added after the initial proposal review:
 - Direct table grants remain revoked even from `service_role`; RLS remains enabled as defense in depth. Service-role bypass of RLS is explicitly handled rather than treated as authorization.
 - PGlite stubs `auth.jwt()`/`auth.uid()` and tests both privilege grants and the runtime role guard. This remains synthetic: verify actual PostgREST JWT claims and function grants in isolated staging before any migration is applied.
 
-The proposal intentionally does not persist the optional voter-tier sensitivity diagnostic. It is not required for binary comment voting or raw four-channel reception; adding it later would require a separate privacy-reviewed storage/retention decision. No feed ranking, moderation, UI wiring, API route or aggregate read is added by this fragment.
+The proposal intentionally does not persist the optional voter-tier sensitivity diagnostic. It is not required for binary comment voting or raw four-channel reception; adding it later would require a separate privacy-reviewed storage/retention decision. The SQL proposal itself adds no feed ranking, moderation, comment UI or aggregate read. The separately implemented HTTP API and client adapter remain gated/unwired and are documented above.
 
 Synthetic PGlite tests cover author/voter snapshot timing, stable comment replay, unknown and ambiguous positions, tier-provenance independence, up/down/switch/remove, retries, operation-ID misuse, CAS conflicts, self-vote rejection, own-state separation, immutable receipts, RLS/grants and absence of comment tier fields. They do not prove real independent-session PostgreSQL locking, connected-project grants, viewer visibility/block/moderation policy or two-account HTTP isolation.
 
