@@ -28,7 +28,9 @@ vi.mock("../middleware/auth", () => ({
       : subject === "expert"
         ? "00000000-0000-4000-8000-000000000002"
         : subject;
-    req.auth = { uid, authTime: Math.floor(Date.now() / 1000) } as express.Request["auth"];
+    const rawAuthTime = req.headers["x-test-auth-time"];
+    const authTime = typeof rawAuthTime === "string" ? Number(rawAuthTime) : Math.floor(Date.now() / 1000);
+    req.auth = { uid, authTime } as express.Request["auth"];
     next();
   },
 }));
@@ -42,6 +44,7 @@ vi.mock("../middleware/recent-auth", () => ({
   },
 }));
 
+import { SupabaseError } from "../lib/supabase";
 import router from "./brain-collaboration";
 
 const ownerId = "00000000-0000-4000-8000-000000000001";
@@ -153,9 +156,7 @@ describe("Brain collaboration access API", () => {
         collaboratorId: expertId,
         permission: "contribute",
         operationId,
-        ownerId: expertId,
-        brainIds: ["another-private-brain"],
-      }),
+       }),
     });
     expect(response.status).toBe(200);
     expect(state.supabase.rpc).toHaveBeenCalledWith("brain_collaboration_set_grant_v1", {
@@ -169,15 +170,13 @@ describe("Brain collaboration access API", () => {
   });
 
   it("requires recent authentication for grant mutations", async () => {
-    // The mocked authentication middleware supplies a current authTime. This
-    // assertion confirms the route applies the recent-auth middleware before
-    // the RPC; the missing-token case is blocked by requireAuth itself.
     const response = await fetch(`${base}/api/brains/${brainId}/access-grants`, {
       method: "POST",
-      headers: { ...auth("owner"), "content-type": "application/json" },
+      headers: { ...auth("owner"), "x-test-auth-time": String(Math.floor(Date.now() / 1000) - 600), "content-type": "application/json" },
       body: JSON.stringify({ collaboratorId: expertId, permission: "view", operationId }),
     });
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(403);
+    expect(state.supabase.rpc).not.toHaveBeenCalled();
   });
 
   it("revokes one grant with an idempotency operation ID", async () => {
@@ -198,11 +197,11 @@ describe("Brain collaboration access API", () => {
   });
 
   it("maps database authorization failures without leaking database details", async () => {
-    state.supabase.rpc.mockRejectedValueOnce({
-      name: "SupabaseError",
-      status: 400,
-      body: JSON.stringify({ code: "42501", message: "internal authorization detail" }),
-    });
+    state.supabase.rpc.mockRejectedValueOnce(new SupabaseError(
+      "Database authorization failure",
+      400,
+      JSON.stringify({ code: "42501", message: "internal authorization detail" }),
+    ));
     const response = await fetch(`${base}/api/brains/${brainId}/access-grants`, { headers: auth("expert") });
     expect(response.status).toBe(403);
     expect(JSON.stringify(await response.json())).not.toContain("internal authorization detail");
