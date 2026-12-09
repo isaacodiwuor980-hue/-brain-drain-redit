@@ -108,7 +108,6 @@ export function PublicBrainLibrary() {
     selectedSharedId && draftBrain
       ? serializeContributionSnapshot(selectedSharedId, draftBrain, draftNodes)
       : null;
-  const workingSnapshotJson = workingSnapshot ? JSON.stringify(workingSnapshot) : "";
   const hasUncommittedChanges = Boolean(workspace && stableJson(workingSnapshot) !== workspace.committedSnapshotJson);
   const hasContributionCommit = Boolean(workspace && workspace.headCommitId !== workspace.baseCommitId);
 
