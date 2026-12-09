@@ -234,6 +234,7 @@ This section records a new read-only inspection through the linked Supabase proj
 - posts, comments, and reactions exist. Their current row counts are all zero. community_members is also empty.
 - posts has no visibility or community/circle association column. comments has only the existing parent-post/thread fields, author/content/timestamps, deletion timestamp and pin state; it has no author-position snapshot.
 - communities has a privacy field, and community_members has membership_status, but there is no post-to-community relationship in the inspected posts schema.
+- RLS SELECT policies on both communities and community_members are also currently readable by everyone. A private value in communities.privacy does not by itself restrict community metadata or membership reads; these tables cannot be treated as a verified private-audience authorization primitive.
 - No user-block, block, moderation, or report table was found by the read-only table-name search. post_flag_state exists for TSRG flag/ring damping; it is not a moderation decision or block relation.
 - No binary comment-vote, comment-vote revision/operation, or comment-author-position snapshot tables exist.
 - RLS is enabled on posts/comments/reactions, but current SELECT policies on both posts and comments are explicitly readable by everyone. Those policies do not implement per-post audience, Circle membership, block, or moderation authorization.
