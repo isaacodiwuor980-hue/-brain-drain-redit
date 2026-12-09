@@ -254,6 +254,6 @@ The API-side and proposal-SQL default-false comment-vote interlocks added on the
 
 ### Verification after this reinspection
 
-- Latest feature-branch commit: 2631b5d521016e83c5e48ad63eca0963e67e390e.
-- GitHub Actions PR run #2684 is in progress. Lint and typecheck passed; unit/integration tests were still running at the time of this note. Do not attribute the earlier green run to this newer commit.
+- Code commit inspected for this reinspection: 2631b5d521016e83c5e48ad63eca0963e67e390e. This documentation entry was committed separately afterward.
+- GitHub Actions PR run #2684 for that code commit was in progress. Lint and typecheck passed; unit/integration tests were still running at the time of this note. Do not attribute the earlier green run to this newer code commit.
 - No Supabase migration, SQL write, feature-flag change, deployment, or primary-project data operation was performed in this inspection.
