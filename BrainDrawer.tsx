@@ -30,6 +30,8 @@ import {
   brainCollaborationApi,
   expertsApi,
   type BrainAccessGrant,
+  type BrainChangeRequest,
+  type BrainChangeRequestDetail,
   type ExpertPublic,
 } from "@/lib/api/community";
 
@@ -42,15 +44,22 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
   const [grantServiceReady, setGrantServiceReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [grantError, setGrantError] = useState<string | null>(null);
+  const [changeRequests, setChangeRequests] = useState<BrainChangeRequest[]>([]);
+  const [changeRequestServiceReady, setChangeRequestServiceReady] = useState(false);
+  const [selectedChangeRequestId, setSelectedChangeRequestId] = useState("");
+  const [selectedChangeRequest, setSelectedChangeRequest] = useState<BrainChangeRequestDetail | null>(null);
+  const [reviewNote, setReviewNote] = useState("");
+  const [reviewBusy, setReviewBusy] = useState(false);
   const { toast } = useToast();
 
   const refresh = async () => {
     setLoading(true);
     setError(null);
     setGrantError(null);
-    const [directoryResult, grantsResult] = await Promise.allSettled([
+    const [directoryResult, grantsResult, requestsResult] = await Promise.allSettled([
       expertsApi.list(),
       brainCollaborationApi.listGrants(brainId),
+      brainCollaborationApi.listChangeRequests(brainId),
     ]);
     if (directoryResult.status === "fulfilled") {
       const available = directoryResult.value.experts;
@@ -70,13 +79,24 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
       setGrantServiceReady(false);
       setGrantError("Shared Brain access is not enabled on the connected server yet. No access has been granted.");
     }
+    if (requestsResult.status === "fulfilled") {
+      setChangeRequests(requestsResult.value.changeRequests);
+      setChangeRequestServiceReady(true);
+    } else {
+      setChangeRequests([]);
+      setChangeRequestServiceReady(false);
+    }
     setLoading(false);
   };
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    Promise.allSettled([expertsApi.list(), brainCollaborationApi.listGrants(brainId)]).then(([directoryResult, grantsResult]) => {
+    Promise.allSettled([
+      expertsApi.list(),
+      brainCollaborationApi.listGrants(brainId),
+      brainCollaborationApi.listChangeRequests(brainId),
+    ]).then(([directoryResult, grantsResult, requestsResult]) => {
       if (cancelled) return;
       if (directoryResult.status === "fulfilled") {
         const available = directoryResult.value.experts;
@@ -96,10 +116,98 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
         setGrantServiceReady(false);
         setGrantError("Shared Brain access is not enabled on the connected server yet. No access has been granted.");
       }
+      if (requestsResult.status === "fulfilled") {
+        setChangeRequests(requestsResult.value.changeRequests);
+        setChangeRequestServiceReady(true);
+      } else {
+        setChangeRequests([]);
+        setChangeRequestServiceReady(false);
+      }
       setLoading(false);
     });
     return () => { cancelled = true; };
   }, [brainId]);
+
+  useEffect(() => {
+    if (!selectedChangeRequestId || !grantServiceReady) {
+      setSelectedChangeRequest(null);
+      return;
+    }
+    let active = true;
+    void brainCollaborationApi.getChangeRequest(selectedChangeRequestId)
+      .then(detail => { if (active) setSelectedChangeRequest(detail); })
+      .catch(() => { if (active) setSelectedChangeRequest(null); });
+    return () => { active = false; };
+  }, [selectedChangeRequestId, grantServiceReady]);
+
+  const handleReviewComment = async () => {
+    if (!selectedChangeRequestId || !reviewNote.trim() || reviewBusy) return;
+    setReviewBusy(true);
+    try {
+      await brainCollaborationApi.addReviewComment(selectedChangeRequestId, {
+        body: reviewNote.trim(),
+        operationId: crypto.randomUUID(),
+      });
+      setReviewNote("");
+      const detail = await brainCollaborationApi.getChangeRequest(selectedChangeRequestId);
+      setSelectedChangeRequest(detail);
+      toast({ title: "Review comment added", description: "The contributor can see this contextual feedback." });
+    } catch (reason) {
+      toast({ title: "Could not add review comment", description: reason instanceof Error ? reason.message : "The review comment was not saved.", variant: "destructive" });
+    } finally {
+      setReviewBusy(false);
+    }
+  };
+
+  const handleChangeRequestDecision = async (decision: "changes_requested" | "rejected") => {
+    if (!selectedChangeRequestId || reviewBusy) return;
+    setReviewBusy(true);
+    try {
+      await brainCollaborationApi.reviewChangeRequest(selectedChangeRequestId, decision, crypto.randomUUID());
+      await refresh();
+      const detail = await brainCollaborationApi.getChangeRequest(selectedChangeRequestId);
+      setSelectedChangeRequest(detail);
+      toast({ title: decision === "rejected" ? "Proposal rejected" : "Changes requested", description: "The review decision has been recorded." });
+    } catch (reason) {
+      toast({ title: "Review decision failed", description: reason instanceof Error ? reason.message : "The server did not save the decision.", variant: "destructive" });
+    } finally {
+      setReviewBusy(false);
+    }
+  };
+
+  const handleMergeChangeRequest = async () => {
+    if (!selectedChangeRequestId || reviewBusy) return;
+    setReviewBusy(true);
+    try {
+      const result = await brainCollaborationApi.mergeChangeRequest(selectedChangeRequestId, crypto.randomUUID());
+      if (result.status === "conflicted") {
+        toast({ title: "Main Brain changed", description: "This proposal is now marked conflicted. Refresh and resolve the differences before a new merge.", variant: "destructive" });
+      } else {
+        toast({ title: "Proposal merged", description: "The approved snapshot is now the main Brain version." });
+      }
+      await refresh();
+      const detail = await brainCollaborationApi.getChangeRequest(selectedChangeRequestId);
+      setSelectedChangeRequest(detail);
+    } catch (reason) {
+      toast({ title: "Merge blocked", description: reason instanceof Error ? reason.message : "The merge was not completed.", variant: "destructive" });
+    } finally {
+      setReviewBusy(false);
+    }
+  };
+
+  const selectedDiff = (() => {
+    const base = selectedChangeRequest?.baseSnapshot?.nodes ?? [];
+    const proposed = selectedChangeRequest?.proposedSnapshot?.nodes ?? [];
+    const baseMap = new Map(base.map((node) => [String(node.id), node]));
+    const proposedMap = new Map(proposed.map((node) => [String(node.id), node]));
+    const added = proposed.filter((node) => !baseMap.has(String(node.id)));
+    const removed = base.filter((node) => !proposedMap.has(String(node.id)));
+    const changed = proposed.filter((node) => {
+      const previous = baseMap.get(String(node.id));
+      return previous && JSON.stringify(previous) !== JSON.stringify(node);
+    });
+    return { added, removed, changed };
+  })();
 
   const handleGrant = async () => {
     if (!selectedExpertId || !grantServiceReady || saving) return;
@@ -232,6 +340,93 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
                 )}
               </div>
             ))}
+          </div>
+        )}
+      </div>
+
+      <div className="space-y-3 rounded-xl border p-4">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h4 className="font-semibold text-sm">Proposed Brain improvements</h4>
+            <p className="text-xs text-muted-foreground">Review contributor branches, compare snapshots and decide what enters main.</p>
+          </div>
+          <Button size="sm" variant="outline" disabled={loading || !changeRequestServiceReady} onClick={() => void refresh()}>
+            Refresh proposals
+          </Button>
+        </div>
+        {!changeRequestServiceReady ? (
+          <p className="text-sm text-muted-foreground border border-dashed rounded-lg p-3">
+            Change-request review is not available until the Git collaboration migration and server feature gate are deployed.
+          </p>
+        ) : changeRequests.length === 0 ? (
+          <p className="text-sm text-muted-foreground border border-dashed rounded-lg p-3">
+            No expert or community proposals have been submitted for this Brain.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {changeRequests.map((request) => (
+              <div key={request.id} className="flex items-center justify-between gap-3 rounded-lg border p-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium truncate">{request.title}</p>
+                  <p className="text-xs text-muted-foreground">{request.sourceBranchName} · {request.status}</p>
+                </div>
+                <Button size="sm" variant="outline" onClick={() => setSelectedChangeRequestId(request.id)}>
+                  Review
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+        {selectedChangeRequestId && selectedChangeRequest && (
+          <div className="space-y-3 border-t pt-3">
+            <div>
+              <h5 className="font-semibold">{selectedChangeRequest.request.title}</h5>
+              <p className="text-xs text-muted-foreground">{selectedChangeRequest.request.description}</p>
+              <p className="mt-1 text-xs text-muted-foreground">Status: {selectedChangeRequest.request.status} · Branch: {selectedChangeRequest.request.sourceBranchName}</p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-lg bg-muted/40 p-3"><p className="text-xs text-muted-foreground">Added nodes</p><p className="text-xl font-semibold">{selectedDiff.added.length}</p></div>
+              <div className="rounded-lg bg-muted/40 p-3"><p className="text-xs text-muted-foreground">Changed nodes</p><p className="text-xl font-semibold">{selectedDiff.changed.length}</p></div>
+              <div className="rounded-lg bg-muted/40 p-3"><p className="text-xs text-muted-foreground">Removed nodes</p><p className="text-xl font-semibold">{selectedDiff.removed.length}</p></div>
+            </div>
+            <div className="space-y-2 max-h-72 overflow-y-auto">
+              {selectedDiff.added.map((node) => <div key={String(node.id)} className="rounded-md border border-emerald-500/30 p-2 text-sm"><Badge className="mb-1" variant="outline">Added</Badge><p className="font-medium">{String(node.question_text ?? node.result_text ?? node.id)}</p></div>)}
+              {selectedDiff.changed.map((node) => <div key={String(node.id)} className="rounded-md border border-primary/30 p-2 text-sm"><Badge className="mb-1" variant="outline">Changed</Badge><p className="font-medium">{String(node.question_text ?? node.result_text ?? node.id)}</p></div>)}
+              {selectedDiff.removed.map((node) => <div key={String(node.id)} className="rounded-md border border-destructive/30 p-2 text-sm"><Badge className="mb-1" variant="outline">Removed</Badge><p className="font-medium">{String(node.question_text ?? node.result_text ?? node.id)}</p></div>)}
+            </div>
+            <div className="space-y-2">
+              <h6 className="text-sm font-semibold">Review discussion</h6>
+              {selectedChangeRequest.comments.map((comment) => (
+                <div key={comment.id} className="rounded-lg bg-muted/40 p-2 text-sm">
+                  <p>{comment.body}</p>
+                  {comment.nodeId && <p className="text-[11px] text-muted-foreground mt-1">Node: {comment.nodeId}</p>}
+                </div>
+              ))}
+              <textarea
+                value={reviewNote}
+                onChange={(event) => setReviewNote(event.target.value)}
+                rows={3}
+                maxLength={10000}
+                placeholder="Explain what should improve, ask for evidence, or provide an alternative direction…"
+                className="w-full rounded-lg border bg-background px-3 py-2 text-sm"
+              />
+              <Button size="sm" variant="outline" disabled={!reviewNote.trim() || reviewBusy} onClick={() => void handleReviewComment()}>
+                Add review comment
+              </Button>
+            </div>
+            {["open", "changes_requested", "conflicted"].includes(selectedChangeRequest.request.status) && (
+              <div className="flex flex-wrap gap-2 border-t pt-3">
+                <Button size="sm" variant="outline" disabled={reviewBusy} onClick={() => void handleChangeRequestDecision("changes_requested")}>
+                  Request changes
+                </Button>
+                <Button size="sm" variant="outline" disabled={reviewBusy} onClick={() => void handleChangeRequestDecision("rejected")}>
+                  Reject proposal
+                </Button>
+                <Button size="sm" disabled={reviewBusy || selectedChangeRequest.request.status === "conflicted"} onClick={() => void handleMergeChangeRequest()}>
+                  {reviewBusy ? "Working…" : "Approve & merge into main"}
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </div>
