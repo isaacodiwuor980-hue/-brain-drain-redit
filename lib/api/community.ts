@@ -46,7 +46,9 @@ export type BrainAccessPermission = "view" | "comment" | "contribute" | "review"
 export interface BrainAccessGrant {
   id: string;
   brainId: string;
-  collaboratorId: string;
+  expertId: string;
+  displayName?: string;
+  expertise?: string;
   permission: BrainAccessPermission;
   status: "active" | "revoked";
   expiresAt: string | null;
@@ -122,7 +124,7 @@ export const brainCollaborationApi = {
 
   /** Owner explicitly grants one collaborator a scoped permission. */
   grant: (brainId: string, input: {
-    collaboratorId: string;
+    expertId: string;
     permission: BrainAccessPermission;
     expiresAt?: string;
     operationId: string;
