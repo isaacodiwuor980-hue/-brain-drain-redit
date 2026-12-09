@@ -199,4 +199,248 @@ router.delete("/brains/:id/access-grants/:grantId", requireAuth, requireMappedId
   }
 });
 
+const OperationSchema = z.object({ operationId: UUID }).strict();
+const BranchSchema = z.object({ name: z.string().trim().min(1).max(80), operationId: UUID }).strict();
+const CommitSchema = z.object({
+  expectedHeadCommitId: UUID,
+  message: z.string().trim().min(1).max(500),
+  snapshot: z.record(z.unknown()),
+  operationId: UUID,
+}).strict();
+const ChangeRequestSchema = z.object({
+  branchId: UUID,
+  title: z.string().trim().min(1).max(160),
+  description: z.string().max(20000).optional(),
+  operationId: UUID,
+}).strict();
+const ReviewCommentSchema = z.object({
+  nodeId: z.string().trim().min(1).max(128).optional(),
+  body: z.string().trim().min(1).max(10000),
+  operationId: UUID,
+}).strict();
+const ReviewDecisionSchema = z.object({
+  decision: z.enum(["changes_requested", "rejected"]),
+  operationId: UUID,
+}).strict();
+
+router.post("/brains/:id/repository/init", requireAuth, requireMappedIdentity, requireRecentAuthentication, featureGate, async (req, res) => {
+  const brain = BrainId.safeParse(req.params.id);
+  const parsed = OperationSchema.safeParse(req.body);
+  if (!brain.success || !parsed.success) {
+    res.status(400).json({ error: "Invalid Brain repository initialization request." });
+    return;
+  }
+  if (!requireStorage(res)) return;
+  try {
+    const result = await supabase.rpc<unknown>("brain_collaboration_init_repository_v1", {
+      p_actor_id: req.mappedUserId!,
+      p_brain_id: brain.data,
+      p_operation_id: parsed.data.operationId,
+    });
+    res.status(200).json(result);
+  } catch (error) {
+    fail(res, error, "Brain repository could not be initialized.");
+  }
+});
+
+router.post("/brains/:id/branches", requireAuth, requireMappedIdentity, requireRecentAuthentication, featureGate, async (req, res) => {
+  const brain = BrainId.safeParse(req.params.id);
+  const parsed = BranchSchema.safeParse(req.body);
+  if (!brain.success || !parsed.success) {
+    res.status(400).json({ error: "Invalid Brain branch request." });
+    return;
+  }
+  if (!requireStorage(res)) return;
+  try {
+    const result = await supabase.rpc<unknown>("brain_collaboration_create_branch_v1", {
+      p_actor_id: req.mappedUserId!,
+      p_brain_id: brain.data,
+      p_name: parsed.data.name,
+      p_operation_id: parsed.data.operationId,
+    });
+    res.status(201).json(result);
+  } catch (error) {
+    fail(res, error, "Contributor branch could not be created.");
+  }
+});
+
+router.get("/brains/:id/branches/:branchId", requireAuth, requireMappedIdentity, featureGate, async (req, res) => {
+  const brain = BrainId.safeParse(req.params.id);
+  const branchId = UUID.safeParse(req.params.branchId);
+  if (!brain.success || !branchId.success) {
+    res.status(400).json({ error: "Invalid Brain branch identifier." });
+    return;
+  }
+  if (!requireStorage(res)) return;
+  try {
+    const result = await supabase.rpc<unknown>("brain_collaboration_read_branch_v1", {
+      p_actor_id: req.mappedUserId!,
+      p_brain_id: brain.data,
+      p_branch_id: branchId.data,
+    });
+    if (!result || typeof result !== "object" || Array.isArray(result)) {
+      res.status(404).json({ error: "Brain branch not found." });
+      return;
+    }
+    res.json(result);
+  } catch (error) {
+    fail(res, error, "Brain branch could not be loaded.");
+  }
+});
+
+router.post("/brains/:id/branches/:branchId/commits", requireAuth, requireMappedIdentity, requireRecentAuthentication, featureGate, async (req, res) => {
+  const brain = BrainId.safeParse(req.params.id);
+  const branchId = UUID.safeParse(req.params.branchId);
+  const parsed = CommitSchema.safeParse(req.body);
+  if (!brain.success || !branchId.success || !parsed.success) {
+    res.status(400).json({ error: "Invalid Brain commit request." });
+    return;
+  }
+  if (!requireStorage(res)) return;
+  try {
+    const result = await supabase.rpc<Record<string, unknown>>("brain_collaboration_append_commit_v1", {
+      p_actor_id: req.mappedUserId!,
+      p_brain_id: brain.data,
+      p_branch_id: branchId.data,
+      p_expected_head_commit_id: parsed.data.expectedHeadCommitId,
+      p_message: parsed.data.message,
+      p_snapshot: parsed.data.snapshot,
+      p_operation_id: parsed.data.operationId,
+    });
+    res.status(result.status === "conflict" ? 409 : 200).json(result);
+  } catch (error) {
+    fail(res, error, "Brain commit could not be saved.");
+  }
+});
+
+router.get("/brains/:id/change-requests", requireAuth, requireMappedIdentity, featureGate, async (req, res) => {
+  const brain = BrainId.safeParse(req.params.id);
+  if (!brain.success) {
+    res.status(400).json({ error: "Invalid Brain ID." });
+    return;
+  }
+  if (!requireStorage(res)) return;
+  try {
+    const result = await supabase.rpc<unknown>("brain_collaboration_list_change_requests_v1", {
+      p_actor_id: req.mappedUserId!,
+      p_brain_id: brain.data,
+    });
+    if (!Array.isArray(result)) {
+      res.status(502).json({ error: "Change request list unavailable." });
+      return;
+    }
+    res.json({ changeRequests: result });
+  } catch (error) {
+    fail(res, error, "Change requests could not be loaded.");
+  }
+});
+
+router.post("/brains/:id/change-requests", requireAuth, requireMappedIdentity, requireRecentAuthentication, featureGate, async (req, res) => {
+  const brain = BrainId.safeParse(req.params.id);
+  const parsed = ChangeRequestSchema.safeParse(req.body);
+  if (!brain.success || !parsed.success) {
+    res.status(400).json({ error: "Invalid change request." });
+    return;
+  }
+  if (!requireStorage(res)) return;
+  try {
+    const result = await supabase.rpc<unknown>("brain_collaboration_open_change_request_v1", {
+      p_actor_id: req.mappedUserId!,
+      p_brain_id: brain.data,
+      p_source_branch_id: parsed.data.branchId,
+      p_title: parsed.data.title,
+      p_description: parsed.data.description ?? "",
+      p_operation_id: parsed.data.operationId,
+    });
+    res.status(201).json(result);
+  } catch (error) {
+    fail(res, error, "Change request could not be opened.");
+  }
+});
+
+router.get("/change-requests/:changeRequestId", requireAuth, requireMappedIdentity, featureGate, async (req, res) => {
+  const changeRequestId = UUID.safeParse(req.params.changeRequestId);
+  if (!changeRequestId.success) {
+    res.status(400).json({ error: "Invalid change request identifier." });
+    return;
+  }
+  if (!requireStorage(res)) return;
+  try {
+    const result = await supabase.rpc<unknown>("brain_collaboration_get_change_request_v1", {
+      p_actor_id: req.mappedUserId!,
+      p_change_request_id: changeRequestId.data,
+    });
+    if (!result || typeof result !== "object" || Array.isArray(result)) {
+      res.status(404).json({ error: "Change request not found." });
+      return;
+    }
+    res.json(result);
+  } catch (error) {
+    fail(res, error, "Change request could not be loaded.");
+  }
+});
+
+router.post("/change-requests/:changeRequestId/comments", requireAuth, requireMappedIdentity, requireRecentAuthentication, featureGate, async (req, res) => {
+  const changeRequestId = UUID.safeParse(req.params.changeRequestId);
+  const parsed = ReviewCommentSchema.safeParse(req.body);
+  if (!changeRequestId.success || !parsed.success) {
+    res.status(400).json({ error: "Invalid review comment." });
+    return;
+  }
+  if (!requireStorage(res)) return;
+  try {
+    const result = await supabase.rpc<unknown>("brain_collaboration_review_comment_v1", {
+      p_actor_id: req.mappedUserId!,
+      p_change_request_id: changeRequestId.data,
+      p_node_id: parsed.data.nodeId ?? null,
+      p_body: parsed.data.body,
+      p_operation_id: parsed.data.operationId,
+    });
+    res.status(201).json(result);
+  } catch (error) {
+    fail(res, error, "Review comment could not be saved.");
+  }
+});
+
+router.post("/change-requests/:changeRequestId/review", requireAuth, requireMappedIdentity, requireRecentAuthentication, featureGate, async (req, res) => {
+  const changeRequestId = UUID.safeParse(req.params.changeRequestId);
+  const parsed = ReviewDecisionSchema.safeParse(req.body);
+  if (!changeRequestId.success || !parsed.success) {
+    res.status(400).json({ error: "Invalid change request review." });
+    return;
+  }
+  if (!requireStorage(res)) return;
+  try {
+    const result = await supabase.rpc<unknown>("brain_collaboration_review_change_request_v1", {
+      p_actor_id: req.mappedUserId!,
+      p_change_request_id: changeRequestId.data,
+      p_decision: parsed.data.decision,
+      p_operation_id: parsed.data.operationId,
+    });
+    res.json(result);
+  } catch (error) {
+    fail(res, error, "Change request review could not be recorded.");
+  }
+});
+
+router.post("/change-requests/:changeRequestId/merge", requireAuth, requireMappedIdentity, requireRecentAuthentication, featureGate, async (req, res) => {
+  const changeRequestId = UUID.safeParse(req.params.changeRequestId);
+  const parsed = OperationSchema.safeParse(req.body);
+  if (!changeRequestId.success || !parsed.success) {
+    res.status(400).json({ error: "Invalid change request merge." });
+    return;
+  }
+  if (!requireStorage(res)) return;
+  try {
+    const result = await supabase.rpc<Record<string, unknown>>("brain_collaboration_merge_change_request_v1", {
+      p_actor_id: req.mappedUserId!,
+      p_change_request_id: changeRequestId.data,
+      p_operation_id: parsed.data.operationId,
+    });
+    res.status(result.status === "conflicted" ? 409 : 200).json(result);
+  } catch (error) {
+    fail(res, error, "Change request could not be merged.");
+  }
+});
+
 export default router;
