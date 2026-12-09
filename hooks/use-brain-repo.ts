@@ -172,6 +172,22 @@ export function useBrainRepo(brainId: string) {
     if (branch.name === activeBranch) setActiveBranch(cleanName);
   }, [brainId, activeBranch]);
 
+  const setDefaultBranch = useCallback(async (name: string) => {
+    const allBranches = await idb.getAll<Branch>("branches");
+    const brainBranches = allBranches.filter((branch) => branch.brain_id === brainId);
+    const target = brainBranches.find((branch) => branch.name === name);
+    if (!target) throw new Error("Default branch not found in this Brain.");
+    const updatedBranches = brainBranches.map((branch) => ({
+      ...branch,
+      isMain: branch.id === target.id,
+    }));
+    for (const updated of updatedBranches) await idb.put("branches", updated);
+    setBranches((prev) => prev.map((branch) => {
+      const updated = updatedBranches.find((item) => item.id === branch.id);
+      return updated ?? branch;
+    }));
+  }, [brainId]);
+
   /**
    * Task 10: create a tag on a branch. Tags are stored on the branch's `tags`
    * array (e.g. "v1.0", "stable", "experiment"). Idempotent — adding a tag
@@ -189,5 +205,5 @@ export function useBrainRepo(brainId: string) {
     setBranches((prev) => prev.map((b) => (b.id === branchId ? updated : b)));
   }, []);
 
-  return { branches, versions, pullRequests, activeBranch, createBranch, switchBranch, deleteBranch, renameBranch, createTag };
+  return { branches, versions, pullRequests, activeBranch, createBranch, switchBranch, deleteBranch, renameBranch, setDefaultBranch, createTag };
 }
