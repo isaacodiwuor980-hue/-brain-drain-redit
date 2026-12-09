@@ -33,6 +33,33 @@ type ContributorWorkspace = {
   committedSnapshotJson: string;
 };
 
+function serializeContributionSnapshot(
+  brainId: string,
+  brain: BrainCollaborativeSnapshot["brain"],
+  nodes: EditableCollaboratorNode[],
+): BrainCollaborativeSnapshot {
+  return {
+    brain: {
+      id: brainId,
+      title: brain.title,
+      category: brain.category,
+      description: brain.description,
+      root_node_id: brain.root_node_id ?? null,
+    },
+    nodes: nodes.map((node) => ({
+      id: node.id,
+      brain_id: brainId,
+      node_type: node.node_type,
+      question_text: node.question_text ?? "",
+      result_text: node.result_text ?? "",
+      next_steps: node.next_steps ?? "",
+      ...(node.if_true_node_id ? { if_true_node_id: node.if_true_node_id } : {}),
+      ...(node.if_false_node_id ? { if_false_node_id: node.if_false_node_id } : {}),
+      ...(node.position ? { position: node.position } : {}),
+    })),
+  };
+}
+
 /** Public and explicitly shared Brain views; private local caches are never read here. */
 export function PublicBrainLibrary() {
   const [page, setPage] = useState(0);
@@ -70,20 +97,7 @@ export function PublicBrainLibrary() {
 
   const workingSnapshot: BrainCollaborativeSnapshot | null =
     selectedSharedId && draftBrain
-      ? {
-          brain: { ...draftBrain, id: selectedSharedId },
-          nodes: draftNodes.map((node) => ({
-            id: node.id,
-            brain_id: selectedSharedId,
-            node_type: node.node_type,
-            question_text: node.question_text ?? null,
-            result_text: node.result_text ?? null,
-            next_steps: node.next_steps ?? null,
-            if_true_node_id: node.if_true_node_id ?? null,
-            if_false_node_id: node.if_false_node_id ?? null,
-            ...(node.position ? { position: node.position } : {}),
-          })),
-        }
+      ? serializeContributionSnapshot(selectedSharedId, draftBrain, draftNodes)
       : null;
   const workingSnapshotJson = workingSnapshot ? JSON.stringify(workingSnapshot) : "";
   const hasUncommittedChanges = Boolean(workspace && workingSnapshotJson !== workspace.committedSnapshotJson);
@@ -200,7 +214,7 @@ export function PublicBrainLibrary() {
         branch: loaded.branch,
         headCommitId: loaded.commit.id,
         baseCommitId: loaded.branch.baseCommitId ?? loaded.commit.id,
-        committedSnapshotJson: JSON.stringify(snapshot),
+        committedSnapshotJson: JSON.stringify(serializeContributionSnapshot(selectedSharedId, snapshot.brain, nodes)),
       });
       setDraftBrain(snapshot.brain);
       setDraftNodes(nodes);
@@ -273,7 +287,7 @@ export function PublicBrainLibrary() {
         ...current,
         branch: saved.branch,
         headCommitId: saved.commit.id,
-        committedSnapshotJson: JSON.stringify(saved.commit.snapshot),
+        committedSnapshotJson: workingSnapshotJson,
       } : current);
       setProposalNotice("Your contribution is committed on its isolated branch. It is not part of the main Brain.");
     } catch (error) {
