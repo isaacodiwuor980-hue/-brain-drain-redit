@@ -8,6 +8,8 @@ import {
   brainCollaborationApi,
   type BrainCollaborativeSnapshot,
   type BrainCollaborationBranch,
+  type BrainChangeRequest,
+  type BrainChangeRequestDetail,
   type SharedBrainSummary,
   type CollaboratorBrainDetail,
 } from "@/lib/api/community";
@@ -85,6 +87,13 @@ export function PublicBrainLibrary() {
   const [workspace, setWorkspace] = useState<ContributorWorkspace | null>(null);
   const [availableBranches, setAvailableBranches] = useState<BrainCollaborationBranch[]>([]);
   const [branchListError, setBranchListError] = useState<string | null>(null);
+  const [sharedChangeRequests, setSharedChangeRequests] = useState<Result<BrainChangeRequest[]> | null>(null);
+  const [selectedChangeRequestId, setSelectedChangeRequestId] = useState<string | null>(null);
+  const [selectedChangeRequest, setSelectedChangeRequest] = useState<Result<BrainChangeRequestDetail> | null>(null);
+  const [reviewCommentBody, setReviewCommentBody] = useState("");
+  const [reviewCommentNodeId, setReviewCommentNodeId] = useState("");
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
   const [draftBrain, setDraftBrain] = useState<BrainCollaborativeSnapshot["brain"] | null>(null);
   const [draftNodes, setDraftNodes] = useState<EditableCollaboratorNode[]>([]);
   const [commitMessage, setCommitMessage] = useState("Improve Brain reasoning");
@@ -103,6 +112,10 @@ export function PublicBrainLibrary() {
   const visibleSharedItems = sharedItems?.key === sharedKey ? sharedItems.value : undefined;
   const sharedDetailKey = `${selectedSharedId}:${network.generation}`;
   const visibleSharedDetail = sharedDetail?.key === sharedDetailKey ? sharedDetail.value : undefined;
+  const sharedRequestsKey = `${selectedSharedId}:${visibleSharedDetail?.access.permission ?? "none"}:${sharedRefresh}:${network.generation}`;
+  const visibleSharedRequests = sharedChangeRequests?.key === sharedRequestsKey ? sharedChangeRequests.value : undefined;
+  const selectedChangeRequestKey = `${selectedSharedId}:${selectedChangeRequestId}:${network.generation}`;
+  const visibleSelectedChangeRequest = selectedChangeRequest?.key === selectedChangeRequestKey ? selectedChangeRequest.value : undefined;
 
   const workingSnapshot: BrainCollaborativeSnapshot | null =
     selectedSharedId && draftBrain
@@ -184,6 +197,39 @@ export function PublicBrainLibrary() {
   }, [selectedSharedId, visibleSharedDetail?.access.permission, network.online, sharedRefresh]);
 
   useEffect(() => {
+    const permission = visibleSharedDetail?.access.permission;
+    if (!selectedSharedId || !network.online || !permission || !["comment", "contribute", "review"].includes(permission)) return;
+    let active = true;
+    void brainCollaborationApi.listChangeRequests(selectedSharedId)
+      .then(result => {
+        if (!active) return;
+        setSharedChangeRequests({ key: sharedRequestsKey, value: result.changeRequests });
+      })
+      .catch(() => {
+        if (!active) return;
+        setSharedChangeRequests({ key: sharedRequestsKey, value: null });
+      });
+    return () => { active = false; };
+  }, [selectedSharedId, visibleSharedDetail?.access.permission, sharedRequestsKey, network.online]);
+
+  useEffect(() => {
+    if (!selectedSharedId || !selectedChangeRequestId || !network.online || !user) return;
+    let active = true;
+    void brainCollaborationApi.getChangeRequest(selectedChangeRequestId)
+      .then(result => {
+        if (!active) return;
+        if (result.request.id !== selectedChangeRequestId || !result.proposedSnapshot?.brain || !Array.isArray(result.proposedSnapshot.nodes)) {
+          throw new Error("Unverified Brain change request detail");
+        }
+        setSelectedChangeRequest({ key: selectedChangeRequestKey, value: result });
+      })
+      .catch(() => {
+        if (active) setSelectedChangeRequest({ key: selectedChangeRequestKey, value: null });
+      });
+    return () => { active = false; };
+  }, [selectedSharedId, selectedChangeRequestId, selectedChangeRequestKey, network.online, user]);
+
+  useEffect(() => {
     if (!selected || !network.online) return;
     const controller = new AbortController();
     let active = true;
@@ -203,6 +249,11 @@ export function PublicBrainLibrary() {
     setDraftNodes([]);
     setCollaborationError(null);
     setProposalNotice(null);
+    setSelectedChangeRequestId(null);
+    setSelectedChangeRequest(null);
+    setReviewCommentBody("");
+    setReviewCommentNodeId("");
+    setReviewError(null);
   };
 
   const openContributorBranch = async (brainId: string, branchId: string) => {
@@ -314,6 +365,45 @@ export function PublicBrainLibrary() {
       : current);
   };
 
+  const openReviewRequest = async (changeRequestId: string) => {
+    if (!network.online || reviewBusy) return;
+    setSelectedChangeRequest(null);
+    setSelectedChangeRequestId(changeRequestId);
+    setReviewError(null);
+    try {
+      const result = await brainCollaborationApi.getChangeRequest(changeRequestId);
+      if (result.request.id !== changeRequestId || !Array.isArray(result.proposedSnapshot.nodes)) {
+        throw new Error("The server returned an invalid proposal.");
+      }
+      const key = `${selectedSharedId}:${changeRequestId}:${network.generation}`;
+      setSelectedChangeRequest({ key, value: result });
+    } catch (error) {
+      setReviewError(error instanceof Error ? error.message : "The proposal could not be loaded.");
+    }
+  };
+
+  const submitReviewComment = async () => {
+    if (!selectedChangeRequestId || !reviewCommentBody.trim() || reviewBusy || !network.online) return;
+    setReviewBusy(true);
+    setReviewError(null);
+    try {
+      await brainCollaborationApi.addReviewComment(selectedChangeRequestId, {
+        ...(reviewCommentNodeId ? { nodeId: reviewCommentNodeId } : {}),
+        body: reviewCommentBody.trim(),
+        operationId: crypto.randomUUID(),
+      });
+      const refreshed = await brainCollaborationApi.getChangeRequest(selectedChangeRequestId);
+      const key = `${selectedSharedId}:${selectedChangeRequestId}:${network.generation}`;
+      setSelectedChangeRequest({ key, value: refreshed });
+      setReviewCommentBody("");
+      setProposalNotice("Your contextual feedback was saved for the Brain owner and contributor.");
+    } catch (error) {
+      setReviewError(error instanceof Error ? error.message : "Your feedback could not be saved.");
+    } finally {
+      setReviewBusy(false);
+    }
+  };
+
   const saveContributionCommit = async () => {
     if (!workspace || !workingSnapshot || collaborationBusy || !hasUncommittedChanges || !network.online) return;
     setCollaborationBusy(true);
@@ -412,6 +502,86 @@ export function PublicBrainLibrary() {
             </div>
           )}
           {branchListError && <p role="status" className="text-xs text-muted-foreground">{branchListError}</p>}
+          {!workspace && ["comment", "contribute", "review"].includes(visibleSharedDetail.access.permission) && (
+            <section aria-label="Brain proposal review" className="rounded-xl border p-4 space-y-3">
+              <div>
+                <h4 className="font-semibold">Ideas, proposals and expert feedback</h4>
+                <p className="text-sm text-muted-foreground">Inspect submitted improvements, compare the proposed Brain with its saved context, and leave focused comments. Only the owner can approve or merge into main.</p>
+              </div>
+              {visibleSharedRequests === undefined && <p role="status" className="text-xs text-muted-foreground">Loading proposals…</p>}
+              {visibleSharedRequests === null && <p role="status" className="text-xs text-muted-foreground">Proposal review is unavailable right now.</p>}
+              {Array.isArray(visibleSharedRequests) && visibleSharedRequests.length === 0 && <p className="text-sm text-muted-foreground">No proposals have been submitted for this Brain yet.</p>}
+              {Array.isArray(visibleSharedRequests) && visibleSharedRequests.length > 0 && (
+                <div className="space-y-2">
+                  {visibleSharedRequests.map((request) => (
+                    <button
+                      key={request.id}
+                      type="button"
+                      onClick={() => void openReviewRequest(request.id)}
+                      className={`w-full rounded-lg border p-3 text-left space-y-1 hover:bg-muted/30 ${selectedChangeRequestId === request.id ? "border-primary bg-primary/5" : ""}`}
+                    >
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="font-medium text-sm">{request.title}</span>
+                        <span className="text-[11px] uppercase text-muted-foreground">{request.status}</span>
+                      </span>
+                      <span className="block text-xs text-muted-foreground line-clamp-2">{request.description}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {selectedChangeRequestId && visibleSelectedChangeRequest === undefined && <p role="status" className="text-xs text-muted-foreground">Loading proposal details…</p>}
+              {selectedChangeRequestId && visibleSelectedChangeRequest === null && <p role="alert" className="text-xs text-muted-foreground">This proposal is unavailable or your access has changed.</p>}
+              {visibleSelectedChangeRequest && (
+                <div className="space-y-3 border-t pt-3">
+                  <div>
+                    <h5 className="font-medium">{visibleSelectedChangeRequest.request.title}</h5>
+                    <p className="text-sm text-muted-foreground">{visibleSelectedChangeRequest.request.description}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">Status: {visibleSelectedChangeRequest.request.status} · Submitted {new Date(visibleSelectedChangeRequest.request.createdAt).toLocaleString()}</p>
+                  </div>
+                  <div className="space-y-2">
+                    <h6 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Proposed Brain content</h6>
+                    {visibleSelectedChangeRequest.proposedSnapshot.nodes.map((raw, index) => {
+                      const node = raw as Record<string, unknown>;
+                      return (
+                        <article key={String(node.id ?? index)} className="rounded-lg border p-2 space-y-1">
+                          <p className="text-[11px] uppercase text-muted-foreground">{String(node.node_type ?? "node")}</p>
+                          {typeof node.question_text === "string" && <p className="text-sm font-medium">{node.question_text}</p>}
+                          {typeof node.result_text === "string" && <p className="text-sm">{node.result_text}</p>}
+                          {typeof node.next_steps === "string" && <p className="text-xs text-muted-foreground">{node.next_steps}</p>}
+                        </article>
+                      );
+                    })}
+                  </div>
+                  <div className="space-y-2">
+                    <h6 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Discussion</h6>
+                    {visibleSelectedChangeRequest.comments.map((comment) => (
+                      <article key={comment.id} className="rounded-lg bg-muted/30 p-2 space-y-1">
+                        <p className="text-sm">{comment.body}</p>
+                        <p className="text-[11px] text-muted-foreground">{new Date(comment.createdAt).toLocaleString()}{comment.nodeId ? ` · node ${comment.nodeId}` : ""}</p>
+                      </article>
+                    ))}
+                    {visibleSelectedChangeRequest.comments.length === 0 && <p className="text-xs text-muted-foreground">No discussion yet. Ask a question, point out a gap or offer an alternative.</p>}
+                    <label className="block text-xs font-medium" htmlFor="shared-review-node">Attach feedback to a node (optional)</label>
+                    <select id="shared-review-node" className="w-full rounded-md border bg-background p-2 text-sm" value={reviewCommentNodeId} onChange={(event) => setReviewCommentNodeId(event.target.value)}>
+                      <option value="">General proposal feedback</option>
+                      {visibleSelectedChangeRequest.proposedSnapshot.nodes.map((raw, index) => {
+                        const node = raw as Record<string, unknown>;
+                        const label = typeof node.question_text === "string" && node.question_text
+                          ? node.question_text
+                          : typeof node.result_text === "string" && node.result_text ? node.result_text : `Node ${index + 1}`;
+                        return <option key={String(node.id ?? index)} value={String(node.id ?? "")}>{label}</option>;
+                      })}
+                    </select>
+                    <Textarea rows={3} value={reviewCommentBody} onChange={(event) => setReviewCommentBody(event.target.value)} placeholder="Suggest missing evidence, a clearer path, an alternative or an unresolved question…" maxLength={10000} />
+                    <Button size="sm" variant="outline" onClick={() => void submitReviewComment()} disabled={reviewBusy || !network.online || !reviewCommentBody.trim()}>
+                      {reviewBusy ? "Saving feedback…" : "Send contextual feedback"}
+                    </Button>
+                  </div>
+                </div>
+              )}
+              {reviewError && <p role="alert" className="text-xs text-destructive">{reviewError}</p>}
+            </section>
+          )}
           {!workspace && visibleSharedDetail.access.permission === "contribute" && (
             <div className="rounded-xl border p-4 space-y-3">
               <div>
