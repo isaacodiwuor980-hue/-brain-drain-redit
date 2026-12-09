@@ -48,7 +48,7 @@ import { SupabaseError } from "../lib/supabase";
 import router from "./brain-collaboration";
 
 const ownerId = "00000000-0000-4000-8000-000000000001";
-const expertId = "00000000-0000-4000-8000-000000000002";
+const expertId = "20000000-0000-4000-8000-000000000001";
 let server: Server;
 let base: string;
 
@@ -135,13 +135,13 @@ describe("Brain collaboration access API", () => {
     const self = await fetch(`${base}/api/brains/${brainId}/access-grants`, {
       method: "POST",
       headers: { ...auth("owner"), "content-type": "application/json" },
-      body: JSON.stringify({ collaboratorId: ownerId, permission: "view", operationId }),
+      body: JSON.stringify({ expertId: ownerId, permission: "view", operationId }),
     });
     expect(self.status).toBe(400);
     const invalidPermission = await fetch(`${base}/api/brains/${brainId}/access-grants`, {
       method: "POST",
       headers: { ...auth("owner"), "content-type": "application/json" },
-      body: JSON.stringify({ collaboratorId: expertId, permission: "admin", operationId }),
+      body: JSON.stringify({ expertId, permission: "admin", operationId }),
     });
     expect(invalidPermission.status).toBe(400);
     expect(state.supabase.rpc).not.toHaveBeenCalled();
@@ -153,7 +153,7 @@ describe("Brain collaboration access API", () => {
       method: "POST",
       headers: { ...auth("owner"), "content-type": "application/json" },
       body: JSON.stringify({
-        collaboratorId: expertId,
+        expertId,
         permission: "contribute",
         operationId,
        }),
@@ -162,7 +162,7 @@ describe("Brain collaboration access API", () => {
     expect(state.supabase.rpc).toHaveBeenCalledWith("brain_collaboration_set_grant_v1", {
       p_actor_id: ownerId,
       p_brain_id: brainId,
-      p_collaborator_id: expertId,
+      p_expert_id: expertId,
       p_permission: "contribute",
       p_expires_at: null,
       p_operation_id: operationId,
@@ -173,7 +173,7 @@ describe("Brain collaboration access API", () => {
     const response = await fetch(`${base}/api/brains/${brainId}/access-grants`, {
       method: "POST",
       headers: { ...auth("owner"), "x-test-auth-time": String(Math.floor(Date.now() / 1000) - 600), "content-type": "application/json" },
-      body: JSON.stringify({ collaboratorId: expertId, permission: "view", operationId }),
+      body: JSON.stringify({ expertId, permission: "view", operationId }),
     });
     expect(response.status).toBe(403);
     expect(state.supabase.rpc).not.toHaveBeenCalled();
