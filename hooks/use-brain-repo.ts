@@ -69,16 +69,12 @@ export function useBrainRepo(brainId: string) {
   }, [brainId]);
 
   /**
-   * Task 11: createBranch = FORK, not a blank brain.
+   * Create a device-local fork of the current default branch.
    *
-   * Previously this created an empty branch record with no nodes — editing on
-   * the new branch would modify the main brain's shared node set. Now it:
-   *   1. Creates the branch record (with parent_version_id lineage).
-   *   2. Snapshots ALL main-branch nodes into per-branch copies with
-   *      branch_id=<new branch id> + forked_from_node_id=<original node id>.
-   *   3. Remaps if_true_node_id / if_false_node_id to the new forked node IDs
-   *      so the forked brain is self-consistent.
-   * Edits on the fork don't affect main until a PR merges them back.
+   * The fork stores independent node copies and remaps graph edges. It is
+   * not yet a branch-aware editor or a shared expert collaboration workflow:
+   * branch-specific editing, durable commits, review and merge still require
+   * the repository/editor integration and server-backed collaboration API.
    */
   const createBranch = useCallback(async (name: string) => {
     if (!brainId) throw new Error("A Brain must be selected before creating a branch.");
@@ -99,7 +95,7 @@ export function useBrainRepo(brainId: string) {
       name: cleanName,
       isMain: false,
       created_at: Date.now(),
-      parent_version_id: baseBranch?.id ?? "main", // lineage: forked from the current default branch
+      ...(baseBranch ? { parent_branch_id: baseBranch.id } : {}),
     };
     // Fork nodes from the current default branch. Legacy main nodes may have
     // no branch_id or the literal "main"; newer local branches use their ID.
