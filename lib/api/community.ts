@@ -68,6 +68,7 @@ export interface SharedBrainSummary {
   };
   grant: {
     id: string;
+    expertId: string;
     permission: BrainAccessPermission;
     expiresAt: string | null;
   };
@@ -101,6 +102,7 @@ export interface CollaboratorBrainDetail {
   access: {
     permission: BrainAccessPermission;
     grant_id: string;
+    expert_id: string;
     expires_at: string | null;
   };
   source: "supabase";
