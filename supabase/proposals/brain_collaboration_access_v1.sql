@@ -17,6 +17,9 @@ BEGIN
   IF to_regclass('public.server_feature_flags') IS NULL THEN
     RAISE EXCEPTION 'Brain collaboration requires public.server_feature_flags';
   END IF;
+  IF to_regclass('public.experts') IS NULL THEN
+    RAISE EXCEPTION 'Brain collaboration requires the verified public.experts directory';
+  END IF;
   IF NOT EXISTS (
     SELECT 1 FROM information_schema.columns
     WHERE table_schema='public' AND table_name='brains' AND column_name='id' AND data_type='text'
@@ -29,8 +32,16 @@ BEGIN
   ) OR NOT EXISTS (
     SELECT 1 FROM information_schema.columns
     WHERE table_schema='public' AND table_name='brain_nodes' AND column_name='brain_id' AND data_type='text'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='experts' AND column_name='id' AND data_type='uuid'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='experts' AND column_name='user_id' AND data_type='uuid'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='experts' AND column_name='credential_status'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='experts' AND column_name='is_public' AND data_type='boolean'
   ) THEN
-    RAISE EXCEPTION 'Brain collaboration schema preconditions do not match the reviewed text-ID model';
+    RAISE EXCEPTION 'Brain collaboration schema preconditions do not match the reviewed Brain and expert directory model';
   END IF;
 END $$;
 
@@ -38,6 +49,7 @@ CREATE TABLE public.brain_collaboration_grants (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   brain_id text NOT NULL REFERENCES public.brains(id) ON DELETE CASCADE,
   owner_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  expert_id uuid NOT NULL REFERENCES public.experts(id) ON DELETE CASCADE,
   collaborator_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   permission text NOT NULL CHECK (permission IN ('view', 'comment', 'contribute', 'review')),
   status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'revoked')),
@@ -50,7 +62,7 @@ CREATE TABLE public.brain_collaboration_grants (
     (status = 'active' AND revoked_at IS NULL) OR
     (status = 'revoked' AND revoked_at IS NOT NULL)
   ),
-  CONSTRAINT brain_collaboration_one_grant_per_pair UNIQUE (brain_id, collaborator_id)
+  CONSTRAINT brain_collaboration_one_grant_per_expert UNIQUE (brain_id, expert_id)
 );
 
 CREATE INDEX brain_collaboration_active_by_collaborator
@@ -64,6 +76,7 @@ CREATE TABLE public.brain_collaboration_events (
   brain_id text NOT NULL REFERENCES public.brains(id) ON DELETE CASCADE,
   grant_id uuid REFERENCES public.brain_collaboration_grants(id) ON DELETE SET NULL,
   actor_id uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  expert_id uuid REFERENCES public.experts(id) ON DELETE SET NULL,
   collaborator_id uuid REFERENCES auth.users(id) ON DELETE SET NULL,
   action text NOT NULL CHECK (action IN ('granted', 'updated', 'revoked')),
   permission text CHECK (permission IS NULL OR permission IN ('view', 'comment', 'contribute', 'review')),
@@ -97,7 +110,7 @@ REVOKE ALL ON TABLE public.brain_collaboration_operation_receipts FROM PUBLIC, a
 CREATE OR REPLACE FUNCTION public.brain_collaboration_set_grant_v1(
   p_actor_id uuid,
   p_brain_id text,
-  p_collaborator_id uuid,
+  p_expert_id uuid,
   p_permission text,
   p_expires_at timestamptz,
   p_operation_id uuid
@@ -109,6 +122,7 @@ SET search_path = pg_catalog, public
 AS $$
 DECLARE
   v_owner uuid;
+  v_collaborator_id uuid;
   v_grant public.brain_collaboration_grants%rowtype;
   v_previous_status text;
   v_action text;
@@ -117,9 +131,8 @@ DECLARE
   v_result jsonb;
 BEGIN
   IF p_actor_id IS NULL OR p_brain_id IS NULL OR p_brain_id = '' OR
-     p_collaborator_id IS NULL OR p_operation_id IS NULL OR
+     p_expert_id IS NULL OR p_operation_id IS NULL OR
      p_permission IS NULL OR p_permission NOT IN ('view', 'comment', 'contribute', 'review') OR
-     p_actor_id = p_collaborator_id OR
      (p_expires_at IS NOT NULL AND p_expires_at <= now()) THEN
     RAISE EXCEPTION 'Invalid Brain collaboration grant' USING ERRCODE = '22023';
   END IF;
@@ -137,8 +150,21 @@ BEGIN
     RAISE EXCEPTION 'Only the Brain owner can grant access' USING ERRCODE = '42501';
   END IF;
 
+  SELECT user_id INTO v_collaborator_id
+  FROM public.experts
+  WHERE id = p_expert_id
+    AND credential_status = 'verified'
+    AND is_public IS TRUE
+    AND user_id IS NOT NULL;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Verified expert not found' USING ERRCODE = 'P0002';
+  END IF;
+  IF p_actor_id = v_collaborator_id THEN
+    RAISE EXCEPTION 'You cannot grant Brain access to yourself' USING ERRCODE = '22023';
+  END IF;
+
   PERFORM pg_advisory_xact_lock(hashtextextended(p_actor_id::text || ':' || p_operation_id::text, 0));
-  v_fingerprint := md5(concat_ws('|', 'set_grant', p_brain_id, p_collaborator_id::text, p_permission, coalesce(p_expires_at::text, 'never')));
+  v_fingerprint := md5(concat_ws('|', 'set_grant', p_brain_id, p_expert_id::text, p_permission, coalesce(p_expires_at::text, 'never')));
   SELECT * INTO v_receipt
   FROM public.brain_collaboration_operation_receipts
   WHERE actor_id = p_actor_id AND operation_id = p_operation_id;
@@ -151,19 +177,20 @@ BEGIN
 
   SELECT status INTO v_previous_status
   FROM public.brain_collaboration_grants
-  WHERE brain_id = p_brain_id AND collaborator_id = p_collaborator_id
+  WHERE brain_id = p_brain_id AND expert_id = p_expert_id
   FOR UPDATE;
 
   INSERT INTO public.brain_collaboration_grants (
-    brain_id, owner_id, collaborator_id, permission, status, expires_at,
+    brain_id, owner_id, expert_id, collaborator_id, permission, status, expires_at,
     created_at, updated_at, revoked_at
   )
   VALUES (
-    p_brain_id, p_actor_id, p_collaborator_id, p_permission, 'active',
+    p_brain_id, p_actor_id, p_expert_id, v_collaborator_id, p_permission, 'active',
     p_expires_at, now(), now(), NULL
   )
-  ON CONFLICT (brain_id, collaborator_id) DO UPDATE SET
+  ON CONFLICT (brain_id, expert_id) DO UPDATE SET
     owner_id = EXCLUDED.owner_id,
+    collaborator_id = EXCLUDED.collaborator_id,
     permission = EXCLUDED.permission,
     status = 'active',
     expires_at = EXCLUDED.expires_at,
@@ -178,16 +205,16 @@ BEGIN
   END;
 
   INSERT INTO public.brain_collaboration_events (
-    brain_id, grant_id, actor_id, collaborator_id, action, permission
+    brain_id, grant_id, actor_id, expert_id, collaborator_id, action, permission
   ) VALUES (
-    p_brain_id, v_grant.id, p_actor_id, p_collaborator_id, v_action, p_permission
+    p_brain_id, v_grant.id, p_actor_id, p_expert_id, v_collaborator_id, v_action, p_permission
   );
 
   v_result := jsonb_build_object(
     'grant', jsonb_build_object(
       'id', v_grant.id,
       'brainId', v_grant.brain_id,
-      'collaboratorId', v_grant.collaborator_id,
+      'expertId', v_grant.expert_id,
       'permission', v_grant.permission,
       'status', v_grant.status,
       'expiresAt', v_grant.expires_at,
@@ -315,7 +342,9 @@ BEGIN
   SELECT coalesce(jsonb_agg(jsonb_build_object(
     'id', g.id,
     'brainId', g.brain_id,
-    'collaboratorId', g.collaborator_id,
+    'expertId', g.expert_id,
+    'displayName', e.display_name,
+    'expertise', e.expertise,
     'permission', g.permission,
     'status', g.status,
     'expiresAt', g.expires_at,
@@ -325,6 +354,7 @@ BEGIN
   ) ORDER BY g.updated_at DESC), '[]'::jsonb)
   INTO v_result
   FROM public.brain_collaboration_grants g
+  JOIN public.experts e ON e.id = g.expert_id
   WHERE g.brain_id = p_brain_id AND g.owner_id = p_actor_id;
   RETURN v_result;
 END;
@@ -353,6 +383,7 @@ BEGIN
     ),
     'grant', jsonb_build_object(
       'id', g.id,
+      'expertId', g.expert_id,
       'permission', g.permission,
       'expiresAt', g.expires_at
     )
@@ -437,6 +468,7 @@ BEGIN
     'access', jsonb_build_object(
       'permission', v_grant.permission,
       'grant_id', v_grant.id,
+      'expert_id', v_grant.expert_id,
       'expires_at', v_grant.expires_at
     )
   ) INTO v_result
