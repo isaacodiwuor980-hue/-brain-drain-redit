@@ -128,7 +128,7 @@ describe("Brain collaboration access grants (synthetic PostgreSQL)", () => {
       },
       replayed: false,
     });
-    await expect(setGrant(stranger, collaborator, "view", "10000000-0000-4000-8000-000000000003")).rejects.toMatchObject({ code: "42501" });
+    await expect(setGrant(stranger, expertId, "view", "10000000-0000-4000-8000-000000000003")).rejects.toMatchObject({ code: "42501" });
     await expect(setGrant(owner, ownerExpertId, "view", "10000000-0000-4000-8000-000000000004")).rejects.toMatchObject({ code: "22023" });
   });
 
@@ -150,7 +150,7 @@ describe("Brain collaboration access grants (synthetic PostgreSQL)", () => {
 
   it("rejects reusing an operation ID for a different permission", async () => {
     await setGrant(owner, expertId, "view", grantOperation);
-    await expect(setGrant(owner, collaborator, "contribute", grantOperation)).rejects.toMatchObject({ code: "22023" });
+    await expect(setGrant(owner, expertId, "contribute", grantOperation)).rejects.toMatchObject({ code: "22023" });
   });
 
   it("lets the owner inspect grants but prevents a collaborator or stranger from listing them", async () => {
@@ -168,7 +168,7 @@ describe("Brain collaboration access grants (synthetic PostgreSQL)", () => {
   });
 
   it("lists only active, unexpired Brains shared with the collaborator", async () => {
-    await setGrant(owner, collaborator, "view", grantOperation);
+    await setGrant(owner, expertId, "view", grantOperation);
     const result = await asService<{ result: Array<Record<string, unknown>> }>(
       "SELECT public.brain_collaboration_list_shared_v1($1::uuid) AS result",
       [collaborator],
@@ -208,7 +208,7 @@ describe("Brain collaboration access grants (synthetic PostgreSQL)", () => {
       "SELECT public.brain_collaboration_read_detail_v1($1::uuid,$2::text)",
       [stranger, brainId],
     )).rejects.toMatchObject({ code: "42501" });
-    await setGrant(owner, collaborator, "view", grantOperation);
+    await setGrant(owner, expertId, "view", grantOperation);
     await db.query(
       "UPDATE public.brain_collaboration_grants SET expires_at = now() - interval '1 second' WHERE brain_id = $1",
       [brainId],
@@ -220,7 +220,7 @@ describe("Brain collaboration access grants (synthetic PostgreSQL)", () => {
   });
 
   it("revokes access immediately and makes retries idempotent", async () => {
-    const grant = await setGrant(owner, collaborator, "view", grantOperation);
+    const grant = await setGrant(owner, expertId, "view", grantOperation);
     const grantId = (grant.rows[0].result.grant as Record<string, unknown>).id as string;
     const first = await revokeGrant(owner, grantId);
     const replay = await revokeGrant(owner, grantId);
