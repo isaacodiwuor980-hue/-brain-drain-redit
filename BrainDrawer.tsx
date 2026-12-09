@@ -13,6 +13,7 @@ import { trackEvent } from "@/lib/analytics";
 import { format } from "date-fns";
 import { buildShareUrl, SHARE_URL_WARN_LENGTH } from "@/lib/share-link";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/components/auth/AuthContext";
 import { useBrainRepo } from "@/hooks/use-brain-repo";
 import { BrainChatRuntime } from "./runtime/BrainChatRuntime";
 import { BranchManagerSidebar } from "./BranchManagerSidebar";
