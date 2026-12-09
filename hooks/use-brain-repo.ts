@@ -87,9 +87,11 @@ export function useBrainRepo(brainId: string) {
       throw new Error("Branch names must contain 1–80 characters.");
     }
     const allBranches = await idb.getAll<Branch>("branches");
-    if (allBranches.some((branch) => branch.brain_id === brainId && branch.name.toLowerCase() === cleanName.toLowerCase())) {
+    const brainBranches = allBranches.filter((branch) => branch.brain_id === brainId);
+    if (brainBranches.some((branch) => branch.name.toLowerCase() === cleanName.toLowerCase())) {
       throw new Error("A branch with that name already exists in this Brain.");
     }
+    const baseBranch = brainBranches.find((branch) => branch.isMain) ?? brainBranches.find((branch) => branch.name === "main");
     const newBranchId = crypto.randomUUID();
     const newBranch: Branch = {
       id: newBranchId,
@@ -97,33 +99,35 @@ export function useBrainRepo(brainId: string) {
       name: cleanName,
       isMain: false,
       created_at: Date.now(),
-      parent_version_id: "main", // lineage: forked from main
+      parent_version_id: baseBranch?.id ?? "main", // lineage: forked from the current default branch
     };
-    await idb.put("branches", newBranch);
-
-    // Fork all main-branch nodes (branch_id undefined or "main") into copies.
+    // Fork nodes from the current default branch. Legacy main nodes may have
+    // no branch_id or the literal "main"; newer local branches use their ID.
     const allNodes = await idb.getAllByIndex<import("@/lib/types").Node>("nodes", "brain_id", brainId);
-    const mainNodes = allNodes.filter((n) => !n.branch_id || n.branch_id === "main");
+    const baseNodes = allNodes.filter((node) =>
+      baseBranch
+        ? node.branch_id === baseBranch.id ||
+          node.branch_id === baseBranch.name ||
+          (!node.branch_id && baseBranch.isMain === true)
+        : !node.branch_id || node.branch_id === "main"
+    );
 
     // Map old node id → new forked node id so we can remap edges.
     const idMap = new Map<string, string>();
-    for (const n of mainNodes) {
-      idMap.set(n.id, crypto.randomUUID());
+    for (const node of baseNodes) {
+      idMap.set(node.id, crypto.randomUUID());
     }
 
-    const forkedNodes: import("@/lib/types").Node[] = mainNodes.map((n) => ({
-      ...n,
-      id: idMap.get(n.id)!,
+    const forkedNodes: import("@/lib/types").Node[] = baseNodes.map((node) => ({
+      ...node,
+      id: idMap.get(node.id)!,
       branch_id: newBranchId,
-      forked_from_node_id: n.id,
-      if_true_node_id: n.if_true_node_id ? (idMap.get(n.if_true_node_id) ?? null) : null,
-      if_false_node_id: n.if_false_node_id ? (idMap.get(n.if_false_node_id) ?? null) : null,
+      forked_from_node_id: node.id,
+      if_true_node_id: node.if_true_node_id ? (idMap.get(node.if_true_node_id) ?? null) : null,
+      if_false_node_id: node.if_false_node_id ? (idMap.get(node.if_false_node_id) ?? null) : null,
     }));
 
-    if (forkedNodes.length > 0) {
-      await idb.putAll("nodes", forkedNodes);
-    }
-
+    await idb.saveLocalBrainBranch(newBranch, forkedNodes);
     setBranches((prev) => [...prev, newBranch]);
   }, [brainId]);
 
@@ -137,18 +141,8 @@ export function useBrainRepo(brainId: string) {
   }, [branches]);
 
   const deleteBranch = useCallback(async (id: string) => {
-    const branch = await idb.get<Branch>("branches", id);
-    if (!branch || branch.brain_id !== brainId) return;
-    if (branch.isMain || branch.name === activeBranch) {
-      throw new Error("The default or active branch cannot be deleted.");
-    }
-    const branchNodes = await idb.getAllByIndex<import("@/lib/types").Node>("nodes", "brain_id", brainId);
-    const ownedNodes = branchNodes.filter((node) => node.branch_id === id);
-    // Delete only this branch's copied nodes. Main-branch nodes and other
-    // branches are never touched.
-    for (const node of ownedNodes) await idb.delete("nodes", node.id);
-    await idb.delete("branches", id);
-    setBranches((prev) => prev.filter((b) => b.id !== id));
+    await idb.deleteLocalBrainBranch(id, brainId, activeBranch);
+    setBranches((prev) => prev.filter((branch) => branch.id !== id));
   }, [brainId, activeBranch]);
 
   const renameBranch = useCallback(async (id: string, name: string) => {
@@ -156,36 +150,20 @@ export function useBrainRepo(brainId: string) {
     if (!cleanName || cleanName.length > 80) {
       throw new Error("Branch names must contain 1–80 characters.");
     }
-    const branch = await idb.get<Branch>("branches", id);
+    const branch = branches.find((item) => item.id === id);
     if (!branch || branch.brain_id !== brainId) throw new Error("Branch not found.");
-    const allBranches = await idb.getAll<Branch>("branches");
-    if (allBranches.some((other) =>
-      other.brain_id === brainId &&
-      other.id !== id &&
-      other.name.toLowerCase() === cleanName.toLowerCase()
-    )) {
-      throw new Error("A branch with that name already exists in this Brain.");
-    }
+    await idb.renameLocalBrainBranch(id, brainId, cleanName);
     const updated = { ...branch, name: cleanName };
-    await idb.put("branches", updated);
     setBranches((prev) => prev.map((item) => item.id === id ? updated : item));
     if (branch.name === activeBranch) setActiveBranch(cleanName);
   }, [brainId, activeBranch]);
 
   const setDefaultBranch = useCallback(async (name: string) => {
-    const allBranches = await idb.getAll<Branch>("branches");
-    const brainBranches = allBranches.filter((branch) => branch.brain_id === brainId);
-    const target = brainBranches.find((branch) => branch.name === name);
-    if (!target) throw new Error("Default branch not found in this Brain.");
-    const updatedBranches = brainBranches.map((branch) => ({
+    await idb.setLocalBrainDefaultBranch(brainId, name);
+    setBranches((prev) => prev.map((branch) => ({
       ...branch,
-      isMain: branch.id === target.id,
-    }));
-    for (const updated of updatedBranches) await idb.put("branches", updated);
-    setBranches((prev) => prev.map((branch) => {
-      const updated = updatedBranches.find((item) => item.id === branch.id);
-      return updated ?? branch;
-    }));
+      isMain: branch.brain_id === brainId && branch.name === name,
+    })));
   }, [brainId]);
 
   /**
