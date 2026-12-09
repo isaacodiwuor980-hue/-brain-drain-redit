@@ -129,6 +129,18 @@ beforeAll(async () => {
   await db.exec(await readFile("supabase/migrations/0025_repair_comment_count_and_idempotency.sql", "utf8"));
   await db.exec(await readFile("supabase/proposals/0067_post_only_weighted_reaction_rpc.sql", "utf8"));
   await db.exec(await readFile("supabase/proposals/comment_binary_votes_v1.sql", "utf8"));
+  const release = await db.query<{ enabled: boolean }>(
+    "SELECT tsrg_private.binary_comment_vote_release_approved() AS enabled",
+  );
+  expect(release.rows[0]?.enabled).toBe(false);
+  // Only this disposable PGlite test database may override the source-owned
+  // interlock to exercise the proposal's otherwise unreachable state machine.
+  await db.exec(`
+    CREATE OR REPLACE FUNCTION tsrg_private.binary_comment_vote_release_approved()
+    RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = '' AS $test$
+      SELECT true;
+    $test$;
+  `);
 }, 30_000);
 
 afterAll(async () => {
@@ -155,6 +167,25 @@ beforeEach(async () => {
 });
 
 describe("binary comment-vote proposal (disposable PGlite only)", () => {
+  it("blocks SQL read and write RPCs when the database release interlock is false", async () => {
+    await db.exec(`
+      CREATE OR REPLACE FUNCTION tsrg_private.binary_comment_vote_release_approved()
+      RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = '' AS $test$
+        SELECT false;
+      $test$;
+    `);
+
+    await expect(ownCommentVote(bob)).rejects.toThrow(/not approved for release/i);
+    await expect(setCommentVote(bob, "upvote", 0, op(90))).rejects.toThrow(/not approved for release/i);
+
+    await db.exec(`
+      CREATE OR REPLACE FUNCTION tsrg_private.binary_comment_vote_release_approved()
+      RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = '' AS $test$
+        SELECT true;
+      $test$;
+    `);
+  });
+
   it("captures the author's parent-post position once and preserves it on comment replay", async () => {
     await setPostVote(alice, "upvote", "life", 0, op(1));
     const created = await createComment(commentId);
