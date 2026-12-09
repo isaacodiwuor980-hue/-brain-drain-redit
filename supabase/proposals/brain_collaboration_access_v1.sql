@@ -287,9 +287,9 @@ BEGIN
 
   IF FOUND THEN
     INSERT INTO public.brain_collaboration_events (
-      brain_id, grant_id, actor_id, collaborator_id, action, permission
+      brain_id, grant_id, actor_id, expert_id, collaborator_id, action, permission
     ) VALUES (
-      p_brain_id, v_grant.id, p_actor_id, v_grant.collaborator_id, 'revoked', v_grant.permission
+      p_brain_id, v_grant.id, p_actor_id, v_grant.expert_id, v_grant.collaborator_id, 'revoked', v_grant.permission
     );
     v_result := jsonb_build_object('grantId', v_grant.id, 'status', 'revoked', 'replayed', false);
   ELSE
