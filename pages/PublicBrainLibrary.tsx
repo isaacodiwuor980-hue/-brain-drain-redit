@@ -121,6 +121,13 @@ export function PublicBrainLibrary() {
     selectedSharedId && draftBrain
       ? serializeContributionSnapshot(selectedSharedId, draftBrain, draftNodes)
       : null;
+  const activeContributorProposal = workspace && Array.isArray(visibleSharedRequests)
+    ? visibleSharedRequests.find((request) =>
+        request.sourceBranchId === workspace.branch.id &&
+        request.createdBy === (user?.uid ?? user?.id) &&
+        ["open", "changes_requested", "conflicted"].includes(request.status)
+      )
+    : undefined;
   const hasUncommittedChanges = Boolean(workspace && stableJson(workingSnapshot) !== workspace.committedSnapshotJson);
   const hasContributionCommit = Boolean(workspace && workspace.headCommitId !== workspace.baseCommitId);
 
@@ -439,17 +446,49 @@ export function PublicBrainLibrary() {
 
   const submitContributionProposal = async () => {
     if (!workspace || !workingSnapshot || collaborationBusy || hasUncommittedChanges || !hasContributionCommit || !network.online) return;
+    if (visibleSharedRequests === undefined) {
+      setCollaborationError("Refresh the proposal list before opening or resubmitting this contribution.");
+      return;
+    }
     setCollaborationBusy(true);
     setCollaborationError(null);
     setProposalNotice(null);
     try {
-      const result = await brainCollaborationApi.openChangeRequest(workspace.brainId, {
-        branchId: workspace.branch.id,
-        title: proposalTitle.trim() || "Proposed Brain improvement",
-        description: proposalDescription.trim(),
-        operationId: crypto.randomUUID(),
-      });
-      setProposalNotice(`Proposal ${result.changeRequestId} submitted. The Brain owner can review the diff, request changes, reject it or merge it into main.`);
+      const title = proposalTitle.trim() || "Proposed Brain improvement";
+      const description = proposalDescription.trim();
+      if (activeContributorProposal?.status === "open") {
+        setProposalNotice("Your proposal is already with the Brain owner. Add a comment to continue the discussion; do not open a duplicate request.");
+        return;
+      }
+      if (activeContributorProposal?.status === "conflicted") {
+        setCollaborationError("The owner's main Brain changed after your proposal. Start a fresh branch from the current main version before proposing again.");
+        return;
+      }
+      if (activeContributorProposal?.status === "changes_requested") {
+        if (workspace.headCommitId === activeContributorProposal.sourceCommitId) {
+          setCollaborationError("The owner requested changes. Commit a new revision on this branch before resubmitting the existing proposal.");
+          return;
+        }
+        const result = await brainCollaborationApi.resubmitChangeRequest(activeContributorProposal.id, {
+          title,
+          description,
+          operationId: crypto.randomUUID(),
+        });
+        if (result.status === "conflicted") {
+          setProposalNotice("The main Brain changed while you were revising. Your proposal is marked conflicted; no owner content was overwritten.");
+        } else {
+          setProposalNotice(`Revised proposal ${result.changeRequestId} resubmitted. The original discussion and request history are retained for the owner.`);
+        }
+      } else {
+        const result = await brainCollaborationApi.openChangeRequest(workspace.brainId, {
+          branchId: workspace.branch.id,
+          title,
+          description,
+          operationId: crypto.randomUUID(),
+        });
+        setProposalNotice(`Proposal ${result.changeRequestId} submitted. The Brain owner can review the diff, request changes, reject it or merge it into main.`);
+      }
+      setSharedRefresh((value) => value + 1);
     } catch (error) {
       setCollaborationError(error instanceof Error ? error.message : "The proposal could not be submitted.");
     } finally {
@@ -701,11 +740,23 @@ export function PublicBrainLibrary() {
                   <Input id="contribution-proposal-title" value={proposalTitle} onChange={(event) => setProposalTitle(event.target.value)} maxLength={160} />
                   <label className="text-sm font-medium" htmlFor="contribution-proposal-description">What changed and why?</label>
                   <Textarea id="contribution-proposal-description" rows={3} value={proposalDescription} onChange={(event) => setProposalDescription(event.target.value)} maxLength={20000} placeholder="Describe the problem, reasoning, evidence, inspiration and unresolved questions." />
-                  <Button variant="outline" onClick={() => void submitContributionProposal()} disabled={collaborationBusy || hasUncommittedChanges || !hasContributionCommit || !network.online}>
-                    {collaborationBusy ? "Submitting…" : "Submit proposal for owner review"}
-                  </Button>
+                  {activeContributorProposal && (
+                    <p className="text-xs text-muted-foreground">
+                      Existing proposal: {activeContributorProposal.status.replaceAll("_", " ")} · ${activeContributorProposal.id.slice(0, 8)}
+                    </p>
+                  )}
+                  {activeContributorProposal?.status === "open" ? (
+                    <p role="status" className="rounded-lg border p-3 text-sm text-muted-foreground">This branch already has a proposal under review. Continue the discussion with contextual comments rather than opening a duplicate.</p>
+                  ) : (
+                    <Button variant="outline" onClick={() => void submitContributionProposal()} disabled={collaborationBusy || hasUncommittedChanges || !hasContributionCommit || !network.online || visibleSharedRequests === undefined || (activeContributorProposal?.status === "changes_requested" && workspace.headCommitId === activeContributorProposal.sourceCommitId) || activeContributorProposal?.status === "conflicted"}>
+                      {collaborationBusy ? "Submitting…" : activeContributorProposal?.status === "changes_requested" ? "Resubmit revised proposal" : "Submit proposal for owner review"}
+                    </Button>
+                  )}
+                  {activeContributorProposal?.status === "changes_requested" && workspace.headCommitId === activeContributorProposal.sourceCommitId && <p className="text-xs text-muted-foreground">The owner requested changes. Commit a new revision before resubmitting the same proposal.</p>}
+                  {activeContributorProposal?.status === "conflicted" && <p className="text-xs text-muted-foreground">The main Brain changed. Start a fresh branch from the latest main version.</p>}
+                  {visibleSharedRequests === undefined && <p className="text-xs text-muted-foreground">Loading existing proposals before enabling submission…</p>}
                   {!hasContributionCommit && <p className="text-xs text-muted-foreground">Make and save at least one change before submitting a proposal.</p>}
-                  {hasUncommittedChanges && <p className="text-xs text-muted-foreground">Save your current edits as a commit before opening the proposal.</p>}
+                  {hasUncommittedChanges && <p className="text-xs text-muted-foreground">Save your current edits as a commit before opening or resubmitting the proposal.</p>}
                 </div>
               </div>
             </div>
