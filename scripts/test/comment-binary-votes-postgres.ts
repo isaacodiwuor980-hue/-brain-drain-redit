@@ -185,14 +185,24 @@ async function testSnapshots(): Promise<void> {
   await postVote(bob, null, null, 1, opId(6));
   await postVote(bob, "upvote", "house", 2, opId(7));
   assert.equal(await voterPosition(), "disagree");
-  await commentVote(bob, voterComment, "downvote", 1, opId(8));
+
+  // Direction changes require a separate removal operation before reselection.
+  await commentVote(bob, voterComment, null, 1, opId(8));
+  assert.equal(
+    await scalar<number>(
+      "SELECT count(*)::int AS value FROM public.comment_votes WHERE comment_id=$1 AND user_id=$2",
+      [voterComment, bob],
+    ),
+    0,
+  );
+  await commentVote(bob, voterComment, "downvote", 2, opId(9));
   assert.equal(await voterPosition(), "agree");
 
   const history = await pool.query<{ result_voter_parent_post_position: string | null }>(
     "SELECT result_voter_parent_post_position FROM public.comment_vote_operations WHERE user_id=$1 AND comment_id=$2 ORDER BY operation_id",
     [bob, voterComment],
   );
-  assert.deepEqual(history.rows.map(row => row.result_voter_parent_post_position), ["disagree", "agree"]);
+  assert.deepEqual(history.rows.map(row => row.result_voter_parent_post_position), ["disagree", null, "agree"]);
 }
 
 async function testConcurrentRetry(): Promise<void> {
