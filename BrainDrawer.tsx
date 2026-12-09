@@ -24,8 +24,224 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SelectGroup } from "@/components/ui/select";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { SkillExtractModal, type ExtractMode } from "./SkillExtractModal";
-import { Sparkles, Rocket } from "lucide-react";
+import { Sparkles, Rocket, Users, UserPlus, ShieldCheck, RefreshCw } from "lucide-react";
 import { useAuth } from "@/components/auth/AuthContext";
+import {
+  brainCollaborationApi,
+  expertsApi,
+  type BrainAccessGrant,
+  type ExpertPublic,
+} from "@/lib/api/community";
+
+function BrainCollaborationPanel({ brainId }: { brainId: string }) {
+  const [experts, setExperts] = useState<ExpertPublic[]>([]);
+  const [grants, setGrants] = useState<BrainAccessGrant[]>([]);
+  const [selectedExpertId, setSelectedExpertId] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [grantServiceReady, setGrantServiceReady] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [grantError, setGrantError] = useState<string | null>(null);
+  const { toast } = useToast();
+
+  const refresh = async () => {
+    setLoading(true);
+    setError(null);
+    setGrantError(null);
+    const [directoryResult, grantsResult] = await Promise.allSettled([
+      expertsApi.list(),
+      brainCollaborationApi.listGrants(brainId),
+    ]);
+    if (directoryResult.status === "fulfilled") {
+      const available = directoryResult.value.experts;
+      setExperts(available);
+      setSelectedExpertId((current) =>
+        current && available.some((expert) => expert.id === current)
+          ? current
+          : available[0]?.id ?? ""
+      );
+    } else {
+      setError(directoryResult.reason instanceof Error ? directoryResult.reason.message : "The verified expert directory is unavailable.");
+    }
+    if (grantsResult.status === "fulfilled") {
+      setGrants(grantsResult.value.grants);
+      setGrantServiceReady(true);
+    } else {
+      setGrantServiceReady(false);
+      setGrantError("Shared Brain access is not enabled on the connected server yet. No access has been granted.");
+    }
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    Promise.allSettled([expertsApi.list(), brainCollaborationApi.listGrants(brainId)]).then(([directoryResult, grantsResult]) => {
+      if (cancelled) return;
+      if (directoryResult.status === "fulfilled") {
+        const available = directoryResult.value.experts;
+        setExperts(available);
+        setSelectedExpertId((current) =>
+          current && available.some((expert) => expert.id === current)
+            ? current
+            : available[0]?.id ?? ""
+        );
+      } else {
+        setError(directoryResult.reason instanceof Error ? directoryResult.reason.message : "The verified expert directory is unavailable.");
+      }
+      if (grantsResult.status === "fulfilled") {
+        setGrants(grantsResult.value.grants);
+        setGrantServiceReady(true);
+      } else {
+        setGrantServiceReady(false);
+        setGrantError("Shared Brain access is not enabled on the connected server yet. No access has been granted.");
+      }
+      setLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [brainId]);
+
+  const handleGrant = async () => {
+    if (!selectedExpertId || !grantServiceReady || saving) return;
+    setSaving(true);
+    try {
+      await brainCollaborationApi.grant(brainId, {
+        expertId: selectedExpertId,
+        permission: "view",
+        operationId: crypto.randomUUID(),
+      });
+      await refresh();
+      toast({ title: "Expert access saved", description: "The selected expert can view this Brain only. Your main Brain has not been changed." });
+    } catch (reason) {
+      toast({
+        title: "Could not grant access",
+        description: reason instanceof Error ? reason.message : "The server did not confirm the access change.",
+        variant: "destructive",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRevoke = async (grant: BrainAccessGrant) => {
+    if (!grantServiceReady || saving || grant.status !== "active") return;
+    setSaving(true);
+    try {
+      await brainCollaborationApi.revoke(brainId, grant.id, crypto.randomUUID());
+      await refresh();
+      toast({ title: "Expert access revoked", description: "Future server reads of this Brain will be denied to this expert." });
+    } catch (reason) {
+      toast({
+        title: "Could not revoke access",
+        description: reason instanceof Error ? reason.message : "The server did not confirm revocation.",
+        variant: "destructive",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const selectedExpert = experts.find((expert) => expert.id === selectedExpertId);
+  const grantedExpertIds = new Set(grants.filter((grant) => grant.status === "active").map((grant) => grant.expertId));
+
+  return (
+    <div className="space-y-5">
+      <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 space-y-2">
+        <div className="flex items-center gap-2 font-semibold">
+          <Users className="h-4 w-4 text-primary" />
+          Work with an expert on this Brain
+        </div>
+        <p className="text-sm text-muted-foreground">
+          Connect a verified expert to this selected Brain. The expert can inspect its reasoning and help identify gaps. Your private library and other Brains are not shared by this grant.
+        </p>
+        <p className="text-xs text-muted-foreground">
+          This first access layer supports view-only permission. Shared branches, proposed edits, contextual review, inspiration threads and owner-approved merges are being built on the same repository workflow; they are not enabled yet.
+        </p>
+      </div>
+
+      <div className="space-y-3 rounded-xl border p-4">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h4 className="font-semibold text-sm">Verified experts</h4>
+            <p className="text-xs text-muted-foreground">Choose an expert profile to grant access to this Brain.</p>
+          </div>
+          <Button size="sm" variant="outline" onClick={() => void refresh()} disabled={loading || saving}>
+            <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${loading ? "animate-spin" : ""}`} />
+            Refresh
+          </Button>
+        </div>
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {experts.length === 0 && !loading ? (
+          <p className="text-sm text-muted-foreground rounded-lg border border-dashed p-3">
+            No public verified experts are available in the directory yet.
+          </p>
+        ) : (
+          <div className="flex flex-col sm:flex-row gap-2">
+            <Select value={selectedExpertId} onValueChange={setSelectedExpertId}>
+              <SelectTrigger className="flex-1">
+                <SelectValue placeholder="Choose a verified expert" />
+              </SelectTrigger>
+              <SelectContent>
+                {experts.map((expert) => (
+                  <SelectItem key={expert.id} value={expert.id}>
+                    {expert.displayName} · {expert.expertise}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button onClick={() => void handleGrant()} disabled={!grantServiceReady || !selectedExpert || saving || grantedExpertIds.has(selectedExpertId)}>
+              <UserPlus className="h-4 w-4 mr-2" />
+              {saving ? "Saving…" : "Grant view access"}
+            </Button>
+          </div>
+        )}
+        {grantError && (
+          <p role="status" className="text-xs text-muted-foreground rounded-lg bg-muted/40 p-3">
+            {grantError}
+          </p>
+        )}
+        {selectedExpert && grantedExpertIds.has(selectedExpert.id) && (
+          <p className="text-xs text-muted-foreground">This expert already has an active grant for this Brain.</p>
+        )}
+      </div>
+
+      <div className="space-y-3">
+        <div className="flex items-center gap-2">
+          <ShieldCheck className="h-4 w-4 text-primary" />
+          <h4 className="font-semibold text-sm">People with access</h4>
+        </div>
+        {!grantServiceReady ? (
+          <p className="text-sm text-muted-foreground border border-dashed rounded-lg p-3">
+            The grant list is unavailable until the server-side collaboration migration and feature gate are deployed. The controls above remain disabled.
+          </p>
+        ) : grants.length === 0 ? (
+          <p className="text-sm text-muted-foreground border border-dashed rounded-lg p-3">No experts have access to this Brain.</p>
+        ) : (
+          <div className="space-y-2">
+            {grants.map((grant) => (
+              <div key={grant.id} className="flex items-center justify-between gap-3 rounded-lg border p-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium truncate">{grant.displayName || "Verified expert"}</p>
+                  <p className="text-xs text-muted-foreground truncate">{grant.expertise || "Expert"} · {grant.permission} · {grant.status}</p>
+                  {grant.expiresAt && <p className="text-[11px] text-muted-foreground">Expires {new Date(grant.expiresAt).toLocaleDateString()}</p>}
+                </div>
+                {grant.status === "active" && (
+                  <Button size="sm" variant="outline" disabled={saving} onClick={() => void handleRevoke(grant)}>
+                    Revoke
+                  </Button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="rounded-lg bg-muted/40 p-3 text-xs text-muted-foreground">
+        Access is per Brain and can be revoked by you. A mentorship or expert connection alone never grants access. No edit can enter the main Brain without your review and approval.
+      </div>
+    </div>
+  );
+}
 
 interface BrainDrawerProps {
   brain: Brain | null;
@@ -300,6 +516,9 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
             </TabsTrigger>
             <TabsTrigger value="vc" className="data-[state=active]:bg-muted/50 data-[state=active]:shadow-none h-9 gap-2 whitespace-nowrap">
               <GitBranch className="w-4 h-4" /> Agentic VC
+            </TabsTrigger>
+            <TabsTrigger value="collaboration" className="data-[state=active]:bg-muted/50 data-[state=active]:shadow-none h-9 gap-2 whitespace-nowrap">
+              <Users className="w-4 h-4" /> Work with Experts
             </TabsTrigger>
             <TabsTrigger value="settings" className="data-[state=active]:bg-muted/50 data-[state=active]:shadow-none h-9 gap-2 whitespace-nowrap">
               <Settings className="w-4 h-4" /> Settings
@@ -594,6 +813,10 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
                 <GitPullRequest className="w-4 h-4 mr-2" /> Propose Changes (shared review unavailable)
               </Button>
             </div>
+          </TabsContent>
+
+          <TabsContent value="collaboration" className="flex-1 overflow-y-auto m-0 p-6 space-y-6">
+            <BrainCollaborationPanel brainId={brain.id} />
           </TabsContent>
 
           <TabsContent value="settings" className="flex-1 overflow-y-auto m-0 p-6 space-y-8">
