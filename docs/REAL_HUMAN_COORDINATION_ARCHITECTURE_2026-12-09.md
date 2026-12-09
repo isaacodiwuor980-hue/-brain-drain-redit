@@ -101,9 +101,11 @@ The existing `BrainContribution` type and `brain_contributions` IndexedDB store 
 7. The expert makes changes on that branch, with a message explaining the rationale and evidence/source references.
 8. The expert opens a change request against the owner's main branch.
 9. The owner sees the contributor, branch, base revision, changed nodes, before/after values, evidence, comments and timestamp.
-10. The owner may merge, merge selected non-conflicting changes, request clarification or reject/close the request.
-11. A successful merge creates an immutable version/commit and updates the main Brain atomically. Rejected or unmerged branches remain separate and do not alter main.
-12. Notifications and the collaboration activity trail record invitations, suggestions, reviews, merges, requests for clarification and revocations.
+10. The owner may merge, merge selected non-conflicting changes, request changes or reject/close the request.
+11. When changes are requested, the original contributor updates the same isolated branch, commits a new revision and resubmits the same change request. The request retains its ID and discussion history; an operation receipt makes retries idempotent.
+12. If the main branch head moved since the request's original base, resubmission is marked conflicted. The contributor must start from the latest main revision; no owner content is overwritten.
+13. A successful owner merge creates an immutable version/commit and updates the main Brain atomically. Rejected or unmerged branches remain separate and do not alter main.
+14. Notifications and the collaboration activity trail record invitations, suggestions, reviews, merges, requests for clarification and revocations.
 
 Never silently merge an expert's edits into the owner's main Brain. A contributor cannot approve their own merge by default.
 
@@ -187,9 +189,9 @@ Extend the existing Brain branch/version concepts into the server repository. Do
 
 ### F5 — Change requests, diffs and review (repository work in place; database gate remains)
 
-The repository contains authenticated routes/client methods and owner UI for change-request listing/detail, node additions/changes/removals, contextual comments, request-changes, reject and owner-authorized merge. Server SQL uses immutable source snapshots and compare-and-swap against the original main-branch commit.
+The repository contains authenticated routes/client methods and owner UI for change-request listing/detail, node additions/changes/removals, contextual comments, request-changes, reject, owner-authorized merge and contributor resubmission after requested changes. Resubmission updates the original request only when a new branch commit exists and the original main base is still current. It preserves discussion history and uses operation receipts; a moved main head returns a conflict.
 
-**Accept:** independent contributors cannot overwrite each other; rejected/unmerged changes never alter main; approved merges produce one traceable revision; stale merges return a reviewable conflict. Verify all of this against the reviewed migration and two real Supabase Auth accounts before release.
+**Accept:** independent contributors cannot overwrite each other; rejected/unmerged changes never alter main; requested changes can be resubmitted on the same request; duplicate retries do not create duplicate requests; stale base returns a reviewable conflict; approved merges produce one traceable revision. Verify all of this against the reviewed migration and two real Supabase Auth accounts before release.
 
 ### F6 — Expert guidance and inspiration (repository + service gate)
 
@@ -209,6 +211,8 @@ Use at least two ordinary Supabase Auth accounts (owner and expert), with anon a
 - View grant: expert can read the selected Brain, but cannot comment or contribute.
 - Comment grant: comments work; Brain content remains unchanged.
 - Contribute grant: expert can create a branch and change request; main remains unchanged.
+- Changes requested: original contributor must commit a new revision before resubmitting the same request; its ID and discussion are retained.
+- Stale resubmission: when main has moved, the request becomes conflicted and cannot replace newer owner content.
 - Reviewer: can inspect and comment on a proposal; cannot merge without owner authority.
 - Owner merge: merge creates one atomic revision and preserves attribution.
 - Concurrent merge: stale base is rejected or produces an explicit conflict; never silently overwrites main.
