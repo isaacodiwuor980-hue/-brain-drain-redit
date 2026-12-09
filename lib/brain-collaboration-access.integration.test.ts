@@ -1,6 +1,6 @@
 import { PGlite } from "@electric-sql/pglite";
 import { readFile } from "node:fs/promises";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 let db: PGlite;
 const owner = "00000000-0000-4000-8000-000000000001";
@@ -58,6 +58,14 @@ beforeAll(async () => {
       VALUES ('node-root', '${brainId}', 'question', 'How should I approach this?', '[{"privatePath":"owner-only/object"}]'::jsonb);
   `);
   await db.exec(await readFile("supabase/proposals/brain_collaboration_access_v1.sql", "utf8"));
+});
+
+beforeEach(async () => {
+  await db.exec(`
+    TRUNCATE public.brain_collaboration_operation_receipts,
+      public.brain_collaboration_events,
+      public.brain_collaboration_grants CASCADE
+  `);
 });
 
 afterAll(async () => {
