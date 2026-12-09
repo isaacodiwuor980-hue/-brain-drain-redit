@@ -282,7 +282,7 @@ BEGIN
 
   UPDATE public.brain_collaboration_grants
   SET status = 'revoked', revoked_at = now(), updated_at = now()
-  WHERE id = p_grant_id AND brain_id = p_brain_id AND owner_id = p_actor_id AND status = 'active'
+  WHERE id = p_grant_id AND brain_id = p_brain_id AND status = 'active'
   RETURNING * INTO v_grant;
 
   IF FOUND THEN
@@ -297,7 +297,7 @@ BEGIN
     -- outside this Brain. An already-revoked grant is safely idempotent.
     SELECT * INTO v_grant
     FROM public.brain_collaboration_grants
-    WHERE id = p_grant_id AND brain_id = p_brain_id AND owner_id = p_actor_id;
+    WHERE id = p_grant_id AND brain_id = p_brain_id;
     IF NOT FOUND THEN
       RAISE EXCEPTION 'Grant not found' USING ERRCODE = 'P0002';
     END IF;
@@ -355,7 +355,7 @@ BEGIN
   INTO v_result
   FROM public.brain_collaboration_grants g
   JOIN public.experts e ON e.id = g.expert_id
-  WHERE g.brain_id = p_brain_id AND g.owner_id = p_actor_id;
+  WHERE g.brain_id = p_brain_id;
   RETURN v_result;
 END;
 $$;
@@ -392,6 +392,7 @@ BEGIN
   FROM public.brain_collaboration_grants g
   JOIN public.brains b ON b.id = g.brain_id
   WHERE g.collaborator_id = p_actor_id
+    AND g.owner_id = b.author_id
     AND g.status = 'active'
     AND (g.expires_at IS NULL OR g.expires_at > now());
   RETURN v_result;
@@ -429,6 +430,7 @@ BEGIN
   FROM public.brain_collaboration_grants
   WHERE brain_id = p_brain_id
     AND collaborator_id = p_actor_id
+    AND owner_id = v_owner
     AND status = 'active'
     AND (expires_at IS NULL OR expires_at > now())
   FOR SHARE;
