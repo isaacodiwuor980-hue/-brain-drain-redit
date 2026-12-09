@@ -35,14 +35,17 @@ Existing implementation findings at the current PR head:
 - `BranchManagerSidebar.tsx` and `BrainDrawer.tsx` now state clearly that this workspace is local-only; fabricated commit/author/protection labels and toast-only review/merge actions were removed or gated. Local branch create, delete, rename and default selection are backed by atomic IndexedDB operations. These operations do not create a shared expert session.
 - `api-server/src/routes/experts.ts` provides a verified-expert directory and credential workflow; `api-server/src/routes/mentors.ts` provides mentorship lifecycle. Neither grants Brain access.
 - `api-server/src/routes/brains.ts` has public/private reads, while `POST /api/brains` deliberately returns 503. The current API does not provide an approved durable cloud save/commit path.
-- The owner-side Brain Drawer now has a `Work with Experts` panel. It uses the verified expert directory and the new access-grant client to offer per-Brain view access and revocation. It remains disabled while the server feature gate is false.
-- `api-server/src/routes/brain-collaboration.ts` now defines default-off routes for shared-Brain listing/detail and owner grant list/create/revoke. The server derives the actor from the authenticated Supabase identity; the client supplies an expert profile ID, which the database resolves to the expert account.
-- `supabase/proposals/brain_collaboration_access_v1.sql` proposes owner-controlled, per-Brain grants, expiry/revocation, operation receipts and a shared read projection that excludes attachment payloads. It has not been applied.
-- `supabase/proposals/brain_collaboration_git_v1.sql` proposes repository initialization, immutable allowlisted snapshots, isolated contributor branches, commits, change requests, contextual review comments and owner-only compare-and-swap merge. It has not been applied or verified against the primary schema.
-- `PublicBrainLibrary.tsx` now includes a separate `Shared with me` section that reads only through the grant-checked API and treats an unavailable service as unavailable—not as an empty list.
-- The new proposal/test files cover synthetic PostgreSQL grant, branch, commit, review and merge behavior; results must be confirmed by current CI and do not substitute for connected PostgREST tests.
+- The owner-side Brain Drawer has a `Work with Experts` panel. It lists verified expert profiles and supports per-Brain `view`, `comment`, `contribute` and `review` grants plus revocation. Selecting `contribute` first initializes a server repository for a cloud-backed Brain, then grants access to that expert profile. The code-owned and database feature gates remain default-off.
+- `api-server/src/routes/brain-collaboration.ts` now defines authenticated, default-off routes for shared Brain listing/detail, owner grant list/create/revoke, repository initialization, branch list/create/read, commits, change requests, review comments/decisions and owner-only merge. The server derives the actor from the authenticated Supabase identity; the client supplies an expert profile ID, which the database resolves to its account.
+- `lib/api/community.ts` exposes typed methods for the access-grant and Git collaboration routes. Service RPC arguments use the actor UUID derived from the verified Supabase token, never a caller-supplied owner or actor ID.
+- `supabase/proposals/brain_collaboration_access_v1.sql` proposes owner-controlled per-Brain grants, expiry/revocation, operation receipts and a shared read projection that excludes attachment payloads. It has not been applied.
+- `supabase/proposals/brain_collaboration_git_v1.sql` proposes repository initialization, immutable allowlisted snapshots, isolated contributor branches, commits, change requests, contextual review comments, grant-scoped branch visibility and owner-only compare-and-swap merge. It has not been applied or verified against the primary schema.
+- `PublicBrainLibrary.tsx` has a separate `Shared with me` section that reads only through the grant-checked API. For `contribute` grants, it can create or resume an isolated server branch, edit allowlisted Brain text/node fields, save expected-head commits and submit a proposal for owner review. Snapshots exclude private attachments. It does not write the owner's main branch.
+- `BrainDrawer.tsx` can list proposals, display added/changed/removed node diffs, record contextual review comments, request changes, reject and invoke owner-only merge. No browser-side action is treated as a merge unless the API confirms it.
+- `hooks/use-brain-repo.ts` and `lib/db.ts` still provide local-only branch storage for offline/local work. Those branches are distinct from the new server-backed shared branches; the local Brain editor still needs complete branch-aware loading/saving.
+- Synthetic PostgreSQL tests exercise grant creation/revocation, isolated commits, change requests, diffs, merges, conflict paths, and revocation checks. HTTP tests cover the collaboration routes. CI on the exact current head must pass, and these tests do not substitute for connected Supabase/PostgREST two-account tests.
 
-These distinctions matter: verified expert profiles and mentorship are not blanket Brain access. Local IndexedDB branches remain device-only; the new shared paths stay gated until migrations, UI integration and connected authorization tests pass.
+These distinctions matter: a verified expert profile or mentorship is not blanket Brain access. The direct expert workflow now has a repository implementation path, but it remains gated and is not live until reviewed SQL, primary-schema reconciliation, backup/restore and connected authorization tests pass. The Ask Community `PostCreator` Brain attachment is still a local attachment field, not a permission grant or a finished public contribution flow; it must converge on these same APIs before contributors can inspect a private attached Brain.
 
 ## 3. Permission model
 
@@ -182,11 +185,11 @@ Extend the existing Brain branch/version concepts into the server repository. Do
 
 **Accept:** a contributor can branch from a known revision and submit an immutable commit; main remains unchanged until owner merge; operation retries do not duplicate commits.
 
-### F5 — Change requests, diffs and review (repository + database gate)
+### F5 — Change requests, diffs and review (repository work in place; database gate remains)
 
-Implement before/after node diffs, contextual comments, request-clarification, approve, reject and owner-authorized merge. Add explicit conflict results for stale base revisions and overlapping changes.
+The repository contains authenticated routes/client methods and owner UI for change-request listing/detail, node additions/changes/removals, contextual comments, request-changes, reject and owner-authorized merge. Server SQL uses immutable source snapshots and compare-and-swap against the original main-branch commit.
 
-**Accept:** independent contributors cannot overwrite each other; rejected/unmerged changes never alter main; approved merges produce a traceable revision; stale merges return a reviewable conflict.
+**Accept:** independent contributors cannot overwrite each other; rejected/unmerged changes never alter main; approved merges produce one traceable revision; stale merges return a reviewable conflict. Verify all of this against the reviewed migration and two real Supabase Auth accounts before release.
 
 ### F6 — Expert guidance and inspiration (repository + service gate)
 
@@ -218,17 +221,20 @@ Use at least two ordinary Supabase Auth accounts (owner and expert), with anon a
 
 ## 12. Explicit current blockers
 
-This PR head has begun the end-to-end collaboration work but does not yet provide a complete released workflow:
+The direct expert collaboration feature now has a substantial repository implementation, but it is not a released/live multi-user system:
 
-- Cloud Brain POST/save remains intentionally disabled with HTTP 503. The owner still needs a supported server-side baseline/repository initialization path for every Brain that is currently device-local.
-- The per-Brain grant and shared read APIs are implemented in repository code but default-off. Their SQL remains proposal-only and has not been applied.
-- The Git-style branch/commit/change-request/review/merge layer exists as a proposal and synthetic PostgreSQL test suite only. Server routes, client methods, owner/expert review UI and connected two-account behavior are not yet complete.
-- The current `Work with Experts` panel supports the view-grant concept only. The app does not yet let an expert edit a shared branch, submit a real review request, leave persisted contextual comments or let the owner merge through a live API.
-- Local IndexedDB forks are now atomic and more truthful, but the Brain editor still needs full branch-aware loading/saving; they are not cloud commits.
-- Shared Brain reads intentionally omit attachments. A separate signed-media path with owner/grant/expiry authorization is required before sharing private library attachments.
-- The primary Supabase catalog/migration reads still time out; primary schema and grants are not reconciled. No backup/restore rehearsal or connected two-account staging verification has been completed.
+- The legacy `POST /api/brains` snapshot writer remains intentionally disabled with HTTP 503. The new repository initialization RPC creates a server baseline only when the Brain already exists in the cloud. A device-only Brain must first be safely synchronized by a reviewed owner-save path; do not imply that a local-only Brain can already be shared.
+- The grant/access and Git SQL files remain proposals. No migration has been applied to staging or primary, and the code/database feature gates remain false.
+- The primary Supabase catalog and migration-history reads still time out. The primary schema, grants and RPC signatures have not been reconciled for these proposals. Staging is not a substitute.
+- No backup/restore rehearsal or connected Supabase/PostgREST tests with an owner, expert, read-only user and unauthorized third account have been completed. Synthetic PGlite tests are not proof of deployed RLS/service-role behavior.
+- The contributor editor currently supports curated Brain title/description, question/outcome text, next steps, root selection and node links. It does not yet expose every advanced BrainStudio control, skills/habits, private attachments or full graph-layout editing. Those must be added deliberately without leaking unrelated library records.
+- Shared snapshots intentionally exclude private attachment payloads. A separate signed-media path with current grant/expiry authorization is required before an expert can inspect private library files or attachments.
+- The Ask Community / attached Brain path is not wired to these permissions/branches yet. A post's `brainId` reference is not access authority; the owner must explicitly share a safe Brain projection before external contributors can read or propose edits.
+- The reviewer permission can inspect eligible branches and contribute contextual discussion at the API level, but a dedicated collaborator review workspace in `Shared with me` is still outstanding. Owner-only approval and merge remain separate.
+- Inspiration/gap-analysis guidance is still an interaction design requirement rather than a validated expert-assist service. The UI lets a contributor explain their suggested improvements; automated suggestions must preserve provenance, uncertainty and human approval.
+- The local IndexedDB repository remains distinct from cloud commits. The local Brain editor still needs complete branch-aware loading/saving; local branch labels are not shared server branches.
 
-Keep collaborative cloud writes, branch creation and owner merges disabled until these blockers close. Stories is preserved and remains a separate, already-worked product surface. This is a release gate, not a cancellation of Real Human Coordination.
+Keep collaborative cloud writes, branch creation and owner merges disabled until schema reconciliation, backup/restore, migrations, connected access-matrix tests and an exact-head full CI pass are complete. Stories is preserved and remains separate. This is a release gate, not a cancellation of Real Human Coordination.
 
 ## 13. Stories preservation decision
 
