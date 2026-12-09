@@ -118,7 +118,7 @@ async function revokeGrant(actor: string, grantId: string, operationId = revokeO
 
 describe("Brain collaboration access grants (synthetic PostgreSQL)", () => {
   it("allows only the Brain owner to create a scoped grant", async () => {
-    const response = await setGrant(owner, collaborator, "view", grantOperation);
+    const response = await setGrant(owner, expertId, "view", grantOperation);
     expect(response.rows[0].result).toMatchObject({
       grant: {
         brainId,
@@ -133,7 +133,7 @@ describe("Brain collaboration access grants (synthetic PostgreSQL)", () => {
   });
 
   it("replays the same operation without creating another grant or audit event", async () => {
-    const first = await setGrant(owner, collaborator, "comment", grantOperation);
+    const first = await setGrant(owner, expertId, "comment", grantOperation);
     const second = await setGrant(owner, collaborator, "comment", grantOperation);
     expect(second.rows[0].result).toMatchObject({
       grant: { id: (first.rows[0].result.grant as Record<string, unknown>).id, permission: "comment" },
@@ -149,12 +149,12 @@ describe("Brain collaboration access grants (synthetic PostgreSQL)", () => {
   });
 
   it("rejects reusing an operation ID for a different permission", async () => {
-    await setGrant(owner, collaborator, "view", grantOperation);
+    await setGrant(owner, expertId, "view", grantOperation);
     await expect(setGrant(owner, collaborator, "contribute", grantOperation)).rejects.toMatchObject({ code: "22023" });
   });
 
   it("lets the owner inspect grants but prevents a collaborator or stranger from listing them", async () => {
-    await setGrant(owner, collaborator, "review", grantOperation);
+    await setGrant(owner, expertId, "review", grantOperation);
     const ownerList = await asService<{ result: Array<Record<string, unknown>> }>(
       "SELECT public.brain_collaboration_list_grants_v1($1::uuid,$2::text) AS result",
       [owner, brainId],
