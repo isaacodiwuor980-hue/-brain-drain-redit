@@ -217,3 +217,43 @@ Keep shared comments, shared feed and live TSRG source interlocks hard-off until
 If any catalog read times out, function definition differs, direct writer is unaccounted for, backup cannot be restored, or account isolation fails, stop. Do not enable a feature or apply a migration as a workaround.
 
 **Current status:** read-only staging inventory exists; primary migration/catalog inventory and backup/restore verification are blocked. No SQL is approved for application.
+
+## 8. Connected staging reinspection — 2026-12-09
+
+This section records a new read-only inspection through the linked Supabase project tools. It does not change schema, data, flags, or migrations.
+
+### Project and migration ledger
+
+- Staging project **BRAIN-DRAIN-STAGING** is ACTIVE_HEALTHY, PostgreSQL 17.12.0.002, region eu-west-1.
+- supabase_migrations.schema_migrations contains **65** entries. First version: 20261203110555; latest version: 20261208082805.
+- The migration listing includes repeated human-readable migration prefixes/names (including 0046 and 0048) and several descriptive names without the usual numeric prefix. This is an inventory observation, not proof of a broken ledger; reconcile the checked-in migration files against the exact version/name pairs before generating any new migration.
+- The primary project **BRAIN DRAIN REDIT** reports ACTIVE_HEALTHY, PostgreSQL 17.11.0.003, but its migration listing and catalog/table queries timed out. Its schema and migration history remain unverified.
+
+### Staging schema facts
+
+- posts, comments, and reactions exist. Their current row counts are all zero. community_members is also empty.
+- posts has no visibility or community/circle association column. comments has only the existing parent-post/thread fields, author/content/timestamps, deletion timestamp and pin state; it has no author-position snapshot.
+- communities has a privacy field, and community_members has membership_status, but there is no post-to-community relationship in the inspected posts schema.
+- No user-block, block, moderation, or report table was found by the read-only table-name search. post_flag_state exists for TSRG flag/ring damping; it is not a moderation decision or block relation.
+- No binary comment-vote, comment-vote revision/operation, or comment-author-position snapshot tables exist.
+- RLS is enabled on posts/comments/reactions, but current SELECT policies on both posts and comments are explicitly readable by everyone. Those policies do not implement per-post audience, Circle membership, block, or moderation authorization.
+- The reactions target-type check still allows both post and comment; tiers remain stored on reaction rows with mouth as the default and legacy_default as the tier-source default.
+
+### Live function and grant facts
+
+- Live get_weighted_reaction_state and set_weighted_reaction_two_step are SECURITY DEFINER, owned by postgres, fixed to search_path=pg_catalog, public, and executable by service_role; anon and authenticated do not have EXECUTE.
+- Both live weighted-vote functions still accept target_type IN ('post','comment'). The setter definition contains no operation-ID advisory lock.
+- Live create_post_comment_idempotent is also SECURITY DEFINER, owned by postgres, fixed-search-path, and service-role-only.
+- These function facts confirm the existing staging contract mismatch. They do not establish the primary project's function definitions or grants.
+
+### Consequence for the proposal
+
+The current staging schema cannot support a trustworthy visibility authorization check for comment voting: there is no post audience/circle relation, no blocks table, and no moderation-decision table. The existence of private communities alone does not establish which posts belong to them. Do not add guessed columns or infer membership from topic IDs.
+
+The API-side and proposal-SQL default-false comment-vote interlocks added on the feature branch are therefore necessary. The SQL proposal remains unapplied. While its database interlock is false, its comment trigger intentionally leaves author-position snapshots absent so ordinary comment creation does not collect stance data prematurely.
+
+### Verification after this reinspection
+
+- Latest feature-branch commit: 2631b5d521016e83c5e48ad63eca0963e67e390e.
+- GitHub Actions PR run #2684 is in progress. Lint and typecheck passed; unit/integration tests were still running at the time of this note. Do not attribute the earlier green run to this newer commit.
+- No Supabase migration, SQL write, feature-flag change, deployment, or primary-project data operation was performed in this inspection.
