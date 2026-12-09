@@ -78,6 +78,10 @@ function fail(res: Response, error: unknown, fallback: string): void {
     res.status(409).json({ error: "Brain collaboration changed in another request. Refresh and retry.", code: "BRAIN_COLLABORATION_CONFLICT" });
     return;
   }
+  if (code === "55000") {
+    res.status(409).json({ error: "This collaboration action is no longer valid for the current branch or proposal state. Refresh and review the latest version.", code: "BRAIN_COLLABORATION_STATE_CONFLICT" });
+    return;
+  }
   res.status(503).json({ error: fallback, code: "BRAIN_COLLABORATION_UNAVAILABLE" });
 }
 
