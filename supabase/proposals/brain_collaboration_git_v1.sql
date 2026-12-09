@@ -561,6 +561,9 @@ BEGIN
   END IF;
 
   IF v_source.head_commit_id IS NULL THEN RAISE EXCEPTION 'Source branch has no commit' USING ERRCODE = '55000'; END IF;
+  IF v_source.head_commit_id IS NOT DISTINCT FROM v_source.base_commit_id THEN
+    RAISE EXCEPTION 'Contributor branch has no committed changes to review' USING ERRCODE = '55000';
+  END IF;
   INSERT INTO public.brain_collaboration_change_requests (
     brain_id, source_branch_id, target_branch_id, source_commit_id, base_target_commit_id,
     created_by, title, description, status
