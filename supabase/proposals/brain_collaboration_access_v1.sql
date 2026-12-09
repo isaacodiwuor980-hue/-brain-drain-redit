@@ -40,6 +40,10 @@ BEGIN
     SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='experts' AND column_name='credential_status'
   ) OR NOT EXISTS (
     SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='experts' AND column_name='is_public' AND data_type='boolean'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='experts' AND column_name='display_name'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='experts' AND column_name='expertise'
   ) THEN
     RAISE EXCEPTION 'Brain collaboration schema preconditions do not match the reviewed Brain and expert directory model';
   END IF;
