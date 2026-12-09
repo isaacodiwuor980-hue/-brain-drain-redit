@@ -240,7 +240,8 @@ BEGIN
     IF jsonb_typeof(v_node) <> 'object'
        OR coalesce(v_node->>'id', '') = ''
        OR length(v_node->>'id') > 128
-       OR v_node->>'node_type' IS DISTINCT FROM ALL (ARRAY['question', 'outcome'])
+       OR v_node->>'node_type' IS NULL
+       OR v_node->>'node_type' NOT IN ('question', 'outcome')
        OR (v_node->>'brain_id') IS DISTINCT FROM p_brain_id THEN
       RAISE EXCEPTION 'Brain snapshot contains an invalid node' USING ERRCODE = '22023';
     END IF;
