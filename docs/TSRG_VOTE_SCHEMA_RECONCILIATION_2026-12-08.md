@@ -147,6 +147,12 @@ The mounted comments route now exposes a gated server contract for this proposal
 
 These handlers are still behind `CONTENT_RELEASE_GATES.sharedComments = false` and the existing deployment/database gates. No UI uses them, and no feature has been enabled. The HTTP tests are mocked contract tests; they do not prove the live Supabase functions exist or have the intended grants. A strict, unwired browser adapter now lives at `lib/api/comment-votes.ts`; it uses GET and generic `api.request` PUT (the API client has no put convenience method), enforces exact response keys and no automatic write retry, and its tests verify tier/snapshot/aggregate rejection. It remains unused until the feature gate and schema are separately approved.
 
+Security hardening added after the initial proposal review:
+- Internal snapshot, trigger and assertion helpers live in the non-public `tsrg_private` schema, not the exposed `public` API schema.
+- The two public RPC wrappers are executable only by `service_role` and additionally validate the request JWT role as `service_role`, with `auth.uid()` required to be NULL. The authenticated account ID passed to the RPC is still derived by the backend from verified Supabase Auth, never supplied by the browser.
+- Direct table grants remain revoked even from `service_role`; RLS remains enabled as defense in depth. Service-role bypass of RLS is explicitly handled rather than treated as authorization.
+- PGlite stubs `auth.jwt()`/`auth.uid()` and tests both privilege grants and the runtime role guard. This remains synthetic: verify actual PostgREST JWT claims and function grants in isolated staging before any migration is applied.
+
 The proposal intentionally does not persist the optional voter-tier sensitivity diagnostic. It is not required for binary comment voting or raw four-channel reception; adding it later would require a separate privacy-reviewed storage/retention decision. No feed ranking, moderation, UI wiring, API route or aggregate read is added by this fragment.
 
 Synthetic PGlite tests cover author/voter snapshot timing, stable comment replay, unknown and ambiguous positions, tier-provenance independence, up/down/switch/remove, retries, operation-ID misuse, CAS conflicts, self-vote rejection, own-state separation, immutable receipts, RLS/grants and absence of comment tier fields. They do not prove real independent-session PostgreSQL locking, connected-project grants, viewer visibility/block/moderation policy or two-account HTTP isolation.

@@ -24,6 +24,28 @@
 
 BEGIN;
 
+-- Internal SECURITY DEFINER helpers live outside the exposed public schema.
+-- Public RPCs are service_role-only and also validate the request JWT role.
+CREATE SCHEMA IF NOT EXISTS tsrg_private;
+REVOKE ALL ON SCHEMA tsrg_private FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION tsrg_private.assert_service_role_request()
+RETURNS void
+LANGUAGE plpgsql
+SET search_path = ''
+AS $function$
+BEGIN
+  IF coalesce(auth.jwt() ->> 'role', '') IS DISTINCT FROM 'service_role'
+     OR auth.uid() IS NOT NULL THEN
+    RAISE EXCEPTION 'Privileged comment-vote request required'
+      USING ERRCODE = '42501';
+  END IF;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION tsrg_private.assert_service_role_request()
+  FROM PUBLIC, anon, authenticated, service_role;
+
 CREATE TABLE public.comment_author_position_snapshots (
   comment_id text PRIMARY KEY
     REFERENCES public.comments(id) ON DELETE CASCADE,
@@ -108,7 +130,7 @@ REVOKE ALL ON TABLE public.comment_vote_operations
 -- locking the same weighted_vote_revisions row in the same post->revision order.
 -- Position is independent of tier provenance: direction is the explicit
 -- agree/disagree choice; tiers are deliberately ignored here.
-CREATE OR REPLACE FUNCTION public.capture_parent_post_position(
+CREATE OR REPLACE FUNCTION tsrg_private.capture_parent_post_position(
   p_user_id uuid,
   p_post_id text
 ) RETURNS text
@@ -121,6 +143,8 @@ DECLARE
   v_count integer := 0;
   v_direction text;
 BEGIN
+  PERFORM tsrg_private.assert_service_role_request();
+
   IF p_user_id IS NULL OR p_post_id IS NULL OR p_post_id = '' THEN
     RAISE EXCEPTION 'Invalid position snapshot target' USING ERRCODE = '22023';
   END IF;
@@ -163,7 +187,7 @@ $function$;
 -- The existing idempotent comment RPC inserts the comment once. This AFTER
 -- INSERT trigger captures only on first creation; replaying the same stable ID
 -- does not recompute or rewrite the snapshot.
-CREATE OR REPLACE FUNCTION public.capture_comment_author_position_snapshot()
+CREATE OR REPLACE FUNCTION tsrg_private.capture_comment_author_position_snapshot()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -172,7 +196,8 @@ AS $function$
 DECLARE
   v_position text;
 BEGIN
-  v_position := public.capture_parent_post_position(NEW.user_id, NEW.post_id);
+  PERFORM tsrg_private.assert_service_role_request();
+  v_position := tsrg_private.capture_parent_post_position(NEW.user_id, NEW.post_id);
 
   INSERT INTO public.comment_author_position_snapshots(
     comment_id, author_position
@@ -187,10 +212,10 @@ $function$;
 CREATE TRIGGER comments_capture_author_position
   AFTER INSERT ON public.comments
   FOR EACH ROW
-  EXECUTE FUNCTION public.capture_comment_author_position_snapshot();
+  EXECUTE FUNCTION tsrg_private.capture_comment_author_position_snapshot();
 
 -- Snapshots are append-only. Account/comment deletion can still cascade.
-CREATE OR REPLACE FUNCTION public.reject_comment_author_snapshot_update()
+CREATE OR REPLACE FUNCTION tsrg_private.reject_comment_author_snapshot_update()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog, public
@@ -204,9 +229,9 @@ $function$;
 CREATE TRIGGER comment_author_position_immutable
   BEFORE UPDATE ON public.comment_author_position_snapshots
   FOR EACH ROW
-  EXECUTE FUNCTION public.reject_comment_author_snapshot_update();
+  EXECUTE FUNCTION tsrg_private.reject_comment_author_snapshot_update();
 
-CREATE OR REPLACE FUNCTION public.reject_comment_vote_operation_update()
+CREATE OR REPLACE FUNCTION tsrg_private.reject_comment_vote_operation_update()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog, public
@@ -220,7 +245,7 @@ $function$;
 CREATE TRIGGER comment_vote_operation_immutable
   BEFORE UPDATE ON public.comment_vote_operations
   FOR EACH ROW
-  EXECUTE FUNCTION public.reject_comment_vote_operation_update();
+  EXECUTE FUNCTION tsrg_private.reject_comment_vote_operation_update();
 
 -- Read only the authenticated account's own binary comment-vote state.
 -- Neither snapshots nor aggregate counts are returned.
@@ -236,6 +261,8 @@ DECLARE
   v_revision bigint := 0;
   v_direction text;
 BEGIN
+  PERFORM tsrg_private.assert_service_role_request();
+
   IF p_user_id IS NULL
      OR p_comment_id IS NULL
      OR p_comment_id !~ '^[A-Za-z0-9_-]{1,120}$' THEN
@@ -294,6 +321,8 @@ DECLARE
   v_previous public.comment_vote_operations%ROWTYPE;
   v_state_changed boolean := false;
 BEGIN
+  PERFORM tsrg_private.assert_service_role_request();
+
   IF p_user_id IS NULL
      OR p_comment_id IS NULL
      OR p_comment_id !~ '^[A-Za-z0-9_-]{1,120}$'
@@ -402,7 +431,7 @@ BEGIN
     -- The helper locks the same per-user/post revision row as the weighted
     -- post-vote RPC, so the snapshot is consistent with the vote state at this
     -- transaction's serialization point.
-    v_result_position := public.capture_parent_post_position(p_user_id, v_post_id);
+    v_result_position := tsrg_private.capture_parent_post_position(p_user_id, v_post_id);
 
     UPDATE public.comment_vote_revisions
       SET revision = revision + 1
@@ -445,13 +474,15 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.capture_parent_post_position(uuid, text)
+REVOKE ALL ON FUNCTION tsrg_private.assert_service_role_request()
   FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION public.capture_comment_author_position_snapshot()
+REVOKE ALL ON FUNCTION tsrg_private.capture_parent_post_position(uuid, text)
   FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION public.reject_comment_author_snapshot_update()
+REVOKE ALL ON FUNCTION tsrg_private.capture_comment_author_position_snapshot()
   FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION public.reject_comment_vote_operation_update()
+REVOKE ALL ON FUNCTION tsrg_private.reject_comment_author_snapshot_update()
+  FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION tsrg_private.reject_comment_vote_operation_update()
   FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.get_own_binary_comment_vote(uuid, text)
   FROM PUBLIC, anon, authenticated, service_role;

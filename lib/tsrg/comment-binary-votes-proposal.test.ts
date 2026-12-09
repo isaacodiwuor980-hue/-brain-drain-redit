@@ -82,6 +82,15 @@ beforeAll(async () => {
     CREATE ROLE authenticated;
     CREATE ROLE service_role BYPASSRLS;
     CREATE SCHEMA auth;
+    CREATE FUNCTION auth.jwt() RETURNS jsonb
+      LANGUAGE sql STABLE AS $
+        SELECT coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb
+      $;
+    CREATE FUNCTION auth.uid() RETURNS uuid
+      LANGUAGE sql STABLE AS $
+        SELECT nullif(auth.jwt() ->> 'sub', '')::uuid
+      $;
+    SELECT set_config('request.jwt.claims', '{"role":"service_role"}', false);
     CREATE TABLE auth.users(id uuid PRIMARY KEY);
     CREATE TABLE public.posts(
       id text PRIMARY KEY,
@@ -127,6 +136,10 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  await db.query(
+    "SELECT set_config('request.jwt.claims', $1, false)",
+    [JSON.stringify({ role: "service_role" })],
+  );
   await db.exec(`
     TRUNCATE public.comment_vote_operations,
              public.comment_votes,
@@ -273,6 +286,9 @@ describe("binary comment-vote proposal (disposable PGlite only)", () => {
       authExecute: boolean;
       serviceExecute: boolean;
       helperExecute: boolean;
+      privateSchemaUsage: boolean;
+      anonReadExecute: boolean;
+      authReadExecute: boolean;
       commentsRls: boolean;
       votesRls: boolean;
       authorSnapshotsRls: boolean;
@@ -288,7 +304,10 @@ describe("binary comment-vote proposal (disposable PGlite only)", () => {
         has_function_privilege('anon','public.set_binary_comment_vote(uuid,text,text,bigint,uuid)','EXECUTE') AS "anonExecute",
         has_function_privilege('authenticated','public.set_binary_comment_vote(uuid,text,text,bigint,uuid)','EXECUTE') AS "authExecute",
         has_function_privilege('service_role','public.set_binary_comment_vote(uuid,text,text,bigint,uuid)','EXECUTE') AS "serviceExecute",
-        has_function_privilege('service_role','public.capture_parent_post_position(uuid,text)','EXECUTE') AS "helperExecute",
+        has_function_privilege('service_role','tsrg_private.capture_parent_post_position(uuid,text)','EXECUTE') AS "helperExecute",
+        has_schema_privilege('service_role','tsrg_private','USAGE') AS "privateSchemaUsage",
+        has_function_privilege('anon','public.get_own_binary_comment_vote(uuid,text)','EXECUTE') AS "anonReadExecute",
+        has_function_privilege('authenticated','public.get_own_binary_comment_vote(uuid,text)','EXECUTE') AS "authReadExecute",
         (SELECT relrowsecurity FROM pg_class WHERE oid='public.comment_votes'::regclass) AS "commentsRls",
         (SELECT relrowsecurity FROM pg_class WHERE oid='public.comment_author_position_snapshots'::regclass) AS "authorSnapshotsRls",
         (SELECT relrowsecurity FROM pg_class WHERE oid='public.comment_vote_operations'::regclass) AS "votesRls",
@@ -305,6 +324,9 @@ describe("binary comment-vote proposal (disposable PGlite only)", () => {
       authExecute: false,
       serviceExecute: true,
       helperExecute: false,
+      privateSchemaUsage: false,
+      anonReadExecute: false,
+      authReadExecute: false,
       commentsRls: true,
       votesRls: true,
       authorSnapshotsRls: true,
@@ -312,6 +334,23 @@ describe("binary comment-vote proposal (disposable PGlite only)", () => {
       voteTierColumn: false,
     });
     expect(privileges.rows[0].searchPath?.join(",")).toContain("search_path=pg_catalog, public");
+  });
+
+  it("rejects non-service JWT claims inside SECURITY DEFINER RPCs", async () => {
+    await createComment(commentId);
+    await db.query(
+      "SELECT set_config('request.jwt.claims', $1, false)",
+      [JSON.stringify({ role: "authenticated", sub: bob })],
+    );
+    await expect(setCommentVote(bob, "upvote", 0, op(39)))
+      .rejects.toMatchObject({ code: "42501" });
+
+    await db.query(
+      "SELECT set_config('request.jwt.claims', $1, false)",
+      [JSON.stringify({ role: "service_role" })],
+    );
+    await expect(setCommentVote(bob, "upvote", 0, op(39)))
+      .resolves.toMatchObject({ direction: "upvote", revision: 1 });
   });
 
   it("rejects attempts to rewrite immutable author snapshots and operation receipts", async () => {
