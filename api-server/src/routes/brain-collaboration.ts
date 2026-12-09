@@ -204,7 +204,7 @@ const BranchSchema = z.object({ name: z.string().trim().min(1).max(80), operatio
 const CommitSchema = z.object({
   expectedHeadCommitId: UUID,
   message: z.string().trim().min(1).max(500),
-  snapshot: z.record(z.unknown()),
+  snapshot: z.record(z.string(), z.unknown()),
   operationId: UUID,
 }).strict();
 const ChangeRequestSchema = z.object({
