@@ -1029,6 +1029,77 @@ BEGIN
 END;
 $;
 
+CREATE OR REPLACE FUNCTION public.brain_collaboration_list_branches_v1(
+  p_actor_id uuid, p_brain_id text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $
+DECLARE
+  v_owner uuid;
+  v_permission text;
+  v_result jsonb;
+BEGIN
+  IF p_actor_id IS NULL OR p_brain_id IS NULL OR p_brain_id = '' THEN
+    RAISE EXCEPTION 'Invalid Brain branch list' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT author_id INTO v_owner
+  FROM public.brains
+  WHERE id = p_brain_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Brain not found' USING ERRCODE = 'P0002';
+  END IF;
+
+  IF p_actor_id <> v_owner THEN
+    SELECT permission INTO v_permission
+    FROM public.brain_collaboration_grants
+    WHERE brain_id = p_brain_id
+      AND owner_id = v_owner
+      AND collaborator_id = p_actor_id
+      AND status = 'active'
+      AND (expires_at IS NULL OR expires_at > now())
+    FOR SHARE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Active Brain collaboration grant required' USING ERRCODE = '42501';
+    END IF;
+  END IF;
+
+  SELECT coalesce(jsonb_agg(jsonb_build_object(
+    'id', b.id,
+    'brainId', b.brain_id,
+    'name', b.name,
+    'isMain', b.is_main,
+    'state', b.state,
+    'createdBy', b.created_by,
+    'baseCommitId', b.base_commit_id,
+    'headCommitId', b.head_commit_id
+  ) ORDER BY b.is_main DESC, b.created_at DESC), '[]'::jsonb)
+  INTO v_result
+  FROM public.brain_collaboration_branches b
+  WHERE b.brain_id = p_brain_id
+    AND b.state <> 'closed'
+    AND (
+      p_actor_id = v_owner
+      OR (
+        b.is_main IS TRUE
+        AND v_permission IN ('view', 'comment', 'contribute', 'review')
+      )
+      OR (
+        b.is_main IS FALSE
+        AND (
+          (b.created_by = p_actor_id AND v_permission = 'contribute')
+          OR v_permission = 'review'
+        )
+      )
+    );
+
+  RETURN v_result;
+END;
+$;
+
 -- Browser roles cannot call SECURITY DEFINER functions or touch tables. The
 -- API server first verifies the Supabase Auth token, derives actor UUID from
 -- that session, then calls these RPCs with the service role.
@@ -1044,6 +1115,7 @@ REVOKE ALL ON FUNCTION public.brain_collaboration_merge_change_request_v1(uuid,u
 REVOKE ALL ON FUNCTION public.brain_collaboration_list_change_requests_v1(uuid,text) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.brain_collaboration_get_change_request_v1(uuid,uuid) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.brain_collaboration_read_branch_v1(uuid,text,uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.brain_collaboration_list_branches_v1(uuid,text) FROM PUBLIC, anon, authenticated, service_role;
 
 
 GRANT EXECUTE ON FUNCTION public.brain_collaboration_init_repository_v1(uuid,text,uuid) TO service_role;
@@ -1056,5 +1128,6 @@ GRANT EXECUTE ON FUNCTION public.brain_collaboration_merge_change_request_v1(uui
 GRANT EXECUTE ON FUNCTION public.brain_collaboration_list_change_requests_v1(uuid,text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.brain_collaboration_get_change_request_v1(uuid,uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.brain_collaboration_read_branch_v1(uuid,text,uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.brain_collaboration_list_branches_v1(uuid,text) TO service_role;
 
 
