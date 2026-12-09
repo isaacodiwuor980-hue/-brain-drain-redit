@@ -190,19 +190,28 @@ async function testAuthorization(): Promise<void> {
   }
 
   const grants = await pool.query<{
-    allRls: boolean;
-    noServiceDirectSelect: boolean;
-    serviceExecute: boolean;
-    anonExecute: boolean;
-    authExecute: boolean;
-    helperExecute: boolean;
-  }>("SELECT (SELECT count(*) = 4 FROM pg_class WHERE oid IN ('public.comment_author_position_snapshots'::regclass,'public.comment_vote_revisions'::regclass,'public.comment_votes'::regclass,'public.comment_vote_operations'::regclass) AND relrowsecurity) AS \\"allRls\\", (NOT has_table_privilege('service_role','public.comment_author_position_snapshots','SELECT') AND NOT has_table_privilege('service_role','public.comment_vote_revisions','SELECT') AND NOT has_table_privilege('service_role','public.comment_votes','SELECT') AND NOT has_table_privilege('service_role','public.comment_vote_operations','SELECT')) AS \\"noServiceDirectSelect\\", has_function_privilege('service_role','public.set_binary_comment_vote(uuid,text,text,bigint,uuid)','EXECUTE') AS \\"serviceExecute\\", has_function_privilege('anon','public.set_binary_comment_vote(uuid,text,text,bigint,uuid)','EXECUTE') AS \\"anonExecute\\", has_function_privilege('authenticated','public.set_binary_comment_vote(uuid,text,text,bigint,uuid)','EXECUTE') AS \\"authExecute\\", has_function_privilege('service_role','tsrg_private.capture_parent_post_position(uuid,text)','EXECUTE') AS \\"helperExecute\\"");
-  assert.equal(grants.rows[0].allRls, true);
-  assert.equal(grants.rows[0].noServiceDirectSelect, true);
-  assert.equal(grants.rows[0].serviceExecute, true);
-  assert.equal(grants.rows[0].anonExecute, false);
-  assert.equal(grants.rows[0].authExecute, false);
-  assert.equal(grants.rows[0].helperExecute, false);
+    allrls: boolean;
+    no_service_direct_select: boolean;
+    service_execute: boolean;
+    anon_execute: boolean;
+    auth_execute: boolean;
+    helper_execute: boolean;
+  }>(
+    "SELECT " +
+    "(SELECT count(*) = 4 FROM pg_class WHERE oid IN ('public.comment_author_position_snapshots'::regclass,'public.comment_vote_revisions'::regclass,'public.comment_votes'::regclass,'public.comment_vote_operations'::regclass) AND relrowsecurity) AS allrls, " +
+    "(NOT has_table_privilege('service_role','public.comment_author_position_snapshots','SELECT') AND NOT has_table_privilege('service_role','public.comment_vote_revisions','SELECT') AND NOT has_table_privilege('service_role','public.comment_votes','SELECT') AND NOT has_table_privilege('service_role','public.comment_vote_operations','SELECT')) AS no_service_direct_select, " +
+    "has_function_privilege('service_role','public.set_binary_comment_vote(uuid,text,text,bigint,uuid)','EXECUTE') AS service_execute, " +
+    "has_function_privilege('anon','public.set_binary_comment_vote(uuid,text,text,bigint,uuid)','EXECUTE') AS anon_execute, " +
+    "has_function_privilege('authenticated','public.set_binary_comment_vote(uuid,text,text,bigint,uuid)','EXECUTE') AS auth_execute, " +
+    "has_function_privilege('service_role','tsrg_private.capture_parent_post_position(uuid,text)','EXECUTE') AS helper_execute"
+  );
+
+  assert.equal(grants.rows[0].allrls, true);
+  assert.equal(grants.rows[0].no_service_direct_select, true);
+  assert.equal(grants.rows[0].service_execute, true);
+  assert.equal(grants.rows[0].anon_execute, false);
+  assert.equal(grants.rows[0].auth_execute, false);
+  assert.equal(grants.rows[0].helper_execute, false);
 }
 
 async function main(): Promise<void> {
