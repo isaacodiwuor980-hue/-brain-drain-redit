@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { getBrain, listBrains, type BrainDetailResponse, type CloudBrain } from "@/lib/api/brains";
 import { Button } from "@/components/ui/button";
-import { useAuth } from "@/components/auth/AuthContext";
+import { useAuth } from "@/auth/AuthContext";
 import {
   brainCollaborationApi,
   type SharedBrainSummary,
