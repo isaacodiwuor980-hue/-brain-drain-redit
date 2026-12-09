@@ -603,7 +603,7 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'Change request not found' USING ERRCODE = 'P0002'; END IF;
   SELECT author_id INTO v_owner FROM public.brains WHERE id = v_request.brain_id;
   IF NOT FOUND THEN RAISE EXCEPTION 'Brain not found' USING ERRCODE = 'P0002'; END IF;
-  IF p_actor_id = v_owner OR p_actor_id = v_request.created_by THEN
+  IF p_actor_id = v_owner THEN
     v_allowed := true;
   ELSE
     SELECT * INTO v_grant FROM public.brain_collaboration_grants
@@ -887,7 +887,7 @@ BEGIN
   FROM public.brain_collaboration_change_requests cr
   JOIN public.brain_collaboration_branches source_branch ON source_branch.id = cr.source_branch_id
   WHERE cr.brain_id = p_brain_id
-    AND (p_actor_id = v_owner OR cr.created_by = p_actor_id OR EXISTS (
+    AND (p_actor_id = v_owner OR EXISTS (
       SELECT 1 FROM public.brain_collaboration_grants g
       WHERE g.brain_id = p_brain_id AND g.owner_id = v_owner AND g.collaborator_id = p_actor_id
         AND g.permission IN ('comment', 'contribute', 'review') AND g.status = 'active'
@@ -918,7 +918,7 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'Change request not found' USING ERRCODE = 'P0002'; END IF;
   SELECT author_id INTO v_owner FROM public.brains WHERE id = v_request.brain_id;
   IF NOT FOUND THEN RAISE EXCEPTION 'Brain not found' USING ERRCODE = 'P0002'; END IF;
-  IF p_actor_id = v_owner OR p_actor_id = v_request.created_by THEN
+  IF p_actor_id = v_owner THEN
     v_allowed := true;
   ELSE
     SELECT EXISTS (
