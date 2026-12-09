@@ -446,8 +446,8 @@ export function PublicBrainLibrary() {
 
   const submitContributionProposal = async () => {
     if (!workspace || !workingSnapshot || collaborationBusy || hasUncommittedChanges || !hasContributionCommit || !network.online) return;
-    if (visibleSharedRequests === undefined) {
-      setCollaborationError("Refresh the proposal list before opening or resubmitting this contribution.");
+    if (!Array.isArray(visibleSharedRequests)) {
+      setCollaborationError("The existing proposal list could not be verified. Refresh it before opening or resubmitting to avoid creating a duplicate request.");
       return;
     }
     setCollaborationBusy(true);
@@ -748,13 +748,14 @@ export function PublicBrainLibrary() {
                   {activeContributorProposal?.status === "open" ? (
                     <p role="status" className="rounded-lg border p-3 text-sm text-muted-foreground">This branch already has a proposal under review. Continue the discussion with contextual comments rather than opening a duplicate.</p>
                   ) : (
-                    <Button variant="outline" onClick={() => void submitContributionProposal()} disabled={collaborationBusy || hasUncommittedChanges || !hasContributionCommit || !network.online || visibleSharedRequests === undefined || (activeContributorProposal?.status === "changes_requested" && workspace.headCommitId === activeContributorProposal.sourceCommitId) || activeContributorProposal?.status === "conflicted"}>
+                    <Button variant="outline" onClick={() => void submitContributionProposal()} disabled={collaborationBusy || hasUncommittedChanges || !hasContributionCommit || !network.online || !Array.isArray(visibleSharedRequests) || (activeContributorProposal?.status === "changes_requested" && workspace.headCommitId === activeContributorProposal.sourceCommitId) || activeContributorProposal?.status === "conflicted"}>
                       {collaborationBusy ? "Submitting…" : activeContributorProposal?.status === "changes_requested" ? "Resubmit revised proposal" : "Submit proposal for owner review"}
                     </Button>
                   )}
                   {activeContributorProposal?.status === "changes_requested" && workspace.headCommitId === activeContributorProposal.sourceCommitId && <p className="text-xs text-muted-foreground">The owner requested changes. Commit a new revision before resubmitting the same proposal.</p>}
                   {activeContributorProposal?.status === "conflicted" && <p className="text-xs text-muted-foreground">The main Brain changed. Start a fresh branch from the latest main version.</p>}
                   {visibleSharedRequests === undefined && <p className="text-xs text-muted-foreground">Loading existing proposals before enabling submission…</p>}
+                  {visibleSharedRequests === null && <p role="alert" className="text-xs text-destructive">Existing proposals could not be verified. Refresh the shared Brain before submitting.</p>}
                   {!hasContributionCommit && <p className="text-xs text-muted-foreground">Make and save at least one change before submitting a proposal.</p>}
                   {hasUncommittedChanges && <p className="text-xs text-muted-foreground">Save your current edits as a commit before opening or resubmitting the proposal.</p>}
                 </div>
