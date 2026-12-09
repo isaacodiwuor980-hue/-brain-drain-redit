@@ -33,6 +33,13 @@ type ContributorWorkspace = {
   committedSnapshotJson: string;
 };
 
+function stableJson(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map((item) => stableJson(item)).join(",")}]`;
+  const record = value as Record<string, unknown>;
+  return `{${Object.keys(record).sort().map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`).join(",")}}`;
+}
+
 function serializeContributionSnapshot(
   brainId: string,
   brain: BrainCollaborativeSnapshot["brain"],
@@ -100,7 +107,7 @@ export function PublicBrainLibrary() {
       ? serializeContributionSnapshot(selectedSharedId, draftBrain, draftNodes)
       : null;
   const workingSnapshotJson = workingSnapshot ? JSON.stringify(workingSnapshot) : "";
-  const hasUncommittedChanges = Boolean(workspace && workingSnapshotJson !== workspace.committedSnapshotJson);
+  const hasUncommittedChanges = Boolean(workspace && stableJson(workingSnapshot) !== workspace.committedSnapshotJson);
   const hasContributionCommit = Boolean(workspace && workspace.headCommitId !== workspace.baseCommitId);
 
   useEffect(() => {
@@ -214,7 +221,7 @@ export function PublicBrainLibrary() {
         branch: loaded.branch,
         headCommitId: loaded.commit.id,
         baseCommitId: loaded.branch.baseCommitId ?? loaded.commit.id,
-        committedSnapshotJson: JSON.stringify(serializeContributionSnapshot(selectedSharedId, snapshot.brain, nodes)),
+        committedSnapshotJson: stableJson(serializeContributionSnapshot(selectedSharedId, snapshot.brain, nodes)),
       });
       setDraftBrain(snapshot.brain);
       setDraftNodes(nodes);
@@ -287,7 +294,7 @@ export function PublicBrainLibrary() {
         ...current,
         branch: saved.branch,
         headCommitId: saved.commit.id,
-        committedSnapshotJson: workingSnapshotJson,
+        committedSnapshotJson: stableJson(workingSnapshot),
       } : current);
       setProposalNotice("Your contribution is committed on its isolated branch. It is not part of the main Brain.");
     } catch (error) {
