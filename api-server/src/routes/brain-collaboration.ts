@@ -20,7 +20,7 @@ const UUID = z.string().uuid();
 const BrainId = z.string().trim().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/);
 const Permission = z.enum(["view", "comment", "contribute", "review"]);
 const GrantSchema = z.object({
-  collaboratorId: UUID,
+  expertId: UUID,
   permission: Permission,
   expiresAt: z.string().datetime().optional(),
   operationId: UUID,
@@ -155,11 +155,7 @@ router.post("/brains/:id/access-grants", requireAuth, requireMappedIdentity, req
     res.status(400).json({ error: "Invalid Brain access grant request." });
     return;
   }
-  if (parsed.data.collaboratorId.toLowerCase() === req.mappedUserId!.toLowerCase()) {
-    res.status(400).json({ error: "You cannot grant Brain access to yourself." });
-    return;
-  }
-  if (parsed.data.expiresAt && Date.parse(parsed.data.expiresAt) <= Date.now()) {
+   if (parsed.data.expiresAt && Date.parse(parsed.data.expiresAt) <= Date.now()) {
     res.status(400).json({ error: "Grant expiry must be in the future." });
     return;
   }
@@ -168,7 +164,7 @@ router.post("/brains/:id/access-grants", requireAuth, requireMappedIdentity, req
     const result = await supabase.rpc<unknown>("brain_collaboration_set_grant_v1", {
       p_actor_id: req.mappedUserId!,
       p_brain_id: brain.data,
-      p_collaborator_id: parsed.data.collaboratorId,
+      p_expert_id: parsed.data.expertId,
       p_permission: parsed.data.permission,
       p_expires_at: parsed.data.expiresAt ?? null,
       p_operation_id: parsed.data.operationId,
