@@ -196,6 +196,168 @@ describe("Brain collaboration access API", () => {
     });
   });
 
+  it("routes owner initialization and contributor branch operations through verified identity", async () => {
+    const branchId = "20000000-0000-4000-8000-000000000011";
+    const commitId = "20000000-0000-4000-8000-000000000012";
+
+    state.supabase.rpc.mockResolvedValueOnce({ branchId, commitId, replayed: false });
+    const initialized = await fetch(`${base}/api/brains/${brainId}/repository/init`, {
+      method: "POST",
+      headers: { ...auth("owner"), "content-type": "application/json" },
+      body: JSON.stringify({ operationId }),
+    });
+    expect(initialized.status).toBe(200);
+    expect(state.supabase.rpc).toHaveBeenLastCalledWith("brain_collaboration_init_repository_v1", {
+      p_actor_id: ownerId,
+      p_brain_id: brainId,
+      p_operation_id: operationId,
+    });
+
+    state.supabase.rpc.mockResolvedValueOnce({ branchId, brainId, name: "expert/analysis", baseCommitId: commitId, headCommitId: commitId, replayed: false });
+    const created = await fetch(`${base}/api/brains/${brainId}/branches`, {
+      method: "POST",
+      headers: { ...auth("expert"), "content-type": "application/json" },
+      body: JSON.stringify({ name: "expert/analysis", operationId }),
+    });
+    expect(created.status).toBe(201);
+    expect(state.supabase.rpc).toHaveBeenLastCalledWith("brain_collaboration_create_branch_v1", {
+      p_actor_id: "00000000-0000-4000-8000-000000000002",
+      p_brain_id: brainId,
+      p_name: "expert/analysis",
+      p_operation_id: operationId,
+    });
+
+    state.supabase.rpc.mockResolvedValueOnce({
+      branch: { id: branchId, brainId, name: "expert/analysis", headCommitId: commitId },
+      commit: { id: commitId, snapshot: { brain: { id: brainId }, nodes: [] } },
+    });
+    const loaded = await fetch(`${base}/api/brains/${brainId}/branches/${branchId}`, { headers: auth("expert") });
+    expect(loaded.status).toBe(200);
+    expect(state.supabase.rpc).toHaveBeenLastCalledWith("brain_collaboration_read_branch_v1", {
+      p_actor_id: "00000000-0000-4000-8000-000000000002",
+      p_brain_id: brainId,
+      p_branch_id: branchId,
+    });
+  });
+
+  it("routes commit, change-request, review and merge operations through the collaboration RPCs", async () => {
+    const branchId = "20000000-0000-4000-8000-000000000021";
+    const changeRequestId = "20000000-0000-4000-8000-000000000022";
+    const snapshot = { brain: { id: brainId, title: "Updated" }, nodes: [] };
+
+    state.supabase.rpc.mockResolvedValueOnce({ status: "committed", branchId, commitId: "20000000-0000-4000-8000-000000000023" });
+    const committed = await fetch(`${base}/api/brains/${brainId}/branches/${branchId}/commits`, {
+      method: "POST",
+      headers: { ...auth("expert"), "content-type": "application/json" },
+      body: JSON.stringify({ expectedHeadCommitId: "20000000-0000-4000-8000-000000000024", message: "Improve the answer", snapshot, operationId }),
+    });
+    expect(committed.status).toBe(200);
+    expect(state.supabase.rpc).toHaveBeenLastCalledWith("brain_collaboration_append_commit_v1", {
+      p_actor_id: "00000000-0000-4000-8000-000000000002",
+      p_brain_id: brainId,
+      p_branch_id: branchId,
+      p_expected_head_commit_id: "20000000-0000-4000-8000-000000000024",
+      p_message: "Improve the answer",
+      p_snapshot: snapshot,
+      p_operation_id: operationId,
+    });
+
+    state.supabase.rpc.mockResolvedValueOnce({ changeRequestId, status: "open", replayed: false });
+    const opened = await fetch(`${base}/api/brains/${brainId}/change-requests`, {
+      method: "POST",
+      headers: { ...auth("expert"), "content-type": "application/json" },
+      body: JSON.stringify({ branchId, title: "Proposed solution", description: "Why this helps", operationId }),
+    });
+    expect(opened.status).toBe(201);
+    expect(state.supabase.rpc).toHaveBeenLastCalledWith("brain_collaboration_open_change_request_v1", {
+      p_actor_id: "00000000-0000-4000-8000-000000000002",
+      p_brain_id: brainId,
+      p_source_branch_id: branchId,
+      p_title: "Proposed solution",
+      p_description: "Why this helps",
+      p_operation_id: operationId,
+    });
+
+    state.supabase.rpc.mockResolvedValueOnce([{ id: changeRequestId, status: "open" }]);
+    const listed = await fetch(`${base}/api/brains/${brainId}/change-requests`, { headers: auth("owner") });
+    expect(listed.status).toBe(200);
+    expect(await listed.json()).toMatchObject({ changeRequests: [{ id: changeRequestId }] });
+
+    state.supabase.rpc.mockResolvedValueOnce({ request: { id: changeRequestId }, baseSnapshot: snapshot, proposedSnapshot: snapshot, comments: [] });
+    const detail = await fetch(`${base}/api/change-requests/${changeRequestId}`, { headers: auth("owner") });
+    expect(detail.status).toBe(200);
+    expect(state.supabase.rpc).toHaveBeenLastCalledWith("brain_collaboration_get_change_request_v1", {
+      p_actor_id: ownerId,
+      p_change_request_id: changeRequestId,
+    });
+
+    state.supabase.rpc.mockResolvedValueOnce({ commentId: "comment-1", changeRequestId, replayed: false });
+    const comment = await fetch(`${base}/api/change-requests/${changeRequestId}/comments`, {
+      method: "POST",
+      headers: { ...auth("expert"), "content-type": "application/json" },
+      body: JSON.stringify({ nodeId: "node-1", body: "Add supporting evidence", operationId }),
+    });
+    expect(comment.status).toBe(201);
+    expect(state.supabase.rpc).toHaveBeenLastCalledWith("brain_collaboration_review_comment_v1", {
+      p_actor_id: "00000000-0000-4000-8000-000000000002",
+      p_change_request_id: changeRequestId,
+      p_node_id: "node-1",
+      p_body: "Add supporting evidence",
+      p_operation_id: operationId,
+    });
+
+    state.supabase.rpc.mockResolvedValueOnce({ changeRequestId, status: "changes_requested", replayed: false });
+    const reviewed = await fetch(`${base}/api/change-requests/${changeRequestId}/review`, {
+      method: "POST",
+      headers: { ...auth("owner"), "content-type": "application/json" },
+      body: JSON.stringify({ decision: "changes_requested", operationId }),
+    });
+    expect(reviewed.status).toBe(200);
+    expect(state.supabase.rpc).toHaveBeenLastCalledWith("brain_collaboration_review_change_request_v1", {
+      p_actor_id: ownerId,
+      p_change_request_id: changeRequestId,
+      p_decision: "changes_requested",
+      p_operation_id: operationId,
+    });
+
+    state.supabase.rpc.mockResolvedValueOnce({ status: "merged", changeRequestId, commitId: "commit-merge" });
+    const merged = await fetch(`${base}/api/change-requests/${changeRequestId}/merge`, {
+      method: "POST",
+      headers: { ...auth("owner"), "content-type": "application/json" },
+      body: JSON.stringify({ operationId }),
+    });
+    expect(merged.status).toBe(200);
+    expect(state.supabase.rpc).toHaveBeenLastCalledWith("brain_collaboration_merge_change_request_v1", {
+      p_actor_id: ownerId,
+      p_change_request_id: changeRequestId,
+      p_operation_id: operationId,
+    });
+  });
+
+  it("returns HTTP conflict when a contributor commit loses the branch-head compare-and-swap", async () => {
+    const branchId = "20000000-0000-4000-8000-000000000031";
+    const expectedHeadCommitId = "20000000-0000-4000-8000-000000000032";
+    const currentHeadCommitId = "20000000-0000-4000-8000-000000000033";
+    state.supabase.rpc.mockResolvedValueOnce({ status: "conflict", expectedHeadCommitId, currentHeadCommitId });
+    const response = await fetch(`${base}/api/brains/${brainId}/branches/${branchId}/commits`, {
+      method: "POST",
+      headers: { ...auth("expert"), "content-type": "application/json" },
+      body: JSON.stringify({ expectedHeadCommitId, message: "Concurrent edit", snapshot: { brain: { id: brainId }, nodes: [] }, operationId }),
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ status: "conflict", expectedHeadCommitId, currentHeadCommitId });
+  });
+
+  it("requires recent authentication for repository initialization", async () => {
+    const response = await fetch(`${base}/api/brains/${brainId}/repository/init`, {
+      method: "POST",
+      headers: { ...auth("owner"), "x-test-auth-time": String(Math.floor(Date.now() / 1000) - 600), "content-type": "application/json" },
+      body: JSON.stringify({ operationId }),
+    });
+    expect(response.status).toBe(403);
+    expect(state.supabase.rpc).not.toHaveBeenCalled();
+  });
+
   it("maps database authorization failures without leaking database details", async () => {
     state.supabase.rpc.mockRejectedValueOnce(new SupabaseError(
       "Database authorization failure",
