@@ -419,9 +419,26 @@ describe("Brain collaboration Git workflow (synthetic PostgreSQL)", () => {
       brain: { id: brainId, title: "Owner updated main", category: "Research", description: "Owner change", root_node_id: rootNodeId },
       nodes: [{ id: rootNodeId, brain_id: brainId, node_type: "question", question_text: "Owner's new question", if_true_node_id: null, if_false_node_id: null, position: { x: 10, y: 20 } }],
     };
-    await asService(
-      "SELECT public.brain_collaboration_append_commit_v1($1::uuid,$2::text,$3::uuid,$4::uuid,$5::text,$6::jsonb,$7::uuid)",
-      [owner, brainId, main.rows[0].id, main.rows[0].head_commit_id, "Owner update", changedMainSnapshot, operation(13)],
+    // Model a previously approved owner-side main update. A main commit alone
+    // does not apply the canonical snapshot; the merge path updates both the
+    // repository head and live Brain in one transaction. This setup represents
+    // that already-completed transaction before the stale contributor merges.
+    const ownerCommitId = operation(13);
+    await asOwner(
+      "INSERT INTO public.brain_collaboration_commits (id, brain_id, branch_id, parent_commit_id, author_id, committed_by, message, snapshot) VALUES ($1::uuid,$2::text,$3::uuid,$4::uuid,$5::uuid,$5::uuid,$6,$7::jsonb)",
+      [ownerCommitId, brainId, main.rows[0].id, main.rows[0].head_commit_id, owner, "Owner main update", JSON.stringify(changedMainSnapshot)],
+    );
+    await asOwner(
+      "UPDATE public.brain_collaboration_branches SET head_commit_id=$1::uuid, updated_at=now() WHERE id=$2::uuid AND is_main",
+      [ownerCommitId, main.rows[0].id],
+    );
+    await asOwner(
+      "UPDATE public.brains SET title=$1, description=$2, updated_at=now() WHERE id=$3",
+      ["Owner updated main", "Owner change", brainId],
+    );
+    await asOwner(
+      "UPDATE public.brain_nodes SET question_text=$1 WHERE id=$2 AND brain_id=$3",
+      ["Owner's new question", rootNodeId, brainId],
     );
     const result = await asService<{ result: Record<string, unknown> }>(
       "SELECT public.brain_collaboration_merge_change_request_v1($1::uuid,$2::uuid,$3::uuid) AS result",
