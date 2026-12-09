@@ -85,8 +85,8 @@ export function PublicBrainLibrary() {
 
   const [branchName, setBranchName] = useState("expert/contribution");
   const [workspace, setWorkspace] = useState<ContributorWorkspace | null>(null);
-  const [availableBranches, setAvailableBranches] = useState<BrainCollaborationBranch[]>([]);
-  const [branchListError, setBranchListError] = useState<string | null>(null);
+  const [availableBranches, setAvailableBranches] = useState<{ brainId: string; items: BrainCollaborationBranch[] } | null>(null);
+  const [branchListError, setBranchListError] = useState<{ brainId: string; message: string } | null>(null);
   const [sharedChangeRequests, setSharedChangeRequests] = useState<Result<BrainChangeRequest[]> | null>(null);
   const [selectedChangeRequestId, setSelectedChangeRequestId] = useState<string | null>(null);
   const [selectedChangeRequest, setSelectedChangeRequest] = useState<Result<BrainChangeRequestDetail> | null>(null);
@@ -112,6 +112,13 @@ export function PublicBrainLibrary() {
   const visibleSharedItems = sharedItems?.key === sharedKey ? sharedItems.value : undefined;
   const sharedDetailKey = `${selectedSharedId}:${network.generation}`;
   const visibleSharedDetail = sharedDetail?.key === sharedDetailKey ? sharedDetail.value : undefined;
+  const canInspectSharedBranches = ["contribute", "review"].includes(visibleSharedDetail?.access.permission ?? "");
+  const visibleAvailableBranches = canInspectSharedBranches && availableBranches?.brainId === selectedSharedId
+    ? availableBranches.items
+    : [];
+  const visibleBranchListError = canInspectSharedBranches && branchListError?.brainId === selectedSharedId
+    ? branchListError.message
+    : null;
   const sharedRequestsKey = `${selectedSharedId}:${visibleSharedDetail?.access.permission ?? "none"}:${sharedRefresh}:${network.generation}`;
   const visibleSharedRequests = sharedChangeRequests?.key === sharedRequestsKey ? sharedChangeRequests.value : undefined;
   const selectedChangeRequestKey = `${selectedSharedId}:${selectedChangeRequestId}:${network.generation}`;
@@ -183,22 +190,20 @@ export function PublicBrainLibrary() {
 
   useEffect(() => {
     const permission = visibleSharedDetail?.access.permission;
-    if (!selectedSharedId || !network.online || !permission || !["contribute", "review"].includes(permission)) {
-      setAvailableBranches([]);
-      setBranchListError(null);
-      return;
-    }
+    if (!selectedSharedId || !network.online || !permission || !["contribute", "review"].includes(permission)) return;
     let active = true;
     void brainCollaborationApi.listBranches(selectedSharedId)
       .then(result => {
         if (!active) return;
-        setAvailableBranches(result.branches);
+        setAvailableBranches({ brainId: selectedSharedId, items: result.branches });
         setBranchListError(null);
       })
       .catch(error => {
         if (!active) return;
-        setAvailableBranches([]);
-        setBranchListError(error instanceof Error ? error.message : "Contributor branches are unavailable.");
+        setBranchListError({
+          brainId: selectedSharedId,
+          message: error instanceof Error ? error.message : "Contributor branches are unavailable.",
+        });
       });
     return () => { active = false; };
   }, [selectedSharedId, visibleSharedDetail?.access.permission, network.online, sharedRefresh]);
@@ -325,7 +330,7 @@ export function PublicBrainLibrary() {
       const created = await brainCollaborationApi.createBranch(selectedSharedId, suggestedName, crypto.randomUUID());
       await openContributorBranch(selectedSharedId, created.branchId);
       const refreshed = await brainCollaborationApi.listBranches(selectedSharedId);
-      setAvailableBranches(refreshed.branches);
+      setAvailableBranches({ brainId: selectedSharedId, items: refreshed.branches });
       setProposalNotice("An isolated contributor branch has been created. Your edits will not change the owner's main Brain.");
     } catch (error) {
       setCollaborationError(error instanceof Error ? error.message : "The contributor branch could not be opened.");
@@ -534,10 +539,10 @@ export function PublicBrainLibrary() {
         {visibleSharedDetail === null && <p role="alert" className="text-sm text-muted-foreground">This access was revoked, expired or is no longer available.</p>}
         {visibleSharedDetail && <div className="space-y-3">
           <div><h3 className="text-lg font-semibold">{visibleSharedDetail.brain.title}</h3><p className="text-sm text-muted-foreground">{visibleSharedDetail.brain.description}</p><p className="text-xs text-muted-foreground">Shared by the owner · {visibleSharedDetail.access.permission} access</p></div>
-          {!workspace && visibleSharedDetail.access.permission === "contribute" && availableBranches.some((item) => !item.isMain && item.state === "active" && item.createdBy === (user?.uid ?? user?.id)) && (
+          {!workspace && visibleSharedDetail.access.permission === "contribute" && visibleAvailableBranches.some((item) => !item.isMain && item.state === "active" && item.createdBy === (user?.uid ?? user?.id)) && (
             <div className="rounded-xl border p-4 space-y-2">
               <h4 className="font-semibold text-sm">Resume saved contribution</h4>
-              {availableBranches.filter((item) => !item.isMain && item.state === "active" && item.createdBy === (user?.uid ?? user?.id)).map((item) => (
+              {visibleAvailableBranches.filter((item) => !item.isMain && item.state === "active" && item.createdBy === (user?.uid ?? user?.id)).map((item) => (
                 <div key={item.id} className="flex items-center justify-between gap-3 rounded-lg border p-2">
                   <div className="min-w-0"><p className="text-sm font-medium truncate">{item.name}</p><p className="text-xs text-muted-foreground">Head {item.headCommitId?.slice(0, 8) ?? "unavailable"}</p></div>
                   <Button size="sm" variant="outline" disabled={collaborationBusy} onClick={() => void resumeContribution(item.id)}>Resume</Button>
@@ -545,7 +550,7 @@ export function PublicBrainLibrary() {
               ))}
             </div>
           )}
-          {branchListError && <p role="status" className="text-xs text-muted-foreground">{branchListError}</p>}
+          {visibleBranchListError && <p role="status" className="text-xs text-muted-foreground">{visibleBranchListError}</p>}
           {!workspace && ["comment", "contribute", "review"].includes(visibleSharedDetail.access.permission) && (
             <section aria-label="Brain proposal review" className="rounded-xl border p-4 space-y-3">
               <div>
