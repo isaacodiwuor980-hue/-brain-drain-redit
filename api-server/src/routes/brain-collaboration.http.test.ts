@@ -387,8 +387,9 @@ describe("Brain collaboration access API", () => {
       body: JSON.stringify({ title: "Revised proposal", operationId }),
     });
     expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ code: "BRAIN_COLLABORATION_STATE_CONFLICT" });
-    expect(JSON.stringify(await response.json())).not.toContain("internal proposal state detail");
+    const body = await response.json();
+    expect(body).toMatchObject({ code: "BRAIN_COLLABORATION_STATE_CONFLICT" });
+    expect(JSON.stringify(body)).not.toContain("internal proposal state detail");
   });
 
   it("returns HTTP conflict when the main branch moved before proposal resubmission", async () => {
