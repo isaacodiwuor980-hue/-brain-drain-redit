@@ -12,6 +12,9 @@ export interface Branch {
   brain_id: string;
   name: string;
   isMain: boolean;
+  /** Local fork lineage; not a persisted commit hash. */
+  parent_branch_id?: string;
+  /** Retained only for legacy records that actually reference a BrainVersion. */
   parent_version_id?: string;
   created_at: number;
   /** Task 10: tags applied to this branch (e.g. "v1.0", "stable", "experiment"). */
