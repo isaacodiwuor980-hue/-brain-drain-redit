@@ -30,6 +30,7 @@ import {
   brainCollaborationApi,
   expertsApi,
   type BrainAccessGrant,
+  type BrainAccessPermission,
   type BrainChangeRequest,
   type BrainChangeRequestDetail,
   type ExpertPublic,
@@ -39,6 +40,7 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
   const [experts, setExperts] = useState<ExpertPublic[]>([]);
   const [grants, setGrants] = useState<BrainAccessGrant[]>([]);
   const [selectedExpertId, setSelectedExpertId] = useState("");
+  const [selectedPermission, setSelectedPermission] = useState<BrainAccessPermission>("view");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [grantServiceReady, setGrantServiceReady] = useState(false);
@@ -218,13 +220,24 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
     if (!selectedExpertId || !grantServiceReady || saving) return;
     setSaving(true);
     try {
+      // The Git repository is initialized by its owner before the first
+      // contributor grant. This is idempotent and never gives the expert
+      // direct access to the main branch for writing.
+      if (selectedPermission === "contribute") {
+        await brainCollaborationApi.initRepository(brainId, crypto.randomUUID());
+      }
       await brainCollaborationApi.grant(brainId, {
         expertId: selectedExpertId,
-        permission: "view",
+        permission: selectedPermission,
         operationId: crypto.randomUUID(),
       });
       await refresh();
-      toast({ title: "Expert access saved", description: "The selected expert can view this Brain only. Your main Brain has not been changed." });
+      toast({
+        title: "Expert access saved",
+        description: selectedPermission === "contribute"
+          ? "The expert can create an isolated branch and submit a proposal. Your main Brain remains protected."
+          : `The expert has ${selectedPermission} access to this Brain only.`,
+      });
     } catch (reason) {
       toast({
         title: "Could not grant access",
@@ -268,7 +281,7 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
           Connect a verified expert to this selected Brain. The expert can inspect its reasoning and help identify gaps. Your private library and other Brains are not shared by this grant.
         </p>
         <p className="text-xs text-muted-foreground">
-          This first access layer supports view-only permission. Shared branches, proposed edits, contextual review, inspiration threads and owner-approved merges are being built on the same repository workflow; they are not enabled yet.
+          View and comment access let an expert inspect and discuss this Brain. Contribute access lets them create an isolated server-backed branch and submit a change request. Only you can approve or merge changes into the main Brain.
         </p>
       </div>
 
@@ -302,9 +315,20 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
                 ))}
               </SelectContent>
             </Select>
+            <Select value={selectedPermission} onValueChange={(value) => setSelectedPermission(value as BrainAccessPermission)}>
+              <SelectTrigger className="sm:w-44">
+                <SelectValue placeholder="Permission" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="view">View</SelectItem>
+                <SelectItem value="comment">Comment</SelectItem>
+                <SelectItem value="contribute">Contribute</SelectItem>
+                <SelectItem value="review">Review</SelectItem>
+              </SelectContent>
+            </Select>
             <Button onClick={() => void handleGrant()} disabled={!grantServiceReady || !selectedExpert || saving || grantedExpertIds.has(selectedExpertId)}>
               <UserPlus className="h-4 w-4 mr-2" />
-              {saving ? "Saving…" : "Grant view access"}
+              {saving ? "Saving…" : `Grant ${selectedPermission} access`}
             </Button>
           </div>
         )}
