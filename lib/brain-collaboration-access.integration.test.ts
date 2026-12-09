@@ -5,6 +5,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 let db: PGlite;
 const owner = "00000000-0000-4000-8000-000000000001";
 const collaborator = "00000000-0000-4000-8000-000000000002";
+const expertId = "20000000-0000-4000-8000-000000000001";
+const ownerExpertId = "20000000-0000-4000-8000-000000000002";
 const stranger = "00000000-0000-4000-8000-000000000003";
 const brainId = "brain-text-id-1";
 const grantOperation = "10000000-0000-4000-8000-000000000001";
@@ -20,6 +22,19 @@ beforeAll(async () => {
     CREATE TABLE auth.users(id uuid PRIMARY KEY);
     INSERT INTO auth.users(id) VALUES
       ('${owner}'), ('${collaborator}'), ('${stranger}');
+
+    CREATE TABLE public.experts (
+      id uuid PRIMARY KEY,
+      user_id uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+      display_name text NOT NULL,
+      expertise text NOT NULL,
+      credential_status text NOT NULL,
+      is_public boolean NOT NULL DEFAULT false
+    );
+    INSERT INTO public.experts(id, user_id, display_name, expertise, credential_status, is_public)
+      VALUES
+        ('${expertId}', '${collaborator}', 'Verified Expert', 'Systems', 'verified', true),
+        ('${ownerExpertId}', '${owner}', 'Owner Expert', 'Testing', 'verified', true);
 
     CREATE TABLE public.brains (
       id text PRIMARY KEY,
@@ -83,7 +98,7 @@ async function asService<T>(query: string, params: unknown[] = []) {
 
 async function setGrant(
   actor = owner,
-  target = collaborator,
+  target = expertId,
   permission = "view",
   operationId = grantOperation,
   expiresAt: string | null = null,
@@ -114,7 +129,7 @@ describe("Brain collaboration access grants (synthetic PostgreSQL)", () => {
       replayed: false,
     });
     await expect(setGrant(stranger, collaborator, "view", "10000000-0000-4000-8000-000000000003")).rejects.toMatchObject({ code: "42501" });
-    await expect(setGrant(owner, owner, "view", "10000000-0000-4000-8000-000000000004")).rejects.toMatchObject({ code: "22023" });
+    await expect(setGrant(owner, ownerExpertId, "view", "10000000-0000-4000-8000-000000000004")).rejects.toMatchObject({ code: "22023" });
   });
 
   it("replays the same operation without creating another grant or audit event", async () => {
@@ -145,7 +160,7 @@ describe("Brain collaboration access grants (synthetic PostgreSQL)", () => {
       [owner, brainId],
     );
     expect(ownerList.rows[0].result).toHaveLength(1);
-    expect(ownerList.rows[0].result[0]).toMatchObject({ collaboratorId: collaborator, permission: "review" });
+    expect(ownerList.rows[0].result[0]).toMatchObject({ expertId, displayName: "Verified Expert", expertise: "Systems", permission: "review" });
     await expect(asService(
       "SELECT public.brain_collaboration_list_grants_v1($1::uuid,$2::text) AS result",
       [collaborator, brainId],
