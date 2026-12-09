@@ -752,48 +752,119 @@ export const idb = {
     });
   },
 
-  /** Persist a local Brain branch and its forked nodes atomically. */
-  async saveLocalBrainBranch<
-    TBranch extends { id: string; brain_id: string; name: string },
-    TNode extends { id: string; brain_id: string; branch_id?: string },
-  >(branch: TBranch, nodes: TNode[]): Promise<void> {
-    if (
-      !branch.id ||
-      !branch.brain_id ||
-      !branch.name?.trim() ||
-      nodes.some((node) => !node.id || node.brain_id !== branch.brain_id || node.branch_id !== branch.id) ||
-      new Set(nodes.map((node) => node.id)).size !== nodes.length
-    ) {
-      throw new Error("Brain branch or forked node references are invalid.");
+  /**
+   * Fork the selected Brain's default branch and persist the branch plus node
+   * snapshot in one IndexedDB transaction. Reads are performed inside the
+   * same read-write transaction so a concurrent local write cannot slip
+   * between snapshot creation and persistence.
+   */
+  async forkLocalBrainBranch<
+    TBranch extends { id: string; brain_id: string; name: string; created_at: number; isMain?: boolean },
+    TNode extends {
+      id: string;
+      brain_id: string;
+      branch_id?: string;
+      forked_from_node_id?: string;
+      if_true_node_id?: string | null;
+      if_false_node_id?: string | null;
+    },
+  >(draft: TBranch): Promise<{ branch: TBranch & { parent_branch_id?: string }; copiedNodeCount: number }> {
+    const name = draft.name.trim();
+    if (!draft.id || !draft.brain_id || !name || name.length > 80) {
+      throw new Error("Brain branch is invalid.");
     }
     const db = await openDB();
-    return new Promise<void>((resolve, reject) => {
+    return new Promise((resolve, reject) => {
       const tx = db.transaction(["branches", "nodes"], "readwrite");
-      const branchStore = tx.objectStore("branches");
-      const nodeStore = tx.objectStore("nodes");
+      const branchesStore = tx.objectStore("branches");
+      const nodesStore = tx.objectStore("nodes");
       let failure: Error | null = null;
+      let branches: Array<{ id: string; brain_id: string; name: string; isMain?: boolean }> = [];
+      let sourceNodes: TNode[] = [];
+      let branchesReady = false;
+      let nodesReady = false;
+      let started = false;
+      let output: { branch: TBranch & { parent_branch_id?: string }; copiedNodeCount: number } | undefined;
+
       const abortWith = (error: Error) => {
         if (failure) return;
         failure = error;
         try { tx.abort(); } catch { /* transaction may already be inactive */ }
       };
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not save local Brain branch."));
-      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Local Brain branch save was aborted."));
-      const existing = branchStore.getAll();
-      existing.onerror = () => abortWith(existing.error ?? new Error("Could not validate branch names."));
-      existing.onsuccess = () => {
-        const sameBrain = (existing.result as Array<{ brain_id: string; name: string }>).filter((item) => item.brain_id === branch.brain_id);
-        if (sameBrain.some((item) => item.name.toLowerCase() === branch.name.trim().toLowerCase())) {
+      const maybeFork = () => {
+        if (failure || started || !branchesReady || !nodesReady) return;
+        started = true;
+        const sameBrain = branches.filter((item) => item.brain_id === draft.brain_id);
+        if (branches.some((item) => item.id === draft.id)) {
+          abortWith(new Error("A branch with that identifier already exists."));
+          return;
+        }
+        if (sameBrain.some((item) => item.name.toLowerCase() === name.toLowerCase())) {
           abortWith(new Error("A branch with that name already exists in this Brain."));
           return;
         }
-        try {
-          branchStore.add(branch);
-          for (const node of nodes) nodeStore.add(node);
-        } catch (error) {
-          abortWith(error instanceof Error ? error : new Error("Could not save branch and forked nodes."));
+        const base = sameBrain.find((item) => item.isMain === true) ?? sameBrain.find((item) => item.name === "main");
+        if (sameBrain.length > 0 && !base) {
+          abortWith(new Error("This Brain has no default branch to fork."));
+          return;
         }
+
+        const baseNodes = sourceNodes.filter((node) =>
+          base
+            ? node.branch_id === base.id ||
+              node.branch_id === base.name ||
+              (!node.branch_id && base.isMain === true)
+            : !node.branch_id || node.branch_id === "main"
+        );
+        const idMap = new Map<string, string>();
+        for (const node of baseNodes) idMap.set(node.id, crypto.randomUUID());
+
+        const forkedNodes = baseNodes.map((node) => ({
+          ...node,
+          id: idMap.get(node.id)!,
+          branch_id: draft.id,
+          forked_from_node_id: node.id,
+          if_true_node_id: node.if_true_node_id ? (idMap.get(node.if_true_node_id) ?? null) : null,
+          if_false_node_id: node.if_false_node_id ? (idMap.get(node.if_false_node_id) ?? null) : null,
+        }));
+        const createdBranch = {
+          ...draft,
+          name,
+          ...(base ? { parent_branch_id: base.id } : {}),
+        };
+        try {
+          branchesStore.add(createdBranch);
+          for (const node of forkedNodes) nodesStore.add(node);
+          output = { branch: createdBranch, copiedNodeCount: forkedNodes.length };
+        } catch (error) {
+          abortWith(error instanceof Error ? error : new Error("Could not persist Brain branch."));
+        }
+      };
+
+      tx.oncomplete = () => {
+        if (!output) {
+          reject(new Error("Brain branch transaction completed without a result."));
+          return;
+        }
+        resolve(output);
+      };
+      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not fork local Brain branch."));
+      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Local Brain branch fork was aborted."));
+
+      const allBranches = branchesStore.getAll();
+      allBranches.onerror = () => abortWith(allBranches.error ?? new Error("Could not load Brain branches."));
+      allBranches.onsuccess = () => {
+        branches = allBranches.result as typeof branches;
+        branchesReady = true;
+        maybeFork();
+      };
+
+      const allNodes = nodesStore.index("brain_id").getAll(draft.brain_id);
+      allNodes.onerror = () => abortWith(allNodes.error ?? new Error("Could not load Brain nodes."));
+      allNodes.onsuccess = () => {
+        sourceNodes = allNodes.result as TNode[];
+        nodesReady = true;
+        maybeFork();
       };
     });
   },
