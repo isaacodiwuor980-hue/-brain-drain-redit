@@ -198,8 +198,12 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
   const selectedDiff = (() => {
     const base = selectedChangeRequest?.baseSnapshot?.nodes ?? [];
     const proposed = selectedChangeRequest?.proposedSnapshot?.nodes ?? [];
-    const baseMap = new Map(base.map((node) => [String(node.id), node]));
-    const proposedMap = new Map(proposed.map((node) => [String(node.id), node]));
+    const baseMap = new Map<string, Record<string, unknown>>(
+      base.map((node) => [String(node.id), node] as const),
+    );
+    const proposedMap = new Map<string, Record<string, unknown>>(
+      proposed.map((node) => [String(node.id), node] as const),
+    );
     const added = proposed.filter((node) => !baseMap.has(String(node.id)));
     const removed = base.filter((node) => !proposedMap.has(String(node.id)));
     const changed = proposed.filter((node) => {
