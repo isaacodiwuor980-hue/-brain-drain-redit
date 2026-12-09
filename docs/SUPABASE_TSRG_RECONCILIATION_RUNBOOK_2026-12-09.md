@@ -183,22 +183,24 @@ Only after both project histories and actual function definitions are known:
 
 Never edit old migration 0024 in place, fake entries in `supabase_migrations.schema_migrations`, or reset/merge a Supabase branch as a substitute for inventory.
 
-## 6. Real PostgreSQL acceptance suite required before any UI integration
+## 6. Automated PostgreSQL CI coverage and remaining connected-project acceptance
 
-Use two independent database sessions (not one PGlite connection) to test:
-- same operation ID + same payload concurrently: exactly one state transition; both calls resolve to the same stored result;
-- same operation ID + different payload/target: deterministic conflict; no second transition;
-- same user/comment with competing revision: one CAS wins; stale revision receives conflict; only one active row remains;
-- repeat identical desired state: no extra revision transition;
-- upvote → downvote → remove: monotonic revision and one active state or none;
-- edit parent-post position after comment creation/vote: stored snapshots remain unchanged;
-- new binary comment vote after a new parent-post position: captures the new position;
-- no/ambiguous parent-post position: NULL/unknown, not guessed;
-- self-vote, missing/deleted comment, wrong account, blocked viewer and non-visible parent: denied;
-- direct table SELECT/DML by anon/authenticated/service_role: denied;
-- direct RPC call with anon/authenticated JWT: denied; server service-role request accepted only through the trusted API boundary.
+The CI workflow now runs `scripts/test/comment-binary-votes-postgres.ts` in a disposable PostgreSQL 17 service, using independent pooled connections (not one PGlite connection). On the current branch head this job passed:
+- 24 concurrent identical operations from the same account/comment: one state transition, remaining calls replay the exact receipt.
+- A retry of an already completed operation after later state changes replays the old result without changing current state.
+- Two competing requests using the same expected revision: exactly one wins and the stale request receives SQLSTATE `40001`.
+- Author position is captured once at comment creation; voter position is captured on vote mutation and does not change when their parent-post reaction changes later.
+- Self-votes and forged/non-service JWT claims are rejected.
+- Service-role direct reads of all four vote/snapshot tables are denied despite `BYPASSRLS`; RLS is enabled and function grants are checked.
 
-A successful PGlite test is necessary but not evidence of multi-session row locking, actual PostgREST JWT claims, real service-role privileges or two-account isolation.
+This establishes that the checked-in SQL proposal behaves under real PostgreSQL transaction/lock semantics in a clean disposable database. The following checks still require the actual Supabase PostgREST/service environment after a reviewed migration is applied to isolated staging:
+- Verify the actual service-role JWT claims satisfy the SQL role guard through PostgREST.
+- Verify function owner, grants, schema USAGE and all four table grants on the connected project.
+- Verify audience visibility, blocks, moderation, ownership and two-account HTTP isolation through the service-role API.
+- Verify migration backup/restore, existing-data compatibility and rollback on the exact staging schema.
+- Repeat the independent-session concurrency suite against the post-migration staging database, not only the source SQL.
+
+A successful PGlite test alone is not evidence of multi-session locking; the added PostgreSQL 17 CI job addresses that source-level limitation but not connected-project isolation.
 
 ## 7. Rollout stop conditions
 

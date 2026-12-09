@@ -112,3 +112,6 @@ A strict client adapter is now present at `lib/api/comment-votes.ts` with contra
 
 
 For rollout/evaluation discipline see `docs/TSRG_OFFLINE_VALIDATION_PLAN_2026-12-09.md`. For the primary/staging read-only inventory, backup/restore, real PostgreSQL test and migration promotion sequence see `docs/SUPABASE_TSRG_RECONCILIATION_RUNBOOK_2026-12-09.md`. Neither document authorizes live ranking or migration application.
+
+
+A dedicated CI job now runs `scripts/test/comment-binary-votes-postgres.ts` against an isolated PostgreSQL 17 service. It tests independent-session operation replay, CAS races, immutable snapshots, self-vote and service-role authorization/direct-table denial. This validates the checked-in proposal against real PostgreSQL locking semantics, not the connected Supabase projects; those still require migration reconciliation and staged PostgREST/two-account checks.
