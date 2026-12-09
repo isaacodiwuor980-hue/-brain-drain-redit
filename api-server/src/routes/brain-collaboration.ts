@@ -213,6 +213,11 @@ const ChangeRequestSchema = z.object({
   description: z.string().max(20000).optional(),
   operationId: UUID,
 }).strict();
+const ResubmitChangeRequestSchema = z.object({
+  title: z.string().trim().min(1).max(160),
+  description: z.string().max(20000).optional(),
+  operationId: UUID,
+}).strict();
 const ReviewCommentSchema = z.object({
   nodeId: z.string().trim().min(1).max(128).optional(),
   body: z.string().trim().min(1).max(10000),
@@ -399,6 +404,28 @@ router.get("/change-requests/:changeRequestId", requireAuth, requireMappedIdenti
     res.json(result);
   } catch (error) {
     fail(res, error, "Change request could not be loaded.");
+  }
+});
+
+router.post("/change-requests/:changeRequestId/resubmit", requireAuth, requireMappedIdentity, requireRecentAuthentication, featureGate, async (req, res) => {
+  const changeRequestId = UUID.safeParse(req.params.changeRequestId);
+  const parsed = ResubmitChangeRequestSchema.safeParse(req.body);
+  if (!changeRequestId.success || !parsed.success) {
+    res.status(400).json({ error: "Invalid change-request resubmission." });
+    return;
+  }
+  if (!requireStorage(res)) return;
+  try {
+    const result = await supabase.rpc<Record<string, unknown>>("brain_collaboration_resubmit_change_request_v1", {
+      p_actor_id: req.mappedUserId!,
+      p_change_request_id: changeRequestId.data,
+      p_title: parsed.data.title,
+      p_description: parsed.data.description ?? "",
+      p_operation_id: parsed.data.operationId,
+    });
+    res.status(result.status === "conflicted" ? 409 : 200).json(result);
+  } catch (error) {
+    fail(res, error, "Requested Brain revisions could not be resubmitted.");
   }
 });
 
