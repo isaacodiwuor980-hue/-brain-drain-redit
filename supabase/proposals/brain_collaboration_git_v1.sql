@@ -590,7 +590,7 @@ RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, public
-AS $
+AS $$
 DECLARE
   v_request public.brain_collaboration_change_requests%rowtype;
   v_owner uuid;
@@ -744,7 +744,7 @@ BEGIN
   );
   RETURN v_result;
 END;
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION public.brain_collaboration_review_comment_v1(
   p_actor_id uuid, p_change_request_id uuid, p_node_id text, p_body text, p_operation_id uuid
