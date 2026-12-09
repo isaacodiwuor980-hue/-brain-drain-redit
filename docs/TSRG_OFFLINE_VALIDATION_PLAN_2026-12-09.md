@@ -1,6 +1,8 @@
-# TSRG offline validation protocol — 9 December 2026
+# TSRG synthetic CI evaluation reference — 9 December 2026
 
-**Status: protocol only. No event collection, feed ordering, exposure allocation, user scoring, or live vote aggregation is enabled by this document.**
+> **Runtime direction update:** This file is retained only as a record of experimental hypotheses and synthetic evaluation cases. It does not describe or authorize an offline TSRG product, a phone-side scoring engine, or local storage of TSRG datasets. Synthetic fixtures may run in CI and isolated backend tests; all production scoring, ranking, and matching must execute server-side. See [TSRG online runtime architecture](TSRG_ONLINE_RUNTIME_ARCHITECTURE_2026-12-09.md) for the active direction.
+
+**Status: reference protocol only. No event collection, feed ordering, exposure allocation, user scoring, or live vote aggregation is enabled by this document.**
 
 ## 1. Decision boundary
 
