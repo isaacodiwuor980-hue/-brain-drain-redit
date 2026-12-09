@@ -58,12 +58,11 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
   // previous render").
   const [transferOwnerInput, setTransferOwnerInput] = useState("");
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
-  const [branchProtectionDisabled, setBranchProtectionDisabled] = useState(false);
   const { toast } = useToast();
   const { user } = useAuth();
   const ownerId = user?.uid ?? user?.id ?? null;
   
-  const { branches, versions, pullRequests, activeBranch, createBranch, switchBranch, deleteBranch, createTag } = useBrainRepo(brain?.id || "");
+  const { branches, versions, pullRequests, activeBranch, createBranch, switchBranch, deleteBranch, renameBranch, setDefaultBranch, createTag } = useBrainRepo(brain?.id || "");
 
   useEffect(() => {
     if (!brain || !isOpen) return;
@@ -157,12 +156,6 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
         : `${brain.title} is now private to you.`
     });
     if (onUpdated) onUpdated();
-  };
-
-  const handleDisableBranchProtection = async () => {
-    if (!brain) return;
-    setBranchProtectionDisabled(true);
-    toast({ title: "Branch Protection Disabled", description: "Force pushing and direct commits are now allowed on main." });
   };
 
   const handleArchiveBrain = async () => {
@@ -362,9 +355,8 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
                           <SelectTrigger><SelectValue placeholder="Select target..." /></SelectTrigger>
                           <SelectContent>
                             <SelectGroup>
-                              <DropdownMenuLabel>Recent Activities</DropdownMenuLabel>
-                              <SelectItem value="recent">Latest Commit (a1b2c3d)</SelectItem>
-                              <SelectItem value="prev">Previous Commit (f4e5d6c)</SelectItem>
+                              <DropdownMenuLabel>Commit History</DropdownMenuLabel>
+                              <SelectItem value="no-commits" disabled>No persisted commits yet</SelectItem>
                             </SelectGroup>
                             <SelectGroup>
                               <DropdownMenuLabel>Brain Branches</DropdownMenuLabel>
@@ -538,66 +530,68 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
                </Button>
             </div>
 
-            <div className="bg-primary/5 border border-primary/20 rounded-[16px] p-4 space-y-3">
+            <div className="bg-primary/5 border border-primary/20 rounded-[16px] p-4 space-y-2">
               <h4 className="text-sm font-semibold flex items-center gap-2 text-primary">
-                <BrainCircuit className="w-4 h-4" /> Agentic AI Tracker Live
+                <BrainCircuit className="w-4 h-4" /> Real Human Coordination
               </h4>
-              <div className="text-xs font-mono text-muted-foreground space-y-1 h-20 overflow-y-auto bg-black/40 p-2 rounded-md border border-primary/10">
-                <div className="text-emerald-400">&gt; Brain state initialized. Monitoring node topology...</div>
-                <div className="text-blue-400">&gt; Analyzing logic couplet diffs...</div>
-                <div className="text-muted-foreground">&gt; No uncommitted changes detected. System optimal.</div>
-                <div className="animate-pulse">&gt; Ready for next command_</div>
-              </div>
+              <p className="text-sm text-foreground">
+                Connect an expert to selected Brains in your library. With your permission, they can inspect the reasoning, identify gaps, leave contextual feedback, suggest alternatives and propose edits on an isolated branch.
+              </p>
+              <p className="text-xs text-muted-foreground">
+                You keep control of the main Brain: an expert's proposal must be reviewed and approved before it is merged. Shared access grants, cloud commits and review APIs are not connected yet; this workspace currently remains local to this device.
+              </p>
             </div>
 
             <div className="space-y-4">
               <h4 className="text-sm font-semibold flex items-center gap-2"><GitCommit className="w-4 h-4 text-emerald-500" /> Version History</h4>
-              <div className="space-y-3 relative border-l-2 border-border/50 ml-2 pl-4">
-                {versions.map(v => (
-                  <div key={v.id} className="relative group">
-                    <div className="absolute -left-[23px] top-1.5 w-3 h-3 rounded-full bg-background border-2 border-primary group-hover:scale-125 transition-transform" />
-                    <div className="bg-card border p-3 rounded-md shadow-sm opacity-90 hover:opacity-100 transition-opacity">
-                      <div className="flex justify-between items-start mb-1">
-                        <span className="font-medium text-sm text-foreground">{v.message}</span>
-                        <span className="text-xs text-muted-foreground">{v.created_at ? format(new Date(v.created_at), "MMM d, HH:mm") : "—"}</span>
-                      </div>
-                      <div className="flex items-center justify-between mt-2">
-                        <div className="flex items-center gap-2">
+              {versions.length === 0 ? (
+                <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+                  No persisted commits are available yet. Local edits are not represented as recoverable version history.
+                </div>
+              ) : (
+                <div className="space-y-3 relative border-l-2 border-border/50 ml-2 pl-4">
+                  {versions.map(v => (
+                    <div key={v.id} className="relative group">
+                      <div className="absolute -left-[23px] top-1.5 w-3 h-3 rounded-full bg-background border-2 border-primary" />
+                      <div className="bg-card border p-3 rounded-md shadow-sm">
+                        <div className="flex justify-between items-start mb-1">
+                          <span className="font-medium text-sm text-foreground">{v.message}</span>
+                          <span className="text-xs text-muted-foreground">{v.created_at ? format(new Date(v.created_at), "MMM d, HH:mm") : "—"}</span>
+                        </div>
+                        <div className="flex items-center gap-2 mt-2">
                           <Badge variant="outline" className="text-[10px] font-mono h-5 bg-secondary/10 text-secondary border-secondary/20 uppercase">{v.branch}</Badge>
                           <span className="text-[10px] font-mono text-muted-foreground">ID: {v.id}</span>
                         </div>
-                        <Button variant="ghost" size="sm" className="h-6 text-[10px] font-mono hover:text-primary" onClick={() => toast({ title: "Rollback", description: `Reverting state to ${v.id}...` })}>
-                          Recover State
-                        </Button>
                       </div>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="space-y-4 pt-4 border-t border-border/50">
               <h4 className="text-sm font-semibold flex items-center gap-2"><GitPullRequest className="w-4 h-4 text-primary" /> Pull Requests</h4>
               <div className="space-y-2">
                 {pullRequests.map(pr => (
-                  <div key={pr.id} className="p-3 border rounded-md bg-muted/20 hover:bg-muted/50 cursor-pointer transition-colors" onClick={() => toast({ title: "View PR", description: pr.title })}>
-                    <div className="flex justify-between items-start mb-1">
-                       <span className="font-medium text-sm text-foreground flex items-center gap-1.5 border-b border-transparent hover:border-foreground w-max transition-all"><GitMerge className="w-4 h-4" /> {pr.title}</span>
-                       <Badge variant="outline" className="bg-emerald-500/10 text-emerald-500 border-emerald-500/20 text-[10px] uppercase">Open</Badge>
+                  <div key={pr.id} className="p-3 border rounded-md bg-muted/20">
+                    <div className="flex justify-between items-start mb-1 gap-2">
+                      <span className="font-medium text-sm text-foreground flex items-center gap-1.5">
+                        <GitMerge className="w-4 h-4" /> {pr.title}
+                      </span>
+                      <Badge variant="outline" className="text-[10px] uppercase">{pr.status}</Badge>
                     </div>
-                    <div className="flex items-center justify-between mt-2 text-xs text-muted-foreground font-mono">
-                      <div className="flex items-center gap-2">
-                        <span>{pr.source_branch}</span>
-                        <span>→</span>
-                        <span>{pr.target_branch}</span>
-                      </div>
-                      <span className="text-primary hover:underline" onClick={(e) => { e.stopPropagation(); toast({ title: "Code Review", description: "Collab session opened." }) }}>Review Diffs</span>
-                    </div>
+                    <p className="text-xs text-muted-foreground">{pr.source_branch} → {pr.target_branch}</p>
+                    <p className="mt-2 text-xs text-muted-foreground">Local record only. Server-backed diffs, comments and owner review are not connected yet.</p>
                   </div>
                 ))}
+                {pullRequests.length === 0 && (
+                  <div className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
+                    No saved change requests yet. A real expert contribution will create an isolated branch and a reviewable proposal; it will never overwrite this Brain's main branch.
+                  </div>
+                )}
               </div>
-              <Button className="w-full text-primary" variant="secondary" onClick={() => toast({ title: "Pull Request", description: "Propose your changes to the main code." })}>
-                 <GitPullRequest className="w-4 h-4 mr-2" /> Propose Changes
+              <Button className="w-full text-primary" variant="secondary" disabled title="Shared proposals require server-backed access grants, commits and review APIs.">
+                <GitPullRequest className="w-4 h-4 mr-2" /> Propose Changes (shared review unavailable)
               </Button>
             </div>
           </TabsContent>
@@ -616,13 +610,22 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
                 </div>
                 <div className="space-y-2">
                   <Label>Default Branch</Label>
-                  <Select defaultValue={activeBranch}>
+                  <Select
+                    value={branches.find((b) => b.isMain)?.name ?? "main"}
+                    onValueChange={(name) => {
+                      void setDefaultBranch(name).then(() => {
+                        toast({ title: "Default branch updated", description: `${name} is now the default local branch.` });
+                      }).catch((error) => {
+                        toast({ title: "Couldn't update default branch", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+                      });
+                    }}
+                  >
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {branches.map(b => <SelectItem key={`setting-${b.id}`} value={b.name}>{b.name}</SelectItem>)}
                     </SelectContent>
                   </Select>
-                  <p className="text-xs text-muted-foreground">All merges and commits target this branch by default.</p>
+                  <p className="text-xs text-muted-foreground">Sets the default branch in this browser. It does not enable shared commits or merges.</p>
                 </div>
                 <div className="flex items-center justify-between pt-2">
                   <div className="space-y-0.5">
@@ -728,35 +731,12 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
                   </div>
                   <div className="flex justify-between items-center pb-4 border-b border-destructive/10">
                     <div>
-                      <div className="font-semibold">Disable Branch Protection</div>
+                      <div className="font-semibold">Branch protection</div>
                       <div className="text-xs text-muted-foreground">
-                        {branchProtectionDisabled ? "Disabled (Force push allowed)" : "Enabled (Protected main branch)"}
+                        Server-enforced branch protection is not available in the local-only repository workspace yet.
                       </div>
                     </div>
-                    <AlertDialog>
-                      <AlertDialogTrigger asChild>
-                        <Button 
-                          variant="outline" 
-                          size="sm" 
-                          className="border-destructive/30 hover:bg-destructive/10"
-                          disabled={branchProtectionDisabled}
-                        >
-                          {branchProtectionDisabled ? "Disabled" : "Disable"}
-                        </Button>
-                      </AlertDialogTrigger>
-                      <AlertDialogContent>
-                        <AlertDialogHeader>
-                          <AlertDialogTitle>Disable Branch Protection?</AlertDialogTitle>
-                          <AlertDialogDescription>
-                            This will allow force pushing and direct deletions on the default branch. Are you sure?
-                          </AlertDialogDescription>
-                        </AlertDialogHeader>
-                        <AlertDialogFooter>
-                          <AlertDialogCancel>Cancel</AlertDialogCancel>
-                          <AlertDialogAction onClick={handleDisableBranchProtection}>Disable Protection</AlertDialogAction>
-                        </AlertDialogFooter>
-                      </AlertDialogContent>
-                    </AlertDialog>
+                    <Badge variant="outline">Not connected</Badge>
                   </div>
                   <div className="flex justify-between items-center pb-4 border-b border-destructive/10">
                     <div>
@@ -870,6 +850,7 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
         onSwitchBranch={switchBranch}
         onCreateBranch={createBranch}
         onDeleteBranch={deleteBranch}
+        onRenameBranch={renameBranch}
         onCreateTag={createTag}
       />
     </Sheet>
