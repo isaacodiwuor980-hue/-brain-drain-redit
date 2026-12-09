@@ -256,6 +256,19 @@ export const brainCollaborationApi = {
       `/api/brains/${encodeURIComponent(brainId)}/change-requests`, input,
     ),
 
+  resubmitChangeRequest: (changeRequestId: string, input: {
+    title: string;
+    description?: string;
+    operationId: string;
+  }) =>
+    authedApi.post<
+      | { status: "open"; changeRequestId: string; sourceCommitId: string; baseTargetCommitId: string; replayed: boolean }
+      | { status: "conflicted"; changeRequestId: string; expectedTargetCommitId: string; currentTargetCommitId: string; replayed: boolean }
+    >(
+      `/api/change-requests/${encodeURIComponent(changeRequestId)}/resubmit`,
+      input,
+    ),
+
   getChangeRequest: (changeRequestId: string) =>
     authedApi.get<BrainChangeRequestDetail>(
       `/api/change-requests/${encodeURIComponent(changeRequestId)}`, { cache: "no-store" },
