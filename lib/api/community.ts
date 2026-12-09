@@ -3,7 +3,7 @@
  * feature (Task A P3): OTP auth, onboarding, personality, experts, mentors,
  * recall. Wraps lib/api-client.ts.
  */
-import { api, type RequestOptions } from "@/lib/api-client";
+import { ApiError, api, type RequestOptions } from "@/lib/api-client";
 import { getAuthToken } from "@/lib/auth-token";
 
 /**
@@ -172,6 +172,14 @@ export interface BrainChangeRequestDetail {
   }>;
 }
 
+function collaborationConflict<T extends { status: string }>(error: unknown): T | null {
+  if (!(error instanceof ApiError) || error.status !== 409 || !error.body || typeof error.body !== "object") {
+    return null;
+  }
+  const body = error.body as Record<string, unknown>;
+  return typeof body.status === "string" ? body as T : null;
+}
+
 export const brainCollaborationApi = {
   /** Brains deliberately shared with the signed-in collaborator. */
   listShared: () =>
@@ -228,18 +236,25 @@ export const brainCollaborationApi = {
       `/api/brains/${encodeURIComponent(brainId)}/branches/${encodeURIComponent(branchId)}`, { cache: "no-store" },
     ),
 
-  appendCommit: (brainId: string, branchId: string, input: {
+  appendCommit: async (brainId: string, branchId: string, input: {
     expectedHeadCommitId: string;
     message: string;
     snapshot: BrainCollaborativeSnapshot;
     operationId: string;
-  }) =>
-    authedApi.post<
+  }) => {
+    type Result =
       | { status: "committed"; branchId: string; commitId: string; replayed: boolean }
-      | { status: "conflict"; expectedHeadCommitId: string; currentHeadCommitId: string }
-    >(
-      `/api/brains/${encodeURIComponent(brainId)}/branches/${encodeURIComponent(branchId)}/commits`, input,
-    ),
+      | { status: "conflict"; expectedHeadCommitId: string; currentHeadCommitId: string };
+    try {
+      return await authedApi.post<Result>(
+        `/api/brains/${encodeURIComponent(brainId)}/branches/${encodeURIComponent(branchId)}/commits`, input,
+      );
+    } catch (error) {
+      const conflict = collaborationConflict<Extract<Result, { status: "conflict" }>>(error);
+      if (conflict) return conflict;
+      throw error;
+    }
+  },
 
   listChangeRequests: (brainId: string) =>
     authedApi.get<{ changeRequests: BrainChangeRequest[] }>(
@@ -256,18 +271,25 @@ export const brainCollaborationApi = {
       `/api/brains/${encodeURIComponent(brainId)}/change-requests`, input,
     ),
 
-  resubmitChangeRequest: (changeRequestId: string, input: {
+  resubmitChangeRequest: async (changeRequestId: string, input: {
     title: string;
     description?: string;
     operationId: string;
-  }) =>
-    authedApi.post<
+  }) => {
+    type Result =
       | { status: "open"; changeRequestId: string; sourceCommitId: string; baseTargetCommitId: string; replayed: boolean }
-      | { status: "conflicted"; changeRequestId: string; expectedTargetCommitId: string; currentTargetCommitId: string; replayed: boolean }
-    >(
-      `/api/change-requests/${encodeURIComponent(changeRequestId)}/resubmit`,
-      input,
-    ),
+      | { status: "conflicted"; changeRequestId: string; expectedTargetCommitId: string; currentTargetCommitId: string; replayed: boolean };
+    try {
+      return await authedApi.post<Result>(
+        `/api/change-requests/${encodeURIComponent(changeRequestId)}/resubmit`,
+        input,
+      );
+    } catch (error) {
+      const conflict = collaborationConflict<Extract<Result, { status: "conflicted" }>>(error);
+      if (conflict) return conflict;
+      throw error;
+    }
+  },
 
   getChangeRequest: (changeRequestId: string) =>
     authedApi.get<BrainChangeRequestDetail>(
@@ -288,13 +310,20 @@ export const brainCollaborationApi = {
       `/api/change-requests/${encodeURIComponent(changeRequestId)}/review`, { decision, operationId },
     ),
 
-  mergeChangeRequest: (changeRequestId: string, operationId: string) =>
-    authedApi.post<
+  mergeChangeRequest: async (changeRequestId: string, operationId: string) => {
+    type Result =
       | { status: "merged"; changeRequestId: string; commitId: string; replayed: boolean }
-      | { status: "conflicted"; changeRequestId: string; expectedTargetCommitId: string; currentTargetCommitId: string; replayed: boolean }
-    >(
-      `/api/change-requests/${encodeURIComponent(changeRequestId)}/merge`, { operationId },
-    ),
+      | { status: "conflicted"; changeRequestId: string; expectedTargetCommitId: string; currentTargetCommitId: string; replayed: boolean };
+    try {
+      return await authedApi.post<Result>(
+        `/api/change-requests/${encodeURIComponent(changeRequestId)}/merge`, { operationId },
+      );
+    } catch (error) {
+      const conflict = collaborationConflict<Extract<Result, { status: "conflicted" }>>(error);
+      if (conflict) return conflict;
+      throw error;
+    }
+  },
 };
 
 // ===========================================================================
