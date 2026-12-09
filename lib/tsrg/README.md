@@ -109,3 +109,6 @@ The binary comment-vote proposal now has a gated HTTP surface in `api-server/src
 
 
 A strict client adapter is now present at `lib/api/comment-votes.ts` with contract tests. It calls only the binary comment-vote GET/PUT endpoints, rejects extra response fields (including tiers, voter IDs, snapshots and aggregates), uses no-store, and disables automatic retries for writes. An uncertain write must be retried by the caller with the same operation ID. The adapter is not connected to the disabled CommentThread placeholders.
+
+
+For rollout/evaluation discipline see `docs/TSRG_OFFLINE_VALIDATION_PLAN_2026-12-09.md`. For the primary/staging read-only inventory, backup/restore, real PostgreSQL test and migration promotion sequence see `docs/SUPABASE_TSRG_RECONCILIATION_RUNBOOK_2026-12-09.md`. Neither document authorizes live ranking or migration application.
