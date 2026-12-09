@@ -106,3 +106,6 @@ Human-contribution signal provenance: topic capability must carry explicit `inde
 
 
 The binary comment-vote proposal now has a gated HTTP surface in `api-server/src/routes/comments.ts`: GET returns only the caller's own direction/revision, PUT submits desired binary state/removal with revision and operation ID. It uses verified Supabase Auth + mapped identity, strict payloads (no tier/user/snapshot), no-store and the existing /api/comments auth-rate-limit prefix. These endpoints remain unreachable while the shared-comment source release gate is false. No client hook/UI wiring or database deployment was performed.
+
+
+A strict client adapter is now present at `lib/api/comment-votes.ts` with contract tests. It calls only the binary comment-vote GET/PUT endpoints, rejects extra response fields (including tiers, voter IDs, snapshots and aggregates), uses no-store, and disables automatic retries for writes. An uncertain write must be retried by the caller with the same operation ID. The adapter is not connected to the disabled CommentThread placeholders.

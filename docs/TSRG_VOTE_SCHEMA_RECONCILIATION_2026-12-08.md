@@ -145,7 +145,7 @@ The mounted comments route now exposes a gated server contract for this proposal
 - The existing application auth limiter covers the `/api/comments` prefix. Responses are `no-store`.
 - Revision and idempotency errors are mapped to stable 409 responses; self-vote/authorization is 403; missing/deleted comment is 404. Raw SQL details are not returned.
 
-These handlers are still behind `CONTENT_RELEASE_GATES.sharedComments = false` and the existing deployment/database gates. No UI uses them, and no feature has been enabled. The HTTP tests are mocked contract tests; they do not prove the live Supabase functions exist or have the intended grants.
+These handlers are still behind `CONTENT_RELEASE_GATES.sharedComments = false` and the existing deployment/database gates. No UI uses them, and no feature has been enabled. The HTTP tests are mocked contract tests; they do not prove the live Supabase functions exist or have the intended grants. A strict, unwired browser adapter now lives at `lib/api/comment-votes.ts`; it uses GET and generic `api.request` PUT (the API client has no put convenience method), enforces exact response keys and no automatic write retry, and its tests verify tier/snapshot/aggregate rejection. It remains unused until the feature gate and schema are separately approved.
 
 The proposal intentionally does not persist the optional voter-tier sensitivity diagnostic. It is not required for binary comment voting or raw four-channel reception; adding it later would require a separate privacy-reviewed storage/retention decision. No feed ranking, moderation, UI wiring, API route or aggregate read is added by this fragment.
 
