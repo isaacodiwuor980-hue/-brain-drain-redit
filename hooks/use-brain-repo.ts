@@ -7,9 +7,9 @@ import { idb } from "@/lib/db";
  *
  * Phase B-5: previously this used in-memory mock data. Now it reads and
  * writes the IDB `branches` + `pull_requests` stores (added in DB v13)
- * so branches survive reloads. BrainVersion history is still in-memory
- * for now (it's only used for the version-history UI; Phase 2 will
- * persist it with hash chaining).
+ * so branches survive reloads. Version history is intentionally empty until
+ * immutable commits are persisted; a fabricated in-memory version must never
+ * be presented as a recoverable commit.
  *
  * When a brain has no branches yet, we auto-seed a "main" branch on
  * first access so the BranchManagerSidebar always has something to show.
@@ -58,10 +58,9 @@ export function useBrainRepo(brainId: string) {
       const brainPRs = allPRs.filter((pr) => pr.brain_id === brainId);
       setPullRequests(brainPRs);
 
-      // Versions stay in-memory for now (Phase 2 will persist them).
-      setVersions([
-        { id: "v1", brain_id: brainId, branch: "main", message: "Initial brain initialization", nodes: [], created_at: Date.now() - 86400000 },
-      ]);
+      // No persisted commit store/API exists yet. Keep history empty rather
+      // than inventing a commit that cannot be recovered or audited.
+      setVersions([]);
     };
     void load();
     return () => {
@@ -82,12 +81,20 @@ export function useBrainRepo(brainId: string) {
    * Edits on the fork don't affect main until a PR merges them back.
    */
   const createBranch = useCallback(async (name: string) => {
-    if (!brainId) return;
+    if (!brainId) throw new Error("A Brain must be selected before creating a branch.");
+    const cleanName = name.trim();
+    if (!cleanName || cleanName.length > 80) {
+      throw new Error("Branch names must contain 1–80 characters.");
+    }
+    const allBranches = await idb.getAll<Branch>("branches");
+    if (allBranches.some((branch) => branch.brain_id === brainId && branch.name.toLowerCase() === cleanName.toLowerCase())) {
+      throw new Error("A branch with that name already exists in this Brain.");
+    }
     const newBranchId = crypto.randomUUID();
     const newBranch: Branch = {
       id: newBranchId,
       brain_id: brainId,
-      name,
+      name: cleanName,
       isMain: false,
       created_at: Date.now(),
       parent_version_id: "main", // lineage: forked from main
@@ -130,9 +137,40 @@ export function useBrainRepo(brainId: string) {
   }, [branches]);
 
   const deleteBranch = useCallback(async (id: string) => {
+    const branch = await idb.get<Branch>("branches", id);
+    if (!branch || branch.brain_id !== brainId) return;
+    if (branch.isMain || branch.name === activeBranch) {
+      throw new Error("The default or active branch cannot be deleted.");
+    }
+    const branchNodes = await idb.getAllByIndex<import("@/lib/types").Node>("nodes", "brain_id", brainId);
+    const ownedNodes = branchNodes.filter((node) => node.branch_id === id);
+    // Delete only this branch's copied nodes. Main-branch nodes and other
+    // branches are never touched.
+    for (const node of ownedNodes) await idb.delete("nodes", node.id);
     await idb.delete("branches", id);
     setBranches((prev) => prev.filter((b) => b.id !== id));
-  }, []);
+  }, [brainId, activeBranch]);
+
+  const renameBranch = useCallback(async (id: string, name: string) => {
+    const cleanName = name.trim();
+    if (!cleanName || cleanName.length > 80) {
+      throw new Error("Branch names must contain 1–80 characters.");
+    }
+    const branch = await idb.get<Branch>("branches", id);
+    if (!branch || branch.brain_id !== brainId) throw new Error("Branch not found.");
+    const allBranches = await idb.getAll<Branch>("branches");
+    if (allBranches.some((other) =>
+      other.brain_id === brainId &&
+      other.id !== id &&
+      other.name.toLowerCase() === cleanName.toLowerCase()
+    )) {
+      throw new Error("A branch with that name already exists in this Brain.");
+    }
+    const updated = { ...branch, name: cleanName };
+    await idb.put("branches", updated);
+    setBranches((prev) => prev.map((item) => item.id === id ? updated : item));
+    if (branch.name === activeBranch) setActiveBranch(cleanName);
+  }, [brainId, activeBranch]);
 
   /**
    * Task 10: create a tag on a branch. Tags are stored on the branch's `tags`
@@ -151,5 +189,5 @@ export function useBrainRepo(brainId: string) {
     setBranches((prev) => prev.map((b) => (b.id === branchId ? updated : b)));
   }, []);
 
-  return { branches, versions, pullRequests, activeBranch, createBranch, switchBranch, deleteBranch, createTag };
+  return { branches, versions, pullRequests, activeBranch, createBranch, switchBranch, deleteBranch, renameBranch, createTag };
 }
