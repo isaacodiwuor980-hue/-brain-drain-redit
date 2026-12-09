@@ -131,11 +131,11 @@ describe("Brain collaboration access API", () => {
     });
   });
 
-  it("validates grants and prevents self-grants before database access", async () => {
+  it("validates verified expert profile identifiers and permission values", async () => {
     const self = await fetch(`${base}/api/brains/${brainId}/access-grants`, {
       method: "POST",
       headers: { ...auth("owner"), "content-type": "application/json" },
-      body: JSON.stringify({ expertId: ownerId, permission: "view", operationId }),
+      body: JSON.stringify({ expertId: "not-a-uuid", permission: "view", operationId }),
     });
     expect(self.status).toBe(400);
     const invalidPermission = await fetch(`${base}/api/brains/${brainId}/access-grants`, {
