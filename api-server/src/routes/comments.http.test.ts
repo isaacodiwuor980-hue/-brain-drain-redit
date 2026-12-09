@@ -14,6 +14,10 @@ const state = vi.hoisted(() => ({
   authEnabled: true,
 }));
 
+vi.mock("../lib/binary-comment-vote-release", () => ({
+  BINARY_COMMENT_VOTE_RELEASE_APPROVED: true,
+}));
+
 vi.mock("../lib/content-release-gates", () => ({
   CONTENT_RELEASE_GATES: {
     sharedComments: true,
