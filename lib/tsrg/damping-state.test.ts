@@ -23,7 +23,7 @@ describe("TSRG damping-state coverage", () => {
 
   it("rejects missing rows instead of assuming neutral coordination damping", () => {
     expect(() => indexCompleteTsrgDampingState(["post-a", "post-b"], [row("post-a")]))
-      .toThrow("Incomplete TSRG moderation state");
+      .toThrow("Incomplete TSRG damping state");
   });
 
   it("rejects duplicate, unexpected and malformed rows", () => {

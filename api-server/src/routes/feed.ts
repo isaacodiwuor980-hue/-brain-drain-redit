@@ -409,9 +409,9 @@ async function fetchTsrgFeedPage(
         commentCount: Number(post.commentCount ?? 0),
         repostCount: Number(post.repostCount ?? 0),
         brigadeDamping: damping?.brigade_damping ?? 1,
-        brigadeUntil: damping?.brigade_until ? Date.parse(flag.brigade_until) : null,
+        brigadeUntil: damping?.brigade_until ? Date.parse(damping.brigade_until) : null,
         ringDamping: damping?.ring_damping ?? 1,
-        ringUntil: damping?.ring_until ? Date.parse(flag.ring_until) : null,
+        ringUntil: damping?.ring_until ? Date.parse(damping.ring_until) : null,
       };
     }),
     votes,
