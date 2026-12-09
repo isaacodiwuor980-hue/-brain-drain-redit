@@ -111,6 +111,26 @@ async function setupDatabase(): Promise<void> {
     false,
     "binary comment-vote SQL must default to release-disabled",
   );
+
+  // The release interlock blocks voting and stance collection, not the ordinary
+  // comment-writing path. Verify a new comment commits without a snapshot.
+  const gateOffComment = "pg-release-gate-off";
+  await createComment(gateOffComment);
+  assert.equal(
+    await scalar<number>(
+      "SELECT count(*)::int AS value FROM public.comments WHERE id=$1",
+      [gateOffComment],
+    ),
+    1,
+  );
+  assert.equal(
+    await scalar<number>(
+      "SELECT count(*)::int AS value FROM public.comment_author_position_snapshots WHERE comment_id=$1",
+      [gateOffComment],
+    ),
+    0,
+  );
+
   await pool.query(`
     CREATE OR REPLACE FUNCTION tsrg_private.binary_comment_vote_release_approved()
     RETURNS boolean
