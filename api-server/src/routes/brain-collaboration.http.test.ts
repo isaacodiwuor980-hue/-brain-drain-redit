@@ -349,6 +349,49 @@ describe("Brain collaboration access API", () => {
     });
   });
 
+  it("resubmits requested changes through the original proposal ID", async () => {
+    const changeRequestId = "20000000-0000-4000-8000-000000000051";
+    state.supabase.rpc.mockResolvedValueOnce({
+      status: "open",
+      changeRequestId,
+      sourceCommitId: "20000000-0000-4000-8000-000000000052",
+      baseTargetCommitId: "20000000-0000-4000-8000-000000000053",
+      replayed: false,
+    });
+    const response = await fetch(`${base}/api/change-requests/${changeRequestId}/resubmit`, {
+      method: "POST",
+      headers: { ...auth("expert"), "content-type": "application/json" },
+      body: JSON.stringify({ title: "Revised proposal", description: "Addressed owner feedback", operationId }),
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ status: "open", changeRequestId, replayed: false });
+    expect(state.supabase.rpc).toHaveBeenLastCalledWith("brain_collaboration_resubmit_change_request_v1", {
+      p_actor_id: "00000000-0000-4000-8000-000000000002",
+      p_change_request_id: changeRequestId,
+      p_title: "Revised proposal",
+      p_description: "Addressed owner feedback",
+      p_operation_id: operationId,
+    });
+  });
+
+  it("returns HTTP conflict when the main branch moved before proposal resubmission", async () => {
+    const changeRequestId = "20000000-0000-4000-8000-000000000061";
+    state.supabase.rpc.mockResolvedValueOnce({
+      status: "conflicted",
+      changeRequestId,
+      expectedTargetCommitId: "20000000-0000-4000-8000-000000000062",
+      currentTargetCommitId: "20000000-0000-4000-8000-000000000063",
+      replayed: false,
+    });
+    const response = await fetch(`${base}/api/change-requests/${changeRequestId}/resubmit`, {
+      method: "POST",
+      headers: { ...auth("expert"), "content-type": "application/json" },
+      body: JSON.stringify({ title: "Revised proposal", operationId }),
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ status: "conflicted", changeRequestId });
+  });
+
   it("returns HTTP conflict when a contributor commit loses the branch-head compare-and-swap", async () => {
     const branchId = "20000000-0000-4000-8000-000000000031";
     const expectedHeadCommitId = "20000000-0000-4000-8000-000000000032";
