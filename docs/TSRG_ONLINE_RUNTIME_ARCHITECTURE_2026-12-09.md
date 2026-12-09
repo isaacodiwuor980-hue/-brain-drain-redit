@@ -118,12 +118,13 @@ Human-contribution matching also runs on the server if and when it is approved. 
 Requirements:
 
 - Interest is not proof of capability.
-- Capability must have verified, task-relevant provenance.
+- Capability must have verified, task-relevant provenance from repeatable, domain-specific tasks with recorded rubric and outcome versions. Automated evaluation is the normal assessment path; human review is optional for appeals, edge cases and sampled audits, not a permanent prerequisite.
 - A missing history is neutral, not a negative quality signal.
 - Personalization opt-out is enforced server-side before stored profile signals are read.
 - No sensitive behavioural, physiological, emotional, or passive-device inference.
 - Users can inspect and change explicit preferences.
 - Matching must be tested for cold start, coverage and fairness before live use.
+- Automated capability estimates require held-out calibration, task-variant robustness, provenance integrity, gaming resistance, drift monitoring and subgroup error analysis. Until those gates pass, keep capability private/neutral and do not publish expertise badges or make consequential decisions from the estimate.
 - Placeholder weights in the current pure scorer are not production weights.
 
 ## 8. Validation strategy
