@@ -62,6 +62,7 @@ vi.mock("../middleware/identity-map", () => ({
   },
 }));
 
+import { SupabaseError } from "../lib/supabase";
 import router from "./comments";
 
 let server: Server;
@@ -423,17 +424,11 @@ describe("Supabase shared comment routes", () => {
   });
 
   it("maps revision, operation, self-vote and missing-target database errors safely", async () => {
-    const sqlError = (code: string) => new (SupabaseErrorForTest())(
+    const sqlError = (code: string) => new SupabaseError(
       "Database error",
       400,
       JSON.stringify({ code, message: "private database detail" }),
     );
-    function SupabaseErrorForTest() {
-      // Matches the mocked error class installed above without exposing its body.
-      return class extends Error {
-        constructor(message: string, public status: number, public body?: unknown) { super(message); }
-      };
-    }
 
     const cases = [
       ["40001", 409, "COMMENT_VOTE_REVISION_CONFLICT"],
@@ -460,12 +455,21 @@ describe("Supabase shared comment routes", () => {
     }
   });
 
-  it("keeps binary comment voting behind the same shared-comment release gates", async () => {
+  it("keeps binary comment voting behind both the deployment and database comment gates", async () => {
     state.enabled = false;
-    const disabledRead = await fetch(`${baseUrl}/api/comments/comment-1/vote`, {
+    const deploymentDisabled = await fetch(`${baseUrl}/api/comments/comment-1/vote`, {
       headers: { authorization: "Bearer verified-test-token" },
     });
-    const disabledWrite = await fetch(`${baseUrl}/api/comments/comment-1/vote`, {
+    expect(deploymentDisabled.status).toBe(404);
+    expect(state.getOne).not.toHaveBeenCalled();
+    expect(state.rpc).not.toHaveBeenCalled();
+
+    state.enabled = true;
+    state.dbFlagEnabled = false;
+    const databaseDisabled = await fetch(`${baseUrl}/api/comments/comment-1/vote`, {
+      headers: { authorization: "Bearer verified-test-token" },
+    });
+    const databaseDisabledWrite = await fetch(`${baseUrl}/api/comments/comment-1/vote`, {
       method: "PUT",
       headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
       body: JSON.stringify({
@@ -474,20 +478,42 @@ describe("Supabase shared comment routes", () => {
         operationId: "10000000-0000-4000-8000-000000000007",
       }),
     });
-    expect(disabledRead.status).toBe(404);
-    expect(disabledWrite.status).toBe(404);
-    expect(state.getOne).not.toHaveBeenCalled();
+    expect(databaseDisabled.status).toBe(404);
+    expect(databaseDisabledWrite.status).toBe(404);
     expect(state.rpc).not.toHaveBeenCalled();
   });
 
-  it("returns no-store for comment reads and writes", async () => {
+  it("returns no-store for comment reads, creation and binary vote state", async () => {
     const response = await fetch(`${baseUrl}/api/posts/post-1/comments`);
     expect(response.headers.get("cache-control")).toBe("no-store");
     const write = await fetch(`${baseUrl}/api/posts/post-1/comments`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
       body: JSON.stringify({ id: "comment-2", parentId: null, content: "Hello" }),
     });
     expect(write.headers.get("cache-control")).toBe("no-store");
+
+    state.rpc.mockResolvedValueOnce({ commentId: "comment-1", revision: 0, direction: null });
+    const voteRead = await fetch(`${baseUrl}/api/comments/comment-1/vote`, {
+      headers: { authorization: "Bearer verified-test-token" },
+    });
+    expect(voteRead.headers.get("cache-control")).toBe("no-store");
+
+    state.rpc.mockResolvedValueOnce({
+      commentId: "comment-1",
+      revision: 1,
+      direction: "upvote",
+      replayed: false,
+    });
+    const voteWrite = await fetch(`${baseUrl}/api/comments/comment-1/vote`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
+      body: JSON.stringify({
+        direction: "upvote",
+        expectedRevision: 0,
+        operationId: "10000000-0000-4000-8000-000000000008",
+      }),
+    });
+    expect(voteWrite.headers.get("cache-control")).toBe("no-store");
   });
 });
