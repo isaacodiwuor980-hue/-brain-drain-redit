@@ -82,49 +82,18 @@ export function useBrainRepo(brainId: string) {
     if (!cleanName || cleanName.length > 80) {
       throw new Error("Branch names must contain 1–80 characters.");
     }
-    const allBranches = await idb.getAll<Branch>("branches");
-    const brainBranches = allBranches.filter((branch) => branch.brain_id === brainId);
-    if (brainBranches.some((branch) => branch.name.toLowerCase() === cleanName.toLowerCase())) {
-      throw new Error("A branch with that name already exists in this Brain.");
-    }
-    const baseBranch = brainBranches.find((branch) => branch.isMain) ?? brainBranches.find((branch) => branch.name === "main");
-    const newBranchId = crypto.randomUUID();
     const newBranch: Branch = {
-      id: newBranchId,
+      id: crypto.randomUUID(),
       brain_id: brainId,
       name: cleanName,
       isMain: false,
       created_at: Date.now(),
-      ...(baseBranch ? { parent_branch_id: baseBranch.id } : {}),
     };
-    // Fork nodes from the current default branch. Legacy main nodes may have
-    // no branch_id or the literal "main"; newer local branches use their ID.
-    const allNodes = await idb.getAllByIndex<import("@/lib/types").Node>("nodes", "brain_id", brainId);
-    const baseNodes = allNodes.filter((node) =>
-      baseBranch
-        ? node.branch_id === baseBranch.id ||
-          node.branch_id === baseBranch.name ||
-          (!node.branch_id && baseBranch.isMain === true)
-        : !node.branch_id || node.branch_id === "main"
-    );
-
-    // Map old node id → new forked node id so we can remap edges.
-    const idMap = new Map<string, string>();
-    for (const node of baseNodes) {
-      idMap.set(node.id, crypto.randomUUID());
-    }
-
-    const forkedNodes: import("@/lib/types").Node[] = baseNodes.map((node) => ({
-      ...node,
-      id: idMap.get(node.id)!,
-      branch_id: newBranchId,
-      forked_from_node_id: node.id,
-      if_true_node_id: node.if_true_node_id ? (idMap.get(node.if_true_node_id) ?? null) : null,
-      if_false_node_id: node.if_false_node_id ? (idMap.get(node.if_false_node_id) ?? null) : null,
-    }));
-
-    await idb.saveLocalBrainBranch(newBranch, forkedNodes);
-    setBranches((prev) => [...prev, newBranch]);
+    // The database helper reads the default branch and its nodes, validates
+    // the name, remaps all graph edges, then stores the branch + fork snapshot
+    // in one read-write transaction.
+    const result = await idb.forkLocalBrainBranch(newBranch);
+    setBranches((prev) => [...prev, result.branch]);
   }, [brainId]);
 
   const switchBranch = useCallback((idOrName: string) => {
