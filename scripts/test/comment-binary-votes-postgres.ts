@@ -102,6 +102,30 @@ async function setupDatabase(): Promise<void> {
     "supabase/proposals/0067_post_only_weighted_reaction_rpc.sql",
     "supabase/proposals/comment_binary_votes_v1.sql",
   ]) await pool.query(await readFile(path, "utf8"));
+
+  // Prove the proposal ships with the release interlock disabled. Only after
+  // this assertion, override it in this disposable PostgreSQL test database
+  // so snapshot, concurrency and state-machine tests can exercise the RPCs.
+  assert.equal(
+    await scalar<boolean>("SELECT tsrg_private.binary_comment_vote_release_approved() AS value"),
+    false,
+    "binary comment-vote SQL must default to release-disabled",
+  );
+  await pool.query(`
+    CREATE OR REPLACE FUNCTION tsrg_private.binary_comment_vote_release_approved()
+    RETURNS boolean
+    LANGUAGE sql
+    IMMUTABLE
+    SET search_path = ''
+    AS $function$
+      SELECT true;
+    $function$;
+  `);
+  assert.equal(
+    await scalar<boolean>("SELECT tsrg_private.binary_comment_vote_release_approved() AS value"),
+    true,
+    "only the disposable test database may override the interlock",
+  );
 }
 
 async function testSnapshots(): Promise<void> {
