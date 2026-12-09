@@ -271,3 +271,21 @@ A new read-only retry was performed after `get_project` again reported the prima
 - A direct read-only `information_schema.tables` query limited to `public` and `auth`.
 
 This confirms the blocker is not explained by a paused/inactive project status. It does not reveal whether the underlying cause is connectivity, connection saturation, or another database/tool-path issue. The primary schema and migration history remain UNVERIFIED. No SQL mutation, migration, flag update, or data change was attempted. Do not substitute the staging schema for primary or author a primary migration against assumptions.
+
+
+## 10. Exact staging migration filename reconciliation and advisor snapshot — 2026-12-09
+
+A second read-only comparison was performed against the exact feature-branch head `fa46b2370e16f10264da4ed28b5e2175f892c16f`:
+
+- The checked-in `supabase/migrations/` directory contains **65 SQL files**.
+- The staging `supabase_migrations.schema_migrations` ledger contains **65 entries**.
+- Normalizing each repository filename by removing its leading numeric prefix and comparing the remaining migration name to the ledger's `name` produced **65 one-to-one matches, zero repository-only files, and zero ledger-only entries**.
+- Six entries have different human-readable prefixes between file and ledger: repository `0047_expert_application_uniqueness` vs ledger `0046_expert_application_uniqueness`; `0051_auth_profile_username_collision_fallback` vs `0048_auth_profile_username_collision_fallback`; `0056_story_brain_visibility_atomicity` vs `story_brain_visibility_atomicity`; `0057_message_history_keyset_index` vs `message_history_keyset_index`; `0065_queue_unpublished_story_media_deletes` vs `queue_unpublished_story_media_deletes`; and `0066_seed_general_legacy_topic_classification` vs `seed_general_legacy_topic_classification`.
+- This proves a normalized name-level 65/65 match for the staging ledger at the time of inspection. It does **not** prove SQL contents/checksums are identical to the files, prove the primary ledger, or authorize renaming old files or editing migration history. Preserve these existing names and create future migrations from the actual ledger after primary reconciliation.
+
+Supabase advisor snapshot for staging:
+- `get_issues(type=all, severity=warning)` returned no warning/critical findings and all three check categories (security, performance, health) reported complete.
+- `get_issues(type=all, severity=info)` reported 33 informational `rls_enabled_no_policy` findings, 3 unindexed foreign keys and 46 unused indexes. The affected tables include server-side TSRG-related tables such as `post_flag_state`, `post_scores`, `post_velocity_hourly`, `reactions`, `ring_identity`, and `server_feature_flags`. RLS-enabled tables with no policy are not automatically exposed to clients; review grants and service-role writers individually. Do not add broad policies merely to silence the advisor.
+- The primary `get_issues` request returned all checks unavailable because the tool reported the project as hibernated; subsequent primary migration listing again timed out. Project metadata alone still reports ACTIVE_HEALTHY. Primary security/performance/health advisor state is therefore unavailable, not clean.
+
+No database writes, migrations, data changes, gate changes or deployments were performed.
