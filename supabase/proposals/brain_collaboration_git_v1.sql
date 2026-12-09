@@ -628,6 +628,15 @@ BEGIN
   IF v_request.status NOT IN ('open', 'changes_requested', 'conflicted') THEN
     RAISE EXCEPTION 'Change request is not open for discussion' USING ERRCODE = '55000';
   END IF;
+  IF p_node_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1
+    FROM public.brain_collaboration_commits commit_row,
+         jsonb_array_elements(commit_row.snapshot->'nodes') AS node(value)
+    WHERE commit_row.id = v_request.source_commit_id
+      AND node.value->>'id' = p_node_id
+  ) THEN
+    RAISE EXCEPTION 'Review comment node is not part of the proposed Brain snapshot' USING ERRCODE = '22023';
+  END IF;
   INSERT INTO public.brain_collaboration_review_comments(change_request_id, author_id, node_id, body)
     VALUES (p_change_request_id, p_actor_id, p_node_id, btrim(p_body))
     RETURNING * INTO v_comment;
@@ -799,7 +808,7 @@ BEGIN
       result_text = EXCLUDED.result_text,
       next_steps = EXCLUDED.next_steps,
       position = EXCLUDED.position
-    WHERE public.brain_nodes.brain_id = EXCLUDED.brain_id;
+    WHERE brain_nodes.brain_id = EXCLUDED.brain_id;
   END LOOP;
 
   FOR v_node IN SELECT value FROM jsonb_array_elements(v_merge_commit.snapshot->'nodes') LOOP
