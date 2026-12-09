@@ -385,10 +385,14 @@ describe("Brain collaboration Git workflow (synthetic PostgreSQL)", () => {
     expect(requestRow.rows[0].status).toBe("conflicted");
   });
 
-  it("revocation prevents new contributor commits on an existing branch", async () => {
+  it("revocation blocks subsequent branch, change-request and review access", async () => {
     const branchResult = await createContributorBranch();
     const branchId = branchResult.rows[0].result.branchId as string;
     const head = branchResult.rows[0].result.headCommitId as string;
+    await appendCommit(branchId, head, changedSnapshot(), operation(15));
+    const request = await openRequest(branchId);
+    const requestId = request.rows[0].result.changeRequestId as string;
+
     const grants = await asService<{ result: Array<Record<string, unknown>> }>(
       "SELECT public.brain_collaboration_list_grants_v1($1::uuid,$2::text) AS result",
       [owner, brainId],
@@ -396,9 +400,22 @@ describe("Brain collaboration Git workflow (synthetic PostgreSQL)", () => {
     const grantId = grants.rows[0].result[0].id as string;
     await asService(
       "SELECT public.brain_collaboration_revoke_grant_v1($1::uuid,$2::text,$3::uuid,$4::uuid)",
-      [owner, brainId, grantId, operation(15)],
+      [owner, brainId, grantId, operation(16)],
     );
-    await expect(appendCommit(branchId, head, changedSnapshot(), operation(16))).rejects.toMatchObject({ code: "42501" });
+
+    await expect(appendCommit(branchId, head, changedSnapshot(), operation(17))).rejects.toMatchObject({ code: "42501" });
+    await expect(asService(
+      "SELECT public.brain_collaboration_list_change_requests_v1($1::uuid,$2::text)",
+      [contributor, brainId],
+    )).rejects.toMatchObject({ code: "42501" });
+    await expect(asService(
+      "SELECT public.brain_collaboration_get_change_request_v1($1::uuid,$2::uuid)",
+      [contributor, requestId],
+    )).rejects.toMatchObject({ code: "42501" });
+    await expect(asService(
+      "SELECT public.brain_collaboration_review_comment_v1($1::uuid,$2::uuid,NULL,'after revocation',$3::uuid)",
+      [contributor, requestId, operation(18)],
+    )).rejects.toMatchObject({ code: "42501" });
   });
 
   it("keeps collaboration tables and Git RPCs unavailable to browser roles", async () => {
