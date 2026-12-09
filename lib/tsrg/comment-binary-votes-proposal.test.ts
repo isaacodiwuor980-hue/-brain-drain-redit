@@ -196,23 +196,28 @@ describe("binary comment-vote proposal (disposable PGlite only)", () => {
       "INSERT INTO public.reactions(target_type,target_id,user_id,reaction_type,tier,reaction_tier_source) VALUES ('post','post-1',$1,'upvote','mouth','legacy_default')",
       [bob],
     );
-    await createComment("legacy-direction", "Legacy tier default is still a user-selected direction");
+    await createComment("legacy-direction", "Legacy tier default is still a user-selected direction", bob);
     expect(await authorPosition("legacy-direction")).toBe("agree");
 
     await db.query(
-      "INSERT INTO public.reactions(target_type,target_id,user_id,reaction_type) VALUES ('post','post-1',$1,'downvote')",
+      "INSERT INTO public.reactions(target_type,target_id,user_id,reaction_type) VALUES ('post','post-1',$1,'upvote'),('post','post-1',$1,'downvote')",
       [alice],
     );
     await createComment("ambiguous-author", "Conflicting legacy directions");
     expect(await authorPosition("ambiguous-author")).toBeNull();
 
+    // Remove both seeded positions so the next voter has no parent-post stance.
+    await db.query(
+      "DELETE FROM public.reactions WHERE target_type='post' AND target_id='post-1' AND user_id IN ($1,$2)",
+      [alice, bob],
+    );
     await createComment("unknown-voter", "No parent-post position");
     await setCommentVote(bob, "upvote", 0, op(7), "unknown-voter");
     const unknown = await db.query<{ position: string | null }>(
       "SELECT voter_parent_post_position AS position FROM public.comment_votes WHERE comment_id='unknown-voter' AND user_id=$1",
       [bob],
     );
-    expect(unknown.rows[0].position).toBe("agree");
+    expect(unknown.rows[0].position).toBeNull();
   });
 
   it("replays the same operation, rejects operation-ID reuse, and enforces revision CAS", async () => {
