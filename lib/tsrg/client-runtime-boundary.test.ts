@@ -44,6 +44,10 @@ function isTsrgModuleSpecifier(value: string): boolean {
   return value.replace(/\\/g, "/").split("/").includes("tsrg");
 }
 
+function isStaticModuleSpecifier(node: ts.Expression): node is ts.StringLiteralLike {
+  return ts.isStringLiteralLike(node) || ts.isNoSubstitutionTemplateLiteral(node);
+}
+
 function hasRuntimeTsrgImport(fileName: string, source: string): boolean {
   const extension = path.extname(fileName);
   const scriptKind = extension === ".tsx"
@@ -65,13 +69,15 @@ function hasRuntimeTsrgImport(fileName: string, source: string): boolean {
   const visit = (node: ts.Node): void => {
     if (found) return;
 
-    if (ts.isImportDeclaration(node) && ts.isStringLiteralLike(node.moduleSpecifier)) {
+    if (ts.isImportDeclaration(node) && isStaticModuleSpecifier(node.moduleSpecifier)) {
       const clause = node.importClause;
       const runtimeBinding = !clause ||
         (!clause.isTypeOnly && (
           Boolean(clause.name) ||
           !clause.namedBindings ||
           ts.isNamespaceImport(clause.namedBindings) ||
+          // An empty named-import clause still executes its module for side effects.
+          clause.namedBindings.elements.length === 0 ||
           clause.namedBindings.elements.some((element) => !element.isTypeOnly)
         ));
       if (runtimeBinding && isTsrgModuleSpecifier(node.moduleSpecifier.text)) {
@@ -80,10 +86,12 @@ function hasRuntimeTsrgImport(fileName: string, source: string): boolean {
       }
     }
 
-    if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteralLike(node.moduleSpecifier)) {
+    if (ts.isExportDeclaration(node) && node.moduleSpecifier && isStaticModuleSpecifier(node.moduleSpecifier)) {
       const runtimeExport = !node.isTypeOnly && (
         !node.exportClause ||
         !ts.isNamedExports(node.exportClause) ||
+        // An empty re-export clause still executes its source module.
+        node.exportClause.elements.length === 0 ||
         node.exportClause.elements.some((element) => !element.isTypeOnly)
       );
       if (runtimeExport && isTsrgModuleSpecifier(node.moduleSpecifier.text)) {
@@ -97,7 +105,7 @@ function hasRuntimeTsrgImport(fileName: string, source: string): boolean {
       !node.isTypeOnly &&
       ts.isExternalModuleReference(node.moduleReference) &&
       node.moduleReference.expression &&
-      ts.isStringLiteralLike(node.moduleReference.expression) &&
+      isStaticModuleSpecifier(node.moduleReference.expression) &&
       isTsrgModuleSpecifier(node.moduleReference.expression.text)
     ) {
       found = true;
@@ -110,7 +118,7 @@ function hasRuntimeTsrgImport(fileName: string, source: string): boolean {
       const isCommonJsRequire = ts.isIdentifier(node.expression) && node.expression.text === "require";
       if (
         (isDynamicImport || isCommonJsRequire) &&
-        ts.isStringLiteralLike(firstArgument) &&
+        isStaticModuleSpecifier(firstArgument) &&
         isTsrgModuleSpecifier(firstArgument.text)
       ) {
         found = true;
@@ -129,9 +137,13 @@ describe("online TSRG client/server boundary", () => {
   it.each([
     ['import { rank } from "@/lib/tsrg/live-v1";', true],
     ['import "@/lib/tsrg/live-v1";', true],
+    ['import {} from "@/lib/tsrg/live-v1";', true],
     ['export * from "../lib/tsrg/live-v1";', true],
+    ['export {} from "../lib/tsrg/live-v1";', true],
     ['const scorer = import("@/lib/tsrg/live-v1");', true],
+    ['const scorer = import(`@/lib/tsrg/live-v1`);', true],
     ['const scorer = require("@/lib/tsrg/live-v1");', true],
+    ['const scorer = require(`@/lib/tsrg/live-v1`);', true],
     ['import type { LiveTsrgVote } from "@/lib/tsrg/live-v1";', false],
     ['export type { LiveTsrgVote } from "@/lib/tsrg/live-v1";', false],
     ['import { useState } from "react";', false],
