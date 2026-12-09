@@ -7,6 +7,24 @@ import { optionalAuth, requireAuth } from "../middleware/auth";
 import { requireMappedIdentity, lookupMappedIdentity } from "../middleware/identity-map";
 
 const router: IRouter = Router();
+
+// Independent, code-owned release interlock for binary comment voting.
+// It cannot be enabled by environment variables or database flags.
+// Keep it false until centralized visibility, block, audience, circle-membership
+// and moderation authorization is implemented and verified.
+const BINARY_COMMENT_VOTE_RELEASE_APPROVED = false;
+
+function requireBinaryCommentVoteRelease(_req: Request, res: Response, next: NextFunction) {
+  res.setHeader("Cache-Control", "no-store");
+  if (!BINARY_COMMENT_VOTE_RELEASE_APPROVED) {
+    res.status(404).json({
+      error: "Binary comment voting is not approved for release",
+      code: "COMMENT_VOTING_DISABLED",
+    });
+    return;
+  }
+  next();
+}
 const SafeId = z.string().min(1).max(120).regex(/^[A-Za-z0-9_-]+$/);
 const CommentsCursorSchema = z.object({
   createdAt: z.string().datetime({ offset: true }),
@@ -376,6 +394,7 @@ router.post(
 // revision and operation receipt. The browser sends no identity or snapshot data.
 router.get(
   "/comments/:commentId/vote",
+  requireBinaryCommentVoteRelease,
   requireSharedComments,
   (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
   requireAuth,
@@ -408,6 +427,7 @@ router.get(
 
 router.put(
   "/comments/:commentId/vote",
+  requireBinaryCommentVoteRelease,
   requireSharedComments,
   (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
   requireAuth,
