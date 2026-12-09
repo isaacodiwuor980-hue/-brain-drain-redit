@@ -86,15 +86,9 @@ function requireStorage(res: Response): boolean {
 }
 
 // Verified Supabase Auth UUID is the only actor identity. The request body
-// cannot choose owner_id or actor_id.
-router.use(
-  "/brains",
-  (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
-  requireAuth,
-  requireMappedIdentity,
-);
-
-router.get("/brains/shared", featureGate, async (req, res) => {
+// cannot choose owner_id or actor_id. Apply auth to these routes only; ordinary
+// public Brain reads are handled by the existing Brain router.
+router.get("/brains/shared", requireAuth, requireMappedIdentity, featureGate, async (req, res) => {
   if (!requireStorage(res)) return;
   try {
     const result = await supabase.rpc<unknown>("brain_collaboration_list_shared_v1", {
@@ -110,7 +104,7 @@ router.get("/brains/shared", featureGate, async (req, res) => {
   }
 });
 
-router.get("/brains/:id/collaboration", featureGate, async (req, res) => {
+router.get("/brains/:id/collaboration", requireAuth, requireMappedIdentity, featureGate, async (req, res) => {
   const parsed = BrainId.safeParse(req.params.id);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid Brain ID." });
@@ -132,7 +126,7 @@ router.get("/brains/:id/collaboration", featureGate, async (req, res) => {
   }
 });
 
-router.get("/brains/:id/access-grants", featureGate, async (req, res) => {
+router.get("/brains/:id/access-grants", requireAuth, requireMappedIdentity, featureGate, async (req, res) => {
   const parsed = BrainId.safeParse(req.params.id);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid Brain ID." });
@@ -154,7 +148,7 @@ router.get("/brains/:id/access-grants", featureGate, async (req, res) => {
   }
 });
 
-router.post("/brains/:id/access-grants", requireRecentAuthentication, featureGate, async (req, res) => {
+router.post("/brains/:id/access-grants", requireAuth, requireMappedIdentity, requireRecentAuthentication, featureGate, async (req, res) => {
   const brain = BrainId.safeParse(req.params.id);
   const parsed = GrantSchema.safeParse(req.body);
   if (!brain.success || !parsed.success) {
@@ -185,7 +179,7 @@ router.post("/brains/:id/access-grants", requireRecentAuthentication, featureGat
   }
 });
 
-router.delete("/brains/:id/access-grants/:grantId", requireRecentAuthentication, featureGate, async (req, res) => {
+router.delete("/brains/:id/access-grants/:grantId", requireAuth, requireMappedIdentity, requireRecentAuthentication, featureGate, async (req, res) => {
   const brain = BrainId.safeParse(req.params.id);
   const grant = UUID.safeParse(req.params.grantId);
   const parsed = RevokeSchema.safeParse(req.body);
