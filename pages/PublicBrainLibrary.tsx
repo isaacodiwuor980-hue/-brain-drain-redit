@@ -83,6 +83,8 @@ export function PublicBrainLibrary() {
 
   const [branchName, setBranchName] = useState("expert/contribution");
   const [workspace, setWorkspace] = useState<ContributorWorkspace | null>(null);
+  const [availableBranches, setAvailableBranches] = useState<BrainCollaborationBranch[]>([]);
+  const [branchListError, setBranchListError] = useState<string | null>(null);
   const [draftBrain, setDraftBrain] = useState<BrainCollaborativeSnapshot["brain"] | null>(null);
   const [draftNodes, setDraftNodes] = useState<EditableCollaboratorNode[]>([]);
   const [commitMessage, setCommitMessage] = useState("Improve Brain reasoning");
@@ -161,6 +163,28 @@ export function PublicBrainLibrary() {
   }, [page, listKey, network.online]);
 
   useEffect(() => {
+    const permission = visibleSharedDetail?.access.permission;
+    if (!selectedSharedId || !network.online || !permission || !["contribute", "review"].includes(permission)) {
+      setAvailableBranches([]);
+      setBranchListError(null);
+      return;
+    }
+    let active = true;
+    void brainCollaborationApi.listBranches(selectedSharedId)
+      .then(result => {
+        if (!active) return;
+        setAvailableBranches(result.branches);
+        setBranchListError(null);
+      })
+      .catch(error => {
+        if (!active) return;
+        setAvailableBranches([]);
+        setBranchListError(error instanceof Error ? error.message : "Contributor branches are unavailable.");
+      });
+    return () => { active = false; };
+  }, [selectedSharedId, visibleSharedDetail?.access.permission, network.online, sharedRefresh]);
+
+  useEffect(() => {
     if (!selected || !network.online) return;
     const controller = new AbortController();
     let active = true;
@@ -182,6 +206,58 @@ export function PublicBrainLibrary() {
     setProposalNotice(null);
   };
 
+  const openContributorBranch = async (brainId: string, branchId: string) => {
+    const loaded = await brainCollaborationApi.readBranch(brainId, branchId);
+    if (
+      loaded.branch.id !== branchId ||
+      loaded.commit.id !== loaded.branch.headCommitId ||
+      loaded.branch.state !== "active" ||
+      loaded.commit.snapshot.brain.id !== brainId ||
+      !Array.isArray(loaded.commit.snapshot.nodes)
+    ) {
+      throw new Error("The server returned an inconsistent contributor branch.");
+    }
+    const snapshot = loaded.commit.snapshot;
+    const nodes = snapshot.nodes.map((raw) => {
+      const node = raw as Record<string, unknown>;
+      return {
+        id: String(node.id),
+        brain_id: brainId,
+        node_type: node.node_type === "outcome" ? "outcome" as const : "question" as const,
+        question_text: typeof node.question_text === "string" ? node.question_text : "",
+        result_text: typeof node.result_text === "string" ? node.result_text : "",
+        next_steps: typeof node.next_steps === "string" ? node.next_steps : "",
+        if_true_node_id: typeof node.if_true_node_id === "string" ? node.if_true_node_id : null,
+        if_false_node_id: typeof node.if_false_node_id === "string" ? node.if_false_node_id : null,
+        ...(node.position && typeof node.position === "object" ? { position: node.position as Record<string, unknown> } : {}),
+      };
+    });
+    setWorkspace({
+      brainId,
+      branch: loaded.branch,
+      headCommitId: loaded.commit.id,
+      baseCommitId: loaded.branch.baseCommitId ?? loaded.commit.id,
+      committedSnapshotJson: stableJson(serializeContributionSnapshot(brainId, snapshot.brain, nodes)),
+    });
+    setDraftBrain(snapshot.brain);
+    setDraftNodes(nodes);
+  };
+
+  const resumeContribution = async (branchId: string) => {
+    if (!selectedSharedId || collaborationBusy || !network.online) return;
+    setCollaborationBusy(true);
+    setCollaborationError(null);
+    setProposalNotice(null);
+    try {
+      await openContributorBranch(selectedSharedId, branchId);
+      setProposalNotice("Your saved isolated branch has been reopened. The owner's main Brain is unchanged.");
+    } catch (error) {
+      setCollaborationError(error instanceof Error ? error.message : "The contributor branch could not be reopened.");
+    } finally {
+      setCollaborationBusy(false);
+    }
+  };
+
   const startContribution = async (item: CollaboratorBrainDetail) => {
     if (!selectedSharedId || item.access.permission !== "contribute" || !network.online || collaborationBusy) return;
     setCollaborationBusy(true);
@@ -190,41 +266,9 @@ export function PublicBrainLibrary() {
     try {
       const suggestedName = branchName.trim() || `expert/contribution-${crypto.randomUUID().slice(0, 8)}`;
       const created = await brainCollaborationApi.createBranch(selectedSharedId, suggestedName, crypto.randomUUID());
-      const loaded = await brainCollaborationApi.readBranch(selectedSharedId, created.branchId);
-      if (
-        loaded.branch.id !== created.branchId ||
-        loaded.commit.id !== loaded.branch.headCommitId ||
-        loaded.branch.state !== "active"
-      ) {
-        throw new Error("The server returned an inconsistent contributor branch.");
-      }
-      const snapshot = loaded.commit.snapshot;
-      if (snapshot.brain.id !== selectedSharedId || !Array.isArray(snapshot.nodes)) {
-        throw new Error("The branch snapshot does not match the shared Brain.");
-      }
-      const nodes = snapshot.nodes.map((raw) => {
-        const node = raw as Record<string, unknown>;
-        return {
-          id: String(node.id),
-          brain_id: selectedSharedId,
-          node_type: node.node_type === "outcome" ? "outcome" as const : "question" as const,
-          question_text: typeof node.question_text === "string" ? node.question_text : "",
-          result_text: typeof node.result_text === "string" ? node.result_text : "",
-          next_steps: typeof node.next_steps === "string" ? node.next_steps : "",
-          if_true_node_id: typeof node.if_true_node_id === "string" ? node.if_true_node_id : null,
-          if_false_node_id: typeof node.if_false_node_id === "string" ? node.if_false_node_id : null,
-          ...(node.position && typeof node.position === "object" ? { position: node.position as Record<string, unknown> } : {}),
-        };
-      });
-      setWorkspace({
-        brainId: selectedSharedId,
-        branch: loaded.branch,
-        headCommitId: loaded.commit.id,
-        baseCommitId: loaded.branch.baseCommitId ?? loaded.commit.id,
-        committedSnapshotJson: stableJson(serializeContributionSnapshot(selectedSharedId, snapshot.brain, nodes)),
-      });
-      setDraftBrain(snapshot.brain);
-      setDraftNodes(nodes);
+      await openContributorBranch(selectedSharedId, created.branchId);
+      const refreshed = await brainCollaborationApi.listBranches(selectedSharedId);
+      setAvailableBranches(refreshed.branches);
       setProposalNotice("An isolated contributor branch has been created. Your edits will not change the owner's main Brain.");
     } catch (error) {
       setCollaborationError(error instanceof Error ? error.message : "The contributor branch could not be opened.");
@@ -357,6 +401,18 @@ export function PublicBrainLibrary() {
         {visibleSharedDetail === null && <p role="alert" className="text-sm text-muted-foreground">This access was revoked, expired or is no longer available.</p>}
         {visibleSharedDetail && <div className="space-y-3">
           <div><h3 className="text-lg font-semibold">{visibleSharedDetail.brain.title}</h3><p className="text-sm text-muted-foreground">{visibleSharedDetail.brain.description}</p><p className="text-xs text-muted-foreground">Shared by the owner · {visibleSharedDetail.access.permission} access</p></div>
+          {!workspace && visibleSharedDetail.access.permission === "contribute" && availableBranches.some((item) => !item.isMain && item.state === "active" && item.createdBy === (user?.uid ?? user?.id)) && (
+            <div className="rounded-xl border p-4 space-y-2">
+              <h4 className="font-semibold text-sm">Resume saved contribution</h4>
+              {availableBranches.filter((item) => !item.isMain && item.state === "active" && item.createdBy === (user?.uid ?? user?.id)).map((item) => (
+                <div key={item.id} className="flex items-center justify-between gap-3 rounded-lg border p-2">
+                  <div className="min-w-0"><p className="text-sm font-medium truncate">{item.name}</p><p className="text-xs text-muted-foreground">Head {item.headCommitId?.slice(0, 8) ?? "unavailable"}</p></div>
+                  <Button size="sm" variant="outline" disabled={collaborationBusy} onClick={() => void resumeContribution(item.id)}>Resume</Button>
+                </div>
+              ))}
+            </div>
+          )}
+          {branchListError && <p role="status" className="text-xs text-muted-foreground">{branchListError}</p>}
           {!workspace && visibleSharedDetail.access.permission === "contribute" && (
             <div className="rounded-xl border p-4 space-y-3">
               <div>
