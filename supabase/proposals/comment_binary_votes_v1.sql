@@ -29,6 +29,22 @@ BEGIN;
 CREATE SCHEMA IF NOT EXISTS tsrg_private;
 REVOKE ALL ON SCHEMA tsrg_private FROM PUBLIC, anon, authenticated, service_role;
 
+-- Database-side hard interlock. This source-owned constant remains false until
+-- the real visibility/block/audience/moderation authorization primitive and
+-- connected Supabase tests are approved. Tests may override it only in their
+-- disposable database after separately asserting the default-off behavior.
+CREATE OR REPLACE FUNCTION tsrg_private.binary_comment_vote_release_approved()
+RETURNS boolean
+LANGUAGE sql
+IMMUTABLE
+SET search_path = ''
+AS $function$
+  SELECT false;
+$function$;
+
+REVOKE ALL ON FUNCTION tsrg_private.binary_comment_vote_release_approved()
+  FROM PUBLIC, anon, authenticated, service_role;
+
 CREATE OR REPLACE FUNCTION tsrg_private.assert_service_role_request()
 RETURNS void
 LANGUAGE plpgsql
@@ -44,6 +60,8 @@ END;
 $function$;
 
 REVOKE ALL ON FUNCTION tsrg_private.assert_service_role_request()
+  FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION tsrg_private.binary_comment_vote_release_approved()
   FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE TABLE public.comment_author_position_snapshots (
@@ -197,6 +215,10 @@ DECLARE
   v_position text;
 BEGIN
   PERFORM tsrg_private.assert_service_role_request();
+  IF NOT tsrg_private.binary_comment_vote_release_approved() THEN
+    -- Shared comment creation can continue without collecting position data.
+    RETURN NEW;
+  END IF;
   v_position := tsrg_private.capture_parent_post_position(NEW.user_id, NEW.post_id);
 
   INSERT INTO public.comment_author_position_snapshots(
@@ -262,6 +284,10 @@ DECLARE
   v_direction text;
 BEGIN
   PERFORM tsrg_private.assert_service_role_request();
+  IF NOT tsrg_private.binary_comment_vote_release_approved() THEN
+    RAISE EXCEPTION 'Binary comment voting is not approved for release'
+      USING ERRCODE = '42501';
+  END IF;
 
   IF p_user_id IS NULL
      OR p_comment_id IS NULL
@@ -322,6 +348,10 @@ DECLARE
   v_state_changed boolean := false;
 BEGIN
   PERFORM tsrg_private.assert_service_role_request();
+  IF NOT tsrg_private.binary_comment_vote_release_approved() THEN
+    RAISE EXCEPTION 'Binary comment voting is not approved for release'
+      USING ERRCODE = '42501';
+  END IF;
 
   IF p_user_id IS NULL
      OR p_comment_id IS NULL
