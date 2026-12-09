@@ -157,14 +157,15 @@ The proposal intentionally does not persist the optional voter-tier sensitivity 
 
 Synthetic PGlite tests cover author/voter snapshot timing, stable comment replay, unknown and ambiguous positions, tier-provenance independence, up/down/switch/remove, retries, operation-ID misuse, CAS conflicts, self-vote rejection, own-state separation, immutable receipts, RLS/grants and absence of comment tier fields. They do not prove real independent-session PostgreSQL locking, connected-project grants, viewer visibility/block/moderation policy or two-account HTTP isolation.
 
-## 7. Current disposition
+## 7. Current disposition — 9 December 2026
 
-- Offline cohort scorer: hardened; no 55:45 blend or unvalidated multipliers.
-- Weighted comment API: blocked before the SQL RPC.
-- Weighted comment client: hard-disabled regardless of client feature flags.
-- SQL weighted comment branch: still present and must be narrowed by a reviewed forward migration after primary/staging reconciliation.
-- Binary comment vote API/storage and immutable snapshots: not implemented.
-- Supabase migration application: none performed during this work.
-- Shared-content and live TSRG release gates: unchanged and disabled.
+- **Offline cohort and human-contribution scorers:** implemented and tested; no live score, feed influence, profile ingestion or ranking connection.
+- **Post weighted-vote API:** post-only at the mounted HTTP/client boundary. The SQL layer still needs a reviewed forward correction because migration 0024 and staging's live writer continue to accept comment targets.
+- **Binary comment vote API:** gated GET/PUT routes are implemented; strict client adapter exists but is not connected to the CommentThread UI.
+- **Binary comment-vote database:** schema/RPC proposal exists only at `supabase/proposals/comment_binary_votes_v1.sql`. It has a separate binary-vote table, immutable author/voter position snapshots, revision CAS and operation receipts. Internal helpers are in `tsrg_private`; public RPCs are service-role only and enforce the service-role request claim. It has disposable PGlite tests only. No migration was applied.
+- **Staging database:** read-only metadata on 9 December 2026 confirms the staging ledger reaches `20261208082805`, and the existing weighted vote schema still allows both `post` and `comment`. The inspected `comments` table has no cohort snapshot columns.
+- **Primary database:** project metadata is healthy, but repeated migration/catalog read requests time out. Its actual migration ledger, live function definitions and table privileges remain unverified. Staging does not substitute for primary.
+- **Real PostgreSQL and account isolation:** no independent-session concurrency/retry tests, PostgREST JWT claim test, end-to-end two-account isolation, or live block/audience/moderation verification has been completed.
+- **Release interlocks:** shared comments, shared feed and live TSRG remain hard-off. The UI remains disabled. No deploy, live SQL write, or merge to default was performed.
 
-**Conclusion:** the application layer now fails closed for weighted comment votes, but the database contract is still broader than the product contract. Do not expose comment voting or enable TSRG until the post-only weighted path, separate binary comment path, snapshots, primary migration history and server authorization are reconciled and tested.
+**Conclusion:** the offline and HTTP contract work is complete for this fragment. The database proposal is better hardened and has synthetic tests, but connected database history and security have not been reconciled. Do not apply any SQL or enable any release gate until the read-only reconciliation and restore-tested staging sequence in the operator runbook passes.

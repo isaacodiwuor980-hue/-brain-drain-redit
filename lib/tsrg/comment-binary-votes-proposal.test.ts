@@ -292,6 +292,13 @@ describe("binary comment-vote proposal (disposable PGlite only)", () => {
       commentsRls: boolean;
       votesRls: boolean;
       authorSnapshotsRls: boolean;
+      revisionsRls: boolean;
+      allVoteTablesRls: boolean;
+      serviceNoDirectTableAccess: boolean;
+      anonNoVoteTableSelect: boolean;
+      authNoVoteTableSelect: boolean;
+      anonPrivateSchemaUsage: boolean;
+      authPrivateSchemaUsage: boolean;
       operationTierColumn: boolean;
       voteTierColumn: boolean;
       searchPath: string[];
@@ -311,6 +318,49 @@ describe("binary comment-vote proposal (disposable PGlite only)", () => {
         (SELECT relrowsecurity FROM pg_class WHERE oid='public.comment_votes'::regclass) AS "commentsRls",
         (SELECT relrowsecurity FROM pg_class WHERE oid='public.comment_author_position_snapshots'::regclass) AS "authorSnapshotsRls",
         (SELECT relrowsecurity FROM pg_class WHERE oid='public.comment_vote_operations'::regclass) AS "votesRls",
+        (SELECT relrowsecurity FROM pg_class WHERE oid='public.comment_vote_revisions'::regclass) AS "revisionsRls",
+        (
+          SELECT count(*) = 4
+          FROM pg_class
+          WHERE oid IN (
+            'public.comment_author_position_snapshots'::regclass,
+            'public.comment_vote_revisions'::regclass,
+            'public.comment_votes'::regclass,
+            'public.comment_vote_operations'::regclass
+          ) AND relrowsecurity
+        ) AS "allVoteTablesRls",
+        (
+          NOT has_table_privilege('service_role','public.comment_author_position_snapshots','SELECT')
+          AND NOT has_table_privilege('service_role','public.comment_author_position_snapshots','INSERT')
+          AND NOT has_table_privilege('service_role','public.comment_author_position_snapshots','UPDATE')
+          AND NOT has_table_privilege('service_role','public.comment_author_position_snapshots','DELETE')
+          AND NOT has_table_privilege('service_role','public.comment_vote_revisions','SELECT')
+          AND NOT has_table_privilege('service_role','public.comment_vote_revisions','INSERT')
+          AND NOT has_table_privilege('service_role','public.comment_vote_revisions','UPDATE')
+          AND NOT has_table_privilege('service_role','public.comment_vote_revisions','DELETE')
+          AND NOT has_table_privilege('service_role','public.comment_votes','SELECT')
+          AND NOT has_table_privilege('service_role','public.comment_votes','INSERT')
+          AND NOT has_table_privilege('service_role','public.comment_votes','UPDATE')
+          AND NOT has_table_privilege('service_role','public.comment_votes','DELETE')
+          AND NOT has_table_privilege('service_role','public.comment_vote_operations','SELECT')
+          AND NOT has_table_privilege('service_role','public.comment_vote_operations','INSERT')
+          AND NOT has_table_privilege('service_role','public.comment_vote_operations','UPDATE')
+          AND NOT has_table_privilege('service_role','public.comment_vote_operations','DELETE')
+        ) AS "serviceNoDirectTableAccess",
+        (
+          NOT has_table_privilege('anon','public.comment_author_position_snapshots','SELECT')
+          AND NOT has_table_privilege('anon','public.comment_vote_revisions','SELECT')
+          AND NOT has_table_privilege('anon','public.comment_votes','SELECT')
+          AND NOT has_table_privilege('anon','public.comment_vote_operations','SELECT')
+        ) AS "anonNoVoteTableSelect",
+        (
+          NOT has_table_privilege('authenticated','public.comment_author_position_snapshots','SELECT')
+          AND NOT has_table_privilege('authenticated','public.comment_vote_revisions','SELECT')
+          AND NOT has_table_privilege('authenticated','public.comment_votes','SELECT')
+          AND NOT has_table_privilege('authenticated','public.comment_vote_operations','SELECT')
+        ) AS "authNoVoteTableSelect",
+        has_schema_privilege('anon','tsrg_private','USAGE') AS "anonPrivateSchemaUsage",
+        has_schema_privilege('authenticated','tsrg_private','USAGE') AS "authPrivateSchemaUsage",
         EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='comment_vote_operations' AND column_name='tier') AS "operationTierColumn",
         EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='comment_votes' AND column_name='tier') AS "voteTierColumn",
         (SELECT proconfig FROM pg_proc WHERE oid='public.set_binary_comment_vote(uuid,text,text,bigint,uuid)'::regprocedure) AS "searchPath"
@@ -330,19 +380,38 @@ describe("binary comment-vote proposal (disposable PGlite only)", () => {
       commentsRls: true,
       votesRls: true,
       authorSnapshotsRls: true,
+      revisionsRls: true,
+      allVoteTablesRls: true,
+      serviceNoDirectTableAccess: true,
+      anonNoVoteTableSelect: true,
+      authNoVoteTableSelect: true,
+      anonPrivateSchemaUsage: false,
+      authPrivateSchemaUsage: false,
       operationTierColumn: false,
       voteTierColumn: false,
     });
     expect(privileges.rows[0].searchPath?.join(",")).toContain("search_path=pg_catalog, public");
   });
 
-  it("rejects non-service JWT claims inside SECURITY DEFINER RPCs", async () => {
+  it("rejects non-service JWT claims and non-null service-role subjects in both RPCs", async () => {
     await createComment(commentId);
+
     await db.query(
       "SELECT set_config('request.jwt.claims', $1, false)",
       [JSON.stringify({ role: "authenticated", sub: bob })],
     );
     await expect(setCommentVote(bob, "upvote", 0, op(39)))
+      .rejects.toMatchObject({ code: "42501" });
+    await expect(ownCommentVote(bob))
+      .rejects.toMatchObject({ code: "42501" });
+
+    await db.query(
+      "SELECT set_config('request.jwt.claims', $1, false)",
+      [JSON.stringify({ role: "service_role", sub: bob })],
+    );
+    await expect(setCommentVote(bob, "upvote", 0, op(39)))
+      .rejects.toMatchObject({ code: "42501" });
+    await expect(ownCommentVote(bob))
       .rejects.toMatchObject({ code: "42501" });
 
     await db.query(
@@ -350,6 +419,8 @@ describe("binary comment-vote proposal (disposable PGlite only)", () => {
       [JSON.stringify({ role: "service_role" })],
     );
     await expect(setCommentVote(bob, "upvote", 0, op(39)))
+      .resolves.toMatchObject({ direction: "upvote", revision: 1 });
+    await expect(ownCommentVote(bob))
       .resolves.toMatchObject({ direction: "upvote", revision: 1 });
   });
 
