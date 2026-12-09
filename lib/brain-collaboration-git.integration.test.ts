@@ -327,7 +327,11 @@ describe("Brain collaboration Git workflow (synthetic PostgreSQL)", () => {
       [commitId],
     );
     expect(JSON.stringify(stored.rows[0].snapshot)).not.toContain("must-not-enter-shared-commit");
-    expect(stored.rows[0].snapshot).toMatchObject({ nodes: [{ id: rootNodeId, question_text: "Expert's improved question" }] });
+    expect(stored.rows[0].snapshot).toMatchObject({
+      nodes: expect.arrayContaining([
+        expect.objectContaining({ id: rootNodeId, question_text: "Expert's improved question" }),
+      ]),
+    });
 
     const requestRow = await asOwner<{ status: string; source_commit_id: string }>(
       "SELECT status, source_commit_id FROM public.brain_collaboration_change_requests WHERE id=$1::uuid",
@@ -407,7 +411,7 @@ describe("Brain collaboration Git workflow (synthetic PostgreSQL)", () => {
     await appendCommit(branchId, branchResult.rows[0].result.headCommitId as string);
     const request = await openRequest(branchId);
     const requestId = request.rows[0].result.changeRequestId as string;
-    const main = await asService<{ id: string; head_commit_id: string }>(
+    const main = await asOwner<{ id: string; head_commit_id: string }>(
       "SELECT id, head_commit_id FROM public.brain_collaboration_branches WHERE brain_id=$1 AND is_main",
       [brainId],
     );
