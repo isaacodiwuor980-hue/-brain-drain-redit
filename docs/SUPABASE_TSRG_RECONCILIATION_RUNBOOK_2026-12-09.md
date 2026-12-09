@@ -289,3 +289,37 @@ Supabase advisor snapshot for staging:
 - The primary `get_issues` request returned all checks unavailable because the tool reported the project as hibernated; subsequent primary migration listing again timed out. Project metadata alone still reports ACTIVE_HEALTHY. Primary security/performance/health advisor state is therefore unavailable, not clean.
 
 No database writes, migrations, data changes, gate changes or deployments were performed.
+
+## 11. Current source and CI reinspection — 2026-12-09
+
+This reinspection was performed against PR #39 head `f482de30bf7696dd93ff9c64688fdff59ae93388`. It was read-only against both Supabase projects.
+
+### Exact-head CI
+
+GitHub Actions CI run **#2732** (run ID `48292767690`) completed with conclusion **success** for the exact head above:
+
+- Lint, TypeScript typecheck, unit/integration tests, dependency security audit, production build, and build-artifact publication passed.
+- Browser end-to-end tests passed across Chromium, Firefox and WebKit.
+- PostgreSQL 17 independent-connection binary comment-vote concurrency suite passed.
+- Docker image build and runtime smoke test passed.
+- **Deploy + Verify Staging was skipped**, not passed. No connected staging deployment verification is claimed.
+
+The CI result validates the checked-in source and disposable test services only. It does not validate the primary database, connected PostgREST authorization, live Supabase function grants, or feature-gate activation.
+
+### Confirmed staging details
+
+- The `stories-media` Storage bucket exists, is private, allows JPEG, PNG, WebP, GIF, MP4, WebM and PDF, and has a 10 MiB object limit. `stories`, `story_media_upload_registry` and `story_media_cleanup_jobs` exist in the inspected staging schema.
+- The app's `StoriesBar` composer accepts image/video/document attachments and previews them. With `sharedStories` disabled, `useStories` writes the account's Stories to IndexedDB, so these Stories are device-local and do not sync to other accounts/devices. The server upload/list/publish routes exist, but `CONTENT_RELEASE_GATES.sharedStories` is source-owned false. Do not represent shared Stories as released.
+- People discovery and optional phone/Gmail matching are located in Settings, not the Home feed. Phone and Gmail matching are explicitly described in the UI as paused pending a secure cross-account matching service.
+- Legacy `/topics` and `/topics/:id` routes redirect to `/community`; the UI exposes Explore Circles. Topic IDs remain internal post metadata for existing classification/ranking dependencies and should not be deleted as a cleanup shortcut.
+- No active Real Human Coordination tab/route was found in the inspected app routes/navigation; the phrase remains only in backlog documentation. Do not remove unrelated Pathways or Circle functionality under that label.
+
+### Weighted-vote source drift
+
+A fresh staging function-definition query confirmed `public.get_weighted_reaction_state` and `public.set_weighted_reaction_two_step` are `SECURITY DEFINER`, use `search_path=pg_catalog, public`, and still accept both `post` and `comment` targets. The live setter does not contain the operation-ID advisory lock present in the reviewed repository proposal `supabase/proposals/0067_post_only_weighted_reaction_rpc.sql`. That proposal narrows the RPCs to original posts and adds the operation lock, while preserving historical rows. It remains proposal-only; no migration was applied.
+
+### Authorization and release decision
+
+The current staging policies still contain `SELECT USING (true)` for posts and comments, and also for communities and community_members. The inspected schema still has no post-to-Circle relationship, user-block relation or moderation/report decision table. Because the feed and vote APIs use service-role access, public/owner RLS policies on browser-facing tables do not authorize those service-role reads/writes. The source-owned shared-content and TSRG interlocks must remain disabled until a centralized authorization primitive and two-account connected tests exist.
+
+The primary project continues to report ACTIVE_HEALTHY metadata, but its table/catalog and migration-ledger reads still time out. Its schema and applied migration history remain UNVERIFIED. No migration, SQL write, data edit, storage change, flag change, deploy, or merge was performed in this reinspection.
