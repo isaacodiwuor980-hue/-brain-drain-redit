@@ -2,6 +2,19 @@
 
 > Historical ledger: earlier dated entries below do not describe current branch state. See `FEED_PROGRESS_LOG.md` and `IDENTITY_VOTE_TSRG_MIGRATION_REQUIREMENTS.md` for current gates. No deployment or complete verification is implied.
 
+
+## Superseding current-state note — 9 December 2026
+
+The entries below are a historical risk ledger and must not be read as a description of every current source file. The current feature branch and draft PR #39 supersede several earlier implementation assumptions:
+
+- **Authentication:** `api-server/src/middleware/auth.ts` verifies Supabase Auth bearer tokens through `verifySupabaseToken`. `api-server/src/middleware/identity-map.ts` treats the verified Supabase Auth UUID as the canonical application identity and does not perform Firebase-subject mapping. The API's Supabase REST client uses the service-role key, so server routes must still enforce authenticated ownership and content authorization; RLS does not constrain those service-role reads by itself.
+- **TSRG runtime:** The intended architecture is online and server-authoritative. The mobile/web client must not run TSRG, download cohort datasets, or store ranking aggregates. `api-server/src/routes/feed.ts` imports the server-side `rankLiveTsrgWindow` prototype, but both shared-feed and live-TSRG source gates are hard-false. The prototype ranks a bounded cursor page, not a globally stable feed across pages. Pure scoring modules and synthetic fixtures are for backend/CI evaluation only.
+- **Voting contract:** Original posts retain weighted commitment tiers (Mouth/Lunch/House/Life). Comments and replies use binary upvote/downvote/remove only. The client/API reject weighted comment targets; binary comment-vote SQL and tables remain proposals with a separate default-false interlock.
+- **Database state:** Staging is readable and its relevant authorization gaps are documented in `docs/SUPABASE_TSRG_RECONCILIATION_RUNBOOK_2026-12-09.md`. Primary reports ACTIVE_HEALTHY, but table/catalog and migration-ledger reads still time out. Primary schema/history is UNVERIFIED. No migration has been applied by this branch and no feature gate is enabled.
+- **Current integration:** PR #39 remains draft and unmerged. Its latest head and CI evidence must be checked directly in GitHub; historical test counts in this ledger are not current CI evidence.
+
+The older Firebase-subject and client-side/offline-feed descriptions below remain useful as history, but do not override the current Supabase Auth and online-server architecture. This note does not declare the application production-ready or authorize a migration, merge, deployment, feature activation, or destructive data operation.
+
 Status: **incomplete, not production-ready**. These are staging-only scaffolds; no database migration was applied to staging or production in this session. Existing API behavior is not protected by the new scaffolds until it is migrated and tested end-to-end.
 
 | Area | Evidence / remaining work |
