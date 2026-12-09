@@ -451,7 +451,7 @@ BEGIN
      AND p_desired_direction IS NOT NULL
      AND v_current_direction IS DISTINCT FROM p_desired_direction THEN
     RAISE EXCEPTION 'Remove your current comment vote before changing direction'
-      USING ERRCODE = '23514';
+      USING ERRCODE = 'P1001';
   END IF;
 
   IF v_current_direction IS NOT DISTINCT FROM p_desired_direction THEN

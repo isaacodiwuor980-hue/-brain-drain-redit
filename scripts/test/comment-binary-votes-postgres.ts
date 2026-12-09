@@ -232,7 +232,7 @@ async function testRevisionRace(): Promise<void> {
   assert.equal(results.filter(result => result.status === "fulfilled").length, 1);
   const rejected = results.filter(result => result.status === "rejected") as PromiseRejectedResult[];
   assert.equal(rejected.length, 1);
-  assert.ok(["40001", "23514"].includes((rejected[0].reason as { code?: string }).code ?? ""));
+  assert.ok(["40001", "P1001"].includes((rejected[0].reason as { code?: string }).code ?? ""));
   assert.equal((await ownVote(bob, commentId)).revision, 2);
   await expectCode(() => commentVote(bob, commentId, "downvote", 0, opId(30)), "23505");
 }
@@ -247,7 +247,7 @@ async function testTwoStepDirectionChange(): Promise<void> {
 
   await expectCode(
     () => commentVote(bob, commentId, "downvote", 1, opId(51)),
-    "23514",
+    "P1001",
   );
   assert.deepEqual(await ownVote(bob, commentId), {
     commentId,
@@ -272,7 +272,7 @@ async function testTwoStepDirectionChange(): Promise<void> {
 
   await expectCode(
     () => commentVote(bob, commentId, "upvote", 3, opId(54)),
-    "23514",
+    "P1001",
   );
   assert.deepEqual(await ownVote(bob, commentId), {
     commentId,

@@ -203,7 +203,7 @@ function mapBinaryCommentVoteFailure(res: Response, error: unknown) {
       });
       return;
     }
-    if (code === "23514") {
+    if (code === "P1001") {
       res.status(409).json({
         error: "Remove your current comment vote before changing direction.",
         code: "COMMENT_VOTE_REMOVE_FIRST",

@@ -437,7 +437,7 @@ describe("Supabase shared comment routes", () => {
     const cases = [
       ["40001", 409, "COMMENT_VOTE_REVISION_CONFLICT"],
       ["23505", 409, "COMMENT_VOTE_OPERATION_CONFLICT"],
-      ["23514", 409, "COMMENT_VOTE_REMOVE_FIRST"],
+      ["P1001", 409, "COMMENT_VOTE_REMOVE_FIRST"],
       ["42501", 403, "COMMENT_VOTE_FORBIDDEN"],
       ["P0002", 404, "COMMENT_VOTE_TARGET_UNAVAILABLE"],
       ["22023", 400, "INVALID_COMMENT_VOTE"],

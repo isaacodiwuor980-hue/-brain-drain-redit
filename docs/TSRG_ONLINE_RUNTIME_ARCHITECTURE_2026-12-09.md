@@ -38,10 +38,12 @@ Repository inspection on 9 December 2026 found:
 - `api-server/src/routes/feed.ts` imports `rankLiveTsrgWindow` from `lib/tsrg/live-v1.ts`. This is server-side code; the API fetches a bounded candidate page and post reaction rows before invoking the ranking function.
 - The feed route has source-owned hard-off switches for shared feed reads and live TSRG. These remain false. The current staging authorization model is incomplete, so the route must not be activated.
 - The current prototype ranks only the candidates in one cursor-bounded page fetched chronologically. It does not create one globally ranked candidate set, and page-to-page ordering can differ. Do not describe this as a finished global ranking/pagination implementation.
-- The current candidate scorer uses explicit post tiers only. Comment votes are not part of its weighted post score.
+- The current candidate scorer uses explicit post tiers only. Comment votes are not part of its weighted post score. The current prototype combines quality (0.50), recency (0.25), followed-topic relevance (0.20), and a neutral engagement placeholder (0.05), then applies ambiguity, brigade/ring damping and rolling author/topic caps. These are experimental server coefficients, not the intended 70/15/10/5 section allocation, not calibrated production weights, and not a probability of truth.
 - The comment cohort and human-contribution modules are pure experimental modules with tests; they are not wired to feed collection, the mounted feed API, live ranking, or Supabase writes. If retained, they must only be called by a server-side service after authorization and data provenance are established.
-- The old client-side `orderFeed`/experimental sorter is not the production ranking path and has no known application call site in the audited source. Do not wire it into the mobile client.
+- The old client-side `orderFeed`/experimental sorter and unused client status hook have been removed. `HomeFeed` preserves server ranking order when the API tags every page as TSRG-ranked and otherwise chooses chronological order; it performs no local TSRG scoring.
 - The production gates must remain off until the blockers in this document are satisfied.
+
+**Data-model distinction:** `post_flag_state` currently supplies brigade/ring coordination-damping values only. It is not a moderation decision, a report outcome, a block table, or a visibility primitive. The feed prototype consumes those values as ranking dampers, but a separate verified authorization/moderation system must determine whether content is eligible to be retrieved or ranked at all.
 
 ## 3. Event and ranking flow
 
@@ -50,8 +52,8 @@ The intended online request path is:
 1. Client requests a feed page with a supported mode and cursor.
 2. API verifies the Supabase session when personalization or authenticated access is required.
 3. API resolves the canonical application identity. Client-supplied user IDs, voter cohorts, moderation flags, trust multipliers, and ranking scores are ignored.
-4. The candidate query enforces the approved public/private/Circle audience rules, account status, blocks, moderation, deletion and other eligibility rules before ranking.
-5. Server retrieves only the trusted, relevant reaction aggregates needed for the candidate pool. Original-post tiers are accepted only with valid explicit-choice provenance. Legacy defaults are not reinterpreted as user commitment.
+4. The future candidate query must enforce the approved public/private/Circle audience rules, account status, blocks, moderation, deletion and other eligibility rules before ranking. Current staging lacks the verified post audience/Circle association, block and moderation-decision structures needed to prove those rules.
+5. Server retrieves only the trusted, relevant reaction aggregates needed for the candidate pool. Original-post tiers are accepted only with valid explicit-choice provenance. Legacy defaults are not reinterpreted as user commitment. The existing `post_flag_state` rows provide brigade/ring damping metadata only; they are not moderation decisions, block relationships or content-visibility authorization.
 6. Server computes the selected, versioned ranking policy and stable pagination state.
 7. API returns content and ordinary UI metadata. It does not expose private voter IDs, stance snapshots, trust values, internal moderation diagnostics, or raw TSRG ranking values as factual confidence.
 8. Client renders the returned order. It does not re-score or re-order the page.
@@ -77,11 +79,17 @@ All authorization rules must be applied before ranking. A score, topic match, Ci
 - Comment cohort analysis, if later approved, uses immutable server-created author/voter parent-post positions. It is a separate descriptive diagnostic and must not silently change binary vote totals or feed ranking.
 - The API and SQL release interlocks remain false until audience authorization, blocks, moderation, deletion semantics and real Supabase testing are complete.
 
+### Target feed composition (not yet implemented)
+
+The intended online server feed retains the 70% Top Truth / 15% Rising / 10% Fairness / 5% Discovery design. For a ten-post page, the owner-selected allocation is 6 / 2 / 1 / 1 when eligible candidates exist. The V5 pure allocator can produce this split in synthetic fixtures; it is not connected to the server route. Twenty slots use 14 / 3 / 2 / 1. These are allocation targets, not quality or factuality guarantees. Each section requires server-verified candidate eligibility, provenance, exposure data and moderation/visibility checks before it can be implemented.
+
+The existing live window scorer is a different mechanism: it sorts the candidates already fetched for one chronological cursor page. It does not implement the four feed sections or cross-page global ordering.
+
 ## 5. Ranking and pagination requirements
 
 A production online ranker needs more than a function that sorts one page.
 
-The current `rankLiveTsrgWindow` prototype has a bounded cursor-window limitation. A production design must explicitly choose and validate one of these server-side strategies against the actual schema and workload:
+The current `rankLiveTsrgWindow` prototype has a bounded cursor-window limitation. It uses the server-side page scorer described above, not the four-section feed composition. A production design must explicitly choose and validate one of these server-side strategies against the actual schema and workload:
 
 - A deterministic, authorization-filtered candidate window with a documented limitation on cross-page global ordering; or
 - A server-owned feed session/ranking snapshot that retains a stable candidate order for a bounded session; or
