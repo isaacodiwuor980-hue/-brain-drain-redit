@@ -8,10 +8,11 @@ import { ShareModal } from "@/components/library/ShareModal";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Brain } from "@/lib/types";
-import { Database, Network, Clock, Files, Library, Map as MapIcon, Users, Lock, Globe } from "lucide-react";
+import { Database, Network, Clock, Files, Library, Map as MapIcon, Users, Lock, Link2 } from "lucide-react";
 import { useDatabase } from "@/hooks/use-database";
 import { BrainCard } from "@/components/BrainCard";
 import { PublicBrainLibrary } from "./PublicBrainLibrary";
+import { getLocalBrainStatusLabel } from "@/lib/brain-local-status";
 
 /** A5: Local brains — private workspace. repo_status is "private" or undefined. */
 function LocalBrainsTab({ onView }: { onView: (brain: Brain) => void }) {
@@ -36,24 +37,24 @@ function LocalBrainsTab({ onView }: { onView: (brain: Brain) => void }) {
   );
 }
 
-/** A5: Published brains — shared knowledge assets. repo_status === "public_repo". */
-function PublishedBrainsTab({ onView }: { onView: (brain: Brain) => void }) {
+/** Brains marked for sharing locally; this is not a public/cloud directory. */
+function ShareMarkedBrainsTab({ onView }: { onView: (brain: Brain) => void }) {
   const { brains } = useDatabase();
-  const published = brains.filter((b) => b.repo_status === "public_repo");
-  if (published.length === 0) {
+  const shareMarked = brains.filter((b) => b.repo_status === "public_repo");
+  if (shareMarked.length === 0) {
     return (
       <div className="p-12 text-center border border-dashed border-border/50 rounded-[16px] bg-card/30">
-        <Globe className="w-12 h-12 text-muted-foreground/50 mx-auto mb-4" />
-        <h3 className="text-lg font-medium">No published brains yet</h3>
-        <p className="text-muted-foreground">When you publish a brain, it appears here as a shared knowledge asset.</p>
+        <Link2 className="w-12 h-12 text-muted-foreground/50 mx-auto mb-4" />
+        <h3 className="text-lg font-medium">No locally share-marked Brains</h3>
+        <p className="text-muted-foreground">A local share marker only organizes this browser&apos;s library. It does not upload or publish a Brain. Use Share Link to create a portable copy.</p>
       </div>
     );
   }
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">Published brains are shared knowledge assets — only deliberately selected content is here.</p>
+      <p className="text-sm text-muted-foreground">These Brains are marked for sharing in this browser only. They are not uploaded or publicly discoverable; use Share Link to create a portable import link.</p>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {published.map((b) => <BrainCard key={b.id} brain={b} onClick={() => onView(b)} />)}
+        {shareMarked.map((b) => <BrainCard key={b.id} brain={b} onClick={() => onView(b)} />)}
       </div>
     </div>
   );
@@ -182,7 +183,7 @@ function TimelineTab({ onView }: { onView: (brain: Brain) => void }) {
             >
               <div className="flex items-center gap-2">
                 <span className="text-sm font-medium text-foreground truncate">{b.title || "Untitled brain"}</span>
-                {b.repo_status === "public_repo" && <Globe className="h-3.5 w-3.5 text-primary" aria-hidden />}
+                {b.repo_status === "public_repo" && <Link2 className="h-3.5 w-3.5 text-primary" aria-hidden />}
               </div>
               <div className="mt-0.5 flex items-center gap-2 text-[11px] text-muted-foreground">
                 <Clock className="h-3 w-3" aria-hidden />
@@ -202,8 +203,8 @@ function LibraryContent() {
   const [selectedBrain, setSelectedBrain] = useState<Brain | null>(null);
   // B9: detail-dialog state — brain cards were dead clicks (onClick no-op)
   // and ShareModal was unreachable (selectedBrain locked to null, setter
-  // never called). Cards now open a real detail view; published brains
-  // surface the existing ShareModal from there.
+  // never called). Cards open a local detail view; share-marked Brains can
+  // create a portable export link, not a public cloud publication.
   const [detailBrain, setDetailBrain] = useState<Brain | null>(null);
 
   return (
@@ -219,12 +220,12 @@ function LibraryContent() {
             <TabsTrigger value="my-brain" className="flex items-center gap-2 data-[state=active]:bg-background">
               <Database className="w-4 h-4" /> My Brain
             </TabsTrigger>
-            {/* A5: Local vs Published separation */}
+            {/* Keep private local Brains separate from local share markers. */}
             <TabsTrigger value="local" className="flex items-center gap-2 data-[state=active]:bg-background">
               <Database className="w-4 h-4" /> Local (Private)
             </TabsTrigger>
-            <TabsTrigger value="published" className="flex items-center gap-2 data-[state=active]:bg-background">
-              <Network className="w-4 h-4" /> Published
+            <TabsTrigger value="share-marker" className="flex items-center gap-2 data-[state=active]:bg-background">
+              <Link2 className="w-4 h-4" /> Share marker
             </TabsTrigger>
             <TabsTrigger value="modules" className="flex items-center gap-2 data-[state=active]:bg-background">
               <Library className="w-4 h-4" /> Brain Modules
@@ -257,9 +258,9 @@ function LibraryContent() {
             <LocalBrainsTab onView={setDetailBrain} />
           </TabsContent>
 
-          {/* A5: Published Brains — shared knowledge assets (repo_status === "public_repo") */}
-          <TabsContent value="published" className="flex-1 mt-0">
-            <PublishedBrainsTab onView={setDetailBrain} />
+          {/* Local-only share marker. The public cloud library is a separate server-backed surface. */}
+          <TabsContent value="share-marker" className="flex-1 mt-0">
+            <ShareMarkedBrainsTab onView={setDetailBrain} />
           </TabsContent>
 
           <TabsContent value="modules" className="flex-1">
@@ -304,16 +305,15 @@ function LibraryContent() {
         </Tabs>
       </div>
 
-      {/* B9: brain detail dialog — turns the formerly dead card clicks into
-          a real read-only view. Published brains surface ShareModal here. */}
+      {/* Local Brain detail. Share-marked items can create a portable export link. */}
       <Dialog open={detailBrain !== null} onOpenChange={(open) => !open && setDetailBrain(null)}>
         <DialogContent className="sm:max-w-md bg-card border-border/50">
           <DialogHeader>
             <DialogTitle>{detailBrain?.title}</DialogTitle>
             <DialogDescription>
               {detailBrain?.repo_status === "public_repo"
-                ? "Published decision brain — shared with the network."
-                : "Private decision brain — only you can see this."}
+                ? "Marked for sharing in this browser only. Create a portable link to export an independent copy; this Brain is not in a public cloud directory."
+                : "Private on this device. No public cloud copy is created by this local status."}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 py-2 text-sm">
@@ -328,7 +328,7 @@ function LibraryContent() {
             <div className="flex items-center justify-between">
               <span className="text-muted-foreground">Visibility</span>
               <span className="font-medium text-foreground">
-                {detailBrain?.repo_status === "public_repo" ? "Published" : "Private"}
+                {getLocalBrainStatusLabel(detailBrain?.repo_status)}
               </span>
             </div>
           </div>
@@ -342,7 +342,7 @@ function LibraryContent() {
                 setDetailBrain(null);
               }}
             >
-              <Network className="w-4 h-4 mr-2" /> Share with the network
+              <Link2 className="w-4 h-4 mr-2" /> Create portable link
             </Button>
           )}
         </DialogContent>
