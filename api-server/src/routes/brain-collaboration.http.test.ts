@@ -467,7 +467,7 @@ describe("Brain collaboration access API", () => {
     expect(response.status).toBe(403);
     expect(JSON.stringify(await response.json())).not.toContain("internal owner detail");
     expect(state.supabase.rpc).toHaveBeenLastCalledWith("brain_collaboration_sync_main_snapshot_v1", {
-      p_actor_id: expertId,
+      p_actor_id: "00000000-0000-4000-8000-000000000002",
       p_brain_id: brainId,
       p_operation_id: operationId,
     });
