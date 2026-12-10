@@ -62,6 +62,11 @@ function useSetFollowState(following: boolean) {
   };
 }
 
+/** Follow a user. Uses the server-authoritative desired-state RPC. */
+export function useFollowUser() {
+  return useSetFollowState(true);
+}
+
 /** Unfollow a user. Uses the same server-authoritative desired-state RPC. */
 export function useUnfollowUser() {
   return useSetFollowState(false);
