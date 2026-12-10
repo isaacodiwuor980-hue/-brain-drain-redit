@@ -67,8 +67,10 @@ let root: ReturnType<typeof createRoot>;
 let container: HTMLDivElement;
 
 function Probe({ ownerId }: { ownerId?: string }) {
-  result = useStories(ownerId);
-  useEffect(() => undefined, []);
+  const value = useStories(ownerId);
+  useEffect(() => {
+    result = value;
+  }, [value]);
   return null;
 }
 
