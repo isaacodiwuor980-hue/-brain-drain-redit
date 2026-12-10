@@ -16,7 +16,7 @@ vi.mock("../lib/config", () => ({
   config: { features: { brainSnapshotCasEnabled: true } },
 }));
 vi.mock("../lib/content-release-gates", () => ({
-  CONTENT_RELEASE_GATES: { brainSnapshotCas: mock.sourceGate },
+  CONTENT_RELEASE_GATES: { get brainSnapshotCas() { return mock.sourceGate; } },
 }));
 vi.mock("../lib/supabase", () => ({
   SupabaseError: class SupabaseError extends Error {
