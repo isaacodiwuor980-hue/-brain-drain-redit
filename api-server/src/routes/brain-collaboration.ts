@@ -1,14 +1,16 @@
 /**
  * Owner-controlled access to selected Brain-library material.
  *
- * This API is intentionally gated twice: a code-owned environment switch and
- * a database feature flag. It does not create shared branches or merge edits;
+ * This API is intentionally gated three ways: source-owned release approval,
+ * deployment configuration and a database feature flag. It does not create
+ * shared branches or merge edits;
  * those operations require the durable repository/commit API that follows
  * this grant layer.
  */
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { z } from "zod";
 import { config } from "../lib/config";
+import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { supabase, SupabaseError } from "../lib/supabase";
 import { requireAuth } from "../middleware/auth";
 import { requireMappedIdentity } from "../middleware/identity-map";
@@ -43,7 +45,7 @@ interface AccessGrant {
 
 function featureGate(req: Request, res: Response, next: NextFunction): void {
   res.setHeader("Cache-Control", "no-store");
-  if (!config.features.brainCollaborationEnabled) {
+  if (!CONTENT_RELEASE_GATES.brainCollaboration || !config.features.brainCollaborationEnabled) {
     res.status(404).json({ error: "Brain collaboration is unavailable.", code: "FEATURE_DISABLED" });
     return;
   }
