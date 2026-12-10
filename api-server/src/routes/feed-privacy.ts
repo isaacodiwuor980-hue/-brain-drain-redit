@@ -4,6 +4,7 @@ import { requireAuth } from "../middleware/auth";
 import { requireMappedIdentity } from "../middleware/identity-map";
 import { requireServerFeature } from "../middleware/server-feature-flag";
 import { supabase } from "../lib/supabase";
+import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 
 const router: IRouter = Router();
 const input = z.object({ enabled: z.boolean() }).strict();
@@ -33,7 +34,14 @@ router.put("/feed-privacy", (req, res, next) => {
   if (!parsed.success) { res.status(400).json({ error: "Invalid preference" }); return; }
   // Turning off must remain possible when the kill switch is off. Enabling
   // always requires the server-side flag; requests cannot supply identity.
-  if (parsed.data.enabled) { void requireEnableFlag(req, res, next); return; }
+  if (parsed.data.enabled) {
+    if (!CONTENT_RELEASE_GATES.feedInterestTracking) {
+      res.status(404).json({ error: "Feed interest collection is disabled", code: "FEATURE_DISABLED" });
+      return;
+    }
+    void requireEnableFlag(req, res, next);
+    return;
+  }
   next();
 }, async (req, res) => {
   const parsed = input.safeParse(req.body);
