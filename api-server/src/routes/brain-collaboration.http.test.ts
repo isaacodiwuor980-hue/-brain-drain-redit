@@ -8,7 +8,7 @@ const state = vi.hoisted(() => ({
     getOne: vi.fn(),
     isConfigured: vi.fn(() => true),
   },
-  flags: { enabled: true, codeGate: true },
+  flags: { enabled: true, codeGate: true, sourceGate: true },
 }));
 vi.mock("../lib/supabase", () => ({
   supabase: state.supabase,
@@ -18,6 +18,9 @@ vi.mock("../lib/supabase", () => ({
 }));
 vi.mock("../lib/config", () => ({
   config: { features: { get brainCollaborationEnabled() { return state.flags.codeGate; } } },
+}));
+vi.mock("../lib/content-release-gates", () => ({
+  CONTENT_RELEASE_GATES: { get brainCollaboration() { return state.flags.sourceGate; } },
 }));
 vi.mock("../middleware/auth", () => ({
   requireAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
@@ -70,6 +73,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.flags.codeGate = true;
   state.flags.enabled = true;
+  state.flags.sourceGate = true;
   state.supabase.isConfigured.mockReturnValue(true);
   state.supabase.getOne.mockImplementation(async (table: string) =>
     table === "server_feature_flags" ? { enabled: state.flags.enabled } : null,
@@ -82,6 +86,16 @@ const brainId = "text-brain-id";
 const operationId = "10000000-0000-4000-8000-000000000001";
 
 describe("Brain collaboration access API", () => {
+  it("cannot be enabled by environment or database flags without source approval", async () => {
+    state.flags.codeGate = true;
+    state.flags.enabled = true;
+    state.flags.sourceGate = false;
+    const response = await fetch(`${base}/api/brains/shared`, { headers: auth("expert") });
+    expect(response.status).toBe(404);
+    expect(state.supabase.getOne).not.toHaveBeenCalled();
+    expect(state.supabase.rpc).not.toHaveBeenCalled();
+  });
+
   it("fails closed unless both the code and database feature gates are enabled", async () => {
     state.flags.codeGate = false;
     const codeOff = await fetch(`${base}/api/brains/shared`, { headers: auth("expert") });
