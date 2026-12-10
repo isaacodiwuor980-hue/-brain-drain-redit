@@ -22,8 +22,8 @@ This checklist records verified repository work and remaining acceptance gates. 
 
 ## Active branch verification
 
-- [ ] Complete exact-head push and pull-request CI for commit `0bf00d8` (run #3053 / #3054); record all job conclusions. A queued, running or cancelled job is not a pass.
-- [ ] Review the focused agent-tooling synchronization PR and merge only after its own exact-head CI passes.
+- [x] Verify exact-head push and pull-request CI for commit `0bf00d8` (runs #3053 / #3054): lint, typecheck, unit/integration tests, dependency audit, production build, Chromium/Firefox/WebKit E2E and PostgreSQL 17 comment-vote concurrency passed. Docker build/runtime smoke passed on PR run #3054; it was skipped on push run #3053. Deploy + Verify Staging was skipped because connected database release gates remain closed.
+- [x] Verify the focused agent-tooling synchronization PR #40 on exact head `e70a488`: lint, typecheck, unit/integration tests, dependency audit, production build, Chromium/Firefox/WebKit E2E and Docker build/runtime smoke passed. Staging deployment was skipped.
 - [ ] Re-check all open PRs and branch drift after each merge; preserve a single active default branch and do not merge the legacy `main` tree wholesale.
 
 ## Connected Supabase and authorization — release blockers
