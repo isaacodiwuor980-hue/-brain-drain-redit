@@ -53,6 +53,7 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
   const [selectedChangeRequestId, setSelectedChangeRequestId] = useState("");
   const [selectedChangeRequest, setSelectedChangeRequest] = useState<BrainChangeRequestDetail | null>(null);
   const [reviewNote, setReviewNote] = useState("");
+  const [reviewNodeId, setReviewNodeId] = useState("");
   const [reviewBusy, setReviewBusy] = useState(false);
   const { toast } = useToast();
   const { user } = useAuth();
@@ -229,10 +230,12 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
     setReviewBusy(true);
     try {
       await brainCollaborationApi.addReviewComment(selectedChangeRequestId, {
+        nodeId: reviewNodeId || undefined,
         body: reviewNote.trim(),
         operationId: crypto.randomUUID(),
       });
       setReviewNote("");
+      setReviewNodeId("");
       const detail = await brainCollaborationApi.getChangeRequest(selectedChangeRequestId);
       setSelectedChangeRequest(detail);
       toast({ title: "Review comment added", description: "The contributor can see this contextual feedback." });
@@ -540,16 +543,44 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
                   {comment.nodeId && <p className="text-[11px] text-muted-foreground mt-1">Node: {comment.nodeId}</p>}
                 </div>
               ))}
+              <div className="flex flex-wrap gap-2" aria-label="Review comment starters">
+                {[
+                  ["Gap to investigate", "Gap to investigate: "],
+                  ["Alternative approach", "Alternative approach: "],
+                  ["Evidence or source", "Evidence or source needed: "],
+                  ["Next action", "Suggested next action: "],
+                ].map(([label, prefix]) => (
+                  <Button key={label} type="button" size="xs" variant="outline" disabled={reviewBusy}
+                    onClick={() => setReviewNote((current) => current ? `${current.trimEnd()}\n\n${prefix}` : prefix)}>
+                    {label}
+                  </Button>
+                ))}
+              </div>
+              <label className="block space-y-1 text-xs text-muted-foreground">
+                Attach feedback to a Brain node (optional)
+                <select
+                  value={reviewNodeId}
+                  onChange={(event) => setReviewNodeId(event.target.value)}
+                  className="w-full rounded-lg border bg-background px-3 py-2 text-sm text-foreground"
+                >
+                  <option value="">General proposal feedback</option>
+                  {(visibleSelectedChangeRequest.proposedSnapshot.nodes ?? []).map((node) => {
+                    const id = String(node.id ?? "");
+                    const label = String(node.question_text ?? node.result_text ?? node.id ?? "Brain node");
+                    return <option key={id} value={id}>{label.slice(0, 100)}</option>;
+                  })}
+                </select>
+              </label>
               <textarea
                 value={reviewNote}
                 onChange={(event) => setReviewNote(event.target.value)}
                 rows={3}
                 maxLength={10000}
-                placeholder="Explain what should improve, ask for evidence, or provide an alternative direction…"
+                placeholder="Explain what should improve, ask for evidence, share a source or propose another direction…"
                 className="w-full rounded-lg border bg-background px-3 py-2 text-sm"
               />
               <Button size="sm" variant="outline" disabled={!reviewNote.trim() || reviewBusy} onClick={() => void handleReviewComment()}>
-                Add review comment
+                Add contextual feedback
               </Button>
             </div>
             {["open", "changes_requested", "conflicted"].includes(visibleSelectedChangeRequest.request.status) && (
