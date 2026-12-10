@@ -1,0 +1,72 @@
+# MindSpool Engineering Progress
+
+This checklist records verified repository work and remaining acceptance gates. A checked item means the change is present and its stated verification was completed; it does not imply that a separate connected-service or deployment gate has passed.
+
+## Repository and workflow baseline
+
+- [x] Confirm the GitHub default branch is `arena/7af7488e-brain-drain-redit`; do not treat the legacy `main` branch as the active product baseline.
+- [x] Identify and exclude the divergent legacy Firebase/Mind/Topics runtime from the active Supabase/MindSpool branch.
+- [x] Import the mirrored engineering skill libraries from the legacy tooling branch without importing legacy runtime code.
+- [x] Add current MindSpool-specific engineering rules and this release checklist.
+- [x] Update ignore rules so both mirrored skill libraries are tracked.
+
+## Verified repository changes
+
+- [x] Merge the MindSpool roadmap cover correction (PR #38): hero, title, summary and document ID now use the MindSpool identity.
+- [x] Close the obsolete Android APK workflow PR (#1) after verifying the repository has no Android/Gradle project or root Gradle wrapper; record why workflow-only edits cannot build an APK.
+- [x] Remove the orphaned duplicate SQL fragment in the Brain collaboration proposal that caused a PostgreSQL syntax error (PR #39 branch, commit `bbb0692`).
+- [x] Normalize the initial Brain repository snapshot with the same validator used by later syncs, fixing first-sync `updated`/ `unchanged` inconsistency (commit `5515875`).
+- [x] Fix the auth race-test session mock type and the local Brain branch rename callback dependency (commits `1d70b96` and `98cfd36`).
+- [x] Run PR CI for commit `98cfd36`: lint, typecheck, unit/integration tests, dependency audit, production build, Chromium/Firefox/WebKit E2E, PostgreSQL 17 comment-vote concurrency and Docker runtime smoke all passed. Staging deployment was skipped.
+- [x] Correct the Real Human Coordination architecture note to distinguish implemented owner snapshot-CAS code from the still-disabled and unverified connected Supabase capability (commit `0bf00d8`).
+
+## Active branch verification
+
+- [ ] Complete exact-head push and pull-request CI for commit `0bf00d8` (run #3053 / #3054); record all job conclusions. A queued, running or cancelled job is not a pass.
+- [ ] Review the focused agent-tooling synchronization PR and merge only after its own exact-head CI passes.
+- [ ] Re-check all open PRs and branch drift after each merge; preserve a single active default branch and do not merge the legacy `main` tree wholesale.
+
+## Connected Supabase and authorization — release blockers
+
+- [ ] Resolve repeated primary-project schema/catalog/migration-ledger timeouts using a supported read-only access route. Verify the actual project identity and full ordered migration history.
+- [ ] Reconcile primary and staging table definitions, constraints, indexes, triggers, RLS policies, effective grants, RPC bodies, function owners/search paths and every privileged writer against repository source.
+- [ ] Establish an encrypted primary backup and restore it into an isolated PostgreSQL 17 environment. Verify representative data, migration history, grants, functions and rollback/recovery procedures.
+- [ ] Design and implement one centralized content-authorization boundary for service-role routes and privileged RPCs. It must enforce visibility/audience, Circle membership, bilateral blocks, account restrictions, moderation/deletion state and parent visibility before reads, writes, ranking and idempotency receipt replay.
+- [ ] Add verified post-to-Circle association, audience/visibility, block and moderation/report decision data structures after schema reconciliation. Do not invent production schema based only on staging.
+- [ ] Reconcile deployed weighted-reaction RPCs to the reviewed post-only contract. Preserve historical records; weighted commitments must reject comment targets.
+- [ ] Apply the binary comment-vote schema/RPC only after reviewed migration sequencing, backup/restore and real connected acceptance tests.
+- [ ] Run independent two-account Supabase Auth/PostgREST tests for ownership, private/public/Circle access, bilateral blocks, moderation, comments, votes, retries, revocation and account switching.
+- [ ] Decide durable operation-receipt retention and deletion semantics; verify idempotency behavior after content/account deletion.
+- [ ] Complete real backup recovery, staging migration, post-migration schema/grant inspection, rollback drill and owner-approved staging deployment before any production promotion.
+
+## TSRG and feed behavior — release blockers
+
+- [ ] Wire an authorization-filtered server candidate pipeline to the live feed; the current bounded-page scorer is not a complete globally stable feed.
+- [ ] Implement the intended 70/15/10/5 Top/Rising/Fairness/Discovery allocation with eligible source pools, stable pagination, deduplication and explicit ranking provenance.
+- [ ] Define exposure-qualified fairness metrics, privacy/opt-out behavior, anti-brigading evidence, incremental aggregates, cache invalidation and measurable latency/query budgets.
+- [ ] Calibrate ranking coefficients on held-out data and measure manipulation resistance, cold-start behavior, drift and subgroup errors. Never label ranking as truth or capability proof.
+- [ ] Keep live TSRG and shared-feed gates off until all authorization, data provenance and connected tests pass.
+
+## Stories, Circles and Real Human Coordination
+
+- [ ] Preserve Stories composer/viewer and local image/video/file composition; validate upload signatures, size limits, expiry, cleanup and offline failure recovery.
+- [ ] Complete connected shared-Story authorization, signed media access, expiry and deletion only after storage policies and owner/account boundaries are verified.
+- [ ] Keep Circles as the user-facing replacement for Topics; verify all legacy URLs, composer classifications and membership paths without removing compatibility fields prematurely.
+- [ ] Complete connected owner-to-expert Brain collaboration tests for grants, revocation, read/comment/contribute/review scopes, isolated branches, stale-head conflicts, proposals and owner-only merge.
+- [ ] Keep Brain snapshot-CAS and collaboration database/application gates off until primary schema reconciliation, backup/restore and real two-account authorization acceptance pass.
+- [ ] Implement a reviewed signed private-media path before sharing Brain attachments; current shared snapshots intentionally exclude private attachments.
+- [ ] Complete branch-aware local Brain editor loading/saving and verify local branches are not represented as server branches.
+
+## Product quality and operations
+
+- [ ] Verify contact and Gmail discovery remains in Settings and absent from the main feed.
+- [ ] Run the full offline-first acceptance pass across IndexedDB-backed edits, account switching, reconnect/retry and data-conflict recovery.
+- [ ] Audit all API routes for schema validation, authentication, rate limits, safe JSON errors, authorization and no-store behavior where sensitive.
+- [ ] Run accessibility, keyboard, responsive-layout and real-browser regression checks on core Home, Stories, Circles, Brain Studio, Settings, messaging and notifications flows.
+- [ ] Complete export, account deletion and cross-store erasure semantics with auditability and verified retention boundaries.
+- [ ] Choose and implement a supported Android packaging path (Capacitor or native project) before re-opening an APK build workflow; do not treat the closed workflow-only PR as an APK deliverable.
+- [ ] Update release notes and production readiness status only from current exact-head and connected-service evidence.
+
+## Release decision
+
+**Current status: not production-ready.** Repository CI can validate code and disposable infrastructure, but it does not prove the connected primary Supabase schema, service-role authorization, real two-account access, backup/restore or live deployment. Shared feed, shared Stories, live TSRG, weighted voting and collaborative cloud writes remain gated until their specific acceptance criteria pass.

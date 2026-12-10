@@ -1,4 +1,10 @@
 skills/
+
+# Keep the mirrored agent skill libraries in version control.
+!/.agents/
+!/.agents/skills/
+!/.claude/
+!/.claude/skills/
 node_modules/
 
 # Build output
