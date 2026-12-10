@@ -15,7 +15,8 @@ import type { BrainDeletionResult } from "@/lib/delete-brain";
 import { triggerHaptic } from "@/lib/device";
 import { trackEvent } from "@/lib/analytics";
 import { format } from "date-fns";
-import { buildShareUrl, SHARE_URL_WARN_LENGTH } from "@/lib/share-link";
+import { SHARE_URL_WARN_LENGTH } from "@/lib/share-link";
+import { preparePortableBrainShare } from "@/lib/prepare-brain-share";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/auth/AuthContext";
 import { useBrainRepo } from "@/hooks/use-brain-repo";
@@ -711,32 +712,43 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
 
   const handleShareLink = async () => {
     triggerHaptic("selection");
-    const currentNodes = await idb.getAllByIndex<Node>("nodes", "brain_id", brain.id);
-    // Was: btoa(encodeURIComponent(JSON)) — ~33 % larger than necessary, which
-    // pushed realistic brains past the length where chat apps truncate links.
-    // Now a compact base64url payload built by the shared encoder (the decoder
-    // still accepts the old format, see lib/share-link.ts).
-    const url = buildShareUrl(window.location.origin, window.location.pathname, {
-      brain,
-      nodes: currentNodes,
-    });
-    if (url.length > SHARE_URL_WARN_LENGTH) {
-      toast({
-        title: "Large brain — link is long",
-        description: `This link is ${Math.round(url.length / 1024)} KB. If a chat app truncates it, export a JSON file instead.`,
-      });
-    }
     try {
-      await navigator.clipboard.writeText(url);
-      toast({ title: "Link Copied!", description: "Share this link — anyone who opens it can import the brain instantly." });
-    } catch {
-      const el = document.createElement("textarea");
-      el.value = url;
-      document.body.appendChild(el);
-      el.select();
-      document.execCommand("copy");
-      document.body.removeChild(el);
-      toast({ title: "Link Copied!", description: "Share this link — anyone who opens it can import the brain instantly." });
+      const currentNodes = await idb.getAllByIndex<Node>("nodes", "brain_id", brain.id);
+      const url = preparePortableBrainShare(
+        brain,
+        currentNodes,
+        ownerId,
+        window.location.origin,
+        window.location.pathname,
+      );
+      if (url.length > SHARE_URL_WARN_LENGTH) {
+        toast({
+          title: "Large portable link",
+          description: `This exported Brain link is ${Math.round(url.length / 1024)} KB. Some messaging apps may truncate it; it is not a cloud-hosted share.`,
+          variant: "destructive",
+        });
+      }
+      try {
+        await navigator.clipboard.writeText(url);
+      } catch {
+        const el = document.createElement("textarea");
+        el.value = url;
+        document.body.appendChild(el);
+        el.select();
+        const copied = document.execCommand("copy");
+        document.body.removeChild(el);
+        if (!copied) throw new Error("Clipboard access was blocked. Open Library → Share marker to select the link manually.");
+      }
+      toast({
+        title: "Portable link copied",
+        description: "Anyone with this link can import an independent Brain copy. This does not publish the Brain or sync later edits.",
+      });
+    } catch (error) {
+      toast({
+        title: "Could not create portable Brain link",
+        description: error instanceof Error ? error.message : "The Brain was not exported.",
+        variant: "destructive",
+      });
     }
   };
 
