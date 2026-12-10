@@ -122,9 +122,14 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
     setCloudSaveError(null);
     try {
       const result = await saveOwnerBrainSnapshot();
+      await brainCollaborationApi.initRepository(brainId, crypto.randomUUID());
+      const mainSync = await brainCollaborationApi.syncMainSnapshot(brainId, crypto.randomUUID());
+      await refresh();
       toast({
         title: "Brain saved to cloud",
-        description: `Version ${result.revision} is now available for permissioned collaboration. Private attachments were not uploaded.`,
+        description: mainSync.conflictedRequests > 0
+          ? `Version ${result.revision} is in the main repository. ${mainSync.conflictedRequests} older proposal(s) were marked conflicted because the owner Brain changed; no proposed work was merged or deleted.`
+          : `Version ${result.revision} is now in the main repository. Private attachments were not uploaded.`,
       });
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : "The Brain could not be saved to cloud storage.";
@@ -307,6 +312,7 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
       // repository baseline, then grant only the selected permission.
       const saved = await saveOwnerBrainSnapshot();
       await brainCollaborationApi.initRepository(brainId, crypto.randomUUID());
+      const mainSync = await brainCollaborationApi.syncMainSnapshot(brainId, crypto.randomUUID());
       await brainCollaborationApi.grant(brainId, {
         expertId: selectedExpertId,
         permission: selectedPermission,
@@ -315,7 +321,9 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
       await refresh();
       toast({
         title: "Expert access saved",
-        description: `Cloud revision ${saved.revision} was saved. The expert has ${selectedPermission} access to this Brain only; your main Brain remains owner-controlled.`,
+        description: mainSync.conflictedRequests > 0
+          ? `Cloud revision ${saved.revision} was saved and ${mainSync.conflictedRequests} stale proposal(s) were marked conflicted. The expert has ${selectedPermission} access to this Brain only; your main Brain remains owner-controlled.`
+          : `Cloud revision ${saved.revision} was saved. The expert has ${selectedPermission} access to this Brain only; your main Brain remains owner-controlled.`,
       });
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : "The server did not confirm the Brain save and access change.";
