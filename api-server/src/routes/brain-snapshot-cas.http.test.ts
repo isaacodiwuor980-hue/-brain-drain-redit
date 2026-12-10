@@ -6,6 +6,7 @@ import { SupabaseError } from "../lib/supabase";
 const actor = "00000000-0000-4000-8000-000000000001";
 const mock = vi.hoisted(() => ({
   rpc: vi.fn(),
+  getOne: vi.fn(),
   configured: vi.fn(() => true),
   serverFeature: vi.fn(),
 }));
@@ -17,7 +18,7 @@ vi.mock("../lib/supabase", () => ({
   SupabaseError: class SupabaseError extends Error {
     constructor(message: string, public status: number, public body?: unknown) { super(message); }
   },
-  supabase: { rpc: mock.rpc, isConfigured: mock.configured },
+  supabase: { rpc: mock.rpc, getOne: mock.getOne, isConfigured: mock.configured },
 }));
 vi.mock("../middleware/auth", () => ({
   requireAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
@@ -28,7 +29,10 @@ vi.mock("../middleware/auth", () => ({
     req.auth = { uid: actor } as express.Request["auth"];
     next();
   },
-  optionalAuth(_req: express.Request, _res: express.Response, next: express.NextFunction) { next(); },
+  optionalAuth(req: express.Request, _res: express.Response, next: express.NextFunction) {
+    if (req.headers.authorization) req.auth = { uid: actor } as express.Request["auth"];
+    next();
+  },
 }));
 vi.mock("../middleware/recent-auth", () => ({
   requireRecentAuthentication(_req: express.Request, _res: express.Response, next: express.NextFunction) { next(); },
@@ -61,6 +65,7 @@ afterAll(async () => {
 });
 beforeEach(() => {
   mock.rpc.mockReset();
+  mock.getOne.mockReset();
   mock.configured.mockReturnValue(true);
   mock.serverFeature.mockReset();
 });
@@ -142,6 +147,80 @@ describe("owner Brain snapshot CAS HTTP boundary", () => {
     expect(args.p_brain).not.toHaveProperty("isDevelopmentSample");
     expect(args.p_nodes[0]).not.toHaveProperty("localOwnerId");
     expect(args.p_nodes[0]).not.toHaveProperty("isDevelopmentSample");
+  });
+
+  it("round-trips CAS Brain metadata and graph references when loading an owner Brain", async () => {
+    mock.getOne.mockResolvedValueOnce({ enabled: true });
+    mock.rpc.mockResolvedValueOnce({
+      brain: {
+        id: "brain-1",
+        author_id: actor,
+        title: "Decision Brain",
+        category: "Research",
+        description: "A structured decision",
+        root_node_id: "node-1",
+        is_public: false,
+        is_favorite: true,
+        repo_status: "private",
+        active_branch: "main",
+        created_at: "2026-12-10T08:00:00.000Z",
+        client_metadata: {
+          brain_type: "decision",
+          summary: "Short summary",
+          tags: ["research"],
+          related_brain_ids: ["related-brain"],
+          source_refs: [{ type: "url", id: "https://example.com", label: "Reference" }],
+          contributors: [{ name: "Expert", role: "Reviewer" }],
+        },
+      },
+      nodes: [{
+        id: "node-1",
+        brain_id: "brain-1",
+        node_type: "question",
+        question_text: "Is the evidence enough?",
+        result_text: null,
+        next_steps: "Review the sources",
+        if_true_node_id: null,
+        if_false_node_id: null,
+        attachments: [],
+        position: { x: 12, y: 34 },
+        client_metadata: {
+          branch_id: "main",
+          forked_from_node_id: "legacy-root",
+          skillRef: { skillId: "skill-1", title: "Research" },
+          habitNote: { habitId: "habit-1", summary: "Daily review" },
+        },
+      }],
+      sync: { revision: 3 },
+    });
+
+    const response = await fetch(`${base}/api/brains/brain-1`, {
+      headers: { authorization: "Bearer verified-session" },
+    });
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.brain).toMatchObject({
+      id: "brain-1",
+      brain_type: "decision",
+      summary: "Short summary",
+      tags: ["research"],
+      related_brain_ids: ["related-brain"],
+      source_refs: [{ type: "url", id: "https://example.com", label: "Reference" }],
+      contributors: [{ name: "Expert", role: "Reviewer" }],
+      cloudRevision: 3,
+    });
+    expect(body.nodes[0]).toMatchObject({
+      id: "node-1",
+      position: { x: 12, y: 34 },
+      branch_id: "main",
+      forked_from_node_id: "legacy-root",
+      skillRef: { skillId: "skill-1", title: "Research" },
+      habitNote: { habitId: "habit-1", summary: "Daily review" },
+    });
+    expect(mock.rpc).toHaveBeenCalledWith("read_brain_detail_v3", {
+      p_id: "brain-1",
+      p_uid: actor,
+    });
   });
 
   it("rejects mismatched Brain IDs, missing authentication and oversized structure before the RPC", async () => {
