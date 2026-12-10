@@ -110,7 +110,19 @@ beforeAll(async () => {
       position jsonb
     );
   `);
-  await db.exec(await readFile("supabase/proposals/0028_brain_snapshot_cas_v1.sql", "utf8"));
+  const migration = await readFile("supabase/proposals/0028_brain_snapshot_cas_v1.sql", "utf8");
+  try {
+    await db.exec(migration);
+  } catch (error) {
+    const pg = error as { code?: string; position?: string | number; detail?: string; where?: string; message?: string };
+    const offset = Number(pg.position ?? 0);
+    const context = Number.isFinite(offset) && offset > 0
+      ? migration.slice(Math.max(0, offset - 160), Math.min(migration.length, offset + 160))
+      : migration.slice(-600);
+    throw new Error(`Brain CAS proposal failed in PGlite: ${JSON.stringify({
+      code: pg.code, position: pg.position, detail: pg.detail, where: pg.where, message: pg.message, context,
+    })}`);
+  }
 }, 30000);
 
 afterAll(async () => { await db?.close(); });
