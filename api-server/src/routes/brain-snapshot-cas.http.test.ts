@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import express from "express";
 import type { Server } from "node:http";
+import { SupabaseError } from "../lib/supabase";
 
 const actor = "00000000-0000-4000-8000-000000000001";
 const mock = vi.hoisted(() => ({
@@ -176,8 +177,7 @@ describe("owner Brain snapshot CAS HTTP boundary", () => {
   });
 
   it("maps stale database revisions to a safe conflict response", async () => {
-    mock.rpc.mockRejectedValueOnce(new Error("unexpected"));
-    const conflict = new (await import("../lib/supabase")).SupabaseError(
+    const conflict = new SupabaseError(
       "stale revision",
       400,
       JSON.stringify({ code: "40001", message: "internal database message" }),
