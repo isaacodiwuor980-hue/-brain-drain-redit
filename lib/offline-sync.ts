@@ -23,7 +23,7 @@ export interface QueuedAction {
   id: string;
   type: "create_post" | "post_reaction" | "add_comment" | "save_profile" | "update_brain";
   payload: Record<string, unknown>;
-  /** Firebase user that created the action. Legacy unscoped entries must not replay automatically. */
+  /** Active Supabase Auth user ID that created the action. Legacy or unscoped entries must not replay automatically. */
   ownerId?: string;
   createdAt: number;
   retryCount: number;
