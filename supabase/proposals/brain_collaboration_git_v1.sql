@@ -9,13 +9,27 @@
 -- attachments are not included in collaboration snapshots in this version.
 -- A merge is compare-and-swap against the exact main-branch head; stale
 -- requests are marked conflicted rather than auto-rebased or overwritten.
+--
+-- Dependency: apply/review supabase/proposals/0028_brain_snapshot_cas_v1.sql
+-- first in the same planned migration set. It adds client_metadata columns
+-- used below to preserve Brain/Node metadata. Private attachments are not
+-- copied into repository snapshots.
 
-DO $$
+DO $
 BEGIN
   IF to_regclass('public.brains') IS NULL
     OR to_regclass('public.brain_nodes') IS NULL
     OR to_regclass('public.brain_collaboration_grants') IS NULL THEN
     RAISE EXCEPTION 'Git collaboration requires Brain tables and access-grant proposal';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema='public' AND table_name='brains' AND column_name='client_metadata' AND data_type='jsonb'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema='public' AND table_name='brain_nodes' AND column_name='client_metadata' AND data_type='jsonb'
+  ) THEN
+    RAISE EXCEPTION 'Git collaboration requires 0028_brain_snapshot_cas_v1 client_metadata columns';
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM information_schema.columns
@@ -174,7 +188,11 @@ BEGIN
     'next_steps', n.next_steps,
     'if_true_node_id', n.if_true_node_id,
     'if_false_node_id', n.if_false_node_id,
-    'position', n.position
+    'position', n.position,
+    'branch_id', n.client_metadata->'branch_id',
+    'forked_from_node_id', n.client_metadata->'forked_from_node_id',
+    'skillRef', n.client_metadata->'skillRef',
+    'habitNote', n.client_metadata->'habitNote'
   ) ORDER BY n.id), '[]'::jsonb)
   INTO v_nodes
   FROM public.brain_nodes n
@@ -186,7 +204,13 @@ BEGIN
       'title', v_brain.title,
       'category', v_brain.category,
       'description', v_brain.description,
-      'root_node_id', v_brain.root_node_id
+      'root_node_id', v_brain.root_node_id,
+      'brain_type', v_brain.client_metadata->'brain_type',
+      'summary', v_brain.client_metadata->'summary',
+      'tags', v_brain.client_metadata->'tags',
+      'related_brain_ids', v_brain.client_metadata->'related_brain_ids',
+      'source_refs', v_brain.client_metadata->'source_refs',
+      'contributors', v_brain.client_metadata->'contributors'
     ),
     'nodes', v_nodes
   );
@@ -205,6 +229,7 @@ AS $$
 DECLARE
   v_brain public.brains%rowtype;
   v_node jsonb;
+  v_node_metadata jsonb;
   v_nodes jsonb := '[]'::jsonb;
   v_count integer;
   v_distinct integer;
@@ -253,6 +278,15 @@ BEGIN
       RAISE EXCEPTION 'Node ID belongs to another Brain' USING ERRCODE = '22023';
     END IF;
 
+    -- Keep skill/habit references and lineage sourced from the canonical
+    -- row, never from contributor-supplied JSON. Shared snapshots contain no
+    -- private attachments.
+    SELECT coalesce(client_metadata, '{}'::jsonb)
+      INTO v_node_metadata
+      FROM public.brain_nodes
+      WHERE id = v_node->>'id' AND brain_id = p_brain_id;
+    IF NOT FOUND THEN v_node_metadata := '{}'::jsonb; END IF;
+
     v_nodes := v_nodes || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object(
       'id', v_node->>'id',
       'brain_id', p_brain_id,
@@ -262,7 +296,11 @@ BEGIN
       'next_steps', v_node->>'next_steps',
       'if_true_node_id', v_node->>'if_true_node_id',
       'if_false_node_id', v_node->>'if_false_node_id',
-      'position', v_node->'position'
+      'position', v_node->'position',
+      'branch_id', v_node_metadata->'branch_id',
+      'forked_from_node_id', v_node_metadata->'forked_from_node_id',
+      'skillRef', v_node_metadata->'skillRef',
+      'habitNote', v_node_metadata->'habitNote'
     )));
   END LOOP;
 
@@ -292,7 +330,13 @@ BEGIN
       'title', coalesce(p_snapshot->'brain'->>'title', v_brain.title),
       'category', coalesce(p_snapshot->'brain'->>'category', v_brain.category),
       'description', coalesce(p_snapshot->'brain'->>'description', v_brain.description),
-      'root_node_id', v_root
+      'root_node_id', v_root,
+      'brain_type', v_brain.client_metadata->'brain_type',
+      'summary', v_brain.client_metadata->'summary',
+      'tags', v_brain.client_metadata->'tags',
+      'related_brain_ids', v_brain.client_metadata->'related_brain_ids',
+      'source_refs', v_brain.client_metadata->'source_refs',
+      'contributors', v_brain.client_metadata->'contributors'
     ),
     'nodes', v_nodes
   );
