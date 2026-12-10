@@ -8,7 +8,7 @@ describe("local Brain sharing markers", () => {
     expect(copy.title).toBe("Local share marker updated");
     expect(copy.description).toContain("in this browser only");
     expect(copy.description).toContain("not uploaded");
-    expect(copy.description).toContain("not made publicly discoverable");
+    expect(copy.description).toContain("not uploaded or made publicly discoverable");
   });
 
   it("describes private and archived values as local markers", () => {
