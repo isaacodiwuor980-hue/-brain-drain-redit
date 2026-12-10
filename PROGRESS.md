@@ -28,7 +28,7 @@ This checklist records verified repository work and remaining acceptance gates. 
 
 ## Active branch verification
 
-- [ ] Verify exact-head push and pull-request CI for PR #39 combined head `82f10d9` after merging the latest default branch and reconciling the release-gate file. The latest push quality gate has passed lint, typecheck, tests, dependency audit and production build. The latest PR quality job passed lint and typecheck and is still running unit/integration tests; push/PR browser E2E and PostgreSQL 17 binary comment-vote concurrency are running on the exact head at the time of this ledger update. Do not mark this PR verified until all exact-head jobs finish. Docker smoke and browser/concurrency checks passed on its preceding synchronized head `49684a4`; the latest head was created only to bring in PR #44's default-branch changes.
+- [ ] Verify exact-head push and pull-request CI for PR #39 combined merge head `77a0357` after merging the latest default branch and release ledger. The preceding code head `b063a7b` passed exact-head push and PR CI: lint, typecheck, 300 test files / 1,403 tests, dependency audit (0 vulnerabilities), production build, Chromium/Firefox/WebKit E2E, PostgreSQL 17 binary-comment concurrency and Docker runtime smoke. The current merge head contains the same app tree plus the default branch's updated `PROGRESS.md`; fresh push run #3185 and PR run #3186 are executing the full suite. Do not mark current head verified until all exact-head jobs finish.
 - [ ] Re-check all open PRs and branch drift after each merge; preserve a single active default branch and do not merge the legacy `main` tree wholesale.
 
 ## Connected Supabase and authorization — release blockers
