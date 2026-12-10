@@ -18,4 +18,6 @@ export const CONTENT_RELEASE_GATES = Object.freeze({
   weightedVotes: false,
   brainSnapshotCas: false,
   brainCollaboration: false,
+  mentorship: false,
+  feedInterestTracking: false,
 });
