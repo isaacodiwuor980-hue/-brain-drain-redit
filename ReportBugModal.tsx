@@ -85,7 +85,7 @@ export function ReportBugModal({ trigger, defaultError = "", isOpen: controlledI
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       toast({
-        title: "Submission Failed",
+        title: "Could not save report",
         description: message || "Could not save bug report. Please try again.",
         variant: "destructive",
       });
