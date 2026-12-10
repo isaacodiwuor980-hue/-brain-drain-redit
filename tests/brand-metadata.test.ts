@@ -46,8 +46,11 @@ describe("MindSpool public identity", () => {
     expect(sampleSeed).toContain("Welcome to MindSpool.");
     expect(sampleSeed).not.toContain("Welcome to Brain Drain.");
     expect(roadmapCover).toContain("<title>MindSpool — Production Roadmap Cover</title>");
+    expect(roadmapCover).toContain('<div class="hero">Mind<br>Spool</div>');
+    expect(roadmapCover).toContain('<span class="doc-id">MS-RMP-001</span>');
     expect(roadmapCover).toContain("An 8-phase engineering plan taking MindSpool");
     expect(roadmapCover).not.toContain("Brain Drain");
+    expect(roadmapCover).not.toContain("BD-RMP-001");
   });
 
   it("documents Supabase Auth rather than the retired Firebase sign-in flow", () => {
