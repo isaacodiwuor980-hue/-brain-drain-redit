@@ -1,11 +1,107 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
+import { config } from "../lib/config";
 import { supabase, SupabaseError } from "../lib/supabase";
 import { optionalAuth, requireAuth } from "../middleware/auth";
 import { requireRecentAuthentication } from "../middleware/recent-auth";
 import { lookupMappedIdentity, requireMappedIdentity } from "../middleware/identity-map";
+import { requireServerFeature } from "../middleware/server-feature-flag";
 
 const router: IRouter = Router();
+
+const BrainIdSchema = z.string().trim().min(1).max(120).regex(/^[A-Za-z0-9_-]+$/);
+const BrainSnapshotSchema = z.object({
+  id: BrainIdSchema,
+  title: z.string().trim().min(1).max(300),
+  category: z.string().max(300).optional(),
+  description: z.string().max(20000).optional(),
+  root_node_id: z.string().max(120).nullable().optional(),
+  repo_status: z.enum(["private", "public_repo", "archived"]).optional(),
+  active_branch: z.string().max(120).optional(),
+  isFavorite: z.boolean().optional(),
+  brain_type: z.enum(["knowledge", "method", "project", "decision"]).optional(),
+  summary: z.string().max(5000).optional(),
+  tags: z.array(z.string().max(120)).max(50).optional(),
+  related_brain_ids: z.array(BrainIdSchema).max(100).optional(),
+  source_refs: z.array(z.object({
+    type: z.enum(["post", "brain", "url"]),
+    id: z.string().min(1).max(500),
+    label: z.string().max(500).optional(),
+  })).max(100).optional(),
+  contributors: z.array(z.object({
+    name: z.string().trim().min(1).max(160),
+    role: z.string().max(160).optional(),
+  })).max(100).optional(),
+});
+const BrainNodeSnapshotSchema = z.object({
+  id: BrainIdSchema,
+  brain_id: BrainIdSchema,
+  node_type: z.enum(["question", "outcome"]),
+  question_text: z.string().max(10000).optional(),
+  result_text: z.string().max(10000).optional(),
+  next_steps: z.string().max(10000).optional(),
+  if_true_node_id: z.string().max(120).nullable().optional(),
+  if_false_node_id: z.string().max(120).nullable().optional(),
+  attachments: z.array(z.unknown()).max(100).optional(),
+  position: z.record(z.string(), z.unknown()).optional(),
+  branch_id: z.string().max(120).optional(),
+  forked_from_node_id: z.string().max(120).optional(),
+  skillRef: z.record(z.string(), z.unknown()).optional(),
+  habitNote: z.record(z.string(), z.unknown()).optional(),
+});
+const SaveBrainSnapshotSchema = z.object({
+  expectedRevision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  operationId: z.string().uuid(),
+  brain: BrainSnapshotSchema,
+  nodes: z.array(BrainNodeSnapshotSchema).max(500),
+}).strict();
+
+function brainSnapshotFeatureGate(req: Request, res: Response, next: NextFunction): void {
+  res.setHeader("Cache-Control", "no-store");
+  if (!config.features.brainSnapshotCasEnabled) {
+    res.status(404).json({ error: "Brain cloud sync is unavailable.", code: "FEATURE_DISABLED" });
+    return;
+  }
+  void requireServerFeature("brain_snapshot_cas_v1")(req, res, next);
+}
+
+function brainSnapshotErrorCode(error: unknown): string {
+  if (!(error instanceof SupabaseError) || typeof error.body !== "string") return "";
+  try {
+    const parsed = JSON.parse(error.body) as Record<string, unknown>;
+    return typeof parsed.code === "string" ? parsed.code : "";
+  } catch {
+    return "";
+  }
+}
+
+function failBrainSnapshot(res: Response, error: unknown, fallback: string, hideForbidden = false): void {
+  const code = brainSnapshotErrorCode(error);
+  if (code === "42501") {
+    res.status(hideForbidden ? 404 : 403).json({
+      error: hideForbidden ? "Brain not found." : "You do not own this Brain.",
+      code: "BRAIN_SNAPSHOT_FORBIDDEN",
+    });
+    return;
+  }
+  if (code === "P0002") {
+    res.status(404).json({ error: "Brain not found.", code: "BRAIN_SNAPSHOT_NOT_FOUND" });
+    return;
+  }
+  if (code === "22023") {
+    res.status(400).json({ error: "Invalid Brain snapshot.", code: "INVALID_BRAIN_SNAPSHOT" });
+    return;
+  }
+  if (code === "40001") {
+    res.status(409).json({ error: "The cloud Brain changed since this local revision. Reload or reconcile before saving.", code: "BRAIN_SNAPSHOT_CONFLICT" });
+    return;
+  }
+  if (code === "55000") {
+    res.status(409).json({ error: "This Brain cannot be synchronized yet. Attachments require the private media-sync path.", code: "BRAIN_SNAPSHOT_NOT_READY" });
+    return;
+  }
+  res.status(503).json({ error: fallback, code: "BRAIN_SNAPSHOT_UNAVAILABLE" });
+}
 
 const ListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
@@ -168,6 +264,76 @@ router.get("/brains/:id", (_req, res, next) => { res.setHeader("Cache-Control", 
       return;
     }
     throw error;
+  }
+});
+
+/** Read the current owner-only CAS revision before a cloud save. */
+router.get("/brains/:id/sync-state", requireAuth, requireMappedIdentity, brainSnapshotFeatureGate, async (req, res) => {
+  const parsed = BrainIdSchema.safeParse(req.params.id);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid Brain ID.", code: "INVALID_BRAIN_ID" });
+    return;
+  }
+  if (!supabase.isConfigured()) {
+    res.status(503).json({ error: "Brain storage is not configured.", code: "BRAIN_SNAPSHOT_UNAVAILABLE" });
+    return;
+  }
+  try {
+    const result = await supabase.rpc<{ exists: boolean; brainId: string; revision: number }>(
+      "read_brain_sync_state_v1",
+      { p_actor_id: req.mappedUserId!, p_brain_id: parsed.data },
+    );
+    if (!result || result.brainId !== parsed.data || typeof result.exists !== "boolean" ||
+        !Number.isSafeInteger(result.revision) || result.revision < 0) {
+      res.status(502).json({ error: "Brain sync state unavailable.", code: "BRAIN_SNAPSHOT_UNAVAILABLE" });
+      return;
+    }
+    res.json(result);
+  } catch (error) {
+    failBrainSnapshot(res, error, "Brain sync state unavailable.", true);
+  }
+});
+
+/** Owner-only, revision-checked save for a full private Brain snapshot. */
+router.put("/brains/:id/snapshot", requireAuth, requireMappedIdentity, requireRecentAuthentication, brainSnapshotFeatureGate, async (req, res) => {
+  const brainId = BrainIdSchema.safeParse(req.params.id);
+  const parsed = SaveBrainSnapshotSchema.safeParse(req.body);
+  if (!brainId.success || !parsed.success || parsed.data.brain.id !== brainId.data ||
+      parsed.data.nodes.some((node) => node.brain_id !== brainId.data)) {
+    res.status(400).json({ error: "Invalid Brain snapshot request.", code: "INVALID_BRAIN_SNAPSHOT" });
+    return;
+  }
+  if (parsed.data.nodes.some((node) => (node.attachments?.length ?? 0) > 0)) {
+    res.status(409).json({
+      error: "This Brain contains attachments. Secure private media sync is required before cloud sharing.",
+      code: "BRAIN_SNAPSHOT_ATTACHMENTS_UNAVAILABLE",
+    });
+    return;
+  }
+  if (!supabase.isConfigured()) {
+    res.status(503).json({ error: "Brain storage is not configured.", code: "BRAIN_SNAPSHOT_UNAVAILABLE" });
+    return;
+  }
+  try {
+    const result = await supabase.rpc<{ brainId: string; revision: number; nodeCount: number; replayed: boolean }>(
+      "save_brain_snapshot_v1",
+      {
+        p_actor_id: req.mappedUserId!,
+        p_expected_revision: parsed.data.expectedRevision,
+        p_operation_id: parsed.data.operationId,
+        p_brain: parsed.data.brain,
+        p_nodes: parsed.data.nodes,
+      },
+    );
+    if (!result || result.brainId !== brainId.data || !Number.isSafeInteger(result.revision) ||
+        result.revision < 1 || result.nodeCount !== parsed.data.nodes.length ||
+        typeof result.replayed !== "boolean") {
+      res.status(502).json({ error: "Brain save result could not be verified.", code: "BRAIN_SNAPSHOT_UNAVAILABLE" });
+      return;
+    }
+    res.status(200).json(result);
+  } catch (error) {
+    failBrainSnapshot(res, error, "Brain snapshot could not be saved.");
   }
 });
 
