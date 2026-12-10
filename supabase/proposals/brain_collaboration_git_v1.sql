@@ -417,7 +417,7 @@ RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, public
-AS $
+AS $$
 DECLARE
   v_owner uuid;
   v_main public.brain_collaboration_branches%rowtype;
