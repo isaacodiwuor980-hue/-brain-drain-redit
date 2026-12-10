@@ -1560,7 +1560,7 @@ GRANT EXECUTE ON FUNCTION public.brain_collaboration_list_branches_v1(uuid,text)
     p_actor_id, p_operation_id, 'sync_main_snapshot', v_fingerprint, v_result
   );
   RETURN v_result;
-END;$
+END;
 $;
 
 CREATE OR REPLACE FUNCTION public.brain_collaboration_create_branch_v1(
