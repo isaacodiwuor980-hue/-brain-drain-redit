@@ -14,9 +14,9 @@ insert into public.topics (id, name, description, category, "order") values
   ('creativity', 'Creativity & Design', 'Art, writing, product design, and creative process', 'Creativity', 6)
 on conflict (id) do nothing;
 
--- ── Default profile fields are created by the app on first sign-in via
---    Firestore sync. The profiles table is populated client-side through
---    the API server's /posts endpoint which validates auth.uid ownership.
+-- ── Profile rows are not part of this topic seed. The active application
+--    uses Supabase Auth and canonical auth.users UUIDs; historical Firebase
+--    identity mappings are not part of the current request path.
 --    No seed profiles are needed here.
 
 -- ── Verify ──────────────────────────────────────────────────────────────────

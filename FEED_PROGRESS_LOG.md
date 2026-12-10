@@ -1,5 +1,7 @@
 # Feed work progress
 
+> **Historical engineering log:** entries below record work at the time they were written and may describe superseded identity providers, schemas, branches or release decisions. The active application uses Supabase Auth only; verified Supabase UUIDs are the canonical authenticated identity. Firebase SDK/auth is not in the active request path. For current branch status and outstanding release gates, use `PROGRESS.md`, `SUPABASE_AUTH_ONLY_MIGRATION.md` and `RELEASE_STATUS_2026-12-07.md`. Do not execute commands or migrations from a dated entry without re-validating them against the current repository and connected project.
+
 ## Coverage repair and database inspection — stopped on access failure
 
 **VERIFIED (ran it):** Starting branch `arena/7af7488e-brain-drain-redit`, checkpoint `b7f4f26`, working tree clean, so no extra checkpoint commit was needed. Installed `@vitest/coverage-v8` pinned to 4.1.12, matching installed Vitest; package lock updated. `CI=1 npx vitest run --coverage` passed 352 tests / 70 files. `npm run lint` (includes typecheck) passed with zero errors and two existing warnings. `npm run build` passed. `git diff --check` passed.
