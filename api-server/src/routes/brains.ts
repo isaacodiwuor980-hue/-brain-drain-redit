@@ -1,6 +1,7 @@
 import { Router, type IRouter, type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
 import { config } from "../lib/config";
+import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { supabase, SupabaseError } from "../lib/supabase";
 import { optionalAuth, requireAuth } from "../middleware/auth";
 import { requireRecentAuthentication } from "../middleware/recent-auth";
@@ -58,7 +59,7 @@ const SaveBrainSnapshotSchema = z.object({
 
 function brainSnapshotFeatureGate(req: Request, res: Response, next: NextFunction): void {
   res.setHeader("Cache-Control", "no-store");
-  if (!config.features.brainSnapshotCasEnabled) {
+  if (!CONTENT_RELEASE_GATES.brainSnapshotCas || !config.features.brainSnapshotCasEnabled) {
     res.status(404).json({ error: "Brain cloud sync is unavailable.", code: "FEATURE_DISABLED" });
     return;
   }
@@ -303,7 +304,7 @@ router.get("/brains/:id", (_req, res, next) => { res.setHeader("Cache-Control", 
     // After the CAS feature is explicitly enabled, use its matching detail
     // projection so rich metadata and the confirmed cloud revision survive
     // reload. The database function repeats the public/owner predicate.
-    if (config.features.brainSnapshotCasEnabled) {
+    if (CONTENT_RELEASE_GATES.brainSnapshotCas && config.features.brainSnapshotCasEnabled) {
       const flag = await supabase.getOne<{ enabled: boolean }>("server_feature_flags", {
         select: "enabled",
         filters: { name: "eq.brain_snapshot_cas_v1" },
