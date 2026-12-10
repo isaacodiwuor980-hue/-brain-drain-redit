@@ -424,6 +424,69 @@ describe("Brain collaboration access API", () => {
     expect(await response.json()).toMatchObject({ status: "conflict", expectedHeadCommitId, currentHeadCommitId });
   });
 
+  it("syncs an owner-saved Brain snapshot into main through the authenticated route", async () => {
+    state.supabase.rpc.mockResolvedValueOnce({
+      status: "updated",
+      brainId,
+      branchId: "20000000-0000-4000-8000-000000000081",
+      previousCommitId: "20000000-0000-4000-8000-000000000082",
+      commitId: "20000000-0000-4000-8000-000000000083",
+      conflictedRequests: 2,
+      replayed: false,
+    });
+    const response = await fetch(`${base}/api/brains/${brainId}/repository/sync-main`, {
+      method: "POST",
+      headers: { ...auth("owner"), "content-type": "application/json" },
+      body: JSON.stringify({ operationId }),
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      status: "updated",
+      brainId,
+      conflictedRequests: 2,
+      replayed: false,
+    });
+    expect(state.supabase.rpc).toHaveBeenLastCalledWith("brain_collaboration_sync_main_snapshot_v1", {
+      p_actor_id: ownerId,
+      p_brain_id: brainId,
+      p_operation_id: operationId,
+    });
+  });
+
+  it("does not allow an expert to sync the owner's main snapshot", async () => {
+    state.supabase.rpc.mockRejectedValueOnce(new SupabaseError(
+      "Owner only",
+      400,
+      JSON.stringify({ code: "42501", message: "internal owner detail" }),
+    ));
+    const response = await fetch(`${base}/api/brains/${brainId}/repository/sync-main`, {
+      method: "POST",
+      headers: { ...auth("expert"), "content-type": "application/json" },
+      body: JSON.stringify({ operationId }),
+    });
+    expect(response.status).toBe(403);
+    expect(JSON.stringify(await response.json())).not.toContain("internal owner detail");
+    expect(state.supabase.rpc).toHaveBeenLastCalledWith("brain_collaboration_sync_main_snapshot_v1", {
+      p_actor_id: expertId,
+      p_brain_id: brainId,
+      p_operation_id: operationId,
+    });
+  });
+
+  it("requires recent authentication for main snapshot sync", async () => {
+    const response = await fetch(`${base}/api/brains/${brainId}/repository/sync-main`, {
+      method: "POST",
+      headers: {
+        ...auth("owner"),
+        "x-test-auth-time": String(Math.floor(Date.now() / 1000) - 600),
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ operationId }),
+    });
+    expect(response.status).toBe(403);
+    expect(state.supabase.rpc).not.toHaveBeenCalled();
+  });
+
   it("requires recent authentication for repository initialization", async () => {
     const response = await fetch(`${base}/api/brains/${brainId}/repository/init`, {
       method: "POST",
