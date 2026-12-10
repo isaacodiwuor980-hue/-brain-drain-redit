@@ -32,6 +32,10 @@ FROM public.brains
 WHERE author_id IS NOT NULL
 ON CONFLICT (brain_id) DO NOTHING;
 
+INSERT INTO public.server_feature_flags(name, enabled)
+VALUES ('brain_snapshot_cas_v1', false)
+ON CONFLICT (name) DO NOTHING;
+
 CREATE TABLE IF NOT EXISTS public.brain_sync_receipts (
   owner_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   operation_id uuid NOT NULL,
