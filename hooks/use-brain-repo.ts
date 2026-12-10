@@ -7,9 +7,9 @@ import { idb } from "@/lib/db";
  *
  * Phase B-5: previously this used in-memory mock data. Now it reads and
  * writes the IDB `branches` + `pull_requests` stores (added in DB v13)
- * so branches survive reloads. BrainVersion history is still in-memory
- * for now (it's only used for the version-history UI; Phase 2 will
- * persist it with hash chaining).
+ * so branches survive reloads. Version history is intentionally empty until
+ * immutable commits are persisted; a fabricated in-memory version must never
+ * be presented as a recoverable commit.
  *
  * When a brain has no branches yet, we auto-seed a "main" branch on
  * first access so the BranchManagerSidebar always has something to show.
@@ -58,10 +58,9 @@ export function useBrainRepo(brainId: string) {
       const brainPRs = allPRs.filter((pr) => pr.brain_id === brainId);
       setPullRequests(brainPRs);
 
-      // Versions stay in-memory for now (Phase 2 will persist them).
-      setVersions([
-        { id: "v1", brain_id: brainId, branch: "main", message: "Initial brain initialization", nodes: [], created_at: Date.now() - 86400000 },
-      ]);
+      // No persisted commit store/API exists yet. Keep history empty rather
+      // than inventing a commit that cannot be recovered or audited.
+      setVersions([]);
     };
     void load();
     return () => {
@@ -70,54 +69,31 @@ export function useBrainRepo(brainId: string) {
   }, [brainId]);
 
   /**
-   * Task 11: createBranch = FORK, not a blank brain.
+   * Create a device-local fork of the current default branch.
    *
-   * Previously this created an empty branch record with no nodes — editing on
-   * the new branch would modify the main brain's shared node set. Now it:
-   *   1. Creates the branch record (with parent_version_id lineage).
-   *   2. Snapshots ALL main-branch nodes into per-branch copies with
-   *      branch_id=<new branch id> + forked_from_node_id=<original node id>.
-   *   3. Remaps if_true_node_id / if_false_node_id to the new forked node IDs
-   *      so the forked brain is self-consistent.
-   * Edits on the fork don't affect main until a PR merges them back.
+   * The fork stores independent node copies and remaps graph edges. It is
+   * not yet a branch-aware editor or a shared expert collaboration workflow:
+   * branch-specific editing, durable commits, review and merge still require
+   * the repository/editor integration and server-backed collaboration API.
    */
   const createBranch = useCallback(async (name: string) => {
-    if (!brainId) return;
-    const newBranchId = crypto.randomUUID();
+    if (!brainId) throw new Error("A Brain must be selected before creating a branch.");
+    const cleanName = name.trim();
+    if (!cleanName || cleanName.length > 80) {
+      throw new Error("Branch names must contain 1–80 characters.");
+    }
     const newBranch: Branch = {
-      id: newBranchId,
+      id: crypto.randomUUID(),
       brain_id: brainId,
-      name,
+      name: cleanName,
       isMain: false,
       created_at: Date.now(),
-      parent_version_id: "main", // lineage: forked from main
     };
-    await idb.put("branches", newBranch);
-
-    // Fork all main-branch nodes (branch_id undefined or "main") into copies.
-    const allNodes = await idb.getAllByIndex<import("@/lib/types").Node>("nodes", "brain_id", brainId);
-    const mainNodes = allNodes.filter((n) => !n.branch_id || n.branch_id === "main");
-
-    // Map old node id → new forked node id so we can remap edges.
-    const idMap = new Map<string, string>();
-    for (const n of mainNodes) {
-      idMap.set(n.id, crypto.randomUUID());
-    }
-
-    const forkedNodes: import("@/lib/types").Node[] = mainNodes.map((n) => ({
-      ...n,
-      id: idMap.get(n.id)!,
-      branch_id: newBranchId,
-      forked_from_node_id: n.id,
-      if_true_node_id: n.if_true_node_id ? (idMap.get(n.if_true_node_id) ?? null) : null,
-      if_false_node_id: n.if_false_node_id ? (idMap.get(n.if_false_node_id) ?? null) : null,
-    }));
-
-    if (forkedNodes.length > 0) {
-      await idb.putAll("nodes", forkedNodes);
-    }
-
-    setBranches((prev) => [...prev, newBranch]);
+    // The database helper reads the default branch and its nodes, validates
+    // the name, remaps all graph edges, then stores the branch + fork snapshot
+    // in one read-write transaction.
+    const result = await idb.forkLocalBrainBranch(newBranch);
+    setBranches((prev) => [...prev, result.branch]);
   }, [brainId]);
 
   const switchBranch = useCallback((idOrName: string) => {
@@ -130,9 +106,30 @@ export function useBrainRepo(brainId: string) {
   }, [branches]);
 
   const deleteBranch = useCallback(async (id: string) => {
-    await idb.delete("branches", id);
-    setBranches((prev) => prev.filter((b) => b.id !== id));
-  }, []);
+    await idb.deleteLocalBrainBranch(id, brainId, activeBranch);
+    setBranches((prev) => prev.filter((branch) => branch.id !== id));
+  }, [brainId, activeBranch]);
+
+  const renameBranch = useCallback(async (id: string, name: string) => {
+    const cleanName = name.trim();
+    if (!cleanName || cleanName.length > 80) {
+      throw new Error("Branch names must contain 1–80 characters.");
+    }
+    const branch = branches.find((item) => item.id === id);
+    if (!branch || branch.brain_id !== brainId) throw new Error("Branch not found.");
+    await idb.renameLocalBrainBranch(id, brainId, cleanName);
+    const updated = { ...branch, name: cleanName };
+    setBranches((prev) => prev.map((item) => item.id === id ? updated : item));
+    if (branch.name === activeBranch) setActiveBranch(cleanName);
+  }, [brainId, activeBranch, branches]);
+
+  const setDefaultBranch = useCallback(async (name: string) => {
+    await idb.setLocalBrainDefaultBranch(brainId, name);
+    setBranches((prev) => prev.map((branch) => ({
+      ...branch,
+      isMain: branch.brain_id === brainId && branch.name === name,
+    })));
+  }, [brainId]);
 
   /**
    * Task 10: create a tag on a branch. Tags are stored on the branch's `tags`
@@ -151,5 +148,5 @@ export function useBrainRepo(brainId: string) {
     setBranches((prev) => prev.map((b) => (b.id === branchId ? updated : b)));
   }, []);
 
-  return { branches, versions, pullRequests, activeBranch, createBranch, switchBranch, deleteBranch, createTag };
+  return { branches, versions, pullRequests, activeBranch, createBranch, switchBranch, deleteBranch, renameBranch, setDefaultBranch, createTag };
 }

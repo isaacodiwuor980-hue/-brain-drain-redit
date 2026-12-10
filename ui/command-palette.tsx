@@ -85,7 +85,7 @@ export function CommandPalette({
       id: `brain:${b.id}`,
       kind: "brain",
       label: b.title || "Untitled brain",
-      hint: b.category || (b.repo_status === "public_repo" ? "Published" : "Private"),
+      hint: b.category || (b.repo_status === "public_repo" ? "Share marker (local)" : "Private (local)"),
       onSelect: () => {
         if (onOpenBrain) onOpenBrain(b.id);
         else setLocation("/library");

@@ -8,6 +8,7 @@ import { GitFork, Star } from "lucide-react";
 import { format } from "date-fns";
 import { useToast } from "@/hooks/use-toast";
 import { idb } from "@/lib/db";
+import { getLocalBrainStatusLabel } from "@/lib/brain-local-status";
 
 export const BrainCard = memo(function BrainCard({ brain, onClick, onFork, onUpdated }: { brain: Brain; onClick: () => void; onFork?: (brain: Brain) => void; onUpdated?: () => void }) {
   // Use brain.tags if available, fall back to splitting category for backward compat.
@@ -72,14 +73,9 @@ export const BrainCard = memo(function BrainCard({ brain, onClick, onFork, onUpd
                 {tag}
               </Badge>
             ))}
-            {brain.repo_status === "public_repo" && (
-              <Badge variant="secondary" className="bg-emerald-500/10 text-emerald-600 text-[10px] font-bold uppercase">
-                Published
-              </Badge>
-            )}
-            {(!brain.repo_status || brain.repo_status === "private") && (
+            {brain.repo_status && (
               <Badge variant="secondary" className="bg-muted/40 text-muted-foreground text-[10px] font-bold uppercase">
-                Private
+                {getLocalBrainStatusLabel(brain.repo_status)}
               </Badge>
             )}
           </div>
