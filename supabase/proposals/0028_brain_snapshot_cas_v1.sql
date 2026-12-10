@@ -151,12 +151,16 @@ BEGIN
      (p_brain ? 'tags' AND jsonb_typeof(p_brain->'tags') IS DISTINCT FROM 'array') OR
      (p_brain ? 'related_brain_ids' AND jsonb_typeof(p_brain->'related_brain_ids') IS DISTINCT FROM 'array') OR
      (p_brain ? 'source_refs' AND jsonb_typeof(p_brain->'source_refs') IS DISTINCT FROM 'array') OR
-     (p_brain ? 'contributors' AND jsonb_typeof(p_brain->'contributors') IS DISTINCT FROM 'array') OR
-     CASE WHEN jsonb_typeof(p_brain->'tags') = 'array' THEN jsonb_array_length(p_brain->'tags') ELSE 0 END > 50 OR
-     CASE WHEN jsonb_typeof(p_brain->'related_brain_ids') = 'array' THEN jsonb_array_length(p_brain->'related_brain_ids') ELSE 0 END > 100 OR
-     CASE WHEN jsonb_typeof(p_brain->'source_refs') = 'array' THEN jsonb_array_length(p_brain->'source_refs') ELSE 0 END > 100 OR
-     CASE WHEN jsonb_typeof(p_brain->'contributors') = 'array' THEN jsonb_array_length(p_brain->'contributors') ELSE 0 END > 100 THEN
+     (p_brain ? 'contributors' AND jsonb_typeof(p_brain->'contributors') IS DISTINCT FROM 'array') THEN
     RAISE EXCEPTION 'Invalid Brain metadata' USING ERRCODE = '22023';
+  END IF;
+
+  -- Count only after the preceding block has rejected non-array JSON values.
+  IF coalesce(jsonb_array_length(p_brain->'tags'), 0) > 50 OR
+     coalesce(jsonb_array_length(p_brain->'related_brain_ids'), 0) > 100 OR
+     coalesce(jsonb_array_length(p_brain->'source_refs'), 0) > 100 OR
+     coalesce(jsonb_array_length(p_brain->'contributors'), 0) > 100 THEN
+    RAISE EXCEPTION 'Brain metadata contains too many items' USING ERRCODE = '22023';
   END IF;
 
   IF EXISTS (
