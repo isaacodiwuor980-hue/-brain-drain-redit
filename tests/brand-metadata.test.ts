@@ -7,6 +7,7 @@ const serverSource = readFileSync(new URL("../server.ts", import.meta.url), "utf
 const dataApiSource = readFileSync(new URL("../api-server/src/routes/data-api.ts", import.meta.url), "utf8");
 const envSource = readFileSync(new URL("../lib/env.ts", import.meta.url), "utf8");
 const sampleSeed = readFileSync(new URL("../scripts/seed-sample-posts.ts", import.meta.url), "utf8");
+const roadmapCover = readFileSync(new URL("../scripts/roadmap_cover.html", import.meta.url), "utf8");
 const dataQualityHtml = renderDataQualityPage({ origin: "https://mindspool.example" });
 const manifest = JSON.parse(
   readFileSync(new URL("../public/manifest.webmanifest", import.meta.url), "utf8"),
@@ -44,6 +45,12 @@ describe("MindSpool public identity", () => {
 
     expect(sampleSeed).toContain("Welcome to MindSpool.");
     expect(sampleSeed).not.toContain("Welcome to Brain Drain.");
+    expect(roadmapCover).toContain("<title>MindSpool — Production Roadmap Cover</title>");
+    expect(roadmapCover).toContain('<div class="hero">Mind<br>Spool</div>');
+    expect(roadmapCover).toContain('<span class="doc-id">MS-RMP-001</span>');
+    expect(roadmapCover).toContain("An 8-phase engineering plan taking MindSpool");
+    expect(roadmapCover).not.toContain("Brain Drain");
+    expect(roadmapCover).not.toContain("BD-RMP-001");
   });
 
   it("documents Supabase Auth rather than the retired Firebase sign-in flow", () => {
