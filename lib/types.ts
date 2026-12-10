@@ -12,6 +12,9 @@ export interface Branch {
   brain_id: string;
   name: string;
   isMain: boolean;
+  /** Local fork lineage; not a persisted commit hash. */
+  parent_branch_id?: string;
+  /** Retained only for legacy records that actually reference a BrainVersion. */
   parent_version_id?: string;
   created_at: number;
   /** Task 10: tags applied to this branch (e.g. "v1.0", "stable", "experiment"). */
@@ -77,6 +80,8 @@ export interface Brain {
   isFavorite?: boolean;
   tags?: string[];
   version?: number;
+  /** Local CAS cursor last confirmed by the owner cloud-sync API. */
+  cloudRevision?: number;
   /** Functional brain type — drives presentation + behavior. */
   brain_type?: BrainType;
   /** Short summary shown in compact view (separate from full description). */
@@ -102,6 +107,8 @@ export interface Node {
   result_text?: string;
   next_steps?: string;
   attachments?: NodeAttachment[];
+  /** Optional persisted graph-layout metadata. */
+  position?: Record<string, unknown>;
   /**
    * Task 11: which branch this node belongs to. When undefined or "main",
    * the node is on the main branch. Forking a brain copies all main-branch

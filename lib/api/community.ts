@@ -3,7 +3,7 @@
  * feature (Task A P3): OTP auth, onboarding, personality, experts, mentors,
  * recall. Wraps lib/api-client.ts.
  */
-import { api, type RequestOptions } from "@/lib/api-client";
+import { ApiError, api, type RequestOptions } from "@/lib/api-client";
 import { getAuthToken } from "@/lib/auth-token";
 
 /**
@@ -35,6 +35,308 @@ const authedApi = {
     withAuth(options).then((o) => api.post<T>(path, body, o)),
   request: <T>(path: string, options?: RequestOptions) =>
     withAuth(options).then((o) => api.request<T>(path, o)),
+};
+
+// ===========================================================================
+// Real Human Coordination — explicit Brain access grants
+// ===========================================================================
+
+export type BrainAccessPermission = "view" | "comment" | "contribute" | "review";
+
+export interface BrainAccessGrant {
+  id: string;
+  brainId: string;
+  expertId: string;
+  displayName?: string;
+  expertise?: string;
+  permission: BrainAccessPermission;
+  status: "active" | "revoked";
+  expiresAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  revokedAt?: string | null;
+}
+
+export interface SharedBrainSummary {
+  brain: {
+    id: string;
+    authorId: string | null;
+    title: string;
+    category: string;
+    description: string;
+    createdAt: string;
+  };
+  grant: {
+    id: string;
+    expertId: string;
+    permission: BrainAccessPermission;
+    expiresAt: string | null;
+  };
+}
+
+export interface CollaboratorBrainDetail {
+  brain: {
+    id: string;
+    author_id: string | null;
+    title: string;
+    category: string;
+    description: string;
+    root_node_id: string | null;
+    is_public: boolean;
+    is_favorite: boolean;
+    repo_status: string | null;
+    active_branch: string | null;
+    created_at: string;
+  };
+  nodes: Array<{
+    id: string;
+    brain_id: string;
+    node_type: "question" | "outcome";
+    question_text?: string;
+    result_text?: string;
+    next_steps?: string;
+    if_true_node_id: string | null;
+    if_false_node_id: string | null;
+    attachments: unknown[];
+  }>;
+  access: {
+    permission: BrainAccessPermission;
+    grant_id: string;
+    expert_id: string;
+    expires_at: string | null;
+  };
+  source: "supabase";
+}
+
+export interface BrainCollaborativeSnapshot {
+  brain: {
+    id: string;
+    title: string;
+    category: string;
+    description: string;
+    root_node_id: string | null;
+  };
+  nodes: Array<Record<string, unknown>>;
+}
+
+export interface BrainCollaborationBranch {
+  id: string;
+  brainId: string;
+  name: string;
+  isMain: boolean;
+  state: "active" | "merged" | "closed";
+  createdBy: string;
+  baseCommitId: string | null;
+  headCommitId: string | null;
+}
+
+export interface BrainCollaborationCommit {
+  id: string;
+  parentCommitId: string | null;
+  authorId: string | null;
+  committedBy: string | null;
+  message: string;
+  createdAt: string;
+  snapshot: BrainCollaborativeSnapshot;
+}
+
+export interface BrainChangeRequest {
+  id: string;
+  brainId: string;
+  title: string;
+  description: string;
+  status: "open" | "changes_requested" | "rejected" | "merged" | "closed" | "conflicted";
+  sourceBranchId: string;
+  sourceBranchName: string;
+  targetBranchId: string;
+  sourceCommitId: string;
+  baseTargetCommitId: string | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt?: string;
+  reviewedBy?: string | null;
+  reviewedAt?: string | null;
+}
+
+export interface BrainChangeRequestDetail {
+  request: BrainChangeRequest;
+  baseSnapshot: BrainCollaborativeSnapshot | null;
+  proposedSnapshot: BrainCollaborativeSnapshot;
+  comments: Array<{
+    id: string;
+    authorId: string | null;
+    nodeId: string | null;
+    body: string;
+    createdAt: string;
+    resolvedAt: string | null;
+  }>;
+}
+
+function collaborationConflict<T extends { status: string }>(error: unknown): T | null {
+  if (!(error instanceof ApiError) || error.status !== 409 || !error.body || typeof error.body !== "object") {
+    return null;
+  }
+  const body = error.body as Record<string, unknown>;
+  return typeof body.status === "string" ? body as T : null;
+}
+
+export const brainCollaborationApi = {
+  /** Brains deliberately shared with the signed-in collaborator. */
+  listShared: () =>
+    authedApi.get<{ brains: SharedBrainSummary[]; source: "supabase" }>("/api/brains/shared", { cache: "no-store" }),
+
+  /** Read only a Brain for which this account has an active collaboration grant. */
+  getSharedBrain: (brainId: string) =>
+    authedApi.get<CollaboratorBrainDetail>(`/api/brains/${encodeURIComponent(brainId)}/collaboration`, { cache: "no-store" }),
+
+  /** Owner-only list of the selected Brain's grants. */
+  listGrants: (brainId: string) =>
+    authedApi.get<{ grants: BrainAccessGrant[] }>(
+      `/api/brains/${encodeURIComponent(brainId)}/access-grants`,
+      { cache: "no-store" },
+    ),
+
+  /** Owner explicitly grants one collaborator a scoped permission. */
+  grant: (brainId: string, input: {
+    expertId: string;
+    permission: BrainAccessPermission;
+    expiresAt?: string;
+    operationId: string;
+  }) =>
+    authedApi.post<{ grant: BrainAccessGrant; replayed: boolean }>(
+      `/api/brains/${encodeURIComponent(brainId)}/access-grants`,
+      input,
+    ),
+
+  /** Owner revokes one grant; future server reads and writes must be denied. */
+  revoke: (brainId: string, grantId: string, operationId: string) =>
+    authedApi.request<{ grantId: string; status: "revoked"; replayed: boolean }>(
+      `/api/brains/${encodeURIComponent(brainId)}/access-grants/${encodeURIComponent(grantId)}`,
+      { method: "DELETE", json: { operationId } },
+    ),
+
+  initRepository: (brainId: string, operationId: string) =>
+    authedApi.post<{ branchId: string; commitId: string; replayed: boolean }>(
+      `/api/brains/${encodeURIComponent(brainId)}/repository/init`, { operationId },
+    ),
+
+  syncMainSnapshot: (brainId: string, operationId: string) =>
+    authedApi.post<{
+      status: "updated" | "unchanged";
+      brainId: string;
+      branchId: string;
+      commitId: string;
+      previousCommitId?: string;
+      conflictedRequests: number;
+      replayed: boolean;
+    }>(
+      `/api/brains/${encodeURIComponent(brainId)}/repository/sync-main`, { operationId },
+    ),
+
+  listBranches: (brainId: string) =>
+    authedApi.get<{ branches: BrainCollaborationBranch[] }>(
+      `/api/brains/${encodeURIComponent(brainId)}/branches`,
+      { cache: "no-store" },
+    ),
+
+  createBranch: (brainId: string, name: string, operationId: string) =>
+    authedApi.post<{ branchId: string; brainId: string; name: string; baseCommitId: string; headCommitId: string; replayed: boolean }>(
+      `/api/brains/${encodeURIComponent(brainId)}/branches`, { name, operationId },
+    ),
+
+  readBranch: (brainId: string, branchId: string) =>
+    authedApi.get<{ branch: BrainCollaborationBranch; commit: BrainCollaborationCommit }>(
+      `/api/brains/${encodeURIComponent(brainId)}/branches/${encodeURIComponent(branchId)}`, { cache: "no-store" },
+    ),
+
+  appendCommit: async (brainId: string, branchId: string, input: {
+    expectedHeadCommitId: string;
+    message: string;
+    snapshot: BrainCollaborativeSnapshot;
+    operationId: string;
+  }) => {
+    type Result =
+      | { status: "committed"; branchId: string; commitId: string; replayed: boolean }
+      | { status: "conflict"; expectedHeadCommitId: string; currentHeadCommitId: string };
+    try {
+      return await authedApi.post<Result>(
+        `/api/brains/${encodeURIComponent(brainId)}/branches/${encodeURIComponent(branchId)}/commits`, input,
+      );
+    } catch (error) {
+      const conflict = collaborationConflict<Extract<Result, { status: "conflict" }>>(error);
+      if (conflict) return conflict;
+      throw error;
+    }
+  },
+
+  listChangeRequests: (brainId: string) =>
+    authedApi.get<{ changeRequests: BrainChangeRequest[] }>(
+      `/api/brains/${encodeURIComponent(brainId)}/change-requests`, { cache: "no-store" },
+    ),
+
+  openChangeRequest: (brainId: string, input: {
+    branchId: string;
+    title: string;
+    description?: string;
+    operationId: string;
+  }) =>
+    authedApi.post<{ changeRequestId: string; status: "open"; sourceCommitId: string; baseTargetCommitId: string; replayed: boolean }>(
+      `/api/brains/${encodeURIComponent(brainId)}/change-requests`, input,
+    ),
+
+  resubmitChangeRequest: async (changeRequestId: string, input: {
+    title: string;
+    description?: string;
+    operationId: string;
+  }) => {
+    type Result =
+      | { status: "open"; changeRequestId: string; sourceCommitId: string; baseTargetCommitId: string; replayed: boolean }
+      | { status: "conflicted"; changeRequestId: string; expectedTargetCommitId: string; currentTargetCommitId: string; replayed: boolean };
+    try {
+      return await authedApi.post<Result>(
+        `/api/change-requests/${encodeURIComponent(changeRequestId)}/resubmit`,
+        input,
+      );
+    } catch (error) {
+      const conflict = collaborationConflict<Extract<Result, { status: "conflicted" }>>(error);
+      if (conflict) return conflict;
+      throw error;
+    }
+  },
+
+  getChangeRequest: (changeRequestId: string) =>
+    authedApi.get<BrainChangeRequestDetail>(
+      `/api/change-requests/${encodeURIComponent(changeRequestId)}`, { cache: "no-store" },
+    ),
+
+  addReviewComment: (changeRequestId: string, input: {
+    nodeId?: string;
+    body: string;
+    operationId: string;
+  }) =>
+    authedApi.post<{ commentId: string; changeRequestId: string; replayed: boolean }>(
+      `/api/change-requests/${encodeURIComponent(changeRequestId)}/comments`, input,
+    ),
+
+  reviewChangeRequest: (changeRequestId: string, decision: "changes_requested" | "rejected", operationId: string) =>
+    authedApi.post<{ changeRequestId: string; status: "changes_requested" | "rejected"; replayed: boolean }>(
+      `/api/change-requests/${encodeURIComponent(changeRequestId)}/review`, { decision, operationId },
+    ),
+
+  mergeChangeRequest: async (changeRequestId: string, operationId: string) => {
+    type Result =
+      | { status: "merged"; changeRequestId: string; commitId: string; replayed: boolean }
+      | { status: "conflicted"; changeRequestId: string; expectedTargetCommitId: string; currentTargetCommitId: string; replayed: boolean };
+    try {
+      return await authedApi.post<Result>(
+        `/api/change-requests/${encodeURIComponent(changeRequestId)}/merge`, { operationId },
+      );
+    } catch (error) {
+      const conflict = collaborationConflict<Extract<Result, { status: "conflicted" }>>(error);
+      if (conflict) return conflict;
+      throw error;
+    }
+  },
 };
 
 // ===========================================================================
