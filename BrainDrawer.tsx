@@ -7,6 +7,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Network, Play, Link2, Activity, GitCommit, Target, MessageSquare, GitBranch, GitPullRequest, GitMerge, FileArchive, BrainCircuit, Star, ChevronDown, Plus, Tag as TagIcon, Code, Download, Laptop, MoreHorizontal, Settings } from "lucide-react";
 import { idb } from "@/lib/db";
 import { loadBrainData } from "@/lib/load-brain-data";
+import { getBrainSyncState, saveBrainSnapshot } from "@/lib/api/brains";
+import { getVerifiedAuthToken } from "@/lib/verified-auth-token";
 import type { BrainDeletionResult } from "@/lib/delete-brain";
 import { triggerHaptic } from "@/lib/device";
 import { trackEvent } from "@/lib/analytics";
@@ -53,6 +55,85 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
   const [reviewNote, setReviewNote] = useState("");
   const [reviewBusy, setReviewBusy] = useState(false);
   const { toast } = useToast();
+  const { user } = useAuth();
+  const [cloudSaving, setCloudSaving] = useState(false);
+  const [cloudSaveError, setCloudSaveError] = useState<string | null>(null);
+  const [cloudSaveStatus, setCloudSaveStatus] = useState<string | null>(null);
+
+  const saveOwnerBrainSnapshot = async () => {
+    const ownerId = user?.uid ?? user?.id ?? null;
+    if (!ownerId || ownerId.startsWith("guest-") || ownerId.startsWith("guest:")) {
+      throw new Error("Sign in with a Supabase account before sharing this Brain.");
+    }
+    const token = await getVerifiedAuthToken(ownerId);
+    const data = await loadBrainData(brainId, ownerId);
+    if (!data || data.brain.id !== brainId) {
+      throw new Error("This Brain could not be loaded from the active account.");
+    }
+    const cloudOwnerId = (data.brain as Brain & { authorId?: string | null }).authorId;
+    if (data.brain.localOwnerId !== ownerId && cloudOwnerId !== ownerId) {
+      throw new Error("Only a Brain owned by the active account can be shared.");
+    }
+    if (data.nodes.some((node) => (node.attachments?.length ?? 0) > 0)) {
+      throw new Error("This Brain contains private file attachments. Secure media sync is not enabled yet, so it cannot be uploaded or shared.");
+    }
+
+    const state = await getBrainSyncState(brainId, token);
+    const localRevision = data.brain.cloudRevision ?? 0;
+    if (state.exists && localRevision !== state.revision) {
+      throw new Error("The cloud Brain has a different or newer revision than this device. Reload and compare the cloud version before sharing; no overwrite was attempted.");
+    }
+    if (!state.exists && localRevision !== 0) {
+      throw new Error("This device has an old cloud revision marker but the server has no matching Brain. Resolve the sync state before sharing.");
+    }
+
+    const result = await saveBrainSnapshot(brainId, {
+      expectedRevision: state.revision,
+      operationId: crypto.randomUUID(),
+      brain: data.brain,
+      nodes: data.nodes,
+    }, token);
+
+    const localBrain: Brain = {
+      ...data.brain,
+      localOwnerId: ownerId,
+      cloudRevision: result.revision,
+    };
+    const localNodes: Node[] = data.nodes.map((node) => ({ ...node, localOwnerId: ownerId }));
+    try {
+      await idb.saveBrainWithNodes(localBrain, localNodes, ownerId);
+    } catch {
+      // The cloud operation is confirmed. If the local cursor cannot be
+      // persisted, the next attempt will fail closed on the revision mismatch.
+      toast({
+        title: "Cloud snapshot saved",
+        description: `Revision ${result.revision} is on the server, but this device could not store its revision marker. Reload before editing or sharing again.`,
+        variant: "destructive",
+      });
+    }
+    setCloudSaveStatus(`Cloud copy saved at revision ${result.revision}. Private attachments are not included.`);
+    setCloudSaveError(null);
+    return result;
+  };
+
+  const handleCloudSave = async () => {
+    if (cloudSaving || saving) return;
+    setCloudSaving(true);
+    setCloudSaveError(null);
+    try {
+      const result = await saveOwnerBrainSnapshot();
+      toast({
+        title: "Brain saved to cloud",
+        description: `Version ${result.revision} is now available for permissioned collaboration. Private attachments were not uploaded.`,
+      });
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : "The Brain could not be saved to cloud storage.";
+      setCloudSaveError(message);
+      toast({ title: "Cloud save blocked", description: message, variant: "destructive" });
+    } finally {
+      setCloudSaving(false);
+    }
+  };
 
   const refresh = async () => {
     setLoading(true);
@@ -217,15 +298,15 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
   })();
 
   const handleGrant = async () => {
-    if (!selectedExpertId || !grantServiceReady || saving) return;
+    if (!selectedExpertId || !grantServiceReady || saving || cloudSaving) return;
     setSaving(true);
+    setCloudSaveError(null);
     try {
-      // The Git repository is initialized by its owner before the first
-      // contributor grant. This is idempotent and never gives the expert
-      // direct access to the main branch for writing.
-      if (selectedPermission === "contribute") {
-        await brainCollaborationApi.initRepository(brainId, crypto.randomUUID());
-      }
+      // Never share a device-only or stale copy. Save a server-authorized,
+      // CAS-protected owner snapshot first, then create the immutable main
+      // repository baseline, then grant only the selected permission.
+      const saved = await saveOwnerBrainSnapshot();
+      await brainCollaborationApi.initRepository(brainId, crypto.randomUUID());
       await brainCollaborationApi.grant(brainId, {
         expertId: selectedExpertId,
         permission: selectedPermission,
@@ -234,14 +315,14 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
       await refresh();
       toast({
         title: "Expert access saved",
-        description: selectedPermission === "contribute"
-          ? "The expert can create an isolated branch and submit a proposal. Your main Brain remains protected."
-          : `The expert has ${selectedPermission} access to this Brain only.`,
+        description: `Cloud revision ${saved.revision} was saved. The expert has ${selectedPermission} access to this Brain only; your main Brain remains owner-controlled.`,
       });
     } catch (reason) {
+      const message = reason instanceof Error ? reason.message : "The server did not confirm the Brain save and access change.";
+      setCloudSaveError(message);
       toast({
         title: "Could not grant access",
-        description: reason instanceof Error ? reason.message : "The server did not confirm the access change.",
+        description: message,
         variant: "destructive",
       });
     } finally {
@@ -286,6 +367,20 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
       </div>
 
       <div className="space-y-3 rounded-xl border p-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h4 className="font-semibold text-sm">Owner-controlled cloud snapshot</h4>
+            <p className="text-xs text-muted-foreground">A verified, revision-checked copy is saved before an expert receives access. Inline attachments stay private and are not synced in this version.</p>
+            {cloudSaveStatus && <p role="status" className="mt-1 text-xs text-muted-foreground">{cloudSaveStatus}</p>}
+            {cloudSaveError && <p role="alert" className="mt-1 text-xs text-destructive">{cloudSaveError}</p>}
+          </div>
+          <Button size="sm" variant="outline" onClick={() => void handleCloudSave()} disabled={cloudSaving || saving}>
+            {cloudSaving ? "Saving…" : "Save to cloud"}
+          </Button>
+        </div>
+      </div>
+
+      <div className="space-y-3 rounded-xl border p-4">
         <div className="flex items-center justify-between gap-2">
           <div>
             <h4 className="font-semibold text-sm">Verified experts</h4>
@@ -326,9 +421,9 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
                 <SelectItem value="review">Review</SelectItem>
               </SelectContent>
             </Select>
-            <Button onClick={() => void handleGrant()} disabled={!grantServiceReady || !selectedExpert || saving || grantedExpertIds.has(selectedExpertId)}>
+            <Button onClick={() => void handleGrant()} disabled={!grantServiceReady || !selectedExpert || saving || cloudSaving || grantedExpertIds.has(selectedExpertId)}>
               <UserPlus className="h-4 w-4 mr-2" />
-              {saving ? "Saving…" : `Grant ${selectedPermission} access`}
+              {saving ? "Saving & granting…" : `Save & grant ${selectedPermission}`}
             </Button>
           </div>
         )}
