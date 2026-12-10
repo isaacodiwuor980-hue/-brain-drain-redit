@@ -140,6 +140,13 @@ async function initRepository() {
   );
 }
 
+async function syncMain(operationId = operation(40)) {
+  return asService<{ result: Record<string, unknown> }>(
+    "SELECT public.brain_collaboration_sync_main_snapshot_v1($1::uuid,$2::text,$3::uuid) AS result",
+    [owner, brainId, operationId],
+  );
+}
+
 async function createContributorBranch(name = "expert/analysis") {
   await grantContributor();
   await initRepository();
@@ -247,6 +254,111 @@ describe("Brain collaboration Git workflow (synthetic PostgreSQL)", () => {
     });
     expect(JSON.stringify(commit.rows[0].snapshot)).not.toContain("attachments");
     expect(JSON.stringify(commit.rows[0].snapshot)).not.toContain("owner-only");
+  });
+
+  it("returns unchanged for the current owner snapshot and replays that exact result", async () => {
+    const initialized = await initRepository();
+    const unchanged = await syncMain(operation(40));
+    expect(unchanged.rows[0].result).toMatchObject({
+      status: "unchanged",
+      brainId,
+      branchId: initialized.rows[0].result.branchId,
+      commitId: initialized.rows[0].result.commitId,
+      conflictedRequests: 0,
+      replayed: false,
+    });
+
+    // Replaying the same operation is stable even if the canonical Brain has
+    // since moved; it must not apply a second sync or conflict new proposals.
+    await asOwner(
+      "UPDATE public.brains SET title='Later owner edit' WHERE id=$1",
+      [brainId],
+    );
+    const replay = await syncMain(operation(40));
+    expect(replay.rows[0].result).toMatchObject({
+      status: "unchanged",
+      commitId: initialized.rows[0].result.commitId,
+      replayed: true,
+    });
+    const main = await asOwner<{ head_commit_id: string }>(
+      "SELECT head_commit_id FROM public.brain_collaboration_branches WHERE brain_id=$1 AND is_main",
+      [brainId],
+    );
+    expect(main.rows[0].head_commit_id).toBe(initialized.rows[0].result.commitId);
+  });
+
+  it("appends an owner main commit and conflicts older proposals after a canonical Brain edit", async () => {
+    await initRepository();
+    const contributorBranch = await createContributorBranch();
+    const branchId = contributorBranch.rows[0].result.branchId as string;
+    const head = contributorBranch.rows[0].result.headCommitId as string;
+    await appendCommit(branchId, head);
+    const request = await openRequest(branchId);
+    const changeRequestId = request.rows[0].result.changeRequestId as string;
+
+    const previousMain = await asOwner<{ id: string; head_commit_id: string }>(
+      "SELECT id, head_commit_id FROM public.brain_collaboration_branches WHERE brain_id=$1 AND is_main",
+      [brainId],
+    );
+    await asOwner(
+      "UPDATE public.brains SET title='Owner revised the Brain', client_metadata=jsonb_set(client_metadata,'{summary}','\"New owner summary\"'::jsonb) WHERE id=$1",
+      [brainId],
+    );
+    await asOwner(
+      "UPDATE public.brain_nodes SET question_text='Owner revised the core question' WHERE id=$1 AND brain_id=$2",
+      [rootNodeId, brainId],
+    );
+
+    const synced = await syncMain(operation(41));
+    expect(synced.rows[0].result).toMatchObject({
+      status: "updated",
+      brainId,
+      branchId: previousMain.rows[0].id,
+      previousCommitId: previousMain.rows[0].head_commit_id,
+      conflictedRequests: 1,
+      replayed: false,
+    });
+
+    const state = await asOwner<{ head_commit_id: string }>(
+      "SELECT head_commit_id FROM public.brain_collaboration_branches WHERE brain_id=$1 AND is_main",
+      [brainId],
+    );
+    expect(state.rows[0].head_commit_id).toBe(synced.rows[0].result.commitId);
+    const [commit, requestState] = await Promise.all([
+      asOwner<{ snapshot: Record<string, unknown> }>(
+        "SELECT snapshot FROM public.brain_collaboration_commits WHERE id=$1::uuid",
+        [synced.rows[0].result.commitId],
+      ),
+      asOwner<{ status: string }>(
+        "SELECT status FROM public.brain_collaboration_change_requests WHERE id=$1::uuid",
+        [changeRequestId],
+      ),
+    ]);
+    expect(commit.rows[0].snapshot).toMatchObject({
+      brain: { title: "Owner revised the Brain", summary: "New owner summary" },
+      nodes: [{ id: rootNodeId, question_text: "Owner revised the core question" }],
+    });
+    expect(requestState.rows[0].status).toBe("conflicted");
+
+    const mainCount = await asOwner<{ count: number }>(
+      "SELECT count(*)::int AS count FROM public.brain_collaboration_commits WHERE branch_id=$1::uuid",
+      [previousMain.rows[0].id],
+    );
+    expect(mainCount.rows[0].count).toBe(2);
+  });
+
+  it("rejects non-owner main synchronization and refuses sync before repository initialization", async () => {
+    await expect(asService(
+      "SELECT public.brain_collaboration_sync_main_snapshot_v1($1::uuid,$2::text,$3::uuid)",
+      [contributor, brainId, operation(42)],
+    )).rejects.toMatchObject({ code: "42501" });
+
+    await expect(syncMain(operation(43))).rejects.toMatchObject({ code: "55000" });
+    const commits = await asOwner<{ count: number }>(
+      "SELECT count(*)::int AS count FROM public.brain_collaboration_commits WHERE brain_id=$1",
+      [brainId],
+    );
+    expect(commits.rows[0].count).toBe(0);
   });
 
   it("requires contribute permission and forks from the current main commit", async () => {
