@@ -1,6 +1,6 @@
 # Feed work progress
 
-> **Historical engineering log:** entries below record work at the time they were written and may describe superseded identity providers, schemas, branches or release decisions. The active application uses Supabase Auth only; verified Supabase UUIDs are the canonical authenticated identity. Firebase SDK/auth is not in the active request path. For current branch status and outstanding release gates, use `PROGRESS.md`, `SUPABASE_AUTH_ONLY_MIGRATION.md` and `RELEASE_STATUS_2026-12-07.md`. Do not execute commands or migrations from a dated entry without re-validating them against the current repository and connected project.
+> **Historical engineering log:** entries below record work at the time they were written and may describe superseded identity providers, schemas, branches or release decisions. The active application uses Supabase Auth only; verified Supabase UUIDs are the canonical authenticated identity. Firebase SDK/auth is not in the active request path. For current branch status and outstanding release gates, use `PROGRESS.md` and `SUPABASE_AUTH_ONLY_MIGRATION.md`. The December 8 release report is a historical snapshot. Do not execute commands or migrations from a dated entry without re-validating them against the current repository and connected project.
 
 ## Coverage repair and database inspection — stopped on access failure
 
