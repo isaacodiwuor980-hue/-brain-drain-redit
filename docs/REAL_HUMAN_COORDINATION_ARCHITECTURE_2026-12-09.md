@@ -195,9 +195,11 @@ The repository contains authenticated routes/client methods and owner UI for cha
 
 **Accept:** independent contributors cannot overwrite each other; rejected/unmerged changes never alter main; requested changes can be resubmitted on the same request; duplicate retries do not create duplicate requests; stale base returns a reviewable conflict; approved merges produce one traceable revision. Verify all of this against the reviewed migration and two real Supabase Auth accounts before release.
 
-### F6 — Expert guidance and inspiration (repository + service gate)
+### F6 — Expert guidance and inspiration (partially implemented; automation remains open)
 
-Provide contextual review prompts, gap detection, alternative suggestions, evidence links and actionable next steps. Keep generated recommendations visibly labelled and user-editable. Reuse existing messaging/notifications.
+The owner review panel now offers structured starters for gaps to investigate, alternative approaches, evidence/source requests and next actions. Reviewers can attach feedback to a specific node in the proposed Brain snapshot; the API and SQL retain the node ID with the comment. Free-form feedback remains available so experts can explain context and inspire new directions. These are human-authored suggestions, not generated expertise claims.
+
+Still open: richer evidence/source objects, explicit uncertainty/provenance fields, contributor-side suggestion triage and any automated gap-detection assistant. Any future AI recommendations must be labelled, editable, source-aware and incapable of committing changes automatically.
 
 **Accept:** suggestions are attached to the relevant Brain/node/request, sources and uncertainty are preserved, and AI output never commits changes automatically.
 
