@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const f = vi.hoisted(() => ({
   listener: null as null | ((event: string, session: unknown) => void),
-  currentSession: null as any,
+  currentSession: null as { access_token: string; user: { id: string } } | null,
   getProfile: vi.fn(),
   patchProfile: vi.fn(),
   toast: vi.fn(),
