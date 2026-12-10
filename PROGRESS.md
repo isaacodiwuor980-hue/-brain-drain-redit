@@ -59,7 +59,7 @@ This checklist records verified repository work and remaining acceptance gates. 
 
 ## Product quality and operations
 
-- [ ] Verify contact and Gmail discovery remains in Settings and absent from the main feed.
+- [x] Verify contact and Gmail discovery remains in Settings and absent from the main feed. Regression tests confirm HomeFeed has no discovery widgets, the Find Friends shortcut routes to Settings, and contact/Gmail matching remains explicitly paused pending a secure cross-account consent and matching service.
 - [ ] Run the full offline-first acceptance pass across IndexedDB-backed edits, account switching, reconnect/retry and data-conflict recovery.
 - [ ] Audit all API routes for schema validation, authentication, rate limits, safe JSON errors, authorization and no-store behavior where sensitive.
 - [ ] Run accessibility, keyboard, responsive-layout and real-browser regression checks on core Home, Stories, Circles, Brain Studio, Settings, messaging and notifications flows.
