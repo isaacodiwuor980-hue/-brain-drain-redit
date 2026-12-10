@@ -200,7 +200,7 @@ describe("owner-scoped Brain snapshot CAS v1 (synthetic PostgreSQL)", () => {
     await save(alice, 0, op(3), brainSnapshot("brain-1"), [nodeSnapshot("brain-1")]);
     await save(alice, 1, op(4), brainSnapshot("brain-1", "Revision two"), [nodeSnapshot("brain-1")]);
 
-    await expect(save(alice, 1, op(5), brainSnapshot("brain-1", "Stale overwrite"), []))
+    await expect(save(alice, 1, op(5), brainSnapshot("brain-1", "Stale overwrite"), [nodeSnapshot("brain-1")]))
       .rejects.toMatchObject({ code: "40001" });
 
     expect((await revision(alice, "brain-1")).rows[0].result.revision).toBe(2);
@@ -210,7 +210,7 @@ describe("owner-scoped Brain snapshot CAS v1 (synthetic PostgreSQL)", () => {
 
   it("prevents another account from updating or learning the private Brain revision", async () => {
     await save(alice, 0, op(6), brainSnapshot("brain-1"), [nodeSnapshot("brain-1")]);
-    await expect(save(bob, 1, op(7), brainSnapshot("brain-1", "Stolen"), []))
+    await expect(save(bob, 1, op(7), brainSnapshot("brain-1", "Stolen"), [nodeSnapshot("brain-1")]))
       .rejects.toMatchObject({ code: "42501" });
     await expect(revision(bob, "brain-1")).rejects.toMatchObject({ code: "42501" });
 
