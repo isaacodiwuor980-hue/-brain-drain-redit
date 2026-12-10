@@ -1,20 +1,9 @@
-/**
- * use-discover.ts — Phase 3 (Topic Suggestions) + Phase 4 (Username Search)
- */
+/** Server-authoritative Following relationships and public username search. */
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { getVerifiedAuthToken } from "@/lib/verified-auth-token";
 import { useAuth } from "@/components/auth/AuthContext";
 import { env } from "@/lib/env";
-
-export interface SuggestedUser {
-  id: string;
-  username: string;
-  displayName: string;
-  avatarUrl: string | null;
-  followerCount: number;
-  overlap: number;
-}
 
 export interface UserSearchResult {
   id: string;
@@ -27,51 +16,6 @@ export interface UserSearchResult {
 function isGuest(user: { id?: string; uid?: string } | null | undefined): boolean {
   const id = user?.uid ?? user?.id;
   return !id || id.startsWith("guest-") || id.startsWith("guest:");
-}
-
-/** Phase 3 — users who follow the same topics, ranked by overlap. */
-export function useDiscoverByTopics(limit = 20) {
-  const { user } = useAuth();
-  const ownerId = user?.uid ?? user?.id ?? null;
-  const guest = isGuest(user);
-  return useQuery<SuggestedUser[]>({
-    queryKey: ["discover", "by-topics", limit, ownerId ?? "signed-out"],
-    queryFn: async () => {
-      if (guest) return [];
-      const token = await getVerifiedAuthToken(ownerId);
-      const res = await fetch(`/api/discover/by-topics?limit=${limit}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) return [];
-      const data = await res.json();
-      return data.suggestions ?? [];
-    },
-    staleTime: 30 * 1000,
-    gcTime: 5 * 60 * 1000,
-    enabled: !guest,
-  });
-}
-
-/** Current user's follower count (gates the PeopleYouMayKnow widget). */
-export function useFollowerCount() {
-  const { user } = useAuth();
-  const ownerId = user?.uid ?? user?.id ?? null;
-  const guest = isGuest(user);
-  return useQuery<number>({
-    queryKey: ["discover", "follower-count", ownerId ?? "signed-out"],
-    queryFn: async () => {
-      if (guest) return 0;
-      const token = await getVerifiedAuthToken(ownerId);
-      const res = await fetch("/api/discover/follower-count", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) return 0;
-      const data = await res.json();
-      return data.followerCount ?? 0;
-    },
-    staleTime: 60 * 1000,
-    enabled: !guest,
-  });
 }
 
 /** Server-owned, desired-state follow mutation shared by follow/unfollow UI. */
@@ -111,13 +55,14 @@ function useSetFollowState(following: boolean) {
       queryClient.invalidateQueries({ queryKey: ["user-search"] });
       queryClient.invalidateQueries({ queryKey: ["following"] });
     },
-  });  return {
+  });
+  return {
     ...mutation,
     isFeatureEnabled: env.apiEnabled && env.features.followingFeed,
   };
 }
 
-/** Follow a user. Invalidates discover and feed queries on success. */
+/** Follow a user. Uses the server-authoritative desired-state RPC. */
 export function useFollowUser() {
   return useSetFollowState(true);
 }

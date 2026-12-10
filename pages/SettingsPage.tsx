@@ -212,7 +212,7 @@ export function SettingsPage() {
       id: "discovery",
       title: "Discover people",
       icon: Users,
-      description: "Find people through shared Circles and declared profile interests."
+      description: "Circle-based people suggestions will appear here after shared membership and visibility checks are available."
     },
     {
       id: "privacy",
