@@ -550,7 +550,7 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
                   ["Evidence or source", "Evidence or source needed: "],
                   ["Next action", "Suggested next action: "],
                 ].map(([label, prefix]) => (
-                  <Button key={label} type="button" size="xs" variant="outline" disabled={reviewBusy}
+                  <Button key={label} type="button" size="sm" variant="outline" disabled={reviewBusy}
                     onClick={() => setReviewNote((current) => current ? `${current.trimEnd()}\n\n${prefix}` : prefix)}>
                     {label}
                   </Button>
