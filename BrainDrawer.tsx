@@ -24,7 +24,7 @@ import { BrainChatRuntime } from "./runtime/BrainChatRuntime";
 import { BranchManagerSidebar } from "./BranchManagerSidebar";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator, DropdownMenuLabel } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SelectGroup } from "@/components/ui/select";
@@ -192,17 +192,6 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    setError(null);
-    setGrantError(null);
-    setExperts([]);
-    setGrants([]);
-    setChangeRequests([]);
-    setSelectedExpertId("");
-    setSelectedChangeRequestId("");
-    setSelectedChangeRequest(null);
-    setGrantServiceReady(false);
-    setChangeRequestServiceReady(false);
     Promise.allSettled([
       expertsApi.list(),
       brainCollaborationApi.listGrants(brainId),
