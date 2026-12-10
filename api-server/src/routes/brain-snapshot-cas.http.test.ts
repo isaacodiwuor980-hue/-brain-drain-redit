@@ -9,10 +9,14 @@ const mock = vi.hoisted(() => ({
   getOne: vi.fn(),
   configured: vi.fn(() => true),
   serverFeature: vi.fn(),
+  sourceGate: true,
 }));
 
 vi.mock("../lib/config", () => ({
   config: { features: { brainSnapshotCasEnabled: true } },
+}));
+vi.mock("../lib/content-release-gates", () => ({
+  CONTENT_RELEASE_GATES: { brainSnapshotCas: mock.sourceGate },
 }));
 vi.mock("../lib/supabase", () => ({
   SupabaseError: class SupabaseError extends Error {
@@ -68,6 +72,7 @@ beforeEach(() => {
   mock.getOne.mockReset();
   mock.configured.mockReturnValue(true);
   mock.serverFeature.mockReset();
+  mock.sourceGate = true;
 });
 
 const brain = {
@@ -105,6 +110,29 @@ const payload = {
 };
 
 describe("owner Brain snapshot CAS HTTP boundary", () => {
+  it("cannot be enabled by environment or database flags without source approval", async () => {
+    mock.sourceGate = false;
+    mock.getOne.mockResolvedValueOnce({ enabled: true });
+    const response = await fetch(`${base}/api/brains/brain-1/sync-state`, {
+      headers: { authorization: "Bearer valid" },
+    });
+    expect(response.status).toBe(404);
+    expect(mock.serverFeature).not.toHaveBeenCalled();
+    expect(mock.getOne).not.toHaveBeenCalled();
+    expect(mock.rpc).not.toHaveBeenCalled();
+  });
+
+  it("does not use the CAS detail projection while source approval is off", async () => {
+    mock.sourceGate = false;
+    mock.rpc.mockResolvedValue(null);
+    const response = await fetch(`${base}/api/brains/brain-1`, {
+      headers: { authorization: "Bearer valid" },
+    });
+    expect(response.status).toBe(404);
+    expect(mock.getOne).not.toHaveBeenCalled();
+    expect(mock.rpc.mock.calls.some(([name]) => name === "read_brain_detail_v3")).toBe(false);
+  });
+
   it("reads only the authenticated owner's current revision through the server feature gate", async () => {
     mock.rpc.mockResolvedValueOnce({ exists: true, brainId: "brain-1", revision: 3 });
     const response = await fetch(`${base}/api/brains/brain-1/sync-state`, {
