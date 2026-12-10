@@ -1,4 +1,4 @@
-export interface TsrgModerationStateRow {
+export interface TsrgDampingStateRow {
   post_id: string;
   brigade_damping: number;
   brigade_until: string | null;
@@ -7,20 +7,20 @@ export interface TsrgModerationStateRow {
 }
 
 /**
- * Build moderation state only when every candidate has exactly one valid row.
+ * Build damping state only when every candidate has exactly one valid row.
  * Missing state is not evidence that a post is clean: callers must fall back
  * to chronological ordering instead of silently assigning damping=1.
  */
-export function indexCompleteTsrgModerationState(
+export function indexCompleteTsrgDampingState(
   candidateIds: readonly string[],
-  rows: readonly TsrgModerationStateRow[],
-): Map<string, TsrgModerationStateRow> {
+  rows: readonly TsrgDampingStateRow[],
+): Map<string, TsrgDampingStateRow> {
   const expected = new Set(candidateIds);
   if (expected.size !== candidateIds.length || rows.length !== expected.size) {
-    throw new RangeError("Incomplete TSRG moderation state");
+    throw new RangeError("Incomplete TSRG damping state");
   }
 
-  const indexed = new Map<string, TsrgModerationStateRow>();
+  const indexed = new Map<string, TsrgDampingStateRow>();
   for (const row of rows) {
     if (
       !row ||
@@ -38,13 +38,13 @@ export function indexCompleteTsrgModerationState(
       (row.ring_until !== null &&
         (typeof row.ring_until !== "string" || !Number.isFinite(Date.parse(row.ring_until))))
     ) {
-      throw new RangeError("Invalid TSRG moderation state");
+      throw new RangeError("Invalid TSRG damping state");
     }
     indexed.set(row.post_id, row);
   }
 
   if (indexed.size !== expected.size) {
-    throw new RangeError("Incomplete TSRG moderation state");
+    throw new RangeError("Incomplete TSRG damping state");
   }
   return indexed;
 }

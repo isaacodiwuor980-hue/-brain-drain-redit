@@ -66,6 +66,24 @@ function targetFeatureGate(targetType: "post" | "comment") {
   };
 }
 
+/**
+ * Weighted tiers belong to original posts only. Comment votes are binary and
+ * must use a separate endpoint/storage contract; never forward comment targets
+ * to the generic weighted-vote RPC.
+ */
+function postOnlyWeightedVoteGate(targetType: "post" | "comment") {
+  return (_req: Request, res: Response, next: NextFunction) => {
+    if (targetType === "comment") {
+      res.status(409).json({
+        error: "Comment votes are binary and cannot use the weighted vote endpoint.",
+        code: "COMMENT_VOTES_BINARY_ONLY",
+      });
+      return;
+    }
+    next();
+  };
+}
+
 function parseVoteState(value: unknown, expectedType: "post" | "comment", expectedId: string): VoteState | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const row = value as Record<string, unknown>;
@@ -233,6 +251,7 @@ for (const targetType of ["post", "comment"] as const) {
     requireServerFeature("weighted_votes_v2"),
     requireAuth,
     requireMappedIdentity,
+    postOnlyWeightedVoteGate(targetType),
     (req, res) => {
       req.params.targetType = targetType;
       void readOwnVote(req, res);
@@ -249,6 +268,7 @@ for (const targetType of ["post", "comment"] as const) {
     requireAuth,
     requireRecentAuthentication,
     requireMappedIdentity,
+    postOnlyWeightedVoteGate(targetType),
     (req, res) => {
       req.params.targetType = targetType;
       void writeOwnVote(req, res);
