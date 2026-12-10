@@ -9,6 +9,7 @@ import type { Server } from "node:http";
 // Supabase roles, concurrent sessions, browser caching, or production identity.
 const fixture=vi.hoisted(()=>({getOne:vi.fn(),rpc:vi.fn(),isConfigured:vi.fn(()=>true)}));
 vi.mock("../lib/supabase",()=>({supabase:fixture}));
+vi.mock("../lib/content-release-gates",()=>({CONTENT_RELEASE_GATES:{feedInterestTracking:true}}));
 vi.mock("../middleware/auth",()=>({requireAuth(req:express.Request,res:express.Response,next:express.NextFunction){
   const token=req.headers.authorization;
   if(token!=="Bearer synthetic-alice" && token!=="Bearer synthetic-bob") {res.status(401).json({error:"Authentication required"});return;}
