@@ -384,7 +384,10 @@ BEGIN
     SELECT * INTO v_commit FROM public.brain_collaboration_commits WHERE id = v_branch.head_commit_id;
     v_result := jsonb_build_object('branchId', v_branch.id, 'commitId', v_commit.id, 'replayed', true);
   ELSE
-    v_snapshot := public.brain_collaboration_snapshot_live_v1(p_brain_id);
+    v_snapshot := public.brain_collaboration_validate_snapshot_v1(
+      p_brain_id,
+      public.brain_collaboration_snapshot_live_v1(p_brain_id)
+    );
     INSERT INTO public.brain_collaboration_branches (
       brain_id, owner_id, created_by, name, is_main, state
     ) VALUES (p_brain_id, p_actor_id, p_actor_id, 'main', true, 'active')
