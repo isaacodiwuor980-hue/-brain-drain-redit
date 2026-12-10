@@ -122,6 +122,26 @@ describe("local Story expiry cleanup", () => {
     );
   });
 
+  it("expires and purges a Story while the feed remains open", async () => {
+    const nearExpiry = { ...activeAlice, expiresAt: NOW + 25 };
+    mock.getAll.mockResolvedValue([nearExpiry]);
+
+    await mount("alice");
+    expect(result.stories.map((story) => story.id)).toEqual(["active-alice"]);
+    expect(mock.deleteAll).not.toHaveBeenCalled();
+
+    // The expiry timer was calculated against the controlled clock. Restore
+    // real time so the scheduled refresh observes that the deadline passed.
+    vi.spyOn(Date, "now").mockRestore();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    });
+
+    expect(mock.getAll).toHaveBeenCalledTimes(2);
+    expect(mock.deleteAll).toHaveBeenCalledWith("stories", ["active-alice"]);
+    expect(result.stories).toEqual([]);
+  });
+
   it("still cleans expired records without exposing any Story while signed out", async () => {
     await mount();
 
