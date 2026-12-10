@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { Story } from "@/lib/types";
 import { idb } from "@/lib/db";
 import { expiredStoryIds, storiesForOwner } from "@/lib/story-owner-scope";
@@ -32,7 +32,10 @@ export function useStories(ownerId?: string) {
 
   // Do not render the prior account's data during a switch. Public shared
   // Stories are still scoped to the session that requested the latest list.
-  const stories = state.ownerId === activeOwner ? state.items : [];
+  const stories = useMemo(
+    () => state.ownerId === activeOwner ? state.items : [],
+    [state.ownerId, state.items, activeOwner],
+  );
 
   const loadStories = useCallback(async () => {
     const requestedOwner = activeOwner;
