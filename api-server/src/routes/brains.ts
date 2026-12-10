@@ -1,6 +1,7 @@
 import { Router, type IRouter, type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
 import { config } from "../lib/config";
+import { config } from "../lib/config";
 import { supabase, SupabaseError } from "../lib/supabase";
 import { optionalAuth, requireAuth } from "../middleware/auth";
 import { requireRecentAuthentication } from "../middleware/recent-auth";
@@ -130,6 +131,7 @@ interface BrainRow {
   repo_status: string | null;
   active_branch: string | null;
   created_at: string;
+  client_metadata?: unknown;
 }
 
 interface BrainNodeRow {
@@ -142,9 +144,46 @@ interface BrainNodeRow {
   if_true_node_id: string | null;
   if_false_node_id: string | null;
   attachments: unknown;
+  position?: unknown;
+  client_metadata?: unknown;
 }
 
-function toClientBrain(row: BrainRow) {
+function jsonRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+function stringArray(value: unknown): string[] | undefined {
+  return Array.isArray(value) && value.every(item => typeof item === "string")
+    ? value as string[]
+    : undefined;
+}
+
+function toClientBrain(row: BrainRow & { client_metadata?: unknown }, cloudRevision?: number) {
+  const metadata = jsonRecord(row.client_metadata) ?? {};
+  const brainType = ["knowledge", "method", "project", "decision"].includes(String(metadata.brain_type))
+    ? metadata.brain_type
+    : undefined;
+  const sourceRefs = Array.isArray(metadata.source_refs)
+    ? metadata.source_refs.filter((item): item is { type: "post" | "brain" | "url"; id: string; label?: string } => {
+        const value = jsonRecord(item);
+        return Boolean(value &&
+          ["post", "brain", "url"].includes(String(value.type)) &&
+          typeof value.id === "string" &&
+          (value.label === undefined || typeof value.label === "string"));
+      })
+    : undefined;
+  const contributors = Array.isArray(metadata.contributors)
+    ? metadata.contributors.filter((item): item is { name: string; role?: string } => {
+        const value = jsonRecord(item);
+        return Boolean(value && typeof value.name === "string" &&
+          (value.role === undefined || typeof value.role === "string"));
+      })
+    : undefined;
+  const summary = typeof metadata.summary === "string" ? metadata.summary : undefined;
+  const tags = stringArray(metadata.tags);
+  const relatedBrainIds = stringArray(metadata.related_brain_ids);
   return {
     id: row.id,
     authorId: row.author_id,
@@ -158,10 +197,21 @@ function toClientBrain(row: BrainRow) {
     createdAt: new Date(row.created_at).getTime(),
     created_at: new Date(row.created_at).getTime(),
     isPublic: row.is_public,
+    ...(brainType ? { brain_type: brainType } : {}),
+    ...(summary !== undefined ? { summary } : {}),
+    ...(tags ? { tags } : {}),
+    ...(relatedBrainIds ? { related_brain_ids: relatedBrainIds } : {}),
+    ...(sourceRefs ? { source_refs: sourceRefs } : {}),
+    ...(contributors ? { contributors } : {}),
+    ...(cloudRevision !== undefined ? { cloudRevision } : {}),
   };
 }
 
-function toClientNode(row: BrainNodeRow) {
+function toClientNode(row: BrainNodeRow & { position?: unknown; client_metadata?: unknown }) {
+  const metadata = jsonRecord(row.client_metadata) ?? {};
+  const position = jsonRecord(row.position);
+  const skillRef = jsonRecord(metadata.skillRef);
+  const habitNote = jsonRecord(metadata.habitNote);
   return {
     id: row.id,
     brain_id: row.brain_id,
@@ -172,6 +222,11 @@ function toClientNode(row: BrainNodeRow) {
     if_true_node_id: row.if_true_node_id ?? null,
     if_false_node_id: row.if_false_node_id ?? null,
     attachments: Array.isArray(row.attachments) ? row.attachments : [],
+    ...(position ? { position } : {}),
+    ...(typeof metadata.branch_id === "string" ? { branch_id: metadata.branch_id } : {}),
+    ...(typeof metadata.forked_from_node_id === "string" ? { forked_from_node_id: metadata.forked_from_node_id } : {}),
+    ...(skillRef ? { skillRef } : {}),
+    ...(habitNote ? { habitNote } : {}),
   };
 }
 
@@ -246,6 +301,44 @@ router.get("/brains/:id", (_req, res, next) => { res.setHeader("Cache-Control", 
     return;
   }
   try {
+    // After the CAS feature is explicitly enabled, use its matching detail
+    // projection so rich metadata and the confirmed cloud revision survive
+    // reload. The database function repeats the public/owner predicate.
+    if (config.features.brainSnapshotCasEnabled) {
+      const flag = await supabase.getOne<{ enabled: boolean }>("server_feature_flags", {
+        select: "enabled",
+        filters: { name: "eq.brain_snapshot_cas_v1" },
+      });
+      if (flag?.enabled === true) {
+        let mappedOwner: string | null = null;
+        if (req.auth) {
+          try { mappedOwner = await lookupMappedIdentity(req.auth.uid); }
+          catch { res.status(503).json({ error: "Identity service unavailable" }); return; }
+        }
+        type DetailV3 = {
+          brain: BrainRow & { client_metadata?: unknown };
+          nodes: Array<BrainNodeRow & { position?: unknown; client_metadata?: unknown }>;
+          sync: { revision: number };
+        };
+        const versioned = await supabase.rpc<DetailV3 | null>("read_brain_detail_v3", {
+          p_id: id,
+          p_uid: mappedOwner,
+        });
+        if (!versioned) { res.status(404).json({ error: "Brain not found" }); return; }
+        if (!versioned.brain || !Array.isArray(versioned.nodes) ||
+            !versioned.sync || !Number.isSafeInteger(versioned.sync.revision) ||
+            versioned.sync.revision < 0) {
+          res.status(502).json({ error: "Brain unavailable" }); return;
+        }
+        res.json({
+          brain: toClientBrain(versioned.brain, versioned.sync.revision),
+          nodes: versioned.nodes.map(toClientNode),
+          source: "supabase",
+        });
+        return;
+      }
+    }
+
     // One SQL statement returns an authorized brain and its nodes from the
     // same snapshot; separate service-role reads could cross a privacy change.
     type Detail = { brain: BrainRow; nodes: BrainNodeRow[] };
