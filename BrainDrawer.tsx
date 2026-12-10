@@ -8,6 +8,7 @@ import { Network, Play, Link2, Activity, GitCommit, Target, MessageSquare, GitBr
 import { idb } from "@/lib/db";
 import { loadBrainData } from "@/lib/load-brain-data";
 import { getBrainSyncState, saveBrainSnapshot } from "@/lib/api/brains";
+import { isBrainCollaborationAvailable } from "@/lib/brain-collaboration-release";
 import { getVerifiedAuthToken } from "@/lib/verified-auth-token";
 import type { BrainDeletionResult } from "@/lib/delete-brain";
 import { triggerHaptic } from "@/lib/device";
@@ -50,6 +51,7 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
   const [grantError, setGrantError] = useState<string | null>(null);
   const [changeRequests, setChangeRequests] = useState<BrainChangeRequest[]>([]);
   const [changeRequestServiceReady, setChangeRequestServiceReady] = useState(false);
+  const brainCollaborationReady = isBrainCollaborationAvailable(grantServiceReady, changeRequestServiceReady, loading);
   const [selectedChangeRequestId, setSelectedChangeRequestId] = useState("");
   const [selectedChangeRequest, setSelectedChangeRequest] = useState<BrainChangeRequestDetail | null>(null);
   const [reviewNote, setReviewNote] = useState("");
@@ -118,6 +120,10 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
   };
 
   const handleCloudSave = async () => {
+    if (!brainCollaborationReady) {
+      setCloudSaveError("Cloud snapshots and expert collaboration are disabled on this server. This Brain remains local; no cloud copy or access grant was created.");
+      return;
+    }
     if (cloudSaving || saving) return;
     setCloudSaving(true);
     setCloudSaveError(null);
@@ -145,6 +151,7 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
     setLoading(true);
     setError(null);
     setGrantError(null);
+    setSelectedChangeRequest(null);
     const [directoryResult, grantsResult, requestsResult] = await Promise.allSettled([
       expertsApi.list(),
       brainCollaborationApi.listGrants(brainId),
@@ -165,6 +172,7 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
       setGrants(grantsResult.value.grants);
       setGrantServiceReady(true);
     } else {
+      setGrants([]);
       setGrantServiceReady(false);
       setGrantError("Shared Brain access is not enabled on the connected server yet. No access has been granted.");
     }
@@ -173,6 +181,8 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
       setChangeRequestServiceReady(true);
     } else {
       setChangeRequests([]);
+      setSelectedChangeRequest(null);
+      setSelectedChangeRequestId("");
       setChangeRequestServiceReady(false);
     }
     setLoading(false);
@@ -180,6 +190,17 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
 
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
+    setError(null);
+    setGrantError(null);
+    setExperts([]);
+    setGrants([]);
+    setChangeRequests([]);
+    setSelectedExpertId("");
+    setSelectedChangeRequestId("");
+    setSelectedChangeRequest(null);
+    setGrantServiceReady(false);
+    setChangeRequestServiceReady(false);
     Promise.allSettled([
       expertsApi.list(),
       brainCollaborationApi.listGrants(brainId),
@@ -201,6 +222,7 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
         setGrants(grantsResult.value.grants);
         setGrantServiceReady(true);
       } else {
+        setGrants([]);
         setGrantServiceReady(false);
         setGrantError("Shared Brain access is not enabled on the connected server yet. No access has been granted.");
       }
@@ -209,6 +231,8 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
         setChangeRequestServiceReady(true);
       } else {
         setChangeRequests([]);
+        setSelectedChangeRequest(null);
+        setSelectedChangeRequestId("");
         setChangeRequestServiceReady(false);
       }
       setLoading(false);
@@ -217,16 +241,16 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
   }, [brainId]);
 
   useEffect(() => {
-    if (!selectedChangeRequestId || !grantServiceReady) return;
+    if (!selectedChangeRequestId || !brainCollaborationReady) return;
     let active = true;
     void brainCollaborationApi.getChangeRequest(selectedChangeRequestId)
       .then(detail => { if (active) setSelectedChangeRequest(detail); })
       .catch(() => { if (active) setSelectedChangeRequest(null); });
     return () => { active = false; };
-  }, [selectedChangeRequestId, grantServiceReady]);
+  }, [selectedChangeRequestId, brainCollaborationReady]);
 
   const handleReviewComment = async () => {
-    if (!selectedChangeRequestId || !reviewNote.trim() || reviewBusy) return;
+    if (!brainCollaborationReady || !selectedChangeRequestId || !reviewNote.trim() || reviewBusy) return;
     setReviewBusy(true);
     try {
       await brainCollaborationApi.addReviewComment(selectedChangeRequestId, {
@@ -247,7 +271,7 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
   };
 
   const handleChangeRequestDecision = async (decision: "changes_requested" | "rejected") => {
-    if (!selectedChangeRequestId || reviewBusy) return;
+    if (!brainCollaborationReady || !selectedChangeRequestId || reviewBusy) return;
     setReviewBusy(true);
     try {
       await brainCollaborationApi.reviewChangeRequest(selectedChangeRequestId, decision, crypto.randomUUID());
@@ -263,7 +287,7 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
   };
 
   const handleMergeChangeRequest = async () => {
-    if (!selectedChangeRequestId || reviewBusy) return;
+    if (!brainCollaborationReady || !selectedChangeRequestId || reviewBusy) return;
     setReviewBusy(true);
     try {
       const result = await brainCollaborationApi.mergeChangeRequest(selectedChangeRequestId, crypto.randomUUID());
@@ -282,7 +306,7 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
     }
   };
 
-  const visibleSelectedChangeRequest = grantServiceReady && selectedChangeRequest?.request.id === selectedChangeRequestId
+  const visibleSelectedChangeRequest = brainCollaborationReady && selectedChangeRequest?.request.id === selectedChangeRequestId
     ? selectedChangeRequest
     : null;
 
@@ -306,7 +330,7 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
   })();
 
   const handleGrant = async () => {
-    if (!selectedExpertId || !grantServiceReady || saving || cloudSaving) return;
+    if (!selectedExpertId || !brainCollaborationReady || saving || cloudSaving) return;
     setSaving(true);
     setCloudSaveError(null);
     try {
@@ -342,7 +366,7 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
   };
 
   const handleRevoke = async (grant: BrainAccessGrant) => {
-    if (!grantServiceReady || saving || grant.status !== "active") return;
+    if (!grantServiceReady || loading || saving || grant.status !== "active") return;
     setSaving(true);
     try {
       await brainCollaborationApi.revoke(brainId, grant.id, crypto.randomUUID());
@@ -381,12 +405,15 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <h4 className="font-semibold text-sm">Owner-controlled cloud snapshot</h4>
-            <p className="text-xs text-muted-foreground">A verified, revision-checked copy is saved before an expert receives access. Inline attachments stay private and are not synced in this version.</p>
+            <p className="text-xs text-muted-foreground">{brainCollaborationReady
+              ? "A verified, revision-checked copy is saved before an expert receives access. Inline attachments stay private and are not synced in this version."
+              : "Cloud snapshots and expert access are paused on this server. This Brain stays local to this device; no cloud upload or access grant is made."
+            }</p>
             {cloudSaveStatus && <p role="status" className="mt-1 text-xs text-muted-foreground">{cloudSaveStatus}</p>}
             {cloudSaveError && <p role="alert" className="mt-1 text-xs text-destructive">{cloudSaveError}</p>}
           </div>
-          <Button size="sm" variant="outline" onClick={() => void handleCloudSave()} disabled={cloudSaving || saving}>
-            {cloudSaving ? "Saving…" : "Save to cloud"}
+          <Button size="sm" variant="outline" onClick={() => void handleCloudSave()} disabled={!brainCollaborationReady || cloudSaving || saving}>
+            {cloudSaving ? "Saving…" : brainCollaborationReady ? "Save to cloud" : "Cloud save paused"}
           </Button>
         </div>
       </div>
@@ -432,7 +459,7 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
                 <SelectItem value="review">Review</SelectItem>
               </SelectContent>
             </Select>
-            <Button onClick={() => void handleGrant()} disabled={!grantServiceReady || !selectedExpert || saving || cloudSaving || grantedExpertIds.has(selectedExpertId)}>
+            <Button onClick={() => void handleGrant()} disabled={!brainCollaborationReady || !selectedExpert || saving || cloudSaving || grantedExpertIds.has(selectedExpertId)}>
               <UserPlus className="h-4 w-4 mr-2" />
               {saving ? "Saving & granting…" : `Save & grant ${selectedPermission}`}
             </Button>
@@ -485,7 +512,7 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
             <h4 className="font-semibold text-sm">Proposed Brain improvements</h4>
             <p className="text-xs text-muted-foreground">Review contributor branches, compare snapshots and decide what enters main.</p>
           </div>
-          <Button size="sm" variant="outline" disabled={loading || !changeRequestServiceReady} onClick={() => void refresh()}>
+          <Button size="sm" variant="outline" disabled={loading} onClick={() => void refresh()}>
             Refresh proposals
           </Button>
         </div>
