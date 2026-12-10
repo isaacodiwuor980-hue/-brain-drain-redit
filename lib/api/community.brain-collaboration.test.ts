@@ -92,6 +92,21 @@ describe("Brain collaboration client conflict normalization", () => {
     )).resolves.toEqual(conflict);
   });
 
+  it("sends expert feedback with its selected Brain node context", async () => {
+    const result = { commentId: "40000000-0000-4000-8000-000000000001", changeRequestId: "30000000-0000-4000-8000-000000000004", replayed: false };
+    mocks.post.mockResolvedValueOnce(result);
+    await expect(brainCollaborationApi.addReviewComment(result.changeRequestId, {
+      nodeId: "node-42",
+      body: "Evidence is missing for this decision.",
+      operationId: "20000000-0000-4000-8000-000000000005",
+    })).resolves.toEqual(result);
+    expect(mocks.post).toHaveBeenCalledWith(
+      "/api/change-requests/30000000-0000-4000-8000-000000000004/comments",
+      expect.objectContaining({ nodeId: "node-42", body: "Evidence is missing for this decision." }),
+      expect.objectContaining({ headers: { Authorization: "Bearer synthetic-supabase-token" } }),
+    );
+  });
+
   it("does not swallow authorization or validation failures", async () => {
     const forbidden = new ApiError("Access revoked", 403, { code: "BRAIN_COLLABORATION_FORBIDDEN" });
     mocks.post.mockRejectedValueOnce(forbidden);
