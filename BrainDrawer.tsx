@@ -755,13 +755,8 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
   const handleToggleVisibility = async () => {
     triggerHaptic("selection");
     if (!brain) return;
-    // Product spec: "Publishing must be deliberate. The user should be able
-    // to review the content and visibility before confirming."
-    // The AlertDialog already shows a confirmation prompt. Here we just
-    // toggle the repo_status. Only the brain itself is published — NOT
-    // every private note, linked item, or related brain. The brain's
-    // nodes ARE part of the brain (they're the decision tree), so they
-    // go with it. Private notes/linked items are separate entities.
+    // This changes only a local-library marker. It never uploads or publishes
+    // the Brain; portable export is handled by the separately confirmed Share Link flow.
     const updatedBrain = {
       ...brain,
       repo_status: brain.repo_status === 'public_repo' ? 'private' as const : 'public_repo' as const
@@ -1498,7 +1493,7 @@ function ConnectionsTab({ brain, onUpdated }: { brain: Brain; onUpdated?: () => 
               <div key={b.id} className="flex items-center justify-between p-2 border border-border/50 rounded-lg bg-card">
                 <div className="min-w-0">
                   <p className="text-sm font-medium truncate">{b.title}</p>
-                  <p className="text-[10px] text-muted-foreground">{b.brain_type ?? "brain"} · {b.repo_status === "public_repo" ? "Published" : "Private"}</p>
+                  <p className="text-[10px] text-muted-foreground">{b.brain_type ?? "brain"} · {getLocalBrainStatusLabel(b.repo_status)}</p>
                 </div>
                 <Button variant="ghost" size="sm" className="text-xs text-muted-foreground hover:text-destructive shrink-0" onClick={() => void handleUnlinkBrain(b.id)}>
                   Unlink
