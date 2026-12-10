@@ -15,7 +15,7 @@
 -- used below to preserve Brain/Node metadata. Private attachments are not
 -- copied into repository snapshots.
 
-DO $
+DO $$
 BEGIN
   IF to_regclass('public.brains') IS NULL
     OR to_regclass('public.brain_nodes') IS NULL
