@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
-import { GitBranch, GitCommit, Plus, Trash2, Search, MoreHorizontal, Edit2, Shield, GitMerge, GitCompare, User, Clock, Tag } from "lucide-react";
+import { GitBranch, Plus, Trash2, Search, MoreHorizontal, Edit2, Shield, GitMerge, GitCompare, Clock, Tag } from "lucide-react";
 import { Branch } from "@/lib/types";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -19,10 +19,11 @@ interface BranchManagerSidebarProps {
   branches: Branch[];
   activeBranch: string;
   onSwitchBranch: (branchId: string) => void;
-  onCreateBranch: (name: string) => void;
-  onDeleteBranch: (branchId: string) => void;
+  onCreateBranch: (name: string) => Promise<void> | void;
+  onDeleteBranch: (branchId: string) => Promise<void> | void;
+  onRenameBranch: (branchId: string, name: string) => Promise<void> | void;
   /** Task 10: create a tag on a branch. */
-  onCreateTag?: (branchId: string, tag: string) => void;
+  onCreateTag?: (branchId: string, tag: string) => Promise<void> | void;
 }
 
 export function BranchManagerSidebar({
@@ -33,6 +34,7 @@ export function BranchManagerSidebar({
   onSwitchBranch,
   onCreateBranch,
   onDeleteBranch,
+  onRenameBranch,
   onCreateTag,
 }: BranchManagerSidebarProps) {
   const [newBranchName, setNewBranchName] = useState("");
@@ -43,18 +45,22 @@ export function BranchManagerSidebar({
   const [tagValue, setTagValue] = useState("");
   const { toast } = useToast();
 
-  const handleCreate = () => {
+  const handleCreate = async () => {
     if (!newBranchName.trim()) {
       toast({ title: "Error", description: "Branch name cannot be empty.", variant: "destructive" });
       return;
     }
-    onCreateBranch(newBranchName);
-    setNewBranchName("");
-    setIsCreating(false);
-    toast({ title: "Branch Created", description: `Created new branch: ${newBranchName}` });
+    try {
+      await onCreateBranch(newBranchName);
+      setNewBranchName("");
+      setIsCreating(false);
+      toast({ title: "Branch Created", description: `Created local branch: ${newBranchName.trim()}` });
+    } catch (error) {
+      toast({ title: "Couldn't create branch", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+    }
   };
 
-  const handleDelete = (branch: Branch) => {
+  const handleDelete = async (branch: Branch) => {
     if (branch.name === activeBranch) {
       toast({ title: "Error", description: "Cannot delete the active branch.", variant: "destructive" });
       return;
@@ -63,17 +69,34 @@ export function BranchManagerSidebar({
       toast({ title: "Error", description: "Cannot delete the main branch.", variant: "destructive" });
       return;
     }
-    onDeleteBranch(branch.id);
-    toast({ title: "Branch Deleted", description: `Deleted branch: ${branch.name}` });
+    try {
+      await onDeleteBranch(branch.id);
+      toast({ title: "Branch Deleted", description: `Deleted local branch: ${branch.name}` });
+    } catch (error) {
+      toast({ title: "Couldn't delete branch", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+    }
+  };
+
+  const handleRename = async (branch: Branch, name: string) => {
+    try {
+      await onRenameBranch(branch.id, name);
+      toast({ title: "Branch renamed", description: `Renamed local branch to ${name.trim()}.` });
+    } catch (error) {
+      toast({ title: "Couldn't rename branch", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+    }
   };
 
   // Task 10: create a tag on a branch.
-  const handleCreateTag = () => {
+  const handleCreateTag = async () => {
     if (!tagBranch || !tagValue.trim() || !onCreateTag) return;
-    onCreateTag(tagBranch.id, tagValue.trim());
-    toast({ title: "Tag created", description: `Tagged "${tagBranch.name}" as ${tagValue.trim()}` });
-    setTagBranch(null);
-    setTagValue("");
+    try {
+      await onCreateTag(tagBranch.id, tagValue.trim());
+      toast({ title: "Tag created", description: `Tagged "${tagBranch.name}" as ${tagValue.trim()}` });
+      setTagBranch(null);
+      setTagValue("");
+    } catch (error) {
+      toast({ title: "Couldn't create tag", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+    }
   };
 
   const filteredBranches = branches.filter(b => 
@@ -88,11 +111,14 @@ export function BranchManagerSidebar({
             <GitBranch className="w-5 h-5 text-primary" /> Branch Management
           </SheetTitle>
           <SheetDescription>
-            Manage independent lines of development. Create, merge, protect, or compare branches.
+            Manage this Brain's local working branches. Expert access, shared reviews, server commits and owner-approved merges are part of Real Human Coordination and are not connected in this local branch workspace yet.
           </SheetDescription>
         </SheetHeader>
 
         <div className="flex-1 overflow-y-auto space-y-6">
+          <div className="rounded-xl border border-border/60 bg-muted/20 p-3 text-xs text-muted-foreground">
+            Branches created here are saved in this browser only. They do not grant an expert access to your Brain or change the main version.
+          </div>
           <div className="flex gap-2 items-center">
             <div className="relative flex-1">
               <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
@@ -154,12 +180,11 @@ export function BranchManagerSidebar({
                             <span className="font-semibold text-base">{branch.name}</span>
                             {branch.isMain && <Badge variant="secondary" className="text-[10px] h-5">Default</Badge>}
                             {isActive && <Badge className="text-[10px] h-5 bg-emerald-500 hover:bg-emerald-600">Active</Badge>}
-                            <Badge variant="outline" className="text-[10px] h-5 gap-1"><Shield className="w-3 h-3 text-muted-foreground" /> Protected</Badge>
+                            <Badge variant="outline" className="text-[10px] h-5 gap-1">Local only</Badge>
                           </div>
-                          <div className="flex items-center gap-4 text-xs text-muted-foreground font-mono">
-                            <span className="flex items-center gap-1.5"><GitCommit className="w-3 h-3" /> c2b3a1d</span>
-                            <span className="flex items-center gap-1.5"><User className="w-3 h-3" /> @user</span>
-                            <span className="flex items-center gap-1.5"><Clock className="w-3 h-3" /> {new Date(branch.created_at).toLocaleDateString()}</span>
+                          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                            <Clock className="w-3 h-3" />
+                            Created {new Date(branch.created_at).toLocaleDateString()}
                           </div>
                           {/* Task 10: display tags */}
                           {branch.tags && branch.tags.length > 0 && (
@@ -197,21 +222,21 @@ export function BranchManagerSidebar({
                             )}
                             <DropdownMenuItem onClick={() => {
                               const newName = prompt("Enter new branch name:", branch.name);
-                              if (newName && newName.trim() && newName !== branch.name) {
-                                toast({ title: "Rename", description: `Branch renamed to "${newName.trim()}" (applies on next save).` });
+                              if (newName && newName.trim() && newName.trim() !== branch.name) {
+                                void handleRename(branch, newName);
                               }
                             }}>
                               <Edit2 className="w-4 h-4 mr-2" /> Rename
                             </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => toast({ title: "Compare", description: "Opening comparison view..." })}>
-                              <GitCompare className="w-4 h-4 mr-2" /> Compare
+                            <DropdownMenuItem disabled>
+                              <GitCompare className="w-4 h-4 mr-2" /> Compare (shared review unavailable)
                             </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => toast({ title: "Merge", description: "Starting merge process..." })}>
-                              <GitMerge className="w-4 h-4 mr-2" /> Merge into Default
+                            <DropdownMenuItem disabled>
+                              <GitMerge className="w-4 h-4 mr-2" /> Merge (owner review required)
                             </DropdownMenuItem>
                             <DropdownMenuSeparator />
-                            <DropdownMenuItem onClick={() => toast({ title: "Protect", description: "Branch protection toggled." })}>
-                              <Shield className="w-4 h-4 mr-2" /> Toggle Protection
+                            <DropdownMenuItem disabled>
+                              <Shield className="w-4 h-4 mr-2" /> Server protection not connected
                             </DropdownMenuItem>
                             {!branch.isMain && (
                               <>
@@ -235,16 +260,33 @@ export function BranchManagerSidebar({
               )}
             </TabsContent>
             
-            <TabsContent value="recent" className="mt-0">
-               <div className="text-center p-8 text-muted-foreground text-sm border rounded-[16px] bg-muted/20">
-                 Recently active branches will appear here.
-               </div>
+            <TabsContent value="recent" className="space-y-2 mt-0">
+              {[...branches].sort((a, b) => b.created_at - a.created_at).slice(0, 10).map((branch) => (
+                <div key={branch.id} className="flex items-center justify-between rounded-lg border p-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium truncate">{branch.name}</p>
+                    <p className="text-xs text-muted-foreground">Local · {new Date(branch.created_at).toLocaleDateString()}</p>
+                  </div>
+                  <Button size="sm" variant="outline" disabled={branch.name === activeBranch} onClick={() => onSwitchBranch(branch.id)}>
+                    {branch.name === activeBranch ? "Active" : "Switch"}
+                  </Button>
+                </div>
+              ))}
+              {branches.length === 0 && <div className="text-center p-8 text-muted-foreground text-sm border rounded-[16px]">No local branches yet.</div>}
             </TabsContent>
-            
-            <TabsContent value="active" className="mt-0">
-               <div className="text-center p-8 text-muted-foreground text-sm border rounded-[16px] bg-muted/20">
-                 Currently active branches across the team will appear here.
-               </div>
+
+            <TabsContent value="active" className="space-y-2 mt-0">
+              {branches.filter((branch) => branch.name === activeBranch).map((branch) => (
+                <div key={branch.id} className="rounded-lg border border-primary/30 bg-primary/5 p-3">
+                  <div className="flex items-center gap-2">
+                    <GitBranch className="h-4 w-4 text-primary" />
+                    <span className="text-sm font-medium">{branch.name}</span>
+                    <Badge variant="secondary">Active on this device</Badge>
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">This is the active local working branch, not a shared team branch.</p>
+                </div>
+              ))}
+              {branches.every((branch) => branch.name !== activeBranch) && <div className="text-center p-8 text-muted-foreground text-sm border rounded-[16px]">No active local branch is selected.</div>}
             </TabsContent>
           </Tabs>
 

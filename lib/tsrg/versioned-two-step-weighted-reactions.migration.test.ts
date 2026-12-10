@@ -146,7 +146,9 @@ describe("versioned two-step weighted reactions (synthetic PGlite only)", () => 
     });
   });
 
-  it("uses the same private protocol for comments and preserves reposts", async () => {
+  // Characterization only: migration 0024 still accepts weighted comments.
+  // This is a documented schema gap, not the product's comment-vote contract.
+  it("characterizes the legacy SQL gap: weighted comment writes remain accepted", async () => {
     await db.query(
       "INSERT INTO public.reactions(target_type,target_id,user_id,reaction_type,tier,reaction_tier_source) VALUES ('post','post-1',$1,'repost','mouth','legacy_default')",
       [alice],
