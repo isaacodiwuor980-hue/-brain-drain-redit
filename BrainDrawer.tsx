@@ -24,7 +24,7 @@ import { BrainChatRuntime } from "./runtime/BrainChatRuntime";
 import { BranchManagerSidebar } from "./BranchManagerSidebar";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator, DropdownMenuLabel } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter, DialogDescription } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SelectGroup } from "@/components/ui/select";
@@ -656,7 +656,6 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
   const [isBranchManagerOpen, setIsBranchManagerOpen] = useState(false);
   const [isStarred, setIsStarred] = useState(false);
   const [isTagModalOpen, setIsTagModalOpen] = useState(false);
-  const [newListModalOpen, setNewListModalOpen] = useState(false);
   // Publish flow: brain → scrape → edit → publish (Skill or Habit).
   // extractMode is null when the modal is closed; "skill" | "habit" when open.
   const [extractMode, setExtractMode] = useState<ExtractMode | null>(null);
@@ -807,51 +806,9 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-48">
-                  <DropdownMenuLabel>Add to List</DropdownMenuLabel>
+                  <DropdownMenuLabel>Brain lists</DropdownMenuLabel>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem>Future Ideas</DropdownMenuItem>
-                  <DropdownMenuItem>Favorites</DropdownMenuItem>
-                  <DropdownMenuItem>Recent</DropdownMenuItem>
-                  <DropdownMenuItem>Custom Lists</DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <Dialog open={newListModalOpen} onOpenChange={setNewListModalOpen}>
-                    <DialogTrigger asChild>
-                      <DropdownMenuItem onSelect={(e) => e.preventDefault()}>
-                        <Plus className="w-4 h-4 mr-2" /> Create New List
-                      </DropdownMenuItem>
-                    </DialogTrigger>
-                    <DialogContent>
-                      <DialogHeader>
-                        <DialogTitle>Create New List</DialogTitle>
-                      </DialogHeader>
-                      <div className="space-y-4 pt-4">
-                        <div className="space-y-2">
-                          <Label>List Name</Label>
-                          <Input placeholder="e.g. Reading List" />
-                        </div>
-                        <div className="space-y-2">
-                          <Label>Description</Label>
-                          <Input placeholder="Optional description..." />
-                        </div>
-                        <div className="space-y-2">
-                          <Label>Visibility</Label>
-                          <Select defaultValue="private">
-                            <SelectTrigger><SelectValue /></SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="public">Public</SelectItem>
-                              <SelectItem value="private">Private</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        <DialogFooter>
-                          <Button onClick={() => {
-                            setNewListModalOpen(false);
-                            toast({ title: "List Created" });
-                          }}>Create List</Button>
-                        </DialogFooter>
-                      </div>
-                    </DialogContent>
-                  </Dialog>
+                  <DropdownMenuItem disabled>List management is not connected.</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
