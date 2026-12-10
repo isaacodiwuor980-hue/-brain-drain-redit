@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Story } from "@/lib/types";
 import { idb } from "@/lib/db";
-import { storiesForOwner } from "@/lib/story-owner-scope";
+import { expiredStoryIds, storiesForOwner } from "@/lib/story-owner-scope";
 import { env } from "@/lib/env";
 import { getAuthSession } from "@/lib/auth-token";
 import {
@@ -16,6 +16,8 @@ interface StoryState {
 }
 
 const sharedStoriesEnabled = env.apiEnabled && env.features.sharedStories;
+// Browser timers clamp delays above the signed 32-bit timeout range.
+const MAX_STORY_EXPIRY_TIMEOUT_MS = 2_147_000_000;
 
 export function useStories(ownerId?: string) {
   const activeOwner = ownerId ?? null;
@@ -37,6 +39,32 @@ export function useStories(ownerId?: string) {
     setIsLoading(true);
     setStoriesError(null);
     try {
+      const now = Date.now();
+      let localStories: Story[] = [];
+      try {
+        localStories = await idb.getAll<Story>("stories");
+        const expiredIds = expiredStoryIds(localStories, now);
+        if (expiredIds.length > 0) {
+          try {
+            // Story media is stored inside these local records as data URLs.
+            // Remove expired rows in one transaction so the 24-hour expiry
+            // also releases the associated IndexedDB storage.
+            await idb.deleteAll("stories", expiredIds);
+          } catch (error) {
+            // Cleanup failure must not hide still-valid Stories from the owner.
+            console.warn("Could not purge expired local Stories", error);
+          }
+        }
+      } catch (error) {
+        // The API remains usable when local storage is unavailable. In local
+        // mode the outer handler reports the genuine persistence failure.
+        if (sharedStoriesEnabled) {
+          console.warn("Could not inspect local Story storage for expiry", error);
+        } else {
+          throw error;
+        }
+      }
+
       let activeStories: Story[];
       if (sharedStoriesEnabled) {
         const session = await getAuthSession();
@@ -44,16 +72,12 @@ export function useStories(ownerId?: string) {
           throw new Error("The active account changed. Refresh Stories to continue.");
         }
         activeStories = await listSharedStories(session?.token ?? null);
-      } else if (requestedOwner) {
-        const allStories = await idb.getAll<Story>("stories");
-        activeStories = storiesForOwner(allStories, requestedOwner);
       } else {
-        activeStories = [];
+        activeStories = storiesForOwner(localStories, requestedOwner, now);
       }
 
-      const now = Date.now();
       activeStories = activeStories
-        .filter((story) => story.expiresAt > now)
+        .filter((story) => Number.isFinite(story.expiresAt) && story.expiresAt > now)
         .sort((a, b) => {
           if (a.isViewed === b.isViewed) return b.createdAt - a.createdAt;
           return a.isViewed ? 1 : -1;
@@ -71,6 +95,29 @@ export function useStories(ownerId?: string) {
       if (ownerRef.current === requestedOwner) setIsLoading(false);
     }
   }, [activeOwner]);
+
+  useEffect(() => {
+    // Expire and purge media even when the Home feed stays open for the full
+    // 24-hour Story window. Recompute after every feed update so the timer
+    // always targets the nearest remaining Story expiry.
+    const nextExpiryAt = stories.reduce(
+      (nearest, story) => Number.isFinite(story.expiresAt)
+        ? Math.min(nearest, story.expiresAt)
+        : nearest,
+      Number.POSITIVE_INFINITY,
+    );
+    if (!Number.isFinite(nextExpiryAt)) return;
+
+    const delay = Math.min(
+      MAX_STORY_EXPIRY_TIMEOUT_MS,
+      Math.max(0, nextExpiryAt - Date.now() + 1),
+    );
+    const timer = setTimeout(() => {
+      void loadStories();
+    }, delay);
+
+    return () => clearTimeout(timer);
+  }, [stories, loadStories]);
 
   useEffect(() => {
     // The callback awaits the active persistence source before committing state.
