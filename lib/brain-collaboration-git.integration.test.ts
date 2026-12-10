@@ -71,6 +71,7 @@ beforeAll(async () => {
       updated_at timestamptz NOT NULL DEFAULT now()
     );
   `);
+  await db.exec(await readFile("supabase/proposals/0028_brain_snapshot_cas_v1.sql", "utf8"));
   await db.exec(await readFile("supabase/proposals/brain_collaboration_access_v1.sql", "utf8"));
   await db.exec(await readFile("supabase/proposals/brain_collaboration_git_v1.sql", "utf8"));
 });
@@ -87,10 +88,17 @@ beforeEach(async () => {
       public.brain_collaboration_grants CASCADE;
     DELETE FROM public.brain_nodes;
     DELETE FROM public.brains;
-    INSERT INTO public.brains(id,author_id,title,category,description,root_node_id)
-      VALUES ('${brainId}','${owner}','Original Brain','Research','A shared test Brain','${rootNodeId}');
-    INSERT INTO public.brain_nodes(id,brain_id,node_type,question_text,if_true_node_id,attachments,position)
-      VALUES ('${rootNodeId}','${brainId}','question','Original question',NULL,'[{"private":"owner-only"}]'::jsonb,'{"x":10,"y":20}'::jsonb);
+    INSERT INTO public.brains(id,author_id,title,category,description,root_node_id,client_metadata)
+      VALUES (
+        '${brainId}','${owner}','Original Brain','Research','A shared test Brain','${rootNodeId}',
+        '{"brain_type":"knowledge","summary":"Owner-only summary","tags":["research"],"related_brain_ids":["related-brain"],"source_refs":[{"type":"url","id":"https://example.com","label":"Primary source"}],"contributors":[{"name":"Owner","role":"Author"}]}'::jsonb
+      );
+    INSERT INTO public.brain_nodes(id,brain_id,node_type,question_text,if_true_node_id,attachments,position,client_metadata)
+      VALUES (
+        '${rootNodeId}','${brainId}','question','Original question',NULL,
+        '[{"private":"owner-only"}]'::jsonb,'{"x":10,"y":20}'::jsonb,
+        '{"branch_id":"main","skillRef":{"skillId":"skill-1","title":"Systems"},"habitNote":{"habitId":"habit-1","summary":"Review daily"}}'::jsonb
+      );
   `);
 });
 
@@ -219,8 +227,23 @@ describe("Brain collaboration Git workflow (synthetic PostgreSQL)", () => {
       [first.rows[0].result.commitId],
     );
     expect(commit.rows[0].snapshot).toMatchObject({
-      brain: { id: brainId, title: "Original Brain" },
-      nodes: [{ id: rootNodeId }],
+      brain: {
+        id: brainId,
+        title: "Original Brain",
+        brain_type: "knowledge",
+        summary: "Owner-only summary",
+        tags: ["research"],
+        related_brain_ids: ["related-brain"],
+        source_refs: [{ type: "url", id: "https://example.com", label: "Primary source" }],
+        contributors: [{ name: "Owner", role: "Author" }],
+      },
+      nodes: [{
+        id: rootNodeId,
+        position: { x: 10, y: 20 },
+        branch_id: "main",
+        skillRef: { skillId: "skill-1", title: "Systems" },
+        habitNote: { habitId: "habit-1", summary: "Review daily" },
+      }],
     });
     expect(JSON.stringify(commit.rows[0].snapshot)).not.toContain("attachments");
     expect(JSON.stringify(commit.rows[0].snapshot)).not.toContain("owner-only");
