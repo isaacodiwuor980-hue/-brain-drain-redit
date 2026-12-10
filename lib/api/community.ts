@@ -220,6 +220,19 @@ export const brainCollaborationApi = {
       `/api/brains/${encodeURIComponent(brainId)}/repository/init`, { operationId },
     ),
 
+  syncMainSnapshot: (brainId: string, operationId: string) =>
+    authedApi.post<{
+      status: "updated" | "unchanged";
+      brainId: string;
+      branchId: string;
+      commitId: string;
+      previousCommitId?: string;
+      conflictedRequests: number;
+      replayed: boolean;
+    }>(
+      `/api/brains/${encodeURIComponent(brainId)}/repository/sync-main`, { operationId },
+    ),
+
   listBranches: (brainId: string) =>
     authedApi.get<{ branches: BrainCollaborationBranch[] }>(
       `/api/brains/${encodeURIComponent(brainId)}/branches`,
