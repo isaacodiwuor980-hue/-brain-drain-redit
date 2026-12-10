@@ -148,23 +148,29 @@ BEGIN
      (p_brain ? 'related_brain_ids' AND jsonb_typeof(p_brain->'related_brain_ids') IS DISTINCT FROM 'array') OR
      (p_brain ? 'source_refs' AND jsonb_typeof(p_brain->'source_refs') IS DISTINCT FROM 'array') OR
      (p_brain ? 'contributors' AND jsonb_typeof(p_brain->'contributors') IS DISTINCT FROM 'array') OR
-     coalesce(jsonb_array_length(p_brain->'tags'), 0) > 50 OR
-     coalesce(jsonb_array_length(p_brain->'related_brain_ids'), 0) > 100 OR
-     coalesce(jsonb_array_length(p_brain->'source_refs'), 0) > 100 OR
-     coalesce(jsonb_array_length(p_brain->'contributors'), 0) > 100 THEN
+     CASE WHEN jsonb_typeof(p_brain->'tags') = 'array' THEN jsonb_array_length(p_brain->'tags') ELSE 0 END > 50 OR
+     CASE WHEN jsonb_typeof(p_brain->'related_brain_ids') = 'array' THEN jsonb_array_length(p_brain->'related_brain_ids') ELSE 0 END > 100 OR
+     CASE WHEN jsonb_typeof(p_brain->'source_refs') = 'array' THEN jsonb_array_length(p_brain->'source_refs') ELSE 0 END > 100 OR
+     CASE WHEN jsonb_typeof(p_brain->'contributors') = 'array' THEN jsonb_array_length(p_brain->'contributors') ELSE 0 END > 100 THEN
     RAISE EXCEPTION 'Invalid Brain metadata' USING ERRCODE = '22023';
   END IF;
 
   IF EXISTS (
     SELECT 1
-    FROM jsonb_array_elements(p_brain->'source_refs') AS item(value)
+    FROM jsonb_array_elements(
+      CASE WHEN jsonb_typeof(p_brain->'source_refs') = 'array'
+        THEN p_brain->'source_refs' ELSE '[]'::jsonb END
+    ) AS item(value)
     WHERE jsonb_typeof(item.value) IS DISTINCT FROM 'object'
        OR item.value->>'type' NOT IN ('post', 'brain', 'url')
        OR length(coalesce(item.value->>'id', '')) NOT BETWEEN 1 AND 500
        OR length(coalesce(item.value->>'label', '')) > 500
   ) OR EXISTS (
     SELECT 1
-    FROM jsonb_array_elements(p_brain->'contributors') AS item(value)
+    FROM jsonb_array_elements(
+      CASE WHEN jsonb_typeof(p_brain->'contributors') = 'array'
+        THEN p_brain->'contributors' ELSE '[]'::jsonb END
+    ) AS item(value)
     WHERE jsonb_typeof(item.value) IS DISTINCT FROM 'object'
        OR length(coalesce(item.value->>'name', '')) NOT BETWEEN 1 AND 160
        OR length(coalesce(item.value->>'role', '')) > 160
@@ -186,12 +192,12 @@ BEGIN
        OR node.value->>'brain_id' IS DISTINCT FROM v_brain_id
        OR node.value->>'id' IS NULL
        OR node.value->>'id' !~ '^[A-Za-z0-9_-]{1,120}$'
+       OR node.value->>'node_type' IS NULL
        OR node.value->>'node_type' NOT IN ('question', 'outcome')
        OR length(coalesce(node.value->>'question_text', '')) > 10000
        OR length(coalesce(node.value->>'result_text', '')) > 10000
        OR length(coalesce(node.value->>'next_steps', '')) > 10000
-       OR jsonb_typeof(coalesce(node.value->'attachments', '[]'::jsonb)) IS DISTINCT FROM 'array'
-       OR coalesce(jsonb_array_length(node.value->'attachments'), 0) <> 0
+       OR (node.value ? 'attachments' AND node.value->'attachments' NOT IN ('[]'::jsonb, 'null'::jsonb))
        OR (node.value ? 'skillRef' AND node.value->'skillRef' <> 'null'::jsonb AND jsonb_typeof(node.value->'skillRef') IS DISTINCT FROM 'object')
        OR (node.value ? 'habitNote' AND node.value->'habitNote' <> 'null'::jsonb AND jsonb_typeof(node.value->'habitNote') IS DISTINCT FROM 'object')
        OR length(coalesce(node.value->>'branch_id', '')) > 120
@@ -200,8 +206,8 @@ BEGIN
   ) THEN
     IF EXISTS (
       SELECT 1 FROM jsonb_array_elements(p_nodes) AS node(value)
-      WHERE jsonb_typeof(coalesce(node.value->'attachments', '[]'::jsonb)) = 'array'
-        AND coalesce(jsonb_array_length(node.value->'attachments'), 0) > 0
+      WHERE jsonb_typeof(node.value->'attachments') = 'array'
+        AND node.value->'attachments' <> '[]'::jsonb
     ) THEN
       RAISE EXCEPTION 'Brain attachments require the private media-sync path and were not uploaded' USING ERRCODE = '55000';
     END IF;
