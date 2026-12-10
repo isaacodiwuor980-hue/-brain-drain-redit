@@ -9,6 +9,7 @@ import { idb } from "@/lib/db";
 import { loadBrainData } from "@/lib/load-brain-data";
 import { getBrainSyncState, saveBrainSnapshot } from "@/lib/api/brains";
 import { isBrainCollaborationAvailable } from "@/lib/brain-collaboration-release";
+import { getLocalBrainStatusLabel, getLocalBrainStatusChangeCopy } from "@/lib/brain-local-status";
 import { getVerifiedAuthToken } from "@/lib/verified-auth-token";
 import type { BrainDeletionResult } from "@/lib/delete-brain";
 import { triggerHaptic } from "@/lib/device";
@@ -663,8 +664,6 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
   // when `brain` flipped from null→object, the component suddenly called 3
   // more hooks → React error #310 ("Rendered more hooks than during the
   // previous render").
-  const [transferOwnerInput, setTransferOwnerInput] = useState("");
-  const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
   const { toast } = useToast();
   const { user } = useAuth();
   const ownerId = user?.uid ?? user?.id ?? null;
@@ -756,30 +755,7 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
       repo_status: brain.repo_status === 'public_repo' ? 'private' as const : 'public_repo' as const
     };
     await idb.put("brains", updatedBrain);
-    toast({
-      title: updatedBrain.repo_status === 'public_repo' ? "Brain Published" : "Brain set to Private",
-      description: updatedBrain.repo_status === 'public_repo'
-        ? `${brain.title} is now a shared knowledge asset. Only this brain's decision tree is public — your private notes and linked items stay private.`
-        : `${brain.title} is now private to you.`
-    });
-    if (onUpdated) onUpdated();
-  };
-
-  const handleArchiveBrain = async () => {
-    if (!brain) return;
-    const updatedBrain = { ...brain, repo_status: "archived" as Brain["repo_status"] };
-    await idb.put("brains", updatedBrain);
-    toast({ title: "Brain Archived", description: "This repository has been marked as read-only (archived)." });
-    if (onUpdated) onUpdated();
-  };
-
-  const handleTransferOwnershipConfirm = async () => {
-    if (!brain || !transferOwnerInput.trim()) return;
-    const updatedBrain = { ...brain, description: `${brain.description || ""} (Transferred to ${transferOwnerInput.trim()})` };
-    await idb.put("brains", updatedBrain);
-    toast({ title: "Ownership Transferred", description: `Brain successfully transferred to @${transferOwnerInput.trim()}.` });
-    setIsTransferModalOpen(false);
-    setTransferOwnerInput("");
+    toast(getLocalBrainStatusChangeCopy(brain.title, updatedBrain.repo_status === "public_repo"));
     if (onUpdated) onUpdated();
   };
 
@@ -787,8 +763,8 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
     triggerHaptic("light");
     setIsStarred(!isStarred);
     toast({
-      title: !isStarred ? "Starred" : "Unstarred",
-      description: !isStarred ? `Added ${brain.title} to your favorites.` : `Removed ${brain.title} from your favorites.`
+      title: !isStarred ? "Starred for this view" : "Unstarred for this view",
+      description: !isStarred ? `${brain.title} is starred only while this view remains open.` : `${brain.title} is no longer starred in this view.`
     });
   };
 
@@ -801,7 +777,7 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
               <Network className="w-5 h-5 text-primary" />
               <span className="font-mono text-xs text-primary uppercase tracking-wider">Brain Profile</span>
               {brain.repo_status === "public_repo" && (
-                <Badge variant="outline" className="text-[10px] font-mono text-emerald-500 border-emerald-500/20 bg-emerald-500/10">Public Repo</Badge>
+                <Badge variant="outline" className="text-[10px] font-mono text-emerald-500 border-emerald-500/20 bg-emerald-500/10">Share marker (local)</Badge>
               )}
             </div>
             
@@ -1246,14 +1222,14 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
                     <Label>Template Brain</Label>
                     <p className="text-xs text-muted-foreground">Allows users to generate new Brains using the same directory structure, files, prompts and configuration.</p>
                   </div>
-                  <Switch />
+                  <Switch disabled aria-label="Setting not connected" />
                 </div>
                 <div className="flex items-center justify-between pt-2">
                   <div className="space-y-0.5">
                     <Label>Release Immutability</Label>
                     <p className="text-xs text-muted-foreground">Prevent releases, assets and tags from being modified after publishing.</p>
                   </div>
-                  <Switch defaultChecked />
+                  <Switch defaultChecked disabled aria-label="Setting not connected" />
                 </div>
               </div>
 
@@ -1262,11 +1238,11 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <Label className="font-semibold">Wikis</Label>
-                    <Switch defaultChecked />
+                    <Switch defaultChecked disabled aria-label="Setting not connected" />
                   </div>
                   <div className="pl-4 border-l-2 space-y-2">
                     <Label className="text-sm font-normal flex items-center gap-2">
-                      <input type="checkbox" defaultChecked className="rounded" /> Restrict editing to collaborators only
+                      <input type="checkbox" defaultChecked disabled className="rounded" /> Restrict editing to collaborators only
                     </Label>
                   </div>
                 </div>
@@ -1274,7 +1250,7 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <Label className="font-semibold">Issues</Label>
-                    <Switch defaultChecked />
+                    <Switch defaultChecked disabled aria-label="Setting not connected" />
                   </div>
                   <div className="pl-4 border-l-2 space-y-2 text-sm text-muted-foreground">
                     <p>Includes issue permissions, templates, milestones, and labels.</p>
@@ -1284,9 +1260,9 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <Label className="font-semibold">Discussions</Label>
-                    <Switch />
+                    <Switch disabled aria-label="Setting not connected" />
                   </div>
-                  <Button variant="outline" size="sm">Setup Discussions</Button>
+                  <Button variant="outline" size="sm" disabled>Discussions not connected</Button>
                 </div>
               </div>
 
@@ -1294,21 +1270,21 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
                 <h3 className="font-semibold text-lg border-b pb-2">Pull Requests</h3>
                 <div className="space-y-3">
                   <Label className="flex items-start gap-2 font-normal">
-                    <input type="checkbox" defaultChecked className="mt-1" />
+                    <input type="checkbox" defaultChecked disabled className="mt-1" />
                     <div>
                       <div className="font-medium">Allow merge commits</div>
                       <div className="text-xs text-muted-foreground">Add all commits from the head branch to the base branch with a merge commit.</div>
                     </div>
                   </Label>
                   <Label className="flex items-start gap-2 font-normal">
-                    <input type="checkbox" defaultChecked className="mt-1" />
+                    <input type="checkbox" defaultChecked disabled className="mt-1" />
                     <div>
                       <div className="font-medium">Allow squash merging</div>
                       <div className="text-xs text-muted-foreground">Combine all commits from the head branch into a single commit in the base branch.</div>
                     </div>
                   </Label>
                   <Label className="flex items-start gap-2 font-normal">
-                    <input type="checkbox" className="mt-1" />
+                    <input type="checkbox" disabled className="mt-1" />
                     <div>
                       <div className="font-medium">Allow rebase merging</div>
                       <div className="text-xs text-muted-foreground">Add all commits from the head branch onto the base branch individually.</div>
@@ -1320,25 +1296,30 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
               <div className="space-y-4 pt-4">
                 <h3 className="font-semibold text-lg border-b border-destructive/20 pb-2 text-destructive">Danger Zone</h3>
                 <div className="border border-destructive/20 rounded-[16px] p-4 space-y-4 bg-destructive/5">
-                  <div className="flex justify-between items-center pb-4 border-b border-destructive/10">
-                    <div>
-                      <div className="font-semibold">Change Visibility</div>
-                      <div className="text-xs text-muted-foreground">Currently {brain.repo_status === 'public_repo' ? 'Public' : 'Private'}</div>
+                  <div className="flex justify-between items-center gap-3 pb-4 border-b border-destructive/10">
+                    <div className="min-w-0">
+                      <div className="font-semibold">Local share marker</div>
+                      <div className="text-xs text-muted-foreground">
+                        {getLocalBrainStatusLabel(brain.repo_status)}. This marker is stored only in this browser; it does not publish or upload the Brain.
+                      </div>
                     </div>
                     <AlertDialog>
                       <AlertDialogTrigger asChild>
-                        <Button variant="outline" size="sm" className="border-destructive/30 hover:bg-destructive/10">Change</Button>
+                        <Button variant="outline" size="sm" className="shrink-0 border-destructive/30 hover:bg-destructive/10">Change marker</Button>
                       </AlertDialogTrigger>
                       <AlertDialogContent>
                         <AlertDialogHeader>
-                          <AlertDialogTitle>Change Visibility</AlertDialogTitle>
+                          <AlertDialogTitle>Change local share marker?</AlertDialogTitle>
                           <AlertDialogDescription>
-                            Are you sure you want to make this brain {brain.repo_status === 'public_repo' ? 'private' : 'public'}?
+                            {brain.repo_status === 'public_repo'
+                              ? "This removes the local share marker in this browser only. It does not revoke portable links or remove any separate server copy."
+                              : "This adds a local share marker in this browser only. It does not upload the Brain or make it publicly discoverable. Use Share Link to create a portable import link."
+                            }
                           </AlertDialogDescription>
                         </AlertDialogHeader>
                         <AlertDialogFooter>
                           <AlertDialogCancel>Cancel</AlertDialogCancel>
-                          <AlertDialogAction onClick={handleToggleVisibility}>Change</AlertDialogAction>
+                          <AlertDialogAction onClick={handleToggleVisibility}>Update local marker</AlertDialogAction>
                         </AlertDialogFooter>
                       </AlertDialogContent>
                     </AlertDialog>
@@ -1352,67 +1333,21 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
                     </div>
                     <Badge variant="outline">Not connected</Badge>
                   </div>
-                  <div className="flex justify-between items-center pb-4 border-b border-destructive/10">
-                    <div>
-                      <div className="font-semibold">Transfer Ownership</div>
-                      <div className="text-xs text-muted-foreground">Transfer this brain to another user or organization</div>
+                  <div className="flex justify-between items-center gap-3 pb-4 border-b border-destructive/10">
+                    <div className="min-w-0">
+                      <div className="font-semibold">Ownership transfer</div>
+                      <div className="text-xs text-muted-foreground">Unavailable until a verified, owner-authorized server transfer workflow is implemented. Local metadata cannot transfer account ownership.</div>
                     </div>
-                    <Dialog open={isTransferModalOpen} onOpenChange={setIsTransferModalOpen}>
-                      <DialogTrigger asChild>
-                        <Button variant="outline" size="sm" className="border-destructive/30 hover:bg-destructive/10">Transfer</Button>
-                      </DialogTrigger>
-                      <DialogContent>
-                        <DialogHeader>
-                          <DialogTitle>Transfer Brain Ownership</DialogTitle>
-                          <DialogDescription>
-                            Enter the username or organization ID you wish to transfer {brain.title} to.
-                          </DialogDescription>
-                        </DialogHeader>
-                        <div className="py-4">
-                          <Input 
-                            placeholder="username or org id"
-                            value={transferOwnerInput}
-                            onChange={(e) => setTransferOwnerInput(e.target.value)}
-                          />
-                        </div>
-                        <DialogFooter>
-                          <Button variant="outline" onClick={() => setIsTransferModalOpen(false)}>Cancel</Button>
-                          <Button onClick={handleTransferOwnershipConfirm} disabled={!transferOwnerInput.trim()}>Transfer Ownership</Button>
-                        </DialogFooter>
-                      </DialogContent>
-                    </Dialog>
+                    <Button variant="outline" size="sm" disabled>Not available</Button>
                   </div>
-                  <div className="flex justify-between items-center pb-4 border-b border-destructive/10">
-                    <div>
-                      <div className="font-semibold">Archive Brain</div>
+                  <div className="flex justify-between items-center gap-3 pb-4 border-b border-destructive/10">
+                    <div className="min-w-0">
+                      <div className="font-semibold">Archive protection</div>
                       <div className="text-xs text-muted-foreground">
-                        {brain.repo_status === 'archived' ? "Archived (Read-only)" : "Mark repository as read-only"}
+                        Server-enforced archive and read-only protection are unavailable. Existing archived markers are metadata only and do not prevent local edits.
                       </div>
                     </div>
-                    <AlertDialog>
-                      <AlertDialogTrigger asChild>
-                        <Button 
-                          variant="outline" 
-                          size="sm" 
-                          className="border-destructive/30 hover:bg-destructive/10"
-                          disabled={brain.repo_status === 'archived'}
-                        >
-                          {brain.repo_status === 'archived' ? "Archived" : "Archive"}
-                        </Button>
-                      </AlertDialogTrigger>
-                      <AlertDialogContent>
-                        <AlertDialogHeader>
-                          <AlertDialogTitle>Archive Brain?</AlertDialogTitle>
-                          <AlertDialogDescription>
-                            Archiving will make this repository read-only for all users. You can unarchive later.
-                          </AlertDialogDescription>
-                        </AlertDialogHeader>
-                        <AlertDialogFooter>
-                          <AlertDialogCancel>Cancel</AlertDialogCancel>
-                          <AlertDialogAction onClick={handleArchiveBrain}>Archive Brain</AlertDialogAction>
-                        </AlertDialogFooter>
-                      </AlertDialogContent>
-                    </AlertDialog>
+                    <Button variant="outline" size="sm" disabled>Not available</Button>
                   </div>
                   <div className="flex justify-between items-center">
                     <div>
