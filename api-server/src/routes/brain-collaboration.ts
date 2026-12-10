@@ -252,6 +252,35 @@ router.post("/brains/:id/repository/init", requireAuth, requireMappedIdentity, r
   }
 });
 
+router.post("/brains/:id/repository/sync-main", requireAuth, requireMappedIdentity, requireRecentAuthentication, featureGate, async (req, res) => {
+  const brain = BrainId.safeParse(req.params.id);
+  const parsed = OperationSchema.safeParse(req.body);
+  if (!brain.success || !parsed.success) {
+    res.status(400).json({ error: "Invalid main repository sync request." });
+    return;
+  }
+  if (!requireStorage(res)) return;
+  try {
+    const result = await supabase.rpc<unknown>("brain_collaboration_sync_main_snapshot_v1", {
+      p_actor_id: req.mappedUserId!,
+      p_brain_id: brain.data,
+      p_operation_id: parsed.data.operationId,
+    });
+    const value = result && typeof result === "object" && !Array.isArray(result)
+      ? result as Record<string, unknown>
+      : null;
+    if (!value || value.brainId !== brain.data || !["updated", "unchanged"].includes(String(value.status)) ||
+        typeof value.replayed !== "boolean" || !Number.isSafeInteger(value.conflictedRequests) ||
+        Number(value.conflictedRequests) < 0) {
+      res.status(502).json({ error: "Main repository sync result could not be verified." });
+      return;
+    }
+    res.status(200).json(value);
+  } catch (error) {
+    fail(res, error, "Main Brain repository could not be synchronized.");
+  }
+});
+
 router.get("/brains/:id/branches", requireAuth, requireMappedIdentity, featureGate, async (req, res) => {
   const brain = BrainId.safeParse(req.params.id);
   if (!brain.success) {
