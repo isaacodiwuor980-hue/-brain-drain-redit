@@ -9,6 +9,17 @@ describe("home feed discovery placement", () => {
     expect(source).not.toContain("FindFriendsFromGmail");
   });
 
+  it("keeps Circle people suggestions paused instead of using legacy topic overlap", () => {
+    const card = readFileSync(new URL("../feed/PeopleYouMayKnow.tsx", import.meta.url), "utf8");
+    const hooks = readFileSync(new URL("../hooks/use-discover.ts", import.meta.url), "utf8");
+    expect(card).toContain("Circle-based people discovery");
+    expect(card).toContain("Legacy topic-overlap matching");
+    expect(card).not.toContain("useDiscoverByTopics");
+    expect(card).not.toContain("shared topic");
+    expect(hooks).not.toContain("useDiscoverByTopics");
+    expect(hooks).not.toContain("useFollowerCount");
+  });
+
   it("routes the Find Friends shortcut to Settings, where discovery lives", () => {
     const source = readFileSync(new URL("../CreateMenu.tsx", import.meta.url), "utf8");
     expect(source).toContain('onClick={() => go("/settings")}');
