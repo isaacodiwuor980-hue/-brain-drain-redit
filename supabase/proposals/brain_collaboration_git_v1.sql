@@ -429,7 +429,108 @@ DECLARE
   v_result jsonb;
   v_conflicted integer := 0;
 BEGIN
-  IF p_actor_id IS NULL OR p_brain_id IS NULL OR p_brain_id !~ '^[A-Za-z0-9_-]{1,120}
+  IF p_actor_id IS NULL OR p_brain_id IS NULL OR
+     p_brain_id !~ '^[A-Za-z0-9_-]{1,120}$' OR p_operation_id IS NULL THEN
+    RAISE EXCEPTION 'Invalid main snapshot sync request' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT author_id INTO v_owner
+  FROM public.brains
+  WHERE id = p_brain_id
+  FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Brain not found' USING ERRCODE = 'P0002';
+  END IF;
+  IF v_owner IS DISTINCT FROM p_actor_id THEN
+    RAISE EXCEPTION 'Only the Brain owner can sync the main repository' USING ERRCODE = '42501';
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_actor_id::text || ':' || p_operation_id::text, 0));
+  -- Fingerprint the operation identity, not the mutable live snapshot. A retry
+  -- after a later owner edit must replay the earlier successful result.
+  v_fingerprint := md5(concat_ws('|', 'sync_main_snapshot', p_brain_id));
+
+  SELECT * INTO v_receipt
+  FROM public.brain_collaboration_git_receipts
+  WHERE actor_id = p_actor_id AND operation_id = p_operation_id;
+  IF FOUND THEN
+    IF v_receipt.action <> 'sync_main_snapshot' OR
+       v_receipt.request_fingerprint <> v_fingerprint THEN
+      RAISE EXCEPTION 'Operation ID reused for a different main snapshot sync' USING ERRCODE = '22023';
+    END IF;
+    RETURN jsonb_set(v_receipt.result, '{replayed}', 'true'::jsonb, true);
+  END IF;
+
+  SELECT * INTO v_main
+  FROM public.brain_collaboration_branches
+  WHERE brain_id = p_brain_id AND is_main IS TRUE AND state = 'active'
+  FOR UPDATE;
+  IF NOT FOUND OR v_main.head_commit_id IS NULL THEN
+    RAISE EXCEPTION 'Initialize the main repository before syncing its snapshot' USING ERRCODE = '55000';
+  END IF;
+
+  v_snapshot := public.brain_collaboration_validate_snapshot_v1(
+    p_brain_id,
+    public.brain_collaboration_snapshot_live_v1(p_brain_id)
+  );
+
+  SELECT * INTO v_head
+  FROM public.brain_collaboration_commits
+  WHERE id = v_main.head_commit_id
+  FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Main repository has no current commit' USING ERRCODE = '55000';
+  END IF;
+
+  IF v_head.snapshot IS NOT DISTINCT FROM v_snapshot THEN
+    v_result := jsonb_build_object(
+      'status', 'unchanged',
+      'brainId', p_brain_id,
+      'branchId', v_main.id,
+      'commitId', v_head.id,
+      'conflictedRequests', 0,
+      'replayed', false
+    );
+  ELSE
+    INSERT INTO public.brain_collaboration_commits (
+      brain_id, branch_id, parent_commit_id, author_id, committed_by, message, snapshot
+    ) VALUES (
+      p_brain_id, v_main.id, v_main.head_commit_id, p_actor_id, p_actor_id,
+      'Owner sync: update main Brain snapshot', v_snapshot
+    ) RETURNING * INTO v_commit;
+
+    UPDATE public.brain_collaboration_branches
+    SET head_commit_id = v_commit.id, updated_at = now()
+    WHERE id = v_main.id;
+
+    UPDATE public.brain_collaboration_change_requests
+    SET status = 'conflicted', reviewed_by = p_actor_id, reviewed_at = now(), updated_at = now()
+    WHERE brain_id = p_brain_id
+      AND target_branch_id = v_main.id
+      AND status IN ('open', 'changes_requested');
+    GET DIAGNOSTICS v_conflicted = ROW_COUNT;
+
+    v_result := jsonb_build_object(
+      'status', 'updated',
+      'brainId', p_brain_id,
+      'branchId', v_main.id,
+      'previousCommitId', v_head.id,
+      'commitId', v_commit.id,
+      'conflictedRequests', v_conflicted,
+      'replayed', false
+    );
+  END IF;
+
+  INSERT INTO public.brain_collaboration_git_receipts(
+    actor_id, operation_id, action, request_fingerprint, result
+  ) VALUES (
+    p_actor_id, p_operation_id, 'sync_main_snapshot', v_fingerprint, v_result
+  );
+  RETURN v_result;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.brain_collaboration_create_branch_v1(
   p_actor_id uuid, p_brain_id text, p_name text, p_operation_id uuid
 )
 RETURNS jsonb
