@@ -16,6 +16,8 @@ interface StoryState {
 }
 
 const sharedStoriesEnabled = env.apiEnabled && env.features.sharedStories;
+// Browser timers clamp delays above the signed 32-bit timeout range.
+const MAX_STORY_EXPIRY_TIMEOUT_MS = 2_147_000_000;
 
 export function useStories(ownerId?: string) {
   const activeOwner = ownerId ?? null;
@@ -93,6 +95,29 @@ export function useStories(ownerId?: string) {
       if (ownerRef.current === requestedOwner) setIsLoading(false);
     }
   }, [activeOwner]);
+
+  useEffect(() => {
+    // Expire and purge media even when the Home feed stays open for the full
+    // 24-hour Story window. Recompute after every feed update so the timer
+    // always targets the nearest remaining Story expiry.
+    const nextExpiryAt = stories.reduce(
+      (nearest, story) => Number.isFinite(story.expiresAt)
+        ? Math.min(nearest, story.expiresAt)
+        : nearest,
+      Number.POSITIVE_INFINITY,
+    );
+    if (!Number.isFinite(nextExpiryAt)) return;
+
+    const delay = Math.min(
+      MAX_STORY_EXPIRY_TIMEOUT_MS,
+      Math.max(0, nextExpiryAt - Date.now() + 1),
+    );
+    const timer = setTimeout(() => {
+      void loadStories();
+    }, delay);
+
+    return () => clearTimeout(timer);
+  }, [stories, loadStories]);
 
   useEffect(() => {
     // The callback awaits the active persistence source before committing state.
