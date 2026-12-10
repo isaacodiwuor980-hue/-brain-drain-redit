@@ -1561,7 +1561,7 @@ GRANT EXECUTE ON FUNCTION public.brain_collaboration_list_branches_v1(uuid,text)
   );
   RETURN v_result;
 END;
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION public.brain_collaboration_create_branch_v1(
   p_actor_id uuid, p_brain_id text, p_name text, p_operation_id uuid
