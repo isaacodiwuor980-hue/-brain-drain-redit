@@ -1,4 +1,6 @@
-# Release verification — 8 December 2026
+# Historical release verification snapshot — 8 December 2026
+
+> This document records the state at the time it was written. It is not the current release-status source of truth. For the current branch, CI and release blockers, see [PROGRESS.md](PROGRESS.md) and [README.md](README.md). Do not use the historical branch heads, PR numbers or staging observations below as current deployment instructions.
 
 ## Decision
 

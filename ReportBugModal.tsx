@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
+import { appendLocalBugReport } from "@/lib/bug-report-storage";
 import {
   Dialog,
   DialogContent,
@@ -54,37 +55,25 @@ export function ReportBugModal({ trigger, defaultError = "", isOpen: controlledI
       const report = {
         id: reportId,
         description: description.trim(),
-        email: email.trim() || "anonymous@brain-drain.app",
+        email: email.trim() || null,
         severity,
         defaultError,
         userAgent: navigator.userAgent,
         timestamp: Date.now(),
         url: window.location.href,
-        status: "open",
+        status: "saved_locally",
       };
 
-      // 1. Store locally in localStorage (guarded against private mode / quota)
-      let existingReports: unknown[] = [];
-      try {
-        existingReports = JSON.parse(localStorage.getItem("brain_builder_bug_reports") || "[]");
-      } catch {
-        existingReports = [];
-      }
-      existingReports.push(report);
-      try {
-        localStorage.setItem("brain_builder_bug_reports", JSON.stringify(existingReports));
-      } catch {
-        // Even if persisting fails, we still treat the report as logged
-        // in-memory so the user gets a success toast.
-      }
-
-      // 2. Simulate network latency & Firestore storage if desired
-      await new Promise((resolve) => setTimeout(resolve, 800));
+      // This modal has no connected support API yet. Persist locally and only
+      // report success after localStorage confirms the write.
+      const storageKey = "brain_builder_bug_reports";
+      const nextReports = appendLocalBugReport(localStorage.getItem(storageKey), report);
+      localStorage.setItem(storageKey, nextReports);
 
       setIsSuccess(true);
       toast({
-        title: "Bug Report Submitted 🐛",
-        description: "Thank you! Our engineering team has logged your report for debugging.",
+        title: "Saved on this device",
+        description: "The report is stored locally. It has not been sent to support.",
       });
 
       setTimeout(() => {
@@ -96,7 +85,7 @@ export function ReportBugModal({ trigger, defaultError = "", isOpen: controlledI
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       toast({
-        title: "Submission Failed",
+        title: "Could not save report",
         description: message || "Could not save bug report. Please try again.",
         variant: "destructive",
       });
@@ -135,9 +124,9 @@ export function ReportBugModal({ trigger, defaultError = "", isOpen: controlledI
         {isSuccess ? (
           <div className="py-8 flex flex-col items-center justify-center text-center space-y-3">
             <CheckCircle2 className="w-12 h-12 text-emerald-500 animate-in zoom-in" />
-            <div className="font-semibold text-base">Report Submitted!</div>
+            <div className="font-semibold text-base">Saved Locally</div>
             <p className="text-xs text-muted-foreground max-w-xs">
-              Your feedback has been saved locally and queued for review. Thank you!
+              This report is saved on this device only. It has not been sent to support.
             </p>
           </div>
         ) : (
@@ -203,10 +192,10 @@ export function ReportBugModal({ trigger, defaultError = "", isOpen: controlledI
                 {isSubmitting ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Submitting...</span>
+                    <span>Saving...</span>
                   </>
                 ) : (
-                  <span>Send Report</span>
+                  <span>Save Report</span>
                 )}
               </Button>
             </DialogFooter>

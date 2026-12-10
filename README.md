@@ -1,6 +1,6 @@
 # MindSpool
 
-> **Release status:** Repository CI is green, but production release remains blocked on real two-account Supabase Auth staging verification, live schema/migration reconciliation, verified database + Storage recovery, and deployment configuration. See [current release verification](RELEASE_STATUS_2026-12-07.md) and the [Supabase Auth-only staging checklist](SUPABASE_AUTH_STAGING_CHECKLIST.md). Do not run production migrations or enable shared features from CI results alone.
+> **Release status (10 December 2026):** Repository code checks are green on the reviewed default-branch changes, but production release remains blocked on real two-account Supabase Auth acceptance, primary schema/migration reconciliation, verified database + Storage recovery, and deployment configuration. Track current evidence in [PROGRESS.md](PROGRESS.md) and the [Supabase Auth-only staging checklist](SUPABASE_AUTH_STAGING_CHECKLIST.md). Do not run production migrations or enable shared features from CI results alone.
 
 > A social intelligence network for exchanging ideas, asking questions, and building practical collective knowledge. Local-first PWA (IndexedDB) with Supabase Auth and a Supabase-backed application data API.
 

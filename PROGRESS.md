@@ -19,11 +19,13 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [x] Fix the auth race-test session mock type and the local Brain branch rename callback dependency (commits `1d70b96` and `98cfd36`).
 - [x] Run PR CI for commit `98cfd36`: lint, typecheck, unit/integration tests, dependency audit, production build, Chromium/Firefox/WebKit E2E, PostgreSQL 17 comment-vote concurrency and Docker runtime smoke all passed. Staging deployment was skipped.
 - [x] Correct the Real Human Coordination architecture note to distinguish implemented owner snapshot-CAS code from the still-disabled and unverified connected Supabase capability (commit `0bf00d8`).
+- [x] Merge PR #41: local Stories now purge expired/invalid records and embedded media on load, and schedule a refresh at the nearest expiry while the feed remains open. Exact-head push and PR CI passed lint, typecheck, unit/integration tests, audit, build and Chromium/Firefox/WebKit E2E; PR CI Docker smoke passed. Staging deployment was skipped.
 
 ## Active branch verification
 
 - [x] Verify exact-head push and pull-request CI for commit `0bf00d8` (runs #3053 / #3054): lint, typecheck, unit/integration tests, dependency audit, production build, Chromium/Firefox/WebKit E2E and PostgreSQL 17 comment-vote concurrency passed. Docker build/runtime smoke passed on PR run #3054; it was skipped on push run #3053. Deploy + Verify Staging was skipped because connected database release gates remain closed.
 - [x] Verify the focused agent-tooling synchronization PR #40 on exact head `e70a488`: lint, typecheck, unit/integration tests, dependency audit, production build, Chromium/Firefox/WebKit E2E and Docker build/runtime smoke passed. Staging deployment was skipped.
+- [x] Verify and merge PR #41 on exact head `7ac4fa8`: lint, typecheck, unit/integration tests, dependency audit, production build, Chromium/Firefox/WebKit E2E and Docker build/runtime smoke passed on the PR event; the push event passed the same core checks and browser E2E. Staging deployment was skipped.
 - [ ] Re-check all open PRs and branch drift after each merge; preserve a single active default branch and do not merge the legacy `main` tree wholesale.
 
 ## Connected Supabase and authorization — release blockers
@@ -49,7 +51,8 @@ This checklist records verified repository work and remaining acceptance gates. 
 
 ## Stories, Circles and Real Human Coordination
 
-- [ ] Preserve Stories composer/viewer and local image/video/file composition; validate upload signatures, size limits, expiry, cleanup and offline failure recovery.
+- [x] Preserve Stories composer/viewer and local image/video/file composition; local 24-hour expiry cleanup now removes expired rows/embedded media both on load and while the feed remains open. Shared media authorization, signatures, size limits and server cleanup still require connected acceptance.
+- [ ] Validate Stories offline failure recovery and connected shared-media authorization, expiry and deletion against the real storage policies.
 - [ ] Complete connected shared-Story authorization, signed media access, expiry and deletion only after storage policies and owner/account boundaries are verified.
 - [ ] Keep Circles as the user-facing replacement for Topics; verify all legacy URLs, composer classifications and membership paths without removing compatibility fields prematurely.
 - [ ] Complete connected owner-to-expert Brain collaboration tests for grants, revocation, read/comment/contribute/review scopes, isolated branches, stale-head conflicts, proposals and owner-only merge.
