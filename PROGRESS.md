@@ -49,6 +49,7 @@ This checklist records verified repository work and remaining acceptance gates. 
 
 ## TSRG and feed behavior — release blockers
 
+- [x] Add `docs/TSRG_PRODUCTION_ARCHITECTURE_AND_GATES_2026-12-10.md`: documents stable snapshot pagination, authorization-before-ranking, 70/15/10/5 scarcity behavior, exposure-qualified fairness, anti-brigading, idempotency replay and release acceptance gates. This is a design contract, not a live implementation or activation.
 - [ ] Wire an authorization-filtered server candidate pipeline to the live feed; the current bounded-page scorer is not a complete globally stable feed.
 - [ ] Implement the intended 70/15/10/5 Top/Rising/Fairness/Discovery allocation with eligible source pools, stable pagination, deduplication and explicit ranking provenance.
 - [ ] Define exposure-qualified fairness metrics, privacy/opt-out behavior, anti-brigading evidence, incremental aggregates, cache invalidation and measurable latency/query budgets.
