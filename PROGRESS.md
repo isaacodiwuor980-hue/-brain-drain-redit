@@ -24,6 +24,7 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [x] Merge PR #44: remove the last Settings consumer of legacy topic-overlap recommendations, keep a truthful Circle-discovery paused state, remove unused topic-overlap hooks, and preserve independent username-search/follow APIs. Exact-head quality, Docker and browser E2E passed; staging deploy was skipped.
 - [x] Audit the reviewed API surfaces: shared posts/comments/Circles/Stories/messaging/habits/Following remain source-gated; post reaction legacy route is a hard `503`; owner-only private reads and privacy-erasure paths remain available. Mentorship and feed-interest opt-in now have explicit source gates.
 - [x] Merge PR #41: local Stories now purge expired/invalid records and embedded media on load, and schedule a refresh at the nearest expiry while the feed remains open. Exact-head push and PR CI passed lint, typecheck, unit/integration tests, audit, build and Chromium/Firefox/WebKit E2E; PR CI Docker smoke passed. Staging deployment was skipped.
+- [x] Merge PR #42: the bug-report dialog now accurately says **Save Report**, confirms a local browser save only after the write succeeds, preserves existing reports, and reports storage failures without claiming delivery to support. Exact-head push and PR CI passed lint/typecheck/tests/audit/build and Chromium/Firefox/WebKit E2E; Docker smoke passed on PR CI. No server submission endpoint is claimed.
 
 ## Active branch verification
 
@@ -32,7 +33,7 @@ This checklist records verified repository work and remaining acceptance gates. 
 
 ## Connected Supabase and authorization — release blockers
 
-- [ ] Resolve repeated primary-project schema/catalog/migration-ledger timeouts using a supported read-only access route. Verify the actual project identity and full ordered migration history.
+- [ ] Resolve repeated primary-project schema/catalog/migration-ledger timeouts using a supported read-only access route. Project metadata reports `ACTIVE_HEALTHY` on Supabase Postgres 17.11, but `SELECT 1`, table/catalog and migration-list requests still terminate on connection timeout; the security advisor reports the database as hibernated. Verify the actual project identity and full ordered migration history before migration.
 - [x] Read-only staging inventory: 58 public tables and 65 applied migration names, all matching repository migration names after stripping numeric prefixes. Migration ledger version/order still differs and requires ordered reconciliation; primary timed out, so staging does not prove primary state.
 - [x] Read-only staging security inventory: `communities`/`community_members` exist with `service_role`-only Circle RPCs, but `posts` has no Circle association or audience/visibility field, `comments` has no audience scope, and no block/moderation/visibility tables were found. Several tables have no RLS policies but no direct anon/auth grants; service-role access still bypasses RLS.
 - [x] Read-only staging voting inventory: weighted vote read/write RPCs are `SECURITY DEFINER`, fixed search path and service-role-only, but accept both `post` and `comment` targets. Binary comment vote RPCs are absent. PR #39 supplies a post-only weighted proposal and separate binary comment-vote proposal; neither has been deployed.
