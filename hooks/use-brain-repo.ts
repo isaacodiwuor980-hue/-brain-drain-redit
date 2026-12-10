@@ -121,7 +121,7 @@ export function useBrainRepo(brainId: string) {
     const updated = { ...branch, name: cleanName };
     setBranches((prev) => prev.map((item) => item.id === id ? updated : item));
     if (branch.name === activeBranch) setActiveBranch(cleanName);
-  }, [brainId, activeBranch]);
+  }, [brainId, activeBranch, branches]);
 
   const setDefaultBranch = useCallback(async (name: string) => {
     await idb.setLocalBrainDefaultBranch(brainId, name);
