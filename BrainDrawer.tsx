@@ -1090,7 +1090,7 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
                 Connect an expert to selected Brains in your library. With your permission, they can inspect the reasoning, identify gaps, leave contextual feedback, suggest alternatives and propose edits on an isolated branch.
               </p>
               <p className="text-xs text-muted-foreground">
-                You keep control of the main Brain: an expert's proposal must be reviewed and approved before it is merged. Shared access grants, cloud commits and review APIs are not connected yet; this workspace currently remains local to this device.
+                You keep control of the main Brain. Experts work from permission-scoped snapshots on separate branches; comments and proposed edits are reviewed before anything is merged. Cloud collaboration remains feature-gated until the reviewed Supabase migration, private-media path and two-account staging checks are complete.
               </p>
             </div>
 
