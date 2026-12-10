@@ -7,12 +7,12 @@ const bob = "00000000-0000-4000-8000-000000000002";
 const op = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 let db: PGlite;
 
-const brainSnapshot = (id: string, title = "Brain") => ({
+const brainSnapshot = (id: string, title = "Brain", rootNodeId: string | null = "node-root") => ({
   id,
   title,
   category: "Research",
   description: "A structured knowledge artifact",
-  root_node_id: "node-root",
+  root_node_id: rootNodeId,
   repo_status: "private",
   active_branch: "main",
   isFavorite: true,
@@ -201,16 +201,16 @@ describe("owner-scoped Brain snapshot CAS v1 (synthetic PostgreSQL)", () => {
   });
 
   it("rejects cross-Brain node ownership, duplicate IDs and links outside the snapshot", async () => {
-    await save(alice, 0, op(8), brainSnapshot("brain-a"), [nodeSnapshot("brain-a", "shared-node")]);
-    await expect(save(bob, 0, op(9), brainSnapshot("brain-b"), [nodeSnapshot("brain-b", "shared-node")]))
+    await save(alice, 0, op(8), brainSnapshot("brain-a", "Brain", "shared-node"), [nodeSnapshot("brain-a", "shared-node")]);
+    await expect(save(bob, 0, op(9), brainSnapshot("brain-b", "Brain", "shared-node"), [nodeSnapshot("brain-b", "shared-node")]))
       .rejects.toMatchObject({ code: "42501" });
-    await expect(save(bob, 0, op(10), brainSnapshot("brain-c"), [
+    await expect(save(bob, 0, op(10), brainSnapshot("brain-c", "Brain", null), [
       nodeSnapshot("brain-c", "dupe"),
       nodeSnapshot("brain-c", "dupe"),
     ])).rejects.toMatchObject({ code: "22023" });
     const orphan = nodeSnapshot("brain-d");
     orphan.if_true_node_id = "outside";
-    await expect(save(bob, 0, op(11), brainSnapshot("brain-d"), [orphan]))
+    await expect(save(bob, 0, op(11), brainSnapshot("brain-d", "Brain", null), [orphan]))
       .rejects.toMatchObject({ code: "22023" });
 
     expect((await db.query("SELECT id FROM public.brains ORDER BY id")).rows).toEqual([{ id: "brain-a" }]);
