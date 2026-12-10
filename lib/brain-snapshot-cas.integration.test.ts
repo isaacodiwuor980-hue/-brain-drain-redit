@@ -121,7 +121,7 @@ beforeAll(async () => {
       : migration.slice(-600);
     throw new Error(`Brain CAS proposal failed in PGlite: ${JSON.stringify({
       code: pg.code, position: pg.position, detail: pg.detail, where: pg.where, message: pg.message, context,
-    })}`);
+    })}`, { cause: error });
   }
 }, 30000);
 
