@@ -1,15 +1,16 @@
 /**
  * Supabase-backed mentorship API.
  *
- * Reads are scoped to the verified Firebase -> Supabase identity mapping.
+ * Reads are scoped to the verified Supabase Auth UUID.
  * Mutations use the atomic versioned lifecycle RPCs introduced by migration
- * 0058. Both deployment and database gates are required; the deployment gate
- * remains false by default.
+ * 0058. Source-owned release approval, deployment configuration and the
+ * database flag must all permit a mutation.
  */
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { z } from "zod";
 import { supabase, SupabaseError } from "../lib/supabase";
 import { config } from "../lib/config";
+import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { requireAuth } from "../middleware/auth";
 import { requireMappedIdentity } from "../middleware/identity-map";
 import { requireServerFeature } from "../middleware/server-feature-flag";
@@ -150,7 +151,7 @@ function handleMutationFailure(res: Response, error: unknown) {
 
 function requireMentorshipMutations(req: Request, res: Response, next: NextFunction) {
   res.setHeader("Cache-Control", "no-store");
-  if (!config.features.mentorshipEnabled) {
+  if (!CONTENT_RELEASE_GATES.mentorship || !config.features.mentorshipEnabled) {
     res.status(404).json({ error: "Mentorship changes are disabled.", code: "FEATURE_DISABLED" });
     return;
   }
