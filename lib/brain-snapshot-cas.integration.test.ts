@@ -76,6 +76,12 @@ beforeAll(async () => {
     CREATE TABLE auth.users (id uuid PRIMARY KEY);
     INSERT INTO auth.users(id) VALUES ('${alice}'), ('${bob}');
 
+    CREATE TABLE public.server_feature_flags (
+      name text PRIMARY KEY,
+      enabled boolean NOT NULL DEFAULT false,
+      updated_at timestamptz NOT NULL DEFAULT now()
+    );
+
     CREATE TABLE public.brains (
       id text PRIMARY KEY,
       author_id uuid REFERENCES auth.users(id) ON DELETE SET NULL,
