@@ -5,6 +5,7 @@ import type { Server } from "node:http";
 const state = vi.hoisted(() => ({
   mentorshipEnabled: false,
   databaseFlag: true,
+  sourceGate: true,
   db: {
     get: vi.fn(),
     getOne: vi.fn(),
@@ -18,6 +19,9 @@ const state = vi.hoisted(() => ({
 
 vi.mock("../lib/config", () => ({
   config: { features: { get mentorshipEnabled() { return state.mentorshipEnabled; } } },
+}));
+vi.mock("../lib/content-release-gates", () => ({
+  CONTENT_RELEASE_GATES: { get mentorship() { return state.sourceGate; } },
 }));
 vi.mock("../lib/supabase", () => ({
   supabase: state.db,
@@ -85,6 +89,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.mentorshipEnabled = false;
   state.databaseFlag = true;
+  state.sourceGate = true;
   state.db.isConfigured.mockReturnValue(true);
   state.db.get.mockResolvedValue([]);
   state.db.getOne.mockImplementation(async (table: string, _options: { filters?: Record<string, string> }) => {
@@ -155,6 +160,16 @@ describe("mentorship mapped identity, feature gates and atomic writes", () => {
     state.databaseFlag = false;
     const { response } = await request("alice", "", "POST", createBody);
     expect(response.status).toBe(404);
+    expect(state.db.rpc).not.toHaveBeenCalled();
+  });
+
+  it("cannot be enabled by deployment and database flags without source approval", async () => {
+    state.mentorshipEnabled = true;
+    state.databaseFlag = true;
+    state.sourceGate = false;
+    const { response } = await request("alice", "", "POST", createBody);
+    expect(response.status).toBe(404);
+    expect(state.db.getOne).not.toHaveBeenCalled();
     expect(state.db.rpc).not.toHaveBeenCalled();
   });
 
