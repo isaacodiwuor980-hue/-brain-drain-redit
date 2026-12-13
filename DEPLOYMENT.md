@@ -130,7 +130,7 @@ Production requires a shared Redis service for distributed rate limiting. Set th
 
 Do not run the historical `0001_initial_schema.sql` or seed commands against an existing project. The live schema and migration ledger require reconciliation first; every migration needs a reviewed, environment-specific plan.
 
-The repository backup helper now requires `BACKUP_AGE_RECIPIENT` and the `age` utility, creates an encrypted PostgreSQL custom-format dump, and does not prune old backups. It is not a full-project backup and has not been tested against a real database or through a restore. See `BACKUP_AND_RESTORE_REVIEW.md` before any backup or recovery operation.
+The repository backup helper requires `BACKUP_AGE_RECIPIENT` and `age`, creates an encrypted PostgreSQL custom-format dump, and does not prune old backups. CI verifies an encrypted dump/restore round-trip against a disposable PostgreSQL 16 instance. This is not a backup or restore of the connected Supabase project and does not cover Supabase Storage, Auth, Edge Functions, settings or secrets. See `BACKUP_AND_RESTORE_REVIEW.md` before any live backup or recovery operation.
 
 ## Post-deploy verification
 
