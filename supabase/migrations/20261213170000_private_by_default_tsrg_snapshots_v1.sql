@@ -426,8 +426,8 @@ BEGIN
   ),
   eligible AS (
     SELECT
-      window.position,
-      window.bucket,
+      scanned.position,
+      scanned.bucket,
       post.id,
       post.user_id,
       post.topic_id,
@@ -443,8 +443,8 @@ BEGIN
       topic.name AS topic_name,
       profile.display_name AS author_display_name,
       profile.avatar_url AS author_avatar_url
-    FROM page_window window
-    JOIN public.posts post ON post.id = window.post_id
+    FROM page_window scanned
+    JOIN public.posts post ON post.id = scanned.post_id
     JOIN auth.users author ON author.id = post.user_id
     JOIN public.post_moderation_state moderation ON moderation.post_id = post.id
     LEFT JOIN public.topics topic ON topic.id = post.topic_id
