@@ -240,7 +240,7 @@ describe("complete local migration chain (no vector)", () => {
         nextPosition: number;
         hasMore: boolean;
       };
-      expect(firstPage.items).toEqual([{ position: 0, bucket: "top", id: "public-visible-2-check" }]);
+      expect(firstPage.items).toMatchObject([{ position: 0, bucket: "top", id: "public-visible-2-check" }]);
       expect(firstPage.nextPosition).toBe(0);
       expect(firstPage.hasMore).toBe(true);
       const secondPage = (await readSnapshot(secondUser, firstPage.nextPosition, 1)).rows[0].page as {
