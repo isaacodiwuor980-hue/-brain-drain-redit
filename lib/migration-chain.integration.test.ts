@@ -71,8 +71,8 @@ describe("complete local migration chain (no vector)", () => {
       );
       expect((await db.query("SELECT visibility FROM public.posts WHERE id='new-private-check'")).rows).toEqual([{ visibility: "private" }]);
       expect((await db.query(
-        "SELECT relrowsecurity FROM pg_class WHERE oid IN ('public.user_blocks'::regclass, 'public.tsrg_feed_snapshots'::regclass, 'public.tsrg_feed_snapshot_items'::regclass, 'public.post_moderation_state'::regclass, 'public.tsrg_domain_evidence_events'::regclass) ORDER BY relname",
-      )).rows).toEqual([{ relrowsecurity: true }, { relrowsecurity: true }, { relrowsecurity: true }, { relrowsecurity: true }, { relrowsecurity: true }]);
+        "SELECT relrowsecurity FROM pg_class WHERE oid IN ('public.user_blocks'::regclass, 'public.tsrg_feed_snapshots'::regclass, 'public.tsrg_feed_snapshot_items'::regclass, 'public.post_moderation_state'::regclass, 'public.tsrg_domain_evidence_events'::regclass, 'public.post_creation_receipts'::regclass) ORDER BY relname",
+      )).rows).toEqual([{ relrowsecurity: true }, { relrowsecurity: true }, { relrowsecurity: true }, { relrowsecurity: true }, { relrowsecurity: true }, { relrowsecurity: true }]);
       expect((await db.query(
         "SELECT has_table_privilege('anon', 'public.tsrg_feed_snapshots', 'SELECT') AS anon_can_read, has_table_privilege('authenticated', 'public.tsrg_feed_snapshots', 'SELECT') AS authenticated_can_read",
       )).rows).toEqual([{ anon_can_read: false, authenticated_can_read: false }]);
