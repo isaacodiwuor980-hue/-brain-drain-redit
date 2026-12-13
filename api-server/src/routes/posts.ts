@@ -19,7 +19,7 @@ const CreatePostSchema = z.object({
   audience: z.enum(["private", "public", "circle"]).default("private"),
   circleId: z.string().min(1).max(120).regex(/^[A-Za-z0-9_-]+$/).optional(),
   tags: z.array(z.string().trim().min(1).max(40)).max(10).optional(),
-  postType: z.enum(["post", "question", "answer"]).default("post"),
+  postType: z.enum(["post", "question", "answer", "note"]).default("post"),
   event: z
     .object({
       title: z.string().max(200),
