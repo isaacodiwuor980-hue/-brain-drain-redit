@@ -159,6 +159,24 @@ describe("shared post creation", () => {
     }));
   });
 
+  it("accepts note posts created by the composer", async () => {
+    state.rpc.mockResolvedValue({
+      id: "note-1", user_id: state.mappedId, topic_id: "technology",
+      visibility: "private", community_id: null, content: "A note",
+      tags: [], post_type: "note", event: null, comment_count: 0, repost_count: 0,
+      created_at: "2026-12-05T08:00:00.000Z", replayed: false,
+    });
+    const response = await fetch(`${baseUrl}/api/posts`, {
+      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer supabase-test-token" },
+      body: JSON.stringify({ ...post, id: "note-1", postType: "note", audience: "private", content: "A note" }),
+    });
+    expect(response.status).toBe(201);
+    expect(state.rpc).toHaveBeenCalledWith("create_post_with_audience_idempotent_v1", expect.objectContaining({
+      p_post_type: "note",
+      p_visibility: "private",
+    }));
+  });
+
   it("returns the same post on an idempotent retry", async () => {
     state.rpc.mockResolvedValue({
       id: "post-1", user_id: state.mappedId, topic_id: "technology",
