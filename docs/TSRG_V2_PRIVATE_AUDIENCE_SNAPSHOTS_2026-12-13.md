@@ -86,7 +86,7 @@ Primary and staging are not schema-equivalent:
 - Primary `posts` has `updated_at`; staging's inspected table does not.
 - Primary `communities` has `is_private`; staging has `privacy` and `is_active`.
 - Staging `community_members` has `membership_status`; primary's inspected table does not.
-- Neither project currently has the required posts audience column, `user_blocks`, persistent feed snapshot tables or a dedicated moderation-state table.
+- Neither project currently has the required posts audience column, `user_blocks`, persistent feed snapshot tables or a dedicated moderation-state table. This PR proposes those structures and the candidate RPC; they are not yet applied.
 
 The proposal migration intentionally avoids assuming the differing community privacy or membership-status columns. It adds the common audience/Circle relationship and new server-owned tables. It does not pretend to solve account suspension or moderation state. Those facts must be normalized and enforced in the candidate RPC before shared reads are enabled.
 
