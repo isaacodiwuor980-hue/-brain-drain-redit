@@ -94,7 +94,7 @@ Primary's records are:
 
 Staging contains the numbered application chain from `0001_initial_schema` through the later `0064` series, several additional story/mentorship/onboarding migrations, and its own timestamped copies of the December 13 security remediations. The logical security migrations have different generated timestamps between projects. Staging also has application tables such as Stories and `post_creation_receipts` that primary lacks.
 
-This is not a simple count mismatch. The two ledgers have different baselines and different applied schema objects. The repository's new `20261213170000_private_by_default_tsrg_snapshots_v1.sql` migration is a proposal on PR #54 only; it has not been applied to either project.
+This is not a simple count mismatch. The two ledgers have different baselines and different applied schema objects. The repository's `20261213170000_private_by_default_tsrg_snapshots_v1.sql` migration was merged to `main` in PR #54 (squash commit `03296dde1738b08276d107b892b8ab00ac0d8071`), but it has not been applied to either connected project. The complete migration was executed inside explicit rollback transactions on both projects; both schema variants accepted it, and post-rollback checks confirmed no new tables or migration-ledger entry remained.
 
 Never replay all migration files against primary as a shortcut. Never edit `supabase_migrations.schema_migrations` by hand to make histories appear aligned. Build a forward-only migration plan from the actual live catalog, each project's exact applied versions, and the exact migration source.
 
@@ -116,7 +116,7 @@ The 70/15/10/5 allocator remains offline-only. The live feed remains disabled. T
 1. CI now verifies an encrypted PostgreSQL dump/decrypt/restore round-trip against a disposable PostgreSQL 16 service. A real backup and isolated restore of the connected Supabase primary, including Storage/Auth recovery, remain unverified.
 2. Reconcile all existing primary objects against the repository and staging: columns, constraints, indexes, policies, grants, functions, triggers, storage buckets and identity writers.
 3. Build and rehearse a forward-only migration set for the missing schema and RPC contracts. Preserve legacy rows and old identity artifacts until every writer and dependency is accounted for.
-4. PR #54 adds a private-by-default audience proposal, audience-aware idempotent post writer, shared authorization predicate, candidate RPC, persistent snapshot RPCs, signed cursor adapter and domain evidence ledger. A preceding head passed lint/typecheck; the current exact-head full CI run is pending.
+4. PR #54 is merged to `main` and adds a private-by-default audience proposal, audience-aware idempotent post writer, shared authorization predicate, candidate RPC, persistent snapshot RPCs, signed cursor adapter and domain evidence ledger. Exact-head CI run #3679 passed all 308 test files, lint, typecheck, zero-vulnerability dependency audit, production build, Docker runtime smoke, encrypted disposable backup/restore, Chromium/Firefox/WebKit E2E and PostgreSQL 17 voting concurrency. The migration remains unapplied.
 5. Integrate the snapshot adapter into the feed request path and build measured Rising/Fairness/Discovery pools. The 70/15/10/5 allocator alone does not prove those pools are operational.
 6. Add connected two-account tests for private/public/Circle visibility, bilateral blocks, moderation, Stories storage, comments, vote concurrency, account switching and revocation.
 7. Complete the authorized moderation decision workflow and retention cleanup before public/Circle posts can become visible.
@@ -125,3 +125,8 @@ The 70/15/10/5 allocator remains offline-only. The live feed remains disabled. T
 ## Current release decision
 
 Keep shared feed, Following, live TSRG, weighted votes, binary comment votes, shared Stories, shared Circles and Brain collaboration disabled. The security remediations in `PRIMARY_DB_SECURITY_REMEDIATION_2026-12-13.md` reduce the primary security-advisor warnings, but they do not close the structural or recovery blockers listed here.
+
+
+## Post-merge connected rollback acceptance — 13 December 2026
+
+The merged PR #54 migration was run with synthetic two-account fixtures inside explicit transactions on both connected projects, then rolled back. The tests passed for private owner-only access, public visibility, Circle member access and membership revocation after snapshot creation, pending moderation, guest restrictions, both block directions, banned/deleted author and viewer rejection, candidate filtering and snapshot read-time revalidation. The primary project's auth-user creation trigger required the synthetic fixture to include its email metadata; the final fixture passed. Follow-up checks confirmed zero retained synthetic Auth users, no audience/block/moderation/snapshot/evidence tables and no 20261213170000 migration ledger record. This is database-level SQL acceptance, not a signed-JWT/PostgREST HTTP test or backup/restore of the actual Supabase primary.
