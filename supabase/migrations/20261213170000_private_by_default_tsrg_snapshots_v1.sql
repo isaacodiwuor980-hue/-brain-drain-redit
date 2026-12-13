@@ -667,11 +667,17 @@ BEGIN
     'user_blocks',
     'tsrg_feed_snapshots',
     'tsrg_feed_snapshot_items',
-    'post_moderation_state'
+    'post_moderation_state',
+    'tsrg_domain_evidence_events'
   ] LOOP
     EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', table_name);
     EXECUTE format('REVOKE ALL ON public.%I FROM PUBLIC, anon, authenticated', table_name);
-    EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON public.%I TO service_role', table_name);
+    IF table_name = 'tsrg_domain_evidence_events' THEN
+      -- Evidence is append-only for the API; account deletion still cascades.
+      EXECUTE format('GRANT SELECT, INSERT ON public.%I TO service_role', table_name);
+    ELSE
+      EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON public.%I TO service_role', table_name);
+    END IF;
   END LOOP;
 END
 $server_owned$;
