@@ -7,7 +7,7 @@ This is a verified record of five forward-only, privilege/schema-location migrat
 - Primary: `BRAIN DRAIN REDIT` (`reemwkxwtchqsjjmtjuh`)
 - Staging: `BRAIN-DRAIN-STAGING` (`gscuwaoyipuujkbvdefr`)
 
-No application data rows were selected or changed. No user content, credentials, tokens or storage objects were read. The migrations change function execution privileges, move two policy helpers into a non-public schema, pin one trigger helper's search path, and move the pg_trgm extension. Existing trigram indexes were preserved.
+No application data rows were selected or changed. No user content, credentials, tokens or storage objects were read. The migrations change function execution privileges, move policy helpers and the legacy Firebase provisioner into a non-public schema, pin one trigger helper's search path, move the pg_trgm extension, restrict direct content-table access, and disable the legacy identity-map runtime path. Existing trigram indexes were preserved.
 
 ## Applied migration ledger entries
 
