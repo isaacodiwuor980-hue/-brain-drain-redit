@@ -121,7 +121,7 @@ describe("public post attachment safety (mocked storage)", () => {
     expect(body.post.userId).toBe(state.mappedId);
     expect(body.post.reactions).toEqual({ repost: 0 });
     expect(body.post).not.toHaveProperty("userReactions");
-    expect(state.rpc).toHaveBeenCalledWith("create_public_post_idempotent_v1", expect.objectContaining({
+    expect(state.rpc).toHaveBeenCalledWith("create_post_with_audience_idempotent_v1", expect.objectContaining({
       p_user_id: state.mappedId,
     }));
   });
