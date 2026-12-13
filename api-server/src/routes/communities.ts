@@ -429,7 +429,7 @@ router.patch("/communities/:id/members/:username/role", requireSharedCircles, re
 });
 
 // Ownership transfer remains available while discovery/joining are disabled:
- // an owner must be able to transfer stewardship before using the leave route.
+// an owner must be able to transfer stewardship before using the leave route.
 router.post("/communities/:id/transfer-stewardship", (_req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
   next();
