@@ -4,7 +4,7 @@ The owner selected Netlify as the intended beta host. The connected-app lookup f
 
 ## Repository facts to reconcile with the real host
 
-- `npm run build` creates the Vite browser build and an Express Node server bundle (`dist/server.cjs`). The Express server mounts `/api/*`, handles health checks and SPA fallback, and uses server-only configuration. A static Netlify publish of the browser files does **not** by itself run that Node server. No Netlify config or verified Netlify Functions adapter is present in this checkout.
+- `npm run build` creates the Vite browser build and an Express Node server bundle (`dist/server.cjs`). The Express server mounts `/api/*`, handles health checks and SPA fallback, and uses server-only configuration. `netlify.toml` now configures `npm run build:netlify` and publishes only `dist-netlify`; `scripts/prepare-netlify-site.mjs` excludes server artifacts/source maps, adds security headers and makes unknown `/api/*` paths return JSON 404. This static site does **not** run the Express API. No Netlify Functions adapter is configured.
 - The browser defaults to same-origin `/api`; absent an actual reviewed backend route/proxy, a static-host SPA fallback may return HTML or 404 for API requests. A green static build is not evidence that feed, authorization, persistence or health routes work. Server CSP, CORS, proxy trust, rate limits, caching and secrets handling must be tested against the actual architecture; never embed service-role secrets in a client bundle.
 - `dist/` includes server output as well as browser output. Do not expose server artifacts or source maps via a static site without reviewing the publish directory and contents. Supabase Storage images are not yet integrated or verified.
 - PR #3 was MERGEABLE at recent heads; checks vary by head. Supabase Preview was skipped, not a pass. Live schema contains differently typed follow tables; identity migration and effective permissions are not verified. The existing backup script is unsafe/unverified.
@@ -16,6 +16,16 @@ The owner selected Netlify as the intended beta host. The connected-app lookup f
 3. Use synthetic identities and data against local or separately approved isolated infrastructure. Verify SPA deep links, `/api/healthz`, `/api/ready`, unknown API paths returning JSON rather than HTML, authenticated/anonymous authorization, privacy, static caching, HTTP errors, upload limits, graceful failures and safe log redaction. Simulate network failures, account changes and concurrent actions. No production content or live writes.
 4. Review build artifact exposure, secret isolation, public/private caching and browser security headers with independent security review. Measure baseline latency and bundle sizes before optimization; record results and retain rollback/canary and monitoring plans. Provider functionality, free-tier limits and pricing are not established.
 5. Once the owner/operator has identified the exact existing Netlify site and backend, establish deploy target and build command, branch/commit SHA, required environment variable names, reviewed routing, trusted proxy configuration, scope, rollback and health verification. Do not access or reveal secret values. Verify recovery and schema compatibility and seek explicit approval for that exact stage before modifying live systems. Do not merge PR #3 without separate authorization.
+
+## Verified repository state — 13 December 2026
+
+- `netlify.toml` is present and sets Node 22, build command `npm run build:netlify`, and publish directory `dist-netlify`.
+- `scripts/prepare-netlify-site.mjs` validates HTTPS origins for `VITE_API_BASE_URL` and Supabase Auth, refuses symlinks/environment files/server artifacts/source maps in the publish directory, adds CSP/security headers, and creates an explicit JSON 404 target for API paths.
+- The CI workflow builds a Netlify-safe artifact with deliberately non-routable placeholder values and uploads it for inspection. **That artifact is not deployable.** A successful CI artifact is not a live Netlify deployment.
+- The Express API remains a separate Node service. The API must be deployed and healthy before the static site is pointed at its HTTPS origin. Netlify must receive only public `VITE_*` values; the Supabase service-role key and Redis credentials belong only on the API host.
+- The GitHub workflow's optional staging deployment uses a Render deploy hook and is disabled by default. It is not a Netlify deployment.
+- The Netlify connector search returned no Netlify integration. The actual Netlify site, domain, deploy history, Git link and environment values remain unverified. No Netlify site or settings were changed and no deployment was performed.
+- Current release integration is PR #52 targeting `main`; it must pass exact-head CI and merge before any default-branch auto-deploy can be considered.
 
 ## Migration coupling
 
