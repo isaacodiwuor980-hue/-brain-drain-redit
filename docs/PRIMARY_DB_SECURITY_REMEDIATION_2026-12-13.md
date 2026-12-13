@@ -2,7 +2,7 @@
 
 ## Scope
 
-This is a verified record of five forward-only, privilege/schema-location migrations applied to both connected Supabase projects:
+This is a verified record of six forward-only, privilege/schema-location and fail-closed feature-control migrations applied to both connected Supabase projects:
 
 - Primary: `BRAIN DRAIN REDIT` (`reemwkxwtchqsjjmtjuh`)
 - Staging: `BRAIN-DRAIN-STAGING` (`gscuwaoyipuujkbvdefr`)
