@@ -805,7 +805,8 @@ BEGIN
     )
   INTO v_scan_through, v_items
   FROM scan_meta
-  LEFT JOIN eligible_limited ON true;
+  LEFT JOIN eligible_limited ON true
+  GROUP BY scan_meta.scan_through;
 
   SELECT EXISTS (
     SELECT 1 FROM public.tsrg_feed_snapshot_items item
