@@ -428,7 +428,12 @@ router.patch("/communities/:id/members/:username/role", requireSharedCircles, re
   }
 });
 
-router.post("/communities/:id/transfer-stewardship", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+// Ownership transfer remains available while discovery/joining are disabled:
+ // an owner must be able to transfer stewardship before using the leave route.
+router.post("/communities/:id/transfer-stewardship", (_req, res, next) => {
+  res.setHeader("Cache-Control", "no-store");
+  next();
+}, requireAuth, requireMappedIdentity, async (req, res) => {
   const id = IdSchema.safeParse(req.params.id);
   const body = z.object({ memberUsername: UsernameSchema }).strict().safeParse(req.body);
   if (!id.success || !body.success) {
