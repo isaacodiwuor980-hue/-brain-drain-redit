@@ -79,6 +79,10 @@ The current default-branch API route inventory was compared against public-schem
 
 This is a catalog name check, not proof that every route is mounted or that an identically named private-schema function is absent. It does prove that primary does not currently provide the public RPC contract expected by the checked route code. Keep any dependent feature disabled until the exact route, schema, function body, grants and connected tests are reconciled.
 
+## Supabase branch metadata
+
+The primary project's Supabase branch listing reports a default branch named `main` with status `MIGRATIONS_FAILED`, while the project itself reports `ACTIVE_HEALTHY` and the Supabase health issue check returned no findings. Staging is a standalone project with no development branches. This status discrepancy is unresolved; do not run branch reset, rebase or merge operations, or infer a clean migration state from the project health status alone. The GitHub default branch is treated as the canonical `main` for repository work; this Supabase branch status is a separate deployment concern.
+
 ## Migration history
 
 Primary had 13 timestamped migration records before the security remediation and 19 afterward. Staging had 65 before and 71 afterward. The repository retains the original numbered migration chain through `0066` and now adds six timestamped forward migrations matching the primary ledger. Staging has same-name entries with different generated timestamps. The two live ledgers are still not one-to-one.
