@@ -62,7 +62,7 @@ The two projects are not interchangeable. Do not treat staging's 65-file migrati
 - No bilateral user-block table or moderation-action state table was found.
 - The primary has no `stories` table or Story upload/cleanup registry tables. Story UI code therefore cannot be treated as a live shared Story backend on this project.
 - The active runtime uses Supabase Auth UUIDs directly. The legacy `provision_firebase_identity(text)` function was moved out of `public` and all EXECUTE grants were revoked in both projects. The legacy `user_identity_map` table was retained for audit/history but has no direct privileges for anon, authenticated or service_role.
-- Existing SELECT policies on posts, comments and reactions are globally readable. Communities and membership metadata also have broad read policies. The API server uses a service-role client, which bypasses RLS; source-owned route interlocks remain necessary.
+- The previous globally readable SELECT policies on profiles, posts, comments, reactions, communities and community_members were removed. Direct table privileges for PUBLIC, anon and authenticated were revoked; service_role access remains. The API server uses a service-role client, which bypasses RLS, so source-owned route authorization interlocks remain necessary.
 
 ## API RPC compatibility check
 
