@@ -87,7 +87,7 @@ function isUnit(value: unknown): value is number {
 
 function validLabel(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0 && value.length <= 128 &&
-    !/[\\u0000-\\u001f\\u007f]/.test(value);
+    !/[\u0000-\u001f\u007f]/.test(value);
 }
 
 /** Stable FNV-1a tie-breaker; no runtime RNG or cross-page Math.random(). */
