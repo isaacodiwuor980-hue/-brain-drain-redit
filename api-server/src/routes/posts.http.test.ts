@@ -116,6 +116,49 @@ describe("shared post creation", () => {
     expect(JSON.stringify(state.rpc.mock.calls)).not.toContain("non-uuid-auth-subject-123");
   });
 
+  it("defaults omitted audience to private and sends explicit audience to the database", async () => {
+    state.rpc.mockResolvedValue({
+      id: "post-private", user_id: state.mappedId, topic_id: "technology",
+      visibility: "private", community_id: null, content: "A private post",
+      tags: [], post_type: "post", event: null, comment_count: 0, repost_count: 0,
+      created_at: "2026-12-05T08:00:00.000Z", replayed: false,
+    });
+    const response = await fetch(`${baseUrl}/api/posts`, {
+      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer supabase-test-token" },
+      body: JSON.stringify({ ...post, id: "post-private", content: "A private post", audience: undefined }),
+    });
+    expect(response.status).toBe(201);
+    expect(state.rpc).toHaveBeenCalledWith("create_post_with_audience_idempotent_v1", expect.objectContaining({
+      p_visibility: "private",
+      p_community_id: null,
+    }));
+  });
+
+  it("requires a Circle ID only for Circle audience and passes it to the RPC", async () => {
+    const invalid = await fetch(`${baseUrl}/api/posts`, {
+      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer supabase-test-token" },
+      body: JSON.stringify({ ...post, audience: "circle" }),
+    });
+    expect(invalid.status).toBe(400);
+    expect(state.rpc).not.toHaveBeenCalled();
+
+    state.rpc.mockResolvedValue({
+      id: "post-circle", user_id: state.mappedId, topic_id: "technology",
+      visibility: "circle", community_id: "circle-1", content: "Circle post",
+      tags: [], post_type: "post", event: null, comment_count: 0, repost_count: 0,
+      created_at: "2026-12-05T08:00:00.000Z", replayed: false,
+    });
+    const response = await fetch(`${baseUrl}/api/posts`, {
+      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer supabase-test-token" },
+      body: JSON.stringify({ ...post, id: "post-circle", audience: "circle", circleId: "circle-1", content: "Circle post" }),
+    });
+    expect(response.status).toBe(201);
+    expect(state.rpc).toHaveBeenCalledWith("create_post_with_audience_idempotent_v1", expect.objectContaining({
+      p_visibility: "circle",
+      p_community_id: "circle-1",
+    }));
+  });
+
   it("returns the same post on an idempotent retry", async () => {
     state.rpc.mockResolvedValue({
       id: "post-1", user_id: state.mappedId, topic_id: "technology",
