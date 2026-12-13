@@ -44,6 +44,13 @@ Repository counterparts use the exact primary ledger versions: `20261213121445_r
 - Five existing trigram indexes remain present after the extension move.
 - A targeted catalog search found no application-defined function, view or materialized view referencing `similarity`, `word_similarity` or `show_trgm`.
 
+### Supabase Auth-only identity path
+
+- The active API verifies Supabase Auth bearer tokens and uses the verified Supabase UUID directly; `api-server/src/middleware/identity-map.ts` no longer looks up or provisions a Firebase subject.
+- `package.json` has no Firebase runtime dependency.
+- Staging's legacy `provision_firebase_identity(text)` SECURITY DEFINER function was moved into `private` and EXECUTE was revoked from PUBLIC, anon, authenticated and service_role. Primary did not contain that function.
+- The legacy `user_identity_map` table remains only for historical/audit compatibility. All privileges were revoked from PUBLIC, anon, authenticated and service_role in both projects. The table was not dropped and no historical rows were inspected.
+
 ### Supabase security advisor
 
 After these changes, the primary project's security advisor no longer reports exposed SECURITY DEFINER functions or an extension installed in `public`. One warning remains:
