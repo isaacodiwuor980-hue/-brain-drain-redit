@@ -4,7 +4,7 @@ This checklist records verified repository work and remaining acceptance gates. 
 
 ## Repository and workflow baseline
 
-- [x] Confirm the GitHub default branch is `arena/7af7488e-brain-drain-redit`; do not treat the legacy `main` branch as the active product baseline.
+- [x] Confirm GitHub default branch is `main`. The active Supabase-first product tree was previously developed on `arena/7af7488e-brain-drain-redit`; PR #52 now integrates that reviewed tree and the latest remediations into `main` while preserving both histories. Do not merge the legacy Firebase/Mind runtime back into the active product.
 - [x] Identify and exclude the divergent legacy Firebase/Mind/Topics runtime from the active Supabase/MindSpool branch.
 - [x] Import the mirrored engineering skill libraries from the legacy tooling branch without importing legacy runtime code.
 - [x] Add current MindSpool-specific engineering rules and this release checklist.
@@ -28,14 +28,26 @@ This checklist records verified repository work and remaining acceptance gates. 
 
 ## Active branch verification
 
-- [ ] Verify exact-head push and pull-request CI for PR #39 combined head `82f10d9` after merging the latest default branch and reconciling the release-gate file. The latest push quality gate has passed lint, typecheck, tests, dependency audit and production build. The latest PR quality job passed lint and typecheck and is still running unit/integration tests; push/PR browser E2E and PostgreSQL 17 binary comment-vote concurrency are running on the exact head at the time of this ledger update. Do not mark this PR verified until all exact-head jobs finish. Docker smoke and browser/concurrency checks passed on its preceding synchronized head `49684a4`; the latest head was created only to bring in PR #44's default-branch changes.
-- [ ] Re-check all open PRs and branch drift after each merge; preserve a single active default branch and do not merge the legacy `main` tree wholesale.
+- [x] PR #47 adds the deterministic 70/15/10/5 TSRG allocation primitive and unit tests; exact-head lint/typecheck/tests/audit/build, Docker smoke and browser E2E passed. The allocator is a pure primitive and is not yet wired to the live feed.
+- [x] PR #48 fixes privacy opt-out behavior when the optional personalization schema is absent; exact-head lint/typecheck/tests/audit/build, Docker smoke and browser E2E passed.
+- [x] PR #46 hardens the primary/staging Supabase security surface and records schema reconciliation; exact-head quality, Docker and browser E2E checks passed. Supabase Preview was skipped.
+- [x] PR #49 adds legacy-schema-compatible Circle ownership transfer and membership exit; exact-head quality, Docker and browser E2E checks passed. Supabase Preview was skipped.
+- [ ] PR #52 integrates the Supabase-first application tree and latest PR #46/#49 changes into `main`. The integration commit preserves the main, active arena, security and Circle histories. Exact-head CI is still running; Supabase Preview is skipped. Do not merge until all checks finish successfully.
+- [ ] After PR #52 merges, verify `main` SHA, ensure no open PR targets the old arena baseline, and retarget/close obsolete branches only after their work is accounted for.
+
+## Connected Supabase work verified on 13 December 2026
+
+- [x] Applied the six forward-only primary security remediation migrations to primary and staging: revoke legacy SECURITY DEFINER execution, move policy helpers to the private schema, move `pg_trgm` to extensions, restrict direct content-table access, disable the obsolete identity provisioner, and create default-off server feature flags.
+- [x] Applied Circle membership-exit compatibility to primary and staging. Primary uses legacy owner/admin/moderator/member roles; staging preserves its existing steward/contributor implementation. Synthetic transfer/leave tests ran inside transactions and rolled back. RPC execution is service-role-only.
+- [x] Confirmed 26 server feature flags are present and disabled. Source-owned gates remain non-overridable.
+- [x] Security advisor returned zero critical findings after remediation. Leaked-password protection remains a Dashboard-level Auth setting requiring owner action.
+- [ ] Security remediation does not implement content audience rules, blocks, moderation decisions or cross-account visibility. Those remain separate release blockers.
 
 ## Connected Supabase and authorization — release blockers
 
-- [ ] Resolve repeated primary-project schema/catalog/migration-ledger timeouts using a supported read-only access route. Project metadata reports `ACTIVE_HEALTHY` on Supabase Postgres 17.11, but `SELECT 1`, table/catalog and migration-list requests still terminate on connection timeout; the security advisor reports the database as hibernated. Verify the actual project identity and full ordered migration history before migration.
+- [x] Re-establish supported primary-project database access on 13 December after earlier catalog timeouts. Primary and staging table inventories, migration records, function privileges and security findings were inspected. Continue the full ordered migration/function/policy reconciliation below; do not infer staging parity from table names alone.
 - [x] Read-only staging inventory: 58 public tables and 65 applied migration names, all matching repository migration names after stripping numeric prefixes. Migration ledger version/order still differs and requires ordered reconciliation; primary timed out, so staging does not prove primary state.
-- [x] Read-only staging security inventory: `communities`/`community_members` exist with `service_role`-only Circle RPCs, but `posts` has no Circle association or audience/visibility field, `comments` has no audience scope, and no block/moderation/visibility tables were found. Several tables have no RLS policies but no direct anon/auth grants; service-role access still bypasses RLS.
+- [x] Read-only primary/staging security inventory: the legacy primary schema and newer staging schema differ. Content visibility, post-to-Circle association, bilateral blocks and moderation authorization are not yet complete. Service-role access bypasses RLS; all shared content routes remain source-gated until a centralized authorization boundary is implemented.
 - [x] Read-only staging voting inventory: weighted vote read/write RPCs are `SECURITY DEFINER`, fixed search path and service-role-only, but accept both `post` and `comment` targets. Binary comment vote RPCs are absent. PR #39 supplies a post-only weighted proposal and separate binary comment-vote proposal; neither has been deployed.
 - [ ] Reconcile primary and staging table definitions, constraints, indexes, triggers, RLS policies, effective grants, RPC bodies, function owners/search paths and every privileged writer against repository source.
 - [ ] Establish an encrypted primary backup and restore it into an isolated PostgreSQL 17 environment. Verify representative data, migration history, grants, functions and rollback/recovery procedures.
