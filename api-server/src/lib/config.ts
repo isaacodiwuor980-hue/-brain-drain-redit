@@ -146,6 +146,11 @@ export const config = {
   // Collaborative Supabase features are opt-in only. Keep disabled until
   // database migrations, identity mapping, backup/recovery and all writers
   // have been verified for the target environment.
+  tsrg: {
+    // Required for viewer-bound opaque snapshot cursors. Keep unset until
+    // snapshot reads are deployed; live TSRG remains source-gated off.
+    cursorSecret: readString("TSRG_CURSOR_SECRET"),
+  },
   features: {
     sharedPostsEnabled: readBoolean("SUPABASE_SHARED_POSTS_ENABLED", false),
     sharedCommentsEnabled: readBoolean("SUPABASE_SHARED_COMMENTS_ENABLED", false),
