@@ -87,6 +87,8 @@ describe("complete local migration chain (no vector)", () => {
         [legacyOwner],
       );
       expect((await db.query("SELECT status FROM public.post_moderation_state WHERE post_id='public-visible-check'")).rows).toEqual([{ status: "pending" }]);
+      expect(await candidateIds(null)).not.toContain("public-visible-check");
+      expect(await candidateIds(legacyOwner)).toContain("public-visible-check");
       await db.query("UPDATE public.post_moderation_state SET status='visible' WHERE post_id='public-visible-check'");
 
       const candidateIds = async (viewer: string | null) => (await db.query(
@@ -95,7 +97,7 @@ describe("complete local migration chain (no vector)", () => {
       )).rows.map(row => row.id);
 
       expect(await candidateIds(null)).toEqual(["public-visible-check"]);
-      expect(await candidateIds(secondUser)).toEqual(["public-visible-check", "public-visible-check"].filter((id, index, rows) => rows.indexOf(id) === index));
+      expect(await candidateIds(secondUser)).toEqual(["public-visible-check"]);
 
       // Existing private draft remains visible to its owner, never to another account.
       expect(await candidateIds(legacyOwner)).toContain("legacy-private-check");
@@ -119,6 +121,21 @@ describe("complete local migration chain (no vector)", () => {
       expect(await candidateIds(null)).not.toContain("circle-visible-check");
       await db.query("DELETE FROM public.community_members WHERE community_id='circle-check' AND user_id=$1", [secondUser]);
       expect(await candidateIds(secondUser)).not.toContain("circle-visible-check");
+
+      await db.query(
+        "INSERT INTO public.posts(id, user_id, topic_id, content, visibility) VALUES ('hidden-post-check', $1, 'general', 'hidden', 'public')",
+        [legacyOwner],
+      );
+      await db.query("UPDATE public.post_moderation_state SET status='hidden' WHERE post_id='hidden-post-check'");
+      expect(await candidateIds(null)).not.toContain("hidden-post-check");
+
+      await db.query("UPDATE auth.users SET banned_until = now() + interval '1 day' WHERE id=$1", [legacyOwner]);
+      expect(await candidateIds(secondUser)).toEqual([]);
+      await db.query("UPDATE auth.users SET banned_until = NULL WHERE id=$1", [legacyOwner]);
+
+      await db.query("UPDATE auth.users SET deleted_at = now() WHERE id=$1", [legacyOwner]);
+      expect(await candidateIds(secondUser)).toEqual([]);
+      await db.query("UPDATE auth.users SET deleted_at = NULL WHERE id=$1", [legacyOwner]);
       expect((await db.query("SELECT to_regclass('public.tiered_post_votes') AS votes")).rows).toEqual([{ votes: "tiered_post_votes" }]);
       expect((await db.query("SELECT id, name FROM public.topics WHERE id = 'general'")).rows).toEqual([
         { id: "general", name: "General" },
