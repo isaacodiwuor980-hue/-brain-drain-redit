@@ -339,6 +339,23 @@ describe("complete local migration chain (no vector)", () => {
         auth_map_select: false,
         service_map_select: false,
       }]);
+
+      const featureFlags = await db.query(`
+        SELECT
+          count(*)::int AS total,
+          count(*) FILTER (WHERE enabled)::int AS enabled_count,
+          has_table_privilege('anon','public.server_feature_flags','SELECT') AS anon_select,
+          has_table_privilege('authenticated','public.server_feature_flags','SELECT') AS auth_select,
+          has_table_privilege('service_role','public.server_feature_flags','SELECT') AS service_select
+        FROM public.server_feature_flags
+      `);
+      expect(featureFlags.rows).toEqual([{
+        total: 26,
+        enabled_count: 0,
+        anon_select: false,
+        auth_select: false,
+        service_select: true,
+      }]);
     } finally {
       await db.close();
     }
