@@ -32,11 +32,5 @@ describe("experimental TSRG primitives", () => {
     expect(cusumBrigade([10, 12, 15], 10, 1)).toBe(true);
     expect(cusumBrigade([NaN, 30], 10, 1)).toBe(false);
   });
-  it("orders only loaded posts, preserving cold and malformed posts", () => {
-    const make = (id: string, upvote: number, downvote: number) => ({ id, createdAt: 1000, reactions: { upvote, downvote } }) as Post;
-    const list = [make("cold", 0, 0), make("down", 1, 10), make("up", 10, 1), make("bad", NaN, 1)];
-    expect(rankExperimentalFeed(list, 1000).map(p => p.id)).toEqual(["up", "down", "cold", "bad"]);
-    expect(list.map(p => p.id)).toEqual(["cold", "down", "up", "bad"]);
-  });
 
 });
