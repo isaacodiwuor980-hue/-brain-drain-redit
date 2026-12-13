@@ -91,7 +91,7 @@ describe("server-backed public post tags", () => {
     expect(created.status).toBe(201);
     const body = await created.json();
     expect(body.post.tags).toEqual(["Coding", "TypeScript"]);
-    expect(state.rpc).toHaveBeenCalledWith("create_public_post_idempotent_v1", expect.objectContaining({
+    expect(state.rpc).toHaveBeenCalledWith("create_post_with_audience_idempotent_v1", expect.objectContaining({
       p_tags: ["Coding", "TypeScript"],
       p_user_id: state.mappedId,
     }));
@@ -113,7 +113,7 @@ describe("server-backed public post tags", () => {
     const response = await create(oldClient);
     expect(response.status).toBe(201);
     expect((await response.json()).post.tags).toEqual([]);
-    expect(state.rpc).toHaveBeenCalledWith("create_public_post_idempotent_v1", expect.objectContaining({
+    expect(state.rpc).toHaveBeenCalledWith("create_post_with_audience_idempotent_v1", expect.objectContaining({
       p_tags: [],
     }));
   });

@@ -18,6 +18,7 @@ interface ComposerWork {
   communityId?: string;
   questionId?: string;
   editPolicy?: string;
+  audience?: string;
 }
 
 /** The editor has no safe automatic draft persistence: warn before discarding. */
@@ -27,5 +28,5 @@ export function hasComposerUnsavedWork(work: ComposerWork): boolean {
     work.eventTitle.trim() || work.eventDate || work.eventTime || work.eventLocation.trim() ||
     (work.depositType && work.depositType !== "none") || Object.values(work.depositFields).some(value => value.trim()) ||
     work.pendingTag?.trim() || work.topicId || work.communityId || work.questionId ||
-    (work.editPolicy && work.editPolicy !== "me-only"));
+    (work.editPolicy && work.editPolicy !== "me-only") || (work.audience && work.audience !== "private"));
 }

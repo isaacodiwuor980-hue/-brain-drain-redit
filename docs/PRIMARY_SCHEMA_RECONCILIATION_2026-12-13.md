@@ -50,7 +50,7 @@ Both projects currently report `ACTIVE_HEALTHY`. Primary SQL access recovered on
 - `mentorship_operations`
 - `onboarding_operations`
 
-The two projects are not interchangeable. Do not treat staging's 65-file migration history as proof that primary has the same schema.
+The two projects are not interchangeable. Do not treat staging's 75-record migration history as proof that primary has the same schema.
 
 ## Primary content schema observations
 
@@ -85,9 +85,18 @@ The primary project's Supabase branch listing reports a default branch named `ma
 
 ## Migration history
 
-Primary had 13 timestamped migration records before the security remediation and 19 afterward. Staging had 65 before and 71 afterward. The repository retains the original numbered migration chain through `0066` and now adds six timestamped forward migrations matching the primary ledger. Staging has same-name entries with different generated timestamps. The two live ledgers are still not one-to-one.
+A fresh read of `supabase_migrations.schema_migrations` on 13 December 2026 found **23 records on primary** and **75 on staging**.
 
-Never replay all 72 migration files against primary as a shortcut. Never edit `supabase_migrations.schema_migrations` by hand to make histories appear aligned. Build a forward-only migration plan from the actual live catalog and the exact migration source.
+Primary's records are:
+- `20261105081821` through `20261105082142`: eight early security/integrity/RPC/performance remediation records.
+- `20261125230547` through `20261125232907`: five identity, RLS and Brain-detail records.
+- `20261213121445` through `20261213133157`: ten security-remediation records from the current integration.
+
+Staging contains the numbered application chain from `0001_initial_schema` through the later `0064` series, several additional story/mentorship/onboarding migrations, and its own timestamped copies of the December 13 security remediations. The logical security migrations have different generated timestamps between projects. Staging also has application tables such as Stories and `post_creation_receipts` that primary lacks.
+
+This is not a simple count mismatch. The two ledgers have different baselines and different applied schema objects. The repository's new `20261213170000_private_by_default_tsrg_snapshots_v1.sql` migration is a proposal on PR #54 only; it has not been applied to either project.
+
+Never replay all migration files against primary as a shortcut. Never edit `supabase_migrations.schema_migrations` by hand to make histories appear aligned. Build a forward-only migration plan from the actual live catalog, each project's exact applied versions, and the exact migration source.
 
 ## TSRG and release impact
 
@@ -104,13 +113,14 @@ The 70/15/10/5 allocator remains offline-only. The live feed remains disabled. T
 
 ## Required next steps
 
-1. Verify an encrypted primary backup and restore it into an isolated Postgres 17 environment.
-2. If a primary-derived Supabase branch is used for migration testing, first confirm its quoted compute cost; no such branch has been created.
-3. Reconcile all existing primary objects against the repository and staging: columns, constraints, indexes, policies, grants, functions, triggers, storage buckets and identity writers.
-4. Build a forward migration set for the missing schema and RPC contracts. Preserve legacy rows and old identity artifacts until every writer and dependency is accounted for.
-5. Implement centralized content authorization before any service-role candidate read, write or idempotency receipt replay.
-6. Add connected two-account tests for private/public/Circle visibility, bilateral blocks, moderation, comments, vote concurrency, account switching and revocation.
-7. Only then consider enabling a single feature gate at a time.
+1. CI now verifies an encrypted PostgreSQL dump/decrypt/restore round-trip against a disposable PostgreSQL 16 service. A real backup and isolated restore of the connected Supabase primary, including Storage/Auth recovery, remain unverified.
+2. Reconcile all existing primary objects against the repository and staging: columns, constraints, indexes, policies, grants, functions, triggers, storage buckets and identity writers.
+3. Build and rehearse a forward-only migration set for the missing schema and RPC contracts. Preserve legacy rows and old identity artifacts until every writer and dependency is accounted for.
+4. PR #54 adds a private-by-default audience proposal, audience-aware idempotent post writer, shared authorization predicate, candidate RPC, persistent snapshot RPCs, signed cursor adapter and domain evidence ledger. A preceding head passed lint/typecheck; the current exact-head full CI run is pending.
+5. Integrate the snapshot adapter into the feed request path and build measured Rising/Fairness/Discovery pools. The 70/15/10/5 allocator alone does not prove those pools are operational.
+6. Add connected two-account tests for private/public/Circle visibility, bilateral blocks, moderation, Stories storage, comments, vote concurrency, account switching and revocation.
+7. Complete the authorized moderation decision workflow and retention cleanup before public/Circle posts can become visible.
+8. Only then consider enabling one feature gate at a time.
 
 ## Current release decision
 

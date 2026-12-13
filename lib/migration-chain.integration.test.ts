@@ -7,8 +7,8 @@ import { readFile, readdir } from "node:fs/promises";
 // exercises only the explicitly supported non-semantic path, not real Supabase.
 async function freshDb() {
   const db = new PGlite({ extensions: { pgcrypto } });
-  await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
-    CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY, email text UNIQUE, raw_app_meta_data jsonb NOT NULL DEFAULT '{}'::jsonb, raw_user_meta_data jsonb NOT NULL DEFAULT '{}'::jsonb);
+  await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;
+    CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY, email text UNIQUE, raw_app_meta_data jsonb NOT NULL DEFAULT '{}'::jsonb, raw_user_meta_data jsonb NOT NULL DEFAULT '{}'::jsonb, deleted_at timestamptz, banned_until timestamptz, is_anonymous boolean NOT NULL DEFAULT false);
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $fn$ SELECT NULL::uuid $fn$;`);
   // Local stand-ins for the Supabase Storage objects referenced by migration 0019.
   await db.exec(`
@@ -49,9 +49,258 @@ describe("complete local migration chain (no vector)", () => {
   it("applies each migration in order on a fresh database", async () => {
     const db = await freshDb();
     try {
-      for (const { name, sql } of await migrations()) {
+      const orderedMigrations = await migrations();
+      const legacyOwner = "11111111-aaaa-4bbb-8ccc-111111111111";
+      let seededLegacyPost = false;
+      for (const { name, sql } of orderedMigrations) {
+        if (name.includes("private_by_default_tsrg_snapshots_v1")) {
+          await db.query("INSERT INTO auth.users(id, email) VALUES ($1, $2)", [legacyOwner, "legacy-private@example.test"]);
+          await db.query(
+            "INSERT INTO public.posts(id, user_id, topic_id, content) VALUES ('legacy-private-check', $1, 'general', 'must not be published')",
+            [legacyOwner],
+          );
+          seededLegacyPost = true;
+        }
         try { await db.exec(sql); } catch (e) { throw new Error(`Migration ${name} failed`, { cause: e }); }
       }
+      expect(seededLegacyPost).toBe(true);
+      expect((await db.query("SELECT visibility FROM public.posts WHERE id='legacy-private-check'")).rows).toEqual([{ visibility: "private" }]);
+      await db.query(
+        "INSERT INTO public.posts(id, user_id, topic_id, content) VALUES ('new-private-check', $1, 'general', 'default must be private')",
+        [legacyOwner],
+      );
+      expect((await db.query("SELECT visibility FROM public.posts WHERE id='new-private-check'")).rows).toEqual([{ visibility: "private" }]);
+      expect((await db.query(
+        "SELECT relrowsecurity FROM pg_class WHERE oid IN ('public.user_blocks'::regclass, 'public.tsrg_feed_snapshots'::regclass, 'public.tsrg_feed_snapshot_items'::regclass, 'public.post_moderation_state'::regclass, 'public.tsrg_domain_evidence_events'::regclass, 'public.post_creation_receipts'::regclass) ORDER BY relname",
+      )).rows).toEqual([{ relrowsecurity: true }, { relrowsecurity: true }, { relrowsecurity: true }, { relrowsecurity: true }, { relrowsecurity: true }, { relrowsecurity: true }]);
+      expect((await db.query(
+        "SELECT has_table_privilege('anon', 'public.tsrg_feed_snapshots', 'SELECT') AS anon_can_read, has_table_privilege('authenticated', 'public.tsrg_feed_snapshots', 'SELECT') AS authenticated_can_read",
+      )).rows).toEqual([{ anon_can_read: false, authenticated_can_read: false }]);
+      expect((await db.query(
+        "SELECT has_function_privilege('anon', 'public.get_tsrg_feed_candidates_v1(uuid,text,timestamp with time zone,text,integer)', 'EXECUTE') AS anon_can_execute, has_function_privilege('service_role', 'public.get_tsrg_feed_candidates_v1(uuid,text,timestamp with time zone,text,integer)', 'EXECUTE') AS service_can_execute",
+      )).rows).toEqual([{ anon_can_execute: false, service_can_execute: true }]);
+
+      const secondUser = "22222222-aaaa-4bbb-8ccc-222222222222";
+      await db.query("INSERT INTO auth.users(id, email) VALUES ($1, $2)", [secondUser, "candidate-viewer@example.test"]);
+      const candidateIds = async (viewer: string | null) => (await db.query(
+        "SELECT id FROM public.get_tsrg_feed_candidates_v1($1::uuid, NULL::text, NULL::timestamptz, NULL::text, 200) ORDER BY id",
+        [viewer],
+      )).rows.map(row => row.id);
+
+      const createPostRpc = (
+        id: string,
+        visibility: string,
+        communityId: string | null,
+        fingerprint: string,
+      ) => db.query(
+        "SELECT public.create_post_with_audience_idempotent_v1($1::text,$2::uuid,$3::text,$4::text,$5::text[],$6::text,$7::jsonb,$8::text,$9::text,$10::text) AS saved",
+        [id, legacyOwner, "general", `created via ${visibility}`, [], "post", null, visibility, communityId, fingerprint],
+      );
+
+      const privateRpc = await createPostRpc("private-rpc-check", "private", null, "a".repeat(64));
+      expect(privateRpc.rows[0].saved).toMatchObject({ visibility: "private", community_id: null, replayed: false });
+      expect((await db.query("SELECT status FROM public.post_moderation_state WHERE post_id='private-rpc-check'")).rows).toEqual([{ status: "pending" }]);
+      const privateReplay = await createPostRpc("private-rpc-check", "private", null, "a".repeat(64));
+      expect(privateReplay.rows[0].saved.replayed).toBe(true);
+      await expect(createPostRpc("private-rpc-check", "public", null, "b".repeat(64))).rejects.toThrow();
+
+      const publicRpc = await createPostRpc("public-rpc-check", "public", null, "b".repeat(64));
+      expect(publicRpc.rows[0].saved).toMatchObject({ visibility: "public", community_id: null, replayed: false });
+      expect((await db.query("SELECT status FROM public.post_moderation_state WHERE post_id='public-rpc-check'")).rows).toEqual([{ status: "pending" }]);
+
+      await db.query("INSERT INTO public.communities(id, name) VALUES ('circle-check', 'Circle Check')");
+      await expect(createPostRpc("circle-rpc-check", "circle", "circle-check", "c".repeat(64))).rejects.toThrow();
+
+      await db.query(
+        `INSERT INTO public.tsrg_domain_evidence_events(
+          user_id, domain_key, event_type, source_id, source_version, evidence_digest,
+          verification_method, prediction_probability, resolved_outcome, resolved_at, idempotency_key
+        )
+        SELECT $1, 'math', 'prediction_resolved', 'prediction-' || n::text, 'rubric-v1',
+          repeat('a', 64), 'external_outcome', 0.9, 1, now(), gen_random_uuid()
+        FROM generate_series(1, 20) AS n`,
+        [secondUser],
+      );
+      await db.query(
+        `INSERT INTO public.tsrg_domain_evidence_events(
+          user_id, domain_key, event_type, source_id, source_version, evidence_digest,
+          verification_method, prediction_probability, resolved_outcome, resolved_at, idempotency_key
+        )
+        VALUES ($1, 'physics', 'prediction_resolved', 'physics-prediction-1', 'rubric-v1',
+          repeat('b', 64), 'external_outcome', 0.99, 1, now(), gen_random_uuid())`,
+        [secondUser],
+      );
+      await db.query(
+        `INSERT INTO public.tsrg_domain_evidence_events(
+          user_id, domain_key, event_type, source_id, source_version, evidence_digest,
+          verification_method, verified_by, rubric_version, outcome_value, idempotency_key
+        )
+        VALUES ($1, 'math', 'task_solution_verified', 'solution-1', 'rubric-v2',
+          repeat('c', 64), 'human_adjudication', $2, 'math-rubric-v2', 0.95,
+          '55555555-aaaa-4bbb-8ccc-555555555555')`,
+        [secondUser, legacyOwner],
+      );
+      await db.query(
+        `INSERT INTO public.tsrg_domain_evidence_events(
+          user_id, domain_key, event_type, source_id, source_version, evidence_digest,
+          verification_method, verified_by, resolution, idempotency_key
+        )
+        VALUES
+          ($1, 'math', 'claim_resolution', 'claim-verified', 'claim-v1', repeat('d',64), 'human_adjudication', $2, 'verified', gen_random_uuid()),
+          ($1, 'math', 'claim_resolution', 'claim-contested', 'claim-v1', repeat('e',64), 'human_adjudication', $2, 'contested_unresolved', gen_random_uuid()),
+          ($1, 'math', 'claim_resolution', 'claim-debunked', 'claim-v1', repeat('f',64), 'human_adjudication', $2, 'debunked', gen_random_uuid()),
+          ($1, 'math', 'claim_resolution', 'claim-incorrect-honest', 'claim-v1', repeat('0',64), 'human_adjudication', $2, 'incorrect_honest', gen_random_uuid()),
+          ($1, 'math', 'correction_accepted', 'correction-1', 'correction-v1', repeat('1',64), 'artifact_verified', NULL, NULL, gen_random_uuid())`,
+        [secondUser, legacyOwner],
+      );
+      const mathSummary = (await db.query(
+        "SELECT resolved_prediction_count, calibrated_brier_score::float8 AS calibrated_brier_score, verified_solution_count, verified_claim_count, debunked_claim_count, contested_claim_count, incorrect_honest_claim_count, accepted_correction_count FROM private.tsrg_domain_expertise_v1 WHERE user_id=$1 AND domain_key='math'",
+        [secondUser],
+      )).rows[0];
+      expect(mathSummary).toEqual({
+        resolved_prediction_count: 20,
+        calibrated_brier_score: 0.01,
+        verified_solution_count: 1,
+        verified_claim_count: 1,
+        debunked_claim_count: 1,
+        contested_claim_count: 1,
+        incorrect_honest_claim_count: 1,
+        accepted_correction_count: 1,
+      });
+      const physicsSummary = (await db.query(
+        "SELECT resolved_prediction_count, calibrated_brier_score FROM private.tsrg_domain_expertise_v1 WHERE user_id=$1 AND domain_key='physics'",
+        [secondUser],
+      )).rows[0];
+      expect(physicsSummary).toEqual({ resolved_prediction_count: 1, calibrated_brier_score: null });
+      expect((await db.query(
+        "SELECT has_table_privilege('service_role', 'public.tsrg_domain_evidence_events', 'UPDATE') AS service_can_update, has_table_privilege('service_role', 'public.tsrg_domain_evidence_events', 'DELETE') AS service_can_delete, has_table_privilege('service_role', 'public.tsrg_domain_evidence_events', 'TRUNCATE') AS service_can_truncate, has_table_privilege('anon', 'public.tsrg_domain_evidence_events', 'SELECT') AS anon_can_read",
+      )).rows).toEqual([{ service_can_update: false, service_can_delete: false, service_can_truncate: false, anon_can_read: false }]);
+      await expect(db.query(
+        `INSERT INTO public.tsrg_domain_evidence_events(
+          user_id, domain_key, event_type, source_id, source_version, evidence_digest,
+          verification_method, verified_by, rubric_version, outcome_value, idempotency_key
+        )
+        VALUES ($1, 'math', 'task_solution_verified', 'duplicate-solution', 'rubric-v2',
+          repeat('c', 64), 'human_adjudication', $2, 'math-rubric-v2', 0.95,
+          '55555555-aaaa-4bbb-8ccc-555555555555')`,
+        [secondUser, legacyOwner],
+      )).rejects.toThrow();
+      await expect(db.query(
+        `INSERT INTO public.tsrg_domain_evidence_events(
+          user_id, domain_key, event_type, source_id, source_version, evidence_digest,
+          verification_method, prediction_probability, resolved_outcome, resolved_at, idempotency_key
+        )
+        VALUES ($1, 'math', 'prediction_resolved', 'prediction-1', 'rubric-v1',
+          repeat('a', 64), 'external_outcome', 0.9, 1, now(),
+          '66666666-aaaa-4bbb-8ccc-666666666666')`,
+        [secondUser],
+      )).rejects.toThrow();
+
+      await db.query(
+        "INSERT INTO public.posts(id, user_id, topic_id, content, visibility) VALUES ('public-visible-check', $1, 'general', 'public after moderation', 'public')",
+        [legacyOwner],
+      );
+      expect((await db.query("SELECT status FROM public.post_moderation_state WHERE post_id='public-visible-check'")).rows).toEqual([{ status: "pending" }]);
+      expect(await candidateIds(null)).not.toContain("public-visible-check");
+      expect(await candidateIds(legacyOwner)).toContain("public-visible-check");
+      await db.query("UPDATE public.post_moderation_state SET status='visible' WHERE post_id='public-visible-check'");
+
+      await db.query(
+        "INSERT INTO public.posts(id, user_id, topic_id, content, visibility) VALUES ('public-visible-2-check', $1, 'general', 'second public item', 'public')",
+        [legacyOwner],
+      );
+      await db.query("UPDATE public.post_moderation_state SET status='visible' WHERE post_id='public-visible-2-check'");
+
+      expect(await candidateIds(null)).toEqual(["public-visible-2-check", "public-visible-check"]);
+      expect(await candidateIds(secondUser)).toEqual(["public-visible-2-check", "public-visible-check"]);
+
+      const requestId = "33333333-aaaa-4bbb-8ccc-333333333333";
+      const snapshotItems = JSON.stringify([
+        { position: 0, post_id: "public-visible-2-check", bucket: "top" },
+        { position: 1, post_id: "public-visible-check", bucket: "top" },
+      ]);
+      const createSnapshot = () => db.query(
+        "SELECT public.create_tsrg_feed_snapshot_v1($1::uuid, $2::uuid, 'scorer-v1', 'allocator-v1', 7, now() + interval '10 minutes', $3::jsonb) AS id",
+        [secondUser, requestId, snapshotItems],
+      );
+      const createdSnapshot = await createSnapshot();
+      const snapshotId = createdSnapshot.rows[0].id as string;
+      expect((await createSnapshot()).rows[0].id).toBe(snapshotId);
+      await expect(db.query(
+        "SELECT public.create_tsrg_feed_snapshot_v1($1::uuid, $2::uuid, 'scorer-v1', 'allocator-v1', 7, now() + interval '10 minutes', '[]'::jsonb)",
+        [secondUser, requestId],
+      )).rejects.toThrow();
+
+      const readSnapshot = (viewer: string, after = -1, limit = 20) => db.query(
+        "SELECT public.read_tsrg_feed_snapshot_page_v1($1::uuid, $2::uuid, $3, $4) AS page",
+        [viewer, snapshotId, after, limit],
+      );
+      const firstPage = (await readSnapshot(secondUser, -1, 1)).rows[0].page as {
+        items: Array<{ id: string; position: number; bucket: string }>;
+        nextPosition: number;
+        hasMore: boolean;
+      };
+      expect(firstPage.items).toMatchObject([{ position: 0, bucket: "top", id: "public-visible-2-check" }]);
+      expect(firstPage.nextPosition).toBe(0);
+      expect(firstPage.hasMore).toBe(true);
+      const secondPage = (await readSnapshot(secondUser, firstPage.nextPosition, 1)).rows[0].page as {
+        items: Array<{ id: string; position: number; bucket: string }>;
+        nextPosition: number;
+        hasMore: boolean;
+      };
+      expect(secondPage.items).toMatchObject([{ position: 1, bucket: "top", id: "public-visible-check" }]);
+      expect(secondPage.nextPosition).toBe(1);
+      expect(secondPage.hasMore).toBe(false);
+      await expect(readSnapshot(legacyOwner)).rejects.toThrow();
+
+      // Existing private draft remains visible to its owner, never to another account.
+      expect(await candidateIds(legacyOwner)).toContain("legacy-private-check");
+      expect(await candidateIds(secondUser)).not.toContain("legacy-private-check");
+
+      await db.query("INSERT INTO public.user_blocks(blocker_id, blocked_id) VALUES ($1, $2)", [legacyOwner, secondUser]);
+      expect(await candidateIds(secondUser)).toEqual([]);
+      const revokedPage = (await readSnapshot(secondUser)).rows[0].page as {
+        items: unknown[];
+        nextPosition: number;
+        hasMore: boolean;
+      };
+      expect(revokedPage.items).toEqual([]);
+      expect(revokedPage.nextPosition).toBe(1);
+      expect(revokedPage.hasMore).toBe(false);
+      await db.query("DELETE FROM public.user_blocks WHERE blocker_id=$1 AND blocked_id=$2", [legacyOwner, secondUser]);
+      await db.query("INSERT INTO public.user_blocks(blocker_id, blocked_id) VALUES ($1, $2)", [secondUser, legacyOwner]);
+      expect(await candidateIds(secondUser)).toEqual([]);
+      await db.query("DELETE FROM public.user_blocks WHERE blocker_id=$1 AND blocked_id=$2", [secondUser, legacyOwner]);
+
+      await db.query("INSERT INTO public.community_members(community_id, user_id) VALUES ('circle-check', $1)", [legacyOwner]);
+      const circleRpc = await createPostRpc("circle-rpc-check", "circle", "circle-check", "c".repeat(64));
+      expect(circleRpc.rows[0].saved).toMatchObject({ visibility: "circle", community_id: "circle-check", replayed: false });
+      await db.query("UPDATE public.post_moderation_state SET status='visible' WHERE post_id='circle-rpc-check'");
+      await db.query("INSERT INTO public.community_members(community_id, user_id) VALUES ('circle-check', $1)", [secondUser]);
+      await db.query(
+        "INSERT INTO public.posts(id, user_id, topic_id, content, visibility, community_id) VALUES ('circle-visible-check', $1, 'general', 'circle only', 'circle', 'circle-check')",
+        [legacyOwner],
+      );
+      await db.query("UPDATE public.post_moderation_state SET status='visible' WHERE post_id='circle-visible-check'");
+      expect(await candidateIds(secondUser)).toContain("circle-visible-check");
+      expect(await candidateIds(null)).not.toContain("circle-visible-check");
+      await db.query("DELETE FROM public.community_members WHERE community_id='circle-check' AND user_id=$1", [secondUser]);
+      expect(await candidateIds(secondUser)).not.toContain("circle-visible-check");
+
+      await db.query(
+        "INSERT INTO public.posts(id, user_id, topic_id, content, visibility) VALUES ('hidden-post-check', $1, 'general', 'hidden', 'public')",
+        [legacyOwner],
+      );
+      await db.query("UPDATE public.post_moderation_state SET status='hidden' WHERE post_id='hidden-post-check'");
+      expect(await candidateIds(null)).not.toContain("hidden-post-check");
+
+      await db.query("UPDATE auth.users SET banned_until = now() + interval '1 day' WHERE id=$1", [legacyOwner]);
+      expect(await candidateIds(secondUser)).toEqual([]);
+      await db.query("UPDATE auth.users SET banned_until = NULL WHERE id=$1", [legacyOwner]);
+
+      await db.query("UPDATE auth.users SET deleted_at = now() WHERE id=$1", [legacyOwner]);
+      expect(await candidateIds(secondUser)).toEqual([]);
+      await db.query("UPDATE auth.users SET deleted_at = NULL WHERE id=$1", [legacyOwner]);
       expect((await db.query("SELECT to_regclass('public.tiered_post_votes') AS votes")).rows).toEqual([{ votes: "tiered_post_votes" }]);
       expect((await db.query("SELECT id, name FROM public.topics WHERE id = 'general'")).rows).toEqual([
         { id: "general", name: "General" },

@@ -310,6 +310,8 @@ export interface Post {
   tags?: string[]; // Add tags for flair
   content: string;
   postType?: PostType;
+  /** Explicit audience; legacy/local posts default to private on cloud replay. */
+  audience?: "private" | "public" | "circle";
   questionDetails?: string;
   answeredPostId?: string;
   answeredQuestionTitle?: string;

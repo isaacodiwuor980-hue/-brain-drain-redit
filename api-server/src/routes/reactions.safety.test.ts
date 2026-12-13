@@ -169,7 +169,7 @@ describe("server-side post timestamp handling", () => {
     const body = await response.json();
     expect(body.post.createdAt).toBe(Date.parse("2026-12-05T08:00:00.000Z"));
     expect(body.post.createdAt).not.toBe(clientTimestamp);
-    expect(db.rpc).toHaveBeenCalledWith("create_public_post_idempotent_v1", expect.objectContaining({
+    expect(db.rpc).toHaveBeenCalledWith("create_post_with_audience_idempotent_v1", expect.objectContaining({
       p_post_id: "post1",
       p_user_id: db.mappedId,
     }));
