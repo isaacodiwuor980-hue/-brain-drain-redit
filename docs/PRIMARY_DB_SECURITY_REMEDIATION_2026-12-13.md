@@ -75,7 +75,7 @@ Do not apply the repository migration chain blindly to primary. The primary's re
 
 ## Validation boundaries
 
-- All five migrations executed successfully on primary and staging.
+- All six migrations executed successfully on primary and staging.
 - Primary catalog checks confirmed the intended grants, policy references, search-path setting, extension schema and existing trigram index count.
 - Supabase security advisor completed after the changes.
 - This is not a full application deployment, backup/restore rehearsal, two-account end-to-end authorization test, or release approval.
