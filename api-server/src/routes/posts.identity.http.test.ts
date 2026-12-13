@@ -90,13 +90,23 @@ describe("post author identity (Supabase Auth and database mocks)", () => {
     expect(result.response.status).toBe(400);
     expect(state.rpc).not.toHaveBeenCalled();
   });
-  it("defaults omitted audience to private and rejects private or unknown fields", async () => {
+  it("defaults omitted audience to private, accepts explicit private, and rejects invalid fields", async () => {
     const legacyClient = await create("alice", { id: "post-1", topicId: "topic-1", content: "synthetic" });
     expect(legacyClient.response.status).toBe(201);
     expect(state.rpc).toHaveBeenCalledWith("create_post_with_audience_idempotent_v1", expect.objectContaining({ p_visibility: "private", p_community_id: null }));
     vi.clearAllMocks();
-    for (const extra of [{ audience: "private" }, { audience: "public", roomId: "private-room" }, { audience: "public", event: { title: "event", startsAt: 1, communityId: "room" } }]) {
-      const result = await create("alice", { id: "post-1", topicId: "topic-1", content: "synthetic", ...extra });
+
+    const explicitPrivate = await create("alice", { id: "post-2", topicId: "topic-1", content: "synthetic", audience: "private" });
+    expect(explicitPrivate.response.status).toBe(201);
+    expect(state.rpc).toHaveBeenCalledWith("create_post_with_audience_idempotent_v1", expect.objectContaining({ p_visibility: "private", p_community_id: null }));
+    vi.clearAllMocks();
+
+    for (const extra of [
+      { audience: "public", roomId: "private-room" },
+      { audience: "public", unexpectedField: true },
+      { audience: "private", circleId: "circle-1" },
+    ]) {
+      const result = await create("alice", { id: "post-3", topicId: "topic-1", content: "synthetic", ...extra });
       expect(result.response.status).toBe(400);
     }
     expect(state.rpc).not.toHaveBeenCalled();
