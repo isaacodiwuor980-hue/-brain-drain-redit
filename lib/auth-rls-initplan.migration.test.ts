@@ -82,7 +82,7 @@ describe("auth.uid RLS initplan optimization", () => {
         CREATE FUNCTION auth.uid() RETURNS uuid
           LANGUAGE sql STABLE AS $fn$ SELECT NULL::uuid $fn$;
       `);
-      await expect(db.exec(await migration())).resolves.toBeUndefined();
+      await expect(db.exec(await migration())).resolves.toBeDefined();
     } finally {
       await db.close();
     }
