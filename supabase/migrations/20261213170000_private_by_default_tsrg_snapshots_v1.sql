@@ -840,7 +840,9 @@ BEGIN
     EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', table_name);
     EXECUTE format('REVOKE ALL ON public.%I FROM PUBLIC, anon, authenticated', table_name);
     IF table_name = 'tsrg_domain_evidence_events' THEN
-      -- Append-only through the API; account deletion still cascades.
+      -- Supabase default privileges may already grant broad service_role DML.
+      -- Explicitly revoke mutation rights before granting the append-only API.
+      EXECUTE format('REVOKE UPDATE, DELETE ON public.%I FROM service_role', table_name);
       EXECUTE format('GRANT SELECT, INSERT ON public.%I TO service_role', table_name);
     ELSE
       EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON public.%I TO service_role', table_name);
