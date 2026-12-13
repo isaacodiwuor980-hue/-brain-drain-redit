@@ -52,7 +52,7 @@ test -s "$RESTORE_DUMP"
 pg_restore --list "$RESTORE_DUMP" >/dev/null
 
 psql "$PG_TEST_URL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE $RESTORE_DB" >/dev/null
-pg_restore --no-owner --no-acl --dbname="$RESTORE_URL" "$RESTORE_DUMP"
+pg_restore --exit-on-error --no-owner --no-acl --dbname="$RESTORE_URL" "$RESTORE_DUMP"
 RESTORED="$(psql "$RESTORE_URL" -v ON_ERROR_STOP=1 -Atc "SELECT payload FROM public.backup_restore_acceptance WHERE id = 1")"
 [[ "$RESTORED" == "synthetic-restore-check" ]]
 
