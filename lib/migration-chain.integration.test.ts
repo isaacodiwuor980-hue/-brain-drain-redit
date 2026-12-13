@@ -154,7 +154,7 @@ describe("complete local migration chain (no vector)", () => {
         [secondUser, legacyOwner],
       );
       const mathSummary = (await db.query(
-        "SELECT resolved_prediction_count, calibrated_brier_score, verified_solution_count, verified_claim_count, debunked_claim_count, contested_claim_count, incorrect_honest_claim_count, accepted_correction_count FROM private.tsrg_domain_expertise_v1 WHERE user_id=$1 AND domain_key='math'",
+        "SELECT resolved_prediction_count, calibrated_brier_score::float8 AS calibrated_brier_score, verified_solution_count, verified_claim_count, debunked_claim_count, contested_claim_count, incorrect_honest_claim_count, accepted_correction_count FROM private.tsrg_domain_expertise_v1 WHERE user_id=$1 AND domain_key='math'",
         [secondUser],
       )).rows[0];
       expect(mathSummary).toEqual({
