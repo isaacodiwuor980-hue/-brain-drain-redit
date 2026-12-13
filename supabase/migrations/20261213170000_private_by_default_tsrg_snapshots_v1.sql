@@ -310,7 +310,7 @@ BEGIN
      OR p_tags IS NULL OR cardinality(p_tags) > 10
      OR array_position(p_tags, NULL) IS NOT NULL
      OR EXISTS (SELECT 1 FROM unnest(p_tags) AS tag WHERE length(btrim(tag)) NOT BETWEEN 1 AND 40)
-     OR p_post_type IS NULL OR p_post_type NOT IN ('post', 'question', 'answer')
+     OR p_post_type IS NULL OR p_post_type NOT IN ('post', 'question', 'answer', 'note')
      OR (p_event IS NOT NULL AND jsonb_typeof(p_event) <> 'object')
      OR p_visibility IS NULL OR p_visibility NOT IN ('private', 'public', 'circle')
      OR (p_visibility = 'circle' AND p_community_id IS NULL)
