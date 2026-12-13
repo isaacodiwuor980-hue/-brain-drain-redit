@@ -37,7 +37,6 @@ Both projects currently report `ACTIVE_HEALTHY`. Primary SQL access recovered on
 - `user_cohort_fingerprint`
 - `daily_stake_budget`
 - `tsrg_jobs`
-- `server_feature_flags`
 - `topic_authority_grants`
 - `tiered_post_votes`
 - `personality_progress`
