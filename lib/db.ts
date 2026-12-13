@@ -414,9 +414,9 @@ export function openDB(): Promise<IDBDatabase> {
 
       if (oldVersion < 18) {
         // PERF-001: boards + pins were previously stored in Firestore, which
-        // forced the entire 885KB firebase SDK to load on the home feed
-        // (PostCard → useBoards → @/lib/firebase barrel). Moving them to
-        // IDB makes the app local-first for boards and removes firebase
+        // forced a large optional cloud SDK into the home-feed bundle
+        // (PostCard → useBoards → the legacy cloud barrel). Moving them to
+        // IndexedDB keeps boards local-first and removes that SDK from the feed
         // from the critical path. The "boards" store keyed by id with an
         // index on ownerId for fast per-user queries; "pins" store keyed
         // by id with indexes on boardId + postId for lookups.
