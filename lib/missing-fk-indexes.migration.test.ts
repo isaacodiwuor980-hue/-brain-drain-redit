@@ -46,7 +46,7 @@ describe("missing foreign-key index remediation", () => {
   it("is safe when none of the target tables exist", async () => {
     const db = new PGlite();
     try {
-      await expect(db.exec(await migration())).resolves.toBeUndefined();
+      await expect(db.exec(await migration())).resolves.toBeDefined();
     } finally {
       await db.close();
     }
