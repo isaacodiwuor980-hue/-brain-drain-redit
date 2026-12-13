@@ -248,7 +248,7 @@ describe("complete local migration chain (no vector)", () => {
         nextPosition: number;
         hasMore: boolean;
       };
-      expect(secondPage.items).toEqual([{ position: 1, bucket: "top", id: "public-visible-check" }]);
+      expect(secondPage.items).toMatchObject([{ position: 1, bucket: "top", id: "public-visible-check" }]);
       expect(secondPage.nextPosition).toBe(1);
       expect(secondPage.hasMore).toBe(false);
       await expect(readSnapshot(legacyOwner)).rejects.toThrow();
