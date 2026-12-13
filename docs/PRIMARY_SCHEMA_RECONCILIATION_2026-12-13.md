@@ -50,7 +50,7 @@ Both projects currently report `ACTIVE_HEALTHY`. Primary SQL access recovered on
 - `mentorship_operations`
 - `onboarding_operations`
 
-The two projects are not interchangeable. Do not treat staging's 65-file migration history as proof that primary has the same schema.
+The two projects are not interchangeable. Do not treat staging's 75-record migration history as proof that primary has the same schema.
 
 ## Primary content schema observations
 
