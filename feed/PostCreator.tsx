@@ -290,7 +290,7 @@ export function PostCreator({
       media: mediaUrls, noteAttachments, brainId: attachedBrainId, isEventMode,
       eventTitle, eventDate, eventTime, eventLocation, depositType, depositFields,
       pendingTag: tagInput, communityId: selectedCommunityId,
-      questionId: selectedQuestion?.id, editPolicy,
+      questionId: selectedQuestion?.id, editPolicy, audience,
     });
     if (hasUnsavedContent && !isPublishing && !window.confirm(
       "Discard this unsaved post? Automatic draft saving is paused; this editor's changes will be lost.",
