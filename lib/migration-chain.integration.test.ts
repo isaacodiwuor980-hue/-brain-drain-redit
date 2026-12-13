@@ -281,4 +281,84 @@ describe("complete local migration chain (no vector)", () => {
       expect((await db.query("SELECT to_regclass('public.tiered_post_votes') AS votes")).rows).toEqual([{ votes: "tiered_post_votes" }]);
     } finally { await db.close(); }
   }, 60000);
+  it("keeps direct content access and legacy Firebase provisioning disabled", async () => {
+    const db = await freshDb();
+    try {
+      for (const { name, sql } of await migrations()) {
+        try { await db.exec(sql); } catch (e) { throw new Error(`Migration ${name} failed`, { cause: e }); }
+      }
+
+      const contentGrants = await db.query(`
+        SELECT
+          has_table_privilege('anon','public.profiles','SELECT') AS anon_profiles,
+          has_table_privilege('authenticated','public.profiles','SELECT') AS auth_profiles,
+          has_table_privilege('service_role','public.profiles','SELECT') AS service_profiles,
+          has_table_privilege('anon','public.posts','SELECT') AS anon_posts,
+          has_table_privilege('authenticated','public.posts','SELECT') AS auth_posts,
+          has_table_privilege('service_role','public.posts','SELECT') AS service_posts,
+          has_table_privilege('anon','public.comments','SELECT') AS anon_comments,
+          has_table_privilege('authenticated','public.comments','SELECT') AS auth_comments,
+          has_table_privilege('service_role','public.comments','SELECT') AS service_comments,
+          has_table_privilege('anon','public.reactions','SELECT') AS anon_reactions,
+          has_table_privilege('authenticated','public.reactions','SELECT') AS auth_reactions,
+          has_table_privilege('service_role','public.reactions','SELECT') AS service_reactions,
+          has_table_privilege('anon','public.communities','SELECT') AS anon_communities,
+          has_table_privilege('authenticated','public.communities','SELECT') AS auth_communities,
+          has_table_privilege('service_role','public.communities','SELECT') AS service_communities,
+          has_table_privilege('anon','public.community_members','SELECT') AS anon_members,
+          has_table_privilege('authenticated','public.community_members','SELECT') AS auth_members,
+          has_table_privilege('service_role','public.community_members','SELECT') AS service_members
+      `);
+      expect(contentGrants.rows).toEqual([{
+        anon_profiles: false, auth_profiles: false, service_profiles: true,
+        anon_posts: false, auth_posts: false, service_posts: true,
+        anon_comments: false, auth_comments: false, service_comments: true,
+        anon_reactions: false, auth_reactions: false, service_reactions: true,
+        anon_communities: false, auth_communities: false, service_communities: true,
+        anon_members: false, auth_members: false, service_members: true,
+      }]);
+
+      const legacyIdentity = await db.query(`
+        SELECT
+          to_regprocedure('public.provision_firebase_identity(text)') IS NULL AS not_public,
+          to_regprocedure('private.provision_firebase_identity(text)') IS NOT NULL AS retained_private,
+          has_function_privilege('anon','private.provision_firebase_identity(text)','EXECUTE') AS anon_execute,
+          has_function_privilege('authenticated','private.provision_firebase_identity(text)','EXECUTE') AS auth_execute,
+          has_function_privilege('service_role','private.provision_firebase_identity(text)','EXECUTE') AS service_execute,
+          has_table_privilege('anon','public.user_identity_map','SELECT') AS anon_map_select,
+          has_table_privilege('authenticated','public.user_identity_map','SELECT') AS auth_map_select,
+          has_table_privilege('service_role','public.user_identity_map','SELECT') AS service_map_select
+      `);
+      expect(legacyIdentity.rows).toEqual([{
+        not_public: true,
+        retained_private: true,
+        anon_execute: false,
+        auth_execute: false,
+        service_execute: false,
+        anon_map_select: false,
+        auth_map_select: false,
+        service_map_select: false,
+      }]);
+
+      const featureFlags = await db.query(`
+        SELECT
+          count(*)::int AS total,
+          count(*) FILTER (WHERE enabled)::int AS enabled_count,
+          has_table_privilege('anon','public.server_feature_flags','SELECT') AS anon_select,
+          has_table_privilege('authenticated','public.server_feature_flags','SELECT') AS auth_select,
+          has_table_privilege('service_role','public.server_feature_flags','SELECT') AS service_select
+        FROM public.server_feature_flags
+      `);
+      expect(featureFlags.rows).toEqual([{
+        total: 26,
+        enabled_count: 0,
+        anon_select: false,
+        auth_select: false,
+        service_select: true,
+      }]);
+    } finally {
+      await db.close();
+    }
+  }, 60000);
+
 });
