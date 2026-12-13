@@ -350,7 +350,7 @@ describe("complete local migration chain (no vector)", () => {
         FROM public.server_feature_flags
       `);
       expect(featureFlags.rows).toEqual([{
-        total: 26,
+        total: 27,
         enabled_count: 0,
         anon_select: false,
         auth_select: false,
