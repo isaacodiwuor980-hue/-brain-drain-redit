@@ -13,7 +13,7 @@ Both projects currently report `ACTIVE_HEALTHY`. Primary SQL access recovered on
 
 | Project | Public tables |
 |---|---:|
-| Primary | 37 |
+| Primary | 38 |
 | Staging | 58 |
 
 ### Present in primary but absent in staging
