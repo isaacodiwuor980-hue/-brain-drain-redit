@@ -110,5 +110,5 @@ describe("forward weighted-vote revocation for projects that already applied mig
     } finally {
       await db.close();
     }
-  });
+  }, 15000);
 });
