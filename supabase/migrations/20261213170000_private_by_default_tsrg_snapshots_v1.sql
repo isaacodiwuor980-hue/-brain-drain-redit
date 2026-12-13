@@ -13133,24 +13133,6 @@ COMMIT;
     RAISE EXCEPTION 'Post author unavailable' USING ERRCODE = '42501';
   END IF;
 
-  IF p_visibility = 'circle' AND NOT EXISTS (
-    SELECT 1
-    FROM public.community_members membership
-    JOIN public.communities community ON community.id = membership.community_id
-    WHERE membership.community_id = p_community_id
-      AND membership.user_id = p_user_id
-      AND (
-        NOT (to_jsonb(membership) ? 'membership_status')
-        OR to_jsonb(membership)->>'membership_status' = 'active'
-      )
-      AND (
-        NOT (to_jsonb(community) ? 'is_active')
-        OR to_jsonb(community)->>'is_active' = 'true'
-      )
-  ) THEN
-    RAISE EXCEPTION 'Active Circle membership required' USING ERRCODE = '42501';
-  END IF;
-
   PERFORM pg_advisory_xact_lock(hashtextextended(p_post_id, 0));
 
   SELECT * INTO receipt
@@ -13172,6 +13154,24 @@ COMMIT;
     END IF;
 
     RETURN to_jsonb(saved) || jsonb_build_object('replayed', true);
+  END IF;
+
+  IF p_visibility = 'circle' AND NOT EXISTS (
+    SELECT 1
+    FROM public.community_members membership
+    JOIN public.communities community ON community.id = membership.community_id
+    WHERE membership.community_id = p_community_id
+      AND membership.user_id = p_user_id
+      AND (
+        NOT (to_jsonb(membership) ? 'membership_status')
+        OR to_jsonb(membership)->>'membership_status' = 'active'
+      )
+      AND (
+        NOT (to_jsonb(community) ? 'is_active')
+        OR to_jsonb(community)->>'is_active' = 'true'
+      )
+  ) THEN
+    RAISE EXCEPTION 'Active Circle membership required' USING ERRCODE = '42501';
   END IF;
 
   INSERT INTO public.post_creation_receipts(post_id, user_id, fingerprint, state)
