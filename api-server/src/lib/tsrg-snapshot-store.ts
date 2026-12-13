@@ -70,6 +70,7 @@ export async function createTsrgSnapshot(input: Readonly<{
   expiresAt: string;
   items: readonly TsrgSnapshotItemInput[];
 }>): Promise<string> {
+  signingSecret();
   validateSnapshotItems(input.items);
   if (!UUID.test(input.viewerId) || !UUID.test(input.requestId) ||
       !Number.isSafeInteger(input.seed) || input.seed < 0 || input.seed > 0xffffffff ||
