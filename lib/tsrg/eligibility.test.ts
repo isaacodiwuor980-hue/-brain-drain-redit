@@ -42,6 +42,16 @@ describe("fail-closed TSRG feed eligibility", () => {
     expect(evaluateFeedEligibility(input({ post: { ...post, circleId: null }, circleMembership: "active" })).reason).toBe("invalid_circle_scope");
   });
 
+  it("preserves the author's access to their own Circle post after membership changes", () => {
+    const post = { ...input().post, visibility: "circle" as const, circleId: "circle-1" };
+    expect(evaluateFeedEligibility(input({
+      post,
+      viewer: { id: "author", accountState: "active" },
+      circleMembership: "inactive",
+      blockState: "unknown",
+    })).eligible).toBe(true);
+  });
+
   it("denies both directions of blocking and unknown block state", () => {
     for (const blockState of ["blocked", "unknown"] as const) {
       expect(evaluateFeedEligibility(input({ blockState })).reason).toBe("blocked_or_unverified");
