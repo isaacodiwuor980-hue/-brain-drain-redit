@@ -91,7 +91,7 @@ async function getOrCreateProfile(req: Request): Promise<ProfileRow> {
   const initial: ProfileRow = {
     id: userId,
     // The UUID-derived default is unique and does not disclose the user's
-    // Firebase email address. Users can choose a public username later.
+    // Supabase Auth email address. Users can choose a public username later.
     username: "u_" + userId.replace(/-/g, "").slice(0, 30),
     display_name: req.auth?.displayName?.trim().slice(0, 80) || "New Builder",
     bio: "",
