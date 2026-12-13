@@ -320,7 +320,7 @@ BEGIN
     SELECT 1
     FROM jsonb_to_recordset(p_items) AS item(position integer, post_id text, bucket text)
     WHERE item.position IS NULL OR item.position < 0 OR item.post_id IS NULL OR item.post_id = ''
-      OR item.bucket NOT IN ('top', 'rising', 'fairness', 'discovery')
+      OR item.bucket IS NULL OR item.bucket NOT IN ('top', 'rising', 'fairness', 'discovery')
   ) OR (
     v_count > 0 AND (
       (SELECT count(DISTINCT position) FROM jsonb_to_recordset(p_items) AS item(position integer, post_id text, bucket text)) <> v_count
@@ -341,7 +341,7 @@ BEGIN
     RAISE EXCEPTION 'TSRG snapshot candidates are no longer eligible' USING ERRCODE = '42501';
   END IF;
 
-  v_hash := md5(concat_ws('|', p_scorer_version, p_allocator_version, p_seed::text, p_expires_at::text, p_items::text));
+  v_hash := md5(concat_ws('|', p_scorer_version, p_allocator_version, p_seed::text, p_items::text));
 
   INSERT INTO public.tsrg_feed_snapshots(
     viewer_id, request_id, request_hash, scorer_version, allocator_version, seed, expires_at
