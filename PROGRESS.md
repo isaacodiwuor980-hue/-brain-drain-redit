@@ -4,7 +4,7 @@ This checklist records verified repository work and remaining acceptance gates. 
 
 ## Repository and workflow baseline
 
-- [x] Confirm GitHub default branch is `main`. The active Supabase-first product tree was previously developed on `arena/7af7488e-brain-drain-redit`; PR #52 now integrates that reviewed tree and the latest remediations into `main` while preserving both histories. Do not merge the legacy Firebase/Mind runtime back into the active product.
+- [x] Confirm GitHub default branch is `main`. The active Supabase-first product tree was previously developed on `arena/7af7488e-brain-drain-redit`; PR #52 is the controlled integration proposal for that reviewed tree and the latest remediations; `main` remains unchanged until the PR passes exact-head CI and is merged. Do not merge the legacy Firebase/Mind runtime back into the active product.
 - [x] Identify and exclude the divergent legacy Firebase/Mind/Topics runtime from the active Supabase/MindSpool branch.
 - [x] Import the mirrored engineering skill libraries from the legacy tooling branch without importing legacy runtime code.
 - [x] Add current MindSpool-specific engineering rules and this release checklist.
