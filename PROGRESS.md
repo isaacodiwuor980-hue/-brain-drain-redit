@@ -46,7 +46,8 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [x] Add whole-snapshot 70/15/10/5 quota allocation, deterministic underfill redistribution and duplicate suppression; no unsupported Rising/Fairness exposure signals are fabricated.
 - [x] Add append-only, source-versioned domain evidence events and a private derived view. Brier calibration is null until 20 resolved predictions; verified, contested, debunked and honest-error outcomes remain separate. These metrics do not yet affect ranking.
 - [x] Add pure and PostgreSQL migration-chain tests for private defaults, authorization, snapshot replay/revocation, evidence calibration, least-privilege grants and RLS. Exact-head CI is pending; do not mark this follow-up verified until all jobs pass.
-- [ ] Integrate the snapshot store into the `/feed` request path and expose author audience controls behind a source-owned gate.
+- [x] Add explicit Private/Public/Circle composer selection, private default for legacy/offline posts, Circle association validation and a service-role-only idempotent post writer. New posts remain pending moderation; live publishing is not enabled.
+- [ ] Integrate the snapshot store into the `/feed` request path and build measured Top/Rising/Fairness/Discovery candidate pools before enabling the feed.
 - [ ] Add real connected Supabase two-account tests and apply the migration only after primary/staging ledger reconciliation and isolated restore rehearsal.
 - [ ] Implement a trusted moderation decision workflow; all new posts are pending until an authorized decision makes them visible.
 - [ ] Add bounded snapshot cleanup/retention and adversarial concurrent create/read tests on PostgreSQL.
