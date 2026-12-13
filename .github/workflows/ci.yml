@@ -121,6 +121,37 @@ jobs:
           PG_TEST_URL: postgres://postgres:postgres@127.0.0.1:5432/brain_drain_contract
         run: npm run test:postgres:comment-votes
 
+  backup-restore:
+    name: Encrypted PostgreSQL Backup + Isolated Restore Acceptance
+    runs-on: ubuntu-24.04
+    needs: quality
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: brain_drain_backup
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d brain_drain_backup"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Install PostgreSQL 16 client and age
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client-16 age
+      - name: Verify encrypted backup and isolated restore round-trip
+        env:
+          PG_TEST_URL: postgresql://postgres:postgres@127.0.0.1:5432/brain_drain_backup
+          PGSSLMODE: disable
+        run: bash scripts/test/backup-restore-postgres.sh
+
   e2e:
     name: Browser E2E (Chromium + Firefox + WebKit)
     runs-on: ubuntu-24.04
