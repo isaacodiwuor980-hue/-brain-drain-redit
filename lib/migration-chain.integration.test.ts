@@ -7,7 +7,7 @@ import { readFile, readdir } from "node:fs/promises";
 // exercises only the explicitly supported non-semantic path, not real Supabase.
 async function freshDb() {
   const db = new PGlite({ extensions: { pgcrypto } });
-  await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+  await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;
     CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY, email text UNIQUE, raw_app_meta_data jsonb NOT NULL DEFAULT '{}'::jsonb, raw_user_meta_data jsonb NOT NULL DEFAULT '{}'::jsonb, deleted_at timestamptz, banned_until timestamptz, is_anonymous boolean NOT NULL DEFAULT false);
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $fn$ SELECT NULL::uuid $fn$;`);
   // Local stand-ins for the Supabase Storage objects referenced by migration 0019.
@@ -160,6 +160,16 @@ describe("complete local migration chain (no vector)", () => {
           repeat('c', 64), 'human_adjudication', $2, 'math-rubric-v2', 0.95,
           '55555555-aaaa-4bbb-8ccc-555555555555')`,
         [secondUser, legacyOwner],
+      )).rejects.toThrow();
+      await expect(db.query(
+        `INSERT INTO public.tsrg_domain_evidence_events(
+          user_id, domain_key, event_type, source_id, source_version, evidence_digest,
+          verification_method, prediction_probability, resolved_outcome, resolved_at, idempotency_key
+        )
+        VALUES ($1, 'math', 'prediction_resolved', 'prediction-1', 'rubric-v1',
+          repeat('a', 64), 'external_outcome', 0.9, 1, now(),
+          '66666666-aaaa-4bbb-8ccc-666666666666')`,
+        [secondUser],
       )).rejects.toThrow();
 
       await db.query(
