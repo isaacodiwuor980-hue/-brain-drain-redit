@@ -136,7 +136,7 @@ bash scripts/deploy.sh
 
 ## Backup + Restore — recovery gate, not verified
 
-**Do not schedule backups or attempt a restore based only on this runbook.** The repository helper has mocked-binary tests only. No real backup or restore has been performed. Confirm the target project, backup retention, encryption-key custody, access policy and restore destination with the project owner before any operation.
+**Do not schedule backups or attempt a restore based only on this runbook.** CI now performs a synthetic encrypted PostgreSQL dump/restore round-trip against a disposable PostgreSQL instance. No backup or restore has been performed against the connected Supabase project, and Storage/Auth/project configuration recovery remains unverified. Confirm the target project, backup retention, encryption-key custody, access policy and restore destination with the project owner before any live operation.
 
 ### PostgreSQL-only encrypted backup
 
