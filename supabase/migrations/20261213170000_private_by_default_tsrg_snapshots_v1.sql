@@ -110,6 +110,82 @@ CREATE TRIGGER posts_seed_moderation_state_v1
 AFTER INSERT ON public.posts
 FOR EACH ROW EXECUTE FUNCTION public.seed_post_moderation_state_v1();
 
+-- One shared authorization predicate is used by candidate generation and
+-- snapshot page reads. A snapshot is a saved ordering, never a permission.
+CREATE SCHEMA IF NOT EXISTS private;
+REVOKE ALL ON SCHEMA private FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION private.can_view_post_v1(
+  p_post_id text,
+  p_viewer_id uuid
+)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = pg_catalog, public, auth
+AS $can_view_post$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.posts post
+    JOIN auth.users author ON author.id = post.user_id
+    JOIN public.post_moderation_state moderation ON moderation.post_id = post.id
+    WHERE post.id = p_post_id
+      AND author.deleted_at IS NULL
+      AND (author.banned_until IS NULL OR author.banned_until <= now())
+      AND author.is_anonymous IS NOT TRUE
+      AND (
+        p_viewer_id IS NULL
+        OR EXISTS (
+          SELECT 1 FROM auth.users viewer
+          WHERE viewer.id = p_viewer_id
+            AND viewer.deleted_at IS NULL
+            AND (viewer.banned_until IS NULL OR viewer.banned_until <= now())
+            AND viewer.is_anonymous IS NOT TRUE
+        )
+      )
+      AND (
+        (post.user_id = p_viewer_id AND moderation.status IN ('pending', 'visible'))
+        OR (
+          moderation.status = 'visible'
+          AND (
+            post.visibility = 'public'
+            OR (
+              post.visibility = 'circle'
+              AND p_viewer_id IS NOT NULL
+              AND EXISTS (
+                SELECT 1
+                FROM public.community_members membership
+                JOIN public.communities community ON community.id = membership.community_id
+                WHERE membership.community_id = post.community_id
+                  AND membership.user_id = p_viewer_id
+                  AND (
+                    NOT (to_jsonb(membership) ? 'membership_status')
+                    OR to_jsonb(membership)->>'membership_status' = 'active'
+                  )
+                  AND (
+                    NOT (to_jsonb(community) ? 'is_active')
+                    OR to_jsonb(community)->>'is_active' = 'true'
+                  )
+              )
+            )
+          )
+        )
+      )
+      AND (
+        p_viewer_id IS NULL
+        OR post.user_id = p_viewer_id
+        OR NOT EXISTS (
+          SELECT 1 FROM public.user_blocks block_edge
+          WHERE (block_edge.blocker_id = p_viewer_id AND block_edge.blocked_id = post.user_id)
+             OR (block_edge.blocker_id = post.user_id AND block_edge.blocked_id = p_viewer_id)
+        )
+      )
+  )
+$can_view_post$;
+
+REVOKE ALL ON FUNCTION private.can_view_post_v1(text, uuid) FROM PUBLIC, anon, authenticated;
+
 -- Narrow service-role candidate query. The API must pass the UUID obtained
 -- from verified Auth middleware, never a viewer_id supplied by the client.
 -- This SECURITY DEFINER function is intentionally service_role-only because
@@ -178,53 +254,10 @@ BEGIN
     profile.display_name,
     profile.avatar_url
   FROM public.posts post
-  JOIN auth.users author ON author.id = post.user_id
-  JOIN public.post_moderation_state moderation ON moderation.post_id = post.id
   LEFT JOIN public.topics topic ON topic.id = post.topic_id
   LEFT JOIN public.profiles profile ON profile.id = post.user_id
-  WHERE author.deleted_at IS NULL
-    AND (author.banned_until IS NULL OR author.banned_until <= now())
-    AND author.is_anonymous IS NOT TRUE
-    AND (
-      (post.user_id = p_viewer_id AND moderation.status IN ('pending', 'visible'))
-      OR (
-        moderation.status = 'visible'
-        AND (
-          post.visibility = 'public'
-          OR (
-            post.visibility = 'circle'
-            AND p_viewer_id IS NOT NULL
-            AND EXISTS (
-              SELECT 1
-              FROM public.community_members membership
-              JOIN public.communities community ON community.id = membership.community_id
-              WHERE membership.community_id = post.community_id
-                AND membership.user_id = p_viewer_id
-                AND (
-                  NOT (to_jsonb(membership) ? 'membership_status')
-                  OR to_jsonb(membership)->>'membership_status' = 'active'
-                )
-                AND (
-                  NOT (to_jsonb(community) ? 'is_active')
-                  OR to_jsonb(community)->>'is_active' = 'true'
-                )
-            )
-          )
-        )
-      )
-    )
-    AND (
-      p_viewer_id IS NULL
-      OR post.user_id = p_viewer_id
-      OR NOT EXISTS (
-        SELECT 1 FROM public.user_blocks block_edge
-        WHERE (block_edge.blocker_id = p_viewer_id AND block_edge.blocked_id = post.user_id)
-           OR (block_edge.blocker_id = post.user_id AND block_edge.blocked_id = p_viewer_id)
-      )
-    )
-    AND (
-      p_topic_id IS NULL OR post.topic_id = p_topic_id
-    )
+  WHERE private.can_view_post_v1(post.id, p_viewer_id)
+    AND (p_topic_id IS NULL OR post.topic_id = p_topic_id)
     AND (
       p_after_created_at IS NULL
       OR post.created_at < p_after_created_at
@@ -445,48 +478,9 @@ BEGIN
       profile.avatar_url AS author_avatar_url
     FROM page_window scanned
     JOIN public.posts post ON post.id = scanned.post_id
-    JOIN auth.users author ON author.id = post.user_id
-    JOIN public.post_moderation_state moderation ON moderation.post_id = post.id
     LEFT JOIN public.topics topic ON topic.id = post.topic_id
     LEFT JOIN public.profiles profile ON profile.id = post.user_id
-    WHERE author.deleted_at IS NULL
-      AND (author.banned_until IS NULL OR author.banned_until <= now())
-      AND author.is_anonymous IS NOT TRUE
-      AND (
-        (post.user_id = p_viewer_id AND moderation.status IN ('pending', 'visible'))
-        OR (
-          moderation.status = 'visible'
-          AND (
-            post.visibility = 'public'
-            OR (
-              post.visibility = 'circle'
-              AND EXISTS (
-                SELECT 1
-                FROM public.community_members membership
-                JOIN public.communities community ON community.id = membership.community_id
-                WHERE membership.community_id = post.community_id
-                  AND membership.user_id = p_viewer_id
-                  AND (
-                    NOT (to_jsonb(membership) ? 'membership_status')
-                    OR to_jsonb(membership)->>'membership_status' = 'active'
-                  )
-                  AND (
-                    NOT (to_jsonb(community) ? 'is_active')
-                    OR to_jsonb(community)->>'is_active' = 'true'
-                  )
-              )
-            )
-          )
-        )
-      )
-      AND (
-        post.user_id = p_viewer_id
-        OR NOT EXISTS (
-          SELECT 1 FROM public.user_blocks block_edge
-          WHERE (block_edge.blocker_id = p_viewer_id AND block_edge.blocked_id = post.user_id)
-             OR (block_edge.blocker_id = post.user_id AND block_edge.blocked_id = p_viewer_id)
-        )
-      )
+    WHERE private.can_view_post_v1(post.id, p_viewer_id)
   ),
   window_meta AS (
     SELECT COALESCE(max(position), p_after_position) AS scan_through
