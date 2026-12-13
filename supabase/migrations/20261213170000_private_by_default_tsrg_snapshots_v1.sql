@@ -268,7 +268,7 @@ CREATE TABLE IF NOT EXISTS public.tsrg_feed_snapshot_items (
 CREATE INDEX IF NOT EXISTS idx_tsrg_snapshot_items_post_v1
   ON public.tsrg_feed_snapshot_items (post_id);
 
--- All three tables are server-owned. RLS is defense in depth; the API must
+-- All authorization and snapshot tables are server-owned. RLS is defense in depth; the API must
 -- still re-check current authorization for every snapshot page because this
 -- service's existing Supabase client uses the service role and bypasses RLS.
 DO $server_owned$
