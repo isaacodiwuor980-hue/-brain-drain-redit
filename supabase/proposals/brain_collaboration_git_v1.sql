@@ -1055,6 +1055,7 @@ DECLARE
   v_receipt public.brain_collaboration_git_receipts%rowtype;
   v_result jsonb;
   v_node jsonb;
+  v_sync_revision bigint;
 BEGIN
   IF p_actor_id IS NULL OR p_change_request_id IS NULL OR p_operation_id IS NULL THEN
     RAISE EXCEPTION 'Invalid change request merge' USING ERRCODE = '22023';
@@ -1157,6 +1158,19 @@ BEGIN
     WHERE id = v_node->>'id' AND brain_id = v_request.brain_id;
   END LOOP;
 
+  -- Keep snapshot CAS and Git-style merges on one revision sequence. This
+  -- update is in the same transaction as the canonical Brain merge, so stale
+  -- device snapshots conflict instead of overwriting the merged contribution.
+  UPDATE public.brain_sync_state
+    SET revision = revision + 1, updated_at = now()
+    WHERE brain_id = v_request.brain_id
+      AND owner_id = p_actor_id
+    RETURNING revision INTO v_sync_revision;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Brain sync state is not initialized; reconcile the CAS migration before merging'
+      USING ERRCODE = '55000';
+  END IF;
+
   UPDATE public.brain_collaboration_branches
     SET head_commit_id = v_merge_commit.id, updated_at = now()
     WHERE id = v_target.id;
@@ -1168,7 +1182,7 @@ BEGIN
     SET state = 'merged', updated_at = now()
     WHERE id = v_source_branch.id;
 
-  v_result := jsonb_build_object('status', 'merged', 'changeRequestId', p_change_request_id, 'commitId', v_merge_commit.id, 'replayed', false);
+  v_result := jsonb_build_object('status', 'merged', 'changeRequestId', p_change_request_id, 'commitId', v_merge_commit.id, 'brainRevision', v_sync_revision, 'replayed', false);
   INSERT INTO public.brain_collaboration_git_receipts(actor_id, operation_id, action, request_fingerprint, result)
     VALUES (p_actor_id, p_operation_id, 'merge_change_request', v_fingerprint, v_result);
   RETURN v_result;
