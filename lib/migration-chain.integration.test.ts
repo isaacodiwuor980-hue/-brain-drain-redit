@@ -99,12 +99,50 @@ describe("complete local migration chain (no vector)", () => {
       expect(await candidateIds(null)).toEqual(["public-visible-check"]);
       expect(await candidateIds(secondUser)).toEqual(["public-visible-check"]);
 
+      const requestId = "33333333-aaaa-4bbb-8ccc-333333333333";
+      const snapshotItems = JSON.stringify([
+        { position: 0, post_id: "public-visible-check", bucket: "top" },
+      ]);
+      const createSnapshot = () => db.query(
+        "SELECT public.create_tsrg_feed_snapshot_v1($1::uuid, $2::uuid, 'scorer-v1', 'allocator-v1', 7, now() + interval '10 minutes', $3::jsonb) AS id",
+        [secondUser, requestId, snapshotItems],
+      );
+      const createdSnapshot = await createSnapshot();
+      const snapshotId = createdSnapshot.rows[0].id as string;
+      expect((await createSnapshot()).rows[0].id).toBe(snapshotId);
+      await expect(db.query(
+        "SELECT public.create_tsrg_feed_snapshot_v1($1::uuid, $2::uuid, 'scorer-v1', 'allocator-v1', 7, now() + interval '10 minutes', '[]'::jsonb)",
+        [secondUser, requestId],
+      )).rejects.toThrow();
+
+      const readSnapshot = (viewer: string, after = -1) => db.query(
+        "SELECT public.read_tsrg_feed_snapshot_page_v1($1::uuid, $2::uuid, $3, 20) AS page",
+        [viewer, snapshotId, after],
+      );
+      const firstPage = (await readSnapshot(secondUser)).rows[0].page as {
+        items: Array<{ id: string; position: number; bucket: string }>;
+        nextPosition: number;
+        hasMore: boolean;
+      };
+      expect(firstPage.items).toEqual([{ position: 0, bucket: "top", id: "public-visible-check" }]);
+      expect(firstPage.nextPosition).toBe(0);
+      expect(firstPage.hasMore).toBe(false);
+      await expect(readSnapshot(legacyOwner)).rejects.toThrow();
+
       // Existing private draft remains visible to its owner, never to another account.
       expect(await candidateIds(legacyOwner)).toContain("legacy-private-check");
       expect(await candidateIds(secondUser)).not.toContain("legacy-private-check");
 
       await db.query("INSERT INTO public.user_blocks(blocker_id, blocked_id) VALUES ($1, $2)", [legacyOwner, secondUser]);
       expect(await candidateIds(secondUser)).toEqual([]);
+      const revokedPage = (await readSnapshot(secondUser)).rows[0].page as {
+        items: unknown[];
+        nextPosition: number;
+        hasMore: boolean;
+      };
+      expect(revokedPage.items).toEqual([]);
+      expect(revokedPage.nextPosition).toBe(0);
+      expect(revokedPage.hasMore).toBe(false);
       await db.query("DELETE FROM public.user_blocks WHERE blocker_id=$1 AND blocked_id=$2", [legacyOwner, secondUser]);
       await db.query("INSERT INTO public.user_blocks(blocker_id, blocked_id) VALUES ($1, $2)", [secondUser, legacyOwner]);
       expect(await candidateIds(secondUser)).toEqual([]);
