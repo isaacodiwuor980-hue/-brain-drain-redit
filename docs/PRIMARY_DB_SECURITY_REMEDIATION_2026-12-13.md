@@ -18,6 +18,7 @@ No application data rows were selected or changed. No user content, credentials,
 | Primary | 20261213121710 | move_pg_trgm_to_extensions |
 | Primary | 20261213122237 | restrict_direct_content_table_access |
 | Primary | 20261213122553 | disable_legacy_firebase_identity_provisioner |
+| Primary | 20261213123459 | create_server_feature_flags_default_off |
 | Staging | 20261213121431 | revoke_legacy_security_definer_execute |
 | Staging | 20261213121546 | move_policy_helpers_to_private_schema |
 | Staging | 20261213121705 | move_pg_trgm_to_extensions |
