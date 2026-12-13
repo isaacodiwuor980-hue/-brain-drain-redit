@@ -39,6 +39,11 @@ function finiteUnit(value: number, label: string): number {
   return value;
 }
 
+function validOptionalTimestamp(value: number | null | undefined): boolean {
+  return value === undefined || value === null ||
+    (Number.isFinite(value) && value >= 0);
+}
+
 /**
  * Deterministic windowed TSRG v1 baseline. It ranks one bounded, server-fetched
  * candidate page; it is not a truth classifier and it does not claim Sybil or
@@ -64,7 +69,9 @@ export function rankLiveTsrgWindow(
       typeof candidate.topicId !== "string" || !candidate.topicId ||
       !Number.isFinite(candidate.createdAt) || candidate.createdAt <= 0 ||
       !Number.isSafeInteger(candidate.commentCount) || candidate.commentCount < 0 ||
-      !Number.isSafeInteger(candidate.repostCount) || candidate.repostCount < 0
+      !Number.isSafeInteger(candidate.repostCount) || candidate.repostCount < 0 ||
+      !validOptionalTimestamp(candidate.brigadeUntil) ||
+      !validOptionalTimestamp(candidate.ringUntil)
     ) throw new RangeError("Invalid TSRG candidate");
     finiteUnit(candidate.brigadeDamping ?? 1, "brigadeDamping");
     finiteUnit(candidate.ringDamping ?? 1, "ringDamping");
