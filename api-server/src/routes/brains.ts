@@ -207,7 +207,7 @@ function toClientBrain(row: BrainRow & { client_metadata?: unknown }, cloudRevis
   };
 }
 
-function toClientNode(row: BrainNodeRow & { position?: unknown; client_metadata?: unknown }) {
+function toClientNode(row: BrainNodeRow & { position?: unknown; client_metadata?: unknown }, includeAttachments = false) {
   const metadata = jsonRecord(row.client_metadata) ?? {};
   const position = jsonRecord(row.position);
   const skillRef = jsonRecord(metadata.skillRef);
@@ -221,7 +221,10 @@ function toClientNode(row: BrainNodeRow & { position?: unknown; client_metadata?
     next_steps: row.next_steps ?? undefined,
     if_true_node_id: row.if_true_node_id ?? null,
     if_false_node_id: row.if_false_node_id ?? null,
-    attachments: Array.isArray(row.attachments) ? row.attachments : [],
+    // Inline attachment payloads can contain private data URLs or embedded files.
+    // Only the owning account receives them; public readers need a separately
+    // authorized signed-media path before any attachment can be exposed.
+    attachments: includeAttachments && Array.isArray(row.attachments) ? row.attachments : [],
     ...(position ? { position } : {}),
     ...(typeof metadata.branch_id === "string" ? { branch_id: metadata.branch_id } : {}),
     ...(typeof metadata.forked_from_node_id === "string" ? { forked_from_node_id: metadata.forked_from_node_id } : {}),
@@ -330,9 +333,18 @@ router.get("/brains/:id", (_req, res, next) => { res.setHeader("Cache-Control", 
             versioned.sync.revision < 0) {
           res.status(502).json({ error: "Brain unavailable" }); return;
         }
+        const viewerIsOwner = Boolean(
+          mappedOwner &&
+          typeof versioned.brain.author_id === "string" &&
+          versioned.brain.author_id.toLowerCase() === mappedOwner.toLowerCase(),
+        );
+        if (versioned.brain.is_public !== true && !viewerIsOwner) {
+          res.status(404).json({ error: "Brain not found" });
+          return;
+        }
         res.json({
           brain: toClientBrain(versioned.brain, versioned.sync.revision),
-          nodes: versioned.nodes.map(toClientNode),
+          nodes: versioned.nodes.map(node => toClientNode(node, viewerIsOwner)),
           source: "supabase",
         });
         return;
@@ -341,16 +353,30 @@ router.get("/brains/:id", (_req, res, next) => { res.setHeader("Cache-Control", 
 
     // One SQL statement returns an authorized brain and its nodes from the
     // same snapshot; separate service-role reads could cross a privacy change.
+    // Resolve the viewer first so an owner's public Brain can retain owner-only
+    // attachments without exposing those payloads to other public readers.
     type Detail = { brain: BrainRow; nodes: BrainNodeRow[] };
-    let detail = await supabase.rpc<Detail | null>("read_brain_detail_v2", { p_id: id, p_uid: null });
-    if (!detail && req.auth) {
-      let mapped: string | null;
-      try { mapped = await lookupMappedIdentity(req.auth.uid); }
+    let mappedOwner: string | null = null;
+    if (req.auth) {
+      try { mappedOwner = await lookupMappedIdentity(req.auth.uid); }
       catch { res.status(503).json({ error: "Identity service unavailable" }); return; }
-      if (mapped) detail = await supabase.rpc<Detail | null>("read_brain_detail_v2", { p_id: id, p_uid: mapped });
     }
+    const detail = await supabase.rpc<Detail | null>("read_brain_detail_v2", { p_id: id, p_uid: mappedOwner });
     if (!detail) { res.status(404).json({ error: "Brain not found" }); return; }
-    res.json({ brain: toClientBrain(detail.brain), nodes: detail.nodes.map(toClientNode), source: "supabase" });
+    const viewerIsOwner = Boolean(
+      mappedOwner &&
+      typeof detail.brain.author_id === "string" &&
+      detail.brain.author_id.toLowerCase() === mappedOwner.toLowerCase(),
+    );
+    if (detail.brain.is_public !== true && !viewerIsOwner) {
+      res.status(404).json({ error: "Brain not found" });
+      return;
+    }
+    res.json({
+      brain: toClientBrain(detail.brain),
+      nodes: detail.nodes.map(node => toClientNode(node, viewerIsOwner)),
+      source: "supabase",
+    });
   } catch (error) {
     if (error instanceof SupabaseError) {
       res.status(502).json({ error: "Brain unavailable" });
