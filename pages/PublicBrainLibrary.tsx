@@ -110,7 +110,7 @@ export function PublicBrainLibrary() {
 
   const sharedKey = `${user?.uid ?? user?.id ?? "guest"}:${sharedRefresh}:${network.generation}`;
   const visibleSharedItems = sharedItems?.key === sharedKey ? sharedItems.value : undefined;
-  const sharedDetailKey = `${selectedSharedId}:${network.generation}`;
+  const sharedDetailKey = `${user?.uid ?? user?.id ?? "guest"}:${selectedSharedId}:${network.generation}`;
   const visibleSharedDetail = sharedDetail?.key === sharedDetailKey ? sharedDetail.value : undefined;
   const canInspectSharedBranches = ["contribute", "review"].includes(visibleSharedDetail?.access.permission ?? "");
   const visibleAvailableBranches = canInspectSharedBranches && availableBranches?.brainId === selectedSharedId
