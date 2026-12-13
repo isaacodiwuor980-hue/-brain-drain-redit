@@ -39,6 +39,7 @@ This checklist records verified repository work and remaining acceptance gates. 
 
 - [x] Applied the six forward-only primary security remediation migrations to primary and staging: revoke legacy SECURITY DEFINER execution, move policy helpers to the private schema, move `pg_trgm` to extensions, restrict direct content-table access, disable the obsolete identity provisioner, and create default-off server feature flags.
 - [x] Applied Circle membership-exit compatibility to primary and staging. Primary uses legacy owner/admin/moderator/member roles; staging preserves its existing steward/contributor implementation. Synthetic transfer/leave tests ran inside transactions and rolled back. RPC execution is service-role-only.
+- [x] Revoked stale anon/authenticated DML grants on primary `app_admins` (RLS had no policies); preserved existing service-role access and verified effective privileges. The same migration is idempotent on staging, where the table is absent.
 - [x] Confirmed 26 server feature flags are present and disabled. Source-owned gates remain non-overridable.
 - [x] Security advisor returned zero critical findings after remediation. Leaked-password protection remains a Dashboard-level Auth setting requiring owner action.
 - [ ] Security remediation does not implement content audience rules, blocks, moderation decisions or cross-account visibility. Those remain separate release blockers.
