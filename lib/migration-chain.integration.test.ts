@@ -49,9 +49,33 @@ describe("complete local migration chain (no vector)", () => {
   it("applies each migration in order on a fresh database", async () => {
     const db = await freshDb();
     try {
-      for (const { name, sql } of await migrations()) {
+      const orderedMigrations = await migrations();
+      const legacyOwner = "11111111-aaaa-4bbb-8ccc-111111111111";
+      let seededLegacyPost = false;
+      for (const { name, sql } of orderedMigrations) {
+        if (name.includes("private_by_default_tsrg_snapshots_v1")) {
+          await db.query("INSERT INTO auth.users(id, email) VALUES ($1, $2)", [legacyOwner, "legacy-private@example.test"]);
+          await db.query(
+            "INSERT INTO public.posts(id, user_id, topic_id, content) VALUES ('legacy-private-check', $1, 'general', 'must not be published')",
+            [legacyOwner],
+          );
+          seededLegacyPost = true;
+        }
         try { await db.exec(sql); } catch (e) { throw new Error(`Migration ${name} failed`, { cause: e }); }
       }
+      expect(seededLegacyPost).toBe(true);
+      expect((await db.query("SELECT visibility FROM public.posts WHERE id='legacy-private-check'")).rows).toEqual([{ visibility: "private" }]);
+      await db.query(
+        "INSERT INTO public.posts(id, user_id, topic_id, content) VALUES ('new-private-check', $1, 'general', 'default must be private')",
+        [legacyOwner],
+      );
+      expect((await db.query("SELECT visibility FROM public.posts WHERE id='new-private-check'")).rows).toEqual([{ visibility: "private" }]);
+      expect((await db.query(
+        "SELECT relrowsecurity FROM pg_class WHERE oid IN ('public.user_blocks'::regclass, 'public.tsrg_feed_snapshots'::regclass, 'public.tsrg_feed_snapshot_items'::regclass) ORDER BY relname",
+      )).rows).toEqual([{ relrowsecurity: true }, { relrowsecurity: true }, { relrowsecurity: true }]);
+      expect((await db.query(
+        "SELECT has_table_privilege('anon', 'public.tsrg_feed_snapshots', 'SELECT') AS anon_can_read, has_table_privilege('authenticated', 'public.tsrg_feed_snapshots', 'SELECT') AS authenticated_can_read",
+      )).rows).toEqual([{ anon_can_read: false, authenticated_can_read: false }]);
       expect((await db.query("SELECT to_regclass('public.tiered_post_votes') AS votes")).rows).toEqual([{ votes: "tiered_post_votes" }]);
       expect((await db.query("SELECT id, name FROM public.topics WHERE id = 'general'")).rows).toEqual([
         { id: "general", name: "General" },
