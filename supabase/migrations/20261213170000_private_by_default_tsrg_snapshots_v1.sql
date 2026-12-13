@@ -273,9 +273,9 @@ SELECT
 FROM public.tsrg_domain_evidence_events evidence
 GROUP BY evidence.user_id, evidence.domain_key;
 
-REVOKE ALL ON VIEW private.tsrg_domain_expertise_v1 FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE private.tsrg_domain_expertise_v1 FROM PUBLIC, anon, authenticated;
 GRANT USAGE ON SCHEMA private TO service_role;
-GRANT SELECT ON VIEW private.tsrg_domain_expertise_v1 TO service_role;
+GRANT SELECT ON TABLE private.tsrg_domain_expertise_v1 TO service_role;
 
 -- ---------------------------------------------------------------------------
 -- Audience-aware, idempotent post creation. All new posts are pending until
