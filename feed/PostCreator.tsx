@@ -701,8 +701,8 @@ export function PostCreator({
             </div>
           </div>
 
-          {POST_AUDIENCE_UI_RELEASE_APPROVED && (
           {/* Audience is explicit and private by default. Circle membership is rechecked server-side. */}
+          {POST_AUDIENCE_UI_RELEASE_APPROVED && (
           <div className="flex flex-col gap-2 border-b border-border/40 px-6 py-3 sm:flex-row sm:items-center">
             <div className="min-w-0 flex-1">
               <Label htmlFor="post-audience" className="text-xs font-semibold text-muted-foreground">Who can see this?</Label>
