@@ -128,3 +128,11 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [ ] Wire persistent snapshots into the live `/feed` route only after measured candidate pools and authorization tests are complete. The current 70/15/10/5 allocator is a pure primitive; Rising/Fairness/Discovery are not yet measured live pools.
 - [ ] Implement the authorized moderation decision workflow, bounded snapshot cleanup, exposure telemetry, Stories storage reconciliation and Brain collaboration schema deployment before enabling their features.
 - [ ] GitHub still reports `arena/7af7488e-brain-drain-redit` as repository default. All current integration PRs target `main`; changing the repository default branch remains a GitHub Settings action unavailable through the connected repository tools.
+
+
+## PR #55 merge — TSRG signal semantics
+
+- [x] Squash-merge PR #55 into `main` as `5838fb752dda36395e8c657b3a0e400eea5f9964`.
+- [x] Rename the live-v1 weighted-agreement output from the misleading `quality` label to `supportSignal`; keep the numeric ranking formula unchanged and assert the neutral no-vote baseline.
+- [x] Document that weighted agreement is support/stance only, not evidence quality, domain expertise or truth confidence. The feed route consumes ranked IDs only; the internal support signal is not returned as a client-facing quality claim.
+- [x] Exact-head CI run #3689 passed lint, TypeScript, tests, zero-vulnerability audit, production build, Netlify-safe artifact, encrypted disposable backup/restore, PostgreSQL 17 voting concurrency, Docker runtime smoke and Chromium/Firefox/WebKit E2E.
