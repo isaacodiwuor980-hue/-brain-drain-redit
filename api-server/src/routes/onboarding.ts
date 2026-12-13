@@ -1,224 +1,153 @@
-/**
- * api-server/src/routes/onboarding.ts — New-user onboarding state machine.
- *
- * Flow:
- *   1. GET  /api/onboarding             -> get current user's onboarding state
- *   2. POST /api/onboarding/start        -> create initial row (idempotent)
- *   3. PATCH /api/onboarding/step/{step} -> advance to a new step
- *
- * State machine (see migration 0004):
- *   profile -> interests -> personality -> experts -> done
- *
- * Each step has its own completion timestamp; advancing to a new step
- * stamps the previous step's *_completed_at. The client can also write
- * free-form data to the scratch JSONB column for mid-flow persistence.
- */
 import { Router, type IRouter } from "express";
 import { z } from "zod";
 import { supabase, SupabaseError } from "../lib/supabase";
 import { requireAuth } from "../middleware/auth";
+import { requireMappedIdentity } from "../middleware/identity-map";
 
 const router: IRouter = Router();
+router.use("/onboarding", requireAuth, requireMappedIdentity);
 
-const STEP_ORDER = ["profile", "interests", "personality", "experts", "done"] as const;
-type Step = (typeof STEP_ORDER)[number];
-
-const AdvanceSchema = z.object({
-  // Optionally write to scratch on this advance.
-  scratch: z.record(z.string(), z.unknown()).optional(),
-});
+const STEP = z.enum(["profile", "interests", "personality", "experts", "done"]);
+const Scratch = z.record(z.string(), z.unknown()).default({});
+const AdvanceBody = z.object({
+  expectedRevision: z.number().int().min(0),
+  operationId: z.string().uuid(),
+  scratch: Scratch,
+}).strict();
 
 interface OnboardingRow {
   user_id: string;
-  current_step: string;
+  current_step: "profile" | "interests" | "personality" | "experts" | "done";
   profile_completed_at: string | null;
   interests_completed_at: string | null;
   personality_completed_at: string | null;
   experts_completed_at: string | null;
   completed_at: string | null;
   scratch: Record<string, unknown>;
+  revision: number;
+  replayed?: boolean;
 }
 
-function stepTimestampField(step: Step): keyof OnboardingRow | null {
-  switch (step) {
-    case "profile": return null;
-    case "interests": return "profile_completed_at";
-    case "personality": return "interests_completed_at";
-    case "experts": return "personality_completed_at";
-    case "done": return "experts_completed_at";
-  }
+function publicState(row: OnboardingRow) {
+  return {
+    currentStep: row.current_step,
+    profileCompletedAt: row.profile_completed_at,
+    interestsCompletedAt: row.interests_completed_at,
+    personalityCompletedAt: row.personality_completed_at,
+    expertsCompletedAt: row.experts_completed_at,
+    completedAt: row.completed_at,
+    scratch: row.scratch ?? {},
+    revision: Number(row.revision ?? 0),
+  };
 }
 
-/**
- * GET /api/onboarding
- * Returns the caller's onboarding state. If no row exists yet, returns
- * a default state (current_step='profile', nothing completed) without
- * creating one — call POST /api/onboarding/start to persist.
- */
-router.get("/onboarding", requireAuth, async (req, res) => {
-  if (!supabase.isConfigured()) {
-    res.status(503).json({ error: "Storage not configured" });
-    return;
+function databaseErrorCode(error: unknown): string {
+  if (!(error instanceof SupabaseError)) return "";
+  const body = error.body;
+  if (body && typeof body === "object") {
+    const code = (body as Record<string, unknown>).code;
+    if (typeof code === "string") return code;
   }
+  if (typeof body === "string") {
+    try {
+      const parsed = JSON.parse(body) as Record<string, unknown>;
+      if (typeof parsed.code === "string") return parsed.code;
+    } catch {
+      // Never surface raw database error details.
+    }
+  }
+  return "";
+}
 
+function isRevisionConflict(error: unknown): boolean {
+  return databaseErrorCode(error) === "40001" ||
+    (error instanceof SupabaseError && error.message.toLowerCase().includes("revision conflict"));
+}
+
+router.get("/onboarding", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
   try {
     const row = await supabase.getOne<OnboardingRow>("onboarding", {
-      select: "user_id,current_step,profile_completed_at,interests_completed_at,personality_completed_at,experts_completed_at,completed_at,scratch",
-      filters: { user_id: `eq.${req.auth!.uid}` },
+      filters: { user_id: `eq.${req.mappedUserId}` },
+      select: "user_id,current_step,profile_completed_at,interests_completed_at,personality_completed_at,experts_completed_at,completed_at,scratch,revision",
     });
 
-    if (!row) {
-      res.json({
-        currentStep: "profile",
-        profileCompletedAt: null,
-        interestsCompletedAt: null,
-        personalityCompletedAt: null,
-        expertsCompletedAt: null,
-        completedAt: null,
-        scratch: {},
-      });
+    if (row && row.user_id !== req.mappedUserId) {
+      res.status(502).json({ error: "Onboarding owner could not be verified" });
       return;
     }
-
-    res.json({
-      currentStep: row.current_step,
-      profileCompletedAt: row.profile_completed_at,
-      interestsCompletedAt: row.interests_completed_at,
-      personalityCompletedAt: row.personality_completed_at,
-      expertsCompletedAt: row.experts_completed_at,
-      completedAt: row.completed_at,
-      scratch: row.scratch,
+    res.json(row ? publicState(row) : {
+      currentStep: "profile",
+      profileCompletedAt: null,
+      interestsCompletedAt: null,
+      personalityCompletedAt: null,
+      expertsCompletedAt: null,
+      completedAt: null,
+      scratch: {},
+      revision: 0,
     });
-  } catch (error) {
-    if (error instanceof SupabaseError) {
-      req.log?.error?.({ err: error }, "Onboarding fetch failed");
-      res.status(502).json({ error: "Storage unavailable" });
-      return;
-    }
-    throw error;
+  } catch {
+    res.status(502).json({ error: "Could not load onboarding state" });
   }
 });
 
-/**
- * POST /api/onboarding/start
- * Create an initial onboarding row for the caller. Idempotent: if a row
- * already exists, returns it without modifying.
- */
-router.post("/onboarding/start", requireAuth, async (req, res) => {
-  if (!supabase.isConfigured()) {
-    res.status(503).json({ error: "Storage not configured" });
-    return;
-  }
-
+router.post("/onboarding/start", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
   try {
-    // Check if a row exists first (insert would fail on PK conflict).
-    const existing = await supabase.getOne<OnboardingRow>("onboarding", {
-      select: "user_id,current_step",
-      filters: { user_id: `eq.${req.auth!.uid}` },
+    const row = await supabase.rpc<OnboardingRow>("start_onboarding_v1", {
+      p_user_id: req.mappedUserId!,
     });
-
-    if (existing) {
-      res.json({ ok: true, currentStep: existing.current_step, existed: true });
+    if (!row || row.user_id !== req.mappedUserId) {
+      res.status(502).json({ error: "Could not confirm onboarding start" });
       return;
     }
-
-    await supabase.insert("onboarding", {
-      user_id: req.auth!.uid,
-      current_step: "profile",
-    });
-
-    res.json({ ok: true, currentStep: "profile", existed: false });
-  } catch (error) {
-    if (error instanceof SupabaseError) {
-      req.log?.error?.({ err: error }, "Onboarding start failed");
-      res.status(502).json({ error: "Storage unavailable" });
-      return;
-    }
-    throw error;
+    res.json({ ok: true, existed: row.revision > 0 || row.current_step !== "profile", ...publicState(row) });
+  } catch {
+    res.status(502).json({ error: "Could not start onboarding" });
   }
 });
 
-/**
- * PATCH /api/onboarding/step/:step
- * Advance to the given step. Validates that the step is reachable from
- * the current step (forward-only — no skipping ahead, no going back).
- * Stamps the previous step's completion timestamp.
- */
-router.patch("/onboarding/step/:step", requireAuth, async (req, res) => {
-  const targetStep = req.params.step as Step;
-  if (!STEP_ORDER.includes(targetStep)) {
-    res.status(400).json({ error: "Invalid step", validSteps: STEP_ORDER });
-    return;
-  }
-
-  const parsed = AdvanceSchema.safeParse(req.body || {});
-  if (!parsed.success) {
-    res.status(400).json({ error: "Invalid body", details: parsed.error.flatten() });
-    return;
-  }
-
-  if (!supabase.isConfigured()) {
-    res.status(503).json({ error: "Storage not configured" });
+router.patch("/onboarding/step/:step", async (req, res) => {
+  const step = STEP.safeParse(req.params.step);
+  const parsed = AdvanceBody.safeParse(req.body);
+  if (!step.success || !parsed.success || step.data === "profile") {
+    res.status(400).json({ error: "Invalid onboarding step update" });
     return;
   }
 
   try {
-    const row = await supabase.getOne<OnboardingRow>("onboarding", {
-      select: "user_id,current_step",
-      filters: { user_id: `eq.${req.auth!.uid}` },
+    const row = await supabase.rpc<OnboardingRow>("advance_onboarding_v2", {
+      p_user_id: req.mappedUserId!,
+      p_expected_revision: parsed.data.expectedRevision,
+      p_next_step: step.data,
+      p_scratch: parsed.data.scratch,
+      p_operation_id: parsed.data.operationId,
     });
-
-    if (!row) {
-      res.status(404).json({ error: "Onboarding not started; call POST /api/onboarding/start first" });
+    if (!row || row.user_id !== req.mappedUserId || row.current_step !== step.data) {
+      res.status(502).json({ error: "Onboarding update could not be confirmed" });
       return;
     }
-
-    const currentIndex = STEP_ORDER.indexOf(row.current_step as Step);
-    const targetIndex = STEP_ORDER.indexOf(targetStep);
-
-    // Allow re-advancing to the same step (idempotent re-submit) but not
-    // going backwards or skipping ahead.
-    if (targetIndex < currentIndex) {
+    res.json({ ok: true, replayed: row.replayed === true, ...publicState(row) });
+  } catch (error) {
+    if (isRevisionConflict(error)) {
       res.status(409).json({
-        error: "Cannot go backwards in onboarding",
-        currentStep: row.current_step,
-        attemptedStep: targetStep,
+        error: "Onboarding changed in another session. Reload the latest state before continuing.",
+        code: "ONBOARDING_REVISION_CONFLICT",
       });
       return;
     }
-
-    const changes: Record<string, unknown> = {
-      current_step: targetStep,
-    };
-
-    // Stamp the previous step's completion timestamp.
-    const tsField = stepTimestampField(targetStep);
-    if (tsField) {
-      changes[tsField] = new Date().toISOString();
-    }
-
-    // If advancing to 'done', also stamp completed_at.
-    if (targetStep === "done") {
-      changes.completed_at = new Date().toISOString();
-    }
-
-    // Optionally merge scratch.
-    if (parsed.data.scratch) {
-      // Note: this overwrites scratch entirely. For merge semantics, the
-      // client should GET current scratch, merge locally, then PATCH.
-      changes.scratch = parsed.data.scratch;
-    }
-
-    await supabase.update("onboarding", { user_id: `eq.${req.auth!.uid}` }, changes);
-
-    res.json({ ok: true, currentStep: targetStep });
-  } catch (error) {
-    if (error instanceof SupabaseError) {
-      req.log?.error?.({ err: error }, "Onboarding advance failed");
-      res.status(502).json({ error: "Storage unavailable" });
+    if (databaseErrorCode(error) === "23505") {
+      res.status(409).json({
+        error: "This onboarding operation ID was already used for different data.",
+        code: "ONBOARDING_OPERATION_CONFLICT",
+      });
       return;
     }
-    throw error;
+    if (error instanceof SupabaseError && error.status === 400) {
+      res.status(400).json({ error: "Invalid onboarding transition or step data" });
+      return;
+    }
+    res.status(502).json({ error: "Onboarding updates are temporarily unavailable" });
   }
 });
 

@@ -1,21 +1,33 @@
-/**
- * Auth token helpers. We dynamically import firebase-auth so that the heavy
- * firebase/auth chunk is only loaded when a signed-in user makes an API call,
- * preserving the route-level code-splitting done elsewhere.
- */
+import { supabaseAuth } from "./supabase-auth";
+
+/** Capture identity and access token from the same Supabase session. */
+export async function getAuthSession(): Promise<{ uid: string; token: string | null } | null> {
+  try {
+    const session = await supabaseAuth.getSession();
+    if (!session) return null;
+    const token = await supabaseAuth.getAccessToken(session.user.id);
+    const latest = supabaseAuth.getCurrentSession();
+    if (!token || !latest || latest.user.id !== session.user.id) return null;
+    return { uid: latest.user.id, token };
+  } catch {
+    return null;
+  }
+}
 
 export async function getAuthToken(forceRefresh = false): Promise<string | null> {
-  const { auth } = await import("./firebase-auth");
-  const user = auth.currentUser;
-  if (!user) return null;
   try {
-    return await user.getIdToken(forceRefresh);
+    const before = supabaseAuth.getCurrentSession();
+    if (!before) return null;
+    const token = await supabaseAuth.getAccessToken(before.user.id, forceRefresh);
+    const after = supabaseAuth.getCurrentSession();
+    return after?.user.id === before.user.id ? token : null;
   } catch {
     return null;
   }
 }
 
 export async function onAuthChanged(cb: (signedIn: boolean) => void): Promise<() => void> {
-  const { auth } = await import("./firebase-auth");
-  return auth.onAuthStateChanged((user) => cb(Boolean(user)));
+  const unsubscribe = supabaseAuth.subscribe((_event, session) => cb(Boolean(session)));
+  void supabaseAuth.initialize().catch(() => cb(false));
+  return unsubscribe;
 }

@@ -15,7 +15,7 @@ import {
 interface BranchManagerSidebarProps {
   isOpen: boolean;
   onClose: () => void;
-  mindId: string;
+  brainId: string;
   branches: Branch[];
   activeBranch: string;
   onSwitchBranch: (branchId: string) => void;

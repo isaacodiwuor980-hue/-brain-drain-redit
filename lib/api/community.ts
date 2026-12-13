@@ -13,10 +13,10 @@ import { getAuthToken } from "@/lib/auth-token";
  * from fully signed-in users, returned 401 and dead-ended onboarding with
  * "Please sign in to continue."
  *
- * The token is attached per-module (not globally in api-client) so guest
- * traffic never loads the firebase-auth chunk: getAuthToken() resolves to
- * null for guests, and the heavy SDK import only happens inside the
- * signed-in flows that actually need it.
+ * The bearer token comes from the active Supabase Auth session and is
+ * attached only to these protected community endpoints. Guests have no
+ * session, so getAuthToken() returns null without importing a second identity
+ * provider or inventing an account mapping.
  */
 async function withAuth(options?: RequestOptions): Promise<RequestOptions> {
   const token = await getAuthToken();
@@ -27,7 +27,7 @@ async function withAuth(options?: RequestOptions): Promise<RequestOptions> {
   };
 }
 
-/** `api`, but every request carries the signed-in user's Firebase token. */
+/** `api`, but every request carries the signed-in user's Supabase Auth access token. */
 const authedApi = {
   get: <T>(path: string, options?: RequestOptions) =>
     withAuth(options).then((o) => api.get<T>(path, o)),
@@ -51,18 +51,19 @@ export interface OnboardingState {
   expertsCompletedAt: string | null;
   completedAt: string | null;
   scratch: Record<string, unknown>;
+  revision: number;
 }
 
 export const onboardingApi = {
-  get: () => api.get<OnboardingState>("/api/onboarding"),
+  get: () => authedApi.get<OnboardingState>("/api/onboarding", { cache: "no-store" }),
 
   start: () =>
-    authedApi.post<{ ok: boolean; currentStep: OnboardingStep; existed: boolean }>("/api/onboarding/start"),
+    authedApi.post<{ ok: boolean; currentStep: OnboardingStep; existed: boolean; revision: number }>("/api/onboarding/start"),
 
-  advance: (step: OnboardingStep, scratch?: Record<string, unknown>) =>
-    authedApi.request<{ ok: boolean; currentStep: OnboardingStep }>(
+  advance: (step: OnboardingStep, expectedRevision: number, operationId: string, scratch: Record<string, unknown> = {}) =>
+    authedApi.request<{ ok: boolean; replayed: boolean; currentStep: OnboardingStep; revision: number }>(
       `/api/onboarding/step/${step}`,
-      { method: "PATCH", json: scratch ? { scratch } : {} },
+      { method: "PATCH", json: { expectedRevision, operationId, scratch } },
     ),
 };
 
@@ -104,7 +105,7 @@ export const personalityApi = {
       { responses },
     ),
 
-  get: () => api.get<PersonalityResult | null>("/api/personality"),
+  get: () => authedApi.get<PersonalityResult | null>("/api/personality", { cache: "no-store" }),
 };
 
 // ===========================================================================
@@ -150,14 +151,14 @@ export interface ExpertSelf extends ExpertPublic {
 
 export const expertsApi = {
   submit: (input: ExpertApplicationInput) =>
-    authedApi.post<{ ok: boolean; status: "draft" }>("/api/experts", input),
+    authedApi.post<{ ok: boolean; existing: boolean; id: string; status: ExpertCredentialStatus }>("/api/experts", input),
 
   list: (expertise?: string) =>
     authedApi.get<{ experts: ExpertPublic[] }>(
       `/api/experts${expertise ? `?expertise=${encodeURIComponent(expertise)}` : ""}`,
     ),
 
-  me: () => api.get<ExpertSelf | null>("/api/experts/me"),
+  me: () => authedApi.get<ExpertSelf | null>("/api/experts/me", { cache: "no-store" }),
 
   submitForReview: (id: string) =>
     authedApi.post<{ ok: boolean; status: "pending_review" }>(`/api/experts/${id}/submit`),
@@ -189,39 +190,53 @@ export interface Mentorship {
   completedAt: string | null;
   completionNotes: string | null;
   createdAt: string;
+  revision: number;
+  replayed: boolean;
 }
 
 export interface MentorshipRequestInput {
   expertId: string;
+  operationId: string;
   topicId?: string;
   goal?: string;
   endsAt?: string;
 }
 
+export interface MentorshipTransitionInput {
+  expectedRevision: number;
+  operationId: string;
+  notes?: string;
+}
+
+export interface MentorshipMutationResponse {
+  ok: boolean;
+  mentorship: Mentorship;
+}
+
 export const mentorsApi = {
   request: (input: MentorshipRequestInput) =>
-    authedApi.post<{ ok: boolean; status: "requested" }>("/api/mentors", input),
+    authedApi.post<MentorshipMutationResponse>("/api/mentors", input),
 
   myMentee: () =>
-    authedApi.get<{ mentorships: Mentorship[] }>("/api/mentors/me/mentee"),
+    authedApi.get<{ mentorships: Mentorship[] }>("/api/mentors/me/mentee", { cache: "no-store" }),
 
   myMentor: () =>
-    authedApi.get<{ mentorships: Mentorship[] }>("/api/mentors/me/mentor"),
+    authedApi.get<{ mentorships: Mentorship[] }>("/api/mentors/me/mentor", { cache: "no-store" }),
 
-  accept: (id: string) =>
-    authedApi.post<{ ok: boolean; status: "accepted" }>(`/api/mentors/${id}/accept`),
+  accept: (id: string, input: MentorshipTransitionInput) =>
+    authedApi.post<MentorshipMutationResponse>(`/api/mentors/${id}/accept`, input),
 
-  start: (id: string) =>
-    authedApi.post<{ ok: boolean; status: "active" }>(`/api/mentors/${id}/start`),
+  start: (id: string, input: MentorshipTransitionInput) =>
+    authedApi.post<MentorshipMutationResponse>(`/api/mentors/${id}/start`, input),
 
-  complete: (id: string, notes?: string) =>
-    authedApi.post<{ ok: boolean; status: "completed" }>(`/api/mentors/${id}/complete`, { notes }),
+  complete: (id: string, input: MentorshipTransitionInput) =>
+    authedApi.post<MentorshipMutationResponse>(`/api/mentors/${id}/complete`, input),
 
-  decline: (id: string) =>
-    authedApi.post<{ ok: boolean; status: "declined" }>(`/api/mentors/${id}/decline`),
+  decline: (id: string, input: MentorshipTransitionInput) =>
+    authedApi.post<MentorshipMutationResponse>(`/api/mentors/${id}/decline`, input),
 
-  cancel: (id: string) =>
-    authedApi.post<{ ok: boolean; status: "cancelled" }>(`/api/mentors/${id}/cancel`),
+  cancel: (id: string, input: MentorshipTransitionInput) =>
+    authedApi.post<MentorshipMutationResponse>(`/api/mentors/${id}/cancel`, input),
 };
 
 // ===========================================================================
@@ -235,7 +250,7 @@ export interface Sm2State {
 }
 
 export interface RecallEventInput {
-  mindId?: string;
+  brainId?: string;
   topicId?: string;
   quality: number; // 0-5
   sm2StateBefore?: Partial<Sm2State>;
@@ -249,14 +264,14 @@ export interface RecallRecordResponse {
 
 export interface RecallDueItem {
   id: string;
-  mindId: string | null;
+  brainId: string | null;
   topicId: string | null;
   nextRecallAt: string;
 }
 
 export interface RecallHistoryItem {
   id: string;
-  mindId: string | null;
+  brainId: string | null;
   topicId: string | null;
   quality: number;
   sm2State: Sm2State;

@@ -12,8 +12,11 @@ export default tseslint.config(
       "build/**",
       "node_modules/**",
       "coverage/**",
+      ".cache/**",
       "logs/**",
       "scripts/**",
+      ".agents/**", // Agent skill reference material is not application source.
+      ".claude/**", // Mirrored assistant skill reference material is not app source.
       "tests/e2e/**", // Playwright specs — run by `npx playwright test`
     ],
   },

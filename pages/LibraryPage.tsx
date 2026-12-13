@@ -1,83 +1,223 @@
 import { useState } from "react";
+import { Link } from "wouter";
+import { format } from "date-fns";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dashboard } from "@/components/Dashboard";
 import { PathwaysTab } from "@/components/library/PathwaysTab";
-import { SavedTopicsTab } from "@/components/library/SavedTopicsTab";
 import { ShareModal } from "@/components/library/ShareModal";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Mind } from "@/lib/types";
-import { Database, Network, Clock, Files, Library, Map as MapIcon, Hash, Lock, Globe } from "lucide-react";
+import { Brain } from "@/lib/types";
+import { Database, Network, Clock, Files, Library, Map as MapIcon, Users, Lock, Globe } from "lucide-react";
 import { useDatabase } from "@/hooks/use-database";
-import { MindCard } from "@/components/MindCard";
+import { BrainCard } from "@/components/BrainCard";
+import { PublicBrainLibrary } from "./PublicBrainLibrary";
 
-/** A5: Local minds — private workspace. repo_status is "private" or undefined. */
-function LocalMindsTab({ onView }: { onView: (mind: Mind) => void }) {
-  const { minds } = useDatabase();
-  const localMinds = minds.filter((b) => !b.repo_status || b.repo_status === "private");
-  if (localMinds.length === 0) {
+/** A5: Local brains — private workspace. repo_status is "private" or undefined. */
+function LocalBrainsTab({ onView }: { onView: (brain: Brain) => void }) {
+  const { brains } = useDatabase();
+  const localBrains = brains.filter((b) => !b.repo_status || b.repo_status === "private");
+  if (localBrains.length === 0) {
     return (
       <div className="p-12 text-center border border-dashed border-border/50 rounded-[16px] bg-card/30">
         <Lock className="w-12 h-12 text-muted-foreground/50 mx-auto mb-4" />
-        <h3 className="text-lg font-medium">No local minds yet</h3>
-        <p className="text-muted-foreground">Your private mind workspace. Create a mind to get started.</p>
+        <h3 className="text-lg font-medium">No local brains yet</h3>
+        <p className="text-muted-foreground">Your private brain workspace. Create a brain to get started.</p>
       </div>
     );
   }
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">Your private workspace — these minds are not shared.</p>
+      <p className="text-sm text-muted-foreground">Your private workspace — these brains are not shared.</p>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {localMinds.map((b) => <MindCard key={b.id} mind={b} onClick={() => onView(b)} />)}
+        {localBrains.map((b) => <BrainCard key={b.id} brain={b} onClick={() => onView(b)} />)}
       </div>
     </div>
   );
 }
 
-/** A5: Published minds — shared knowledge assets. repo_status === "public_repo". */
-function PublishedMindsTab({ onView }: { onView: (mind: Mind) => void }) {
-  const { minds } = useDatabase();
-  const published = minds.filter((b) => b.repo_status === "public_repo");
+/** A5: Published brains — shared knowledge assets. repo_status === "public_repo". */
+function PublishedBrainsTab({ onView }: { onView: (brain: Brain) => void }) {
+  const { brains } = useDatabase();
+  const published = brains.filter((b) => b.repo_status === "public_repo");
   if (published.length === 0) {
     return (
       <div className="p-12 text-center border border-dashed border-border/50 rounded-[16px] bg-card/30">
         <Globe className="w-12 h-12 text-muted-foreground/50 mx-auto mb-4" />
-        <h3 className="text-lg font-medium">No published minds yet</h3>
-        <p className="text-muted-foreground">When you publish a mind, it appears here as a shared knowledge asset.</p>
+        <h3 className="text-lg font-medium">No published brains yet</h3>
+        <p className="text-muted-foreground">When you publish a brain, it appears here as a shared knowledge asset.</p>
       </div>
     );
   }
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">Published minds are shared knowledge assets — only deliberately selected content is here.</p>
+      <p className="text-sm text-muted-foreground">Published brains are shared knowledge assets — only deliberately selected content is here.</p>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {published.map((b) => <MindCard key={b.id} mind={b} onClick={() => onView(b)} />)}
+        {published.map((b) => <BrainCard key={b.id} brain={b} onClick={() => onView(b)} />)}
       </div>
     </div>
   );
 }
 
-export function LibraryPage() {
+/** Shared empty state so the four data tabs stay visually consistent. */
+function TabEmpty({
+  icon: Icon,
+  title,
+  body,
+}: {
+  icon: typeof Lock;
+  title: string;
+  body: string;
+}) {
+  return (
+    <div className="p-12 text-center border border-dashed border-border/50 rounded-[16px] bg-card/30">
+      <Icon className="w-12 h-12 text-muted-foreground/50 mx-auto mb-4" />
+      <h3 className="text-lg font-medium">{title}</h3>
+      <p className="text-muted-foreground">{body}</p>
+    </div>
+  );
+}
+
+/**
+ * BUG FIX (dead tabs): "Brain Modules", "Shared Brains", "Imported" and
+ * "Activity Timeline" were hard-coded "will appear here" placeholders — four
+ * of nine library tabs were guaranteed dead ends, so the library looked
+ * broken. Each now renders REAL IndexedDB data:
+ *  - Modules: non-decision brain types (knowledge / method / project).
+ *  - Shared: brains carrying contributor or source references (i.e. lineage).
+ *  - Imported: forks/imports (title suffix or forked-from source_ref).
+ *  - Timeline: every brain in reverse chronological order.
+ */
+function ModulesTab({ onView }: { onView: (brain: Brain) => void }) {
+  const { brains } = useDatabase();
+  const modules = brains.filter((b) => b.brain_type && b.brain_type !== "decision");
+  if (modules.length === 0) {
+    return (
+      <TabEmpty
+        icon={Library}
+        title="No brain modules yet"
+        body="Brains typed as knowledge, method or project appear here as reusable modules."
+      />
+    );
+  }
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted-foreground">
+        Reusable modules — knowledge, methods and projects you can attach to other brains.
+      </p>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {modules.map((b) => <BrainCard key={b.id} brain={b} onClick={() => onView(b)} />)}
+      </div>
+    </div>
+  );
+}
+
+function SharedTab({ onView }: { onView: (brain: Brain) => void }) {
+  const { brains } = useDatabase();
+  const shared = brains.filter(
+    (b) => (b.contributors?.length ?? 0) > 0 || (b.source_refs?.length ?? 0) > 0,
+  );
+  if (shared.length === 0) {
+    return (
+      <TabEmpty
+        icon={Network}
+        title="No shared lineage yet"
+        body="Brains you fork, cite or co-author carry provenance here — every reasoning tree keeps its ancestry."
+      />
+    );
+  }
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted-foreground">Brains with provenance — forks, citations and contributors.</p>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {shared.map((b) => <BrainCard key={b.id} brain={b} onClick={() => onView(b)} />)}
+      </div>
+    </div>
+  );
+}
+
+function ImportedTab({ onView }: { onView: (brain: Brain) => void }) {
+  const { brains } = useDatabase();
+  const imported = brains.filter(
+    (b) =>
+      /\s\(imported\)$/i.test(b.title || "") ||
+      (b.source_refs ?? []).some((r) => r.type === "brain"),
+  );
+  if (imported.length === 0) {
+    return (
+      <TabEmpty
+        icon={Files}
+        title="Nothing imported yet"
+        body="Open a shared brain link or fork one from the library — your copies land here."
+      />
+    );
+  }
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted-foreground">Copies you forked or imported. The originals are untouched.</p>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {imported.map((b) => <BrainCard key={b.id} brain={b} onClick={() => onView(b)} />)}
+      </div>
+    </div>
+  );
+}
+
+function TimelineTab({ onView }: { onView: (brain: Brain) => void }) {
+  const { brains } = useDatabase();
+  const ordered = [...brains].sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
+  if (ordered.length === 0) {
+    return <TabEmpty icon={Clock} title="No activity yet" body="Create or import a brain and its history starts here." />;
+  }
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-muted-foreground">Chronological history of your brain library.</p>
+      <ol className="relative border-l border-border/60 pl-5 space-y-4">
+        {ordered.map((b) => (
+          <li key={b.id} className="relative">
+            <span className="absolute -left-[26px] top-1.5 h-2.5 w-2.5 rounded-full bg-primary/70 ring-4 ring-background" aria-hidden />
+            <button
+              type="button"
+              onClick={() => onView(b)}
+              className="w-full text-left rounded-[12px] border border-border/40 bg-card/40 p-3 transition-colors hover:border-primary/40"
+            >
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-medium text-foreground truncate">{b.title || "Untitled brain"}</span>
+                {b.repo_status === "public_repo" && <Globe className="h-3.5 w-3.5 text-primary" aria-hidden />}
+              </div>
+              <div className="mt-0.5 flex items-center gap-2 text-[11px] text-muted-foreground">
+                <Clock className="h-3 w-3" aria-hidden />
+                {b.created_at ? format(b.created_at, "MMM d, yyyy") : "Undated"}
+                {b.category && <span className="truncate">· {b.category}</span>}
+              </div>
+            </button>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+function LibraryContent() {
   const [shareModalOpen, setShareModalOpen] = useState(false);
-  const [selectedMind, setSelectedMind] = useState<Mind | null>(null);
-  // B9: detail-dialog state — mind cards were dead clicks (onClick no-op)
-  // and ShareModal was unreachable (selectedMind locked to null, setter
-  // never called). Cards now open a real detail view; published minds
+  const [selectedBrain, setSelectedBrain] = useState<Brain | null>(null);
+  // B9: detail-dialog state — brain cards were dead clicks (onClick no-op)
+  // and ShareModal was unreachable (selectedBrain locked to null, setter
+  // never called). Cards now open a real detail view; published brains
   // surface the existing ShareModal from there.
-  const [detailMind, setDetailMind] = useState<Mind | null>(null);
+  const [detailBrain, setDetailBrain] = useState<Brain | null>(null);
 
   return (
     <div className="flex-1 flex flex-col w-full h-full overflow-hidden bg-background">
       <div className="container mx-auto px-4 py-6">
         <div className="mb-6">
-          <h1 className="text-3xl font-bold tracking-tight">Minds</h1>
+          <h1 className="text-3xl font-bold tracking-tight">Brains</h1>
           <p className="text-muted-foreground">Your expert systems, knowledge modules, and decision guides.</p>
         </div>
 
-        <Tabs defaultValue="my-mind" className="w-full flex-1 flex flex-col">
+        <Tabs defaultValue="my-brain" className="w-full flex-1 flex flex-col">
           <TabsList aria-label="Library sections" className="w-full justify-start overflow-x-auto bg-muted/50 p-1 mb-6">
-            <TabsTrigger value="my-mind" className="flex items-center gap-2 data-[state=active]:bg-background">
-              <Database className="w-4 h-4" /> My Mind
+            <TabsTrigger value="my-brain" className="flex items-center gap-2 data-[state=active]:bg-background">
+              <Database className="w-4 h-4" /> My Brain
             </TabsTrigger>
             {/* A5: Local vs Published separation */}
             <TabsTrigger value="local" className="flex items-center gap-2 data-[state=active]:bg-background">
@@ -87,13 +227,13 @@ export function LibraryPage() {
               <Network className="w-4 h-4" /> Published
             </TabsTrigger>
             <TabsTrigger value="modules" className="flex items-center gap-2 data-[state=active]:bg-background">
-              <Library className="w-4 h-4" /> Mind Modules
+              <Library className="w-4 h-4" /> Brain Modules
             </TabsTrigger>
-            <TabsTrigger value="topics" className="flex items-center gap-2 data-[state=active]:bg-background">
-              <Hash className="w-4 h-4" /> Saved Topics
+            <TabsTrigger value="circles" className="flex items-center gap-2 data-[state=active]:bg-background">
+              <Users className="w-4 h-4" /> Circles
             </TabsTrigger>
             <TabsTrigger value="shared" className="flex items-center gap-2 data-[state=active]:bg-background">
-              <Network className="w-4 h-4" /> Shared Minds
+              <Network className="w-4 h-4" /> Shared Brains
             </TabsTrigger>
             <TabsTrigger value="imported" className="flex items-center gap-2 data-[state=active]:bg-background">
               <Files className="w-4 h-4" /> Imported
@@ -106,48 +246,52 @@ export function LibraryPage() {
             </TabsTrigger>
           </TabsList>
 
-          <TabsContent value="my-mind" className="flex-1 mt-0 border-0 p-0 m-0 outline-none">
+          <TabsContent value="my-brain" className="flex-1 mt-0 border-0 p-0 m-0 outline-none">
             <div className="relative rounded-[16px] border border-border/50 overflow-hidden h-[80vh] flex flex-col">
               <Dashboard />
             </div>
           </TabsContent>
 
-          {/* A5: Local Minds — private workspace (repo_status === "private" or undefined) */}
+          {/* A5: Local Brains — private workspace (repo_status === "private" or undefined) */}
           <TabsContent value="local" className="flex-1 mt-0">
-            <LocalMindsTab onView={setDetailMind} />
+            <LocalBrainsTab onView={setDetailBrain} />
           </TabsContent>
 
-          {/* A5: Published Minds — shared knowledge assets (repo_status === "public_repo") */}
+          {/* A5: Published Brains — shared knowledge assets (repo_status === "public_repo") */}
           <TabsContent value="published" className="flex-1 mt-0">
-            <PublishedMindsTab onView={setDetailMind} />
+            <PublishedBrainsTab onView={setDetailBrain} />
           </TabsContent>
 
           <TabsContent value="modules" className="flex-1">
-            <div className="p-12 text-center border border-dashed border-border/50 rounded-[16px] bg-card/30">
-              <Library className="w-12 h-12 text-muted-foreground/50 mx-auto mb-4" />
-              <h3 className="text-lg font-medium">Mind Modules</h3>
-              <p className="text-muted-foreground">Minds tagged as reusable modules will appear here.</p>
-            </div>
+            <ModulesTab onView={setDetailBrain} />
           </TabsContent>
 
-          <TabsContent value="topics" className="flex-1">
-            <SavedTopicsTab />
+          <TabsContent value="circles" className="flex-1">
+            <div className="rounded-2xl border border-border/60 bg-card/40 p-8 md:p-12 text-center space-y-4">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
+                <Users className="h-6 w-6" aria-hidden />
+              </div>
+              <div className="space-y-2">
+                <h2 className="text-xl font-semibold">Explore Circles</h2>
+                <p className="mx-auto max-w-lg text-sm text-muted-foreground">
+                  Topic-based discovery has moved into Circles, where focused spaces bring people together around shared interests and work.
+                </p>
+              </div>
+              <Link href="/community">
+                <Button className="gap-2">
+                  <Users className="h-4 w-4" />
+                  Browse Circles
+                </Button>
+              </Link>
+            </div>
           </TabsContent>
 
           <TabsContent value="shared" className="flex-1">
-            <div className="p-12 text-center border border-dashed border-border/50 rounded-[16px] bg-card/30">
-              <Network className="w-12 h-12 text-muted-foreground/50 mx-auto mb-4" />
-              <h3 className="text-lg font-medium">Shared Minds</h3>
-              <p className="text-muted-foreground">Expert systems you've shared with the network.</p>
-            </div>
+            <SharedTab onView={setDetailBrain} />
           </TabsContent>
 
           <TabsContent value="imported" className="flex-1">
-            <div className="p-12 text-center border border-dashed border-border/50 rounded-[16px] bg-card/30">
-              <Files className="w-12 h-12 text-muted-foreground/50 mx-auto mb-4" />
-              <h3 className="text-lg font-medium">Imported Minds</h3>
-              <p className="text-muted-foreground">Minds you've digested from other users.</p>
-            </div>
+            <ImportedTab onView={setDetailBrain} />
           </TabsContent>
 
           <TabsContent value="pathways" className="flex-1">
@@ -155,51 +299,47 @@ export function LibraryPage() {
           </TabsContent>
 
           <TabsContent value="timeline" className="flex-1">
-            <div className="p-12 text-center border border-dashed border-border/50 rounded-[16px] bg-card/30">
-              <Clock className="w-12 h-12 text-muted-foreground/50 mx-auto mb-4" />
-              <h3 className="text-lg font-medium">Activity Timeline</h3>
-              <p className="text-muted-foreground">Chronological history of your mind evolution.</p>
-            </div>
+            <TimelineTab onView={setDetailBrain} />
           </TabsContent>
         </Tabs>
       </div>
 
-      {/* B9: mind detail dialog — turns the formerly dead card clicks into
-          a real read-only view. Published minds surface ShareModal here. */}
-      <Dialog open={detailMind !== null} onOpenChange={(open) => !open && setDetailMind(null)}>
+      {/* B9: brain detail dialog — turns the formerly dead card clicks into
+          a real read-only view. Published brains surface ShareModal here. */}
+      <Dialog open={detailBrain !== null} onOpenChange={(open) => !open && setDetailBrain(null)}>
         <DialogContent className="sm:max-w-md bg-card border-border/50">
           <DialogHeader>
-            <DialogTitle>{detailMind?.title}</DialogTitle>
+            <DialogTitle>{detailBrain?.title}</DialogTitle>
             <DialogDescription>
-              {detailMind?.repo_status === "public_repo"
-                ? "Published decision mind — shared with the network."
-                : "Private decision mind — only you can see this."}
+              {detailBrain?.repo_status === "public_repo"
+                ? "Published decision brain — shared with the network."
+                : "Private decision brain — only you can see this."}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 py-2 text-sm">
             <div className="flex items-center justify-between">
               <span className="text-muted-foreground">Type</span>
-              <span className="font-medium text-foreground capitalize">{detailMind?.mind_type ?? "decision"}</span>
+              <span className="font-medium text-foreground capitalize">{detailBrain?.brain_type ?? "decision"}</span>
             </div>
             <div className="flex items-center justify-between">
               <span className="text-muted-foreground">Tags</span>
-              <span className="font-medium text-foreground">{detailMind?.tags?.length ?? 0}</span>
+              <span className="font-medium text-foreground">{detailBrain?.tags?.length ?? 0}</span>
             </div>
             <div className="flex items-center justify-between">
               <span className="text-muted-foreground">Visibility</span>
               <span className="font-medium text-foreground">
-                {detailMind?.repo_status === "public_repo" ? "Published" : "Private"}
+                {detailBrain?.repo_status === "public_repo" ? "Published" : "Private"}
               </span>
             </div>
           </div>
-          {detailMind?.repo_status === "public_repo" && (
+          {detailBrain?.repo_status === "public_repo" && (
             <Button
               className="w-full"
               onClick={() => {
-                if (!detailMind) return;
-                setSelectedMind(detailMind);
+                if (!detailBrain) return;
+                setSelectedBrain(detailBrain);
                 setShareModalOpen(true);
-                setDetailMind(null);
+                setDetailBrain(null);
               }}
             >
               <Network className="w-4 h-4 mr-2" /> Share with the network
@@ -211,8 +351,17 @@ export function LibraryPage() {
       <ShareModal
         isOpen={shareModalOpen}
         onClose={() => setShareModalOpen(false)}
-        mind={selectedMind}
+        brain={selectedBrain}
       />
     </div>
   );
+}
+
+/** Local brain records have neither account-scoped ownership nor current
+ * server-verified visibility. This is a UI containment, not access control. */
+function libraryVisibilityVerified(): boolean { return false; }
+
+export function LibraryPage() {
+  if (libraryVisibilityVerified()) return <LibraryContent />;
+  return <PublicBrainLibrary />;
 }

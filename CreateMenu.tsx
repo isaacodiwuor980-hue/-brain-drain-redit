@@ -3,14 +3,14 @@
  *
  * WHY: content creation was scattered across the app and buried in
  * page-specific corners (post composer only via the home feed's floating
- * button, New Mind only inside the Library toolbar, the Personality Test
+ * button, New Brain only inside the Library toolbar, the Personality Test
  * only via a `hidden sm:flex` button on the Pathways page — invisible on
  * mobile). This puts every create action ONE click away from anywhere:
  *
  *   - New Post       → /?compose=1          (HomeFeed auto-opens the composer)
- *   - New Mind      → /library?create=mind (Dashboard auto-opens the wizard)
+ *   - New Brain      → /library?create=brain (Dashboard auto-opens the wizard)
  *   - Personality Test → /personality-test
- *   - Find Friends   → / (contact-sync widgets live on the home feed)
+ *   - Find Friends   → /settings (people and contact discovery live in Settings)
  *
  * Rendered in the desktop sidebar (above the primary nav, like FB) and as
  * a compact slot in the mobile bottom bar.
@@ -34,9 +34,10 @@ interface CreateMenuProps {
    * "compact": icon-only square button (mobile bottom bar slot).
    */
   variant?: "sidebar" | "compact";
+  placement?: "top" | "bottom";
 }
 
-export function CreateMenu({ variant = "sidebar" }: CreateMenuProps) {
+export function CreateMenu({ variant = "sidebar", placement = "top" }: CreateMenuProps) {
   const [, setLocation] = useLocation();
 
   /**
@@ -68,14 +69,14 @@ export function CreateMenu({ variant = "sidebar" }: CreateMenuProps) {
         ) : (
           <Button
             size="icon"
-            className="w-10 h-10 rounded-full shadow-sm"
+            className="w-11 h-11 rounded-full shadow-sm"
             aria-label="Create"
           >
             <Plus className="w-5 h-5 stroke-[2.5]" aria-hidden />
           </Button>
         )}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" side="top" className="w-56">
+      <DropdownMenuContent align={placement === "bottom" ? "end" : "start"} side={placement} className="w-56">
         <DropdownMenuLabel className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           Create
         </DropdownMenuLabel>
@@ -87,10 +88,10 @@ export function CreateMenu({ variant = "sidebar" }: CreateMenuProps) {
             <span className="text-xs text-muted-foreground">Share a thought, question, or answer</span>
           </div>
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => go("/library?create=mind", "bd:open-mind-wizard")} className="gap-3 cursor-pointer">
+        <DropdownMenuItem onClick={() => go("/library?create=brain", "bd:open-brain-wizard")} className="gap-3 cursor-pointer">
           <Brain className="w-4 h-4 text-primary" aria-hidden />
           <div className="flex flex-col">
-            <span className="text-sm font-medium">New Mind</span>
+            <span className="text-sm font-medium">New Brain</span>
             <span className="text-xs text-muted-foreground">Build a yes/no decision guide</span>
           </div>
         </DropdownMenuItem>
@@ -102,11 +103,11 @@ export function CreateMenu({ variant = "sidebar" }: CreateMenuProps) {
           </div>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => go("/")} className="gap-3 cursor-pointer">
+        <DropdownMenuItem onClick={() => go("/settings")} className="gap-3 cursor-pointer">
           <UserPlus className="w-4 h-4 text-primary" aria-hidden />
           <div className="flex flex-col">
             <span className="text-sm font-medium">Find Friends</span>
-            <span className="text-xs text-muted-foreground">Sync contacts and Gmail</span>
+            <span className="text-xs text-muted-foreground">Open people discovery in Settings</span>
           </div>
         </DropdownMenuItem>
       </DropdownMenuContent>

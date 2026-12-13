@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { useLocation } from "wouter";
 import { useMessages } from "@/hooks/use-messages";
 import { useDatabase } from "@/hooks/use-database";
@@ -12,26 +12,26 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Conversation, Message } from "@/lib/types";
 import { useToast } from "@/hooks/use-toast";
 
-// ── Mind-attachment markup ─────────────────────────────────────
-// Messages can embed a mind reference using the compact markup
-//   [mind:ID|title]
+// ── Brain-attachment markup ─────────────────────────────────────
+// Messages can embed a brain reference using the compact markup
+//   [brain:ID|title]
 // The renderer (renderMessageContent below) detects this and renders
-// an inline mind card instead of the raw markup. This keeps the
+// an inline brain card instead of the raw markup. This keeps the
 // storage format simple (plain string in IDB) while giving the UI
 // a rich preview. The same pattern will be reused for file/html
 // attachments in UI-9.
-const MIND_MARKUP_RE = /\[mind:([a-f0-9-]{36})\|([^\]]+)\]/g;
+const BRAIN_MARKUP_RE = /\[brain:([a-f0-9-]{36})\|([^\]]+)\]/g;
 
-function renderMessageContent(content: string, onOpenMind?: (mindId: string) => void) {
-  const parts: Array<{ type: "text" | "mind"; text: string; mindId?: string }> = [];
+function renderMessageContent(content: string, onOpenBrain?: (brainId: string) => void) {
+  const parts: Array<{ type: "text" | "brain"; text: string; brainId?: string }> = [];
   let lastIndex = 0;
-  MIND_MARKUP_RE.lastIndex = 0;
+  BRAIN_MARKUP_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
-  while ((match = MIND_MARKUP_RE.exec(content)) !== null) {
+  while ((match = BRAIN_MARKUP_RE.exec(content)) !== null) {
     if (match.index > lastIndex) {
       parts.push({ type: "text", text: content.slice(lastIndex, match.index) });
     }
-    parts.push({ type: "mind", text: match[2], mindId: match[1] });
+    parts.push({ type: "brain", text: match[2], brainId: match[1] });
     lastIndex = match.index + match[0].length;
   }
   if (lastIndex < content.length) {
@@ -39,14 +39,14 @@ function renderMessageContent(content: string, onOpenMind?: (mindId: string) => 
   }
   if (parts.length === 0) return content;
   return parts.map((p, i) => {
-    if (p.type === "mind") {
+    if (p.type === "brain") {
       return (
         <button
           key={i}
           type="button"
           onClick={(e) => {
             e.stopPropagation();
-            onOpenMind?.(p.mindId!);
+            onOpenBrain?.(p.brainId!);
           }}
           className="inline-flex items-center gap-1.5 bg-primary/10 text-primary border border-primary/20 rounded-lg px-2 py-1 text-xs font-medium hover:bg-primary/20 transition-colors my-0.5"
         >
@@ -62,27 +62,27 @@ function renderMessageContent(content: string, onOpenMind?: (mindId: string) => 
 export function MessagesPage() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [newMessage, setNewMessage] = useState("");
-  const { conversations, messages: storedMessages, addConversation, addMessage } = useMessages(activeId || undefined);
-  const { minds } = useDatabase();
+  const {
+    conversations,
+    messages: storedMessages,
+    addConversation,
+    addMessage,
+    isShared,
+    isLoadingConversations,
+    messagingError,
+    hasOlderMessages,
+    isLoadingOlderMessages,
+    loadOlderMessages,
+  } = useMessages(activeId || undefined);
+  const { brains } = useDatabase();
   const [isNewChatOpen, setIsNewChatOpen] = useState(false);
   const [newChatUser, setNewChatUser] = useState("");
-  const [isMindPickerOpen, setIsMindPickerOpen] = useState(false);
+  const [isBrainPickerOpen, setIsBrainPickerOpen] = useState(false);
   // Send guard — prevents duplicate messages on rapid Enter pressing.
   // The send button is disabled while isSending is true.
   const [isSending, setIsSending] = useState(false);
   const { toast } = useToast();
   const [, setLocation] = useLocation();
-
-  // A clock value read in an effect (not during render) so time-relative
-  // fallbacks in the derived conversation/message memos stay pure. Refreshed
-  // on a 60s timer — the only consumers are "1 hour ago" and "fallback
-  // createdAt" display values, so sub-minute staleness is behaviorally
-  // equivalent to the previous per-render Date.now().
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(id);
-  }, []);
 
   // Open a conversation automatically when navigated here with ?conversationId=...
   // (PostCard's "Send to followers" and CommunityPage's Invite/Message buttons
@@ -102,48 +102,26 @@ export function MessagesPage() {
     }
   }, []);
 
-  const favoriteMinds = useMemo(() => minds.filter(b => b.isFavorite), [minds]);
-  
-  const combinedConversations: Conversation[] = useMemo(() => {
-    const mindConvs = favoriteMinds.map(b => ({
-      id: `mind-${b.id}`,
-      participantIds: [b.title, "me"],
-      lastMessage: `Automated push: "Post related to ${b.title} highlights new structural gating."`,
-      lastMessageAt: now - 3600000, // Fixed 1 hour ago (was Math.random — flickered every render)
-      unreadCount: 1,
-      isMind: true
-    }));
-    return [...conversations, ...mindConvs];
-  }, [conversations, favoriteMinds, now]);
-
-  const activeConversation = combinedConversations.find((c) => c.id === activeId);
-  const isMindChat = activeId?.startsWith("mind-");
-
-  const messages: Message[] = useMemo(() => {
-    if (isMindChat) {
-      const bTitle = activeConversation?.participantIds[0] || "Mind";
-      return [
-        {
-          id: "sys-1",
-          conversationId: activeId!,
-          senderId: bTitle,
-          content: `System Alert: Post tagged with ${bTitle} updated node constraints. Review cognitive layout.`,
-          createdAt: activeConversation?.lastMessageAt || now
-        }
-      ];
-    }
-    return storedMessages;
-  }, [isMindChat, storedMessages, activeId, activeConversation, now]);
+  // No automated "brain push" conversations are fabricated. Only locally
+  // stored conversations created on this device appear in this list.
+  const combinedConversations: Conversation[] = conversations;
+  const activeConversation = combinedConversations.find((conversation) => conversation.id === activeId);
+  const isBrainChat = false;
+  const messages: Message[] = storedMessages;
 
   const handleAction = (action: string) => {
-    if (action === "Attach Mind/Library") {
-      // Open the mind picker instead of routing away. The user stays in
-      // the chat context and picks a mind to embed as a card.
-      if (minds.length === 0) {
-        toast({ title: "No minds yet", description: "Create a mind in the Library first, then attach it here.", duration: 4000 });
+    if (isShared && (action === "Attach Brain/Library" || action === "Attach Photo")) {
+      toast({ title: "Attachment not available yet", description: "Shared messages currently support text only. Attachments will be enabled after secure media delivery is added.", variant: "destructive" });
+      return;
+    }
+    if (action === "Attach Brain/Library") {
+      // Open the brain picker instead of routing away. The user stays in
+      // the chat context and picks a brain to embed as a card.
+      if (brains.length === 0) {
+        toast({ title: "No brains yet", description: "Create a brain in the Library first, then attach it here.", duration: 4000 });
         return;
       }
-      setIsMindPickerOpen(true);
+      setIsBrainPickerOpen(true);
       return;
     }
     if (action === "Attach Photo") {
@@ -174,7 +152,7 @@ export function MessagesPage() {
 
   const handleSend = async () => {
     if (!newMessage.trim() || !activeId) return;
-    if (isMindChat) return; // Cannot send to mind chats
+    if (isBrainChat) return; // Cannot send to brain chats
     // Send guard — prevents duplicate messages on rapid Enter pressing.
     if (isSending) return;
     setIsSending(true);
@@ -195,20 +173,21 @@ export function MessagesPage() {
   };
 
   const handleStartConversation = async () => {
-    const participantId = newChatUser.trim();
+    const participantId = newChatUser.trim().replace(/^@/, "");
     if (!participantId) return;
     if (isSending) return; // reuse the send guard — prevents duplicate conversations on rapid Enter
     setIsSending(true);
-    const conversationId = `new-conv-${crypto.randomUUID()}`;
     try {
-      await addConversation({
-        id: conversationId,
-        participantIds: ["me", participantId],
-        lastMessage: "",
-        lastMessageAt: Date.now(),
-        unreadCount: 0,
-      });
-      setActiveId(conversationId);
+      const conversation = isShared
+        ? await addConversation({ recipientUsername: participantId })
+        : await addConversation({
+            id: `new-conv-${crypto.randomUUID()}`,
+            participantIds: ["me", participantId],
+            lastMessage: "",
+            lastMessageAt: Date.now(),
+            unreadCount: 0,
+          });
+      setActiveId(conversation.id);
       setIsNewChatOpen(false);
       setNewChatUser("");
     } catch (error) {
@@ -218,43 +197,48 @@ export function MessagesPage() {
     }
   };
 
-  // Insert a mind-card markup into the message input. The renderer
-  // (renderMessageContent) detects [mind:ID|title] and renders an
+  // Insert a brain-card markup into the message input. The renderer
+  // (renderMessageContent) detects [brain:ID|title] and renders an
   // inline card. The user can keep typing around it.
-  const handleAttachMind = (mindId: string, mindTitle: string) => {
-    const markup = `[mind:${mindId}|${mindTitle}]`;
+  const handleAttachBrain = (brainId: string, brainTitle: string) => {
+    const markup = `[brain:${brainId}|${brainTitle}]`;
     setNewMessage((prev) => (prev ? `${prev} ${markup}` : markup));
-    setIsMindPickerOpen(false);
-    toast({ title: "Mind attached", description: `"${mindTitle}" added to your message. Press send when ready.`, duration: 3000 });
+    setIsBrainPickerOpen(false);
+    toast({ title: "Brain attached", description: `"${brainTitle}" added to your message. Press send when ready.`, duration: 3000 });
   };
 
-  const handleOpenMind = (mindId: string) => {
-    // Navigate to the library with the mind pre-selected. The Library
-    // page reads ?mindId=… on mount and opens the mind drawer.
-    setLocation(`/library?mindId=${encodeURIComponent(mindId)}`);
+  const handleOpenBrain = (brainId: string) => {
+    // Navigate to the library with the brain pre-selected. The Library
+    // page reads ?brainId=… on mount and opens the brain drawer.
+    setLocation(`/library?brainId=${encodeURIComponent(brainId)}`);
   };
 
   const activeView = activeId ? "chat" : "list";
 
   return (
-    <div className="flex h-full max-h-[100dvh] overflow-hidden">
+    <div className="flex h-full max-h-[100dvh] overflow-hidden flex-col">
+      <div role="status" className="border-b border-border/50 bg-muted/30 px-4 py-2 text-xs text-muted-foreground">
+        {isShared ? "Messages are synced through the secure server. You can start chats with users who follow you or whom you follow." : "Conversations are saved on this device only. They are not delivered to other people or synced to other devices."}
+      </div>
+      {messagingError && <p role="alert" className="px-4 py-2 text-xs text-destructive">{messagingError}</p>}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
       {/* List Column */}
       <div className={`w-full md:w-80 lg:w-96 border-r border-border/50 flex flex-col ${activeView === "chat" ? "hidden md:flex" : "flex"}`}>
         <div className="p-4 border-b border-border/50 flex items-center justify-between">
-          <h1 className="text-xl font-bold">Mentor Channels</h1>
+          <h1 className="text-xl font-bold">{isShared ? "Messages" : "Local Conversations"}</h1>
           <Dialog open={isNewChatOpen} onOpenChange={setIsNewChatOpen}>
             <DialogTrigger asChild>
-              <Button size="icon" aria-label="Start new conversation" variant="ghost">
+              <Button size="icon" aria-label={isShared ? "Start a message" : "Start local conversation"} variant="ghost" disabled={isLoadingConversations}>
                 <MessageSquarePlus className="w-5 h-5" />
               </Button>
             </DialogTrigger>
             <DialogContent>
               <DialogHeader>
-                <DialogTitle>New Message</DialogTitle>
+                <DialogTitle>{isShared ? "New Message" : "New Local Conversation"}</DialogTitle>
               </DialogHeader>
               <div className="space-y-4 pt-4">
                 <Input 
-                  placeholder="Enter username to message..." 
+                  placeholder={isShared ? "Username (you must follow each other)" : "Conversation label (not delivered to a user)"} 
                   value={newChatUser}
                   onChange={(e) => setNewChatUser(e.target.value)}
                 />
@@ -274,7 +258,7 @@ export function MessagesPage() {
               </div>
             ) : (
               combinedConversations.map((conv) => {
-                 const isMind = conv.id.startsWith("mind-");
+                 const isBrain = conv.id.startsWith("brain-");
                  return (
                 <button
                   key={conv.id}
@@ -284,20 +268,20 @@ export function MessagesPage() {
                     activeId === conv.id ? "bg-accent" : ""
                   }`}
                 >
-                  <Avatar className={isMind ? "bg-primary/20 text-primary" : ""}>
-                    {isMind ? <BrainCircuit className="w-5 h-5 m-auto" /> : <AvatarFallback>{conv.participantIds.find(id => id !== "me")?.substring(0, 2).toUpperCase() || "??"}</AvatarFallback>}
+                  <Avatar className={isBrain ? "bg-primary/20 text-primary" : ""}>
+                    {isBrain ? <BrainCircuit className="w-5 h-5 m-auto" /> : <AvatarFallback>{conv.participantIds.find(id => id !== "me")?.substring(0, 2).toUpperCase() || "??"}</AvatarFallback>}
                   </Avatar>
                   <div className="flex-1 overflow-hidden">
                     <div className="flex justify-between items-baseline mb-1">
                       <span className="font-semibold text-sm truncate flex items-center gap-1">
                         {conv.participantIds.find((id: string) => id !== "me") || "User"}
-                        {isMind && <span className="text-[10px] text-primary uppercase font-mono tracking-tighter">System Push</span>}
+                        {isBrain && <span className="text-[10px] text-primary uppercase font-mono tracking-tighter">System Push</span>}
                       </span>
                       <span className="text-[10px] text-muted-foreground whitespace-nowrap ml-2">
                         {formatDistanceToNow(conv.lastMessageAt, { addSuffix: true })}
                       </span>
                     </div>
-                    <p className={`text-sm truncate ${isMind ? "text-primary/70 font-mono" : "text-muted-foreground"}`}>{conv.lastMessage}</p>
+                    <p className={`text-sm truncate ${isBrain ? "text-primary/70 font-mono" : "text-muted-foreground"}`}>{conv.lastMessage}</p>
                   </div>
                   {conv.unreadCount > 0 && (
                     <div className="bg-primary text-primary-foreground text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">
@@ -319,11 +303,11 @@ export function MessagesPage() {
               <Button size="icon" aria-label="Back to conversation list" variant="ghost" className="md:hidden" onClick={() => setActiveId(null)}>
                  <ArrowLeft className="w-5 h-5" />
               </Button>
-              <Avatar className={`w-8 h-8 ${isMindChat ? 'bg-primary/20 text-primary' : ''}`}>
-                 {isMindChat ? <BrainCircuit className="w-4 h-4 m-auto" /> : <AvatarFallback>{activeConversation?.participantIds.find((id: string) => id !== "me")?.substring(0, 2).toUpperCase() || "??"}</AvatarFallback>}
+              <Avatar className={`w-8 h-8 ${isBrainChat ? 'bg-primary/20 text-primary' : ''}`}>
+                 {isBrainChat ? <BrainCircuit className="w-4 h-4 m-auto" /> : <AvatarFallback>{activeConversation?.participantIds.find((id: string) => id !== "me")?.substring(0, 2).toUpperCase() || "??"}</AvatarFallback>}
               </Avatar>
               <span className="font-semibold">{activeConversation?.participantIds.find((id: string) => id !== "me") || (activeId.startsWith('new-conv') ? "New User" : "User")}</span>
-              {isMindChat && <span className="text-[10px] bg-primary/10 text-primary px-2 py-1 rounded-md font-mono uppercase tracking-widest ml-2">Mind Push Channel</span>}
+              {isBrainChat && <span className="text-[10px] bg-primary/10 text-primary px-2 py-1 rounded-md font-mono uppercase tracking-widest ml-2">Brain Push Channel</span>}
             </div>
 
             {/* Battleground context banner — shown when this conversation was
@@ -357,20 +341,33 @@ export function MessagesPage() {
             
             <ScrollArea className="flex-1 p-4">
               <div className="space-y-4">
+                {hasOlderMessages && (
+                  <div className="flex justify-center pb-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={isLoadingOlderMessages}
+                      onClick={() => { void loadOlderMessages(); }}
+                    >
+                      {isLoadingOlderMessages ? "Loading earlier messages…" : "Load earlier messages"}
+                    </Button>
+                  </div>
+                )}
                 {messages.map((msg) => {
-                  const isMe = msg.senderId === "me";
+                  const isMe = msg.isOwn ?? msg.senderId === "me";
                   return (
                     <div key={msg.id} className={`flex ${isMe ? "justify-end" : "justify-start"}`}>
                       <div
                         className={`max-w-[80%] rounded-[16px] px-4 py-2 text-sm ${
-                          isMindChat
+                          isBrainChat
                             ? "bg-primary/10 text-primary border border-primary/20 font-mono"
                             : isMe
                               ? "bg-primary text-primary-foreground rounded-tr-sm"
                               : "bg-muted text-foreground rounded-tl-sm"
                         }`}
                       >
-                        {isMindChat ? msg.content : renderMessageContent(msg.content, handleOpenMind)}
+                        {isBrainChat ? msg.content : renderMessageContent(msg.content, handleOpenBrain)}
                       </div>
                     </div>
                   );
@@ -379,7 +376,7 @@ export function MessagesPage() {
             </ScrollArea>
             
             <div className="p-4 border-t border-border/50 bg-background">
-              {isMindChat ? (
+              {isBrainChat ? (
                 <div className="text-center text-xs text-muted-foreground font-mono bg-muted/30 p-3 rounded-md">
                    This is an automated cognitive push channel. Replies are disabled.
                 </div>
@@ -388,14 +385,15 @@ export function MessagesPage() {
                   onSubmit={(e) => { e.preventDefault(); handleSend(); }}
                   className="flex gap-2"
                 >
-                  <Button type="button" variant="ghost" size="icon" aria-label="Attach mind" className="shrink-0" onClick={() => handleAction("Attach Mind/Library")}>
+                  <Button type="button" variant="ghost" size="icon" aria-label="Attach brain" className="shrink-0" onClick={() => handleAction("Attach Brain/Library")}>
                      <BrainCircuit className="w-5 h-5" />
                   </Button>
                   <Button type="button" variant="ghost" size="icon" aria-label="Attach photo" className="shrink-0" onClick={() => handleAction("Attach Photo")}>
                      <MessageSquare className="w-5 h-5" />
                   </Button>
                   <Input 
-                    placeholder="Type a message..." 
+                    placeholder={isShared ? "Write a message..." : "Type a local note..."}
+                    maxLength={5000} 
                     value={newMessage}
                     onChange={(e) => setNewMessage(e.target.value)}
                     className="flex-1"
@@ -410,32 +408,33 @@ export function MessagesPage() {
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center text-muted-foreground">
             <MessageSquarePlus className="w-12 h-12 mb-4 opacity-20" />
-            <p>Select a conversation or start a new one</p>
+            <p>{isShared ? "Select a conversation or start a message" : "Select a local conversation or create one on this device"}</p>
           </div>
         )}
       </div>
 
-      {/* Mind picker — opens when the user taps the BrainCircuit icon in
-          the composer. Replaces the old toast-and-route-away behavior. */}
-      <Dialog open={isMindPickerOpen} onOpenChange={setIsMindPickerOpen}>
+      </div>
+      {/* Brain picker — opens when the user taps the BrainCircuit icon in
+          the composer. */}
+      <Dialog open={isBrainPickerOpen} onOpenChange={setIsBrainPickerOpen}>
         <DialogContent className="max-w-md rounded-[20px]">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <BrainCircuit className="w-5 h-5 text-primary" />
-              Attach a mind
+              Attach a brain
             </DialogTitle>
           </DialogHeader>
           <div className="py-2 max-h-[60vh] overflow-y-auto -mx-2 px-2 space-y-1">
-            {minds.length === 0 ? (
+            {brains.length === 0 ? (
               <p className="text-sm text-muted-foreground text-center py-6">
-                You have no minds yet. Create one in the Library first.
+                You have no brains yet. Create one in the Library first.
               </p>
             ) : (
-              minds.map((b) => (
+              brains.map((b) => (
                 <button
                   key={b.id}
                   type="button"
-                  onClick={() => handleAttachMind(b.id, b.title)}
+                  onClick={() => handleAttachBrain(b.id, b.title)}
                   className="w-full flex items-center gap-3 p-3 rounded-[12px] text-left hover:bg-accent/60 transition-colors border border-transparent hover:border-border/50"
                 >
                   <div className="w-9 h-9 rounded-[10px] bg-primary/10 text-primary flex items-center justify-center shrink-0">

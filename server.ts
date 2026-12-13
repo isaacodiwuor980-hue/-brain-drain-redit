@@ -5,9 +5,10 @@ import express from "express";
 import path from "path";
 import fs from "node:fs";
 import compression from "compression";
-import { createServer as createViteServer } from "vite";
 import apiApp from "./api-server/src/app";
+import { config } from "./api-server/src/lib/config";
 import { renderDataQualityPage } from "./lib/data-quality-page";
+import { isPrivateBuildArtifact } from "./lib/static-artifact-policy";
 import { initSentry, captureException, sentryRequestHandler, sentryErrorHandler } from "./api-server/src/lib/sentry";
 
 async function startServer() {
@@ -15,6 +16,13 @@ async function startServer() {
   initSentry();
 
   const app = express();
+  // Keep Express IP and secure-request interpretation tied to configured
+  // trusted proxy hops; never trust arbitrary forwarded headers.
+  const trustProxy = config.trustProxy;
+  if (/^[0-9]+$/.test(trustProxy)) app.set("trust proxy", Number(trustProxy));
+  else if (trustProxy === "true" || trustProxy === "false") app.set("trust proxy", trustProxy === "true");
+  else if (trustProxy) app.set("trust proxy", trustProxy);
+
   // F1: Read PORT from env (matching api-server/src/lib/config.ts validation)
   // with a 3000 fallback so local `node dist/server.cjs` still works without
   // an env var. Previously this was hardcoded to 3000, which broke PaaS
@@ -26,15 +34,35 @@ async function startServer() {
   }
 
   // Security headers on ALL responses (SSR pages + API + static).
+  // Preview iframe allowances are development-only. Production allows
+  // same-origin framing and emits a valid X-Frame-Options fallback.
+  const isProduction = process.env.NODE_ENV === "production";
+  let supabaseAuthOrigin = "";
+  try {
+    if (config.supabase.url) {
+      const authUrl = new URL(config.supabase.url);
+      if (authUrl.protocol === "https:" || authUrl.hostname === "localhost" || authUrl.hostname === "127.0.0.1") {
+        supabaseAuthOrigin = authUrl.origin;
+      }
+    }
+  } catch {
+    // An invalid Supabase URL must not weaken the CSP.
+  }
   app.use((_req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("X-Frame-Options", "ALLOWALL");
+    if (isProduction) {
+      res.setHeader("X-Frame-Options", "SAMEORIGIN");
+      res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    } else {
+      res.removeHeader("X-Frame-Options");
+      res.removeHeader("Strict-Transport-Security");
+    }
     res.setHeader("Referrer-Policy", "no-referrer");
+    const frameAncestors = config.frameAncestors.join(" ");
     res.setHeader(
       "Content-Security-Policy",
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self' https://*.space-z.ai http://*.space-z.ai http://localhost:* https://localhost:*;",
+      `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; media-src 'self' blob: data: https:; connect-src 'self' ${supabaseAuthOrigin}; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors ${frameAncestors};`,
     );
-    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
     res.removeHeader("X-Powered-By");
     next();
   });
@@ -101,13 +129,13 @@ ${urls.map((u) => `  <url>\n    <loc>${origin}${u.loc}</loc>\n    <lastmod>${u.l
   });
 
   app.get("/llms.txt", (_req, res) => {
-    // B-13 fix: removed dead links to /verify/:userId, /mind/:mindId,
+    // B-13 fix: removed dead links to /verify/:userId, /brain/:brainId,
     // /verify/record/:recordId — none of these SSR routes exist (the
     // verify/provenance API routers were removed entirely in Phase 3, not
     // merely stubbed). Advertising them in llms.txt pointed LLMs/crawlers
     // at 404s. Only list real pages.
     const origin = `${_req.protocol}://${_req.get("host")}`;
-    res.type("text/plain").send(`# MindSpool\n\n> A human knowledge engine.\n\n## Crawlable pages\n- ${origin}/\n- ${origin}/data-quality\n`);
+    res.type("text/plain").send(`# MindSpool\n\n> A social intelligence network for sharing ideas, asking questions, and building practical knowledge together.\n\n## Crawlable pages\n- ${origin}/\n- ${origin}/data-quality\n`);
   });
 
   app.get("/data-quality", (_req, res) => {
@@ -122,6 +150,10 @@ ${urls.map((u) => `  <url>\n    <loc>${origin}${u.loc}</loc>\n    <lastmod>${u.l
   if (process.env.NODE_ENV !== "production") {
     let vite;
     try {
+      // Vite is a development-only dependency. A static top-level import
+      // forces the production Docker runtime to load it even though this
+      // branch is unreachable after NODE_ENV=production.
+      const { createServer: createViteServer } = await import("vite");
       vite = await createViteServer({ server: { middlewareMode: true }, appType: "spa" });
     } catch (err) {
       // A failed Vite startup makes the dev server useless (every route
@@ -147,7 +179,42 @@ ${urls.map((u) => `  <url>\n    <loc>${origin}${u.loc}</loc>\n    <lastmod>${u.l
     // dotfiles: "allow" — required so /.well-known/assetlinks.json is served
     // (Express defaults to "ignore" for dotfiles, which would 404 and fall
     // through to the SPA catch-all, breaking TWA verification).
-    app.use(express.static(distPath, { maxAge: "1y", immutable: true, index: false, dotfiles: "allow" }));
+    //
+    // BUG #2 FIX — `immutable, max-age=1y` was applied to EVERYTHING under
+    // dist/, including un-hashed files copied verbatim from public/
+    // (manifest.webmanifest, favicon.svg, icon-*.png, sw-killer.js,
+    // crypto-polyfill.js, robots.txt). Those names are stable across deploys,
+    // so browsers/CDNs would serve a year-old manifest, a stale icon, or — far
+    // worse — an OLD sw-killer.js that no longer unregisters a stale service
+    // worker. Only Vite's content-hashed output (assets/<name>-<hash>.js) is
+    // safe to pin forever; everything else must revalidate.
+    // The build places the Node bundle alongside browser assets. Never serve
+    // server code or source maps through this Express static host.
+    app.use((req, res, next) => {
+      if (!isPrivateBuildArtifact(req.path)) return next();
+      res.setHeader("Cache-Control", "no-store");
+      return res.status(404).type("text/plain").send("Not found");
+    });
+    app.use(
+      express.static(distPath, {
+        index: false,
+        dotfiles: "allow",
+        setHeaders(res, filePath) {
+          const relative = path.relative(distPath, filePath).split(path.sep).join("/");
+          const isHashedAsset =
+            relative.startsWith("assets/") && /-[A-Za-z0-9_-]{8,}\.(?:js|css|woff2?|png|svg|jpg|jpeg|webp|avif)$/.test(relative);
+          if (isHashedAsset) {
+            res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+          } else if (relative.endsWith(".html")) {
+            res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+          } else {
+            // Stable filenames: let the browser keep a copy but always
+            // revalidate, so a deploy is picked up on the next load.
+            res.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
+          }
+        },
+      }),
+    );
     // HTML must never be cached (fresh preview)
     app.get("/", (_req, res) => {
       res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");

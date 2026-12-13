@@ -4,9 +4,15 @@ import eventsRouter from "./events";
 import recommendationsRouter from "./recommendations";
 import clientErrorsRouter from "./client-errors";
 import feedRouter from "./feed";
+import feedPrivacyRouter from "./feed-privacy";
 import postsRouter from "./posts";
+import commentsRouter from "./comments";
+import storiesRouter from "./stories";
+import messagesRouter from "./messages";
+import communitiesRouter from "./communities";
+import voteStateV2Router from "./vote-state-v2";
 import topicsRouter from "./topics";
-import mindsRouter from "./minds";
+import brainsRouter from "./brains";
 import dataApiRouter from "./data-api";
 import searchRouter from "./search";
 import skillsRouter from "./skills";
@@ -17,19 +23,31 @@ import personalityRouter from "./personality";
 import expertsRouter from "./experts";
 import mentorsRouter from "./mentors";
 import recallRouter from "./recall";
+import meRouter from "./me";
+import profileMediaRouter from "./profile-media";
+import tsrgStatusRouter from "./tsrg-status";
 
 const router: IRouter = Router();
 
 router.use(healthRouter);
+router.use(meRouter);
+router.use(profileMediaRouter);
+router.use(tsrgStatusRouter);
 router.use(eventsRouter);
 // Phase 3: intelligence router removed (uncalled /intelligence/summary endpoint).
 // The analytics-store helpers it used are still available for internal callers.
 router.use(recommendationsRouter);
 router.use(clientErrorsRouter);
 router.use(feedRouter);
+router.use(feedPrivacyRouter);
 router.use(postsRouter);
+router.use(commentsRouter);
+router.use(storiesRouter);
+router.use(messagesRouter);
+router.use(communitiesRouter);
+router.use(voteStateV2Router);
 router.use(topicsRouter);
-router.use(mindsRouter);
+router.use(brainsRouter);
 // Phase 3: verify + provenance routers removed (501 stubs that advertised
 // non-existent functionality in llms.txt and /data-quality). Restore them
 // only when the real SSR implementations land.

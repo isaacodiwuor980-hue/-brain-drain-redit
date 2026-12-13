@@ -1,110 +1,55 @@
-# AGENTS.md
+# MindSpool Engineering Rules
 
-Rules for every agent working in this repository. These rules are strict —
-follow them in order, in every session, without exceptions.
+These rules apply to every contributor and coding agent. The active repository default branch must be discovered from GitHub before branching or merging; do not assume that `main` is authoritative.
 
-## Rule 1 — Map the entire codebase before editing anything
+## 1. Product contract — preserve these decisions
 
-Before you edit any file, first map the flow of the codebase and how all of
-its pieces connect:
+- The product is **MindSpool**, a social knowledge network focused on useful knowledge exchange, learning, collaboration and collective intelligence.
+- **Supabase Auth is the sole active authentication provider.** Use the verified Supabase user UUID as the canonical identity. Do not reintroduce Firebase Auth, Firestore, Firebase SDKs, Firebase subject mapping or Firebase as a runtime backend. Historical migration files and legacy database artifacts must be assessed separately; do not delete them without a complete dependency and data-retention review.
+- **Circles** are the user-facing home for shared interests and communities. Do not restore standalone Topics navigation. Legacy topic IDs may remain temporarily for database compatibility or internal classification.
+- **Stories are a core feature and must be preserved.** Do not remove Stories or replace the current composer/viewer as part of unrelated work. Keep local media composition distinct from cross-account Story publishing; shared Story delivery remains gated until its storage, authorization and lifecycle path is verified.
+- Contact and Gmail discovery belongs in **Settings**, not the main feed.
+- **Real Human Coordination** is an owner-controlled expert-to-Brain collaboration workflow. A verified expert profile or mentorship relationship does not grant Brain access. The owner must grant, scope and revoke permissions. Contributors must use isolated branches and reviewable proposals; they must not silently overwrite the owner's main Brain.
+- Keep private Brain attachments out of shared snapshots unless an independently reviewed, signed-media authorization path is implemented and tested.
+- Keep ordinary post reactions, weighted post commitments, binary comment votes, TSRG ranking, moderation and authorization as distinct concepts. Never treat a ranking score, reaction tier, Wilson lower bound or capability estimate as a factual truth probability or proof of expertise.
 
-1. Identify the relevant entry points, components, pages, hooks, lib helpers,
-   server/API code, and data stores involved in the task.
-2. Trace the end-to-end flow (UI → hooks/lib → API/server → database → back
-   to UI) and spell out how each piece connects to the others.
-3. Use the skills library (see bottom of this file) — especially
-   `acquire-codebase-knowledge`, `context-map`, `code-tour`, or `understand` —
-   whenever the codebase area is large or unfamiliar.
-4. Only after the map is clear may you edit files. If you cannot explain how
-   the file you are about to change connects to the rest of the app, stop and
-   map it first.
+## 2. Architecture and security invariants
 
-## Rule 2 — Build missing upstream features; do not patch symptoms
+- Browser and API identity must originate from a verified Supabase Auth session. Never trust a client-supplied owner ID, voter ID, role, permission, score or snapshot as authority.
+- The API uses privileged Supabase access in some paths. **Service-role access bypasses ordinary RLS enforcement**, so every privileged route and RPC must enforce authenticated ownership and content authorization explicitly. RLS alone is not proof that a service-role route is safe.
+- Check content authorization before candidate retrieval, protected reads, writes, ranking, comment access, and idempotency-receipt replay. Enforce audience/visibility, Circle membership, both-direction blocks, moderation/deletion eligibility, parent visibility and account restrictions.
+- Fail closed when identity, authorization, moderation state, privacy scope or a required database result cannot be verified. Do not fall back to local ranking or stale cached private data as though it were authoritative.
+- Keep source-owned release interlocks default-off. An environment variable, client flag, database row, successful unit test or synthetic fixture cannot independently authorize a live feature.
+- **Never run a connected Supabase migration or data mutation** until the primary project identity, complete ordered migration ledger, live schema, function bodies, triggers, RLS policies, effective grants and writers have been reconciled; an encrypted backup has been restored into an isolated environment; a reviewed migration and rollback plan exists; and the owner has approved the migration window. Staging is not proof of primary state.
+- Do not reset a database, edit migration history by hand, replace historical migrations, drop legacy identity/data tables, or enable release flags to work around schema drift.
 
-When something fails, find the root cause before touching the error site.
-If the root cause is a **missing upstream feature** — for example, an image
-post fails because no "create post" flow exists — do NOT patch the error
-message, swallow the exception, or add a workaround. Instead, **build the
-missing feature end-to-end** (UI, logic, API/server, storage, and tests), so
-the original failure disappears because the feature now actually exists.
+## 3. Product-specific technical boundaries
 
-## Rule 3 — Break every problem into small, simple fragments
+- Weighted commitments apply only to original posts: Mouth = 0, Lunch = 1/3, House = 2/3, Life = 1. Preserve explicit-choice provenance and legacy defaults; do not infer a user's deliberate tier from old rows.
+- Comment voting is binary upvote/downvote/remove. Do not add weighted comment targets or mix comment votes into the original-post commitment score.
+- TSRG is intended to be server-authoritative. Do not ship voter histories, cohort matrices, per-user ranking vectors or ranking aggregates to the browser. The intended 70/15/10/5 Top/Rising/Fairness/Discovery allocation is a product target, not evidence that the live candidate pipeline is implemented or that content is true.
+- A bounded page scorer is not a globally stable paginated feed. Do not claim cross-page ranking stability without a server-owned feed session/snapshot or another tested ordering contract.
+- Offline/local IndexedDB state must be labelled and treated as local. Never present a local branch, commit, Story upload or Brain snapshot as cloud-synced until the server confirms it.
 
-1. Split every task into the smallest independently verifiable fragments
-   (one component, one function, one endpoint, one rule at a time).
-2. Fix them one at a time, in order — never batch several fixes blindly.
-3. Record the fragments in `PROGRESS.md` and check them off only as each one
-   passes.
+## 4. Required engineering workflow
 
-## Rule 4 — Test every piece; finish with zero bugs
+1. **Inspect before editing.** Check the active default branch, worktree/branch state, recent PRs, relevant code, database contracts and product docs. Map the full flow from UI to hook/client, API, database and back.
+2. Break the work into small, independently verifiable fragments. Identify dependencies and safety boundaries before editing.
+3. Find and fix root causes. Do not mask errors, weaken types, skip failing tests, add fake success toasts, or ship placeholders as completed features.
+4. Add or update focused tests with each behavior change. Cover authorization, retries/idempotency, offline behavior, stale revisions, concurrency and failure paths where relevant.
+5. After each fragment, run the narrow tests, then run the repository gates where feasible:
+   - `npm run lint`
+   - `npm test`
+   - `npm run security:audit`
+   - `npm run build`
+   - `npm run test:e2e`
+   Report any environment-dependent checks that could not run. A skipped deployment job is not a successful deployment.
+6. Update `PROGRESS.md` with evidence. Check an item only when the corresponding work is tested and committed. Keep unverified external/database actions unchecked.
+7. Use focused branches and pull requests. Inspect the diff for unrelated runtime, auth, data or navigation changes. Never merge a stale branch wholesale because its name looks familiar.
+8. Verify the exact final commit's CI and review feedback before merging. Keep a PR draft while connected authorization, migration, backup/restore or product acceptance gates remain unresolved.
 
-1. After each fragment, run the relevant checks — `npm run typecheck`,
-   `npm test`, `npm run build`, or a manual verification for non-code work.
-2. Verify the fragment actually works in the running app before moving on.
-3. Before declaring any task finished, re-check the entire change end-to-end.
-   "Finished" means: zero type errors, zero failing tests, zero console
-   errors, and the feature demonstrably works for the user.
+## 5. Agent skills
 
-## Rule 5 — Complex tasks go through the arena skill
+Reusable engineering skills are mirrored under `.agents/skills/` and `.claude/skills/`. Read the relevant `SKILL.md` before applying a skill; keep both copies in sync. These libraries guide work but do not override the product, security or release invariants above.
 
-Whenever asked to solve a complex task, design architecture, or use `/arena`:
-
-1. Read `.skills/arena/SKILL.md` and follow its workflow exactly.
-2. Run its multi-perspective debate, attack/defend, and rubric scoring
-   workflow, using `.skills/arena/rubric.md` and
-   `.skills/arena/strategies.json` for judging and strategy selection.
-3. Write all intermediate notes (brackets, match logs, scores, drafts) to
-   `.arena/` — it is git-ignored, so nothing in it gets committed.
-4. **Sequential execution in this environment.** Because this environment
-   runs in a single browser sandbox without a CLI sub-agent spawning tool,
-   execute the Arena skill workflow (`.skills/arena/SKILL.md`,
-   `strategies.json`, `rubric.md`) sequentially by writing each competing
-   perspective, attack, defense, and judge score into `.arena/` markdown
-   files rather than treating missing sub-agent spawning tools as a blocker.
-
-## Rule 6 — Maintain the PROGRESS.md checklist
-
-Keep `PROGRESS.md` at the repository root as the single source of truth for
-ongoing work:
-
-1. Work on **one unchecked task at a time**.
-2. **Test** the task before marking it done (run the relevant checks —
-   e.g. `npm run typecheck`, `npm test`, `npm run build`, or a manual
-   verification for non-code tasks).
-3. **Check it off** (`- [ ]` → `- [x]`) only after it passes.
-4. **Commit after every task** — one task, one commit that includes the
-   completed work and the updated checklist entry.
-
-## Rule 7 — 100% Completion & Zero-Shortcuts Policy
-
-1. **Break work down first.** When told to "work on X", first break X into
-   complete, end-to-end subtasks in `PROGRESS.md` — covering UI, backend,
-   edge cases, error handling, and tests.
-2. **No shortcuts, no stubs.** Never leave `TODO`s, placeholders, mock data,
-   or half-built features behind.
-3. **Finish everything, sequentially.** Work through every unchecked item in
-   `PROGRESS.md` one at a time — testing, fixing bugs, checking off the item,
-   and committing after each step — until 100% of items are checked off and
-   the app builds and passes all tests with zero errors.
-4. **Done means done.** Do not claim "Done" until every item in `PROGRESS.md`
-   is `[x]`, `git status` is clean, and all commits are pushed.
-
-## Skills library
-
-`.agents/skills/` and `.claude/skills/` hold identical copies of the shared
-skills library. See `INDEX.md` inside either folder for the full list of 91
-skills and their sources. Read a skill's `SKILL.md` before applying it.
-
-Highest-value entries for this repo:
-
-- **Codebase mapping (Rule 1):** `acquire-codebase-knowledge`, `context-map`,
-  `code-tour`, `understand`, `understand-knowledge`, `codebase-design`
-- **Root-cause work (Rule 2):** `diagnosing-bugs`, `systematic-debugging`,
-  `debugging-and-error-recovery`, `bug-reproduction-brief`
-- **Small fragments (Rule 3):** `tiny-stepping`, `breakdown-plan`,
-  `incremental-implementation`, `planning-and-task-breakdown`
-- **Testing before done (Rule 4):** `superpowers-test-driven-development`,
-  `addyosmani-test-driven-development`, `tdd`, `verification-before-completion`,
-  `webapp-testing`, `test-gap-audit`
-- **Adversarial double-checking:** `proof-agent`, `grill-me`, `grilling`,
-  `code-review`, `code-review-and-quality`
+Do not assume a skill requires tools that are unavailable in the current environment. In particular, do not claim to have run multi-agent or external CLI workflows when they were not actually executed.

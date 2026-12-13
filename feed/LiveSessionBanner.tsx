@@ -21,6 +21,9 @@ export function LiveSessionBanner() {
   const currentUserId = userIdOr(user);
   const currentDisplayName = displayNameOr(user);
 
+  // No live-session service is mounted; keep prototype sessions out of production.
+  if (!import.meta.env.DEV) return null;
+
   const handleHostNewSession = async () => {
     triggerHaptic("selection");
     try {
@@ -28,8 +31,8 @@ export function LiveSessionBanner() {
       const newSession: RealtimeSession = {
         id: newSessionId,
         title: "My Live Session",
-        // FRAG-1: removed mindId — live sessions are now standalone.
-        mindId: "",
+        // FRAG-1: removed brainId — live sessions are now standalone.
+        brainId: "",
         hostUserId: currentUserId,
         status: "active",
         activeNodeId: "",

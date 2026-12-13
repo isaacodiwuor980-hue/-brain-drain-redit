@@ -1,0 +1,28 @@
+[build]
+  command = "npm run build:netlify"
+  publish = "dist-netlify"
+
+[build.environment]
+  NODE_VERSION = "22"
+  BASE_PATH = "/"
+
+# The application API is not served by Netlify static hosting. API requests
+# must go to the separately hosted Express service via VITE_API_BASE_URL.
+# Never allow an API miss to fall through to the SPA index.html.
+[[redirects]]
+  from = "/api/*"
+  to = "/api-not-hosted.json"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/api"
+  to = "/api-not-hosted.json"
+  status = 404
+  force = true
+
+# Wouter client-side routes.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

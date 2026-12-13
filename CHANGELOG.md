@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+### Supabase Auth-only consolidation — 2026-12-07
+- Supabase Auth is the sole active authentication provider for signup, sign-in, OAuth, session refresh and recovery. API bearer tokens are verified against Supabase Auth; verified Supabase UUIDs are the canonical application identities.
+- Removed Firebase Auth, Firestore and Firebase Storage runtime modules and Firebase project configuration from the active branch. Historical migration files and audit reports remain for traceability and must not be treated as live provider dependencies.
+- Kept shared posts, comments, voting, Stories, messaging and TSRG behind default-off deployment/database gates pending real two-account staging, recovery and authorization verification.
+- Added bounded keyset pagination for comment threads and a client “Load older comments” action.
+- Added a server-side weighted-vote gate that also requires the matching shared-post or shared-comment feature state.
+- Corrected weighted agreement evidence-mass arithmetic so an additional independent agreeing position cannot reduce the agreement lower-bound heuristic.
+- Hardened Story media deletion: only unpublished registered uploads may be queued for the durable cleanup worker; published Story attachments cannot be deleted through the upload cleanup endpoint.
+
+
 All notable changes to MindSpool are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
@@ -32,7 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **MED: StoriesBar interval recreation** — `progress` in effect deps caused ~100 interval teardown/recreate cycles per 5s story. Fixed with ref-mirror + visibilitychange listener.
 - **MED: StoriesBar markAsViewed loop** — IDB write fired every time `groupedStories` re-derived. Fixed with session-scoped Set.
 - **MED: Post-vote optimistic UI** — added `onMutate` for instant cache update; `onError` only rolls back on local failures (POST_NOT_FOUND, IDB_WRITE_FAILED), not transient network errors.
-- **MED: MindChatRuntime session resume** — closing the dialog mid-run discarded progress. Now persists to sessionStorage; reopen resumes where you left off.
+- **MED: BrainChatRuntime session resume** — closing the dialog mid-run discarded progress. Now persists to sessionStorage; reopen resumes where you left off.
 
 ### Security
 - **CSP + X-Frame-Options** tuned for preview environments while maintaining clickjacking protection.
@@ -43,7 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Initial features
 - Local-first PWA with IndexedDB (17 stores, DB v17)
-- Decision-mind editor with node graph (question → outcome tree)
+- Decision-brain editor with node graph (question → outcome tree)
 - Social feed with posts, comments, reactions (upvote/downvote/repost)
 - 4-river comment system (Facts, Experience, Debate, Breakthrough)
 - Hive-Mind maintenance (14-day pruning, 30-day fossilization)
@@ -57,6 +69,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Pathways (scenario-based learning)
 - Firebase Auth (Google popup + guest mode)
 - Optional Supabase cloud sync
-- SSR routes for SEO (/verify/:userId, /mind/:mindId, /verify/record/:recordId)
+- SSR routes for SEO (/verify/:userId, /brain/:brainId, /verify/record/:recordId)
 - Service worker (offline shell + cache-first assets)
 - 223 unit tests (14 test files)

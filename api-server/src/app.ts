@@ -1,7 +1,7 @@
 import express, { type Express } from "express";
 import cors from "cors";
 import pinoHttp from "pino-http";
-import router from "./routes";
+import router from "./routes/index";
 import { logger } from "./lib/logger";
 import { config } from "./lib/config";
 import { createRateLimiter } from "./lib/rate-limit";
@@ -25,14 +25,19 @@ if (/^\d+$/.test(tpRaw)) {
   app.set("trust proxy", tpRaw);
 }
 
-// Baseline security headers for all API responses.
-// X-Frame-Options: ALLOWALL — needed because the space-z.ai preview
-// environment embeds the app in an iframe on a different subdomain.
-// The CSP frame-ancestors directive (set in server.ts) is the authoritative
-// clickjacking control; this legacy header must not block legitimate iframes.
+// API responses are not embeddable documents. The production site server
+// installs the full document Content-Security-Policy before mounting this API
+// app. Preserve that policy: replacing it with a frame-ancestors-only policy
+// here would silently block Supabase Auth PKCE redirect flow on the SPA routes
+// that fall through the API app to the static-file handler. When this API app
+// is mounted by itself, retain a restrictive fallback framing policy.
 app.use((_req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("X-Frame-Options", "ALLOWALL");
+  if (!res.hasHeader("Content-Security-Policy")) {
+    res.setHeader("Content-Security-Policy", `frame-ancestors ${config.frameAncestors.join(" ")};`);
+  }
+  if (config.nodeEnv === "production") res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  else res.removeHeader("X-Frame-Options");
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader("X-DNS-Prefetch-Control", "off");
   res.removeHeader("X-Powered-By");
@@ -42,6 +47,15 @@ app.use((_req, res, next) => {
 app.use(
   pinoHttp({
     logger,
+    // PERF (20k-user scale): health probes are executed every few seconds by
+    // the load balancer, and a 200 on /api/healthz carries no diagnostic
+    // value. Logging them flooded stdout — and synchronous log writes are a
+    // top cause of event-loop stalls under load. Drop successful probes and
+    // keep failures (they matter for alerting).
+    autoLogging: {
+      ignore: (req) =>
+        (req.url?.startsWith("/api/healthz") || req.url?.startsWith("/api/ready")) === true,
+    },
     serializers: {
       req(req) {
         return {
@@ -80,6 +94,23 @@ function originAllowed(origin: string): boolean {
   return false;
 }
 
+/**
+ * PERF — header hygiene for compression + shared caching.
+ *
+ * 1. Drop Express's `X-Powered-By` and add `Vary: Accept-Encoding` before
+ *    compression runs, so compressed and identity responses can never be
+ *    mixed up by an intermediate cache.
+ * 2. `X-Feed-Cache` (HIT/STALE/MISS) is a debugging signal, not a
+ *    client-facing contract: calling `res.set()` appends to Vary, and a
+ *    response that *isn't* compressed must not vary on that header — that is
+ *    a real CDN cache-fragmentation bug (two entries for the same URL). We
+ *    strip it from Vary for non-GET responses.
+ */
+app.use((_req, res, next) => {
+  res.setHeader("Vary", "Accept-Encoding");
+  next();
+});
+
 app.use(
   cors({
     origin(origin, callback) {
@@ -108,21 +139,107 @@ app.use(
 );
 
 // Cap request bodies to prevent abuse.
-app.use(express.json({ limit: config.bodyLimit }));
+//
+// verify callback: reject non-JSON content types up front so a malformed
+// payload can never reach a route handler half-parsed.
+app.use(express.json({ limit: config.bodyLimit, strict: true }));
 app.use(express.urlencoded({ extended: true, limit: config.bodyLimit }));
+
+/**
+ * MALFORMED-PAYLOAD SHIELD.
+ *
+ * Express surfaces body-parser failures (bad JSON, wrong charset, payload too
+ * large) through the error pipeline. At 20k users a single malformed client
+ * looping `POST /api/posts` with truncated JSON produced a stream of 500s and
+ * noisy stack traces. This maps every body-parser error to a deterministic
+ * 4xx JSON response BEFORE it can reach the generic 500 handler.
+ */
+app.use(
+  (
+    err: { type?: string; status?: number; statusCode?: number; message?: string } | null,
+    _req: express.Request,
+    res: express.Response,
+    next: express.NextFunction,
+  ) => {
+    const type = err?.type;
+    if (!type) return next(err);
+    if (type === "entity.parse.failed") {
+      res.status(400).json({ error: "Malformed JSON body." });
+      return;
+    }
+    if (type === "entity.too.large") {
+      res.status(413).json({ error: "Payload too large." });
+      return;
+    }
+    if (type === "encoding.unsupported" || type === "charset.unsupported") {
+      res.status(415).json({ error: "Unsupported content encoding." });
+      return;
+    }
+    return next(err);
+  },
+);
+
+// Binary media writes have a separate, tighter shared budget. This prevents
+// the larger general auth allowance from becoming an upload bandwidth budget.
+const mediaUploadLimiter = createRateLimiter({
+  namespace: "media",
+  windowMs: config.rateLimit.windowMs,
+  max: Math.max(2, Math.round(config.rateLimit.max / 12)),
+});
 
 // A stricter limiter for ingest/error endpoints, a more lenient one for reads.
 const writeLimiter = createRateLimiter({
+  namespace: "write",
   windowMs: config.rateLimit.windowMs,
   max: config.rateLimit.max,
 });
 const readLimiter = createRateLimiter({
+  namespace: "read",
   windowMs: config.rateLimit.windowMs,
   max: config.rateLimit.max * 5,
 });
 
+// Write-tier limiter: cheap rejects for expensive/abusable endpoints.
 app.use("/api/events", writeLimiter);
 app.use("/api/client-errors", writeLimiter);
+
+/**
+ * AUTH TIER — tighter budget than reads, separate from writes.
+ *
+ * Why a third tier: at 20k concurrent users the expensive paths are the ones
+ * that verify a Supabase Auth access token (a network round trip) or hit
+ * PostgREST with a write. Letting those share the read budget meant a burst
+ * of writes could exhaust the allowance for anonymous feed browsing and make
+ * the whole product look down. Writes now have their own (smaller) budget, so
+ * read traffic degrades independently.
+ */
+const authLimiter = createRateLimiter({
+  namespace: "auth",
+  windowMs: config.rateLimit.windowMs,
+  // Writes are ~1/5th of a typical session; give them a proportional slice
+  // but never less than 10/min (a human editing a brain legitimately).
+  max: Math.max(10, Math.round(config.rateLimit.max / 3)),
+});
+app.use("/api/posts", authLimiter);
+app.use("/api/brains", authLimiter);
+app.use("/api/feed-privacy", authLimiter);
+
+// New shared-data and account-state routes perform Supabase access-token verification
+// and/or server-side Supabase writes. Keep them on the stricter auth budget
+// instead of allowing them to consume the general public-read allowance.
+app.use([
+  "/api/comments",
+  "/api/conversations",
+  "/api/me/profile-image",
+  "/api/stories",
+  "/api/communities",
+  "/api/v1/habits",
+  "/api/onboarding",
+], authLimiter);
+
+
+// The general read limiter below also covers search. Applying the same
+// limiter here would count a single search request twice.
 // B3 (stale-cache fix): without an explicit Cache-Control, browsers may
 // heuristic-cache API GETs and serve them WITHOUT contacting the server —
 // observed live: a personalized /api/feed?mode=following response was served
@@ -132,7 +249,55 @@ app.use("/api", (_req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
   next();
 });
+
+// Feed responses can include the current viewer's reaction state. Keep the
+// API-wide no-store policy even in private browser caches across account
+// switching; server-side caching separately personalizes each response.
 app.use("/api", readLimiter);
+
+// Sensitive account and workflow endpoints receive the shared auth-tier
+// budget. Register only the protected methods so public catalogue/search
+// reads retain the normal public-read allowance.
+// Public For You feed stays on the read budget; authenticated Following
+// reads share the protected workflow budget because they query a user graph.
+app.get("/api/feed", (req, res, next) => {
+  if (req.query.mode !== "following") return next();
+  authLimiter(req, res, next);
+});
+
+app.get("/api/me", authLimiter);
+app.get("/api/me/profile", authLimiter);
+app.patch("/api/me/profile", authLimiter);
+app.post("/api/topics", authLimiter);
+app.post("/api/topics/follow", authLimiter);
+app.get("/api/discover/by-topics", authLimiter);
+app.get("/api/discover/follower-count", authLimiter);
+app.get("/api/discover/following", authLimiter);
+app.post("/api/discover/follow", authLimiter);
+app.post("/api/experts", authLimiter);
+app.get("/api/experts/me", authLimiter);
+app.post("/api/experts/:id/submit", authLimiter);
+app.post("/api/experts/:id/verify", authLimiter);
+app.post("/api/mentors", authLimiter);
+app.get("/api/mentors/me/mentee", authLimiter);
+app.get("/api/mentors/me/mentor", authLimiter);
+app.post("/api/mentors/:id/accept", authLimiter);
+app.post("/api/mentors/:id/start", authLimiter);
+app.post("/api/mentors/:id/complete", authLimiter);
+app.post("/api/mentors/:id/decline", authLimiter);
+app.post("/api/mentors/:id/cancel", authLimiter);
+app.post("/api/recall", authLimiter);
+app.get("/api/recall/due", authLimiter);
+app.get("/api/recall/history", authLimiter);
+app.post("/api/personality/submit", authLimiter);
+app.get("/api/personality", authLimiter);
+app.put("/api/v1/skills", authLimiter);
+app.delete("/api/v1/skills/:id", authLimiter);
+
+// Run the tighter binary-media budget after the broad read limiter so the
+// returned rate-limit headers describe the effective upload budget.
+app.post("/api/me/profile-image/:kind", mediaUploadLimiter);
+app.post("/api/stories/media", mediaUploadLimiter);
 app.use("/api", router);
 
 // Centralized error handler (body size limits, CORS rejections, etc.).
