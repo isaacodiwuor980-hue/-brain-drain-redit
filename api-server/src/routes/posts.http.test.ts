@@ -107,7 +107,7 @@ describe("shared post creation", () => {
     const body = await response.json();
     expect(response.status).toBe(201);
     expect(body.post.createdAt).toBe(Date.parse("2026-12-05T08:00:00.000Z"));
-    expect(state.rpc).toHaveBeenCalledWith("create_public_post_idempotent_v1", expect.objectContaining({
+    expect(state.rpc).toHaveBeenCalledWith("create_post_with_audience_idempotent_v1", expect.objectContaining({
       p_user_id: state.mappedId,
       p_post_id: "post-1",
       p_content: "A useful post",
