@@ -26,6 +26,26 @@ export interface UpsertBrainInput {
   nodes: Node[];
 }
 
+export interface BrainSyncState {
+  exists: boolean;
+  brainId: string;
+  revision: number;
+}
+
+export interface BrainSnapshotSaveResult {
+  brainId: string;
+  revision: number;
+  nodeCount: number;
+  replayed: boolean;
+}
+
+export interface BrainSnapshotSaveInput {
+  expectedRevision: number;
+  operationId: string;
+  brain: Brain;
+  nodes: Node[];
+}
+
 export function isBrainsError(error: unknown, status?: number): error is ApiError {
   return error instanceof ApiError && (status === undefined || error.status === status);
 }
@@ -57,6 +77,36 @@ export async function getBrain(
     headers: authToken ? { Authorization: `Bearer ${authToken}` } : undefined,
     retries: 1,
   });
+}
+
+/** Owner-only, feature-gated current cloud revision. */
+export async function getBrainSyncState(
+  id: string,
+  authToken: string,
+): Promise<BrainSyncState> {
+  if (!authToken) throw new Error("A verified Supabase session is required.");
+  return api.get<BrainSyncState>(`/api/brains/${encodeURIComponent(id)}/sync-state`, {
+    cache: "no-store",
+    headers: { Authorization: `Bearer ${authToken}` },
+    retries: 1,
+  });
+}
+
+/** Owner-only full snapshot save with compare-and-swap and durable idempotency. */
+export async function saveBrainSnapshot(
+  id: string,
+  input: BrainSnapshotSaveInput,
+  authToken: string,
+): Promise<BrainSnapshotSaveResult> {
+  if (!authToken) throw new Error("A verified Supabase session is required.");
+  return api.request<BrainSnapshotSaveResult>(
+    `/api/brains/${encodeURIComponent(id)}/snapshot`,
+    {
+      method: "PUT",
+      json: input,
+      headers: { Authorization: `Bearer ${authToken}` },
+    },
+  );
 }
 
 export async function saveBrain(
