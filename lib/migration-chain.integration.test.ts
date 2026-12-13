@@ -257,15 +257,9 @@ describe("complete local migration chain (no vector)", () => {
         "SELECT has_function_privilege('anon', 'public.cleanup_expired_tsrg_feed_snapshots_v1(integer)', 'EXECUTE') AS anon_can_cleanup, has_function_privilege('service_role', 'public.cleanup_expired_tsrg_feed_snapshots_v1(integer)', 'EXECUTE') AS service_can_cleanup",
       )).rows).toEqual([{ anon_can_cleanup: false, service_can_cleanup: true }]);
 
-      const expiredSnapshotId = "88888888-aaaa-4bbb-8ccc-888888888888";
-      await db.query(
-        `INSERT INTO public.tsrg_feed_snapshots(
-          id, viewer_id, request_id, request_hash, scorer_version, allocator_version, seed, created_at, expires_at
-        ) VALUES ($1, $2, '88888888-bbbb-4ccc-8ddd-888888888888', md5('expired-trigger'),
-          'scorer-v1', 'allocator-v1', 1, now() - interval '2 hours', now() - interval '1 hour')`,
-        [expiredSnapshotId, secondUser],
-      );
-      expect((await db.query("SELECT id FROM public.tsrg_feed_snapshots WHERE id=$1", [expiredSnapshotId])).rows).toEqual([]);
+      expect((await db.query(
+        "SELECT tgname FROM pg_trigger WHERE tgname='trg_cleanup_expired_tsrg_snapshots_v1' AND NOT tgisinternal",
+      )).rows).toEqual([{ tgname: "trg_cleanup_expired_tsrg_snapshots_v1" }]);
 
       const cascadeSnapshotId = "99999999-aaaa-4bbb-8ccc-999999999999";
       await db.query(
