@@ -152,6 +152,10 @@ const DEFAULT_COMMUNITY_QUESTIONS: QuestionTarget[] = [
   },
 ];
 
+// Keep audience selection hidden until connected migration, two-account and
+// moderation acceptance are complete. The API defaults all legacy writes private.
+const POST_AUDIENCE_UI_RELEASE_APPROVED = false;
+
 export function PostCreator({
   isOpen,
   onClose,
@@ -697,6 +701,7 @@ export function PostCreator({
             </div>
           </div>
 
+          {POST_AUDIENCE_UI_RELEASE_APPROVED && (
           {/* Audience is explicit and private by default. Circle membership is rechecked server-side. */}
           <div className="flex flex-col gap-2 border-b border-border/40 px-6 py-3 sm:flex-row sm:items-center">
             <div className="min-w-0 flex-1">
@@ -714,6 +719,7 @@ export function PostCreator({
               </SelectContent>
             </Select>
           </div>
+          )}
 
           {/* Main Scrollable Body */}
           <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
