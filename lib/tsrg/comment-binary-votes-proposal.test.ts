@@ -129,6 +129,16 @@ beforeAll(async () => {
   await db.exec(await readFile("supabase/migrations/0025_repair_comment_count_and_idempotency.sql", "utf8"));
   await db.exec(await readFile("supabase/proposals/0067_post_only_weighted_reaction_rpc.sql", "utf8"));
   await db.exec(await readFile("supabase/proposals/comment_binary_votes_v1.sql", "utf8"));
+  const weightedRelease = await db.query<{ enabled: boolean }>(
+    "SELECT tsrg_private.weighted_post_vote_release_approved() AS enabled",
+  );
+  expect(weightedRelease.rows[0]?.enabled).toBe(false);
+  await db.exec(`
+    CREATE OR REPLACE FUNCTION tsrg_private.weighted_post_vote_release_approved()
+    RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = '' AS $test$
+      SELECT true;
+    $test$;
+  `);
   const release = await db.query<{ enabled: boolean }>(
     "SELECT tsrg_private.binary_comment_vote_release_approved() AS enabled",
   );
