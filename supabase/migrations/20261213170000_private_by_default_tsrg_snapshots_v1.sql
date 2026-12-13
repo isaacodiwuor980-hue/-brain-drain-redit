@@ -110,6 +110,7 @@ CREATE TABLE IF NOT EXISTS public.tsrg_domain_evidence_events (
     (
       event_type = 'prediction_resolved'
       AND prediction_probability IS NOT NULL
+      AND resolved_outcome IS NOT NULL
       AND resolved_outcome IN (0, 1)
       AND resolved_at IS NOT NULL
       AND resolution IS NULL
