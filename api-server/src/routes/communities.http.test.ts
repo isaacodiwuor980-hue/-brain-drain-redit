@@ -114,6 +114,22 @@ describe("shared Circle API", () => {
     expect(await response.json()).toMatchObject({ code: "STEWARD_TRANSFER_REQUIRED" });
   });
 
+  it("rejects ownership transfer when the database does not recognize the caller as owner", async () => {
+    state.enabled = false;
+    state.dbFlagEnabled = false;
+    state.getOne.mockResolvedValueOnce({
+      id: "00000000-0000-4000-8000-000000000002",
+      username: "recipient",
+    });
+    state.rpc.mockResolvedValueOnce(false);
+    const response = await fetch(`${baseUrl}/api/communities/circle-1/transfer-stewardship`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer supabase-token" },
+      body: JSON.stringify({ memberUsername: "recipient" }),
+    });
+    expect(response.status).toBe(403);
+  });
+
   it("allows ownership transfer while Circle discovery and joining are disabled", async () => {
     state.enabled = false;
     state.dbFlagEnabled = false;
