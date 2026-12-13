@@ -46,6 +46,13 @@ Repository counterparts use the exact primary ledger versions: `20261213121445_r
 - Five existing trigram indexes remain present after the extension move.
 - A targeted catalog search found no application-defined function, view or materialized view referencing `similarity`, `word_similarity` or `show_trgm`.
 
+### Default-off server feature flags
+
+- Primary lacked `public.server_feature_flags`; the migration added the same minimal registry to primary and normalized staging.
+- 26 known flags were inserted with `enabled=false`; existing values are preserved on conflict.
+- RLS is enabled. Only `service_role` can SELECT; anon/authenticated and service-role writes are revoked. This is a kill-switch registry, not a release approval.
+- Source-owned gates remain the final non-overridable interlock. No feature was enabled.
+
 ### Supabase Auth-only identity path
 
 - The active API verifies Supabase Auth bearer tokens and uses the verified Supabase UUID directly; `api-server/src/middleware/identity-map.ts` no longer looks up or provisions a Firebase subject.
