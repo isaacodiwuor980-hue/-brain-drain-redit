@@ -254,6 +254,7 @@ export function scoreCommentCohorts(
     duplicateVoters,
     selfVotes,
   });
+}
 
 export interface CommentCohortReceptionWeights {
   readonly sameSideUpvote: number;
@@ -322,6 +323,4 @@ export function scoreCommentCohortReception(
     oppositionMass,
     evidenceMass,
   });
-}
-
 }
