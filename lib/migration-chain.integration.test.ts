@@ -205,12 +205,19 @@ describe("complete local migration chain (no vector)", () => {
       expect(await candidateIds(legacyOwner)).toContain("public-visible-check");
       await db.query("UPDATE public.post_moderation_state SET status='visible' WHERE post_id='public-visible-check'");
 
-      expect(await candidateIds(null)).toEqual(["public-visible-check"]);
-      expect(await candidateIds(secondUser)).toEqual(["public-visible-check"]);
+      await db.query(
+        "INSERT INTO public.posts(id, user_id, topic_id, content, visibility) VALUES ('public-visible-2-check', $1, 'general', 'second public item', 'public')",
+        [legacyOwner],
+      );
+      await db.query("UPDATE public.post_moderation_state SET status='visible' WHERE post_id='public-visible-2-check'");
+
+      expect(await candidateIds(null)).toEqual(["public-visible-2-check", "public-visible-check"]);
+      expect(await candidateIds(secondUser)).toEqual(["public-visible-2-check", "public-visible-check"]);
 
       const requestId = "33333333-aaaa-4bbb-8ccc-333333333333";
       const snapshotItems = JSON.stringify([
-        { position: 0, post_id: "public-visible-check", bucket: "top" },
+        { position: 0, post_id: "public-visible-2-check", bucket: "top" },
+        { position: 1, post_id: "public-visible-check", bucket: "top" },
       ]);
       const createSnapshot = () => db.query(
         "SELECT public.create_tsrg_feed_snapshot_v1($1::uuid, $2::uuid, 'scorer-v1', 'allocator-v1', 7, now() + interval '10 minutes', $3::jsonb) AS id",
@@ -224,18 +231,26 @@ describe("complete local migration chain (no vector)", () => {
         [secondUser, requestId],
       )).rejects.toThrow();
 
-      const readSnapshot = (viewer: string, after = -1) => db.query(
-        "SELECT public.read_tsrg_feed_snapshot_page_v1($1::uuid, $2::uuid, $3, 20) AS page",
-        [viewer, snapshotId, after],
+      const readSnapshot = (viewer: string, after = -1, limit = 20) => db.query(
+        "SELECT public.read_tsrg_feed_snapshot_page_v1($1::uuid, $2::uuid, $3, $4) AS page",
+        [viewer, snapshotId, after, limit],
       );
-      const firstPage = (await readSnapshot(secondUser)).rows[0].page as {
+      const firstPage = (await readSnapshot(secondUser, -1, 1)).rows[0].page as {
         items: Array<{ id: string; position: number; bucket: string }>;
         nextPosition: number;
         hasMore: boolean;
       };
-      expect(firstPage.items).toEqual([{ position: 0, bucket: "top", id: "public-visible-check" }]);
+      expect(firstPage.items).toEqual([{ position: 0, bucket: "top", id: "public-visible-2-check" }]);
       expect(firstPage.nextPosition).toBe(0);
-      expect(firstPage.hasMore).toBe(false);
+      expect(firstPage.hasMore).toBe(true);
+      const secondPage = (await readSnapshot(secondUser, firstPage.nextPosition, 1)).rows[0].page as {
+        items: Array<{ id: string; position: number; bucket: string }>;
+        nextPosition: number;
+        hasMore: boolean;
+      };
+      expect(secondPage.items).toEqual([{ position: 1, bucket: "top", id: "public-visible-check" }]);
+      expect(secondPage.nextPosition).toBe(1);
+      expect(secondPage.hasMore).toBe(false);
       await expect(readSnapshot(legacyOwner)).rejects.toThrow();
 
       // Existing private draft remains visible to its owner, never to another account.
@@ -250,7 +265,7 @@ describe("complete local migration chain (no vector)", () => {
         hasMore: boolean;
       };
       expect(revokedPage.items).toEqual([]);
-      expect(revokedPage.nextPosition).toBe(0);
+      expect(revokedPage.nextPosition).toBe(1);
       expect(revokedPage.hasMore).toBe(false);
       await db.query("DELETE FROM public.user_blocks WHERE blocker_id=$1 AND blocked_id=$2", [legacyOwner, secondUser]);
       await db.query("INSERT INTO public.user_blocks(blocker_id, blocked_id) VALUES ($1, $2)", [secondUser, legacyOwner]);
