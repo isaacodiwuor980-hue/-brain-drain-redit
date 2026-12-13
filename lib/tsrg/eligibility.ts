@@ -71,7 +71,7 @@ export function evaluateFeedEligibility(input: FeedEligibilityInput): {
   if (post.visibility === "private" && !isOwner) {
     return { eligible: false, reason: "private_post" };
   }
-  if (post.visibility === "circle" && (!viewer.id || input.circleMembership !== "active")) {
+  if (post.visibility === "circle" && !isOwner && (!viewer.id || input.circleMembership !== "active")) {
     return { eligible: false, reason: "circle_membership_required" };
   }
   return { eligible: true, reason: "eligible" };
