@@ -43,7 +43,7 @@ describe("app_admins browser grant remediation", () => {
     const db = new PGlite();
     try {
       await db.exec("CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;");
-      await expect(db.exec(await migration())).resolves.toBeUndefined();
+      await expect(db.exec(await migration())).resolves.toBeDefined();
     } finally {
       await db.close();
     }
