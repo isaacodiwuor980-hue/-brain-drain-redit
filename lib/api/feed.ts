@@ -78,8 +78,10 @@ export interface CreatePostInput {
   id: string;
   topicId: string;
   content: string;
-  /** Client explicitly requests the only supported audience. */
-  audience: "public";
+  /** Defaults to private for older clients and local/offline drafts. */
+  audience: "private" | "public" | "circle";
+  /** Required when audience is circle. */
+  circleId?: string;
   tags?: string[];
   postType?: "post" | "question" | "answer" | "note";
   event?: Post["event"];
@@ -94,7 +96,8 @@ export function toCreatePostInput(post: Post): CreatePostInput {
     id: post.id,
     topicId: post.topicId,
     content: post.content,
-    audience: "public",
+    audience: post.audience ?? "private",
+    circleId: post.audience === "circle" ? post.communityId : undefined,
     tags: post.tags,
     postType: post.postType,
     event: post.event,
