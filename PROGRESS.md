@@ -34,8 +34,24 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [x] PR #49 adds legacy-schema-compatible Circle ownership transfer and membership exit; exact-head quality, Docker and browser E2E checks passed. Supabase Preview was skipped.
 - [x] PR #39's voting/TSRG work is included in PR #52: post-only weighted-vote API contract, separately gated binary comment-vote API and disabled UI, PostgreSQL 17 concurrency test, SQL proposals, offline comment-cohort aggregation and offline human-contribution scoring. PR #39 exact-head lint/typecheck/tests/audit/build, Docker smoke, browser E2E and PostgreSQL 17 concurrency checks passed; staging deployment was skipped. None of the proposal SQL has been applied to connected databases.
 - [x] PR #51's owner-controlled Brain collaboration v1 is included in PR #52: per-Brain grants, scoped access, revocation, durable branches/commits/change requests, review and owner-only merge. PR #51 exact-head quality, Docker and browser E2E checks passed; staging deployment was skipped. Its migration was tested in rollback transactions only and has not been applied to connected databases.
-- [ ] PR #52 integrates the Supabase-first application tree, PR #39 voting/TSRG work, PR #46/#49 remediations and PR #51 Brain collaboration into `main`. Exact-head CI is running; Supabase Preview is skipped. Do not merge until all checks finish successfully.
-- [ ] After PR #52 merges, verify `main` SHA, ensure no open PR targets the old arena baseline, and retarget/close obsolete branches only after their work is accounted for.
+- [x] PR #52 merged the Supabase-first application tree, PR #39 voting/TSRG work, PR #46/#49 remediations and PR #51 Brain collaboration into `main` as `48cb58b02103be9601d271ef246f3e28c4df8572`. Exact-head PR CI run #3509 passed quality, browser E2E, PostgreSQL voting concurrency, encrypted disposable PostgreSQL backup/restore and Docker smoke. Supabase Preview/staging deployment was skipped; connected-service gates remain separate.
+- [x] Verified `main` at merge commit `48cb58b02103be9601d271ef246f3e28c4df8572`. The GitHub repository default-branch setting still points to `arena/7af7488e-brain-drain-redit`; the connected GitHub tool cannot change repository settings.
+
+
+## Deep TSRG v2 follow-up (PR #54)
+
+- [x] Add a forward-only migration proposal that defaults existing and new posts to `private`, requires Circle association consistency, creates two-way block edges, and seeds all posts as pending moderation. Not applied to either connected Supabase project.
+- [x] Add one private `can_view_post_v1` authorization predicate shared by the service-role candidate RPC and every snapshot-page read. It checks author/viewer Auth standing, audience, current Circle membership, two-way blocks and moderation state before ranking/serving.
+- [x] Add atomic, idempotent snapshot creation and bounded page reads that re-check current access; revocations are skipped without revealing IDs or counts. Add HMAC cursors bound to viewer, snapshot, position and expiry.
+- [x] Add whole-snapshot 70/15/10/5 quota allocation, deterministic underfill redistribution and duplicate suppression; no unsupported Rising/Fairness exposure signals are fabricated.
+- [x] Add append-only, source-versioned domain evidence events and a private derived view. Brier calibration is null until 20 resolved predictions; verified, contested, debunked and honest-error outcomes remain separate. These metrics do not yet affect ranking.
+- [x] Add pure and PostgreSQL migration-chain tests for private defaults, authorization, snapshot replay/revocation, evidence calibration, least-privilege grants and RLS. Exact-head CI is pending; do not mark this follow-up verified until all jobs pass.
+- [ ] Integrate the snapshot store into the `/feed` request path and expose author audience controls behind a source-owned gate.
+- [ ] Add real connected Supabase two-account tests and apply the migration only after primary/staging ledger reconciliation and isolated restore rehearsal.
+- [ ] Implement a trusted moderation decision workflow; all new posts are pending until an authorized decision makes them visible.
+- [ ] Add bounded snapshot cleanup/retention and adversarial concurrent create/read tests on PostgreSQL.
+- [ ] Build independent exposure telemetry before claiming the 10% Fairness pool is functional; build a measured velocity source before claiming Rising is functional.
+- [ ] Keep shared feed, live TSRG, audience selection, Circle publishing and reputation-based ranking disabled until all connected-service and deployment gates pass.
 
 ## Connected Supabase work verified on 13 December 2026
 
