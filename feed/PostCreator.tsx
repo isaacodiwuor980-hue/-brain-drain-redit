@@ -179,6 +179,7 @@ export function PostCreator({
   const [tagInput, setTagInput] = useState("");
   const [questionDetails, setQuestionDetails] = useState("");
   const [selectedCommunityId, setSelectedCommunityId] = useState("");
+  const [audience, setAudience] = useState<"private" | "public" | "circle">("private");
   const [mediaUrls, setMediaUrls] = useState<string[]>([]);
   const [attachedBrainId, setAttachedBrainId] = useState<string | null>(null);
   // Edit policy — who can edit this post after it's published.
@@ -266,6 +267,7 @@ export function PostCreator({
     setTagInput("");
     setQuestionDetails("");
     setSelectedCommunityId("");
+    setAudience("private");
     setPostType("post");
     setMediaUrls([]);
     setNoteAttachments([]);
@@ -349,7 +351,12 @@ export function PostCreator({
   };
 
   const submitPost = async (post: Post) => {
-    if (!window.confirm("If published, this post will be public. Private or Room-only audiences are not verified. Some posts may remain on this device for review. Continue?")) return;
+    if (audience === "circle" && !post.communityId) {
+      toast({ title: "Choose a Circle", description: "Select a Circle before publishing to a Circle.", variant: "destructive" });
+      return;
+    }
+    const audienceLabel = audience === "private" ? "Private — only you can see it" : audience === "circle" ? "Circle — current members can see it after moderation" : "Public — anyone can see it after moderation";
+    if (!window.confirm(`Audience: ${audienceLabel}. New posts remain pending moderation until approved. Continue?`)) return;
     setIsPublishing(true);
     try {
       await onPostCreated(post);
@@ -390,6 +397,7 @@ export function PostCreator({
         authorName: currentDisplayName,
         topicId: "general",
         content: trimmedContent,
+        audience,
         postType: "question",
         questionDetails: questionDetails.trim() || undefined,
         communityId: community?.id || undefined,
@@ -424,6 +432,7 @@ export function PostCreator({
         authorName: currentDisplayName,
         topicId: "general",
         content: trimmedContent,
+        audience,
         postType: "answer",
         answeredPostId: selectedQuestion?.id,
         answeredQuestionTitle: selectedQuestion?.title,
@@ -464,6 +473,7 @@ export function PostCreator({
         communityId: community?.id || undefined,
         communityName: community?.name || undefined,
         content: trimmedContent || "Note",
+        audience,
         postType: "note",
         noteAttachments: validAttachments,
         reactions: { upvote: 0, downvote: 0 },
@@ -501,6 +511,7 @@ export function PostCreator({
       title: postTitle.trim() || undefined,
       tags: postTags.length > 0 ? postTags : undefined,
       content: trimmedContent || (event ? `Join us for ${event.title}.` : ""),
+      audience,
       postType: "post",
       ...(event ? { event } : {}),
       communityId: community?.id || undefined,
@@ -687,6 +698,24 @@ export function PostCreator({
                 <span>Note</span>
               </button>
             </div>
+          </div>
+
+          {/* Audience is explicit and private by default. Circle membership is rechecked server-side. */}
+          <div className="flex flex-col gap-2 border-b border-border/40 px-6 py-3 sm:flex-row sm:items-center">
+            <div className="min-w-0 flex-1">
+              <Label htmlFor="post-audience" className="text-xs font-semibold text-muted-foreground">Who can see this?</Label>
+              <p className="text-[11px] text-muted-foreground">New posts start private. Public and Circle posts wait for moderation.</p>
+            </div>
+            <Select value={audience} onValueChange={(value) => setAudience(value as "private" | "public" | "circle")}>
+              <SelectTrigger id="post-audience" className="h-9 w-full rounded-xl sm:w-52">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="private"><span className="flex items-center gap-2"><Lock className="h-3.5 w-3.5" /> Private — only me</span></SelectItem>
+                <SelectItem value="public"><span className="flex items-center gap-2"><Users className="h-3.5 w-3.5" /> Public</span></SelectItem>
+                <SelectItem value="circle"><span className="flex items-center gap-2"><Users className="h-3.5 w-3.5" /> Circle members</span></SelectItem>
+              </SelectContent>
+            </Select>
           </div>
 
           {/* Main Scrollable Body */}
