@@ -35,7 +35,7 @@ vi.mock("../lib/supabase", () => ({
 }));
 vi.mock("../middleware/auth", () => ({
   requireAuth(req: express.Request, _res: express.Response, next: express.NextFunction) {
-    req.auth = { uid: "firebase-subject-123", displayName: "Verified User" };
+    req.auth = { uid: "non-uuid-auth-subject-123", displayName: "Verified User" };
     next();
   },
 }));
@@ -79,14 +79,14 @@ describe("shared post creation", () => {
   it("fails closed unless both server and database feature gates are enabled", async () => {
     state.enabled = false;
     let response = await fetch(`${baseUrl}/api/posts`, {
-      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer supabase-test-token" },
       body: JSON.stringify(post),
     });
     expect(response.status).toBe(404);
     state.enabled = true;
     state.dbFlag = false;
     response = await fetch(`${baseUrl}/api/posts`, {
-      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer supabase-test-token" },
       body: JSON.stringify(post),
     });
     expect(response.status).toBe(404);
@@ -101,7 +101,7 @@ describe("shared post creation", () => {
       created_at: "2026-12-05T08:00:00.000Z", replayed: false,
     });
     const response = await fetch(`${baseUrl}/api/posts`, {
-      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer supabase-test-token" },
       body: JSON.stringify(post),
     });
     const body = await response.json();
@@ -113,7 +113,7 @@ describe("shared post creation", () => {
       p_content: "A useful post",
     }));
     expect(state.rpc.mock.calls[0][1]).not.toHaveProperty("p_created_at");
-    expect(JSON.stringify(state.rpc.mock.calls)).not.toContain("firebase-subject-123");
+    expect(JSON.stringify(state.rpc.mock.calls)).not.toContain("non-uuid-auth-subject-123");
   });
 
   it("returns the same post on an idempotent retry", async () => {
@@ -124,7 +124,7 @@ describe("shared post creation", () => {
       created_at: "2026-12-05T08:00:00.000Z", replayed: true,
     });
     const response = await fetch(`${baseUrl}/api/posts`, {
-      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer supabase-test-token" },
       body: JSON.stringify(post),
     });
     expect(response.status).toBe(200);
@@ -133,12 +133,12 @@ describe("shared post creation", () => {
 
   it("rejects unreviewed media and brain attachments rather than publishing them", async () => {
     let response = await fetch(`${baseUrl}/api/posts`, {
-      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer supabase-test-token" },
       body: JSON.stringify({ ...post, mediaUrls: ["https://example.com/image.png"] }),
     });
     expect(response.status).toBe(503);
     response = await fetch(`${baseUrl}/api/posts`, {
-      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer supabase-test-token" },
       body: JSON.stringify({ ...post, brainId: "brain-123" }),
     });
     expect(response.status).toBe(503);
@@ -152,7 +152,7 @@ describe("shared post creation", () => {
       { ...post, content: "   " },
     ]) {
       const response = await fetch(`${baseUrl}/api/posts`, {
-        method: "POST", headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+        method: "POST", headers: { "content-type": "application/json", authorization: "Bearer supabase-test-token" },
         body: JSON.stringify(invalid),
       });
       expect(response.status).toBe(400);
