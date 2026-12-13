@@ -66,8 +66,12 @@ export function allocateSnapshot<T extends BucketCandidate>(
     available.set(bucket, rows);
   }
 
-  const selected = new Map<TsrgBucket, T[]>(BUCKETS.map(bucket => [bucket, []]));
-  const offsets = new Map<TsrgBucket, number>(BUCKETS.map(bucket => [bucket, 0]));
+  const selected = new Map<TsrgBucket, T[]>();
+  const offsets = new Map<TsrgBucket, number>();
+  for (const bucket of BUCKETS) {
+    selected.set(bucket, []);
+    offsets.set(bucket, 0);
+  }
 
   for (const bucket of BUCKETS) {
     const count = Math.min(quotas[bucket], available.get(bucket)!.length);
