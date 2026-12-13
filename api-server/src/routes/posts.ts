@@ -147,7 +147,7 @@ router.post("/posts", (_req, res, next) => { res.setHeader("Cache-Control", "no-
         userId: saved.user_id,
         topicId: saved.topic_id,
         audience: saved.visibility,
-        circleId: saved.community_id ?? null,
+        communityId: saved.community_id ?? null,
         content: saved.content,
         tags: saved.tags ?? [],
         postType: saved.post_type,
