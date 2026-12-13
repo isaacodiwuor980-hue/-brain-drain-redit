@@ -80,7 +80,7 @@ This is a catalog name check, not proof that every route is mounted or that an i
 
 ## Migration history
 
-Primary had 13 timestamped migration records before the security remediation and 18 afterward. Staging had 65 before and 70 afterward. The repository retains the original numbered migration chain through `0066` and now adds four timestamped forward migrations matching the primary ledger. Staging has same-name entries with different generated timestamps. The two live ledgers are still not one-to-one.
+Primary had 13 timestamped migration records before the security remediation and 18 afterward. Staging had 65 before and 70 afterward. The repository retains the original numbered migration chain through `0066` and now adds five timestamped forward migrations matching the primary ledger. Staging has same-name entries with different generated timestamps. The two live ledgers are still not one-to-one.
 
 Never replay all 69 files against primary as a shortcut. Never edit `supabase_migrations.schema_migrations` by hand to make histories appear aligned. Build a forward-only migration plan from the actual live catalog and the exact migration source.
 
