@@ -86,8 +86,13 @@ function isUnit(value: unknown): value is number {
 }
 
 function validLabel(value: unknown): value is string {
-  return typeof value === "string" && value.trim().length > 0 && value.length <= 128 &&
-    !/[\u0000-\u001f\u007f]/.test(value);
+  if (typeof value !== "string" || value.trim().length === 0 ||
+      value.length > 128 || value !== value.trim()) return false;
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x1f || code === 0x7f) return false;
+  }
+  return true;
 }
 
 /** Stable FNV-1a tie-breaker; no runtime RNG or cross-page Math.random(). */
