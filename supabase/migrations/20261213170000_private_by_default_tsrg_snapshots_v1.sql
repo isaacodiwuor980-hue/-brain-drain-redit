@@ -761,37 +761,51 @@ BEGIN
     LEFT JOIN public.profiles profile ON profile.id = post.user_id
     WHERE private.can_view_post_v1(post.id, p_viewer_id)
   ),
+  eligible_limited AS (
+    SELECT * FROM eligible ORDER BY position LIMIT p_limit
+  ),
   window_meta AS (
     SELECT COALESCE(max(position), p_after_position) AS scan_through
     FROM page_window
+  ),
+  eligible_meta AS (
+    SELECT count(*) AS eligible_count FROM eligible
+  ),
+  scan_meta AS (
+    SELECT CASE
+      WHEN eligible_meta.eligible_count > p_limit
+      THEN (SELECT max(position) FROM eligible_limited)
+      ELSE window_meta.scan_through
+    END AS scan_through
+    FROM window_meta CROSS JOIN eligible_meta
   )
   SELECT
-    window_meta.scan_through,
+    scan_meta.scan_through,
     COALESCE(
       jsonb_agg(jsonb_build_object(
-        'position', eligible.position,
-        'bucket', eligible.bucket,
-        'id', eligible.id,
-        'userId', eligible.user_id,
-        'topicId', eligible.topic_id,
-        'content', eligible.content,
-        'tags', eligible.tags,
-        'postType', eligible.post_type,
-        'event', eligible.event,
-        'mediaUrls', eligible.media_urls,
-        'brainId', eligible.brain_id,
-        'repostCount', eligible.repost_count,
-        'createdAt', eligible.created_at,
-        'commentCount', eligible.comment_count,
-        'topicName', eligible.topic_name,
-        'authorDisplayName', eligible.author_display_name,
-        'authorAvatarUrl', eligible.author_avatar_url
-      ) ORDER BY eligible.position) FILTER (WHERE eligible.id IS NOT NULL),
+        'position', eligible_limited.position,
+        'bucket', eligible_limited.bucket,
+        'id', eligible_limited.id,
+        'userId', eligible_limited.user_id,
+        'topicId', eligible_limited.topic_id,
+        'content', eligible_limited.content,
+        'tags', eligible_limited.tags,
+        'postType', eligible_limited.post_type,
+        'event', eligible_limited.event,
+        'mediaUrls', eligible_limited.media_urls,
+        'brainId', eligible_limited.brain_id,
+        'repostCount', eligible_limited.repost_count,
+        'createdAt', eligible_limited.created_at,
+        'commentCount', eligible_limited.comment_count,
+        'topicName', eligible_limited.topic_name,
+        'authorDisplayName', eligible_limited.author_display_name,
+        'authorAvatarUrl', eligible_limited.author_avatar_url
+      ) ORDER BY eligible_limited.position) FILTER (WHERE eligible_limited.id IS NOT NULL),
       '[]'::jsonb
     )
   INTO v_scan_through, v_items
-  FROM window_meta
-  LEFT JOIN eligible ON true;
+  FROM scan_meta
+  LEFT JOIN eligible_limited ON true;
 
   SELECT EXISTS (
     SELECT 1 FROM public.tsrg_feed_snapshot_items item
