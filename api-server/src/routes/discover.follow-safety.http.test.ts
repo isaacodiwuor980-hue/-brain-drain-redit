@@ -22,7 +22,7 @@ vi.mock("../lib/supabase", () => ({
 vi.mock("../lib/logger", () => ({ logger: { warn: vi.fn() } }));
 vi.mock("../middleware/auth", () => ({
   requireAuth(req: express.Request, _res: express.Response, next: express.NextFunction) {
-    req.auth = { uid: "firebase-subject-not-a-database-id" };
+    req.auth = { uid: "non-uuid-auth-subject" };
     next();
   },
 }));
@@ -75,7 +75,7 @@ describe("discovery identity and follow containment", () => {
     expect(db.get).toHaveBeenCalledWith("topic_followers", expect.objectContaining({
       filters: { user_id: "eq.00000000-0000-4000-8000-000000000001" },
     }));
-    expect(JSON.stringify(db.get.mock.calls)).not.toContain("firebase-subject-not-a-database-id");
+    expect(JSON.stringify(db.get.mock.calls)).not.toContain("non-uuid-auth-subject");
   });
 
   it("uses the mapped UUID for follower-count queries", async () => {
@@ -86,7 +86,7 @@ describe("discovery identity and follow containment", () => {
     expect(db.get).toHaveBeenCalledWith("profiles", expect.objectContaining({
       filters: { id: "eq.00000000-0000-4000-8000-000000000001" },
     }));
-    expect(JSON.stringify(db.get.mock.calls)).not.toContain("firebase-subject-not-a-database-id");
+    expect(JSON.stringify(db.get.mock.calls)).not.toContain("non-uuid-auth-subject");
   });
 
   it("rejects unmapped users before running owner-scoped discovery reads", async () => {
