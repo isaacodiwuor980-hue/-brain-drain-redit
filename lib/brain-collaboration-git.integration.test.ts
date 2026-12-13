@@ -93,6 +93,13 @@ beforeEach(async () => {
         '${brainId}','${owner}','Original Brain','Research','A shared test Brain','${rootNodeId}',
         '{"brain_type":"knowledge","summary":"Owner-only summary","tags":["research"],"related_brain_ids":["related-brain"],"source_refs":[{"type":"url","id":"https://example.com","label":"Primary source"}],"contributors":[{"name":"Owner","role":"Author"}]}'::jsonb
       );
+    -- The CAS proposal's backfill runs before these per-test fixture Brains
+    -- are inserted. Seed the same owner/revision state that an existing cloud
+    -- Brain receives during migration so merge-path tests exercise a valid
+    -- initialized repository rather than an impossible post-migration state.
+    INSERT INTO public.brain_sync_state(brain_id, owner_id, revision)
+      VALUES ('brain-collaboration-git-1', '00000000-0000-4000-8000-000000000011', 1)
+      ON CONFLICT (brain_id) DO UPDATE SET owner_id=EXCLUDED.owner_id, revision=EXCLUDED.revision;
     INSERT INTO public.brain_nodes(id,brain_id,node_type,question_text,if_true_node_id,attachments,position,client_metadata)
       VALUES (
         '${rootNodeId}','${brainId}','question','Original question',NULL,
