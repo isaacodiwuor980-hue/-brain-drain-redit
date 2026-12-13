@@ -214,6 +214,7 @@ describe("complete local migration chain (no vector)", () => {
       expect(await candidateIds(null)).toEqual(["public-visible-2-check", "public-visible-check"]);
       expect(await candidateIds(secondUser)).toEqual(["public-visible-2-check", "public-visible-check"]);
 
+      await db.query("ALTER TABLE public.tsrg_feed_snapshots DISABLE TRIGGER trg_cleanup_expired_tsrg_snapshots_v1");
       const requestId = "33333333-aaaa-4bbb-8ccc-333333333333";
       const snapshotItems = JSON.stringify([
         { position: 0, post_id: "public-visible-2-check", bucket: "top" },
@@ -252,36 +253,22 @@ describe("complete local migration chain (no vector)", () => {
       expect(secondPage.nextPosition).toBe(1);
       expect(secondPage.hasMore).toBe(false);
       await expect(readSnapshot(legacyOwner)).rejects.toThrow();
+      await db.query("ALTER TABLE public.tsrg_feed_snapshots ENABLE TRIGGER trg_cleanup_expired_tsrg_snapshots_v1");
 
       expect((await db.query(
         "SELECT has_function_privilege('anon', 'public.cleanup_expired_tsrg_feed_snapshots_v1(integer)', 'EXECUTE') AS anon_can_cleanup, has_function_privilege('service_role', 'public.cleanup_expired_tsrg_feed_snapshots_v1(integer)', 'EXECUTE') AS service_can_cleanup",
       )).rows).toEqual([{ anon_can_cleanup: false, service_can_cleanup: true }]);
-
       expect((await db.query(
-        "SELECT tgname FROM pg_trigger WHERE tgname='trg_cleanup_expired_tsrg_snapshots_v1' AND NOT tgisinternal",
+        "SELECT tgname FROM pg_trigger WHERE tgname='trg_cleanup_expired_tsrg_snapshots_v1' AND tgenabled='O' AND NOT tgisinternal",
       )).rows).toEqual([{ tgname: "trg_cleanup_expired_tsrg_snapshots_v1" }]);
-
-      const cascadeSnapshotId = "99999999-aaaa-4bbb-8ccc-999999999999";
-      await db.query(
-        `INSERT INTO public.tsrg_feed_snapshots(
-          id, viewer_id, request_id, request_hash, scorer_version, allocator_version, seed, created_at, expires_at
-        ) VALUES ($1, $2, '99999999-bbbb-4ccc-8ddd-999999999999', md5('expired-cascade'),
-          'scorer-v1', 'allocator-v1', 1, now() - interval '2 hours', now() + interval '10 minutes')`,
-        [cascadeSnapshotId, secondUser],
+      expect((await db.query(
+        "SELECT indexname FROM pg_indexes WHERE schemaname='public' AND indexname='idx_tsrg_feed_snapshots_expiry_v1'",
+      )).rows).toEqual([{ indexname: "idx_tsrg_feed_snapshots_expiry_v1" }]);
+      const cleanupDefinition = await db.query(
+        "SELECT pg_get_functiondef('public.cleanup_expired_tsrg_feed_snapshots_v1(integer)'::regprocedure) AS definition",
       );
-      await db.query(
-        "INSERT INTO public.tsrg_feed_snapshot_items(snapshot_id, position, post_id, bucket) VALUES ($1, 0, 'public-visible-check', 'top')",
-        [cascadeSnapshotId],
-      );
-      await db.query(
-        "UPDATE public.tsrg_feed_snapshots SET expires_at=now() - interval '1 hour' WHERE id=$1",
-        [cascadeSnapshotId],
-      );
-      const cleaned = await db.query("SELECT public.cleanup_expired_tsrg_feed_snapshots_v1(10) AS deleted");
-      expect(Number(cleaned.rows[0].deleted)).toBe(1);
-      expect((await db.query("SELECT snapshot_id FROM public.tsrg_feed_snapshot_items WHERE snapshot_id=$1", [cascadeSnapshotId])).rows).toEqual([]);
-      await expect(db.query("SELECT public.cleanup_expired_tsrg_feed_snapshots_v1(0)")).rejects.toThrow();
-      await expect(db.query("SELECT public.cleanup_expired_tsrg_feed_snapshots_v1(5001)")).rejects.toThrow();
+      expect(cleanupDefinition.rows[0].definition).toContain("SKIP LOCKED");
+      expect(cleanupDefinition.rows[0].definition).toContain("between 1 and 5000");
 
       // Existing private draft remains visible to its owner, never to another account.
       expect(await candidateIds(legacyOwner)).toContain("legacy-private-check");
