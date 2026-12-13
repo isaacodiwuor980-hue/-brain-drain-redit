@@ -13,7 +13,7 @@
 
 ## What this branch adds
 
-1. `feed/PostCreator.tsx`, `lib/types.ts` and `lib/api/feed.ts`: explicit Private/Public/Circle audience choice; legacy/offline posts default to Private. `api-server/src/routes/posts.ts` validates Circle IDs and calls a service-role-only idempotent writer. Circle publishing requires current membership. New posts remain pending moderation.
+1. `feed/PostCreator.tsx`, `lib/types.ts` and `lib/api/feed.ts`: Private/Public/Circle audience choice behind a source-owned UI gate; legacy/offline posts default to Private. `api-server/src/routes/posts.ts` validates Circle IDs and calls a service-role-only idempotent writer. Circle publishing requires current membership. New posts remain pending moderation.
 2. `lib/tsrg/eligibility.ts`: pure fail-closed eligibility policy oracle and tests. It is a testable policy model, not the production authorization boundary.
 3. `private.can_view_post_v1`: one database authorization predicate shared by candidate generation and every persistent snapshot page read.
 4. `lib/tsrg/snapshot-allocation.ts`: deterministic whole-snapshot 70/15/10/5 allocation, largest-remainder quota rounding, first-pool deduplication and deterministic underfill redistribution.
