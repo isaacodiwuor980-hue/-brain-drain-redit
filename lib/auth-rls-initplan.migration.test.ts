@@ -50,9 +50,7 @@ describe("auth.uid RLS initplan optimization", () => {
         for (const expression of [policy.qual, policy.with_check]) {
           if (expression?.includes("auth.uid()")) {
             expect(expression).toContain("SELECT auth.uid()");
-            expect(expression.match(/SELECT auth\.uid\(\)/g)).toHaveLength(
-              expression.match(/SELECT auth\.uid\(\)/g)!.length,
-            );
+            expect(expression.match(/SELECT auth\.uid\(\)/g)).toHaveLength(1);
           }
         }
       }
