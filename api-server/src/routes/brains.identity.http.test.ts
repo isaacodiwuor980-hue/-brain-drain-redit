@@ -81,6 +81,32 @@ describe("brain routes with mocked identity and database", () => {
     expect(db.getOne).not.toHaveBeenCalled();
     expect(db.rpc).toHaveBeenCalledWith("read_brain_detail_v2", {p_id:"brain1",p_uid:null});
   });
+
+  it("strips inline attachment payloads from public reads except for the owner", async () => {
+    const attachments = [{ id: "private-file", data: "data:application/pdf;base64,private-payload" }];
+    const detail = {
+      brain: { ...brain, is_public: true },
+      nodes: [{ id: "node1", brain_id: "brain1", node_type: "question", attachments }],
+    };
+
+    db.rpc.mockResolvedValueOnce(detail);
+    const guest = await fetch(`${base}/api/brains/brain1`);
+    expect(guest.status).toBe(200);
+    expect((await guest.json()).nodes[0].attachments).toEqual([]);
+    expect(db.rpc).toHaveBeenLastCalledWith("read_brain_detail_v2", { p_id: "brain1", p_uid: null });
+
+    db.rpc.mockResolvedValueOnce(detail);
+    const otherUser = await fetch(`${base}/api/brains/brain1`, { headers: auth("bob") });
+    expect(otherUser.status).toBe(200);
+    expect((await otherUser.json()).nodes[0].attachments).toEqual([]);
+    expect(db.rpc).toHaveBeenLastCalledWith("read_brain_detail_v2", { p_id: "brain1", p_uid: b });
+
+    db.rpc.mockResolvedValueOnce(detail);
+    const owner = await fetch(`${base}/api/brains/brain1`, { headers: auth("alice") });
+    expect(owner.status).toBe(200);
+    expect((await owner.json()).nodes[0].attachments).toEqual(attachments);
+    expect(db.rpc).toHaveBeenLastCalledWith("read_brain_detail_v2", { p_id: "brain1", p_uid: a });
+  });
   it("requires recent sign-in before brain deletion or any database lookup", async () => {
     const remove = (headers: Record<string, string>) => fetch(`${base}/api/brains/brain1`, {method: "DELETE", headers});
     expect((await remove({})).status).toBe(401);
