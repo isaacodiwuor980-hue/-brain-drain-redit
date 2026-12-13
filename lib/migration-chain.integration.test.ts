@@ -8,7 +8,7 @@ import { readFile, readdir } from "node:fs/promises";
 async function freshDb() {
   const db = new PGlite({ extensions: { pgcrypto } });
   await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
-    CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY, email text UNIQUE, raw_app_meta_data jsonb NOT NULL DEFAULT '{}'::jsonb, raw_user_meta_data jsonb NOT NULL DEFAULT '{}'::jsonb);
+    CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY, email text UNIQUE, raw_app_meta_data jsonb NOT NULL DEFAULT '{}'::jsonb, raw_user_meta_data jsonb NOT NULL DEFAULT '{}'::jsonb, deleted_at timestamptz, banned_until timestamptz, is_anonymous boolean NOT NULL DEFAULT false);
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $fn$ SELECT NULL::uuid $fn$;`);
   // Local stand-ins for the Supabase Storage objects referenced by migration 0019.
   await db.exec(`
@@ -71,11 +71,54 @@ describe("complete local migration chain (no vector)", () => {
       );
       expect((await db.query("SELECT visibility FROM public.posts WHERE id='new-private-check'")).rows).toEqual([{ visibility: "private" }]);
       expect((await db.query(
-        "SELECT relrowsecurity FROM pg_class WHERE oid IN ('public.user_blocks'::regclass, 'public.tsrg_feed_snapshots'::regclass, 'public.tsrg_feed_snapshot_items'::regclass) ORDER BY relname",
-      )).rows).toEqual([{ relrowsecurity: true }, { relrowsecurity: true }, { relrowsecurity: true }]);
+        "SELECT relrowsecurity FROM pg_class WHERE oid IN ('public.user_blocks'::regclass, 'public.tsrg_feed_snapshots'::regclass, 'public.tsrg_feed_snapshot_items'::regclass, 'public.post_moderation_state'::regclass) ORDER BY relname",
+      )).rows).toEqual([{ relrowsecurity: true }, { relrowsecurity: true }, { relrowsecurity: true }, { relrowsecurity: true }]);
       expect((await db.query(
         "SELECT has_table_privilege('anon', 'public.tsrg_feed_snapshots', 'SELECT') AS anon_can_read, has_table_privilege('authenticated', 'public.tsrg_feed_snapshots', 'SELECT') AS authenticated_can_read",
       )).rows).toEqual([{ anon_can_read: false, authenticated_can_read: false }]);
+      expect((await db.query(
+        "SELECT has_function_privilege('anon', 'public.get_tsrg_feed_candidates_v1(uuid,text,timestamp with time zone,text,integer)', 'EXECUTE') AS anon_can_execute, has_function_privilege('service_role', 'public.get_tsrg_feed_candidates_v1(uuid,text,timestamp with time zone,text,integer)', 'EXECUTE') AS service_can_execute",
+      )).rows).toEqual([{ anon_can_execute: false, service_can_execute: true }]);
+
+      const secondUser = "22222222-aaaa-4bbb-8ccc-222222222222";
+      await db.query("INSERT INTO auth.users(id, email) VALUES ($1, $2)", [secondUser, "candidate-viewer@example.test"]);
+      await db.query(
+        "INSERT INTO public.posts(id, user_id, topic_id, content, visibility) VALUES ('public-visible-check', $1, 'general', 'public after moderation', 'public')",
+        [legacyOwner],
+      );
+      expect((await db.query("SELECT status FROM public.post_moderation_state WHERE post_id='public-visible-check'")).rows).toEqual([{ status: "pending" }]);
+      await db.query("UPDATE public.post_moderation_state SET status='visible' WHERE post_id='public-visible-check'");
+
+      const candidateIds = async (viewer: string | null) => (await db.query(
+        "SELECT id FROM public.get_tsrg_feed_candidates_v1($1::uuid, NULL::text, NULL::timestamptz, NULL::text, 200) ORDER BY id",
+        [viewer],
+      )).rows.map(row => row.id);
+
+      expect(await candidateIds(null)).toEqual(["public-visible-check"]);
+      expect(await candidateIds(secondUser)).toEqual(["public-visible-check", "public-visible-check"].filter((id, index, rows) => rows.indexOf(id) === index));
+
+      // Existing private draft remains visible to its owner, never to another account.
+      expect(await candidateIds(legacyOwner)).toContain("legacy-private-check");
+      expect(await candidateIds(secondUser)).not.toContain("legacy-private-check");
+
+      await db.query("INSERT INTO public.user_blocks(blocker_id, blocked_id) VALUES ($1, $2)", [legacyOwner, secondUser]);
+      expect(await candidateIds(secondUser)).toEqual([]);
+      await db.query("DELETE FROM public.user_blocks WHERE blocker_id=$1 AND blocked_id=$2", [legacyOwner, secondUser]);
+      await db.query("INSERT INTO public.user_blocks(blocker_id, blocked_id) VALUES ($1, $2)", [secondUser, legacyOwner]);
+      expect(await candidateIds(secondUser)).toEqual([]);
+      await db.query("DELETE FROM public.user_blocks WHERE blocker_id=$1 AND blocked_id=$2", [secondUser, legacyOwner]);
+
+      await db.query("INSERT INTO public.communities(id, name) VALUES ('circle-check', 'Circle Check')");
+      await db.query("INSERT INTO public.community_members(community_id, user_id) VALUES ('circle-check', $1)", [secondUser]);
+      await db.query(
+        "INSERT INTO public.posts(id, user_id, topic_id, content, visibility, community_id) VALUES ('circle-visible-check', $1, 'general', 'circle only', 'circle', 'circle-check')",
+        [legacyOwner],
+      );
+      await db.query("UPDATE public.post_moderation_state SET status='visible' WHERE post_id='circle-visible-check'");
+      expect(await candidateIds(secondUser)).toContain("circle-visible-check");
+      expect(await candidateIds(null)).not.toContain("circle-visible-check");
+      await db.query("DELETE FROM public.community_members WHERE community_id='circle-check' AND user_id=$1", [secondUser]);
+      expect(await candidateIds(secondUser)).not.toContain("circle-visible-check");
       expect((await db.query("SELECT to_regclass('public.tiered_post_votes') AS votes")).rows).toEqual([{ votes: "tiered_post_votes" }]);
       expect((await db.query("SELECT id, name FROM public.topics WHERE id = 'general'")).rows).toEqual([
         { id: "general", name: "General" },
