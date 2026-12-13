@@ -96,7 +96,7 @@ export async function createTsrgSnapshot(input: Readonly<{
   return snapshotId;
 }
 
-function parseSnapshotPage(value: unknown, expectedSnapshotId: string): Omit<TsrgSnapshotPage, "nextCursor"> {
+function parseSnapshotPage(value: unknown, expectedSnapshotId: string, limit: number): Omit<TsrgSnapshotPage, "nextCursor"> {
   if (!value || typeof value !== "object") throw new SupabaseError("Invalid TSRG snapshot page response", 502);
   const page = value as Record<string, unknown>;
   if (page.snapshotId !== expectedSnapshotId ||
@@ -124,7 +124,9 @@ function parseSnapshotPage(value: unknown, expectedSnapshotId: string): Omit<Tsr
     return item as unknown as TsrgSnapshotPageItem;
   });
 
-  if (items.some((item, index) => index > 0 && items[index - 1].position >= item.position) ||
+  if (items.length > limit ||
+      items.some((item, index) => item.position > (page.nextPosition as number) ||
+        (index > 0 && items[index - 1].position >= item.position)) ||
       (page.hasMore && (page.nextPosition as number) < 0)) {
     throw new SupabaseError("Invalid TSRG snapshot ordering", 502);
   }
@@ -168,7 +170,7 @@ export async function readTsrgSnapshotPage(input: Readonly<{
     p_after_position: afterPosition,
     p_limit: limit,
   });
-  const page = parseSnapshotPage(raw, input.snapshotId);
+  const page = parseSnapshotPage(raw, input.snapshotId, limit);
   const expiresAt = Math.floor(Date.parse(page.expiresAt) / 1000);
   const nextCursor = page.hasMore
     ? encodeTsrgCursor({
