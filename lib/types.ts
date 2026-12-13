@@ -296,6 +296,8 @@ export interface PostEvent {
   startsAt: number;
   endsAt?: number;
   location?: string;
+  /** Explicit audience; legacy/local posts default to private on cloud replay. */
+  audience?: "private" | "public" | "circle";
   communityId?: string;
   communityName?: string;
 }
