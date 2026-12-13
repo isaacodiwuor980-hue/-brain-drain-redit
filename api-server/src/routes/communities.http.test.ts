@@ -28,7 +28,7 @@ vi.mock("../lib/supabase", () => ({
 }));
 vi.mock("../middleware/auth", () => ({
   requireAuth(req: express.Request, _res: express.Response, next: express.NextFunction) {
-    req.auth = { uid: "firebase-subject-123", displayName: "Circle Creator" };
+    req.auth = { uid: state.mappedId, displayName: "Circle Creator" };
     next();
   },
   optionalAuth(req: express.Request, _res: express.Response, next: express.NextFunction) { next(); },
@@ -105,6 +105,59 @@ describe("shared Circle API", () => {
     expect(state.getOne).not.toHaveBeenCalled();
   });
 
+  it("returns a transfer-required conflict before an owner can leave", async () => {
+    state.enabled = false;
+    state.dbFlagEnabled = false;
+    state.rpc.mockResolvedValueOnce("steward_transfer_required");
+    const response = await fetch(`${baseUrl}/api/communities/circle-1/leave`, { method: "POST" });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "STEWARD_TRANSFER_REQUIRED" });
+  });
+
+  it("rejects ownership transfer when the database does not recognize the caller as owner", async () => {
+    state.enabled = false;
+    state.dbFlagEnabled = false;
+    state.getOne.mockResolvedValueOnce({
+      id: "00000000-0000-4000-8000-000000000002",
+      username: "recipient",
+    });
+    state.rpc.mockResolvedValueOnce(false);
+    const response = await fetch(`${baseUrl}/api/communities/circle-1/transfer-stewardship`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer supabase-token" },
+      body: JSON.stringify({ memberUsername: "recipient" }),
+    });
+    expect(response.status).toBe(403);
+  });
+
+  it("allows ownership transfer while Circle discovery and joining are disabled", async () => {
+    state.enabled = false;
+    state.dbFlagEnabled = false;
+    state.getOne.mockResolvedValueOnce({
+      id: "00000000-0000-4000-8000-000000000002",
+      username: "recipient",
+    });
+    state.rpc.mockResolvedValueOnce(true);
+    const response = await fetch(`${baseUrl}/api/communities/circle-1/transfer-stewardship`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer supabase-token" },
+      body: JSON.stringify({ memberUsername: "recipient" }),
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({
+      communityId: "circle-1",
+      memberUsername: "recipient",
+      transferred: true,
+      source: "supabase",
+    });
+    expect(state.rpc).toHaveBeenCalledWith("transfer_community_stewardship_v1", {
+      p_community_id: "circle-1",
+      p_actor_id: state.mappedId,
+      p_member_id: "00000000-0000-4000-8000-000000000002",
+    });
+  });
+
   it("creates Circles using only the mapped Supabase identity", async () => {
     state.rpc.mockResolvedValue({ id: "circle-1" });
     state.getOne.mockImplementation(async (table: string) => {
@@ -124,7 +177,7 @@ describe("shared Circle API", () => {
     });
     const response = await fetch(`${baseUrl}/api/communities`, {
       method: "POST",
-      headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+      headers: { "content-type": "application/json", authorization: "Bearer supabase-token" },
       body: JSON.stringify({ name: "Learning", description: "Shared knowledge", privacy: "public" }),
     });
     const body = await response.json();
@@ -139,13 +192,13 @@ describe("shared Circle API", () => {
   it("rejects private creation and forged role/ownership fields", async () => {
     let response = await fetch(`${baseUrl}/api/communities`, {
       method: "POST",
-      headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+      headers: { "content-type": "application/json", authorization: "Bearer supabase-token" },
       body: JSON.stringify({ name: "Private Club", description: "", privacy: "private" }),
     });
     expect(response.status).toBe(400);
     response = await fetch(`${baseUrl}/api/communities`, {
       method: "POST",
-      headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+      headers: { "content-type": "application/json", authorization: "Bearer supabase-token" },
       body: JSON.stringify({ name: "Public Club", description: "", createdBy: "attacker", role: "steward" }),
     });
     expect(response.status).toBe(400);
@@ -155,7 +208,7 @@ describe("shared Circle API", () => {
   it("maps public join, restricted request and invite-only responses", async () => {
     state.rpc.mockResolvedValueOnce("active").mockResolvedValueOnce("pending").mockResolvedValueOnce("invite_required");
     const call = () => fetch(`${baseUrl}/api/communities/circle-1/join`, {
-      method: "POST", headers: { authorization: "Bearer firebase-token" },
+      method: "POST", headers: { authorization: "Bearer supabase-token" },
     });
     expect((await call()).status).toBe(200);
     expect((await call()).status).toBe(202);
@@ -168,11 +221,11 @@ describe("shared Circle API", () => {
       table === "profiles" ? { id: "00000000-0000-4000-8000-000000000002", username: "recipient" } : null,
     );
     const denied = await fetch(`${baseUrl}/api/communities/circle-1/members/recipient/approve`, {
-      method: "POST", headers: { authorization: "Bearer firebase-token" },
+      method: "POST", headers: { authorization: "Bearer supabase-token" },
     });
     expect(denied.status).toBe(403);
     const role = await fetch(`${baseUrl}/api/communities/circle-1/members/recipient/role`, {
-      method: "PATCH", headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+      method: "PATCH", headers: { "content-type": "application/json", authorization: "Bearer supabase-token" },
       body: JSON.stringify({ role: "curator" }),
     });
     expect(role.status).toBe(403);
