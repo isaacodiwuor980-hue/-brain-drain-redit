@@ -14,9 +14,10 @@ const CreatePostSchema = z.object({
   id: z.string().min(1).max(120).regex(/^[A-Za-z0-9_-]+$/),
   topicId: z.string().min(1).max(80).regex(/^[A-Za-z0-9_-]+$/),
   content: z.string().trim().min(1).max(10_000),
-  // Only an explicit public audience is supported; never silently strip a
-  // private/Room audience from an older client and publish the post publicly.
-  audience: z.literal("public"),
+  // Missing audience is private for older clients; new clients send the
+  // author's explicit Public, Circle or Private choice.
+  audience: z.enum(["private", "public", "circle"]).default("private"),
+  circleId: z.string().min(1).max(120).regex(/^[A-Za-z0-9_-]+$/).optional(),
   tags: z.array(z.string().trim().min(1).max(40)).max(10).optional(),
   postType: z.enum(["post", "question", "answer"]).default("post"),
   event: z
@@ -37,7 +38,14 @@ const CreatePostSchema = z.object({
   // Accepted for backwards compatibility only. The server never trusts it;
   // the database function stamps created_at with the server transaction time.
   createdAt: z.number().int().positive().max(8_640_000_000_000_000).optional(),
-}).strict();
+}).strict().superRefine((post, context) => {
+  if (post.audience === "circle" && !post.circleId) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "Circle audience requires a Circle", path: ["circleId"] });
+  }
+  if (post.audience !== "circle" && post.circleId) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "Circle ID is only valid for Circle audience", path: ["circleId"] });
+  }
+});
 
 async function requireSharedPosts(_req: Request, res: Response, next: NextFunction) {
   res.setHeader("Cache-Control", "no-store");
@@ -111,9 +119,11 @@ router.post("/posts", (_req, res, next) => { res.setHeader("Cache-Control", "no-
     tags: normalizedTags,
     postType: input.postType,
     event: input.event ?? null,
+    audience: input.audience,
+    circleId: input.circleId ?? null,
   })).digest("hex");
   try {
-    const saved = await supabase.rpc<Record<string, unknown>>("create_public_post_idempotent_v1", {
+    const saved = await supabase.rpc<Record<string, unknown>>("create_post_with_audience_idempotent_v1", {
       p_post_id: input.id,
       p_user_id: req.mappedUserId!,
       p_topic_id: input.topicId,
@@ -121,6 +131,8 @@ router.post("/posts", (_req, res, next) => { res.setHeader("Cache-Control", "no-
       p_tags: normalizedTags,
       p_post_type: input.postType,
       p_event: input.event ?? null,
+      p_visibility: input.audience,
+      p_community_id: input.circleId ?? null,
       p_fingerprint: fingerprint,
     });
     if (!saved || saved.id !== input.id || saved.user_id !== req.mappedUserId ||
@@ -134,6 +146,8 @@ router.post("/posts", (_req, res, next) => { res.setHeader("Cache-Control", "no-
         id: saved.id,
         userId: saved.user_id,
         topicId: saved.topic_id,
+        audience: saved.visibility,
+        circleId: saved.community_id ?? null,
         content: saved.content,
         tags: saved.tags ?? [],
         postType: saved.post_type,
@@ -149,8 +163,19 @@ router.post("/posts", (_req, res, next) => { res.setHeader("Cache-Control", "no-
     });
   } catch (error) {
     if (error instanceof SupabaseError) {
-      if (error.status === 409) {
+      const pgCode = typeof error.body === "object" && error.body !== null && "code" in error.body
+        ? String((error.body as { code?: unknown }).code ?? "")
+        : "";
+      if (error.status === 409 || pgCode === "23505") {
         res.status(409).json({ error: "Post ID is already used by a different post", code: "POST_ID_CONFLICT" });
+        return;
+      }
+      if (pgCode === "42501") {
+        res.status(403).json({ error: "The selected audience is not available to this account", code: "POST_AUDIENCE_FORBIDDEN" });
+        return;
+      }
+      if (pgCode === "22023") {
+        res.status(400).json({ error: "Invalid post audience or content", code: "POST_INVALID" });
         return;
       }
       res.status(502).json({ error: "Could not create post" });
