@@ -121,4 +121,16 @@ describe("server-side TSRG v1 baseline", () => {
       vote("missing-post", "voter", "agree"),
     ], new Set(), now)).toThrow();
   });
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, -1])(
+    "rejects malformed coordination-damping expiry timestamps (%s)",
+    (invalidExpiry) => {
+      expect(() => rankLiveTsrgWindow([
+        candidate("bad-brigade-expiry", { brigadeUntil: invalidExpiry }),
+      ], [], new Set(), now)).toThrow("Invalid TSRG candidate");
+      expect(() => rankLiveTsrgWindow([
+        candidate("bad-ring-expiry", { ringUntil: invalidExpiry }),
+      ], [], new Set(), now)).toThrow("Invalid TSRG candidate");
+    },
+  );
+
 });
