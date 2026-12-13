@@ -36,8 +36,8 @@ The inventory does not prove that equivalent functionality exists under another 
 
 - Both projects reported no critical security findings at the time of the check.
 - Primary has one Auth warning: leaked-password protection is disabled. This is an Auth Dashboard setting; the connected Supabase tools do not expose a supported in-chat control for it.
-- Primary reports 31 RLS initialization-plan performance warnings, 9 multiple-permissive-policy warnings, 3 unindexed foreign keys and 88 unused indexes. These are performance review items, not permission to rewrite policies or drop indexes without workload and policy review.
-- Staging reports 34 RLS-enabled tables with no policies. A separate effective-grant query found no anon/authenticated DML grants on those tables; service-role access remains server-side. Staging also reports 3 unindexed foreign keys and 44 unused indexes.
+- Primary initially reported 31 RLS initialization-plan warnings, 9 multiple-permissive-policy warnings and 3 unindexed foreign keys. Forward-only migrations `optimize_auth_rls_initplans` and `index_missing_fk_columns` were applied to both projects. Re-query confirms zero direct `auth.uid()` RLS expressions and zero unindexed foreign-key warnings on both projects.
+- Primary now reports 9 multiple-permissive-policy warnings and 88 unused indexes. Staging reports zero performance warnings and 44 unused indexes. Multiple permissive policies need semantic consolidation review; unused indexes should not be dropped based on zero-traffic/test-only statistics.
 - Primary's `app_admins` table had RLS enabled but no policies while stale DML grants remained for anon and authenticated. Migration `revoke_app_admins_browser_grants` was applied to both projects (a no-op on staging because the table is absent). Follow-up privilege verification on primary confirms anon/authenticated DML is false and service_role retains its existing access.
 
 ## Release consequences
