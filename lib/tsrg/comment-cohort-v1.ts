@@ -254,4 +254,74 @@ export function scoreCommentCohorts(
     duplicateVoters,
     selfVotes,
   });
+
+export interface CommentCohortReceptionWeights {
+  readonly sameSideUpvote: number;
+  readonly sameSideDownvote: number;
+  readonly crossSideUpvote: number;
+  readonly crossSideDownvote: number;
+}
+
+export interface CommentCohortReceptionScore {
+  /** Bounded [-1, 1] reception heuristic; not truth, expertise or abuse. */
+  readonly score: number | null;
+  readonly supportMass: number;
+  readonly oppositionMass: number;
+  readonly evidenceMass: number;
+}
+
+/**
+ * Derive an optional reception heuristic from the raw cohort matrix.
+ *
+ * The policy must explicitly weight same-side downvotes more than cross-side
+ * downvotes. This encodes the product distinction between an author's own
+ * discussion cohort identifying a weak contribution and disagreement from an
+ * opposing cohort. No default coefficients are invented here; callers must
+ * supply calibrated weights. This remains offline-only until exposure,
+ * authorization, subgroup and manipulation validation are complete.
+ */
+export function scoreCommentCohortReception(
+  cohorts: CommentCohortSignals,
+  weights: CommentCohortReceptionWeights,
+): CommentCohortReceptionScore {
+  if (!cohorts || typeof cohorts !== "object" || Array.isArray(cohorts)) {
+    throw new RangeError("Invalid comment cohort signals");
+  }
+  for (const [name, value] of Object.entries(weights)) {
+    if (!Number.isFinite(value) || value < 0 || value > 10) {
+      throw new RangeError(`Invalid comment cohort weight: ${name}`);
+    }
+  }
+  if (
+    weights.sameSideDownvote <= weights.crossSideDownvote ||
+    Object.keys(weights).length !== 4
+  ) {
+    throw new RangeError("Same-side downvotes must weigh more than cross-side downvotes");
+  }
+
+  const counts = [
+    cohorts.rawSameSideUpvotes,
+    cohorts.rawSameSideDownvotes,
+    cohorts.rawCrossSideUpvotes,
+    cohorts.rawCrossSideDownvotes,
+  ];
+  if (counts.some(value => !Number.isSafeInteger(value) || value < 0)) {
+    throw new RangeError("Invalid comment cohort counts");
+  }
+
+  const supportMass =
+    cohorts.rawSameSideUpvotes * weights.sameSideUpvote +
+    cohorts.rawCrossSideUpvotes * weights.crossSideUpvote;
+  const oppositionMass =
+    cohorts.rawSameSideDownvotes * weights.sameSideDownvote +
+    cohorts.rawCrossSideDownvotes * weights.crossSideDownvote;
+  const evidenceMass = supportMass + oppositionMass;
+  return Object.freeze({
+    score: evidenceMass === 0 ? null : (supportMass - oppositionMass) / evidenceMass,
+    supportMass,
+    oppositionMass,
+    evidenceMass,
+  });
+}
+
 }
