@@ -32,6 +32,14 @@ The following selected objects were absent from both inspected public schemas:
 
 The inventory does not prove that equivalent functionality exists under another object name or schema; a complete catalog and route-writer audit remains required.
 
+## Security and performance advisor follow-up
+
+- Both projects reported no critical security findings at the time of the check.
+- Primary has one Auth warning: leaked-password protection is disabled. This is an Auth Dashboard setting; the connected Supabase tools do not expose a supported in-chat control for it.
+- Primary reports 31 RLS initialization-plan performance warnings, 9 multiple-permissive-policy warnings, 3 unindexed foreign keys and 88 unused indexes. These are performance review items, not permission to rewrite policies or drop indexes without workload and policy review.
+- Staging reports 34 RLS-enabled tables with no policies. A separate effective-grant query found no anon/authenticated DML grants on those tables; service-role access remains server-side. Staging also reports 3 unindexed foreign keys and 44 unused indexes.
+- Primary's `app_admins` table had RLS enabled but no policies while stale DML grants remained for anon and authenticated. Migration `revoke_app_admins_browser_grants` was applied to both projects (a no-op on staging because the table is absent). Follow-up privilege verification on primary confirms anon/authenticated DML is false and service_role retains its existing access.
+
 ## Release consequences
 
 1. **Shared feed and TSRG remain disabled.** A service-role feed read bypasses RLS. Neither database has the required audience/visibility, Circle association, bilateral-block and moderation model. The source-owned shared-feed and TSRG release gates must remain false.
