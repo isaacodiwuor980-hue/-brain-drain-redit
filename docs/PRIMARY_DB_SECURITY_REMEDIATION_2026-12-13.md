@@ -20,7 +20,7 @@ No application data rows were selected or changed. No user content, credentials,
 | Staging | 20261213121546 | move_policy_helpers_to_private_schema |
 | Staging | 20261213121705 | move_pg_trgm_to_extensions |
 
-Repository counterparts are `0067_revoke_legacy_security_definer_execute.sql`, `0068_move_policy_helpers_to_private_schema.sql`, and `0069_move_pg_trgm_to_extensions.sql`. The database migration runner assigns timestamped ledger versions; the repository uses the existing monotonically increasing numeric filename convention. Do not repair or rewrite the live migration ledger by hand.
+Repository counterparts use the exact primary ledger versions: `20261213121445_revoke_legacy_security_definer_execute.sql`, `20261213121553_move_policy_helpers_to_private_schema.sql`, and `20261213121710_move_pg_trgm_to_extensions.sql`. The direct-content-access migration is `20261213122237_restrict_direct_content_table_access.sql`. Staging has same-name entries with slightly different generated timestamps; do not repair or rewrite either live ledger by hand.
 
 ## Verified primary results
 
