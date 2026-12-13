@@ -87,6 +87,30 @@ describe("complete local migration chain (no vector)", () => {
         [viewer],
       )).rows.map(row => row.id);
 
+      const createPostRpc = (
+        id: string,
+        visibility: string,
+        communityId: string | null,
+        fingerprint: string,
+      ) => db.query(
+        "SELECT public.create_post_with_audience_idempotent_v1($1::text,$2::uuid,$3::text,$4::text,$5::text[],$6::text,$7::jsonb,$8::text,$9::text,$10::text) AS saved",
+        [id, legacyOwner, "general", `created via ${visibility}`, [], "post", null, visibility, communityId, fingerprint],
+      );
+
+      const privateRpc = await createPostRpc("private-rpc-check", "private", null, "a".repeat(64));
+      expect(privateRpc.rows[0].saved).toMatchObject({ visibility: "private", community_id: null, replayed: false });
+      expect((await db.query("SELECT status FROM public.post_moderation_state WHERE post_id='private-rpc-check'")).rows).toEqual([{ status: "pending" }]);
+      const privateReplay = await createPostRpc("private-rpc-check", "private", null, "a".repeat(64));
+      expect(privateReplay.rows[0].saved.replayed).toBe(true);
+      await expect(createPostRpc("private-rpc-check", "public", null, "b".repeat(64))).rejects.toThrow();
+
+      const publicRpc = await createPostRpc("public-rpc-check", "public", null, "b".repeat(64));
+      expect(publicRpc.rows[0].saved).toMatchObject({ visibility: "public", community_id: null, replayed: false });
+      expect((await db.query("SELECT status FROM public.post_moderation_state WHERE post_id='public-rpc-check'")).rows).toEqual([{ status: "pending" }]);
+
+      await db.query("INSERT INTO public.communities(id, name) VALUES ('circle-check', 'Circle Check')");
+      await expect(createPostRpc("circle-rpc-check", "circle", "circle-check", "c".repeat(64))).rejects.toThrow();
+
       await db.query(
         `INSERT INTO public.tsrg_domain_evidence_events(
           user_id, domain_key, event_type, source_id, source_version, evidence_digest,
@@ -233,7 +257,10 @@ describe("complete local migration chain (no vector)", () => {
       expect(await candidateIds(secondUser)).toEqual([]);
       await db.query("DELETE FROM public.user_blocks WHERE blocker_id=$1 AND blocked_id=$2", [secondUser, legacyOwner]);
 
-      await db.query("INSERT INTO public.communities(id, name) VALUES ('circle-check', 'Circle Check')");
+      await db.query("INSERT INTO public.community_members(community_id, user_id) VALUES ('circle-check', $1)", [legacyOwner]);
+      const circleRpc = await createPostRpc("circle-rpc-check", "circle", "circle-check", "c".repeat(64));
+      expect(circleRpc.rows[0].saved).toMatchObject({ visibility: "circle", community_id: "circle-check", replayed: false });
+      await db.query("UPDATE public.post_moderation_state SET status='visible' WHERE post_id='circle-rpc-check'");
       await db.query("INSERT INTO public.community_members(community_id, user_id) VALUES ('circle-check', $1)", [secondUser]);
       await db.query(
         "INSERT INTO public.posts(id, user_id, topic_id, content, visibility, community_id) VALUES ('circle-visible-check', $1, 'general', 'circle only', 'circle', 'circle-check')",
