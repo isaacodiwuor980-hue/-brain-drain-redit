@@ -21,7 +21,8 @@ In an approved isolated destination, have an authorized operator verify schema, 
 - Parses the connection URL into libpq environment settings and a temporary mode-600 `.pgpass` file, rather than passing the URL/password in `pg_dump` arguments.
 - Uses PostgreSQL custom format and runs `pg_restore --list` to check archive readability before encryption.
 - Writes mode-600 encrypted archives and does not automatically prune older backups.
-- Its automated test uses mocked `pg_dump`, `pg_restore` and `age` binaries. This verifies script behavior, **not** a real database dump, key custody, or a successful restore.
+- Its unit test uses mocked `pg_dump`, `pg_restore` and `age` binaries to verify argument safety, encryption enforcement and file permissions.
+- CI now also runs `scripts/test/backup-restore-postgres.sh` against a disposable PostgreSQL 16 service: it generates a temporary age key, creates an encrypted custom-format dump, decrypts it into an isolated restore database and checks a synthetic row round-trip. This validates the repository backup script against a real disposable PostgreSQL instance, not the connected Supabase projects or their Auth, Storage, Edge Functions, settings or secrets. It does not prove production key custody or full-project recovery.
 
 This remains only one component of recovery. It does not back up Supabase Storage objects, Firebase Auth/Firestore, Edge Functions, project settings, secrets or deployment configuration. No live database backup or restore has been performed. Do not run against production until an operator has reviewed the target URL, encryption recipient/key custody, secure destination, retention, and a separate isolated restore plan. Never put the connection URL or private age identity in chat.
 
