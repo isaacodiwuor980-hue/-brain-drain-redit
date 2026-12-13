@@ -71,8 +71,8 @@ describe("complete local migration chain (no vector)", () => {
       );
       expect((await db.query("SELECT visibility FROM public.posts WHERE id='new-private-check'")).rows).toEqual([{ visibility: "private" }]);
       expect((await db.query(
-        "SELECT relrowsecurity FROM pg_class WHERE oid IN ('public.user_blocks'::regclass, 'public.tsrg_feed_snapshots'::regclass, 'public.tsrg_feed_snapshot_items'::regclass, 'public.post_moderation_state'::regclass) ORDER BY relname",
-      )).rows).toEqual([{ relrowsecurity: true }, { relrowsecurity: true }, { relrowsecurity: true }, { relrowsecurity: true }]);
+        "SELECT relrowsecurity FROM pg_class WHERE oid IN ('public.user_blocks'::regclass, 'public.tsrg_feed_snapshots'::regclass, 'public.tsrg_feed_snapshot_items'::regclass, 'public.post_moderation_state'::regclass, 'public.tsrg_domain_evidence_events'::regclass) ORDER BY relname",
+      )).rows).toEqual([{ relrowsecurity: true }, { relrowsecurity: true }, { relrowsecurity: true }, { relrowsecurity: true }, { relrowsecurity: true }]);
       expect((await db.query(
         "SELECT has_table_privilege('anon', 'public.tsrg_feed_snapshots', 'SELECT') AS anon_can_read, has_table_privilege('authenticated', 'public.tsrg_feed_snapshots', 'SELECT') AS authenticated_can_read",
       )).rows).toEqual([{ anon_can_read: false, authenticated_can_read: false }]);
@@ -86,6 +86,81 @@ describe("complete local migration chain (no vector)", () => {
         "SELECT id FROM public.get_tsrg_feed_candidates_v1($1::uuid, NULL::text, NULL::timestamptz, NULL::text, 200) ORDER BY id",
         [viewer],
       )).rows.map(row => row.id);
+
+      await db.query(
+        `INSERT INTO public.tsrg_domain_evidence_events(
+          user_id, domain_key, event_type, source_id, source_version, evidence_digest,
+          verification_method, prediction_probability, resolved_outcome, resolved_at, idempotency_key
+        )
+        SELECT $1, 'math', 'prediction_resolved', 'prediction-' || n::text, 'rubric-v1',
+          repeat('a', 64), 'external_outcome', 0.9, 1, now(), gen_random_uuid()
+        FROM generate_series(1, 20) AS n`,
+        [secondUser],
+      );
+      await db.query(
+        `INSERT INTO public.tsrg_domain_evidence_events(
+          user_id, domain_key, event_type, source_id, source_version, evidence_digest,
+          verification_method, prediction_probability, resolved_outcome, resolved_at, idempotency_key
+        )
+        VALUES ($1, 'physics', 'prediction_resolved', 'physics-prediction-1', 'rubric-v1',
+          repeat('b', 64), 'external_outcome', 0.99, 1, now(), gen_random_uuid())`,
+        [secondUser],
+      );
+      await db.query(
+        `INSERT INTO public.tsrg_domain_evidence_events(
+          user_id, domain_key, event_type, source_id, source_version, evidence_digest,
+          verification_method, verified_by, rubric_version, outcome_value, idempotency_key
+        )
+        VALUES ($1, 'math', 'task_solution_verified', 'solution-1', 'rubric-v2',
+          repeat('c', 64), 'human_adjudication', $2, 'math-rubric-v2', 0.95,
+          '55555555-aaaa-4bbb-8ccc-555555555555')`,
+        [secondUser, legacyOwner],
+      );
+      await db.query(
+        `INSERT INTO public.tsrg_domain_evidence_events(
+          user_id, domain_key, event_type, source_id, source_version, evidence_digest,
+          verification_method, verified_by, resolution, idempotency_key
+        )
+        VALUES
+          ($1, 'math', 'claim_resolution', 'claim-verified', 'claim-v1', repeat('d',64), 'human_adjudication', $2, 'verified', gen_random_uuid()),
+          ($1, 'math', 'claim_resolution', 'claim-contested', 'claim-v1', repeat('e',64), 'human_adjudication', $2, 'contested_unresolved', gen_random_uuid()),
+          ($1, 'math', 'claim_resolution', 'claim-debunked', 'claim-v1', repeat('f',64), 'human_adjudication', $2, 'debunked', gen_random_uuid()),
+          ($1, 'math', 'claim_resolution', 'claim-incorrect-honest', 'claim-v1', repeat('0',64), 'human_adjudication', $2, 'incorrect_honest', gen_random_uuid()),
+          ($1, 'math', 'correction_accepted', 'correction-1', 'correction-v1', repeat('1',64), 'artifact_verified', NULL, NULL, gen_random_uuid())`,
+        [secondUser, legacyOwner],
+      );
+      const mathSummary = (await db.query(
+        "SELECT resolved_prediction_count, calibrated_brier_score, verified_solution_count, verified_claim_count, debunked_claim_count, contested_claim_count, incorrect_honest_claim_count, accepted_correction_count FROM private.tsrg_domain_expertise_v1 WHERE user_id=$1 AND domain_key='math'",
+        [secondUser],
+      )).rows[0];
+      expect(mathSummary).toEqual({
+        resolved_prediction_count: 20,
+        calibrated_brier_score: 0.01,
+        verified_solution_count: 1,
+        verified_claim_count: 1,
+        debunked_claim_count: 1,
+        contested_claim_count: 1,
+        incorrect_honest_claim_count: 1,
+        accepted_correction_count: 1,
+      });
+      const physicsSummary = (await db.query(
+        "SELECT resolved_prediction_count, calibrated_brier_score FROM private.tsrg_domain_expertise_v1 WHERE user_id=$1 AND domain_key='physics'",
+        [secondUser],
+      )).rows[0];
+      expect(physicsSummary).toEqual({ resolved_prediction_count: 1, calibrated_brier_score: null });
+      expect((await db.query(
+        "SELECT has_table_privilege('service_role', 'public.tsrg_domain_evidence_events', 'UPDATE') AS service_can_rewrite, has_table_privilege('anon', 'public.tsrg_domain_evidence_events', 'SELECT') AS anon_can_read",
+      )).rows).toEqual([{ service_can_rewrite: false, anon_can_read: false }]);
+      await expect(db.query(
+        `INSERT INTO public.tsrg_domain_evidence_events(
+          user_id, domain_key, event_type, source_id, source_version, evidence_digest,
+          verification_method, verified_by, rubric_version, outcome_value, idempotency_key
+        )
+        VALUES ($1, 'math', 'task_solution_verified', 'duplicate-solution', 'rubric-v2',
+          repeat('c', 64), 'human_adjudication', $2, 'math-rubric-v2', 0.95,
+          '55555555-aaaa-4bbb-8ccc-555555555555')`,
+        [secondUser, legacyOwner],
+      )).rejects.toThrow();
 
       await db.query(
         "INSERT INTO public.posts(id, user_id, topic_id, content, visibility) VALUES ('public-visible-check', $1, 'general', 'public after moderation', 'public')",
