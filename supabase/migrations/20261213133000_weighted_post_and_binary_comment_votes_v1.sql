@@ -1192,7 +1192,7 @@ GRANT EXECUTE ON FUNCTION public.toggle_post_comment_pin(uuid,text) TO service_r
 -- existing operation receipts and target-type table constraints so historical
 -- comment-target rows are not deleted or rewritten. The application API already
 -- rejects weighted comment requests before reaching these RPCs.
-
+BEGIN;
 CREATE SCHEMA IF NOT EXISTS tsrg_private;
 REVOKE ALL ON SCHEMA tsrg_private FROM PUBLIC, anon, authenticated, service_role;
 
@@ -1227,16 +1227,17 @@ DECLARE
   v_source text;
   v_post_id text;
 BEGIN
-  IF NOT tsrg_private.weighted_post_vote_release_approved() THEN
-    RAISE EXCEPTION 'Weighted post voting is not approved for release'
-      USING ERRCODE = '42501';
-  END IF;
   IF p_user_id IS NULL
      OR p_target_type IS NULL
      OR p_target_type IS DISTINCT FROM 'post'
      OR p_target_id IS NULL
      OR p_target_id !~ '^[A-Za-z0-9_-]{1,120}$' THEN
     RAISE EXCEPTION 'Invalid vote target' USING ERRCODE = '22023';
+  END IF;
+
+  IF NOT tsrg_private.weighted_post_vote_release_approved() THEN
+    RAISE EXCEPTION 'Weighted post voting is not approved for release'
+      USING ERRCODE = '42501';
   END IF;
 
   SELECT id INTO v_post_id FROM public.posts WHERE id = p_target_id;
@@ -1342,6 +1343,11 @@ BEGIN
     END IF;
   ELSE
     RAISE EXCEPTION 'Invalid vote direction' USING ERRCODE = '22023';
+  END IF;
+
+  IF NOT tsrg_private.weighted_post_vote_release_approved() THEN
+    RAISE EXCEPTION 'Weighted post voting is not approved for release'
+      USING ERRCODE = '42501';
   END IF;
 
   -- Serialize reuse of one caller-scoped operation ID even if buggy clients
@@ -1486,7 +1492,6 @@ GRANT EXECUTE ON FUNCTION public.get_weighted_reaction_state(uuid, text, text)
   TO service_role;
 GRANT EXECUTE ON FUNCTION public.set_weighted_reaction_two_step(uuid, text, text, text, text, bigint, uuid)
   TO service_role;
-
 
 -- Binary comment votes with immutable position snapshots and default-off interlock.
 -- PROPOSAL ONLY — NOT A DEPLOYABLE MIGRATION.
