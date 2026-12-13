@@ -82,6 +82,11 @@ describe("complete local migration chain (no vector)", () => {
 
       const secondUser = "22222222-aaaa-4bbb-8ccc-222222222222";
       await db.query("INSERT INTO auth.users(id, email) VALUES ($1, $2)", [secondUser, "candidate-viewer@example.test"]);
+      const candidateIds = async (viewer: string | null) => (await db.query(
+        "SELECT id FROM public.get_tsrg_feed_candidates_v1($1::uuid, NULL::text, NULL::timestamptz, NULL::text, 200) ORDER BY id",
+        [viewer],
+      )).rows.map(row => row.id);
+
       await db.query(
         "INSERT INTO public.posts(id, user_id, topic_id, content, visibility) VALUES ('public-visible-check', $1, 'general', 'public after moderation', 'public')",
         [legacyOwner],
@@ -90,11 +95,6 @@ describe("complete local migration chain (no vector)", () => {
       expect(await candidateIds(null)).not.toContain("public-visible-check");
       expect(await candidateIds(legacyOwner)).toContain("public-visible-check");
       await db.query("UPDATE public.post_moderation_state SET status='visible' WHERE post_id='public-visible-check'");
-
-      const candidateIds = async (viewer: string | null) => (await db.query(
-        "SELECT id FROM public.get_tsrg_feed_candidates_v1($1::uuid, NULL::text, NULL::timestamptz, NULL::text, 200) ORDER BY id",
-        [viewer],
-      )).rows.map(row => row.id);
 
       expect(await candidateIds(null)).toEqual(["public-visible-check"]);
       expect(await candidateIds(secondUser)).toEqual(["public-visible-check"]);
