@@ -1,11 +1,12 @@
 import { api } from "../api-client";
 
-export type WeightedVoteTargetType = "post" | "comment";
+/** The weighted two-step protocol belongs to original posts only. */
+export type WeightedVoteTargetType = "post";
 export type WeightedVoteDirection = "upvote" | "downvote";
 export type WeightedVoteTier = "mouth" | "lunch" | "house" | "life";
 
 export interface WeightedVoteState {
-  targetType: WeightedVoteTargetType;
+  targetType: "post";
   targetId: string;
   revision: number;
   status: "ready" | "needs_review";
@@ -13,7 +14,7 @@ export interface WeightedVoteState {
 }
 
 export interface WeightedVoteOperation {
-  targetType: WeightedVoteTargetType;
+  targetType: "post";
   targetId: string;
   revision: number;
   direction: WeightedVoteDirection | null;
@@ -26,11 +27,11 @@ function authHeaders(token: string) {
   return { Authorization: `Bearer ${token}` };
 }
 
-function assertState(value: unknown, targetType: WeightedVoteTargetType, targetId: string): asserts value is WeightedVoteState {
+function assertState(value: unknown, targetId: string): asserts value is WeightedVoteState {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid weighted vote state");
   const row = value as Record<string, unknown>;
   if (
-    row.targetType !== targetType ||
+    row.targetType !== "post" ||
     row.targetId !== targetId ||
     typeof row.revision !== "number" ||
     !Number.isSafeInteger(row.revision) ||
@@ -50,11 +51,11 @@ function assertState(value: unknown, targetType: WeightedVoteTargetType, targetI
   }
 }
 
-function assertOperation(value: unknown, targetType: WeightedVoteTargetType, targetId: string): asserts value is WeightedVoteOperation {
+function assertOperation(value: unknown, targetId: string): asserts value is WeightedVoteOperation {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid weighted vote operation");
   const row = value as Record<string, unknown>;
   if (
-    row.targetType !== targetType ||
+    row.targetType !== "post" ||
     row.targetId !== targetId ||
     typeof row.revision !== "number" ||
     !Number.isSafeInteger(row.revision) ||
@@ -67,13 +68,12 @@ function assertOperation(value: unknown, targetType: WeightedVoteTargetType, tar
 }
 
 export async function getWeightedVoteState(
-  targetType: WeightedVoteTargetType,
-  targetId: string,
+  postId: string,
   authToken: string,
   signal?: AbortSignal,
 ): Promise<WeightedVoteState> {
   const response = await api.get<WeightedVoteState>(
-    `/api/${targetType === "post" ? "posts" : "comments"}/${encodeURIComponent(targetId)}/vote-state-v2`,
+    `/api/posts/${encodeURIComponent(postId)}/vote-state-v2`,
     {
       headers: authHeaders(authToken),
       cache: "no-store",
@@ -81,13 +81,12 @@ export async function getWeightedVoteState(
       signal,
     },
   );
-  assertState(response, targetType, targetId);
+  assertState(response, postId);
   return response;
 }
 
 export async function setWeightedVote(
-  targetType: WeightedVoteTargetType,
-  targetId: string,
+  postId: string,
   input: {
     direction: WeightedVoteDirection | null;
     tier: WeightedVoteTier | null;
@@ -97,10 +96,10 @@ export async function setWeightedVote(
   authToken: string,
 ): Promise<WeightedVoteOperation> {
   const response = await api.post<WeightedVoteOperation>(
-    `/api/${targetType === "post" ? "posts" : "comments"}/${encodeURIComponent(targetId)}/vote-state-v2`,
+    `/api/posts/${encodeURIComponent(postId)}/vote-state-v2`,
     input,
     { headers: authHeaders(authToken) },
   );
-  assertOperation(response, targetType, targetId);
+  assertOperation(response, postId);
   return response;
 }

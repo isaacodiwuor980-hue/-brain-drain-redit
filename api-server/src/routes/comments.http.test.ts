@@ -11,6 +11,11 @@ const state = vi.hoisted(() => ({
   rpc: vi.fn(),
   lookup: vi.fn(),
   mappedId: "00000000-0000-4000-8000-000000000001",
+  authEnabled: true,
+}));
+
+vi.mock("../lib/binary-comment-vote-release", () => ({
+  BINARY_COMMENT_VOTE_RELEASE_APPROVED: true,
 }));
 
 vi.mock("../lib/content-release-gates", () => ({
@@ -40,7 +45,11 @@ vi.mock("../lib/supabase", () => ({
   },
 }));
 vi.mock("../middleware/auth", () => ({
-  requireAuth(req: express.Request, _res: express.Response, next: express.NextFunction) {
+  requireAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
+    if (!state.authEnabled) {
+      res.status(401).json({ error: "Authentication required" });
+      return;
+    }
     req.auth = { uid: "00000000-0000-4000-8000-000000000002", displayName: "Supabase User", email: "person@example.test" };
     next();
   },
@@ -57,6 +66,7 @@ vi.mock("../middleware/identity-map", () => ({
   },
 }));
 
+import { SupabaseError } from "../lib/supabase";
 import router from "./comments";
 
 let server: Server;
@@ -95,6 +105,7 @@ beforeEach(() => {
   state.dbFlagEnabled = true;
   state.configured = true;
   state.mappedId = mappedUser;
+  state.authEnabled = true;
   state.lookup.mockResolvedValue(mappedUser);
   state.getOne.mockImplementation(async (table: string) => {
     if (table === "server_feature_flags") return { enabled: state.dbFlagEnabled };
@@ -298,14 +309,219 @@ describe("Supabase shared comment routes", () => {
     });
   });
 
-  it("returns no-store for comment reads and writes", async () => {
+  it("returns only the authenticated account's own binary comment-vote state", async () => {
+    state.rpc.mockResolvedValueOnce({
+      commentId: "comment-1",
+      revision: 3,
+      direction: "downvote",
+    });
+    const response = await fetch(`${baseUrl}/api/comments/comment-1/vote`, {
+      headers: { authorization: "Bearer verified-test-token" },
+    });
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body).toEqual({
+      commentId: "comment-1",
+      revision: 3,
+      direction: "downvote",
+    });
+    expect(body).not.toHaveProperty("voterParentPostPosition");
+    expect(body).not.toHaveProperty("authorPosition");
+    expect(body).not.toHaveProperty("tier");
+    expect(body).not.toHaveProperty("upvotes");
+    expect(body).not.toHaveProperty("downvotes");
+    expect(state.rpc).toHaveBeenCalledWith("get_own_binary_comment_vote", {
+      p_user_id: mappedUser,
+      p_comment_id: "comment-1",
+    });
+  });
+
+  it("writes desired binary comment state and removal with server-derived identity only", async () => {
+    state.rpc
+      .mockResolvedValueOnce({
+        commentId: "comment-1",
+        revision: 1,
+        direction: "upvote",
+        replayed: false,
+      })
+      .mockResolvedValueOnce({
+        commentId: "comment-1",
+        revision: 2,
+        direction: null,
+        replayed: false,
+      });
+
+    const operationId = "10000000-0000-4000-8000-000000000001";
+    const write = await fetch(`${baseUrl}/api/comments/comment-1/vote`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
+      body: JSON.stringify({ direction: "upvote", expectedRevision: 0, operationId }),
+    });
+    expect(write.status).toBe(200);
+    expect(await write.json()).toEqual({
+      commentId: "comment-1",
+      revision: 1,
+      direction: "upvote",
+      replayed: false,
+    });
+    expect(state.rpc).toHaveBeenLastCalledWith("set_binary_comment_vote", {
+      p_user_id: mappedUser,
+      p_comment_id: "comment-1",
+      p_desired_direction: "upvote",
+      p_expected_revision: 0,
+      p_operation_id: operationId,
+    });
+
+    const remove = await fetch(`${baseUrl}/api/comments/comment-1/vote`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
+      body: JSON.stringify({
+        direction: null,
+        expectedRevision: 1,
+        operationId: "10000000-0000-4000-8000-000000000002",
+      }),
+    });
+    expect(remove.status).toBe(200);
+    expect(await remove.json()).toMatchObject({ revision: 2, direction: null });
+    expect(state.rpc).toHaveBeenLastCalledWith("set_binary_comment_vote", {
+      p_user_id: mappedUser,
+      p_comment_id: "comment-1",
+      p_desired_direction: null,
+      p_expected_revision: 1,
+      p_operation_id: "10000000-0000-4000-8000-000000000002",
+    });
+    expect(JSON.stringify(state.rpc.mock.calls)).not.toContain("voterParentPostPosition");
+    expect(JSON.stringify(state.rpc.mock.calls)).not.toContain("tier");
+  });
+
+  it("rejects tier, voter ID and snapshot claims from the client", async () => {
+    for (const body of [
+      { direction: "upvote", expectedRevision: 0, operationId: "10000000-0000-4000-8000-000000000003", tier: "life" },
+      { direction: "upvote", expectedRevision: 0, operationId: "10000000-0000-4000-8000-000000000004", userId: "attacker" },
+      { direction: "downvote", expectedRevision: 0, operationId: "10000000-0000-4000-8000-000000000005", voterParentPostPosition: "agree" },
+    ]) {
+      const response = await fetch(`${baseUrl}/api/comments/comment-1/vote`, {
+        method: "PUT",
+        headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
+        body: JSON.stringify(body),
+      });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: "INVALID_COMMENT_VOTE" });
+    }
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it("requires authentication and rejects malformed comment vote targets", async () => {
+    state.authEnabled = false;
+    const unauthenticated = await fetch(`${baseUrl}/api/comments/comment-1/vote`);
+    expect(unauthenticated.status).toBe(401);
+    expect(state.rpc).not.toHaveBeenCalled();
+
+    state.authEnabled = true;
+    const invalid = await fetch(`${baseUrl}/api/comments/not-valid!/vote`, {
+      headers: { authorization: "Bearer verified-test-token" },
+    });
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).toMatchObject({ code: "INVALID_COMMENT_ID" });
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it("maps revision, operation, self-vote and missing-target database errors safely", async () => {
+    const sqlError = (code: string) => new SupabaseError(
+      "Database error",
+      400,
+      JSON.stringify({ code, message: "private database detail" }),
+    );
+
+    const cases = [
+      ["40001", 409, "COMMENT_VOTE_REVISION_CONFLICT"],
+      ["23505", 409, "COMMENT_VOTE_OPERATION_CONFLICT"],
+      ["P1001", 409, "COMMENT_VOTE_REMOVE_FIRST"],
+      ["42501", 403, "COMMENT_VOTE_FORBIDDEN"],
+      ["P0002", 404, "COMMENT_VOTE_TARGET_UNAVAILABLE"],
+      ["22023", 400, "INVALID_COMMENT_VOTE"],
+    ] as const;
+    for (const [code, status, responseCode] of cases) {
+      state.rpc.mockRejectedValueOnce(sqlError(code));
+      const response = await fetch(`${baseUrl}/api/comments/comment-1/vote`, {
+        method: "PUT",
+        headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
+        body: JSON.stringify({
+          direction: "upvote",
+          expectedRevision: 0,
+          operationId: "10000000-0000-4000-8000-000000000006",
+        }),
+      });
+      expect(response.status).toBe(status);
+      const body = await response.json();
+      expect(body).toMatchObject({ code: responseCode });
+      if (code === "23514") {
+        expect(body.error).toBe("Remove your current comment vote before changing direction.");
+      }
+      expect(JSON.stringify(body)).not.toContain("private database detail");
+    }
+  });
+
+  it("keeps binary comment voting behind both the deployment and database comment gates", async () => {
+    state.enabled = false;
+    const deploymentDisabled = await fetch(`${baseUrl}/api/comments/comment-1/vote`, {
+      headers: { authorization: "Bearer verified-test-token" },
+    });
+    expect(deploymentDisabled.status).toBe(404);
+    expect(state.getOne).not.toHaveBeenCalled();
+    expect(state.rpc).not.toHaveBeenCalled();
+
+    state.enabled = true;
+    state.dbFlagEnabled = false;
+    const databaseDisabled = await fetch(`${baseUrl}/api/comments/comment-1/vote`, {
+      headers: { authorization: "Bearer verified-test-token" },
+    });
+    const databaseDisabledWrite = await fetch(`${baseUrl}/api/comments/comment-1/vote`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
+      body: JSON.stringify({
+        direction: "upvote",
+        expectedRevision: 0,
+        operationId: "10000000-0000-4000-8000-000000000007",
+      }),
+    });
+    expect(databaseDisabled.status).toBe(404);
+    expect(databaseDisabledWrite.status).toBe(404);
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it("returns no-store for comment reads, creation and binary vote state", async () => {
     const response = await fetch(`${baseUrl}/api/posts/post-1/comments`);
     expect(response.headers.get("cache-control")).toBe("no-store");
     const write = await fetch(`${baseUrl}/api/posts/post-1/comments`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
       body: JSON.stringify({ id: "comment-2", parentId: null, content: "Hello" }),
     });
     expect(write.headers.get("cache-control")).toBe("no-store");
+
+    state.rpc.mockResolvedValueOnce({ commentId: "comment-1", revision: 0, direction: null });
+    const voteRead = await fetch(`${baseUrl}/api/comments/comment-1/vote`, {
+      headers: { authorization: "Bearer verified-test-token" },
+    });
+    expect(voteRead.headers.get("cache-control")).toBe("no-store");
+
+    state.rpc.mockResolvedValueOnce({
+      commentId: "comment-1",
+      revision: 1,
+      direction: "upvote",
+      replayed: false,
+    });
+    const voteWrite = await fetch(`${baseUrl}/api/comments/comment-1/vote`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
+      body: JSON.stringify({
+        direction: "upvote",
+        expectedRevision: 0,
+        operationId: "10000000-0000-4000-8000-000000000008",
+      }),
+    });
+    expect(voteWrite.headers.get("cache-control")).toBe("no-store");
   });
 });
