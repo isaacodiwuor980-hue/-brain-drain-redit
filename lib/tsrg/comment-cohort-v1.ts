@@ -288,15 +288,28 @@ export function scoreCommentCohortReception(
   if (!cohorts || typeof cohorts !== "object" || Array.isArray(cohorts)) {
     throw new RangeError("Invalid comment cohort signals");
   }
-  for (const [name, value] of Object.entries(weights)) {
+  const requiredWeights: readonly (keyof CommentCohortReceptionWeights)[] = [
+    "sameSideUpvote",
+    "sameSideDownvote",
+    "crossSideUpvote",
+    "crossSideDownvote",
+  ];
+  if (
+    !weights ||
+    typeof weights !== "object" ||
+    Array.isArray(weights) ||
+    Object.keys(weights).length !== requiredWeights.length ||
+    requiredWeights.some(key => !Object.prototype.hasOwnProperty.call(weights, key))
+  ) {
+    throw new RangeError("Invalid comment cohort weight policy");
+  }
+  for (const name of requiredWeights) {
+    const value = weights[name];
     if (!Number.isFinite(value) || value < 0 || value > 10) {
       throw new RangeError(`Invalid comment cohort weight: ${name}`);
     }
   }
-  if (
-    weights.sameSideDownvote <= weights.crossSideDownvote ||
-    Object.keys(weights).length !== 4
-  ) {
+  if (weights.sameSideDownvote <= weights.crossSideDownvote) {
     throw new RangeError("Same-side downvotes must weigh more than cross-side downvotes");
   }
 
