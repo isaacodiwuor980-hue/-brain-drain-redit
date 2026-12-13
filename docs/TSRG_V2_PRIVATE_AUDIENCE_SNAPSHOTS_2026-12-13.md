@@ -13,10 +13,12 @@
 
 ## What this branch adds
 
-1. `lib/tsrg/eligibility.ts`: pure fail-closed eligibility policy oracle and tests. It requires verified audience, moderation, account, membership and block facts. It is not itself an authorization boundary.
-2. `lib/tsrg/snapshot-allocation.ts`: deterministic whole-snapshot 70/15/10/5 allocation, largest-remainder quota rounding, first-pool deduplication and deterministic underfill redistribution.
-3. `api-server/src/lib/tsrg-cursor.ts`: HMAC-SHA256 signed, viewer-bound, expiring opaque cursor. It rejects tampering, expired tokens, malformed payloads and cross-viewer replay.
-4. `supabase/migrations/20261213170000_private_by_default_tsrg_snapshots_v1.sql`: forward-only proposal adding private-by-default audience columns, two-way block edges and server-owned persistent snapshot tables. It enables RLS and revokes direct client grants.
+1. `feed/PostCreator.tsx`, `lib/types.ts` and `lib/api/feed.ts`: explicit Private/Public/Circle audience choice; legacy/offline posts default to Private. `api-server/src/routes/posts.ts` validates Circle IDs and calls a service-role-only idempotent writer. Circle publishing requires current membership. New posts remain pending moderation.
+2. `lib/tsrg/eligibility.ts`: pure fail-closed eligibility policy oracle and tests. It is a testable policy model, not the production authorization boundary.
+3. `private.can_view_post_v1`: one database authorization predicate shared by candidate generation and every persistent snapshot page read.
+4. `lib/tsrg/snapshot-allocation.ts`: deterministic whole-snapshot 70/15/10/5 allocation, largest-remainder quota rounding, first-pool deduplication and deterministic underfill redistribution.
+5. `api-server/src/lib/tsrg-cursor.ts` and `tsrg-snapshot-store.ts`: HMAC-SHA256 signed, viewer-bound, expiring opaque cursor plus typed create/read adapter. It rejects tampering, expired tokens, malformed payloads and cross-viewer replay.
+6. `supabase/migrations/20261213170000_private_by_default_tsrg_snapshots_v1.sql`: forward-only proposal adding private-by-default audience columns, two-way block edges, pending moderation, idempotent audience-aware post creation, candidate and snapshot RPCs, evidence ledger and server-owned snapshot tables. It enables RLS and revokes direct client grants.
 5. Tests cover visibility, private-owner reads, Circle membership, both block directions, moderation fail-closed behavior, quota rounding, pool underfill, duplicate suppression, cursor tampering, expiry and viewer binding.
 
 ## Required online request path
