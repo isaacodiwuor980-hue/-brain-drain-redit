@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  scoreCommentCohortReception,
   scoreCommentCohorts,
   type CommentVoteObservation,
   type ParentPostTierSource,
