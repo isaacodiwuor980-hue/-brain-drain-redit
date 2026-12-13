@@ -34,6 +34,10 @@ Catalog checks after migration confirmed for all six tables:
 
 Supabase security advisor completed. The only remaining warning category is Auth leaked-password protection disabled.
 
+## Related Supabase Auth-only hardening
+
+A separate migration, `20261213122553_disable_legacy_firebase_identity_provisioner.sql`, moved staging's legacy Firebase identity provisioner into `private` and revoked all runtime execution grants. Primary did not contain the provisioner. The `user_identity_map` table remains for audit/history but has no privileges for anon, authenticated or service_role in either project. Active identity is the verified Supabase Auth UUID.
+
 ## Application implications
 
 - The API server's service-role reads/writes remain available. They still require explicit route-level identity, ownership, audience, block, membership and moderation authorization because service_role bypasses RLS.
