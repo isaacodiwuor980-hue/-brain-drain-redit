@@ -273,7 +273,7 @@ SELECT
 FROM public.tsrg_domain_evidence_events evidence
 GROUP BY evidence.user_id, evidence.domain_key;
 
-REVOKE ALL ON TABLE private.tsrg_domain_expertise_v1 FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE private.tsrg_domain_expertise_v1 FROM PUBLIC, anon, authenticated, service_role;
 GRANT USAGE ON SCHEMA private TO service_role;
 GRANT SELECT ON TABLE private.tsrg_domain_expertise_v1 TO service_role;
 
@@ -843,7 +843,7 @@ BEGIN
     IF table_name = 'tsrg_domain_evidence_events' THEN
       -- Supabase default privileges may already grant broad service_role DML.
       -- Explicitly revoke mutation rights before granting the append-only API.
-      EXECUTE format('REVOKE UPDATE, DELETE ON public.%I FROM service_role', table_name);
+      EXECUTE format('REVOKE ALL ON public.%I FROM service_role', table_name);
       EXECUTE format('GRANT SELECT, INSERT ON public.%I TO service_role', table_name);
     ELSE
       EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON public.%I TO service_role', table_name);
