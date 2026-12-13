@@ -1,5 +1,5 @@
 # ═══════════════════════════════════════════════════════════════════════════
-# MindSpool — docker-compose for local production-like runs
+# Brain Drain — docker-compose for local production-like runs
 # ═══════════════════════════════════════════════════════════════════════════
 # Usage:
 #   docker compose up --build

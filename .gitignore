@@ -1,8 +1,10 @@
 skills/
-# ...but always track the installed agent-skills libraries:
-!/.agents/skills/
-!/.claude/skills/
 
+# Keep the mirrored agent skill libraries in version control.
+!/.agents/
+!/.agents/skills/
+!/.claude/
+!/.claude/skills/
 node_modules/
 
 # Build output
@@ -25,10 +27,8 @@ Thumbs.db
 *.swp
 
 # Tooling output
+.cache/
 coverage/
 screenshots/
 backups/
 tool-results/
-
-# Arena runtime
-.arena/

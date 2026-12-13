@@ -1,35 +1,36 @@
-import { useState, useEffect, useRef, useMemo } from "react";
-import { Search as SearchIcon, Clock, X, BrainCircuit, Hash, User, MessageSquare, ArrowRight, Play, Eye, Sparkles } from "lucide-react";
+import { useState, useRef, useMemo } from "react";
+import { Search as SearchIcon, Clock, X, BrainCircuit, Users, MessageSquare, ArrowRight, Play, Eye } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { trackEvent } from "@/lib/analytics";
-import { idb } from "@/lib/db";
-import { Mind, Topic, Post, getPostUpvoteCount } from "@/lib/types";
-import { useLocation } from "wouter";
+import { collectLocalBrainExport } from "@/lib/brain-local-export";
+import { Brain, Post } from "@/lib/types";
+import { useLocation, useSearch } from "wouter";
 import { useToast } from "@/hooks/use-toast";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { RuntimeEngine } from "@/components/RuntimeEngine";
-import { MindDrawer } from "@/components/MindDrawer";
-import { useSkills } from "@/hooks/use-skills";
-import { useUserSearch, useFollowUser } from "@/hooks/use-discover";
+import { BrainDrawer } from "@/components/BrainDrawer";
+import { useUserSearch } from "@/hooks/use-discover";
 import { safeStorage } from "@/lib/safe-storage";
+import { deleteBrainData } from "@/lib/delete-brain";
+import { useAuth } from "@/components/auth/AuthContext";
+import { useCommunities } from "@/hooks/use-communities";
 
 export function SearchPage() {
-  // Lazy init from URL `q` param + persisted recent searches — both are
-  // sync, cheap, one-time mount reads (case b: the values won't change
-  // unless the user types/searches), so a lazy useState initializer replaces
-  // the old mount effect without changing behavior.
-  const [query, setQuery] = useState(() => {
-    try {
-      return new URLSearchParams(window.location.search).get("q") ?? "";
-    } catch {
-      return "";
-    }
-  });
+  const search = useSearch();
+  const routeQuery = useMemo(() => {
+    try { return new URLSearchParams(search).get("q") ?? ""; }
+    catch { return ""; }
+  }, [search]);
+  // Draft values are scoped to the current URL. Navigation to a new query
+  // becomes authoritative without a synchronous state update in an effect.
+  const [queryDraft, setQueryDraft] = useState<{ search: string; value: string } | null>(null);
+  const query = queryDraft?.search === search ? queryDraft.value : routeQuery;
+  const setQuery = (value: string) => setQueryDraft({ search, value });
   const [recentSearches, setRecentSearches] = useState<string[]>(() => {
-    const saved = safeStorage.getItem("mind-builder-recent-searches");
+    const saved = safeStorage.getItem("brain-builder-recent-searches");
     if (saved) {
       try {
         return JSON.parse(saved) as string[];
@@ -37,54 +38,29 @@ export function SearchPage() {
         return [];
       }
     }
-    return ["Artificial Intelligence", "React", "System Design", "Node.js"];
+    return [];
   });
   const [activeTab, setActiveTab] = useState("all");
   const inputRef = useRef<HTMLInputElement>(null);
   const [, setLocation] = useLocation();
   const { toast } = useToast();
+  const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
+  const { communities, isLoading: circlesLoading } = useCommunities();
 
   // Search Results State
-  const [minds, setMinds] = useState<Mind[]>([]);
-  const [topics, setTopics] = useState<Topic[]>([]);
-  const [posts, setPosts] = useState<Post[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
-
-  // Part 2 Task 6: Skills search (local IDB — server API is also available
-  // via /api/v1/search/skills but we search local IDB for instant results).
-  const { skills } = useSkills();
+  const [brains, setBrains] = useState<Brain[]>([]);
+  const [posts] = useState<Post[]>([]);
 
   // Phase 4 — server-side user search (fires when query is 3+ chars).
   const userSearch = useUserSearch(query);
-  const followMutation = useFollowUser();
 
   // Runtime engine / Drawer modal state
-  const [engineMind, setEngineMind] = useState<Mind | null>(null);
+  const [engineBrain, setEngineBrain] = useState<Brain | null>(null);
   const [isEngineOpen, setIsEngineOpen] = useState(false);
-  const [drawerMind, setDrawerMind] = useState<Mind | null>(null);
+  const [drawerBrain, setDrawerBrain] = useState<Brain | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   
-  useEffect(() => {
-    async function loadData() {
-      setIsLoading(true);
-      try {
-        const [allMinds, allTopics, allPosts] = await Promise.all([
-          idb.getAll<Mind>("minds"),
-          idb.getAll<Topic>("topics"),
-          idb.getAll<Post>("posts"),
-        ]);
-        setMinds(allMinds || []);
-        setTopics(allTopics || []);
-        setPosts(allPosts || []);
-      } catch (err) {
-        console.error("Failed to load search index data", err);
-      } finally {
-        setIsLoading(false);
-      }
-    }
-    loadData();
-  }, []);
-
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedQuery = query.trim();
@@ -92,7 +68,7 @@ export function SearchPage() {
     
     const updated = [trimmedQuery, ...recentSearches.filter(s => s !== trimmedQuery)].slice(0, 10);
     setRecentSearches(updated);
-    safeStorage.setItem("mind-builder-recent-searches", JSON.stringify(updated));
+    safeStorage.setItem("brain-builder-recent-searches", JSON.stringify(updated));
     void trackEvent("search_submitted", {
       query: trimmedQuery,
       queryLength: trimmedQuery.length,
@@ -103,14 +79,14 @@ export function SearchPage() {
     e.stopPropagation();
     const updated = recentSearches.filter(s => s !== search);
     setRecentSearches(updated);
-    safeStorage.setItem("mind-builder-recent-searches", JSON.stringify(updated));
+    safeStorage.setItem("brain-builder-recent-searches", JSON.stringify(updated));
   };
 
   const handleRecentClick = (search: string) => {
     setQuery(search);
     const updated = [search, ...recentSearches.filter(s => s !== search)].slice(0, 10);
     setRecentSearches(updated);
-    safeStorage.setItem("mind-builder-recent-searches", JSON.stringify(updated));
+    safeStorage.setItem("brain-builder-recent-searches", JSON.stringify(updated));
     void trackEvent("search_recent_selected", {
       query: search,
       queryLength: search.length,
@@ -118,47 +94,52 @@ export function SearchPage() {
     inputRef.current?.focus();
   };
 
-  const exportMind = (b: Mind) => {
-    idb.getAllByIndex("nodes", "mind_id", b.id).then(nodes => {
-      const exportObj = { minds: [b], nodes };
+  const exportBrain = (b: Brain) => {
+    if (!ownerId) {
+      toast({ title: "Sign in first", description: "A local Brain export requires an account owner.", variant: "destructive" });
+      return;
+    }
+    if (!window.confirm("Export this account's local Brain? Cloud data and unowned legacy records are excluded.")) return;
+    collectLocalBrainExport(b.id, ownerId).then(exportObj => {
       const blob = new Blob([JSON.stringify(exportObj, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `${(b.title || "mind").replace(/\s+/g, '-').toLowerCase()}-export.json`;
+      a.download = `${(b.title || "brain").replace(/\s+/g, '-').toLowerCase()}-export.json`;
       a.click();
       URL.revokeObjectURL(url);
     }).catch(() => {
-      toast({ title: "Export failed", description: "Could not read mind data.", variant: "destructive" });
+      toast({ title: "Export failed", description: "Could not read brain data.", variant: "destructive" });
     });
   };
 
-  const deleteMind = async (mindId: string) => {
-    await idb.delete("minds", mindId);
-    setMinds(prev => prev.filter(b => b.id !== mindId));
-    setIsDrawerOpen(false);
+  const deleteBrain = async (brainId: string) => {
+    if (!ownerId) throw new Error("Sign in or continue as a guest before deleting a Brain.");
+    const result = await deleteBrainData(brainId, ownerId);
+    setBrains(prev => prev.filter(b => b.id !== brainId));
+    return result;
   };
 
   // Filtered collections
   const q = query.trim().toLowerCase();
 
-  const matchingTopics = useMemo(() => {
+  const matchingCircles = useMemo(() => {
     if (!q) return [];
-    return topics.filter(t => 
-      t.name.toLowerCase().includes(q) || 
-      (t.description && t.description.toLowerCase().includes(q))
+    return communities.filter(circle =>
+      circle.name.toLowerCase().includes(q) ||
+      circle.description.toLowerCase().includes(q)
     );
-  }, [topics, q]);
+  }, [communities, q]);
 
-  const matchingMinds = useMemo(() => {
+  const matchingBrains = useMemo(() => {
     if (!q) return [];
-    return minds.filter(b => 
+    return brains.filter(b => 
       b.title.toLowerCase().includes(q) || 
       b.description.toLowerCase().includes(q) || 
       b.category.toLowerCase().includes(q) ||
       (b.tags && b.tags.some(t => t.toLowerCase().includes(q)))
     );
-  }, [minds, q]);
+  }, [brains, q]);
 
   const matchingPosts = useMemo(() => {
     if (!q) return [];
@@ -169,47 +150,10 @@ export function SearchPage() {
     );
   }, [posts, q]);
 
-  // Suggested people based on authors in posts or topics
-  const matchingPeople = useMemo(() => {
-    if (!q) return [];
-    const peopleMap = new Map<string, { name: string; role: string; count: number }>();
-    
-    // Static curated authors
-    const curated = [
-      { name: "Sarah Connor", role: "AI Researcher" },
-      { name: "John Smith", role: "Frontend Lead" },
-      { name: "Emma Watson", role: "Data Scientist" },
-      { name: "Alice Dev", role: "TypeScript Architect" },
-      { name: "Bob Builder", role: "Distributed Systems" }
-    ];
 
-    curated.forEach(p => {
-      if (p.name.toLowerCase().includes(q) || p.role.toLowerCase().includes(q)) {
-        peopleMap.set(p.name, { name: p.name, role: p.role, count: 5 });
-      }
-    });
 
-    posts.forEach(p => {
-      if (p.authorName && p.authorName.toLowerCase().includes(q)) {
-        if (!peopleMap.has(p.authorName)) {
-          peopleMap.set(p.authorName, { name: p.authorName, role: "Community Member", count: 1 });
-        }
-      }
-    });
-
-    return Array.from(peopleMap.values());
-  }, [posts, q]);
-
-  // Part 2 Task 6: skill search — local IDB (instant) + server API available.
-  const matchingSkills = useMemo(() => {
-    if (!q) return [];
-    return skills.filter((s) => {
-      const text = `${s.id} ${s.title} ${s.domain} ${s.make ?? ""} ${s.model ?? ""} ${s.part ?? ""} ${s.authorName} ${s.steps.map(st => st.action).join(" ")}`.toLowerCase();
-      return text.includes(q);
-    }).slice(0, 20);
-  }, [skills, q]);
-
-  const totalResults = matchingTopics.length + matchingMinds.length + matchingPosts.length + matchingPeople.length + matchingSkills.length;
+  const totalResults = matchingCircles.length + matchingBrains.length + matchingPosts.length + (userSearch.data?.length ?? 0);
+  const isLoading = circlesLoading || userSearch.isLoading;
 
   return (
     <div className="max-w-3xl mx-auto p-4 sm:p-6 min-h-screen">
@@ -220,7 +164,7 @@ export function SearchPage() {
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search minds, topics, people, and posts..." 
+            placeholder="Search brains, Circles, people, and posts..." 
             className="w-full pl-12 pr-12 py-6 text-base rounded-full bg-muted/30 border border-border/40 focus-visible:ring-1 focus-visible:ring-primary/50 focus-visible:border-primary focus-visible:bg-background transition-all"
           />
           {query && (
@@ -236,6 +180,8 @@ export function SearchPage() {
         </form>
       </div>
 
+      <p role="status" className="mt-2 text-sm text-muted-foreground">Brain and post search is temporarily unavailable while privacy is reviewed. Skill search is also paused. Existing data is retained.</p>
+
       {!query ? (
         <div className="mt-4">
           <div className="flex justify-between items-center mb-4">
@@ -247,7 +193,7 @@ export function SearchPage() {
                 className="text-xs text-muted-foreground hover:text-foreground h-7"
                 onClick={() => {
                   setRecentSearches([]);
-                  safeStorage.removeItem("mind-builder-recent-searches");
+                  safeStorage.removeItem("brain-builder-recent-searches");
                 }}
               >
                 Clear all
@@ -292,21 +238,18 @@ export function SearchPage() {
             <TabsTrigger value="all" className="rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold data-[state=active]:border-b-[3px] data-[state=active]:border-primary h-full px-5 text-sm text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
               All ({totalResults})
             </TabsTrigger>
-            <TabsTrigger value="minds" className="rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold data-[state=active]:border-b-[3px] data-[state=active]:border-primary h-full px-5 text-sm text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
-              Minds ({matchingMinds.length})
+            <TabsTrigger value="brains" className="rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold data-[state=active]:border-b-[3px] data-[state=active]:border-primary h-full px-5 text-sm text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
+              Brains ({matchingBrains.length})
             </TabsTrigger>
-            <TabsTrigger value="topics" className="rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold data-[state=active]:border-b-[3px] data-[state=active]:border-primary h-full px-5 text-sm text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
-              Topics ({matchingTopics.length})
+            <TabsTrigger value="circles" className="rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold data-[state=active]:border-b-[3px] data-[state=active]:border-primary h-full px-5 text-sm text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
+              Circles ({matchingCircles.length})
             </TabsTrigger>
             <TabsTrigger value="posts" className="rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold data-[state=active]:border-b-[3px] data-[state=active]:border-primary h-full px-5 text-sm text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
               Posts ({matchingPosts.length})
             </TabsTrigger>
-            <TabsTrigger value="people" className="rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold data-[state=active]:border-b-[3px] data-[state=active]:border-primary h-full px-5 text-sm text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
-              People ({matchingPeople.length})
-            </TabsTrigger>
             {/* Part 2 Task 6: Skills tab — searches the skill store (local IDB + server API) */}
             <TabsTrigger value="skills" className="rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold data-[state=active]:border-b-[3px] data-[state=active]:border-primary h-full px-5 text-sm text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
-              Skills ({matchingSkills.length})
+              Skills (paused)
             </TabsTrigger>
           </TabsList>
 
@@ -320,39 +263,39 @@ export function SearchPage() {
             <div className="py-4 space-y-6">
               {/* TOP / ALL VIEW */}
               <TabsContent value="all" className="space-y-6 mt-0">
-                {/* Matching Minds Section */}
-                {matchingMinds.length > 0 && (
+                {/* Matching Brains Section */}
+                {matchingBrains.length > 0 && (
                   <div className="space-y-3">
                     <div className="flex items-center justify-between">
                       <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-                        <BrainCircuit className="w-3.5 h-3.5 text-primary" /> Minds ({matchingMinds.length})
+                        <BrainCircuit className="w-3.5 h-3.5 text-primary" /> Brains ({matchingBrains.length})
                       </h3>
-                      {matchingMinds.length > 3 && (
-                        <Button variant="link" size="sm" onClick={() => setActiveTab("minds")} className="text-xs text-primary p-0 h-auto">
+                      {matchingBrains.length > 3 && (
+                        <Button variant="link" size="sm" onClick={() => setActiveTab("brains")} className="text-xs text-primary p-0 h-auto">
                           View all
                         </Button>
                       )}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {matchingMinds.slice(0, 4).map(mind => (
+                      {matchingBrains.slice(0, 4).map(brain => (
                         <div 
-                          key={mind.id}
+                          key={brain.id}
                           className="bg-card/40 border border-border/40 hover:border-border/80 rounded-2xl p-4 transition-all hover:bg-muted/20 flex flex-col justify-between group"
                         >
                           <div>
                             <div className="flex items-start justify-between gap-2 mb-2">
                               <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
-                                {mind.category}
+                                {brain.category}
                               </span>
                               <span className="text-[11px] text-muted-foreground font-mono">
-                                v{mind.version}
+                                v{brain.version}
                               </span>
                             </div>
                             <h4 className="text-base font-bold text-foreground group-hover:text-primary transition-colors line-clamp-1">
-                              {mind.title}
+                              {brain.title}
                             </h4>
                             <p className="text-xs text-muted-foreground line-clamp-2 mt-1">
-                              {mind.description}
+                              {brain.description}
                             </p>
                           </div>
                           <div className="flex items-center gap-2 mt-4 pt-3 border-t border-border/40">
@@ -361,18 +304,18 @@ export function SearchPage() {
                               variant="default"
                               className="flex-1 h-7 text-xs font-semibold rounded-full gap-1"
                               onClick={() => {
-                                setEngineMind(mind);
+                                setEngineBrain(brain);
                                 setIsEngineOpen(true);
                               }}
                             >
-                              <Play className="w-3 h-3 fill-current" /> Run Mind
+                              <Play className="w-3 h-3 fill-current" /> Run Brain
                             </Button>
                             <Button 
                               size="sm" 
                               variant="outline"
                               className="h-7 text-xs font-semibold rounded-full gap-1 border-border/60"
                               onClick={() => {
-                                setDrawerMind(mind);
+                                setDrawerBrain(brain);
                                 setIsDrawerOpen(true);
                               }}
                             >
@@ -385,22 +328,26 @@ export function SearchPage() {
                   </div>
                 )}
 
-                {/* Matching Topics Section */}
-                {matchingTopics.length > 0 && (
+                {/* Matching Circles Section */}
+                {matchingCircles.length > 0 && (
                   <div className="space-y-3">
-                    <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-                      <Hash className="w-3.5 h-3.5 text-primary" /> Topics ({matchingTopics.length})
-                    </h3>
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+                        <Users className="w-3.5 h-3.5 text-primary" /> Circles ({matchingCircles.length})
+                      </h3>
+                      <Button variant="link" size="sm" onClick={() => setActiveTab("circles")} className="text-xs text-primary p-0 h-auto">
+                        View all
+                      </Button>
+                    </div>
                     <div className="flex flex-wrap gap-2">
-                      {matchingTopics.map(topic => (
+                      {matchingCircles.slice(0, 6).map(circle => (
                         <button
-                          key={topic.id}
-                          onClick={() => setLocation(`/topics/${topic.id}`)}
+                          key={circle.id}
+                          onClick={() => setLocation(`/community?q=${encodeURIComponent(circle.name)}`)}
                           className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-muted/30 border border-border/40 hover:border-primary/40 hover:bg-muted/60 transition-all text-sm font-semibold cursor-pointer group active:scale-95"
                         >
-                          <Hash className="w-4 h-4 text-primary group-hover:scale-110 transition-transform" />
-                          <span>{topic.name}</span>
-                          <span className="text-xs text-muted-foreground font-normal">#{topic.id}</span>
+                          <Users className="w-4 h-4 text-primary group-hover:scale-110 transition-transform" />
+                          <span>{circle.name}</span>
                         </button>
                       ))}
                     </div>
@@ -441,7 +388,6 @@ export function SearchPage() {
                             {post.content}
                           </p>
                           <div className="flex items-center gap-3 text-xs text-muted-foreground pt-1">
-                            <span>▲ {getPostUpvoteCount(post)}</span>
                             <span>💬 {post.commentCount || 0}</span>
                             {post.type && <span className="uppercase text-[10px] bg-muted px-1.5 py-0.5 rounded font-mono">{post.type}</span>}
                           </div>
@@ -451,62 +397,30 @@ export function SearchPage() {
                   </div>
                 )}
 
-                {/* Matching People Section */}
-                {matchingPeople.length > 0 && (
-                  <div className="space-y-3">
-                    <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-                      <User className="w-3.5 h-3.5 text-primary" /> People ({matchingPeople.length})
-                    </h3>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {matchingPeople.map(person => (
-                        <div 
-                          key={person.name}
-                          onClick={() => setLocation(`/profile?userId=${encodeURIComponent(person.name)}`)}
-                          className="flex items-center justify-between p-3 rounded-2xl bg-card/40 border border-border/40 hover:border-border/80 hover:bg-muted/20 transition-all cursor-pointer"
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <Avatar className="w-9 h-9">
-                              <AvatarFallback className="text-xs bg-primary/10 text-primary font-bold">
-                                {(person.name || "?").slice(0, 2).toUpperCase()}
-                              </AvatarFallback>
-                            </Avatar>
-                            <div className="truncate">
-                              <h4 className="text-sm font-bold text-foreground truncate">{person.name}</h4>
-                              <p className="text-xs text-muted-foreground truncate">{person.role}</p>
-                            </div>
-                          </div>
-                          <Button size="sm" variant="ghost" className="h-7 text-xs rounded-full">
-                            View
-                          </Button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
               </TabsContent>
 
-              {/* MINDS TAB */}
-              <TabsContent value="minds" className="space-y-4 mt-0">
+              {/* BRAINS TAB */}
+              <TabsContent value="brains" className="space-y-4 mt-0">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {matchingMinds.map(mind => (
+                  {matchingBrains.map(brain => (
                     <div 
-                      key={mind.id}
+                      key={brain.id}
                       className="bg-card/40 border border-border/40 hover:border-border/80 rounded-2xl p-4 transition-all hover:bg-muted/20 flex flex-col justify-between group"
                     >
                       <div>
                         <div className="flex items-start justify-between gap-2 mb-2">
                           <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
-                            {mind.category}
+                            {brain.category}
                           </span>
                           <span className="text-[11px] text-muted-foreground font-mono">
-                            v{mind.version}
+                            v{brain.version}
                           </span>
                         </div>
                         <h4 className="text-base font-bold text-foreground group-hover:text-primary transition-colors">
-                          {mind.title}
+                          {brain.title}
                         </h4>
                         <p className="text-xs text-muted-foreground line-clamp-3 mt-1.5">
-                          {mind.description}
+                          {brain.description}
                         </p>
                       </div>
                       <div className="flex items-center gap-2 mt-4 pt-3 border-t border-border/40">
@@ -515,18 +429,18 @@ export function SearchPage() {
                           variant="default"
                           className="flex-1 h-8 text-xs font-semibold rounded-full gap-1"
                           onClick={() => {
-                            setEngineMind(mind);
+                            setEngineBrain(brain);
                             setIsEngineOpen(true);
                           }}
                         >
-                          <Play className="w-3 h-3 fill-current" /> Run Mind
+                          <Play className="w-3 h-3 fill-current" /> Run Brain
                         </Button>
                         <Button 
                           size="sm" 
                           variant="outline"
                           className="h-8 text-xs font-semibold rounded-full gap-1 border-border/60"
                           onClick={() => {
-                            setDrawerMind(mind);
+                            setDrawerBrain(brain);
                             setIsDrawerOpen(true);
                           }}
                         >
@@ -538,27 +452,30 @@ export function SearchPage() {
                 </div>
               </TabsContent>
 
-              {/* TOPICS TAB */}
-              <TabsContent value="topics" className="space-y-3 mt-0">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {matchingTopics.map(topic => (
-                    <div
-                      key={topic.id}
-                      onClick={() => setLocation(`/topics/${topic.id}`)}
-                      className="p-4 rounded-2xl bg-card/40 border border-border/40 hover:border-primary/40 hover:bg-muted/20 transition-all cursor-pointer space-y-1.5"
-                    >
-                      <div className="flex items-center justify-between">
-                        <h4 className="text-base font-bold text-foreground flex items-center gap-1.5">
-                          <Hash className="w-4 h-4 text-primary" /> {topic.name}
-                        </h4>
-                        <ArrowRight className="w-4 h-4 text-muted-foreground" />
-                      </div>
-                      <p className="text-xs text-muted-foreground line-clamp-2">
-                        {topic.description || "Explore decision minds, conversations, and contributors."}
-                      </p>
-                    </div>
-                  ))}
-                </div>
+              {/* CIRCLES TAB */}
+              <TabsContent value="circles" className="space-y-3 mt-0">
+                {matchingCircles.length === 0 ? (
+                  <p className="py-10 text-center text-sm text-muted-foreground">No matching Circles found.</p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {matchingCircles.map(circle => (
+                      <button
+                        type="button"
+                        key={circle.id}
+                        onClick={() => setLocation(`/community?q=${encodeURIComponent(circle.name)}`)}
+                        className="text-left p-4 rounded-2xl bg-card/40 border border-border/40 hover:border-primary/40 hover:bg-muted/20 transition-all cursor-pointer space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between">
+                          <h4 className="text-base font-bold text-foreground flex items-center gap-1.5">
+                            <Users className="w-4 h-4 text-primary" /> {circle.name}
+                          </h4>
+                          <ArrowRight className="w-4 h-4 text-muted-foreground" />
+                        </div>
+                        <p className="text-xs text-muted-foreground line-clamp-2">{circle.description}</p>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </TabsContent>
 
               {/* POSTS TAB */}
@@ -583,7 +500,6 @@ export function SearchPage() {
                       {post.content}
                     </p>
                     <div className="flex items-center gap-4 text-xs text-muted-foreground pt-1">
-                      <span>▲ {getPostUpvoteCount(post)} Upvotes</span>
                       <span>💬 {post.commentCount || 0} Comments</span>
                       {post.type && <span className="uppercase text-[10px] bg-muted px-2 py-0.5 rounded font-mono">{post.type}</span>}
                     </div>
@@ -602,7 +518,7 @@ export function SearchPage() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {userSearch.data.map((user) => (
                         <div key={user.id} className="flex items-center justify-between p-4 rounded-2xl bg-card/40 border border-border/40 hover:border-border/80 hover:bg-muted/20 transition-all">
-                          <div className="flex items-center gap-3 min-w-0 cursor-pointer flex-1" onClick={() => setLocation(`/profile?userId=${encodeURIComponent(user.id)}`)}>
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
                             <Avatar className="w-10 h-10">
                               <AvatarImage src={user.avatarUrl ?? undefined} alt={user.displayName} />
                               <AvatarFallback className="text-sm bg-primary/10 text-primary font-bold">
@@ -611,11 +527,12 @@ export function SearchPage() {
                             </Avatar>
                             <div className="truncate">
                               <h4 className="text-sm font-bold text-foreground truncate">{user.displayName}</h4>
-                              <p className="text-xs text-muted-foreground truncate">@{user.username} · {user.followerCount} followers</p>
+                              <p className="text-xs text-muted-foreground truncate">@{user.username}</p>
+                              <p className="text-[11px] text-muted-foreground">Public profile details are not available in this version.</p>
                             </div>
                           </div>
-                          <Button size="sm" variant="outline" className="h-8 text-xs rounded-full border-border/60 ml-2" disabled={followMutation.isPending} onClick={() => followMutation.mutate(user.id)}>
-                            Follow
+                          <Button size="sm" variant="outline" className="h-8 text-xs rounded-full border-border/60 ml-2" disabled title="Following is temporarily unavailable">
+                            Follow paused
                           </Button>
                         </div>
                       ))}
@@ -628,113 +545,41 @@ export function SearchPage() {
                   </div>
                 )}
 
-                {/* Local suggestions (from seeded posts) */}
-                {matchingPeople.length > 0 && (
-                  <div>
-                    <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">
-                      Suggested people
-                    </h4>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {matchingPeople.map(person => (
-                        <div key={person.name} onClick={() => setLocation(`/profile?userId=${encodeURIComponent(person.name)}`)} className="flex items-center justify-between p-4 rounded-2xl bg-card/40 border border-border/40 hover:border-border/80 hover:bg-muted/20 transition-all cursor-pointer">
-                          <div className="flex items-center gap-3 min-w-0">
-                            <Avatar className="w-10 h-10">
-                              <AvatarFallback className="text-sm bg-primary/10 text-primary font-bold">
-                                {(person.name || "?").slice(0, 2).toUpperCase()}
-                              </AvatarFallback>
-                            </Avatar>
-                            <div className="truncate">
-                              <h4 className="text-sm font-bold text-foreground truncate">{person.name}</h4>
-                              <p className="text-xs text-muted-foreground truncate">{person.role}</p>
-                            </div>
-                          </div>
-                          <Button size="sm" variant="outline" className="h-8 text-xs rounded-full border-border/60">
-                            Profile
-                          </Button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
 
-                {query.trim().length < 3 && matchingPeople.length === 0 && (
-                  <div className="text-center py-8 text-sm text-muted-foreground">
-                    Type at least 3 characters to search for users by username.
-                  </div>
-                )}
               </TabsContent>
 
-              {/* Part 2 Task 6: Skills tab — shows skill store results */}
               <TabsContent value="skills" className="space-y-3 mt-0">
-                {matchingSkills.length === 0 ? (
-                  <div className="py-8 text-center text-sm text-muted-foreground">
-                    No skills found. Publish skills from your mind library.
-                  </div>
-                ) : (
-                  matchingSkills.map((skill) => (
-                    <div
-                      key={skill.id}
-                      className="p-4 rounded-2xl bg-card/40 border border-border/40 hover:border-border/80 hover:bg-muted/20 transition-all"
-                    >
-                      <div className="flex items-start justify-between gap-3 mb-2">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 mb-1">
-                            <Sparkles className="w-4 h-4 text-primary shrink-0" />
-                            <h4 className="text-sm font-bold text-foreground truncate">{skill.title}</h4>
-                          </div>
-                          <p className="text-[10px] font-mono text-muted-foreground">{skill.id}</p>
-                        </div>
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
-                          skill.status === "published" ? "bg-emerald-500/15 text-emerald-600" :
-                          skill.status === "in_review" ? "bg-amber-500/15 text-amber-600" :
-                          "bg-muted text-muted-foreground"
-                        }`}>
-                          {skill.status}
-                        </span>
-                      </div>
-                      <p className="text-xs text-muted-foreground mb-2">
-                        By {skill.authorName}{skill.authorYearsExperience ? ` · ${skill.authorYearsExperience}y exp` : ""}
-                      </p>
-                      {skill.steps.length > 0 && (
-                        <div className="space-y-1 mt-2 pt-2 border-t border-border/30">
-                          <p className="text-[10px] font-mono uppercase text-muted-foreground">Step 1:</p>
-                          <p className="text-xs text-foreground/80">{skill.steps[0].action}</p>
-                          {skill.steps[0].tool && (
-                            <p className="text-[10px] text-muted-foreground">Tool: {skill.steps[0].tool}</p>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  ))
-                )}
+                <p role="status" className="py-8 text-center text-sm text-muted-foreground">
+                  Skill search is paused until account ownership and public visibility can be verified.
+                </p>
               </TabsContent>
             </div>
           )}
         </Tabs>
       )}
 
-      {/* Runtime Engine Modal for running matching minds directly from search */}
-      {engineMind && (
+      {/* Runtime Engine Modal for running matching brains directly from search */}
+      {engineBrain && (
         <RuntimeEngine 
-          mind={engineMind}
+          brain={engineBrain}
           isOpen={isEngineOpen}
           onClose={() => setIsEngineOpen(false)}
         />
       )}
 
-      {/* Mind Drawer for inspecting nodes/structure */}
-      {drawerMind && (
-        <MindDrawer 
-          mind={drawerMind}
+      {/* Brain Drawer for inspecting nodes/structure */}
+      {drawerBrain && (
+        <BrainDrawer 
+          brain={drawerBrain}
           isOpen={isDrawerOpen}
           onClose={() => setIsDrawerOpen(false)}
           onLaunch={(b) => {
             setIsDrawerOpen(false);
-            setEngineMind(b);
+            setEngineBrain(b);
             setIsEngineOpen(true);
           }}
-          onDelete={deleteMind}
-          onExport={exportMind}
+          onDelete={deleteBrain}
+          onExport={exportBrain}
         />
       )}
     </div>

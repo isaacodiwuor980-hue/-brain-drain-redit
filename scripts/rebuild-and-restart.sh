@@ -1,5 +1,5 @@
 #!/bin/bash
-cd /home/z/my-project/MindSpool-latest-
+cd /home/z/my-project/BRAIN-DRAIN-latest-
 
 # REBUILD + RESTART: Use this after making code changes.
 # 1. Kill the production server

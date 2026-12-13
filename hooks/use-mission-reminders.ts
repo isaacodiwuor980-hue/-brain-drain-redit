@@ -1,69 +1,73 @@
 import { useCallback, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useAuth } from "@/components/auth/AuthContext";
 import { idb } from "@/lib/db";
-import { getAnalyticsEvents, trackEvent } from "@/lib/analytics";
-import { rankMissionReminders } from "@/lib/recommendations";
-import { Mission } from "@/lib/types";
+import { trackEvent } from "@/lib/analytics";
+import type { Mission } from "@/lib/types";
 import { useToast } from "@/hooks/use-toast";
 import { useVisibleInterval } from "@/hooks/use-visible-interval";
 
 export function useMissionReminders() {
   const { toast } = useToast();
+  const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
 
   const { data: missions = [] } = useQuery({
-    queryKey: ["missions"],
+    queryKey: ["missions", ownerId ?? "signed-out"],
     queryFn: async () => {
-      const allMissions = await idb.getAll<Mission>("missions");
-      return allMissions;
-    }
+      if (!ownerId) return [];
+      const allMissions = await idb.getAllStrict<Mission>("missions");
+      return allMissions.filter((mission) => mission.localOwnerId === ownerId);
+    },
   });
 
   const checkReminders = useCallback(async () => {
-    if (!missions.length) return;
-
-    const rankedActiveMissions = rankMissionReminders(missions, await getAnalyticsEvents());
+    if (!ownerId || missions.length === 0) return;
     const now = Date.now();
-    const REVIEW_INTERVAL = 4 * 60 * 60 * 1000;
+    const reviewInterval = 4 * 60 * 60 * 1000;
+    const active = missions
+      .filter((mission) => mission.status === "active")
+      .sort((a, b) => {
+        const aTarget = a.targetDate ?? Number.MAX_SAFE_INTEGER;
+        const bTarget = b.targetDate ?? Number.MAX_SAFE_INTEGER;
+        return aTarget - bTarget || b.progress - a.progress;
+      });
 
-    for (const mission of rankedActiveMissions.slice(0, 2)) {
+    for (const mission of active.slice(0, 2)) {
+      const key = "mission_notified_" + ownerId + "_" + mission.id;
       let lastNotified: string | null;
       try {
-        lastNotified = localStorage.getItem(`mission_notified_${mission.id}`);
+        lastNotified = localStorage.getItem(key);
       } catch {
         lastNotified = null;
       }
+      const parsed = lastNotified === null ? Number.NaN : Number(lastNotified);
+      const alreadyNotified = Number.isFinite(parsed) && now - parsed <= reviewInterval;
+      if (alreadyNotified) continue;
 
-      const alreadyNotified = lastNotified !== null && (now - parseInt(lastNotified, 10) <= REVIEW_INTERVAL);
-      if (!lastNotified || !alreadyNotified) {
-        toast({
-          title: `Review Period: ${mission.title}`,
-          description: "Consistent progress builds pathways. Time for your review!",
-          duration: 8000,
-        });
-        try {
-          localStorage.setItem(`mission_notified_${mission.id}`, now.toString());
-        } catch {
-          // Ignore — best-effort throttle.
-        }
-        void trackEvent("mission_reminder", {
-          missionId: mission.id,
-          category: mission.category,
-          progress: mission.progress,
-          hasTargetDate: Boolean(mission.targetDate),
-        });
-        break;
+      toast({
+        title: "Review period: " + mission.title,
+        description: "Your local pathway has an active mission ready for review.",
+        duration: 8000,
+      });
+      try {
+        localStorage.setItem(key, String(now));
+      } catch {
+        // Best-effort throttle; no data is lost if browser storage is blocked.
       }
+      void trackEvent("mission_reminder", {
+        missionId: mission.id,
+        category: mission.category,
+        progress: mission.progress,
+        hasTargetDate: Boolean(mission.targetDate),
+      }).catch(() => undefined);
+      break;
     }
-  }, [missions, toast]);
+  }, [missions, ownerId, toast]);
 
-  // Check immediately on mount/data load.
   useEffect(() => {
     void checkReminders();
   }, [checkReminders]);
 
-  // Then check periodically — but ONLY when the tab is visible.
-  // useVisibleInterval pauses when the user switches away, saving
-  // battery on mobile. The old code used a raw setInterval that ran
-  // every 10 minutes even in a background tab, keeping the CPU awake.
   useVisibleInterval(() => void checkReminders(), 10 * 60 * 1000);
 }

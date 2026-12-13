@@ -1,0 +1,1524 @@
+import { useState, useEffect, useRef } from "react";
+import { Brain, Node } from "@/lib/types";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Network, Play, Link2, Activity, GitCommit, Target, MessageSquare, GitBranch, GitPullRequest, GitMerge, FileArchive, BrainCircuit, Star, ChevronDown, Plus, Tag as TagIcon, Code, Download, Laptop, MoreHorizontal, Settings } from "lucide-react";
+import { idb } from "@/lib/db";
+import { loadBrainData } from "@/lib/load-brain-data";
+import { getBrainSyncState, saveBrainSnapshot } from "@/lib/api/brains";
+import { isBrainCollaborationAvailable } from "@/lib/brain-collaboration-release";
+import { getLocalBrainStatusLabel, getLocalBrainStatusChangeCopy } from "@/lib/brain-local-status";
+import { getVerifiedAuthToken } from "@/lib/verified-auth-token";
+import type { BrainDeletionResult } from "@/lib/delete-brain";
+import { triggerHaptic } from "@/lib/device";
+import { trackEvent } from "@/lib/analytics";
+import { format } from "date-fns";
+import { SHARE_URL_WARN_LENGTH } from "@/lib/share-link";
+import { preparePortableBrainShare } from "@/lib/prepare-brain-share";
+import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/components/auth/AuthContext";
+import { useBrainRepo } from "@/hooks/use-brain-repo";
+import { BrainChatRuntime } from "./runtime/BrainChatRuntime";
+import { BranchManagerSidebar } from "./BranchManagerSidebar";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator, DropdownMenuLabel } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SelectGroup } from "@/components/ui/select";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
+import { SkillExtractModal, type ExtractMode } from "./SkillExtractModal";
+import { Sparkles, Rocket, Users, UserPlus, ShieldCheck, RefreshCw } from "lucide-react";
+import {
+  brainCollaborationApi,
+  expertsApi,
+  type BrainAccessGrant,
+  type BrainAccessPermission,
+  type BrainChangeRequest,
+  type BrainChangeRequestDetail,
+  type ExpertPublic,
+} from "@/lib/api/community";
+
+function BrainCollaborationPanel({ brainId }: { brainId: string }) {
+  const [experts, setExperts] = useState<ExpertPublic[]>([]);
+  const [grants, setGrants] = useState<BrainAccessGrant[]>([]);
+  const [selectedExpertId, setSelectedExpertId] = useState("");
+  const [selectedPermission, setSelectedPermission] = useState<BrainAccessPermission>("view");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [grantServiceReady, setGrantServiceReady] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [grantError, setGrantError] = useState<string | null>(null);
+  const [changeRequests, setChangeRequests] = useState<BrainChangeRequest[]>([]);
+  const [changeRequestServiceReady, setChangeRequestServiceReady] = useState(false);
+  const brainCollaborationReady = isBrainCollaborationAvailable(grantServiceReady, changeRequestServiceReady, loading);
+  const [selectedChangeRequestId, setSelectedChangeRequestId] = useState("");
+  const [selectedChangeRequest, setSelectedChangeRequest] = useState<BrainChangeRequestDetail | null>(null);
+  const [reviewNote, setReviewNote] = useState("");
+  const [reviewNodeId, setReviewNodeId] = useState("");
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const { toast } = useToast();
+  const { user } = useAuth();
+  const [cloudSaving, setCloudSaving] = useState(false);
+  const [cloudSaveError, setCloudSaveError] = useState<string | null>(null);
+  const [cloudSaveStatus, setCloudSaveStatus] = useState<string | null>(null);
+
+  const saveOwnerBrainSnapshot = async () => {
+    const ownerId = user?.uid ?? user?.id ?? null;
+    if (!ownerId || ownerId.startsWith("guest-") || ownerId.startsWith("guest:")) {
+      throw new Error("Sign in with a Supabase account before sharing this Brain.");
+    }
+    const token = await getVerifiedAuthToken(ownerId);
+    const data = await loadBrainData(brainId, ownerId);
+    if (!data || data.brain.id !== brainId) {
+      throw new Error("This Brain could not be loaded from the active account.");
+    }
+    const cloudOwnerId = (data.brain as Brain & { authorId?: string | null }).authorId;
+    if (data.brain.localOwnerId !== ownerId && cloudOwnerId !== ownerId) {
+      throw new Error("Only a Brain owned by the active account can be shared.");
+    }
+    if (data.nodes.some((node) => (node.attachments?.length ?? 0) > 0)) {
+      throw new Error("This Brain contains private file attachments. Secure media sync is not enabled yet, so it cannot be uploaded or shared.");
+    }
+
+    const state = await getBrainSyncState(brainId, token);
+    const localRevision = data.brain.cloudRevision ?? 0;
+    if (state.exists && localRevision !== state.revision) {
+      throw new Error("The cloud Brain has a different or newer revision than this device. Reload and compare the cloud version before sharing; no overwrite was attempted.");
+    }
+    if (!state.exists && localRevision !== 0) {
+      throw new Error("This device has an old cloud revision marker but the server has no matching Brain. Resolve the sync state before sharing.");
+    }
+
+    const result = await saveBrainSnapshot(brainId, {
+      expectedRevision: state.revision,
+      operationId: crypto.randomUUID(),
+      brain: data.brain,
+      nodes: data.nodes,
+    }, token);
+
+    const localBrain: Brain = {
+      ...data.brain,
+      localOwnerId: ownerId,
+      cloudRevision: result.revision,
+    };
+    const localNodes: Node[] = data.nodes.map((node) => ({ ...node, localOwnerId: ownerId }));
+    try {
+      await idb.saveBrainWithNodes(localBrain, localNodes, ownerId);
+    } catch {
+      // The cloud operation is confirmed. If the local cursor cannot be
+      // persisted, the next attempt will fail closed on the revision mismatch.
+      toast({
+        title: "Cloud snapshot saved",
+        description: `Revision ${result.revision} is on the server, but this device could not store its revision marker. Reload before editing or sharing again.`,
+        variant: "destructive",
+      });
+    }
+    setCloudSaveStatus(`Cloud copy saved at revision ${result.revision}. Private attachments are not included.`);
+    setCloudSaveError(null);
+    return result;
+  };
+
+  const handleCloudSave = async () => {
+    if (!brainCollaborationReady) {
+      setCloudSaveError("Cloud snapshots and expert collaboration are disabled on this server. This Brain remains local; no cloud copy or access grant was created.");
+      return;
+    }
+    if (cloudSaving || saving) return;
+    setCloudSaving(true);
+    setCloudSaveError(null);
+    try {
+      const result = await saveOwnerBrainSnapshot();
+      await brainCollaborationApi.initRepository(brainId, crypto.randomUUID());
+      const mainSync = await brainCollaborationApi.syncMainSnapshot(brainId, crypto.randomUUID());
+      await refresh();
+      toast({
+        title: "Brain saved to cloud",
+        description: mainSync.conflictedRequests > 0
+          ? `Version ${result.revision} is in the main repository. ${mainSync.conflictedRequests} older proposal(s) were marked conflicted because the owner Brain changed; no proposed work was merged or deleted.`
+          : `Version ${result.revision} is now in the main repository. Private attachments were not uploaded.`,
+      });
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : "The Brain could not be saved to cloud storage.";
+      setCloudSaveError(message);
+      toast({ title: "Cloud save blocked", description: message, variant: "destructive" });
+    } finally {
+      setCloudSaving(false);
+    }
+  };
+
+  const refresh = async () => {
+    setLoading(true);
+    setError(null);
+    setGrantError(null);
+    setSelectedChangeRequest(null);
+    const [directoryResult, grantsResult, requestsResult] = await Promise.allSettled([
+      expertsApi.list(),
+      brainCollaborationApi.listGrants(brainId),
+      brainCollaborationApi.listChangeRequests(brainId),
+    ]);
+    if (directoryResult.status === "fulfilled") {
+      const available = directoryResult.value.experts;
+      setExperts(available);
+      setSelectedExpertId((current) =>
+        current && available.some((expert) => expert.id === current)
+          ? current
+          : available[0]?.id ?? ""
+      );
+    } else {
+      setError(directoryResult.reason instanceof Error ? directoryResult.reason.message : "The verified expert directory is unavailable.");
+    }
+    if (grantsResult.status === "fulfilled") {
+      setGrants(grantsResult.value.grants);
+      setGrantServiceReady(true);
+    } else {
+      setGrants([]);
+      setGrantServiceReady(false);
+      setGrantError("Shared Brain access is not enabled on the connected server yet. No access has been granted.");
+    }
+    if (requestsResult.status === "fulfilled") {
+      setChangeRequests(requestsResult.value.changeRequests);
+      setChangeRequestServiceReady(true);
+    } else {
+      setChangeRequests([]);
+      setSelectedChangeRequest(null);
+      setSelectedChangeRequestId("");
+      setChangeRequestServiceReady(false);
+    }
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.allSettled([
+      expertsApi.list(),
+      brainCollaborationApi.listGrants(brainId),
+      brainCollaborationApi.listChangeRequests(brainId),
+    ]).then(([directoryResult, grantsResult, requestsResult]) => {
+      if (cancelled) return;
+      if (directoryResult.status === "fulfilled") {
+        const available = directoryResult.value.experts;
+        setExperts(available);
+        setSelectedExpertId((current) =>
+          current && available.some((expert) => expert.id === current)
+            ? current
+            : available[0]?.id ?? ""
+        );
+      } else {
+        setError(directoryResult.reason instanceof Error ? directoryResult.reason.message : "The verified expert directory is unavailable.");
+      }
+      if (grantsResult.status === "fulfilled") {
+        setGrants(grantsResult.value.grants);
+        setGrantServiceReady(true);
+      } else {
+        setGrants([]);
+        setGrantServiceReady(false);
+        setGrantError("Shared Brain access is not enabled on the connected server yet. No access has been granted.");
+      }
+      if (requestsResult.status === "fulfilled") {
+        setChangeRequests(requestsResult.value.changeRequests);
+        setChangeRequestServiceReady(true);
+      } else {
+        setChangeRequests([]);
+        setSelectedChangeRequest(null);
+        setSelectedChangeRequestId("");
+        setChangeRequestServiceReady(false);
+      }
+      setLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [brainId]);
+
+  useEffect(() => {
+    if (!selectedChangeRequestId || !brainCollaborationReady) return;
+    let active = true;
+    void brainCollaborationApi.getChangeRequest(selectedChangeRequestId)
+      .then(detail => { if (active) setSelectedChangeRequest(detail); })
+      .catch(() => { if (active) setSelectedChangeRequest(null); });
+    return () => { active = false; };
+  }, [selectedChangeRequestId, brainCollaborationReady]);
+
+  const handleReviewComment = async () => {
+    if (!brainCollaborationReady || !selectedChangeRequestId || !reviewNote.trim() || reviewBusy) return;
+    setReviewBusy(true);
+    try {
+      await brainCollaborationApi.addReviewComment(selectedChangeRequestId, {
+        nodeId: reviewNodeId || undefined,
+        body: reviewNote.trim(),
+        operationId: crypto.randomUUID(),
+      });
+      setReviewNote("");
+      setReviewNodeId("");
+      const detail = await brainCollaborationApi.getChangeRequest(selectedChangeRequestId);
+      setSelectedChangeRequest(detail);
+      toast({ title: "Review comment added", description: "The contributor can see this contextual feedback." });
+    } catch (reason) {
+      toast({ title: "Could not add review comment", description: reason instanceof Error ? reason.message : "The review comment was not saved.", variant: "destructive" });
+    } finally {
+      setReviewBusy(false);
+    }
+  };
+
+  const handleChangeRequestDecision = async (decision: "changes_requested" | "rejected") => {
+    if (!brainCollaborationReady || !selectedChangeRequestId || reviewBusy) return;
+    setReviewBusy(true);
+    try {
+      await brainCollaborationApi.reviewChangeRequest(selectedChangeRequestId, decision, crypto.randomUUID());
+      await refresh();
+      const detail = await brainCollaborationApi.getChangeRequest(selectedChangeRequestId);
+      setSelectedChangeRequest(detail);
+      toast({ title: decision === "rejected" ? "Proposal rejected" : "Changes requested", description: "The review decision has been recorded." });
+    } catch (reason) {
+      toast({ title: "Review decision failed", description: reason instanceof Error ? reason.message : "The server did not save the decision.", variant: "destructive" });
+    } finally {
+      setReviewBusy(false);
+    }
+  };
+
+  const handleMergeChangeRequest = async () => {
+    if (!brainCollaborationReady || !selectedChangeRequestId || reviewBusy) return;
+    setReviewBusy(true);
+    try {
+      const result = await brainCollaborationApi.mergeChangeRequest(selectedChangeRequestId, crypto.randomUUID());
+      if (result.status === "conflicted") {
+        toast({ title: "Main Brain changed", description: "This proposal is now marked conflicted. Refresh and resolve the differences before a new merge.", variant: "destructive" });
+      } else {
+        toast({ title: "Proposal merged", description: "The approved snapshot is now the main Brain version." });
+      }
+      await refresh();
+      const detail = await brainCollaborationApi.getChangeRequest(selectedChangeRequestId);
+      setSelectedChangeRequest(detail);
+    } catch (reason) {
+      toast({ title: "Merge blocked", description: reason instanceof Error ? reason.message : "The merge was not completed.", variant: "destructive" });
+    } finally {
+      setReviewBusy(false);
+    }
+  };
+
+  const visibleSelectedChangeRequest = brainCollaborationReady && selectedChangeRequest?.request.id === selectedChangeRequestId
+    ? selectedChangeRequest
+    : null;
+
+  const selectedDiff = (() => {
+    const base = visibleSelectedChangeRequest?.baseSnapshot?.nodes ?? [];
+    const proposed = visibleSelectedChangeRequest?.proposedSnapshot?.nodes ?? [];
+    const baseMap = new Map<string, Record<string, unknown>>(
+      base.map((node) => [String(node.id), node] as const),
+    );
+    const proposedMap = new Map<string, Record<string, unknown>>(
+      proposed.map((node) => [String(node.id), node] as const),
+    );
+    const added = proposed.filter((node) => !baseMap.has(String(node.id)));
+    const removed = base.filter((node) => !proposedMap.has(String(node.id)));
+    const changed = proposed.flatMap((node) => {
+      const previous = baseMap.get(String(node.id));
+      if (!previous || JSON.stringify(previous) === JSON.stringify(node)) return [];
+      return [{ id: String(node.id), before: previous, after: node }];
+    });
+    return { added, removed, changed };
+  })();
+
+  const handleGrant = async () => {
+    if (!selectedExpertId || !brainCollaborationReady || saving || cloudSaving) return;
+    setSaving(true);
+    setCloudSaveError(null);
+    try {
+      // Never share a device-only or stale copy. Save a server-authorized,
+      // CAS-protected owner snapshot first, then create the immutable main
+      // repository baseline, then grant only the selected permission.
+      const saved = await saveOwnerBrainSnapshot();
+      await brainCollaborationApi.initRepository(brainId, crypto.randomUUID());
+      const mainSync = await brainCollaborationApi.syncMainSnapshot(brainId, crypto.randomUUID());
+      await brainCollaborationApi.grant(brainId, {
+        expertId: selectedExpertId,
+        permission: selectedPermission,
+        operationId: crypto.randomUUID(),
+      });
+      await refresh();
+      toast({
+        title: "Expert access saved",
+        description: mainSync.conflictedRequests > 0
+          ? `Cloud revision ${saved.revision} was saved and ${mainSync.conflictedRequests} stale proposal(s) were marked conflicted. The expert has ${selectedPermission} access to this Brain only; your main Brain remains owner-controlled.`
+          : `Cloud revision ${saved.revision} was saved. The expert has ${selectedPermission} access to this Brain only; your main Brain remains owner-controlled.`,
+      });
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : "The server did not confirm the Brain save and access change.";
+      setCloudSaveError(message);
+      toast({
+        title: "Could not grant access",
+        description: message,
+        variant: "destructive",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRevoke = async (grant: BrainAccessGrant) => {
+    if (!grantServiceReady || loading || saving || grant.status !== "active") return;
+    setSaving(true);
+    try {
+      await brainCollaborationApi.revoke(brainId, grant.id, crypto.randomUUID());
+      await refresh();
+      toast({ title: "Expert access revoked", description: "Future server reads of this Brain will be denied to this expert." });
+    } catch (reason) {
+      toast({
+        title: "Could not revoke access",
+        description: reason instanceof Error ? reason.message : "The server did not confirm revocation.",
+        variant: "destructive",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const selectedExpert = experts.find((expert) => expert.id === selectedExpertId);
+  const grantedExpertIds = new Set(grants.filter((grant) => grant.status === "active").map((grant) => grant.expertId));
+
+  return (
+    <div className="space-y-5">
+      <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 space-y-2">
+        <div className="flex items-center gap-2 font-semibold">
+          <Users className="h-4 w-4 text-primary" />
+          Work with an expert on this Brain
+        </div>
+        <p className="text-sm text-muted-foreground">
+          Connect a verified expert to this selected Brain. The expert can inspect its reasoning and help identify gaps. Your private library and other Brains are not shared by this grant.
+        </p>
+        <p className="text-xs text-muted-foreground">
+          View and comment access let an expert inspect and discuss this Brain. Contribute access lets them create an isolated server-backed branch and submit a change request. Only you can approve or merge changes into the main Brain.
+        </p>
+      </div>
+
+      <div className="space-y-3 rounded-xl border p-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h4 className="font-semibold text-sm">Owner-controlled cloud snapshot</h4>
+            <p className="text-xs text-muted-foreground">{brainCollaborationReady
+              ? "A verified, revision-checked copy is saved before an expert receives access. Inline attachments stay private and are not synced in this version."
+              : "Cloud snapshots and expert access are paused on this server. This Brain stays local to this device; no cloud upload or access grant is made."
+            }</p>
+            {cloudSaveStatus && <p role="status" className="mt-1 text-xs text-muted-foreground">{cloudSaveStatus}</p>}
+            {cloudSaveError && <p role="alert" className="mt-1 text-xs text-destructive">{cloudSaveError}</p>}
+          </div>
+          <Button size="sm" variant="outline" onClick={() => void handleCloudSave()} disabled={!brainCollaborationReady || cloudSaving || saving}>
+            {cloudSaving ? "Saving…" : brainCollaborationReady ? "Save to cloud" : "Cloud save paused"}
+          </Button>
+        </div>
+      </div>
+
+      <div className="space-y-3 rounded-xl border p-4">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h4 className="font-semibold text-sm">Verified experts</h4>
+            <p className="text-xs text-muted-foreground">Choose an expert profile to grant access to this Brain.</p>
+          </div>
+          <Button size="sm" variant="outline" onClick={() => void refresh()} disabled={loading || saving}>
+            <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${loading ? "animate-spin" : ""}`} />
+            Refresh
+          </Button>
+        </div>
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {experts.length === 0 && !loading ? (
+          <p className="text-sm text-muted-foreground rounded-lg border border-dashed p-3">
+            No public verified experts are available in the directory yet.
+          </p>
+        ) : (
+          <div className="flex flex-col sm:flex-row gap-2">
+            <Select value={selectedExpertId} onValueChange={setSelectedExpertId}>
+              <SelectTrigger className="flex-1">
+                <SelectValue placeholder="Choose a verified expert" />
+              </SelectTrigger>
+              <SelectContent>
+                {experts.map((expert) => (
+                  <SelectItem key={expert.id} value={expert.id}>
+                    {expert.displayName} · {expert.expertise}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={selectedPermission} onValueChange={(value) => setSelectedPermission(value as BrainAccessPermission)}>
+              <SelectTrigger className="sm:w-44">
+                <SelectValue placeholder="Permission" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="view">View</SelectItem>
+                <SelectItem value="comment">Comment</SelectItem>
+                <SelectItem value="contribute">Contribute</SelectItem>
+                <SelectItem value="review">Review</SelectItem>
+              </SelectContent>
+            </Select>
+            <Button onClick={() => void handleGrant()} disabled={!brainCollaborationReady || !selectedExpert || saving || cloudSaving || grantedExpertIds.has(selectedExpertId)}>
+              <UserPlus className="h-4 w-4 mr-2" />
+              {saving ? "Saving & granting…" : `Save & grant ${selectedPermission}`}
+            </Button>
+          </div>
+        )}
+        {grantError && (
+          <p role="status" className="text-xs text-muted-foreground rounded-lg bg-muted/40 p-3">
+            {grantError}
+          </p>
+        )}
+        {selectedExpert && grantedExpertIds.has(selectedExpert.id) && (
+          <p className="text-xs text-muted-foreground">This expert already has an active grant for this Brain.</p>
+        )}
+      </div>
+
+      <div className="space-y-3">
+        <div className="flex items-center gap-2">
+          <ShieldCheck className="h-4 w-4 text-primary" />
+          <h4 className="font-semibold text-sm">People with access</h4>
+        </div>
+        {!grantServiceReady ? (
+          <p className="text-sm text-muted-foreground border border-dashed rounded-lg p-3">
+            The grant list is unavailable until the server-side collaboration migration and feature gate are deployed. The controls above remain disabled.
+          </p>
+        ) : grants.length === 0 ? (
+          <p className="text-sm text-muted-foreground border border-dashed rounded-lg p-3">No experts have access to this Brain.</p>
+        ) : (
+          <div className="space-y-2">
+            {grants.map((grant) => (
+              <div key={grant.id} className="flex items-center justify-between gap-3 rounded-lg border p-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium truncate">{grant.displayName || "Verified expert"}</p>
+                  <p className="text-xs text-muted-foreground truncate">{grant.expertise || "Expert"} · {grant.permission} · {grant.status}</p>
+                  {grant.expiresAt && <p className="text-[11px] text-muted-foreground">Expires {new Date(grant.expiresAt).toLocaleDateString()}</p>}
+                </div>
+                {grant.status === "active" && (
+                  <Button size="sm" variant="outline" disabled={saving} onClick={() => void handleRevoke(grant)}>
+                    Revoke
+                  </Button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="space-y-3 rounded-xl border p-4">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h4 className="font-semibold text-sm">Proposed Brain improvements</h4>
+            <p className="text-xs text-muted-foreground">Review contributor branches, compare snapshots and decide what enters main.</p>
+          </div>
+          <Button size="sm" variant="outline" disabled={loading} onClick={() => void refresh()}>
+            Refresh proposals
+          </Button>
+        </div>
+        {!changeRequestServiceReady ? (
+          <p className="text-sm text-muted-foreground border border-dashed rounded-lg p-3">
+            Change-request review is not available until the Git collaboration migration and server feature gate are deployed.
+          </p>
+        ) : changeRequests.length === 0 ? (
+          <p className="text-sm text-muted-foreground border border-dashed rounded-lg p-3">
+            No expert or community proposals have been submitted for this Brain.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {changeRequests.map((request) => (
+              <div key={request.id} className="flex items-center justify-between gap-3 rounded-lg border p-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium truncate">{request.title}</p>
+                  <p className="text-xs text-muted-foreground">{request.sourceBranchName} · {request.status}</p>
+                </div>
+                <Button size="sm" variant="outline" onClick={() => { setSelectedChangeRequest(null); setSelectedChangeRequestId(request.id); }}>
+                  Review
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+        {selectedChangeRequestId && visibleSelectedChangeRequest && (
+          <div className="space-y-3 border-t pt-3">
+            <div>
+              <h5 className="font-semibold">{visibleSelectedChangeRequest.request.title}</h5>
+              <p className="text-xs text-muted-foreground">{visibleSelectedChangeRequest.request.description}</p>
+              <p className="mt-1 text-xs text-muted-foreground">Status: {visibleSelectedChangeRequest.request.status} · Branch: {visibleSelectedChangeRequest.request.sourceBranchName}</p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-lg bg-muted/40 p-3"><p className="text-xs text-muted-foreground">Added nodes</p><p className="text-xl font-semibold">{selectedDiff.added.length}</p></div>
+              <div className="rounded-lg bg-muted/40 p-3"><p className="text-xs text-muted-foreground">Changed nodes</p><p className="text-xl font-semibold">{selectedDiff.changed.length}</p></div>
+              <div className="rounded-lg bg-muted/40 p-3"><p className="text-xs text-muted-foreground">Removed nodes</p><p className="text-xl font-semibold">{selectedDiff.removed.length}</p></div>
+            </div>
+            <div className="space-y-2 max-h-72 overflow-y-auto">
+              {selectedDiff.added.map((node) => <div key={String(node.id)} className="rounded-md border border-emerald-500/30 p-3 text-sm space-y-1"><Badge variant="outline">Added</Badge><p className="font-medium">{String(node.question_text ?? node.result_text ?? node.id)}</p><pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/40 p-2 text-xs">{JSON.stringify(node, null, 2)}</pre></div>)}
+              {selectedDiff.changed.map((change) => <div key={change.id} className="rounded-md border border-primary/30 p-3 text-sm space-y-2">
+                <Badge variant="outline">Changed · {change.id}</Badge>
+                <div className="grid gap-2 md:grid-cols-2">
+                  <div><p className="mb-1 text-xs font-semibold text-muted-foreground">Before</p><pre className="max-h-52 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/40 p-2 text-xs">{JSON.stringify(change.before, null, 2)}</pre></div>
+                  <div><p className="mb-1 text-xs font-semibold text-muted-foreground">Proposed</p><pre className="max-h-52 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/40 p-2 text-xs">{JSON.stringify(change.after, null, 2)}</pre></div>
+                </div>
+              </div>)}
+              {selectedDiff.removed.map((node) => <div key={String(node.id)} className="rounded-md border border-destructive/30 p-3 text-sm space-y-1"><Badge variant="outline">Removed</Badge><p className="font-medium">{String(node.question_text ?? node.result_text ?? node.id)}</p><pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/40 p-2 text-xs">{JSON.stringify(node, null, 2)}</pre></div>)}
+            </div>
+            <div className="space-y-2">
+              <h6 className="text-sm font-semibold">Review discussion</h6>
+              {visibleSelectedChangeRequest.comments.map((comment) => (
+                <div key={comment.id} className="rounded-lg bg-muted/40 p-2 text-sm">
+                  <p>{comment.body}</p>
+                  {comment.nodeId && <p className="text-[11px] text-muted-foreground mt-1">Node: {comment.nodeId}</p>}
+                </div>
+              ))}
+              <div className="flex flex-wrap gap-2" aria-label="Review comment starters">
+                {[
+                  ["Gap to investigate", "Gap to investigate: "],
+                  ["Alternative approach", "Alternative approach: "],
+                  ["Evidence or source", "Evidence or source needed: "],
+                  ["Next action", "Suggested next action: "],
+                ].map(([label, prefix]) => (
+                  <Button key={label} type="button" size="sm" variant="outline" disabled={reviewBusy}
+                    onClick={() => setReviewNote((current) => current ? `${current.trimEnd()}\n\n${prefix}` : prefix)}>
+                    {label}
+                  </Button>
+                ))}
+              </div>
+              <label className="block space-y-1 text-xs text-muted-foreground">
+                Attach feedback to a Brain node (optional)
+                <select
+                  value={reviewNodeId}
+                  onChange={(event) => setReviewNodeId(event.target.value)}
+                  className="w-full rounded-lg border bg-background px-3 py-2 text-sm text-foreground"
+                >
+                  <option value="">General proposal feedback</option>
+                  {(visibleSelectedChangeRequest.proposedSnapshot.nodes ?? []).map((node) => {
+                    const id = String(node.id ?? "");
+                    const label = String(node.question_text ?? node.result_text ?? node.id ?? "Brain node");
+                    return <option key={id} value={id}>{label.slice(0, 100)}</option>;
+                  })}
+                </select>
+              </label>
+              <textarea
+                value={reviewNote}
+                onChange={(event) => setReviewNote(event.target.value)}
+                rows={3}
+                maxLength={10000}
+                placeholder="Explain what should improve, ask for evidence, share a source or propose another direction…"
+                className="w-full rounded-lg border bg-background px-3 py-2 text-sm"
+              />
+              <Button size="sm" variant="outline" disabled={!reviewNote.trim() || reviewBusy} onClick={() => void handleReviewComment()}>
+                Add contextual feedback
+              </Button>
+            </div>
+            {["open", "changes_requested", "conflicted"].includes(visibleSelectedChangeRequest.request.status) && (
+              <div className="flex flex-wrap gap-2 border-t pt-3">
+                <Button size="sm" variant="outline" disabled={reviewBusy} onClick={() => void handleChangeRequestDecision("changes_requested")}>
+                  Request changes
+                </Button>
+                <Button size="sm" variant="outline" disabled={reviewBusy} onClick={() => void handleChangeRequestDecision("rejected")}>
+                  Reject proposal
+                </Button>
+                <Button size="sm" disabled={reviewBusy || visibleSelectedChangeRequest.request.status === "conflicted"} onClick={() => void handleMergeChangeRequest()}>
+                  {reviewBusy ? "Working…" : "Approve & merge into main"}
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="rounded-lg bg-muted/40 p-3 text-xs text-muted-foreground">
+        Access is per Brain and can be revoked by you. A mentorship or expert connection alone never grants access. No edit can enter the main Brain without your review and approval.
+      </div>
+    </div>
+  );
+}
+
+interface BrainDrawerProps {
+  brain: Brain | null;
+  isOpen: boolean;
+  onClose: () => void;
+  onLaunch: (brain: Brain) => void;
+  onDelete: (brainId: string) => Promise<BrainDeletionResult>;
+  onExport: (brain: Brain) => void;
+  onFork?: (brain: Brain) => void;
+  onUpdated?: () => void;
+}
+
+export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExport, onUpdated }: BrainDrawerProps) {
+  const [nodes, setNodes] = useState<Node[]>([]);
+  const deleteInProgress = useRef(false);
+  const [loadState, setLoadState] = useState<{ id: string; error?: string } | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [isChatOpen, setIsChatOpen] = useState(false);
+  const [isBranchManagerOpen, setIsBranchManagerOpen] = useState(false);
+  const [isStarred, setIsStarred] = useState(false);
+  const [isTagModalOpen, setIsTagModalOpen] = useState(false);
+  // Publish flow: brain → scrape → edit → publish (Skill or Habit).
+  // extractMode is null when the modal is closed; "skill" | "habit" when open.
+  const [extractMode, setExtractMode] = useState<ExtractMode | null>(null);
+  // BUG FIX: these useState calls MUST be before the `if (!brain) return null`
+  // early return. Previously they were at line 97, AFTER the early return —
+  // when `brain` flipped from null→object, the component suddenly called 3
+  // more hooks → React error #310 ("Rendered more hooks than during the
+  // previous render").
+  const { toast } = useToast();
+  const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
+  
+  const { branches, versions, pullRequests, activeBranch, createBranch, switchBranch, deleteBranch, renameBranch, setDefaultBranch, createTag } = useBrainRepo(brain?.id || "");
+
+  useEffect(() => {
+    if (!brain || !isOpen) return;
+    let cancelled = false;
+    loadBrainData(brain.id, ownerId ?? "").then((data) => {
+      if (cancelled) return;
+      if (!data) throw new Error("Brain data is unavailable on this device.");
+      setNodes(data.nodes);
+      setLoadState({ id: brain.id });
+    }).catch((error: unknown) => {
+      if (!cancelled) setLoadState({ id: brain.id, error: error instanceof Error ? error.message : "Could not load brain data." });
+    });
+    return () => { cancelled = true; };
+  }, [brain, isOpen, loadAttempt, ownerId]);
+
+  if (!brain) return null;
+  const dataReady = loadState?.id === brain.id && !loadState.error;
+
+  const tags = (brain.category || "").split(",").map(t => t.trim()).filter(Boolean);
+  const qNodes = nodes.filter(n => n.node_type === "question").length;
+  const oNodes = nodes.filter(n => n.node_type === "outcome").length;
+
+  const handleDeleteConfirm = async () => {
+    if (deleteInProgress.current) return;
+    deleteInProgress.current = true;
+    triggerHaptic("warning");
+    try {
+      await onDelete(brain.id);
+      onClose();
+      toast({
+        title: "Brain and nodes removed from this device",
+        description: "Cloud deletion is paused; any cloud copy remains and may reappear.",
+      });
+    } catch (error) {
+      toast({ title: "Could not delete brain", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+    } finally {
+      deleteInProgress.current = false;
+    }
+  };
+
+  const handleShareLink = async () => {
+    triggerHaptic("selection");
+    try {
+      const currentNodes = await idb.getAllByIndex<Node>("nodes", "brain_id", brain.id);
+      const url = preparePortableBrainShare(
+        brain,
+        currentNodes,
+        ownerId,
+        window.location.origin,
+        window.location.pathname,
+      );
+      if (url.length > SHARE_URL_WARN_LENGTH) {
+        toast({
+          title: "Large portable link",
+          description: `This exported Brain link is ${Math.round(url.length / 1024)} KB. Some messaging apps may truncate it; it is not a cloud-hosted share.`,
+          variant: "destructive",
+        });
+      }
+      try {
+        await navigator.clipboard.writeText(url);
+      } catch {
+        const el = document.createElement("textarea");
+        el.value = url;
+        document.body.appendChild(el);
+        el.select();
+        const copied = document.execCommand("copy");
+        document.body.removeChild(el);
+        if (!copied) throw new Error("Clipboard access was blocked. Open Library → Share marker to select the link manually.");
+      }
+      toast({
+        title: "Portable link copied",
+        description: "Anyone with this link can import an independent Brain copy. This does not publish the Brain or sync later edits.",
+      });
+    } catch (error) {
+      toast({
+        title: "Could not create portable Brain link",
+        description: error instanceof Error ? error.message : "The Brain was not exported.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleToggleVisibility = async () => {
+    triggerHaptic("selection");
+    if (!brain) return;
+    // This changes only a local-library marker. It never uploads or publishes
+    // the Brain; portable export is handled by the separately confirmed Share Link flow.
+    const updatedBrain = {
+      ...brain,
+      repo_status: brain.repo_status === 'public_repo' ? 'private' as const : 'public_repo' as const
+    };
+    await idb.put("brains", updatedBrain);
+    toast(getLocalBrainStatusChangeCopy(brain.title, updatedBrain.repo_status === "public_repo"));
+    if (onUpdated) onUpdated();
+  };
+
+  const toggleStar = () => {
+    triggerHaptic("light");
+    setIsStarred(!isStarred);
+    toast({
+      title: !isStarred ? "Starred for this view" : "Unstarred for this view",
+      description: !isStarred ? `${brain.title} is starred only while this view remains open.` : `${brain.title} is no longer starred in this view.`
+    });
+  };
+
+  return (
+    <Sheet open={isOpen} onOpenChange={onClose}>
+      <SheetContent className="w-full sm:max-w-xl border-l-border bg-card/95 backdrop-blur-xl flex flex-col h-full overflow-hidden p-0">
+        <div className="p-6 pb-0 border-b border-border/50 text-left">
+          <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center gap-2">
+              <Network className="w-5 h-5 text-primary" />
+              <span className="font-mono text-xs text-primary uppercase tracking-wider">Brain Profile</span>
+              {brain.repo_status === "public_repo" && (
+                <Badge variant="outline" className="text-[10px] font-mono text-emerald-500 border-emerald-500/20 bg-emerald-500/10">Share marker (local)</Badge>
+              )}
+            </div>
+            
+            {/* Header Actions */}
+            <div className="flex items-center border rounded-md overflow-hidden bg-background shadow-sm">
+              <Button 
+                variant="ghost" 
+                size="sm" 
+                className={`rounded-none h-8 px-3 gap-1.5 hover:bg-muted ${isStarred ? 'text-yellow-500 hover:text-yellow-600' : ''}`}
+                onClick={toggleStar}
+              >
+                <Star className={`w-3.5 h-3.5 ${isStarred ? 'fill-current' : ''}`} />
+                <span className="text-xs font-medium">{isStarred ? 'Starred' : 'Star'}</span>
+              </Button>
+              <div className="w-px h-8 bg-border" />
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="sm" className="rounded-none h-8 px-2 hover:bg-muted">
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-48">
+                  <DropdownMenuLabel>Brain lists</DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem disabled>List management is not connected.</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          </div>
+          
+          <SheetTitle className="text-2xl font-bold tracking-tight mb-3">{brain.title}</SheetTitle>
+          
+          {/* Brain Statistics — only show REAL data, not fake social proof.
+              The old code showed hardcoded 128 stars / 34 forks / 56 watching
+              which was misleading. Now we show only the real branch count. */}
+          <div className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground mb-4 font-medium">
+            <div className="flex items-center gap-1.5 hover:text-foreground cursor-pointer transition-colors" onClick={() => setIsBranchManagerOpen(true)}>
+              <GitBranch className="w-4 h-4" /> {branches.length} branch{branches.length === 1 ? "" : "es"}
+            </div>
+            <div className="flex items-center gap-1.5 hover:text-foreground cursor-pointer transition-colors" onClick={() => setIsTagModalOpen(true)}>
+              <TagIcon className="w-4 h-4" /> {tags.length} tag{tags.length === 1 ? "" : "s"}
+            </div>
+            <div className="flex items-center gap-1.5 text-muted-foreground">
+              <Activity className="w-4 h-4" /> {nodes.length} node{nodes.length === 1 ? "" : "s"}
+            </div>
+          </div>
+        </div>
+
+        {!dataReady && (
+          <div role={loadState?.id === brain.id && loadState.error ? "alert" : "status"} className="px-6 py-3 text-sm text-muted-foreground">
+            {loadState?.id === brain.id && loadState.error ? (
+              <>{loadState.error} <Button size="sm" variant="outline" onClick={() => setLoadAttempt((n) => n + 1)}>Retry</Button></>
+            ) : "Loading brain data…"}
+          </div>
+        )}
+        <Tabs defaultValue="overview" className="flex-1 flex flex-col overflow-hidden">
+          <TabsList className="w-full rounded-none justify-start px-2 border-b bg-transparent h-12 overflow-x-auto flex-nowrap hide-scrollbar">
+            <TabsTrigger value="overview" className="data-[state=active]:bg-muted/50 data-[state=active]:shadow-none h-9 whitespace-nowrap">Overview</TabsTrigger>
+            <TabsTrigger value="connections" className="data-[state=active]:bg-muted/50 data-[state=active]:shadow-none h-9 gap-2 whitespace-nowrap">
+              <Link2 className="w-3.5 h-3.5" /> Connections
+            </TabsTrigger>
+            <TabsTrigger value="vc" className="data-[state=active]:bg-muted/50 data-[state=active]:shadow-none h-9 gap-2 whitespace-nowrap">
+              <GitBranch className="w-4 h-4" /> Agentic VC
+            </TabsTrigger>
+            <TabsTrigger value="collaboration" className="data-[state=active]:bg-muted/50 data-[state=active]:shadow-none h-9 gap-2 whitespace-nowrap">
+              <Users className="w-4 h-4" /> Work with Experts
+            </TabsTrigger>
+            <TabsTrigger value="settings" className="data-[state=active]:bg-muted/50 data-[state=active]:shadow-none h-9 gap-2 whitespace-nowrap">
+              <Settings className="w-4 h-4" /> Settings
+            </TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="overview" className="flex-1 overflow-y-auto m-0 p-6 space-y-6">
+            
+            {/* Overview Controls Row */}
+            <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 pb-2 border-b border-border/50">
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <Select value={activeBranch} onValueChange={switchBranch}>
+                  <SelectTrigger className="w-[180px] h-9 bg-muted/30 font-mono text-xs">
+                    <div className="flex items-center gap-2">
+                      <GitBranch className="w-3.5 h-3.5" />
+                      <SelectValue placeholder="Branch" />
+                    </div>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <DropdownMenuLabel className="text-xs font-semibold px-2 py-1.5 text-muted-foreground uppercase">Branches</DropdownMenuLabel>
+                    {branches.map(b => (
+                      <SelectItem key={b.id} value={b.name} className="font-mono text-xs">{b.name}</SelectItem>
+                    ))}
+                    <DropdownMenuSeparator />
+                    <Button variant="ghost" className="w-full justify-start h-8 px-2 text-xs" onClick={(e) => { e.preventDefault(); setIsBranchManagerOpen(true); }}>
+                      View all branches
+                    </Button>
+                  </SelectContent>
+                </Select>
+                
+                <Dialog open={isTagModalOpen} onOpenChange={setIsTagModalOpen}>
+                  <DialogTrigger asChild>
+                    <Button variant="outline" size="sm" className="h-9 gap-2">
+                      <TagIcon className="w-3.5 h-3.5" /> Tags
+                    </Button>
+                  </DialogTrigger>
+                  <DialogContent>
+                    <DialogHeader>
+                      <DialogTitle>Switch Branches / Tags</DialogTitle>
+                    </DialogHeader>
+                    <div className="space-y-4 pt-2">
+                      <Input placeholder="Search branches or tags..." autoFocus />
+                      <div className="space-y-2">
+                        <Label>Create New Tag</Label>
+                        <div className="flex gap-2">
+                          <Input placeholder="Tag Name (e.g. v1.0)" />
+                          <Button>Create Tag</Button>
+                        </div>
+                      </div>
+                      <div className="space-y-2">
+                        <Label>Tag Target</Label>
+                        <Select defaultValue="recent">
+                          <SelectTrigger><SelectValue placeholder="Select target..." /></SelectTrigger>
+                          <SelectContent>
+                            <SelectGroup>
+                              <DropdownMenuLabel>Commit History</DropdownMenuLabel>
+                              <SelectItem value="no-commits" disabled>No persisted commits yet</SelectItem>
+                            </SelectGroup>
+                            <SelectGroup>
+                              <DropdownMenuLabel>Brain Branches</DropdownMenuLabel>
+                              {branches.map(b => <SelectItem key={`branch-${b.id}`} value={`branch-${b.id}`}>{b.name}</SelectItem>)}
+                            </SelectGroup>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+                  </DialogContent>
+                </Dialog>
+              </div>
+
+              {/* Code Button */}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button size="sm" className="h-9 gap-2 bg-green-600 hover:bg-green-700 text-white shadow-sm w-full sm:w-auto">
+                    <Code className="w-4 h-4" /> Code <ChevronDown className="w-3.5 h-3.5" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-64">
+                  <Tabs defaultValue="local" className="w-full">
+                    <TabsList className="w-full grid grid-cols-2 p-1">
+                      <TabsTrigger value="local" className="text-xs h-7">Local</TabsTrigger>
+                      <TabsTrigger value="codespaces" className="text-xs h-7">Codespaces</TabsTrigger>
+                    </TabsList>
+                    <TabsContent value="local" className="p-2 space-y-3">
+                      <div className="space-y-2">
+                        <Label className="text-xs">Clone using URL</Label>
+                        <div className="flex gap-1">
+                          <Input value={`https://brain-builder.com/repo/${brain.id}.git`} readOnly className="h-8 text-xs font-mono" />
+                          <Button size="sm" variant="outline" className="h-8 px-2" onClick={() => toast({ title: "Copied clone URL" })}>Copy</Button>
+                        </div>
+                        <div className="flex gap-2 text-[10px] text-muted-foreground font-medium">
+                          <span className="hover:text-foreground cursor-pointer underline">HTTPS</span>
+                          <span className="hover:text-foreground cursor-pointer">SSH</span>
+                          <span className="hover:text-foreground cursor-pointer">CLI</span>
+                        </div>
+                      </div>
+                      <DropdownMenuSeparator />
+                      <Button variant="ghost" size="sm" disabled={!dataReady} className="w-full justify-start h-8 text-xs gap-2" onClick={() => onExport(brain)}>
+                        <Download className="w-3.5 h-3.5" /> Export JSON
+                      </Button>
+                    </TabsContent>
+                    <TabsContent value="codespaces" className="p-2 space-y-2">
+                      <Button variant="outline" size="sm" className="w-full h-8 text-xs gap-2 justify-start">
+                        <Laptop className="w-3.5 h-3.5" /> Open Codespace
+                      </Button>
+                      <Button size="sm" className="w-full h-8 text-xs gap-2 justify-start">
+                        <Plus className="w-3.5 h-3.5" /> Create Codespace
+                      </Button>
+                    </TabsContent>
+                  </Tabs>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="sm" className="h-9 px-2 hidden sm:flex">
+                    <MoreHorizontal className="w-4 h-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onClick={() => setIsBranchManagerOpen(true)}>Branches</DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setIsTagModalOpen(true)}>Tags</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+
+            <div className="space-y-3 mt-4">
+              <h4 className="text-xs font-mono text-muted-foreground uppercase tracking-widest">Parameters</h4>
+              <p className="text-sm text-foreground/90 leading-relaxed bg-muted/30 p-4 rounded-md border border-border/50">
+                {brain.description || "No description provided."}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {tags.map((tag, i) => (
+                <Badge key={i} variant="outline" className="bg-secondary/10 text-secondary border-secondary/20 font-mono text-[10px] uppercase">
+                  {tag}
+                </Badge>
+              ))}
+            </div>
+
+            <div className="space-y-3">
+              <h4 className="text-xs font-mono text-muted-foreground uppercase tracking-widest">Topology Stats</h4>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div className="bg-background border border-border/50 p-4 rounded-[16px] flex flex-col items-center justify-center text-center">
+                  <Activity className="w-5 h-5 text-muted-foreground mb-2" />
+                  <span className="text-xl font-bold text-foreground">{nodes.length}</span>
+                  <span className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider mt-1">Total Nodes</span>
+                </div>
+                <div className="bg-background border border-border/50 p-4 rounded-[16px] flex flex-col items-center justify-center text-center">
+                  <GitCommit className="w-5 h-5 text-primary mb-2" />
+                  <span className="text-xl font-bold text-foreground">{qNodes}</span>
+                  <span className="text-[10px] font-mono text-primary uppercase tracking-wider mt-1">Decisions</span>
+                </div>
+                <div className="bg-background border border-border/50 p-4 rounded-[16px] flex flex-col items-center justify-center text-center col-span-2 sm:col-span-1">
+                  <Target className="w-5 h-5 text-secondary mb-2" />
+                  <span className="text-xl font-bold text-foreground">{oNodes}</span>
+                  <span className="text-[10px] font-mono text-secondary uppercase tracking-wider mt-1">Outcomes</span>
+                </div>
+              </div>
+            </div>
+            
+            <div className="flex flex-col gap-3 py-4 sm:justify-start">
+              <Button disabled={!dataReady} onClick={() => { triggerHaptic("success"); void trackEvent("brain_launch", { brainId: brain.id, source: "brain_drawer" }); onLaunch(brain); }} className="w-full h-12 text-base font-semibold shadow-primary/20 shadow-lg">
+                <Play className="w-5 h-5 mr-2 fill-current" /> Edit & Repair Brain
+              </Button>
+              <div className="grid grid-cols-2 gap-2 w-full">
+                <Button disabled={!dataReady} onClick={() => setIsChatOpen(true)} className="w-full h-10 text-sm font-semibold border-primary/50 text-primary hover:bg-primary/10" variant="outline">
+                  <MessageSquare className="w-4 h-4 mr-2" /> Chat Mode
+                </Button>
+                <Button variant="outline" disabled={!dataReady} onClick={handleShareLink} className="w-full h-10 text-sm border-primary/30 text-primary hover:bg-primary/10">
+                  <Link2 className="w-4 h-4 mr-2" /> Share Link
+                </Button>
+              </div>
+
+              {/* Publish section — extract this brain's knowledge as a public Skill or Habit.
+                  Only shown when the brain has outcome nodes (i.e., it has recommendations
+                  worth extracting). This is the brain → scrape → edit → publish flow. */}
+              {oNodes > 0 && (
+                <div className="rounded-xl border border-primary/25 bg-primary/5 p-3">
+                  <p className="text-xs font-semibold text-primary uppercase tracking-wide mb-2">
+                    Publish this brain's knowledge
+                  </p>
+                  <p className="text-xs text-muted-foreground mb-3">
+                    Found this brain helpful? Extract its steps as a reusable Skill or Habit —
+                    other users can find it while building their own brains.
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-9 border-primary/40 text-primary hover:bg-primary/10"
+                      onClick={() => setExtractMode("skill")}
+                    >
+                      <Sparkles className="w-3.5 h-3.5 mr-1.5" />
+                      Extract Skill
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-9 border-primary/40 text-primary hover:bg-primary/10"
+                      onClick={() => setExtractMode("habit")}
+                    >
+                      <Rocket className="w-3.5 h-3.5 mr-1.5" />
+                      Extract Habit
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </TabsContent>
+
+          {/* Connections tab — link brains, add source refs, view related by tags */}
+          <TabsContent value="connections" className="flex-1 overflow-y-auto m-0 p-6 space-y-6">
+            <ConnectionsTab brain={brain} onUpdated={onUpdated} />
+          </TabsContent>
+
+          <TabsContent value="vc" className="flex-1 overflow-y-auto m-0 p-6 space-y-6">
+            <div className="flex items-center justify-between pb-4 border-b border-border/50">
+               <div>
+                 <h3 className="font-semibold text-lg flex items-center gap-2"><FileArchive className="w-5 h-5 text-primary" /> Active Branch</h3>
+                 <span className="text-sm text-muted-foreground font-mono flex items-center gap-2 mt-1">
+                   <GitBranch className="w-3 h-3" /> {activeBranch}
+                 </span>
+               </div>
+               <Button variant="outline" size="sm" onClick={() => setIsBranchManagerOpen(true)}>
+                 <GitBranch className="w-4 h-4 mr-2" /> Manage Branches
+               </Button>
+            </div>
+
+            <div className="bg-primary/5 border border-primary/20 rounded-[16px] p-4 space-y-2">
+              <h4 className="text-sm font-semibold flex items-center gap-2 text-primary">
+                <BrainCircuit className="w-4 h-4" /> Real Human Coordination
+              </h4>
+              <p className="text-sm text-foreground">
+                Connect an expert to selected Brains in your library. With your permission, they can inspect the reasoning, identify gaps, leave contextual feedback, suggest alternatives and propose edits on an isolated branch.
+              </p>
+              <p className="text-xs text-muted-foreground">
+                You keep control of the main Brain. Experts work from permission-scoped snapshots on separate branches; comments and proposed edits are reviewed before anything is merged. Cloud collaboration remains feature-gated until the reviewed Supabase migration, private-media path and two-account staging checks are complete.
+              </p>
+            </div>
+
+            <div className="space-y-4">
+              <h4 className="text-sm font-semibold flex items-center gap-2"><GitCommit className="w-4 h-4 text-emerald-500" /> Version History</h4>
+              {versions.length === 0 ? (
+                <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+                  No persisted commits are available yet. Local edits are not represented as recoverable version history.
+                </div>
+              ) : (
+                <div className="space-y-3 relative border-l-2 border-border/50 ml-2 pl-4">
+                  {versions.map(v => (
+                    <div key={v.id} className="relative group">
+                      <div className="absolute -left-[23px] top-1.5 w-3 h-3 rounded-full bg-background border-2 border-primary" />
+                      <div className="bg-card border p-3 rounded-md shadow-sm">
+                        <div className="flex justify-between items-start mb-1">
+                          <span className="font-medium text-sm text-foreground">{v.message}</span>
+                          <span className="text-xs text-muted-foreground">{v.created_at ? format(new Date(v.created_at), "MMM d, HH:mm") : "—"}</span>
+                        </div>
+                        <div className="flex items-center gap-2 mt-2">
+                          <Badge variant="outline" className="text-[10px] font-mono h-5 bg-secondary/10 text-secondary border-secondary/20 uppercase">{v.branch}</Badge>
+                          <span className="text-[10px] font-mono text-muted-foreground">ID: {v.id}</span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-4 pt-4 border-t border-border/50">
+              <h4 className="text-sm font-semibold flex items-center gap-2"><GitPullRequest className="w-4 h-4 text-primary" /> Pull Requests</h4>
+              <div className="space-y-2">
+                {pullRequests.map(pr => (
+                  <div key={pr.id} className="p-3 border rounded-md bg-muted/20">
+                    <div className="flex justify-between items-start mb-1 gap-2">
+                      <span className="font-medium text-sm text-foreground flex items-center gap-1.5">
+                        <GitMerge className="w-4 h-4" /> {pr.title}
+                      </span>
+                      <Badge variant="outline" className="text-[10px] uppercase">{pr.status}</Badge>
+                    </div>
+                    <p className="text-xs text-muted-foreground">{pr.source_branch} → {pr.target_branch}</p>
+                    <p className="mt-2 text-xs text-muted-foreground">Local record only. Server-backed diffs, comments and owner review are not connected yet.</p>
+                  </div>
+                ))}
+                {pullRequests.length === 0 && (
+                  <div className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
+                    No saved change requests yet. A real expert contribution will create an isolated branch and a reviewable proposal; it will never overwrite this Brain's main branch.
+                  </div>
+                )}
+              </div>
+              <Button className="w-full text-primary" variant="secondary" disabled title="Shared proposals require server-backed access grants, commits and review APIs.">
+                <GitPullRequest className="w-4 h-4 mr-2" /> Propose Changes (shared review unavailable)
+              </Button>
+            </div>
+          </TabsContent>
+
+          <TabsContent value="collaboration" className="flex-1 overflow-y-auto m-0 p-6 space-y-6">
+            <BrainCollaborationPanel key={brain.id} brainId={brain.id} />
+          </TabsContent>
+
+          <TabsContent value="settings" className="flex-1 overflow-y-auto m-0 p-6 space-y-8">
+            <div className="space-y-6">
+              <div className="space-y-4">
+                <h3 className="font-semibold text-lg border-b pb-2">General</h3>
+                <div className="space-y-2">
+                  <Label>Repository Name</Label>
+                  <Input defaultValue={brain.title} />
+                </div>
+                <div className="space-y-2">
+                  <Label>Description</Label>
+                  <Input defaultValue={brain.description} />
+                </div>
+                <div className="space-y-2">
+                  <Label>Default Branch</Label>
+                  <Select
+                    value={branches.find((b) => b.isMain)?.name ?? "main"}
+                    onValueChange={(name) => {
+                      void setDefaultBranch(name).then(() => {
+                        toast({ title: "Default branch updated", description: `${name} is now the default local branch.` });
+                      }).catch((error) => {
+                        toast({ title: "Couldn't update default branch", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+                      });
+                    }}
+                  >
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {branches.map(b => <SelectItem key={`setting-${b.id}`} value={b.name}>{b.name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">Sets the default branch in this browser. It does not enable shared commits or merges.</p>
+                </div>
+                <div className="flex items-center justify-between pt-2">
+                  <div className="space-y-0.5">
+                    <Label>Template Brain</Label>
+                    <p className="text-xs text-muted-foreground">Allows users to generate new Brains using the same directory structure, files, prompts and configuration.</p>
+                  </div>
+                  <Switch disabled aria-label="Setting not connected" />
+                </div>
+                <div className="flex items-center justify-between pt-2">
+                  <div className="space-y-0.5">
+                    <Label>Release Immutability</Label>
+                    <p className="text-xs text-muted-foreground">Prevent releases, assets and tags from being modified after publishing.</p>
+                  </div>
+                  <Switch defaultChecked disabled aria-label="Setting not connected" />
+                </div>
+              </div>
+
+              <div className="space-y-4">
+                <h3 className="font-semibold text-lg border-b pb-2">Features</h3>
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <Label className="font-semibold">Wikis</Label>
+                    <Switch defaultChecked disabled aria-label="Setting not connected" />
+                  </div>
+                  <div className="pl-4 border-l-2 space-y-2">
+                    <Label className="text-sm font-normal flex items-center gap-2">
+                      <input type="checkbox" defaultChecked disabled className="rounded" /> Restrict editing to collaborators only
+                    </Label>
+                  </div>
+                </div>
+                
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <Label className="font-semibold">Issues</Label>
+                    <Switch defaultChecked disabled aria-label="Setting not connected" />
+                  </div>
+                  <div className="pl-4 border-l-2 space-y-2 text-sm text-muted-foreground">
+                    <p>Includes issue permissions, templates, milestones, and labels.</p>
+                  </div>
+                </div>
+
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <Label className="font-semibold">Discussions</Label>
+                    <Switch disabled aria-label="Setting not connected" />
+                  </div>
+                  <Button variant="outline" size="sm" disabled>Discussions not connected</Button>
+                </div>
+              </div>
+
+              <div className="space-y-4">
+                <h3 className="font-semibold text-lg border-b pb-2">Pull Requests</h3>
+                <div className="space-y-3">
+                  <Label className="flex items-start gap-2 font-normal">
+                    <input type="checkbox" defaultChecked disabled className="mt-1" />
+                    <div>
+                      <div className="font-medium">Allow merge commits</div>
+                      <div className="text-xs text-muted-foreground">Add all commits from the head branch to the base branch with a merge commit.</div>
+                    </div>
+                  </Label>
+                  <Label className="flex items-start gap-2 font-normal">
+                    <input type="checkbox" defaultChecked disabled className="mt-1" />
+                    <div>
+                      <div className="font-medium">Allow squash merging</div>
+                      <div className="text-xs text-muted-foreground">Combine all commits from the head branch into a single commit in the base branch.</div>
+                    </div>
+                  </Label>
+                  <Label className="flex items-start gap-2 font-normal">
+                    <input type="checkbox" disabled className="mt-1" />
+                    <div>
+                      <div className="font-medium">Allow rebase merging</div>
+                      <div className="text-xs text-muted-foreground">Add all commits from the head branch onto the base branch individually.</div>
+                    </div>
+                  </Label>
+                </div>
+              </div>
+
+              <div className="space-y-4 pt-4">
+                <h3 className="font-semibold text-lg border-b border-destructive/20 pb-2 text-destructive">Danger Zone</h3>
+                <div className="border border-destructive/20 rounded-[16px] p-4 space-y-4 bg-destructive/5">
+                  <div className="flex justify-between items-center gap-3 pb-4 border-b border-destructive/10">
+                    <div className="min-w-0">
+                      <div className="font-semibold">Local share marker</div>
+                      <div className="text-xs text-muted-foreground">
+                        {getLocalBrainStatusLabel(brain.repo_status)}. This marker is stored only in this browser; it does not publish or upload the Brain.
+                      </div>
+                    </div>
+                    <AlertDialog>
+                      <AlertDialogTrigger asChild>
+                        <Button variant="outline" size="sm" className="shrink-0 border-destructive/30 hover:bg-destructive/10">Change marker</Button>
+                      </AlertDialogTrigger>
+                      <AlertDialogContent>
+                        <AlertDialogHeader>
+                          <AlertDialogTitle>Change local share marker?</AlertDialogTitle>
+                          <AlertDialogDescription>
+                            {brain.repo_status === 'public_repo'
+                              ? "This removes the local share marker in this browser only. It does not revoke portable links or remove any separate server copy."
+                              : "This adds a local share marker in this browser only. It does not upload the Brain or make it publicly discoverable. Use Share Link to create a portable import link."
+                            }
+                          </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                          <AlertDialogCancel>Cancel</AlertDialogCancel>
+                          <AlertDialogAction onClick={handleToggleVisibility}>Update local marker</AlertDialogAction>
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
+                  </div>
+                  <div className="flex justify-between items-center pb-4 border-b border-destructive/10">
+                    <div>
+                      <div className="font-semibold">Branch protection</div>
+                      <div className="text-xs text-muted-foreground">
+                        Server-enforced branch protection is not available in the local-only repository workspace yet.
+                      </div>
+                    </div>
+                    <Badge variant="outline">Not connected</Badge>
+                  </div>
+                  <div className="flex justify-between items-center gap-3 pb-4 border-b border-destructive/10">
+                    <div className="min-w-0">
+                      <div className="font-semibold">Ownership transfer</div>
+                      <div className="text-xs text-muted-foreground">Unavailable until a verified, owner-authorized server transfer workflow is implemented. Local metadata cannot transfer account ownership.</div>
+                    </div>
+                    <Button variant="outline" size="sm" disabled>Not available</Button>
+                  </div>
+                  <div className="flex justify-between items-center gap-3 pb-4 border-b border-destructive/10">
+                    <div className="min-w-0">
+                      <div className="font-semibold">Archive protection</div>
+                      <div className="text-xs text-muted-foreground">
+                        Server-enforced archive and read-only protection are unavailable. Existing archived markers are metadata only and do not prevent local edits.
+                      </div>
+                    </div>
+                    <Button variant="outline" size="sm" disabled>Not available</Button>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <div>
+                      <div className="font-semibold text-destructive">Delete this Brain</div>
+                      <div className="text-xs text-muted-foreground">Once you delete a repository, there is no going back.</div>
+                    </div>
+                    <AlertDialog>
+                      <AlertDialogTrigger asChild>
+                        <Button variant="destructive" size="sm">Delete Brain</Button>
+                      </AlertDialogTrigger>
+                      <AlertDialogContent>
+                        <AlertDialogHeader>
+                          <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
+                          <AlertDialogDescription>
+                            This permanently removes {brain.title} and its nodes from this device. Cloud deletion is paused, so any cloud copy remains and may reappear.
+                          </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                          <AlertDialogCancel>Cancel</AlertDialogCancel>
+                          <AlertDialogAction onClick={handleDeleteConfirm}>Delete</AlertDialogAction>
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
+                  </div>
+                </div>
+              </div>
+
+            </div>
+          </TabsContent>
+        </Tabs>
+      </SheetContent>
+      <BrainChatRuntime brain={brain} isOpen={isChatOpen} onClose={() => setIsChatOpen(false)} />
+      {/* Publish flow: brain → scrape → edit → preview → publish (Skill or Habit) */}
+      {extractMode && (
+        <SkillExtractModal
+          brain={brain}
+          nodes={nodes}
+          mode={extractMode}
+          isOpen={extractMode !== null}
+          onClose={() => setExtractMode(null)}
+        />
+      )}
+      <BranchManagerSidebar
+        isOpen={isBranchManagerOpen}
+        onClose={() => setIsBranchManagerOpen(false)}
+        brainId={brain.id}
+        branches={branches}
+        activeBranch={activeBranch}
+        onSwitchBranch={switchBranch}
+        onCreateBranch={createBranch}
+        onDeleteBranch={deleteBranch}
+        onRenameBranch={renameBranch}
+        onCreateTag={createTag}
+      />
+    </Sheet>
+  );
+}
+
+/**
+ * Connections tab — explicit brain-to-brain links, source references, and
+ * tag-based related brain suggestions. All manual (no auto-linking).
+ */
+function ConnectionsTab({ brain, onUpdated }: { brain: Brain; onUpdated?: () => void }) {
+  const { toast } = useToast();
+  const [allBrains, setAllBrains] = useState<Brain[]>([]);
+  const [linkTarget, setLinkTarget] = useState("");
+  const [sourceUrl, setSourceUrl] = useState("");
+  const [sourceLabel, setSourceLabel] = useState("");
+  const [relatedByTags, setRelatedByTags] = useState<Brain[]>([]);
+
+  useEffect(() => {
+    idb.getAll<Brain>("brains").then((all) => {
+      setAllBrains(all.filter((b) => b.id !== brain.id));
+    });
+    // Related by tag intersection
+    if (brain.tags && brain.tags.length > 0) {
+      import("@/lib/related").then(({ getRelatedBrains }) => {
+        getRelatedBrains(brain.tags, brain.id).then(setRelatedByTags);
+      });
+    }
+  }, [brain.id, brain.tags]);
+
+  const handleLinkBrain = async () => {
+    if (!linkTarget) return;
+    const existing = brain.related_brain_ids ?? [];
+    if (existing.includes(linkTarget)) {
+      toast({ title: "Already linked", description: "This brain is already linked." });
+      return;
+    }
+    const updated = { ...brain, related_brain_ids: [...existing, linkTarget] };
+    await idb.put("brains", updated);
+    setLinkTarget("");
+    toast({ title: "Brain linked", description: "Explicit relationship created." });
+    onUpdated?.();
+  };
+
+  const handleUnlinkBrain = async (id: string) => {
+    const updated = { ...brain, related_brain_ids: (brain.related_brain_ids ?? []).filter((x) => x !== id) };
+    await idb.put("brains", updated);
+    toast({ title: "Link removed" });
+    onUpdated?.();
+  };
+
+  const handleAddSource = async () => {
+    if (!sourceUrl.trim()) return;
+    const ref = { type: "url" as const, id: sourceUrl.trim(), label: sourceLabel.trim() || undefined };
+    const updated = { ...brain, source_refs: [...(brain.source_refs ?? []), ref] };
+    await idb.put("brains", updated);
+    setSourceUrl("");
+    setSourceLabel("");
+    toast({ title: "Source added", description: "Attribution reference saved." });
+    onUpdated?.();
+  };
+
+  const handleRemoveSource = async (idx: number) => {
+    const refs = [...(brain.source_refs ?? [])];
+    refs.splice(idx, 1);
+    const updated = { ...brain, source_refs: refs };
+    await idb.put("brains", updated);
+    toast({ title: "Source removed" });
+    onUpdated?.();
+  };
+
+  const linkedBrains = allBrains.filter((b) => brain.related_brain_ids?.includes(b.id));
+
+  return (
+    <div className="space-y-6">
+      {/* Explicit brain links */}
+      <div className="space-y-3">
+        <h3 className="font-semibold text-sm flex items-center gap-2"><Network className="w-4 h-4 text-primary" /> Linked Brains</h3>
+        <p className="text-xs text-muted-foreground">Explicit relationships to other brains. These are deliberate links, not tag-based auto-suggestions.</p>
+
+        {linkedBrains.length > 0 && (
+          <div className="space-y-2">
+            {linkedBrains.map((b) => (
+              <div key={b.id} className="flex items-center justify-between p-2 border border-border/50 rounded-lg bg-card">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium truncate">{b.title}</p>
+                  <p className="text-[10px] text-muted-foreground">{b.brain_type ?? "brain"} · {getLocalBrainStatusLabel(b.repo_status)}</p>
+                </div>
+                <Button variant="ghost" size="sm" className="text-xs text-muted-foreground hover:text-destructive shrink-0" onClick={() => void handleUnlinkBrain(b.id)}>
+                  Unlink
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="flex gap-2">
+          <Select value={linkTarget} onValueChange={setLinkTarget}>
+            <SelectTrigger className="flex-1 h-9 text-sm"><SelectValue placeholder="Select a brain to link…" /></SelectTrigger>
+            <SelectContent>
+              {allBrains.map((b) => (
+                <SelectItem key={b.id} value={b.id}>{b.title}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Button size="sm" onClick={() => void handleLinkBrain()} disabled={!linkTarget}>Link</Button>
+        </div>
+      </div>
+
+      {/* Source references */}
+      <div className="space-y-3">
+        <h3 className="font-semibold text-sm flex items-center gap-2"><Link2 className="w-4 h-4 text-primary" /> Source References</h3>
+        <p className="text-xs text-muted-foreground">Attribution links to external sources. Linking a source does not copy its content.</p>
+
+        {brain.source_refs && brain.source_refs.length > 0 && (
+          <div className="space-y-2">
+            {brain.source_refs.map((ref, idx) => (
+              <div key={idx} className="flex items-center justify-between p-2 border border-border/50 rounded-lg bg-card">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium truncate">{ref.label || ref.id}</p>
+                  <a href={ref.id} target="_blank" rel="noopener noreferrer" className="text-[10px] text-primary hover:underline truncate block">{ref.id}</a>
+                </div>
+                <Button variant="ghost" size="sm" className="text-xs text-muted-foreground hover:text-destructive shrink-0" onClick={() => void handleRemoveSource(idx)}>
+                  Remove
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="flex flex-col gap-2">
+          <Input placeholder="https://source-url.com" value={sourceUrl} onChange={(e) => setSourceUrl(e.target.value)} className="h-9 text-sm" />
+          <div className="flex gap-2">
+            <Input placeholder="Label (optional)" value={sourceLabel} onChange={(e) => setSourceLabel(e.target.value)} className="flex-1 h-9 text-sm" />
+            <Button size="sm" onClick={() => void handleAddSource()} disabled={!sourceUrl.trim()}>Add</Button>
+          </div>
+        </div>
+      </div>
+
+      {/* Tag-based related suggestions (read-only, dismissible) */}
+      {relatedByTags.length > 0 && (
+        <div className="space-y-3">
+          <h3 className="font-semibold text-sm flex items-center gap-2"><TagIcon className="w-4 h-4 text-primary" /> Related by Tags</h3>
+          <p className="text-xs text-muted-foreground">Brains sharing tags with this one. Suggestions only — link explicitly above if relevant.</p>
+          <div className="space-y-2">
+            {relatedByTags.map((b) => (
+              <div key={b.id} className="p-2 border border-border/50 rounded-lg bg-muted/20">
+                <p className="text-sm font-medium">{b.title}</p>
+                <div className="flex flex-wrap gap-1 mt-1">
+                  {(b.tags ?? []).slice(0, 5).map((t) => (
+                    <span key={t} className="text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-primary/10 text-primary">{t}</span>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {relatedByTags.length === 0 && (!brain.tags || brain.tags.length === 0) && (
+        <div className="text-center py-8 text-muted-foreground text-sm">
+          <TagIcon className="w-8 h-8 mx-auto mb-2 opacity-30" />
+          Add tags to this brain to see tag-based related suggestions.
+        </div>
+      )}
+    </div>
+  );
+}
+

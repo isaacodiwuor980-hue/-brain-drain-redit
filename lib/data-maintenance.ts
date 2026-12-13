@@ -8,11 +8,11 @@ import { idb } from "./db";
  * the signed-in/guest profile or the user's appearance and privacy choices.
  */
 const REFRESHABLE_STORES = [
-  "minds",
+  "brains",
   "nodes",
   "posts",
   "topics",
-  "mind_dna",
+  "brain_dna",
   "messages",
   "conversations",
   "notifications",

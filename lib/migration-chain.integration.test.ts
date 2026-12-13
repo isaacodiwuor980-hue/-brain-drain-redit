@@ -1,0 +1,364 @@
+import { describe, expect, it } from "vitest";
+import { PGlite } from "@electric-sql/pglite";
+import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
+import { readFile, readdir } from "node:fs/promises";
+
+// Local substitute for Supabase's auth schema; pgvector is absent here, so this
+// exercises only the explicitly supported non-semantic path, not real Supabase.
+async function freshDb() {
+  const db = new PGlite({ extensions: { pgcrypto } });
+  await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+    CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY, email text UNIQUE, raw_app_meta_data jsonb NOT NULL DEFAULT '{}'::jsonb, raw_user_meta_data jsonb NOT NULL DEFAULT '{}'::jsonb);
+    CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $fn$ SELECT NULL::uuid $fn$;`);
+  // Local stand-ins for the Supabase Storage objects referenced by migration 0019.
+  await db.exec(`
+    CREATE SCHEMA storage;
+    CREATE TABLE storage.buckets(
+      id text PRIMARY KEY,
+      name text NOT NULL,
+      public boolean NOT NULL DEFAULT false,
+      file_size_limit bigint,
+      allowed_mime_types text[]
+    );
+    CREATE TABLE storage.objects(
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      bucket_id text NOT NULL,
+      name text NOT NULL
+    );
+    ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+    CREATE FUNCTION storage.foldername(path text) RETURNS text[]
+      LANGUAGE sql IMMUTABLE STRICT AS $fn$ SELECT string_to_array(path, '/') $fn$;
+  `);
+  return db;
+}
+async function migrations() {
+  const names = (await readdir("supabase/migrations")).filter(n => /^\d+.*\.sql$/.test(n)).sort();
+  return Promise.all(names.map(async name => ({ name, sql: await readFile(`supabase/migrations/${name}`, "utf8") })));
+}
+describe("complete local migration chain (no vector)", () => {
+  it("uses unique, increasing migration version prefixes", async () => {
+    const names = (await readdir("supabase/migrations")).filter(n => /^\d+.*\.sql$/.test(n)).sort();
+    const versions = names.map((name) => {
+      const version = /^(\d+)_/.exec(name)?.[1];
+      if (!version) throw new Error(`Migration filename has no numeric version prefix: ${name}`);
+      return Number(version);
+    });
+    expect(new Set(versions).size).toBe(versions.length);
+    expect(versions).toEqual([...versions].sort((a, b) => a - b));
+  });
+  it("applies each migration in order on a fresh database", async () => {
+    const db = await freshDb();
+    try {
+      for (const { name, sql } of await migrations()) {
+        try { await db.exec(sql); } catch (e) { throw new Error(`Migration ${name} failed`, { cause: e }); }
+      }
+      expect((await db.query("SELECT to_regclass('public.tiered_post_votes') AS votes")).rows).toEqual([{ votes: "tiered_post_votes" }]);
+      expect((await db.query("SELECT id, name FROM public.topics WHERE id = 'general'")).rows).toEqual([
+        { id: "general", name: "General" },
+      ]);
+      expect((await db.query(`
+        SELECT EXISTS (
+          SELECT 1
+          FROM pg_constraint c
+          JOIN pg_class t ON t.oid = c.conrelid
+          JOIN pg_namespace n ON n.oid = t.relnamespace
+          WHERE n.nspname = 'public' AND t.relname = 'posts'
+            AND c.contype = 'f'
+            AND pg_get_constraintdef(c.oid) LIKE '%topic_id%'
+        ) AS has_topic_foreign_key
+      `)).rows).toEqual([{ has_topic_foreign_key: true }]);
+      expect((await db.query(
+        "SELECT id, name, public, file_size_limit, allowed_mime_types FROM storage.buckets WHERE id='profile-media'",
+      )).rows).toEqual([{
+        id: "profile-media",
+        name: "profile-media",
+        public: true,
+        file_size_limit: 2097152,
+        allowed_mime_types: ["image/jpeg", "image/png", "image/webp"],
+      }]);
+      const ownerId = "11111111-2222-4333-8444-555555555555";
+      const validObjectPath = `${ownerId}/01234567-89ab-cdef-0123-456789abcdef.png`;
+      await db.query(
+        "INSERT INTO public.story_media_upload_registry(owner_id, object_path) VALUES ($1, $2)",
+        [ownerId, validObjectPath],
+      );
+      await expect(db.query(
+        "INSERT INTO public.story_media_upload_registry(owner_id, object_path) VALUES ($1, $2)",
+        [ownerId, `${ownerId}/01234567-89ab-cdef-0123-456789abcdef.exe`],
+      )).rejects.toThrow();
+    } finally { await db.close(); }
+  }, 60000);
+  it("publishes a Story and consumes its registered uploads atomically, with safe idempotent replay", async () => {
+    const db = await freshDb();
+    try {
+      for (const { name, sql } of await migrations()) {
+        try { await db.exec(sql); } catch (e) { throw new Error(`Migration ${name} failed`, { cause: e }); }
+      }
+
+      const ownerId = "22222222-3333-4444-8555-666666666666";
+      const storyId = "story-atomic-publish-1";
+      const objectPath = `${ownerId}/01234567-89ab-cdef-0123-456789abcdef.png`;
+      const attachment = {
+        id: "01234567-89ab-cdef-0123-456789abcdef",
+        kind: "image",
+        url: objectPath,
+        name: "photo.png",
+        mimeType: "image/png",
+        sizeBytes: 1024,
+      };
+      await db.query(
+        "INSERT INTO auth.users(id, email, raw_app_meta_data, raw_user_meta_data) VALUES ($1, $2, '{}'::jsonb, '{}'::jsonb)",
+        [ownerId, "story-publisher@example.test"],
+      );
+      await db.query(
+        "INSERT INTO public.story_media_upload_registry(owner_id, object_path) VALUES ($1, $2)",
+        [ownerId, objectPath],
+      );
+
+      const args = [storyId, ownerId, "Test Member", null, "media", "", JSON.stringify([attachment]), null];
+      const publish = () => db.query(
+        "SELECT public.create_shared_story_with_registered_uploads_v1($1, $2, $3, $4, $5, $6, $7::jsonb, $8) AS result",
+        args,
+      );
+      const first = await publish();
+      expect(first.rows[0].result).toMatchObject({ id: storyId, user_id: ownerId, replayed: false });
+      expect((await db.query(
+        "SELECT count(*)::int AS count FROM public.story_media_upload_registry WHERE owner_id = $1",
+        [ownerId],
+      )).rows).toEqual([{ count: 0 }]);
+
+      const replay = await publish();
+      expect(replay.rows[0].result).toMatchObject({ id: storyId, user_id: ownerId, replayed: true });
+      const stored = await db.query(
+        "SELECT attachments->0->>'url' AS media_path FROM public.stories WHERE id = $1",
+        [storyId],
+      );
+      expect(stored.rows).toEqual([{ media_path: objectPath }]);
+
+      const orphanSweep = await db.query(
+        "SELECT public.enqueue_orphan_story_media_cleanup_v1(now() + interval '1 day', 300, 100) AS result",
+      );
+      expect(orphanSweep.rows[0].result).toMatchObject({
+        queuedMedia: 0,
+        attachedUploadsCleared: 0,
+        hasMore: false,
+      });
+      expect((await db.query(
+        "SELECT count(*)::int AS count FROM public.story_media_cleanup_jobs WHERE object_path = $1",
+        [objectPath],
+      )).rows).toEqual([{ count: 0 }]);
+    } finally { await db.close(); }
+  }, 60000);
+
+  it("refuses Story publication after the orphan sweeper has already claimed its upload", async () => {
+    const db = await freshDb();
+    try {
+      for (const { name, sql } of await migrations()) {
+        try { await db.exec(sql); } catch (e) { throw new Error(`Migration ${name} failed`, { cause: e }); }
+      }
+
+      const ownerId = "33333333-4444-4555-8666-777777777777";
+      const storyId = "story-orphaned-upload-1";
+      const objectPath = `${ownerId}/11234567-89ab-cdef-0123-456789abcdef.png`;
+      const attachment = {
+        id: "11234567-89ab-cdef-0123-456789abcdef",
+        kind: "image",
+        url: objectPath,
+        name: "photo.png",
+        mimeType: "image/png",
+        sizeBytes: 1024,
+      };
+      await db.query(
+        "INSERT INTO auth.users(id, email, raw_app_meta_data, raw_user_meta_data) VALUES ($1, $2, '{}'::jsonb, '{}'::jsonb)",
+        [ownerId, "story-orphan@example.test"],
+      );
+      await db.query(
+        "INSERT INTO public.story_media_upload_registry(owner_id, object_path) VALUES ($1, $2)",
+        [ownerId, objectPath],
+      );
+
+      const sweep = await db.query(
+        "SELECT public.enqueue_orphan_story_media_cleanup_v1(now() + interval '1 day', 300, 100) AS result",
+      );
+      expect(sweep.rows[0].result).toMatchObject({ queuedMedia: 1, hasMore: false });
+
+      await expect(db.query(
+        "SELECT public.create_shared_story_with_registered_uploads_v1($1, $2, $3, $4, $5, $6, $7::jsonb, $8)",
+        [storyId, ownerId, "Test Member", null, "media", "", JSON.stringify([attachment]), null],
+      )).rejects.toThrow();
+
+      expect((await db.query(
+        "SELECT count(*)::int AS count FROM public.stories WHERE id = $1",
+        [storyId],
+      )).rows).toEqual([{ count: 0 }]);
+      expect((await db.query(
+        "SELECT count(*)::int AS count FROM public.story_media_cleanup_jobs WHERE object_path = $1",
+        [objectPath],
+      )).rows).toEqual([{ count: 1 }]);
+    } finally { await db.close(); }
+  }, 60000);
+
+  it("creates Supabase messages atomically with membership checks and stable replay", async () => {
+    const db = await freshDb();
+    try {
+      for (const { name, sql } of await migrations()) {
+        try { await db.exec(sql); } catch (e) { throw new Error(`Migration ${name} failed`, { cause: e }); }
+      }
+
+      const alice = "44444444-5555-4666-8777-888888888888";
+      const bob = "55555555-6666-4777-8888-999999999999";
+      await db.query("INSERT INTO auth.users(id, email) VALUES ($1, $2), ($3, $4)", [
+        alice, "message-alice@example.test", bob, "message-bob@example.test",
+      ]);
+      await db.query("INSERT INTO public.conversations(id) VALUES ('dm-atomic-test')");
+      await db.query(
+        "INSERT INTO public.conversation_participants(conversation_id,user_id) VALUES ('dm-atomic-test',$1),('dm-atomic-test',$2)",
+        [alice, bob],
+      );
+
+      const messageId = "00000000-0000-4000-8000-000000000199";
+      const args = [messageId, "dm-atomic-test", alice, "Hello from the database"];
+      const send = () => db.query(
+        "SELECT public.create_conversation_message_idempotent_v1($1::uuid,$2,$3::uuid,$4) AS result",
+        args,
+      );
+      const first = await send();
+      expect(first.rows[0].result).toMatchObject({
+        id: messageId,
+        conversation_id: "dm-atomic-test",
+        sender_id: alice,
+        content: "Hello from the database",
+        replayed: false,
+      });
+      const firstLastMessage = await db.query(
+        "SELECT last_message,last_message_at FROM public.conversations WHERE id='dm-atomic-test'",
+      );
+
+      const replay = await send();
+      expect(replay.rows[0].result).toMatchObject({ id: messageId, replayed: true });
+      const replayLastMessage = await db.query(
+        "SELECT last_message,last_message_at FROM public.conversations WHERE id='dm-atomic-test'",
+      );
+      expect(replayLastMessage.rows).toEqual(firstLastMessage.rows);
+      expect((await db.query(
+        "SELECT count(*)::int AS count FROM public.messages WHERE id=$1",
+        [messageId],
+      )).rows).toEqual([{ count: 1 }]);
+
+      await expect(db.query(
+        "SELECT public.create_conversation_message_idempotent_v1($1::uuid,$2,$3::uuid,$4)",
+        [messageId, "dm-atomic-test", alice, "different content"],
+      )).rejects.toMatchObject({ code: "23505" });
+
+      await expect(db.query(
+        "SELECT public.create_conversation_message_idempotent_v1($1::uuid,$2,$3::uuid,$4)",
+        ["00000000-0000-4000-8000-000000000200", "dm-atomic-test", "66666666-7777-4888-8999-aaaaaaaaaaaa", "not a member"],
+      )).rejects.toMatchObject({ code: "42501" });
+
+      const grants = await db.query(`
+        SELECT
+          has_function_privilege('anon','public.create_conversation_message_idempotent_v1(uuid,text,uuid,text)','EXECUTE') AS anon,
+          has_function_privilege('authenticated','public.create_conversation_message_idempotent_v1(uuid,text,uuid,text)','EXECUTE') AS authenticated,
+          has_function_privilege('service_role','public.create_conversation_message_idempotent_v1(uuid,text,uuid,text)','EXECUTE') AS service
+      `);
+      expect(grants.rows).toEqual([{ anon: false, authenticated: false, service: true }]);
+    } finally {
+      await db.close();
+    }
+  }, 60000);
+
+  it("re-applies the additive foundation migrations on the complete schema", async () => {
+    const db = await freshDb();
+    try {
+      const files = await migrations();
+      for (const { name, sql } of files) {
+        try { await db.exec(sql); } catch (e) { throw new Error(`Migration ${name} failed`, { cause: e }); }
+      }
+      // 0001 uses unconditional CREATE POLICY and does not claim replay safety.
+      for (const { name, sql } of files.filter(f => /^000[5-9]|^001[01]/.test(f.name))) {
+        try { await db.exec(sql); } catch (e) { throw new Error(`Re-apply ${name} failed`, { cause: e }); }
+      }
+      expect((await db.query("SELECT to_regclass('public.tiered_post_votes') AS votes")).rows).toEqual([{ votes: "tiered_post_votes" }]);
+    } finally { await db.close(); }
+  }, 60000);
+  it("keeps direct content access and legacy Firebase provisioning disabled", async () => {
+    const db = await freshDb();
+    try {
+      for (const { name, sql } of await migrations()) {
+        try { await db.exec(sql); } catch (e) { throw new Error(`Migration ${name} failed`, { cause: e }); }
+      }
+
+      const contentGrants = await db.query(`
+        SELECT
+          has_table_privilege('anon','public.profiles','SELECT') AS anon_profiles,
+          has_table_privilege('authenticated','public.profiles','SELECT') AS auth_profiles,
+          has_table_privilege('service_role','public.profiles','SELECT') AS service_profiles,
+          has_table_privilege('anon','public.posts','SELECT') AS anon_posts,
+          has_table_privilege('authenticated','public.posts','SELECT') AS auth_posts,
+          has_table_privilege('service_role','public.posts','SELECT') AS service_posts,
+          has_table_privilege('anon','public.comments','SELECT') AS anon_comments,
+          has_table_privilege('authenticated','public.comments','SELECT') AS auth_comments,
+          has_table_privilege('service_role','public.comments','SELECT') AS service_comments,
+          has_table_privilege('anon','public.reactions','SELECT') AS anon_reactions,
+          has_table_privilege('authenticated','public.reactions','SELECT') AS auth_reactions,
+          has_table_privilege('service_role','public.reactions','SELECT') AS service_reactions,
+          has_table_privilege('anon','public.communities','SELECT') AS anon_communities,
+          has_table_privilege('authenticated','public.communities','SELECT') AS auth_communities,
+          has_table_privilege('service_role','public.communities','SELECT') AS service_communities,
+          has_table_privilege('anon','public.community_members','SELECT') AS anon_members,
+          has_table_privilege('authenticated','public.community_members','SELECT') AS auth_members,
+          has_table_privilege('service_role','public.community_members','SELECT') AS service_members
+      `);
+      expect(contentGrants.rows).toEqual([{
+        anon_profiles: false, auth_profiles: false, service_profiles: true,
+        anon_posts: false, auth_posts: false, service_posts: true,
+        anon_comments: false, auth_comments: false, service_comments: true,
+        anon_reactions: false, auth_reactions: false, service_reactions: true,
+        anon_communities: false, auth_communities: false, service_communities: true,
+        anon_members: false, auth_members: false, service_members: true,
+      }]);
+
+      const legacyIdentity = await db.query(`
+        SELECT
+          to_regprocedure('public.provision_firebase_identity(text)') IS NULL AS not_public,
+          to_regprocedure('private.provision_firebase_identity(text)') IS NOT NULL AS retained_private,
+          has_function_privilege('anon','private.provision_firebase_identity(text)','EXECUTE') AS anon_execute,
+          has_function_privilege('authenticated','private.provision_firebase_identity(text)','EXECUTE') AS auth_execute,
+          has_function_privilege('service_role','private.provision_firebase_identity(text)','EXECUTE') AS service_execute,
+          has_table_privilege('anon','public.user_identity_map','SELECT') AS anon_map_select,
+          has_table_privilege('authenticated','public.user_identity_map','SELECT') AS auth_map_select,
+          has_table_privilege('service_role','public.user_identity_map','SELECT') AS service_map_select
+      `);
+      expect(legacyIdentity.rows).toEqual([{
+        not_public: true,
+        retained_private: true,
+        anon_execute: false,
+        auth_execute: false,
+        service_execute: false,
+        anon_map_select: false,
+        auth_map_select: false,
+        service_map_select: false,
+      }]);
+
+      const featureFlags = await db.query(`
+        SELECT
+          count(*)::int AS total,
+          count(*) FILTER (WHERE enabled)::int AS enabled_count,
+          has_table_privilege('anon','public.server_feature_flags','SELECT') AS anon_select,
+          has_table_privilege('authenticated','public.server_feature_flags','SELECT') AS auth_select,
+          has_table_privilege('service_role','public.server_feature_flags','SELECT') AS service_select
+        FROM public.server_feature_flags
+      `);
+      expect(featureFlags.rows).toEqual([{
+        total: 27,
+        enabled_count: 0,
+        anon_select: false,
+        auth_select: false,
+        service_select: true,
+      }]);
+    } finally {
+      await db.close();
+    }
+  }, 60000);
+
+});

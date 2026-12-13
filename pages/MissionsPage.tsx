@@ -3,12 +3,11 @@ import { useLocation } from "wouter";
 import { useMissions } from "@/hooks/use-missions";
 import { useHabits } from "@/hooks/use-habits";
 import { computeCategoryStats, computeCompletionRate } from "@/lib/mission-stats";
-import { useReputation } from "@/hooks/use-reputation";
 import { useDatabase } from "@/hooks/use-database";
 import { MissionCategory, MissionAttachment } from "@/lib/types";
 import { format } from "date-fns";
 import {
-  Rocket, Plus, Calendar, Target, CheckCircle2, X, Edit, Trash, PlusCircle, ArrowLeft, Sparkles, BrainCircuit, MessageSquare, Star, Award, ThumbsUp, Link as LinkIcon, RefreshCw
+  Rocket, Plus, Calendar, Target, CheckCircle2, X, Edit, Trash, PlusCircle, ArrowLeft, Sparkles, BrainCircuit, MessageSquare, Link as LinkIcon, RefreshCw
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -23,13 +22,23 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { useToast } from "@/hooks/use-toast";
-import { idb } from "@/lib/db";
 import { motion } from "framer-motion";
 import { useAuth } from "@/components/auth/AuthContext";
 import { loadPersonalityTest, AppUser } from "@/lib/user-data";
 import { triggerHaptic } from "@/lib/device";
+
+const CATEGORY_COLORS: Record<MissionCategory, string> = {
+  Financial: "bg-emerald-500/10 text-emerald-700 border-emerald-500/20",
+  Health: "bg-rose-500/10 text-rose-700 border-rose-500/20",
+  Learning: "bg-blue-500/10 text-blue-700 border-blue-500/20",
+  Business: "bg-violet-500/10 text-violet-700 border-violet-500/20",
+  Creativity: "bg-fuchsia-500/10 text-fuchsia-700 border-fuchsia-500/20",
+  Discipline: "bg-amber-500/10 text-amber-700 border-amber-500/20",
+  Relationships: "bg-pink-500/10 text-pink-700 border-pink-500/20",
+  Other: "bg-muted text-muted-foreground border-border",
+};
+
 
 // Loads personality recommendations instantly with local IDB cache fallback.
 async function fetchPersonalityRecommendation(user: AppUser): Promise<string | null> {
@@ -46,36 +55,10 @@ async function fetchPersonalityRecommendation(user: AppUser): Promise<string | n
   return "Learning";
 }
 
-// Coordination tab "request for help" cards — locally-stubbed list (no
-// backend yet). Shape mirrors what handlePostRequest pushes onto the list.
-interface CoordinationRequest {
-  id: string;
-  title: string;
-  type: string;
-  tag: string;
-  text: string;
-  name: string;
-  initials: string;
-  time: string;
-  canComplete: boolean;
-}
-
-const CATEGORY_COLORS: Record<string, string> = {
-  Financial: "text-green-500 bg-green-500/10 border-green-500/20",
-  Health: "text-red-500 bg-red-500/10 border-red-500/20",
-  Learning: "text-blue-500 bg-blue-500/10 border-blue-500/20",
-  Business: "text-purple-500 bg-purple-500/10 border-purple-500/20",
-  Creativity: "text-orange-500 bg-orange-500/10 border-orange-500/20",
-  Discipline: "text-yellow-500 bg-yellow-500/10 border-yellow-500/20",
-  Relationships: "text-pink-500 bg-pink-500/10 border-pink-500/20",
-  Other: "text-gray-500 bg-gray-500/10 border-gray-500/20",
-};
-
 export function MissionsPage() {
   const [, setLocation] = useLocation();
   const { user } = useAuth();
-  const { missions, milestones, isLoading, createMission, updateMission, completeMission, toggleMilestone, updateMilestone, resetDailyMissions, refresh } = useMissions();
-  const { reputation } = useReputation();
+  const { missions, milestones, isLoading, createMission, updateMission, completeMission, deleteMission, toggleMilestone, updateMilestone, resetDailyMissions, refresh } = useMissions();
   // Daily Actions tab renders the user's REAL habits (created via mission
   // milestones), with a working completion toggle — replaces the old
   // hardcoded demo row whose "Complete" button did nothing.
@@ -88,7 +71,7 @@ export function MissionsPage() {
   // Progression Tracker bars use real per-category average mission progress
   // (mission.progress is maintained by milestone toggles).
   const categoryStats = computeCategoryStats(missions);
-  const { minds } = useDatabase();
+  const { brains } = useDatabase();
   const [filter, setFilter] = useState("all");
   const [selectedMissionId, setSelectedMissionId] = useState<string | null>(null);
   const [isNewOpen, setIsNewOpen] = useState(false);
@@ -96,14 +79,13 @@ export function MissionsPage() {
   const [recommendedCategory, setRecommendedCategory] = useState<string | null>(null);
   const [expandedMilestoneId, setExpandedMilestoneId] = useState<string | null>(null);
   const [milestoneNotes, setMilestoneNotes] = useState<Record<string, string>>({});
-  const [coordinationTagFilter, setCoordinationTagFilter] = useState("All");
   const { toast } = useToast();
 
   // ── Task 2: new mission form fields ──────────────────────────────
   const [repeatsDaily, setRepeatsDaily] = useState(false);
-  // Attachment: either "mind" or "link" (mutually exclusive).
-  const [attachmentType, setAttachmentType] = useState<"mind" | "link">("mind");
-  const [attachedMindId, setAttachedMindId] = useState<string>("");
+  // Attachment: either "brain" or "link" (mutually exclusive).
+  const [attachmentType, setAttachmentType] = useState<"brain" | "link">("brain");
+  const [attachedBrainId, setAttachedBrainId] = useState<string>("");
   const [attachedLinkUrl, setAttachedLinkUrl] = useState<string>("");
   const [attachedLinkLabel, setAttachedLinkLabel] = useState<string>("");
 
@@ -111,17 +93,6 @@ export function MissionsPage() {
   useEffect(() => {
     void resetDailyMissions();
   }, [resetDailyMissions]);
-
-  // Missing state variables for Coordination tab
-  const [isPostRequestOpen, setIsPostRequestOpen] = useState(false);
-  const [newRequestTitle, setNewRequestTitle] = useState("");
-  const [newRequestType, setNewRequestType] = useState("Mentor Needed");
-  const [newRequestTag, setNewRequestTag] = useState("Beginner");
-  const [newRequestDetails, setNewRequestDetails] = useState("");
-  const [requests, setRequests] = useState<CoordinationRequest[]>([]); // Stub for now
-  const [completeReqId, setCompleteReqId] = useState<string | null>(null);
-  const [endorsementType, setEndorsementType] = useState<string | null>(null);
-  const [endorsementTags, setEndorsementTags] = useState<string[]>([]);
 
   // Keep the milestone-note editor in sync with persisted notes.
   useEffect(() => {
@@ -164,7 +135,6 @@ export function MissionsPage() {
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState<MissionCategory>("Learning");
   const [targetDate, setTargetDate] = useState("");
-  const [xpReward, setXpReward] = useState("200");
   const [newMilestones, setNewMilestones] = useState<string[]>([""]);
 
   const filteredMissions = missions.filter(m => {
@@ -187,7 +157,7 @@ export function MissionsPage() {
         category,
         status: "active",
         targetDate: targetDate ? new Date(targetDate).getTime() : undefined,
-        xpReward: parseInt(xpReward, 10),
+        xpReward: 0,
         milestones: validMilestones,
         repeatsDaily,
         attachment: buildAttachment(),
@@ -197,11 +167,10 @@ export function MissionsPage() {
       setDescription("");
       setCategory("Learning");
       setTargetDate("");
-      setXpReward("200");
       setNewMilestones([""]);
       setRepeatsDaily(false);
-      setAttachmentType("mind");
-      setAttachedMindId("");
+      setAttachmentType("brain");
+      setAttachedBrainId("");
       setAttachedLinkUrl("");
       setAttachedLinkLabel("");
     } catch (error) {
@@ -212,7 +181,7 @@ export function MissionsPage() {
   const handleDeleteConfirm = async () => {
     if (!selectedMissionId) return;
     try {
-      await idb.delete("missions", selectedMissionId);
+      await deleteMission(selectedMissionId);
       setSelectedMissionId(null);
       refresh();
     } catch (error) {
@@ -228,7 +197,6 @@ export function MissionsPage() {
         description,
         category,
         targetDate: targetDate ? new Date(targetDate).getTime() : undefined,
-        xpReward: parseInt(xpReward, 10),
         repeatsDaily,
         attachment: buildAttachment(),
       });
@@ -240,45 +208,17 @@ export function MissionsPage() {
 
   /** Builds the attachment object from the current form state. Returns undefined if nothing is attached. */
   const buildAttachment = (): MissionAttachment | undefined => {
-    if (attachmentType === "mind") {
-      if (!attachedMindId) return undefined;
-      const mind = minds.find(b => b.id === attachedMindId);
-      return { type: "mind", mindId: attachedMindId, mindTitle: mind?.title };
+    if (attachmentType === "brain") {
+      if (!attachedBrainId) return undefined;
+      const brain = brains.find(b => b.id === attachedBrainId);
+      return { type: "brain", brainId: attachedBrainId, brainTitle: brain?.title };
     } else {
       if (!attachedLinkUrl.trim()) return undefined;
       return { type: "link", url: attachedLinkUrl.trim(), label: attachedLinkLabel.trim() || attachedLinkUrl.trim() };
     }
   };
 
-  const handlePostRequest = () => {
-    const newReq = {
-      id: Date.now().toString(),
-      title: newRequestTitle,
-      type: newRequestType,
-      tag: newRequestTag,
-      text: newRequestDetails,
-      name: user?.displayName || "Anonymous",
-      initials: (user?.displayName || "A").substring(0, 2),
-      time: "Just now",
-      canComplete: true
-    };
-    setRequests([newReq, ...requests]);
-    setIsPostRequestOpen(false);
-    setNewRequestTitle("");
-    setNewRequestDetails("");
-    toast({ title: "Request posted" });
-  };
 
-  const handleCompleteCoordination = () => {
-    setCompleteReqId(null);
-    toast({ title: "Endorsement submitted" });
-  };
-
-  const toggleEndorsementTag = (tag: string) => {
-    setEndorsementTags(prev => 
-      prev.includes(tag) ? prev.filter(t => t !== tag) : [...prev, tag]
-    );
-  };
 
   const openEdit = () => {
     if (!selectedMission) return;
@@ -286,23 +226,22 @@ export function MissionsPage() {
     setDescription(selectedMission.description);
     setCategory(selectedMission.category);
     setTargetDate(selectedMission.targetDate ? format(selectedMission.targetDate, "yyyy-MM-dd") : "");
-    setXpReward(selectedMission.xpReward.toString());
     setRepeatsDaily(selectedMission.repeatsDaily ?? false);
     const att = selectedMission.attachment;
     if (att) {
       setAttachmentType(att.type);
-      if (att.type === "mind") {
-        setAttachedMindId(att.mindId ?? "");
+      if (att.type === "brain") {
+        setAttachedBrainId(att.brainId ?? "");
         setAttachedLinkUrl("");
         setAttachedLinkLabel("");
       } else {
-        setAttachedMindId("");
+        setAttachedBrainId("");
         setAttachedLinkUrl(att.url ?? "");
         setAttachedLinkLabel(att.label ?? "");
       }
     } else {
-      setAttachmentType("mind");
-      setAttachedMindId("");
+      setAttachmentType("brain");
+      setAttachedBrainId("");
       setAttachedLinkUrl("");
       setAttachedLinkLabel("");
     }
@@ -325,9 +264,7 @@ export function MissionsPage() {
           </div>
           <div>
             <h1 className="font-bold text-xl leading-none tracking-tight">Pathway Infrastructure</h1>
-            {reputation && (
-              <p className="text-sm text-muted-foreground mt-1">Level {reputation.level} • {reputation.xp} XP</p>
-            )}
+            <p className="text-sm text-muted-foreground mt-1">Personal pathways · saved on this device</p>
           </div>
         </div>
         <div className="flex gap-2">
@@ -372,18 +309,7 @@ export function MissionsPage() {
                     <Input type="date" value={targetDate} onChange={e => setTargetDate(e.target.value)} />
                   </div>
                 </div>
-                <div className="grid gap-2">
-                  <Label>XP Reward</Label>
-                  <Select value={xpReward} onValueChange={setXpReward}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="50">50 XP - Minor</SelectItem>
-                      <SelectItem value="100">100 XP - Standard</SelectItem>
-                      <SelectItem value="200">200 XP - Major</SelectItem>
-                      <SelectItem value="500">500 XP - Epic</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
+                <p className="text-xs text-muted-foreground" role="status">Points and XP rewards are paused. Completing this pathway records personal progress only.</p>
                 <div className="grid gap-2">
                   <Label>Milestones</Label>
                   {newMilestones.map((m, i) => (
@@ -412,23 +338,23 @@ export function MissionsPage() {
                       <RefreshCw className="w-4 h-4 text-muted-foreground" />
                       <div>
                         <Label className="cursor-pointer">Repeats every day</Label>
-                        <p className="text-xs text-muted-foreground">Auto-resets daily. XP is re-granted each day you complete it.</p>
+                        <p className="text-xs text-muted-foreground">Auto-resets daily. Points are temporarily paused.</p>
                       </div>
                     </div>
                     <Switch checked={repeatsDaily} onCheckedChange={setRepeatsDaily} aria-label="Repeats every day" />
                   </div>
                 </div>
 
-                {/* Task 2b/c: Attach Resource — mind OR link (mutually exclusive) */}
+                {/* Task 2b/c: Attach Resource — brain OR link (mutually exclusive) */}
                 <div className="grid gap-2">
                   <Label>Attach Resource</Label>
                   <div className="flex gap-1 p-1 bg-muted/50 rounded-lg">
                     <button
                       type="button"
-                      onClick={() => setAttachmentType("mind")}
-                      className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-all ${attachmentType === "mind" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+                      onClick={() => setAttachmentType("brain")}
+                      className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-all ${attachmentType === "brain" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"}`}
                     >
-                      <BrainCircuit className="w-4 h-4" /> Attach Mind
+                      <BrainCircuit className="w-4 h-4" /> Attach Brain
                     </button>
                     <button
                       type="button"
@@ -438,22 +364,22 @@ export function MissionsPage() {
                       <LinkIcon className="w-4 h-4" /> Attach Link
                     </button>
                   </div>
-                  {attachmentType === "mind" ? (
+                  {attachmentType === "brain" ? (
                     <div className="space-y-2">
-                      <Select value={attachedMindId} onValueChange={setAttachedMindId}>
-                        <SelectTrigger><SelectValue placeholder="Pick a mind from your library" /></SelectTrigger>
+                      <Select value={attachedBrainId} onValueChange={setAttachedBrainId}>
+                        <SelectTrigger><SelectValue placeholder="Pick a brain from your library" /></SelectTrigger>
                         <SelectContent>
-                          {minds.length === 0 ? (
-                            <SelectItem value="__none__" disabled>No minds yet — create one below</SelectItem>
+                          {brains.length === 0 ? (
+                            <SelectItem value="__none__" disabled>No brains yet — create one below</SelectItem>
                           ) : (
-                            minds.map(b => (
+                            brains.map(b => (
                               <SelectItem key={b.id} value={b.id}>{b.title}</SelectItem>
                             ))
                           )}
                         </SelectContent>
                       </Select>
                       <Button variant="outline" size="sm" className="w-full gap-2" onClick={() => { setLocation("/library"); }}>
-                        <PlusCircle className="w-4 h-4" /> Build a new mind
+                        <PlusCircle className="w-4 h-4" /> Build a new brain
                       </Button>
                     </div>
                   ) : (
@@ -478,8 +404,7 @@ export function MissionsPage() {
             <TabsTrigger value="systems" className="data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-4 whitespace-nowrap">Systems</TabsTrigger>
             <TabsTrigger value="daily" className="data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-4 whitespace-nowrap">Daily Actions</TabsTrigger>
             <TabsTrigger value="accountability" className="data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-4 whitespace-nowrap">Accountability</TabsTrigger>
-            <TabsTrigger value="coordination" className="data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-4 whitespace-nowrap">Real Human Coordination</TabsTrigger>
-            <TabsTrigger value="progression" className="data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-4 whitespace-nowrap">Progression</TabsTrigger>
+              <TabsTrigger value="progression" className="data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-4 whitespace-nowrap">Progression</TabsTrigger>
           </TabsList>
         </div>
 
@@ -558,7 +483,7 @@ export function MissionsPage() {
                         <div className="flex items-center justify-between text-xs text-muted-foreground mb-3">
                           <span>{mStones.length} milestones</span>
                           <span className="flex items-center gap-1 text-yellow-500 font-medium">
-                            +{mission.xpReward} XP
+                            Points paused
                           </span>
                         </div>
                         <div className="flex items-center gap-3">
@@ -637,7 +562,7 @@ export function MissionsPage() {
                       )}
                       <div className="flex items-center gap-2 text-sm bg-yellow-500/10 text-yellow-600 dark:text-yellow-400 px-3 py-1.5 rounded-md border border-yellow-500/20 font-semibold">
                         <Target className="w-4 h-4" />
-                        Reward: {selectedMission.xpReward} XP
+                        Points paused
                       </div>
                     </div>
                   </div>
@@ -693,7 +618,7 @@ export function MissionsPage() {
                                   onChange={(e) => setMilestoneNotes({...milestoneNotes, [ms.id]: e.target.value})}
                                 />
                                 <div className="flex flex-wrap gap-2">
-                                  <Button variant="outline" size="sm" className="h-7 text-xs gap-1.5"><BrainCircuit className="w-3.5 h-3.5" /> Attach Mind</Button>
+                                  <Button variant="outline" size="sm" className="h-7 text-xs gap-1.5"><BrainCircuit className="w-3.5 h-3.5" /> Attach Brain</Button>
                                   <Button variant="outline" size="sm" className="h-7 text-xs gap-1.5"><MessageSquare className="w-3.5 h-3.5" /> Attach Post</Button>
                                   <Button variant="outline" size="sm" className="h-7 text-xs gap-1.5"><Target className="w-3.5 h-3.5" /> Link Resource</Button>
                                   <div className="flex-1" />
@@ -733,7 +658,7 @@ export function MissionsPage() {
                 <Rocket className="w-10 h-10 opacity-50" />
               </div>
               <h3 className="text-xl font-bold mb-2">Select a Mission</h3>
-              <p className="max-w-xs text-center">Choose a mission from the list to view details, track milestones, and earn XP.</p>
+              <p className="max-w-xs text-center">Choose a mission to view details and track milestones. Points are paused.</p>
             </div>
           )}
         </div>
@@ -790,11 +715,12 @@ export function MissionsPage() {
           <div className="max-w-4xl mx-auto space-y-6">
             <h2 className="text-2xl font-bold tracking-tight">Accountability</h2>
             <Card className="p-6">
-              <p className="text-muted-foreground">Track your streaks, commitments, and verify your progress with the community.</p>
+              <p className="text-muted-foreground">Review the commitments and milestones you have completed on this device. Community verification and shared accountability are not connected.</p>
               <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="p-6 border rounded-[16px] bg-accent/5 text-center">
-                  <h3 className="text-4xl font-bold text-primary mb-2">{reputation?.streak ?? 0}</h3>
-                  <p className="text-sm text-muted-foreground font-medium uppercase tracking-wider">Day Streak</p>
+                  <h3 className="text-lg font-semibold mb-2">Not tracked</h3>
+                  <p className="text-sm text-muted-foreground font-medium uppercase tracking-wider">Verified Streak</p>
+                  <p className="text-xs text-muted-foreground mt-1">Automatic streak scoring is paused.</p>
                 </div>
                 <div className="p-6 border rounded-[16px] bg-accent/5 text-center">
                   <h3 className="text-4xl font-bold text-green-500 mb-2">{completionRate}%</h3>
@@ -806,223 +732,7 @@ export function MissionsPage() {
           </div>
         </TabsContent>
 
-        <TabsContent value="coordination" className="flex-1 p-6 overflow-y-auto m-0">
-          <div className="max-w-4xl mx-auto space-y-6">
-            <h2 className="text-2xl font-bold tracking-tight">Real Human Coordination</h2>
-            <Card className="p-6">
-              <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
-                <div>
-                  <h3 className="text-lg font-semibold">Open Requests</h3>
-                  <p className="text-sm text-muted-foreground">Collaborate on complex pathways with peers, mentors, and the wider civilization.</p>
-                </div>
-                <div className="flex gap-2 w-full md:w-auto">
-                  <Select value={coordinationTagFilter} onValueChange={setCoordinationTagFilter}>
-                    <SelectTrigger className="w-[140px]">
-                      <SelectValue placeholder="Filter by Tag" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="All">All Tags</SelectItem>
-                      <SelectItem value="Beginner">Beginner</SelectItem>
-                      <SelectItem value="Advanced">Advanced</SelectItem>
-                      <SelectItem value="Urgent">Urgent</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <Dialog open={isPostRequestOpen} onOpenChange={setIsPostRequestOpen}>
-                    <DialogTrigger asChild>
-                      <Button><Plus className="w-4 h-4 mr-2" /> Post Request</Button>
-                    </DialogTrigger>
-                    <DialogContent>
-                      <DialogHeader>
-                        <DialogTitle>Post an Open Request</DialogTitle>
-                      </DialogHeader>
-                      <div className="space-y-4 py-4">
-                        <div className="space-y-2">
-                          <Label>Mission Step / Topic</Label>
-                          <Input 
-                            placeholder="e.g. Build Mental Models Step 3"
-                            value={newRequestTitle}
-                            onChange={(e) => setNewRequestTitle(e.target.value)}
-                          />
-                        </div>
-                        <div className="space-y-2">
-                          <Label>Request Type</Label>
-                          <Select value={newRequestType} onValueChange={setNewRequestType}>
-                            <SelectTrigger>
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="Mentor Needed">Mentor Needed</SelectItem>
-                              <SelectItem value="Peer Review">Peer Review</SelectItem>
-                              <SelectItem value="Co-creation">Co-creation</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        <div className="space-y-2">
-                          <Label>Tag</Label>
-                          <Select value={newRequestTag} onValueChange={setNewRequestTag}>
-                            <SelectTrigger>
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="Beginner">Beginner</SelectItem>
-                              <SelectItem value="Advanced">Advanced</SelectItem>
-                              <SelectItem value="Urgent">Urgent</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        <div className="space-y-2">
-                          <Label>Details</Label>
-                          <Textarea 
-                            placeholder="Describe what you need help with..." 
-                            className="min-h-[100px]"
-                            value={newRequestDetails}
-                            onChange={(e) => setNewRequestDetails(e.target.value)}
-                          />
-                        </div>
-                        <Button className="w-full" onClick={handlePostRequest}>Post Request</Button>
-                      </div>
-                    </DialogContent>
-                  </Dialog>
-                </div>
-              </div>
-              <div className="space-y-4">
-                {requests.filter(r => coordinationTagFilter === "All" || r.tag === coordinationTagFilter).map((req) => (
-                  <div key={req.id} className="p-4 border rounded-[16px] bg-accent/5">
-                    <div className="flex items-start justify-between">
-                      <div className="flex gap-3">
-                        <Avatar>
-                          <AvatarFallback>{req.initials}</AvatarFallback>
-                        </Avatar>
-                        <div>
-                          <h4 className="font-semibold">{req.title}</h4>
-                          <p className="text-sm text-muted-foreground">Posted by {req.name} • {req.time}</p>
-                        </div>
-                      </div>
-                      <div className="flex gap-2">
-                        <Badge variant="secondary" className="bg-primary/10 text-primary">{req.tag}</Badge>
-                        <Badge variant="outline">{req.type}</Badge>
-                      </div>
-                    </div>
-                    <p className="mt-3 text-sm">{req.text}</p>
-                    <div className="mt-4 flex gap-2">
-                      {req.canComplete ? (
-                        <Dialog open={completeReqId === req.id} onOpenChange={(val) => setCompleteReqId(val ? req.id : null)}>
-                          <DialogTrigger asChild>
-                            <Button variant="outline" size="sm" className="text-emerald-600 border-emerald-600/30 hover:bg-emerald-50"><CheckCircle2 className="w-4 h-4 mr-2"/> Mark Complete & Endorse Mentor</Button>
-                          </DialogTrigger>
-                          <DialogContent>
-                            <DialogHeader>
-                              <DialogTitle>Complete Coordination & Endorse Mentor</DialogTitle>
-                            </DialogHeader>
-                            <div className="space-y-4 py-4">
-                              <div className="space-y-2">
-                                <Label>Who helped you?</Label>
-                                <Select defaultValue="aris">
-                                  <SelectTrigger>
-                                    <SelectValue />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    <SelectItem value="aris">Dr. Aris Thorne</SelectItem>
-                                    <SelectItem value="sarah">Sarah Jenkins</SelectItem>
-                                    <SelectItem value="other">Someone else...</SelectItem>
-                                  </SelectContent>
-                                </Select>
-                              </div>
-                              <div className="space-y-2">
-                                <Label>Endorsement Type</Label>
-                                <div className="flex gap-2">
-                                  <Badge 
-                                    className={`cursor-pointer ${endorsementType === 'mentor' ? 'bg-yellow-500 text-white' : 'bg-yellow-500/10 text-yellow-600 border-yellow-500/20'}`}
-                                    onClick={() => setEndorsementType('mentor')}
-                                  ><Star className={`w-3 h-3 mr-1 ${endorsementType === 'mentor' ? 'text-white fill-white' : 'fill-yellow-500'}`} /> Great Mentor</Badge>
-                                  <Badge 
-                                    variant={endorsementType === 'peer' ? 'default' : 'outline'} 
-                                    className={`cursor-pointer ${endorsementType === 'peer' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground'}`}
-                                    onClick={() => setEndorsementType('peer')}
-                                  ><ThumbsUp className="w-3 h-3 mr-1" /> Helpful Peer</Badge>
-                                </div>
-                              </div>
-                              <div className="space-y-2">
-                                <Label>Tags</Label>
-                                <div className="flex gap-2 flex-wrap">
-                                  {["Clear Communicator", "Patient", "Deep Expertise"].map((tag) => (
-                                    <Badge 
-                                      key={tag}
-                                      variant={endorsementTags.includes(tag) ? "default" : "secondary"} 
-                                      className={`cursor-pointer ${endorsementTags.includes(tag) ? 'bg-primary text-primary-foreground' : ''}`}
-                                      onClick={() => toggleEndorsementTag(tag)}
-                                    >{tag}</Badge>
-                                  ))}
-                                </div>
-                              </div>
-                              <div className="space-y-2">
-                                <Label>Feedback (Public)</Label>
-                                <Textarea placeholder="Share a few words about how they helped you..." />
-                              </div>
-                              <Button className="w-full" onClick={() => handleCompleteCoordination()}>Submit Endorsement & Close Request</Button>
-                            </div>
-                          </DialogContent>
-                        </Dialog>
-                      ) : (
-                        <Button variant="outline" size="sm"><MessageSquare className="w-4 h-4 mr-2"/> Offer Help</Button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
 
-              <div className="mt-12">
-                <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
-                  <Award className="w-5 h-5 text-yellow-500" />
-                  Recent Endorsements
-                </h3>
-                <div className="space-y-4">
-                  {/* Endorsement 1 */}
-                  <div className="p-4 border rounded-[16px] bg-card">
-                    <div className="flex items-start justify-between">
-                      <div className="flex gap-3">
-                        <Avatar>
-                          <AvatarFallback>MK</AvatarFallback>
-                        </Avatar>
-                        <div>
-                          <h4 className="font-semibold">Helped with "Memory Palaces"</h4>
-                          <p className="text-sm text-muted-foreground">Endorsed by Michael K. • 1 day ago</p>
-                        </div>
-                      </div>
-                      <Badge className="bg-yellow-500/10 text-yellow-600 border-yellow-500/20">
-                        <Star className="w-3 h-3 mr-1 fill-yellow-500" /> Endorsed Mentor
-                      </Badge>
-                    </div>
-                    <p className="mt-3 text-sm italic text-muted-foreground">"Incredible mentor! Broke down the loci method so clearly that I was able to memorize a deck of cards in my first try. Highly recommend collaborating with them!"</p>
-                    <div className="mt-3">
-                      <Badge variant="secondary" className="text-xs mr-2">Clear Communicator</Badge>
-                      <Badge variant="secondary" className="text-xs">Patient</Badge>
-                    </div>
-                  </div>
-
-                  {/* Endorsement 2 */}
-                  <div className="p-4 border rounded-[16px] bg-card">
-                    <div className="flex items-start justify-between">
-                      <div className="flex gap-3">
-                        <Avatar>
-                          <AvatarFallback>RY</AvatarFallback>
-                        </Avatar>
-                        <div>
-                          <h4 className="font-semibold">Co-created "Systems Thinking" mapping</h4>
-                          <p className="text-sm text-muted-foreground">Endorsed by Rachel Y. • 3 days ago</p>
-                        </div>
-                      </div>
-                      <Badge className="bg-blue-500/10 text-blue-600 border-blue-500/20">
-                        <ThumbsUp className="w-3 h-3 mr-1" /> Great Peer
-                      </Badge>
-                    </div>
-                    <p className="mt-3 text-sm italic text-muted-foreground">"Awesome collaboration. We mapped out the entire feedback loop system in Miro. Super sharp insights."</p>
-                  </div>
-                </div>
-              </div>
-            </Card>
-          </div>
-        </TabsContent>
 
         <TabsContent value="progression" className="flex-1 p-6 overflow-y-auto m-0">
           <div className="max-w-4xl mx-auto space-y-6">
@@ -1030,12 +740,9 @@ export function MissionsPage() {
             <Card className="p-6">
               <p className="text-muted-foreground">View your overall evolution across all active systems and domains.</p>
               <div className="mt-8 space-y-6">
-                <div>
-                  <div className="flex justify-between mb-2">
-                    <span className="font-semibold">Builder Level</span>
-                    <span className="text-muted-foreground">Level {reputation?.level ?? 1} • {reputation?.xp ?? 0} XP</span>
-                  </div>
-                  <p className="text-xs text-muted-foreground">Earn XP by completing missions and milestones to level up.</p>
+                <div className="rounded-lg border border-dashed p-4" role="status">
+                  <p className="font-semibold">Points and levels are paused</p>
+                  <p className="mt-1 text-sm text-muted-foreground">This screen shows your own saved mission and milestone completion only. It does not award XP or calculate a public reputation score.</p>
                 </div>
                 {categoryStats.length === 0 ? (
                   <p className="text-sm text-muted-foreground">No missions yet — create a pathway to start tracking domain progress.</p>
@@ -1088,18 +795,7 @@ export function MissionsPage() {
                 <Input type="date" value={targetDate} onChange={e => setTargetDate(e.target.value)} />
               </div>
             </div>
-            <div className="grid gap-2">
-              <Label>XP Reward</Label>
-              <Select value={xpReward} onValueChange={setXpReward}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="50">50 XP - Minor</SelectItem>
-                  <SelectItem value="100">100 XP - Standard</SelectItem>
-                  <SelectItem value="200">200 XP - Major</SelectItem>
-                  <SelectItem value="500">500 XP - Epic</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+            <p className="text-xs text-muted-foreground" role="status">XP rewards are paused and cannot be edited. Existing mission data is retained.</p>
 
             {/* Task 2a: Repeats every day toggle */}
             <div className="grid gap-2">
@@ -1108,23 +804,23 @@ export function MissionsPage() {
                   <RefreshCw className="w-4 h-4 text-muted-foreground" />
                   <div>
                     <Label className="cursor-pointer">Repeats every day</Label>
-                    <p className="text-xs text-muted-foreground">Auto-resets daily. XP is re-granted each day you complete it.</p>
+                    <p className="text-xs text-muted-foreground">Auto-resets daily. Points are temporarily paused.</p>
                   </div>
                 </div>
                 <Switch checked={repeatsDaily} onCheckedChange={setRepeatsDaily} aria-label="Repeats every day" />
               </div>
             </div>
 
-            {/* Task 2b/c: Attach Resource — mind OR link (mutually exclusive) */}
+            {/* Task 2b/c: Attach Resource — brain OR link (mutually exclusive) */}
             <div className="grid gap-2">
               <Label>Attach Resource</Label>
               <div className="flex gap-1 p-1 bg-muted/50 rounded-lg">
                 <button
                   type="button"
-                  onClick={() => setAttachmentType("mind")}
-                  className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-all ${attachmentType === "mind" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+                  onClick={() => setAttachmentType("brain")}
+                  className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-all ${attachmentType === "brain" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"}`}
                 >
-                  <BrainCircuit className="w-4 h-4" /> Attach Mind
+                  <BrainCircuit className="w-4 h-4" /> Attach Brain
                 </button>
                 <button
                   type="button"
@@ -1134,22 +830,22 @@ export function MissionsPage() {
                   <LinkIcon className="w-4 h-4" /> Attach Link
                 </button>
               </div>
-              {attachmentType === "mind" ? (
+              {attachmentType === "brain" ? (
                 <div className="space-y-2">
-                  <Select value={attachedMindId} onValueChange={setAttachedMindId}>
-                    <SelectTrigger><SelectValue placeholder="Pick a mind from your library" /></SelectTrigger>
+                  <Select value={attachedBrainId} onValueChange={setAttachedBrainId}>
+                    <SelectTrigger><SelectValue placeholder="Pick a brain from your library" /></SelectTrigger>
                     <SelectContent>
-                      {minds.length === 0 ? (
-                        <SelectItem value="__none__" disabled>No minds yet — create one in the Library</SelectItem>
+                      {brains.length === 0 ? (
+                        <SelectItem value="__none__" disabled>No brains yet — create one in the Library</SelectItem>
                       ) : (
-                        minds.map(b => (
+                        brains.map(b => (
                           <SelectItem key={b.id} value={b.id}>{b.title}</SelectItem>
                         ))
                       )}
                     </SelectContent>
                   </Select>
                   <Button variant="outline" size="sm" className="w-full gap-2" onClick={() => { setIsEditOpen(false); setLocation("/library"); }}>
-                    <PlusCircle className="w-4 h-4" /> Build a new mind
+                    <PlusCircle className="w-4 h-4" /> Build a new brain
                   </Button>
                 </div>
               ) : (

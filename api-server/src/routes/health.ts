@@ -1,68 +1,53 @@
 import { Router, type IRouter } from "express";
-import { z } from "zod";
 import { config } from "../lib/config";
 import { supabase } from "../lib/supabase";
+import { checkRateLimitStore } from "../lib/rate-limit";
 
-const HealthCheckResponse = z.object({
-  status: z.string(),
-  uptime: z.number(),
-  timestamp: z.string(),
-  supabase: z.enum(["configured", "not-configured"]),
-  env: z.string(),
-});
-
-const ReadinessResponse = z.object({
-  status: z.enum(["ready", "not-ready"]),
-  checks: z.object({
-    server: z.enum(["ok", "fail"]),
-    supabase: z.enum(["ok", "skipped", "fail"]),
-  }),
-  timestamp: z.string(),
-});
+type Check = "ok" | "skipped" | "fail";
+type ReadinessResponse = { status: "ready" | "not-ready"; checks: { server: "ok"; auth: Check; supabase: Check; redis: Check }; timestamp: string };
 
 const router: IRouter = Router();
 
-// Liveness probe — the process is alive and responding. Load balancers
-// use this to decide whether to route traffic to this instance. It must
-// be cheap and never fail (otherwise the LB kills the instance).
 router.get("/healthz", (_req, res) => {
-  const data = HealthCheckResponse.parse({
-    status: "ok",
-    uptime: process.uptime(),
-    timestamp: new Date().toISOString(),
-    supabase: config.supabase.isConfigured ? "configured" : "not-configured",
-    env: config.nodeEnv,
-  });
-  res.json(data);
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("X-Health", "ok");
+  res.json({ status: "ok", uptime: Math.round(process.uptime()), timestamp: new Date().toISOString() });
 });
 
-// Readiness probe — the process is alive AND ready to serve real requests.
-// Checks that Supabase (if configured) actually responds. Use this for
-// deploy-time gating: don't route traffic until /ready returns "ready".
-// If Supabase is not configured (local-only mode), the check is skipped.
+/** Check the active architecture: Supabase Auth, Postgres and shared Redis. */
 router.get("/ready", async (_req, res) => {
-  const serverCheck: "ok" | "fail" = "ok";
-  let supabaseCheck: "ok" | "skipped" | "fail" = "skipped";
+  const production = config.isProduction;
+  let authCheck: Check = config.supabase.isAuthConfigured ? "fail" : production ? "fail" : "skipped";
+  let supabaseCheck: Check = config.supabase.isConfigured ? "fail" : production ? "fail" : "skipped";
+  let redisCheck: Check = config.redis.url ? "fail" : production ? "fail" : "skipped";
 
-  if (config.supabase.isConfigured) {
+  if (config.supabase.isAuthConfigured) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 2000);
     try {
-      // 2s timeout — if Supabase doesn't respond, we're not ready.
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 2000);
-      await supabase.get("topics", { limit: 1, signal: controller.signal });
-      clearTimeout(timeout);
-      supabaseCheck = "ok";
-    } catch {
-      supabaseCheck = "fail";
-    }
+      const authUrl = `${config.supabase.url.replace(/\/+$/, "")}/auth/v1/settings`;
+      const response = await fetch(authUrl, { method: "GET", headers: { apikey: config.supabase.publishableKey, Accept: "application/json" }, signal: controller.signal });
+      authCheck = response.ok ? "ok" : "fail";
+    } catch { authCheck = "fail"; }
+    finally { clearTimeout(timeout); }
   }
 
-  const ready = serverCheck === "ok" && supabaseCheck !== "fail";
-  const data = ReadinessResponse.parse({
-    status: ready ? "ready" : "not-ready",
-    checks: { server: serverCheck, supabase: supabaseCheck },
-    timestamp: new Date().toISOString(),
-  });
+  if (config.redis.url) {
+    try { redisCheck = (await checkRateLimitStore()) ? "ok" : "fail"; }
+    catch { redisCheck = "fail"; }
+  }
+
+  if (config.supabase.isConfigured) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 2000);
+    try { await supabase.get("topics", { limit: 1 }); supabaseCheck = "ok"; }
+    catch { supabaseCheck = "fail"; }
+    finally { clearTimeout(timeout); }
+  }
+
+  const ready = authCheck !== "fail" && supabaseCheck !== "fail" && redisCheck !== "fail";
+  const data: ReadinessResponse = { status: ready ? "ready" : "not-ready", checks: { server: "ok", auth: authCheck, supabase: supabaseCheck, redis: redisCheck }, timestamp: new Date().toISOString() };
+  res.setHeader("Cache-Control", "no-store");
   res.status(ready ? 200 : 503).json(data);
 });
 

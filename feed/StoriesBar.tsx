@@ -1,5 +1,15 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { Story } from "@/lib/types";
+import { Story, StoryAttachment } from "@/lib/types";
+import {
+  hasStoryPayload,
+  safeStoryLink,
+  STORY_ATTACHMENT_LIMIT,
+  storyFileKind,
+  storyPublicationType,
+  STORY_TEXT_LIMIT,
+} from "@/lib/story-attachments";
+import { useToast } from "@/hooks/use-toast";
+import { StorySafeText } from "./StorySafeText";
 import { useStories } from "@/hooks/use-stories";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -86,15 +96,70 @@ function SmartMedia({ src, alt, isVideo, poster, eager = false }: {
 }
 
 export function StoriesBar() {
-  const { stories, isLoading, markAsViewed, addStory } = useStories();
   const { user } = useAuth();
-  const { minds } = useDatabase();
+  const { stories, isLoading, storiesError, isShared, markAsViewed, addStory } = useStories(user?.id);
+  const { toast } = useToast();
+  const { brains } = useDatabase();
   
-  const [runningMindId, setRunningMindId] = useState<string | null>(null);
+  const [runningBrainId, setRunningBrainId] = useState<string | null>(null);
   
   const [isAddingNote, setIsAddingNote] = useState(false);
   const [noteContent, setNoteContent] = useState("");
-  const [selectedMindId, setSelectedMindId] = useState<string>("none");
+  const [selectedBrainId, setSelectedBrainId] = useState<string>("none");
+  const [attachments, setAttachments] = useState<StoryAttachment[]>([]);
+  const [linkInput, setLinkInput] = useState("");
+  const [extraText, setExtraText] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [pendingAttachmentCount, setPendingAttachmentCount] = useState(0);
+  const pendingAttachmentCountRef = useRef(0);
+  const attachmentSlotsRef = useRef(0);
+
+  useEffect(() => {
+    attachmentSlotsRef.current = attachments.length + pendingAttachmentCount;
+  }, [attachments.length, pendingAttachmentCount]);
+
+  const reserveAttachmentSlot = () => {
+    if (attachmentSlotsRef.current >= STORY_ATTACHMENT_LIMIT) return false;
+    attachmentSlotsRef.current += 1;
+    return true;
+  };
+  const releaseAttachmentSlot = () => {
+    attachmentSlotsRef.current = Math.max(0, attachmentSlotsRef.current - 1);
+  };
+
+  const addFile = async (file: File) => {
+    if (!reserveAttachmentSlot()) {
+      toast({ title: "Attachment limit reached", description: `A Story can contain at most ${STORY_ATTACHMENT_LIMIT} attachments.`, variant: "destructive" });
+      return;
+    }
+    pendingAttachmentCountRef.current += 1;
+    setPendingAttachmentCount(pendingAttachmentCountRef.current);
+    let committed = false;
+    try {
+      const kind = storyFileKind(file);
+      let url = "";
+      let html: string | undefined;
+      if (kind === "html") {
+        html = await file.text();
+        if (html.length > STORY_TEXT_LIMIT) throw new Error("HTML is limited to 10,000 characters.");
+      } else {
+        url = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Could not read file."));
+          reader.onerror = () => reject(new Error("Could not read file."));
+          reader.readAsDataURL(file);
+        });
+      }
+      setAttachments(prev => [...prev, { id: crypto.randomUUID(), kind, url, html, name: file.name, mimeType: file.type, sizeBytes: file.size, createdAt: Date.now() }]);
+      committed = true;
+    } catch (error) {
+      toast({ title: "Attachment not added", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+    } finally {
+      pendingAttachmentCountRef.current = Math.max(0, pendingAttachmentCountRef.current - 1);
+      setPendingAttachmentCount(pendingAttachmentCountRef.current);
+      if (!committed) releaseAttachmentSlot();
+    }
+  };
 
   const [viewerState, setViewerState] = useState<{ userIdx: number, storyIdx: number, key: number, isPaused: boolean } | null>(null);
   const [progress, setProgress] = useState(0);
@@ -135,8 +200,10 @@ export function StoriesBar() {
   // Sort users: Current user -> Unseen stories -> Newest seen stories
   const orderedUserIds = useMemo(() => {
     return Object.keys(groupedStories).sort((a, b) => {
-      if (a === user?.id) return -1;
-      if (b === user?.id) return 1;
+      const aIsOwn = a === user?.id || groupedStories[a].some((story) => story.isOwn === true);
+      const bIsOwn = b === user?.id || groupedStories[b].some((story) => story.isOwn === true);
+      if (aIsOwn && !bIsOwn) return -1;
+      if (bIsOwn && !aIsOwn) return 1;
       const aHasUnseen = groupedStories[a].some(s => !s.isViewed);
       const bHasUnseen = groupedStories[b].some(s => !s.isViewed);
       if (aHasUnseen && !bHasUnseen) return -1;
@@ -150,7 +217,7 @@ export function StoriesBar() {
   const closeViewer = useCallback(() => {
     triggerHaptic("light");
     setViewerState(null);
-    setRunningMindId(null);
+    setRunningBrainId(null);
     setProgress(0);
   }, []);
 
@@ -204,7 +271,7 @@ export function StoriesBar() {
   // - progress is read from ref (no recreation per tick)
   // - document.hidden is observed via visibilitychange so the timer pauses
   //   when the user switches tabs (battery-friendly, fixes BUG #6)
-  // - pausing via runningMindId / isPaused / progress>=100 is handled by
+  // - pausing via runningBrainId / isPaused / progress>=100 is handled by
   //   clearing the interval in those cases (still no per-tick recreation)
   //
   // APEX-OMEGA RESIDUE FIX (R1): the interval callback now NO-OPs when
@@ -215,7 +282,7 @@ export function StoriesBar() {
   // handleNext() AGAIN, and the user would skip a story. The guard below
   // makes the tick idempotent: only ONE tick can cross the 100 threshold.
   useEffect(() => {
-    if (!viewerState || runningMindId || viewerState.isPaused) return undefined;
+    if (!viewerState || runningBrainId || viewerState.isPaused) return undefined;
 
     let timer: ReturnType<typeof setInterval> | null = null;
     const start = () => {
@@ -249,7 +316,7 @@ export function StoriesBar() {
       stop();
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [viewerState, runningMindId, viewerState?.isPaused]);
+  }, [viewerState, runningBrainId, viewerState?.isPaused]);
 
   // Per-story duration reset: every navigation stamps a new viewerState.key.
   // Video stories override this via onLoadedMetadata; text/image stories
@@ -285,19 +352,30 @@ export function StoriesBar() {
     }
   };
 
-  const handlePublishNote = async () => {
-    if (!noteContent || !user) return;
-    await addStory({
-      userId: user.id,
-      authorName: user.displayName || user.username || "Anonymous",
-      authorAvatar: user.avatarUrl,
-      type: "note",
-      content: noteContent,
-      mindId: selectedMindId !== "none" ? selectedMindId : undefined
-    });
-    setIsAddingNote(false);
-    setNoteContent("");
-    setSelectedMindId("none");
+  const handlePublishStory = async () => {
+    if (pendingAttachmentCount > 0 || !hasStoryPayload(noteContent, attachments) || !user || saving) return;
+    setSaving(true);
+    try {
+      await addStory({
+        userId: user.id,
+        authorName: user.displayName || user.username || "Anonymous",
+        authorAvatar: user.avatarUrl,
+        type: storyPublicationType(attachments),
+        content: noteContent.trim(),
+        attachments,
+        brainId: selectedBrainId !== "none" ? selectedBrainId : undefined,
+      });
+      setIsAddingNote(false);
+      setNoteContent("");
+      setAttachments([]);
+      attachmentSlotsRef.current = 0;
+      setSelectedBrainId("none");
+      toast(isShared
+        ? { title: "Story shared", description: "Your Story is now available to other people for 24 hours." }
+        : { title: "Note saved on this device", description: "Stories are not currently synced to other devices." });
+    } catch (error) {
+      toast({ title: "Couldn't save note", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+    } finally { setSaving(false); }
   };
 
   if (isLoading) {
@@ -314,6 +392,11 @@ export function StoriesBar() {
 
   return (
     <>
+      {storiesError && (
+        <div role="status" className="mb-3 rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+          Stories are temporarily unavailable: {storiesError}
+        </div>
+      )}
       <div className="w-full overflow-x-auto pb-4 mb-2 scrollbar-hide">
         {/* snap-x: tiles align on mobile swipe instead of resting mid-card */}
         <div className="flex gap-3 px-2 snap-x snap-mandatory">
@@ -321,7 +404,7 @@ export function StoriesBar() {
               reads as one consistent row (FB-style). */}
           <button
             type="button"
-            aria-label="Add a story note"
+            aria-label="Add a story"
             className="flex-shrink-0 snap-start cursor-pointer group outline-none"
             onClick={() => setIsAddingNote(true)}
           >
@@ -329,7 +412,7 @@ export function StoriesBar() {
               <div className="w-9 h-9 rounded-full bg-primary/10 flex items-center justify-center">
                 <Plus className="w-5 h-5 text-primary" />
               </div>
-              <span className="text-[11px] font-semibold text-muted-foreground">Add Note</span>
+              <span className="text-[11px] font-semibold text-muted-foreground">Add Story</span>
             </div>
           </button>
 
@@ -352,7 +435,7 @@ export function StoriesBar() {
             const previewPoster = previewVideoUrl ? resolveMediaUrl(findStoryImage(previewStory)) : undefined;
             const previewText = previewStory.content?.trim() || "";
             const displayName = uid === user?.id ? "You" : latest.authorName.split(' ')[0];
-            const hasMind = !!(latest.mindId || previewStory.mindId);
+            const hasBrain = !!(latest.brainId || previewStory.brainId);
 
             return (
               <button
@@ -402,8 +485,8 @@ export function StoriesBar() {
                       </div>
                     )}
 
-                    {/* Mind badge — story links a decision mind */}
-                    {hasMind && !previewVideoUrl && (
+                    {/* Brain badge — story links a decision brain */}
+                    {hasBrain && !previewVideoUrl && (
                       <div className="absolute top-1.5 right-1.5 bg-primary/90 text-primary-foreground rounded-full p-1 shadow-sm pointer-events-none">
                         <BrainCircuit className="w-3 h-3" />
                       </div>
@@ -418,29 +501,40 @@ export function StoriesBar() {
 
       {/* Add Note Modal */}
       <Dialog open={isAddingNote} onOpenChange={setIsAddingNote}>
-        <DialogContent className="max-w-sm rounded-[24px]">
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto rounded-[24px]">
           <DialogHeader>
-            <DialogTitle>Share a Note</DialogTitle>
+            <DialogTitle>Create a Story</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-4">
             <div className="space-y-2">
-              <Label>What's on your mind?</Label>
-              <Input 
-                value={noteContent} 
-                onChange={e => setNoteContent(e.target.value)} 
-                placeholder="What's up? Share a quick note..." 
-                maxLength={60}
-              />
+              <Label>Text (optional with media)</Label>
+              <textarea aria-label="Note text" value={noteContent} onChange={e => setNoteContent(e.target.value)} placeholder="Share a note..." maxLength={2000} rows={4} className="w-full rounded-md border bg-background p-3 text-sm" />
+              <p className="text-xs text-muted-foreground">
+                {isShared
+                  ? "Shared Stories expire after 24 hours. Photos, short videos and PDF attachments are uploaded to shared Story storage."
+                  : "Saved on this device for 24 hours. Attachments are not uploaded or shared."}
+              </p>
+            </div>
+            <div className="space-y-3 rounded-xl border p-3">
+              <Label htmlFor="story-file">Attach a photo, video, PDF, or HTML file (up to {STORY_ATTACHMENT_LIMIT} attachments)</Label>
+              <Input id="story-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,application/pdf,.pdf,text/html,.html,.htm" onChange={e => { const file = e.target.files?.[0]; if (file) void addFile(file); e.target.value = ""; }} />
+              <p className="text-xs text-muted-foreground">Photos, PDF and HTML up to 1 MB each; MP4/WebM videos up to 10 MB. HTML is displayed as text, not executed.</p>
+              <Label htmlFor="story-link">Attach a link</Label>
+              <div className="flex gap-2"><Input id="story-link" value={linkInput} onChange={e => setLinkInput(e.target.value)} placeholder="https://example.com" /><Button type="button" variant="outline" disabled={attachments.length + pendingAttachmentCount >= STORY_ATTACHMENT_LIMIT} onClick={() => { if (!reserveAttachmentSlot()) { toast({ title: "Attachment limit reached", description: `A Story can contain at most ${STORY_ATTACHMENT_LIMIT} attachments.`, variant: "destructive" }); return; } const url = safeStoryLink(linkInput); if (!url) { releaseAttachmentSlot(); toast({ title: "Enter a valid HTTP or HTTPS link", variant: "destructive" }); return; } setAttachments(prev => [...prev, { id: crypto.randomUUID(), kind: "link", url, name: url, createdAt: Date.now() }]); setLinkInput(""); }}>Add</Button></div>
+              <Label htmlFor="story-extra">Attach text</Label>
+              <textarea id="story-extra" value={extraText} maxLength={STORY_TEXT_LIMIT} onChange={e => setExtraText(e.target.value)} rows={3} className="w-full rounded-md border bg-background p-2 text-sm" />
+              <Button type="button" variant="outline" size="sm" disabled={!extraText.trim() || attachments.length + pendingAttachmentCount >= STORY_ATTACHMENT_LIMIT} onClick={() => { if (!reserveAttachmentSlot()) { toast({ title: "Attachment limit reached", description: `A Story can contain at most ${STORY_ATTACHMENT_LIMIT} attachments.`, variant: "destructive" }); return; } setAttachments(prev => [...prev, { id: crypto.randomUUID(), kind: "text", url: "", html: extraText.trim(), name: "Text", createdAt: Date.now() }]); setExtraText(""); }}>Add text</Button>
+              {attachments.map(a => <div key={a.id} className="flex items-center gap-2 text-xs"><span className="flex-1 truncate">{a.kind}: {a.name}</span><Button type="button" variant="ghost" size="sm" aria-label={`Remove ${a.name || a.kind}`} onClick={() => { releaseAttachmentSlot(); setAttachments(prev => prev.filter(item => item.id !== a.id)); }}>Remove</Button></div>)}
             </div>
             <div className="space-y-2">
-              <Label>Attach a Mind (Optional)</Label>
-              <Select value={selectedMindId} onValueChange={setSelectedMindId}>
+              <Label>Attach a Brain (Optional)</Label>
+              <Select value={selectedBrainId} onValueChange={setSelectedBrainId}>
                 <SelectTrigger>
-                  <SelectValue placeholder="Select a Mind" />
+                  <SelectValue placeholder="Select a Brain" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">None</SelectItem>
-                  {minds.map(b => (
+                  {brains.map(b => (
                     <SelectItem key={b.id} value={b.id}>{b.title}</SelectItem>
                   ))}
                 </SelectContent>
@@ -449,7 +543,7 @@ export function StoriesBar() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setIsAddingNote(false)}>Cancel</Button>
-            <Button onClick={handlePublishNote} disabled={!noteContent}>Share Note</Button>
+            <Button onClick={handlePublishStory} disabled={!hasStoryPayload(noteContent, attachments) || saving || pendingAttachmentCount > 0}>{pendingAttachmentCount > 0 ? "Adding attachment…" : saving ? "Sharing…" : "Share Story"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -458,7 +552,7 @@ export function StoriesBar() {
       <Dialog open={!!viewerState} onOpenChange={(open) => !open && closeViewer()}>
         <DialogContent className="max-w-md p-0 overflow-hidden bg-black/95 border-border shadow-2xl h-[80vh] flex flex-col justify-between">
           <AnimatePresence mode="wait">
-            {activeStory && !runningMindId && (
+            {activeStory && !runningBrainId && (
               <motion.div 
                 key={activeStory.id}
                 initial={{ opacity: 0, scale: 0.95 }}
@@ -525,9 +619,15 @@ export function StoriesBar() {
                 <div className="flex-1 flex flex-col items-center justify-center text-center relative z-30 pointer-events-none">
                   {activeStory.type === "note" && !activeVideoUrl && !activeImageUrl ? (
                     <div className="bg-white/10 backdrop-blur-md p-8 rounded-[24px] border border-white/20">
-                      <p className="text-2xl font-serif leading-relaxed">
-                        {activeStory.content}
-                      </p>
+                      {activeStory.content?.trim() ? (
+                        <p className="text-2xl font-serif leading-relaxed">
+                          {activeStory.content}
+                        </p>
+                      ) : (
+                        <p className="text-base text-white/80">
+                          Open the attachment below to view this Story.
+                        </p>
+                      )}
                     </div>
                   ) : activeVideoUrl ? (
                     /* Video story — the user tapped to open it, so sound is
@@ -588,16 +688,27 @@ export function StoriesBar() {
                   )}
                 </div>
 
-                {activeStory.mindId && (
+                {activeStory.attachments && activeStory.attachments.length > 0 && (
+                  <div className="relative z-50 pointer-events-auto max-h-[24vh] overflow-y-auto rounded-xl bg-black/80 border border-white/20 p-3 space-y-2 text-sm">
+                    <Button size="sm" variant="secondary" onClick={() => setViewerState(prev => prev ? { ...prev, isPaused: !prev.isPaused } : null)}>{viewerState.isPaused ? "Resume story" : "Pause to read attachments"}</Button>
+                    {activeStory.attachments.map(a => {
+                      const safeLink = a.kind === "link" ? safeStoryLink(a.url) : null;
+                      const safeFileUrl = a.kind === "file" ? safeStoryLink(a.url) : null;
+                      return <div key={a.id} className="break-words">{safeLink ? <a href={safeLink} target="_blank" rel="noopener noreferrer" className="underline">{a.name || "Open link"}</a> : a.kind === "file" && /^data:(application\/pdf|application\/octet-stream);base64,/i.test(a.url) ? <a href={a.url} download={a.name || "attachment.pdf"} className="underline">Download {a.name || "PDF"}</a> : safeFileUrl ? <a href={safeFileUrl} target="_blank" rel="noopener noreferrer" className="underline">Open {a.name || "PDF"}</a> : (a.kind === "text" || a.kind === "html") ? <details onToggle={() => setViewerState(prev => prev ? { ...prev, isPaused: true } : null)}><summary>{a.name || a.kind}</summary><StorySafeText text={a.html} /></details> : <span>{a.name || a.kind}</span>}</div>;
+                    })}
+                  </div>
+                )}
+
+                {activeStory.brainId && (
                   <div className="mt-8 mb-4 relative z-50">
                     <div className="bg-white/10 border border-white/20 p-4 rounded-[16px] flex items-center justify-between backdrop-blur-sm cursor-pointer hover:bg-white/20 transition-colors"
-                         onClick={() => setRunningMindId(activeStory.mindId!)}>
+                         onClick={() => setRunningBrainId(activeStory.brainId!)}>
                       <div className="flex items-center gap-3">
                          <div className="w-10 h-10 bg-primary/20 rounded-full flex items-center justify-center border border-primary/30">
                            <BrainCircuit className="w-5 h-5 text-primary" />
                          </div>
                          <div className="text-left">
-                           <p className="text-sm font-medium">Attached Mind</p>
+                           <p className="text-sm font-medium">Attached Brain</p>
                            <p className="text-xs text-white/60">Tap to run this module</p>
                          </div>
                       </div>
@@ -613,7 +724,7 @@ export function StoriesBar() {
               </motion.div>
             )}
 
-            {runningMindId && (
+            {runningBrainId && (
               <motion.div 
                 key="runtime"
                 initial={{ opacity: 0, y: 50 }}
@@ -621,14 +732,14 @@ export function StoriesBar() {
                 className="w-full h-full bg-background flex flex-col relative"
               >
                 <div className="flex items-center justify-between p-2 border-b bg-card">
-                  <span className="text-sm font-medium ml-2">Running Mind</span>
-                  <Button variant="ghost" size="sm" onClick={() => setRunningMindId(null)}>Close</Button>
+                  <span className="text-sm font-medium ml-2">Running Brain</span>
+                  <Button variant="ghost" size="sm" onClick={() => setRunningBrainId(null)}>Close</Button>
                 </div>
                 <div className="flex-1 overflow-hidden relative">
                    <RuntimeEngine 
-                     mind={minds.find(b => b.id === runningMindId) || null} 
-                     isOpen={!!runningMindId}
-                     onClose={() => setRunningMindId(null)} 
+                     brain={brains.find(b => b.id === runningBrainId) || null} 
+                     isOpen={!!runningBrainId}
+                     onClose={() => setRunningBrainId(null)} 
                    />
                 </div>
               </motion.div>

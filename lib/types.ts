@@ -1,6 +1,6 @@
-export interface MindVersion {
+export interface BrainVersion {
   id: string;
-  mind_id: string;
+  brain_id: string;
   branch: string;
   message: string;
   nodes: Node[];
@@ -9,9 +9,12 @@ export interface MindVersion {
 
 export interface Branch {
   id: string;
-  mind_id: string;
+  brain_id: string;
   name: string;
   isMain: boolean;
+  /** Local fork lineage; not a persisted commit hash. */
+  parent_branch_id?: string;
+  /** Retained only for legacy records that actually reference a BrainVersion. */
   parent_version_id?: string;
   created_at: number;
   /** Task 10: tags applied to this branch (e.g. "v1.0", "stable", "experiment"). */
@@ -20,7 +23,7 @@ export interface Branch {
 
 export interface PullRequest {
   id: string;
-  mind_id: string;
+  brain_id: string;
   title: string;
   description: string;
   source_branch: string;
@@ -30,10 +33,10 @@ export interface PullRequest {
   /**
    * Phase B-5: GitHub-style answer branching.
    *
-   * When a user answers a question post that has an attached mind, they
-   * can propose an edit to that mind (fill the gaps, fix incomplete
+   * When a user answers a question post that has an attached brain, they
+   * can propose an edit to that brain (fill the gaps, fix incomplete
    * branches, add missing outcomes). The edit lives in a sub-branch and
-   * a PullRequest is opened against the mind's main branch.
+   * a PullRequest is opened against the brain's main branch.
    *
    * `originPostId` links the PR back to the question post so:
    *  - Other users can review the proposed answer in context.
@@ -59,10 +62,14 @@ export interface PullRequest {
   merged_at?: number;
 }
 
-export type MindType = "knowledge" | "method" | "project" | "decision";
+export type BrainType = "knowledge" | "method" | "project" | "decision";
 
-export interface Mind {
+export interface Brain {
   id: string;
+  /** Marks seeded preview content; production readers keep it out of user feeds. */
+  isDevelopmentSample?: boolean;
+  /** Device-local owner; unowned legacy brains are retained but not exposed to accounts. */
+  localOwnerId?: string;
   title: string;
   category: string;
   description: string;
@@ -73,21 +80,26 @@ export interface Mind {
   isFavorite?: boolean;
   tags?: string[];
   version?: number;
-  /** Functional mind type — drives presentation + behavior. */
-  mind_type?: MindType;
+  /** Local CAS cursor last confirmed by the owner cloud-sync API. */
+  cloudRevision?: number;
+  /** Functional brain type — drives presentation + behavior. */
+  brain_type?: BrainType;
   /** Short summary shown in compact view (separate from full description). */
   summary?: string;
-  /** Explicit relationship to other minds (not tag-based — deliberate links). */
-  related_mind_ids?: string[];
-  /** Source references for attribution (URLs, post IDs, mind IDs). */
-  source_refs?: Array<{ type: "post" | "mind" | "url"; id: string; label?: string }>;
-  /** Contributor attribution (who contributed to this mind). */
+  /** Explicit relationship to other brains (not tag-based — deliberate links). */
+  related_brain_ids?: string[];
+  /** Source references for attribution (URLs, post IDs, brain IDs). */
+  source_refs?: Array<{ type: "post" | "brain" | "url"; id: string; label?: string }>;
+  /** Contributor attribution (who contributed to this brain). */
   contributors?: Array<{ name: string; role?: string }>;
 }
 
 export interface Node {
   id: string;
-  mind_id: string;
+  isDevelopmentSample?: boolean;
+  /** Device-local owner; nodes without an owner are not treated as editable account data. */
+  localOwnerId?: string;
+  brain_id: string;
   node_type: "question" | "outcome";
   question_text?: string;
   if_true_node_id?: string | null;
@@ -95,9 +107,11 @@ export interface Node {
   result_text?: string;
   next_steps?: string;
   attachments?: NodeAttachment[];
+  /** Optional persisted graph-layout metadata. */
+  position?: Record<string, unknown>;
   /**
    * Task 11: which branch this node belongs to. When undefined or "main",
-   * the node is on the main branch. Forking a mind copies all main-branch
+   * the node is on the main branch. Forking a brain copies all main-branch
    * nodes into a new branch-scoped set so edits on the fork don't affect
    * the original until a PR merges them back.
    */
@@ -112,11 +126,16 @@ export interface Node {
 
 export interface Conversation {
   id: string;
+  isDevelopmentSample?: boolean;
+  /** Local-device owner; legacy unowned conversations are withheld. */
+  localOwnerId?: string;
   participantIds: string[];
   lastMessage: string;
   lastMessageAt: number;
   unreadCount: number;
-  isMind?: boolean;
+  isBrain?: boolean;
+  /** Server-backed conversation returned by the Supabase messaging API. */
+  isShared?: boolean;
   /**
    * Optional — set when the conversation was started from a shared post
    * (PostCard "Send to followers" / "Share as your post" or Community
@@ -132,15 +151,24 @@ export interface Conversation {
 
 export interface Message {
   id: string;
+  isDevelopmentSample?: boolean;
+  /** Local-device owner; legacy unowned messages are withheld. */
+  localOwnerId?: string;
   conversationId: string;
   senderId: string;
+  /** Trusted display projection supplied by the authenticated messaging API. */
+  senderName?: string;
+  isOwn?: boolean;
   content: string;
   createdAt: number;
 }
 
 export interface Notification {
   id: string;
-  type: "reply" | "mention" | "reaction" | "mind_run";
+  isDevelopmentSample?: boolean;
+  /** Local-device owner; legacy unowned notifications are withheld. */
+  localOwnerId?: string;
+  type: "reply" | "mention" | "reaction" | "brain_run";
   actorName: string;
   content: string;
   postId?: string;
@@ -154,6 +182,14 @@ export interface Comment {
   parentId: string | null;
   authorName: string;
   authorId?: string;
+  /** Device-local ownership boundary; legacy records without it are withheld. */
+  localOwnerId?: string;
+  /** Shared comment delivery state; uncertain writes are never auto-replayed. */
+  deliveryState?: "shared" | "device_only" | "pending_verification";
+  /** Server-derived ownership permissions for shared Supabase comments. */
+  isOwn?: boolean;
+  isPostAuthor?: boolean;
+  myVoteTier?: "mouth" | "lunch" | "house" | "life";
   content: string;
   reactions: Record<string, number>;
   createdAt: number;
@@ -235,8 +271,8 @@ export interface NodeAttachment {
   size: number;
 }
 
-export interface MindData {
-  mind: Mind;
+export interface BrainData {
+  brain: Brain;
   nodes: Node[];
 }
 
@@ -266,6 +302,8 @@ export interface PostEvent {
 
 export interface Post {
   id: string;
+  /** Device-local owner; legacy unowned drafts remain stored but hidden. */
+  localOwnerId?: string;
   userId: string;
   topicId: string;
   title?: string; // Add title for Reddit-style posts
@@ -286,7 +324,7 @@ export interface Post {
   roomId?: string;
   event?: PostEvent;
   mediaUrls?: string[];
-  mindId?: string; // Optional link to a mind
+  brainId?: string; // Optional link to a brain
   reactions: Record<string, number>; // e.g. { "upvote": 10, "downvote": 1 }
   userReactions?: Record<string, string[]>; // e.g. { "upvote": ["user1"], "downvote": ["user2"] }
   commentCount: number;
@@ -305,12 +343,12 @@ export interface Post {
   /** Task 1 (Part 2): inline-visible attachments for "note" posts. */
   noteAttachments?: NoteAttachment[];
 
-  // ── Mind Question Integration (Phase 2) ────────────────────────
+  // ── Brain Question Integration (Phase 2) ────────────────────────
 
   /**
-   * When a question post has an attached Mind, the question owner can
+   * When a question post has an attached Brain, the question owner can
    * mark it "solved" once they've merged useful answer branches into
-   * the main Mind. The final Mind becomes the structured solution
+   * the main Brain. The final Brain becomes the structured solution
    * record. Branches and contributors are preserved.
    */
   isSolved?: boolean;
@@ -320,8 +358,8 @@ export interface Post {
    */
   solvedAt?: number;
   /**
-   * The ID of the Mind branch that was merged as the final solution
-   * (if a specific branch was selected). The original Mind + all
+   * The ID of the Brain branch that was merged as the final solution
+   * (if a specific branch was selected). The original Brain + all
    * branches are preserved regardless.
    */
   solvedBranchId?: string;
@@ -437,12 +475,12 @@ export interface Topic {
 
 export type MissionCategory = "Financial" | "Health" | "Learning" | "Business" | "Creativity" | "Discipline" | "Relationships" | "Other";
 
-/** Attachment slot on a mission — either a mind or an external link. */
+/** Attachment slot on a mission — either a brain or an external link. */
 export interface MissionAttachment {
-  type: "mind" | "link";
-  /** When type === "mind" */
-  mindId?: string;
-  mindTitle?: string;
+  type: "brain" | "link";
+  /** When type === "brain" */
+  brainId?: string;
+  brainTitle?: string;
   /** When type === "link" */
   url?: string;
   label?: string;
@@ -450,6 +488,9 @@ export interface MissionAttachment {
 
 export interface Mission {
   id: string;
+  isDevelopmentSample?: boolean;
+  /** Device-local owner; legacy unowned records are retained but withheld. */
+  localOwnerId?: string;
   title: string;
   description: string;
   category: MissionCategory;
@@ -463,11 +504,14 @@ export interface Mission {
   repeatsDaily?: boolean;
   /** Last date (YYYY-MM-DD) the daily mission was reset/completed. */
   lastDailyReset?: string;
-  /** Optional attached resource — either a mind or an external link. */
+  /** Optional attached resource — either a brain or an external link. */
   attachment?: MissionAttachment;
 }
 export interface Milestone {
   id: string;
+  isDevelopmentSample?: boolean;
+  /** Device-local owner; legacy unowned records are retained but withheld. */
+  localOwnerId?: string;
   missionId: string;
   title: string;
   completed: boolean;
@@ -519,24 +563,30 @@ export interface QuizQuestion {
 
 export interface Reputation {
   id: "me";
+  /** Device-local owner; legacy unowned values are withheld from accounts. */
+  localOwnerId?: string;
   xp: number;
   level: number; // 1-100, calculated from xp
   streak: number; // consecutive active days
   lastActiveDate: string; // ISO date string YYYY-MM-DD
   totalMissionsCompleted: number;
-  totalMindsCreated: number;
+  totalBrainsCreated: number;
   totalCheckIns: number;
   badges: string[];
 }
 export interface XPEvent {
   id: string;
-  type: "mission_created" | "milestone_completed" | "mission_completed" | "mind_created" | "check_in" | "post_created" | "comment" | "mind_shared" | "vote_bonus";
+  /** Device-local owner; legacy unowned events are withheld from accounts. */
+  localOwnerId?: string;
+  type: "mission_created" | "milestone_completed" | "mission_completed" | "brain_created" | "check_in" | "post_created" | "comment" | "brain_shared" | "vote_bonus";
   xpGained: number;
   description: string;
   createdAt: number;
 }
 export interface CircleCheckIn {
   id: string;
+  /** Device-local owner; legacy unowned check-ins are withheld. */
+  localOwnerId?: string;
   circleId: string;
   userId: string;
   message: string;
@@ -553,7 +603,7 @@ export interface CircleCheckIn {
   myUpvote?: boolean;
   myDownvote?: boolean;
   replies?: { id: string; userId: string; content: string; createdAt: number }[];
-  linkedMindId?: string;
+  linkedBrainId?: string;
   /**
    * Room migration (Phase 1, additive): Room alias for `circleId`. When
    * set, readers prefer it; `circleId` remains the source of truth for
@@ -567,7 +617,7 @@ export interface Pathway {
   title: string;
   description: string;
   category: string;
-  mindIds: string[]; // ordered list of mind IDs in this pathway
+  brainIds: string[]; // ordered list of brain IDs in this pathway
   forkedFromId?: string;
   authorId: string;
   forkCount: number;
@@ -575,7 +625,7 @@ export interface Pathway {
   /**
    * Milestones for this pathway. Additive — old pathways simply have
    * no milestones and render unchanged. Each milestone can be renamed,
-   * have a mind link or daily cognitive scenario attached, and be
+   * have a brain link or daily cognitive scenario attached, and be
    * marked complete. See PathwayMilestone.
    */
   milestones?: PathwayMilestone[];
@@ -584,7 +634,7 @@ export interface Pathway {
 /**
  * A milestone inside a pathway. The user explicitly asked for:
  *  - rename after naming (title is mutable)
- *  - attach mind link OR daily cognitive scenario (linkedMindId / cognitiveScenario)
+ *  - attach brain link OR daily cognitive scenario (linkedBrainId / cognitiveScenario)
  *  - mark complete after successful completion (completed + completedAt)
  *
  * Stored as part of the parent Pathway record (no separate store) so
@@ -596,8 +646,8 @@ export interface PathwayMilestone {
   description?: string;
   /** Ordered position in the pathway (0-indexed). */
   order: number;
-  /** Optional mind linked to this milestone for structured decision support. */
-  linkedMindId?: string;
+  /** Optional brain linked to this milestone for structured decision support. */
+  linkedBrainId?: string;
   /**
    * Optional "daily cognitive scenario" — a short prompt the user practices
    * daily to internalise the milestone's skill. Free text, max 500 chars.
@@ -614,6 +664,9 @@ export interface PathwayMilestone {
 
 export interface Community {
   id: string;
+  isDevelopmentSample?: boolean;
+  /** Local-device owner for locally managed Circles; not a server membership ID. */
+  localOwnerId?: string;
   name: string;
   description: string;
   image?: string;
@@ -704,6 +757,8 @@ export interface UserProfile {
 }
 
 export interface AppSettings {
+  /** Device-local owner; legacy unowned settings are retained but withheld. */
+  localOwnerId?: string;
   theme: "light" | "dark" | "system";
   notificationsEnabled: boolean;
 }
@@ -723,12 +778,12 @@ export interface Pin {
   createdAt: number;
 }
 
-export interface MindDNA {
+export interface BrainDNA {
   id: string;
-  mindId: string;
-  parentMindId?: string;
-  childMindIds: string[];
-  linkedMindIds: string[];
+  brainId: string;
+  parentBrainId?: string;
+  childBrainIds: string[];
+  linkedBrainIds: string[];
 }
 
 export interface LibraryBook {
@@ -754,10 +809,12 @@ export interface Story {
    * old stories without it are treated as images.
    */
   mediaType?: "image" | "video";
-  mindId?: string;
+  brainId?: string;
   createdAt: number;
   expiresAt: number;
   isViewed?: boolean;
+  /** Set by the trusted shared-Stories API; never inferred from an unverified external identity. */
+  isOwn?: boolean;
   /**
    * Optional attachments for notes — pictures, files, or HTML snippets.
    * Each attachment is a small object so the storage format stays simple
@@ -772,7 +829,7 @@ export interface Story {
 export interface StoryAttachment {
   id: string;
   /** "video" is additive — a small muted preview plays in the story tray. */
-  kind: "image" | "file" | "html" | "video";
+  kind: "image" | "file" | "html" | "video" | "link" | "text";
   /** Data URL (image) or external URL (file/html). */
   url: string;
   /** Original filename for files, or title for HTML snippets. */
@@ -786,14 +843,14 @@ export interface StoryAttachment {
   createdAt: number;
 }
 
-// ── Phase 2: Mind Question Integration ─────────────────────────
+// ── Phase 2: Brain Question Integration ─────────────────────────
 
 /**
- * The standard structured sections a question Mind can have.
+ * The standard structured sections a question Brain can have.
  * Each section is optional — incomplete sections are shown as "—"
  * and the system NEVER invents missing information.
  */
-export const MIND_SECTIONS: Array<{ key: string; label: string }> = [
+export const BRAIN_SECTIONS: Array<{ key: string; label: string }> = [
   { key: "problem", label: "Problem" },
   { key: "context", label: "Context" },
   { key: "goals", label: "Goals" },
@@ -812,11 +869,11 @@ export const MIND_SECTIONS: Array<{ key: string; label: string }> = [
 ];
 
 /**
- * Structured sections of a Mind attached to a question. Each section
+ * Structured sections of a Brain attached to a question. Each section
  * can be complete (has content) or incomplete (shown as "—").
  * The system NEVER invents missing information.
  */
-export interface Mindsection {
+export interface BrainSection {
   key: string;
   label: string;
   content: string | null; // null = incomplete, not yet filled
@@ -825,20 +882,20 @@ export interface Mindsection {
 }
 
 /**
- * A Mind branch created by an answerer. Preserves the relationship
- * to the original question Mind. The existing use-mind-repo hook
+ * A Brain branch created by an answerer. Preserves the relationship
+ * to the original question Brain. The existing use-brain-repo hook
  * already has createBranch/switchBranch/deleteBranch — this type
  * extends the concept with attribution for the question workflow.
  */
-export interface MindContribution {
+export interface BrainContribution {
   id: string;
-  mindId: string;
+  brainId: string;
   branchId: string;
   contributorId: string;
   contributorName: string;
   postId: string; // the question post this contribution belongs to
   createdAt: number;
-  changedSections: string[]; // which Mindsection keys were modified
+  changedSections: string[]; // which BrainSection keys were modified
   summary: string; // brief description of what the branch changes
   status: "proposed" | "reviewing" | "merged" | "rejected";
 }
@@ -888,7 +945,7 @@ export interface KnowledgeArtifact {
   implementationNotes?: string;
   context?: string;
   outcome?: string;
-  relatedMindId?: string;
+  relatedBrainId?: string;
   relatedDecisionTrailId?: string;
   createdAt: number;
   updatedAt: number;
@@ -900,13 +957,13 @@ export interface DecisionTrail {
   problem: string;
   optionsConsidered?: string[];
   evidenceConsulted?: string[];
-  mindBranchesConsidered?: string[];
+  brainBranchesConsidered?: string[];
   knowledgeArtifactIds?: string[];
   finalDecision?: string;
   decisionRationale?: string;
   implementation?: string;
   outcome?: string; // "Outcome not yet recorded" if empty
-  relatedMindId?: string;
+  relatedBrainId?: string;
   relatedPostId?: string;
   createdBy: string;
   createdAt: number;
@@ -931,7 +988,7 @@ export interface ResonanceScore {
   score: number;
   signals: {
     ideasReused: number;
-    mindsolutionsAdapted: number;
+    brainSolutionsAdapted: number;
     artifactsImplemented: number;
     projectsInfluenced: number;
     documentedOutcomes: number;
@@ -1078,13 +1135,13 @@ export interface VerificationBadge {
   explanation: string;
 }
 
-// ── Phase 1.5: MindSpool Core ──────────────────────────────────
+// ── Phase 1.5: Brain Drain Core ──────────────────────────────────
 // The lifelong timeline of captured expertise. A DrainEntry is the atomic
-// unit of "drained mind" — one idea, technique, secret, or mentorship
+// unit of "drained brain" — one idea, technique, secret, or mentorship
 // lesson that an expert poured out of their head and into the platform.
 //
 // Design principle: every field is OPTIONAL on existing records. Old
-// posts/comments/minds continue to render unchanged. A DrainEntry is a
+// posts/comments/brains continue to render unchanged. A DrainEntry is a
 // NEW kind of record that REFERENCES existing entities, never replaces
 // them. This keeps the migration safe.
 
@@ -1110,7 +1167,7 @@ export type SkillTier = "beginner" | "professional" | "expert";
  * `credential-linked` — tied to a CredentialField from Phase 1 (e.g. a
  *                   real MD or PE). Worth 5 points, but only if the
  *                   credential's scope matches the skill.
- * `outcome-proven` — apprentices who drank from this user's mind and
+ * `outcome-proven` — apprentices who drank from this user's brain and
  *                   then achieved professional/expert tier themselves.
  *                   Worth 10 points — the strongest possible signal.
  *                   Tracked in Phase 3 (DrinkLog).
@@ -1136,18 +1193,18 @@ export interface SkillValidation {
 }
 
 /**
- * Legacy status of a mind's owner. Drives the drink permissions.
+ * Legacy status of a brain's owner. Drives the drink permissions.
  *
- * `alive`              — owner is alive. Mind is private unless they
+ * `alive`              — owner is alive. Brain is private unless they
  *                       explicitly license entries. Apprentices drink
  *                       only with permission.
  * `deceased-unverified`— someone reported the owner deceased. We require
  *                       2 independent confirmations (obituary URL +
  *                       verified human proof) before transitioning.
- * `deceased-verified`  — owner confirmed deceased. Mind transitions
- *                       according to their MindWill (default: private
+ * `deceased-verified`  — owner confirmed deceased. Brain transitions
+ *                       according to their BrainWill (default: private
  *                       for 12 months, then licensed-public).
- * `legacy-unlocked`    — mind is now drinkable by anyone, according to
+ * `legacy-unlocked`    — brain is now drinkable by anyone, according to
  *                       the will's license terms. This is the "worth
  *                       more than gold" state — the secrets are now
  *                       available to the next generation.
@@ -1188,8 +1245,8 @@ export interface SkillStep {
 
 /**
  * Task 5/8 (Part 2): a Skill store entry.
- * Generated FROM an already-built mind, stays private, goes through review,
- * gets published to the public skill store. Stays traceable to its source mind.
+ * Generated FROM an already-built brain, stays private, goes through review,
+ * gets published to the public skill store. Stays traceable to its source brain.
  */
 export interface SkillEntry {
   /** Task 5: structured auto-generated ID, e.g. AUTO-TOYOTA-COROLLA-2015-FRONT_BRAKE-v01 */
@@ -1214,8 +1271,8 @@ export interface SkillEntry {
   authorYearsExperience?: number;
   /** The numbered steps. */
   steps: SkillStep[];
-  /** ID of the mind this skill was generated from (lineage, Task 8). */
-  sourceMindId?: string;
+  /** ID of the brain this skill was generated from (lineage, Task 8). */
+  sourceBrainId?: string;
   /** Publishing status (Task 8). */
   status: "private" | "in_review" | "published";
   /** Reviewer who approved (Task 8 — PR-style review). */
@@ -1227,8 +1284,8 @@ export interface SkillEntry {
 }
 
 /**
- * Task 3 (Part 2): a skill reference embedded in a mind node.
- * Stores BOTH a copied snapshot (so the mind works standalone — npm install model)
+ * Task 3 (Part 2): a skill reference embedded in a brain node.
+ * Stores BOTH a copied snapshot (so the brain works standalone — npm install model)
  * AND a reference pointer back to the source skill (for "Update to latest version").
  */
 export interface NodeSkillReference {
@@ -1238,15 +1295,15 @@ export interface NodeSkillReference {
   version: string;
   /** Title of the skill at copy time (snapshot). */
   title: string;
-  /** Copied step data (snapshot — mind works standalone, not live-synced). */
+  /** Copied step data (snapshot — brain works standalone, not live-synced). */
   steps: SkillStep[];
   /** When the skill was inserted. */
   insertedAt: number;
 }
 
 /**
- * Task 4 (Part 2): a Habit. Stored SEPARATELY from mind nodes (never inside
- * nodes — that risks the habit being overwritten when the mind is edited).
+ * Task 4 (Part 2): a Habit. Stored SEPARATELY from brain nodes (never inside
+ * nodes — that risks the habit being overwritten when the brain is edited).
  * Attached to a Milestone; the milestone's progress is driven by the habit's
  * tracked completion/streak.
  */
@@ -1260,7 +1317,7 @@ export interface Habit {
   timing: "before" | "after";
   /** The reward that reinforces the new routine immediately after. */
   reward: string;
-  /** The topic the habit is filed under (matched from the mind's headline). */
+  /** The topic the habit is filed under (matched from the brain's headline). */
   topic: string;
   /** ID of the milestone this habit is attached to. */
   milestoneId?: string;
@@ -1277,13 +1334,15 @@ export interface Habit {
   status?: "private" | "in_review" | "published";
   reviewerId?: string;
   publishedAt?: number;
+  /** Sync state for offline-first private habit storage. */
+  cloudSync?: "local" | "pending" | "synced";
   createdAt: number;
 }
 
-/** Task 4: a lightweight, non-editable reference shown in the mind editor. */
+/** Task 4: a lightweight, non-editable reference shown in the brain editor. */
 export interface HabitNote {
   habitId: string;
-  /** Snapshot of the habit summary shown in the mind (read-only). */
+  /** Snapshot of the habit summary shown in the brain (read-only). */
   summary: string;
 }
 
@@ -1292,15 +1351,15 @@ export interface HabitNote {
  * or mentorship lesson. Stored in `drain_entries` store.
  *
  * A DrainEntry is NOT a post. A post is a public Q&A artifact. A drain
- * entry is a piece of the expert's mind, captured forever. An expert
+ * entry is a piece of the expert's brain, captured forever. An expert
  * can write a drain entry privately (legacy-gated) without ever posting
  * it publicly — it only becomes drinkable when they die or explicitly
  * license it.
  */
 export interface DrainEntry {
   id: string;
-  /** The mind this entry belongs to (one mind per expert per skill). */
-  mindId: string;
+  /** The brain this entry belongs to (one brain per expert per skill). */
+  brainId: string;
   /** The expert who drained this entry. */
   userId: string;
   /** Skill domain, e.g. "cooking", "surgery". */
@@ -1360,17 +1419,17 @@ export type DrainLicense =
   | "apprentice-only";
 
 /**
- * A mind's will — what happens to the drained mind when the expert dies.
- * Stored in `mind_wills` store (one per mind).
+ * A brain's will — what happens to the drained brain when the expert dies.
+ * Stored in `brain_wills` store (one per brain).
  */
-export interface MindWill {
-  mindId: string;
-  /** Current legacy status of the mind's owner. */
+export interface BrainWill {
+  brainId: string;
+  /** Current legacy status of the brain's owner. */
   legacyStatus: LegacyStatus;
 
   /**
    * What happens on confirmed death.
-   * `private-forever` — mind dies with the owner. Used for entries the
+   * `private-forever` — brain dies with the owner. Used for entries the
    *                     expert never wanted shared (e.g. patient stories).
    * `delayed-unlock`  — private for N months, then legacy-unlocked.
    *                     Default: 12 months. Gives family time to grieve.
@@ -1383,7 +1442,7 @@ export interface MindWill {
   /** User ID of the designated heir, when onDeath === "heir-designated". */
   heirUserId?: string;
 
-  /** Default license applied to all entries when the mind unlocks. */
+  /** Default license applied to all entries when the brain unlocks. */
   defaultLicenseOnUnlock: DrainLicense;
 
   /** Death confirmations — need 2 independent sources to transition. */
@@ -1414,7 +1473,7 @@ export interface DeathConfirmation {
  * "how much of this genius have we actually saved before they die?"
  */
 export interface DrainCompleteness {
-  mindId: string;
+  brainId: string;
   /** 0-100. */
   score: number;
   /** Breakdown of the score for transparency. */
@@ -1440,26 +1499,26 @@ export interface DrainCompleteness {
 /**
  * A read model for the lifelong timeline view (the "Facebook timeline
  * but for expertise" the user described). Not stored — computed on read
- * from drain_entries + mind_wills.
+ * from drain_entries + brain_wills.
  */
-export interface MindTimelineEntry {
+export interface BrainTimelineEntry {
   drainEntry: DrainEntry;
   /** Whether this entry is currently drinkable by the requesting user. */
   drinkable: boolean;
   /** Why it is or isn't drinkable. */
   drinkReason: string;
-  /** Legacy status of the mind at this point in the timeline. */
+  /** Legacy status of the brain at this point in the timeline. */
   legacyStatusAtEntry: LegacyStatus;
 }
 
-export interface MindTimeline {
-  mindId: string;
+export interface BrainTimeline {
+  brainId: string;
   ownerUserId: string;
   ownerTier: SkillTier;
   skill: string;
   legacyStatus: LegacyStatus;
   completeness: DrainCompleteness;
-  entries: MindTimelineEntry[];
+  entries: BrainTimelineEntry[];
 }
 
 // ── Phase 2: Provenance Ledger ───────────────────────────────────
@@ -1472,15 +1531,15 @@ export interface MindTimeline {
 /**
  * The kind of record a provenance entry covers. Drains are the primary
  * case (they're the "worth more than gold" data), but we also hash
- * posts + comments + mind nodes so the whole content graph is
+ * posts + comments + brain nodes so the whole content graph is
  * tamper-evident.
  */
 export type ProvenanceRecordKind =
   | "drain-entry"
   | "post"
   | "comment"
-  | "mind-node"
-  | "mind-will"
+  | "brain-node"
+  | "brain-will"
   | "verification-record";
 
 /**

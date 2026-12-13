@@ -1,0 +1,37 @@
+name: Staging Supabase Auth ownership smoke
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: brain-drain-staging-auth-smoke
+  cancel-in-progress: false
+
+jobs:
+  auth-ownership:
+    name: Two-account staging Auth and API ownership
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      STAGING_SUPABASE_URL: ${{ vars.STAGING_SUPABASE_URL }}
+      STAGING_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.STAGING_SUPABASE_PUBLISHABLE_KEY }}
+      STAGING_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.STAGING_SUPABASE_SERVICE_ROLE_KEY }}
+      STAGING_API_BASE_URL: ${{ vars.STAGING_API_BASE_URL }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Run disposable two-account smoke test
+        run: node scripts/supabase-staging-auth-smoke.mjs

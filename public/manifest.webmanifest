@@ -1,7 +1,7 @@
 {
-  "name": "MindSpool — The Next Human LLM",
+  "name": "MindSpool — Social Intelligence Network",
   "short_name": "MindSpool",
-  "description": "A human knowledge engine where experts drain their reasoning into structured decision minds. 4-river comment system. Auto-fossilized Consensus Wiki. Not a social feed — a living library of expert knowledge.",
+  "description": "A local-first social intelligence network for sharing ideas, asking questions, and building practical collective knowledge.",
   "id": "/",
   "start_url": "/",
   "scope": "/",

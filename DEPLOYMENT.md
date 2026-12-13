@@ -1,14 +1,16 @@
-# Deployment Guide — MindSpool
+# Deployment Guide — Brain Drain
+
+> **Historical examples, not a release runbook.** Do not execute these commands as-is: the live schema and migration ledger differ from repository SQL, recovery and effective permissions are unverified, and the user selected Netlify rather than the hosting examples below. `0001_initial_schema.sql` must not be applied blindly. See `NETLIFY_DEPLOYMENT_REHEARSAL.md` and `LAUNCH_REMEDIATION_EXECUTION_PLAN.md`. No deployment, resource creation or live migration is authorized by this document.
 
 ## Pre-deploy Checklist
 
 - [ ] `.env` populated with production values (see `.env.example`)
 - [ ] `NODE_ENV=production` set
 - [ ] `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` set (or confirmed local-only)
-- [ ] `FIREBASE_PROJECT_ID` set
+- [ ] Supabase Auth configured for Email and Google as required
 - [ ] `CORS_ORIGIN` set to the production domain
-- [ ] Supabase migration `0001_initial_schema.sql` applied
-- [ ] Firestore rules deployed (`firebase deploy --only firestore:rules`)
+- [ ] Live schema/history reconciled; forward migration plan reviewed and individually approved (do not blindly apply `0001`)
+- [ ] Supabase Auth Site URL, exact redirect allow-list and email templates verified
 - [ ] DNS + SSL configured for the production domain
 
 ## Deploy to Render (recommended for quick launch)
@@ -24,15 +26,15 @@
 
 ```bash
 # Build
-docker build -t MindSpool:latest .
+docker build -t brain-drain:latest .
 
 # Run (single instance)
 docker run -d \
-  --name MindSpool \
+  --name brain-drain \
   -p 3000:3000 \
   --env-file .env \
   --restart unless-stopped \
-  MindSpool:latest
+  brain-drain:latest
 
 # Scale (3 instances behind a load balancer)
 docker compose up --build --scale app=3
@@ -65,10 +67,10 @@ curl http://localhost:3000/api/ready
 ```nginx
 server {
     listen 443 ssl http2;
-    server_name MindSpool.app;
+    server_name braindrain.app;
 
-    ssl_certificate /etc/letsencrypt/live/MindSpool.app/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/MindSpool.app/privkey.pem;
+    ssl_certificate /etc/letsencrypt/live/braindrain.app/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/braindrain.app/privkey.pem;
 
     location / {
         proxy_pass http://127.0.0.1:3000;
@@ -84,7 +86,7 @@ server {
 
 server {
     listen 80;
-    server_name MindSpool.app;
+    server_name braindrain.app;
     return 301 https://$server_name$request_uri;
 }
 ```
@@ -120,18 +122,15 @@ bash scripts/deploy.sh
 curl http://localhost:3000/api/healthz
 ```
 
-## Database migration (Supabase)
+## Runtime dependencies
 
-```bash
-# Apply migration
-psql "$SUPABASE_DB_URL" -f supabase/migrations/0001_initial_schema.sql
+Production requires a shared Redis service for distributed rate limiting. Set the same `REDIS_URL` on every API instance; missing or unreachable Redis causes rate-limited API routes to fail closed with HTTP 503. The in-memory fallback is development-only. Verify `/api/healthz` for liveness and `/api/ready` for dependency readiness before sending traffic. The readiness endpoint checks Supabase Auth, Supabase Postgres and Redis; it is not a substitute for full integration or recovery tests.
 
-# Apply seed data
-psql "$SUPABASE_DB_URL" -f supabase/seeds/001_seed_data.sql
+## Database changes and recovery (Supabase)
 
-# Backup before migration
-bash scripts/backup-supabase.sh
-```
+Do not run the historical `0001_initial_schema.sql` or seed commands against an existing project. The live schema and migration ledger require reconciliation first; every migration needs a reviewed, environment-specific plan.
+
+The repository backup helper requires `BACKUP_AGE_RECIPIENT` and `age`, creates an encrypted PostgreSQL custom-format dump, and does not prune old backups. CI verifies an encrypted dump/restore round-trip against a disposable PostgreSQL 16 instance. This is not a backup or restore of the connected Supabase project and does not cover Supabase Storage, Auth, Edge Functions, settings or secrets. See `BACKUP_AND_RESTORE_REVIEW.md` before any live backup or recovery operation.
 
 ## Post-deploy verification
 
@@ -139,7 +138,7 @@ bash scripts/backup-supabase.sh
 # 1. Health
 curl -sf https://your-domain.com/api/healthz | jq
 
-# 2. Readiness
+# 2. Readiness (requires Supabase Auth, Supabase data access and shared Redis)
 curl -sf https://your-domain.com/api/ready | jq
 
 # 3. All routes return 200

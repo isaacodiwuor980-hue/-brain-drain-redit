@@ -20,8 +20,6 @@ import {
   ArrowDownUp,
   ArrowBigUp,
   ArrowBigDown,
-  Landmark,
-  Users,
   Link as LinkIcon,
 } from "lucide-react";
 import {
@@ -34,9 +32,9 @@ import {
 import { formatDistanceToNow } from "date-fns";
 import { triggerHaptic } from "@/lib/device";
 import { Comment } from "@/lib/types";
-import { computeCommentRank } from "@/lib/hive-mind";
 import { useAuth } from "@/components/auth/AuthContext";
 import { displayNameOr, userIdOr } from "@/lib/user-data";
+import { visibleCommentsWhilePrivacyUnverified } from "@/lib/confidential-comment-safety";
 
 interface CommentThreadProps {
   postId: string;
@@ -44,29 +42,54 @@ interface CommentThreadProps {
   currentUserId?: string;
 }
 
-type SortMode = "gravity" | "newest" | "top" | "controversial" | "qa";
+type SortMode = "newest" | "qa";
+
+function CommentVoteControls() {
+  const unavailableTitle =
+    "Binary comment voting is unavailable until the server-side vote and snapshot contract is implemented.";
+
+  return (
+    <div
+      className="flex items-center gap-0.5 rounded-full bg-muted/30 py-0.5 px-0.5"
+      aria-label="Comment voting"
+    >
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="h-6 w-6 p-0 rounded-full text-muted-foreground opacity-50"
+        aria-label="Upvote comment (unavailable)"
+        title={unavailableTitle}
+        disabled
+      >
+        <ArrowBigUp className="w-3.5 h-3.5" />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="h-6 w-6 p-0 rounded-full text-muted-foreground opacity-50"
+        aria-label="Downvote comment (unavailable)"
+        title={unavailableTitle}
+        disabled
+      >
+        <ArrowBigDown className="w-3.5 h-3.5" />
+      </Button>
+    </div>
+  );
+}
 
 /**
- * CommentThread — unified thread (4-river system removed).
+ * CommentThread — one familiar nested discussion tree.
  *
- * The old design split comments into 4 author-picked "rivers"
- * (facts/experience/debate/breakthrough) with structural gatekeeping —
- * every commenter had to self-classify before writing and the discussion
- * fragmented into silos. Replaced with ONE threaded list plus READER
- * classification votes on every comment:
+ * Comments and replies use binary up/down voting by product contract; they
+ * never receive Mouth/Lunch/House/Life tiers. The controls remain disabled
+ * until server-side binary vote storage, authorization and immutable cohort
+ * snapshot handling are complete. Reception is not truth, expertise, abuse
+ * or factual accuracy.
  *
- *  - 赞/踩 (upvote/downvote) — quality signal, feeds gravity ranking
- *  - House vote (Landmark)  — "House view": institutional / verifiable
- *    evidence (facts, official sources, expert consensus)
- *  - Mouth vote (Users)     — "Word of mouth": crowd sentiment / lived
- *    experience
- *
- * House/Mouth are mutually exclusive and community-driven — the streams
- * emerge from votes instead of being declared at entry. Old records may
- * still carry a legacy `stream` property; it is ignored everywhere.
- *
- * Kept mechanics: gravity ranking, fossilized Consensus Summary crown,
- * pin/edit/delete/restore, confidential replies, collapse at depth 3.
+ * The thread retains its existing nested structure and pin/edit/delete/restore
+ * mechanics.
  */
 export function CommentThread({
   postId,
@@ -81,11 +104,11 @@ export function CommentThread({
   const {
     comments,
     isLoadingComments,
+    hasMoreComments,
+    isLoadingMoreComments,
+    loadMoreComments,
     buildCommentTree,
     addComment,
-    voteComment,
-    voteHouse,
-    voteMouth,
     pinReply,
     editComment,
     deleteComment,
@@ -98,7 +121,7 @@ export function CommentThread({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [isConfidentialReply, setIsConfidentialReply] = useState(false);
-  const [sortMode, setSortMode] = useState<SortMode>("gravity");
+  const [sortMode, setSortMode] = useState<SortMode>("newest");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
   const { toast } = useToast();
@@ -111,11 +134,9 @@ export function CommentThread({
   // render"). Now the useMemo is always called; the early return just
   // changes what gets rendered.
 
-  // Filter confidential comments at the source.
-  const visibleComments: Comment[] = comments.filter((c) => {
-    if (!c.isConfidential) return true;
-    return c.authorId === currentUserId || postAuthorId === currentUserId || c.authorId === postAuthorId;
-  });
+  // Shared local records cannot prove current-account access. Keep stored
+  // confidential replies intact but do not display them, even to the author.
+  const visibleComments: Comment[] = visibleCommentsWhilePrivacyUnverified(comments);
 
   // Build ONE tree (rivers removed). Deps are [comments] only —
   // buildCommentTree is a pure function of its input, so its identity
@@ -133,40 +154,14 @@ export function CommentThread({
   // buildCommentTree order (pinned-first, newest).
   const sortedRoots = useMemo(() => {
     const sorted = [...tree];
-    if (sortMode === "gravity") {
-      sorted.sort((a, b) => computeCommentRank(b) - computeCommentRank(a));
-    } else if (sortMode === "newest") {
-      sorted.sort((a, b) => b.createdAt - a.createdAt);
-    } else if (sortMode === "top") {
-      // Top = highest net upvotes (upvotes - downvotes). Reddit parity.
-      sorted.sort((a, b) => {
-        const aNet = (a.upvotes ?? 0) - (a.downvotes ?? 0);
-        const bNet = (b.upvotes ?? 0) - (b.downvotes ?? 0);
-        return bNet - aNet;
-      });
-    } else if (sortMode === "controversial") {
-      // High total votes + close to a 50/50 up/down split (Reddit's
-      // algorithm: more people cared AND the crowd is split).
-      sorted.sort((a, b) => {
-        const aUp = a.upvotes ?? 0, aDown = a.downvotes ?? 0;
-        const bUp = b.upvotes ?? 0, bDown = b.downvotes ?? 0;
-        const aTotal = aUp + aDown, bTotal = bUp + bDown;
-        if (aTotal === 0 && bTotal === 0) return 0;
-        if (aTotal === 0) return 1;
-        if (bTotal === 0) return -1;
-        const aRatio = Math.min(aUp, aDown) / Math.max(aUp, aDown);
-        const bRatio = Math.min(bUp, bDown) / Math.max(bUp, bDown);
-        return (bRatio * bTotal) - (aRatio * aTotal);
-      });
-    } else if (sortMode === "qa") {
+    if (sortMode === "qa") {
       // Q&A = threads with more answers float up.
       sorted.sort((a, b) => b.children.length - a.children.length);
+    } else {
+      sorted.sort((a, b) => b.createdAt - a.createdAt);
     }
     return sorted;
   }, [tree, sortMode]);
-
-  // Fossilized comments (rendered at the crown as a Consensus Summary Block).
-  const fossilized = visibleComments.filter((c) => c.isFossilized);
 
   // Now safe to early-return — all hooks above have been called.
   if (isLoadingComments) {
@@ -242,7 +237,7 @@ export function CommentThread({
   const handleDelete = async (node: CommentWithChildren) => {
     try {
       await deleteComment({ id: node.id, postId, restore: false });
-      toast({ title: "Reply deleted", description: "Hidden from the thread. Restore from the menu." });
+      toast({ title: "Reply hidden", description: "The reply and its thread are hidden here. Recovery is not yet available." });
     } catch (error) {
       toast({ title: "Couldn't delete reply", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
     }
@@ -257,11 +252,14 @@ export function CommentThread({
   };
 
   const canPin = (node: CommentWithChildren) =>
-    postAuthorId === currentUserId && node.parentId !== null && !node.isOptimistic && !node.isFossilized;
+    (node.deliveryState === "shared" ? node.isPostAuthor === true : postAuthorId === currentUserId) &&
+    node.parentId !== null && !node.isOptimistic && !node.isFossilized;
 
   const canEditOrDelete = (node: CommentWithChildren) =>
     !node.isOptimistic && !node.isFossilized &&
-    (node.authorId === currentUserId || (!node.authorId && node.authorName === currentDisplayName));
+    (node.deliveryState === "shared"
+      ? node.isOwn === true
+      : node.authorId === currentUserId || (!node.authorId && node.authorName === currentDisplayName));
 
   const COLLAPSE_DEPTH = 3;
 
@@ -291,7 +289,7 @@ export function CommentThread({
 
     return (
       <div className="flex flex-col mt-2 group" style={{ paddingLeft: `${paddingLeft}rem` }}>
-        <div className={`flex gap-3 relative rounded-lg ${node.isFossilized ? "hive-fossilized p-3" : ""}`}>
+        <div className="flex gap-3 relative rounded-lg">
           <div className="flex flex-col items-center shrink-0">
             <Avatar className="w-8 h-8 border z-10 bg-background">
               <AvatarFallback className="text-[12px] bg-muted font-medium">
@@ -305,10 +303,19 @@ export function CommentThread({
           <div className="flex-1 pb-2 min-w-0">
             <div className="flex items-baseline justify-between gap-2">
               <span className="font-semibold text-[14px] hover:underline cursor-pointer truncate">{node.authorName}</span>
+              {node.isOrphanedReply && (
+                <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[9px] font-semibold text-muted-foreground">
+                  Reply to an earlier comment
+                </span>
+              )}
+              {node.deliveryState === "shared" ? (
+                <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[9px] font-semibold text-primary">Shared</span>
+              ) : (
+                <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[9px] font-semibold text-muted-foreground">Device only</span>
+              )}
               <span className="text-[12px] text-muted-foreground ml-2 shrink-0">
                 {formatDistanceToNow(node.createdAt, { addSuffix: true }).replace('about ', '').replace(' minutes', 'm').replace(' hours', 'h').replace(' days', 'd')}
                 {node.editedAt && <span className="italic text-[10px] ml-1">· edited</span>}
-                {node.isFossilized && <span className="ml-1 text-amber-500 font-semibold text-[10px]">· FOSSILIZED</span>}
               </span>
             </div>
 
@@ -342,56 +349,8 @@ export function CommentThread({
 
             <div className="flex items-center justify-between pt-1.5 pb-0.5 -ml-2 gap-2">
               <div className="flex items-center gap-1.5 flex-wrap">
-                {/* Reddit/Quora-style upvote / net-score / downvote cluster.
-                    The net score (upvotes - downvotes) is the primary quality
-                    signal for the gravity ranking formula. Tapping the active
-                    direction again removes the vote (toggle off). */}
-                <div className="flex items-center gap-0.5 rounded-full bg-muted/30 py-0.5 px-0.5">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className={`h-6 w-6 p-0 rounded-full active:scale-90 ${node.myVote === "up" ? "text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20" : "text-muted-foreground hover:text-emerald-500 hover:bg-emerald-500/10"}`}
-                    onClick={() => { triggerHaptic("light"); void voteComment({ id: node.id, direction: "up", postId }).catch((e) => toast({ title: "Couldn't vote", description: e instanceof Error ? e.message : "", variant: "destructive" })); }}
-                    aria-label="Upvote"
-                    aria-pressed={node.myVote === "up"}
-                  >
-                    <ArrowBigUp className={`w-3.5 h-3.5 ${node.myVote === "up" ? "fill-current" : ""}`} />
-                  </Button>
-                  <span className={`text-[12px] font-bold tabular-nums min-w-[1.5em] text-center ${(node.upvotes ?? 0) - (node.downvotes ?? 0) > 0 ? "text-emerald-500" : (node.upvotes ?? 0) - (node.downvotes ?? 0) < 0 ? "text-red-500" : "text-muted-foreground"}`}>
-                    {(node.upvotes ?? 0) - (node.downvotes ?? 0)}
-                  </span>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className={`h-6 w-6 p-0 rounded-full active:scale-90 ${node.myVote === "down" ? "text-red-500 bg-red-500/10 hover:bg-red-500/20" : "text-muted-foreground hover:text-red-500 hover:bg-red-500/10"}`}
-                    onClick={() => { triggerHaptic("light"); void voteComment({ id: node.id, direction: "down", postId }).catch((e) => toast({ title: "Couldn't vote", description: e instanceof Error ? e.message : "", variant: "destructive" })); }}
-                    aria-label="Downvote"
-                    aria-pressed={node.myVote === "down"}
-                  >
-                    <ArrowBigDown className={`w-3.5 h-3.5 ${node.myVote === "down" ? "fill-current" : ""}`} />
-                  </Button>
-                </div>
-                {/* House / Mouth classification votes — rivers made emergent:
-                    readers classify each comment instead of the author
-                    declaring a stream at entry. Mutually exclusive. */}
-                <Button variant="ghost" size="sm" className={`h-7 px-2 gap-1.5 rounded-full transition-all active:scale-90 ${node.myHouseVote ? "text-indigo-500 bg-indigo-500/10 hover:bg-indigo-500/20" : "text-muted-foreground hover:text-indigo-500 hover:bg-muted/50"}`}
-                  title="House view — institutional / verifiable evidence"
-                  onClick={() => { triggerHaptic("light"); void voteHouse({ id: node.id, postId }).catch((e) => toast({ title: "Couldn't vote", description: e instanceof Error ? e.message : "", variant: "destructive" })); }}
-                  aria-label="House view vote"
-                  aria-pressed={node.myHouseVote}
-                >
-                  <Landmark className="w-3.5 h-3.5" />
-                  {(node.houseVotes ?? 0) > 0 && <span className="text-[12px] font-medium tabular-nums">{node.houseVotes}</span>}
-                </Button>
-                <Button variant="ghost" size="sm" className={`h-7 px-2 gap-1.5 rounded-full transition-all active:scale-90 ${node.myMouthVote ? "text-orange-500 bg-orange-500/10 hover:bg-orange-500/20" : "text-muted-foreground hover:text-orange-500 hover:bg-muted/50"}`}
-                  title="Word of mouth — crowd sentiment / lived experience"
-                  onClick={() => { triggerHaptic("light"); void voteMouth({ id: node.id, postId }).catch((e) => toast({ title: "Couldn't vote", description: e instanceof Error ? e.message : "", variant: "destructive" })); }}
-                  aria-label="Word of mouth vote"
-                  aria-pressed={node.myMouthVote}
-                >
-                  <Users className="w-3.5 h-3.5" />
-                  {(node.mouthVotes ?? 0) > 0 && <span className="text-[12px] font-medium tabular-nums">{node.mouthVotes}</span>}
-                </Button>
+                {/* Vote controls omit visible totals; this is not an API privacy boundary. */}
+                <CommentVoteControls />
                 <Button variant="ghost" size="sm" className="h-7 px-2.5 text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-full active:scale-90"
                   onClick={() => { triggerHaptic("selection"); setReplyToId(isReplying ? null : node.id); setIsConfidentialReply(false); if (isEditing) cancelEdit(); }}>
                   <MessageCircle className="w-3.5 h-3.5" />
@@ -445,7 +404,7 @@ export function CommentThread({
                   <div className="flex-1 flex flex-col gap-2">
                     <Textarea value={inlineContent} onChange={(e) => setInlineContent(e.target.value)} placeholder="Reply..." className="min-h-[50px] text-[14px] resize-none py-2 px-3 bg-transparent border border-border/50 rounded-xl" autoFocus />
                     <div className="flex items-center justify-between flex-wrap gap-2">
-                      <button type="button" onClick={() => setIsConfidentialReply((v) => !v)} className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all active:scale-95 ${isConfidentialReply ? "bg-amber-500/15 text-amber-600 border border-amber-500/40" : "text-muted-foreground hover:text-foreground hover:bg-muted/50 border border-transparent"}`}>
+                      <button type="button" disabled title="Confidential replies are unavailable" className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all active:scale-95 ${isConfidentialReply ? "bg-amber-500/15 text-amber-600 border border-amber-500/40" : "text-muted-foreground hover:text-foreground hover:bg-muted/50 border border-transparent"}`}>
                         {isConfidentialReply ? <Lock className="w-3 h-3" /> : <Shield className="w-3 h-3" />} {isConfidentialReply ? "Confidential" : "Public"}
                       </button>
                       <div className="flex gap-2">
@@ -479,43 +438,16 @@ export function CommentThread({
 
   return (
     <div className="pt-4">
-      {/* Fossilized Consensus Summary Block (crown of the post) */}
-      {fossilized.length > 0 && (
-        <div className="mb-4 p-4 rounded-xl border-2 border-amber-500/30 bg-gradient-to-br from-amber-500/5 to-amber-500/2">
-          <div className="flex items-center gap-2 mb-3">
-            <span className="text-amber-500 text-lg">🔒</span>
-            <h3 className="text-sm font-bold text-amber-600 dark:text-amber-400 tracking-wide uppercase">Verified Community Wiki</h3>
-            <span className="text-[11px] text-muted-foreground">Consensus Summary Block · {fossilized.length} entries</span>
-          </div>
-          <div className="space-y-2">
-            {fossilized.map((c) => {
-              return (
-                <div key={c.id} className="hive-fossilized p-3 rounded-lg">
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">Verified</span>
-                    <span className="text-[11px] text-muted-foreground">· {c.authorName}</span>
-                    {(c.sourceLinks ?? 0) > 0 && (
-                      <span className="text-[11px] text-blue-500 font-semibold inline-flex items-center gap-0.5"><LinkIcon className="w-2.5 h-2.5" />{c.sourceLinks}</span>
-                    )}
-                  </div>
-                  <p className="text-[14px] text-foreground/90 leading-relaxed">{c.content}</p>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Sort toggle */}
+      <p className="text-xs text-muted-foreground mb-2">Confidential replies are unavailable. Existing confidential replies remain stored but are hidden here.</p>
+      <p role="status" className="text-xs text-muted-foreground mb-3">Replies marked “Device only” are visible only on this device. Shared replies are stored on the server when the shared-comments service is enabled.</p>
+      {/* Sort only by data currently available to the comment reader. Vote-based
+          aggregate sorts return only when the server exposes a reviewed aggregate. */}
       {visibleComments.length > 1 && (
         <div className="flex items-center justify-end mb-2">
           <div className="inline-flex items-center gap-1 text-[12px] text-muted-foreground">
             <ArrowDownUp className="w-3.5 h-3.5" />
             <span className="font-medium">Sort:</span>
-            <button type="button" onClick={() => setSortMode("gravity")} className={`px-2 py-0.5 rounded-full font-semibold transition-colors ${sortMode === "gravity" ? "bg-foreground/10 text-foreground" : "hover:bg-muted/50 hover:text-foreground"}`}>Gravity</button>
             <button type="button" onClick={() => setSortMode("newest")} className={`px-2 py-0.5 rounded-full font-semibold transition-colors ${sortMode === "newest" ? "bg-foreground/10 text-foreground" : "hover:bg-muted/50 hover:text-foreground"}`}>Newest</button>
-            <button type="button" onClick={() => setSortMode("top")} className={`px-2 py-0.5 rounded-full font-semibold transition-colors ${sortMode === "top" ? "bg-foreground/10 text-foreground" : "hover:bg-muted/50 hover:text-foreground"}`}>Top</button>
-            <button type="button" onClick={() => setSortMode("controversial")} className={`px-2 py-0.5 rounded-full font-semibold transition-colors ${sortMode === "controversial" ? "bg-foreground/10 text-foreground" : "hover:bg-muted/50 hover:text-foreground"}`}>Controversial</button>
             <button type="button" onClick={() => setSortMode("qa")} className={`px-2 py-0.5 rounded-full font-semibold transition-colors ${sortMode === "qa" ? "bg-foreground/10 text-foreground" : "hover:bg-muted/50 hover:text-foreground"}`}>Q&A</button>
           </div>
         </div>
@@ -534,7 +466,7 @@ export function CommentThread({
               className="min-h-[50px] text-[14px] resize-none py-2 px-3 bg-transparent border border-border/50 rounded-xl"
             />
             <div className="flex justify-between items-center flex-wrap gap-2">
-              <button type="button" onClick={() => setIsConfidentialReply((v) => !v)} className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all active:scale-95 ${isConfidentialReply ? "bg-amber-500/15 text-amber-600 border border-amber-500/40" : "text-muted-foreground hover:text-foreground hover:bg-muted/50 border border-transparent"}`}>
+              <button type="button" disabled title="Confidential replies are unavailable" className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all active:scale-95 ${isConfidentialReply ? "bg-amber-500/15 text-amber-600 border border-amber-500/40" : "text-muted-foreground hover:text-foreground hover:bg-muted/50 border border-transparent"}`}>
                 {isConfidentialReply ? <Lock className="w-3 h-3" /> : <Shield className="w-3 h-3" />} {isConfidentialReply ? "Confidential" : "Public"}
               </button>
               <Button type="submit" size="sm" className="rounded-full px-4 font-semibold" disabled={!content.trim()}>Post</Button>
@@ -554,6 +486,28 @@ export function CommentThread({
           {sortedRoots.map((node) => (
             <CommentNode key={node.id} node={node} />
           ))}
+        </div>
+      )}
+
+      {hasMoreComments && (
+        <div className="flex justify-center py-3">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="rounded-full text-xs"
+            disabled={isLoadingMoreComments}
+            onClick={() => {
+              void loadMoreComments().catch(() => {
+                toast({
+                  title: "Older comments could not be loaded",
+                  description: "Check your connection and retry.",
+                  variant: "destructive",
+                });
+              });
+            }}
+          >
+            {isLoadingMoreComments ? "Loading older comments…" : "Load older comments"}
+          </Button>
         </div>
       )}
     </div>

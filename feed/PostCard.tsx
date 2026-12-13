@@ -19,7 +19,7 @@ import {
   MessageSquare,
   StickyNote,
 } from "lucide-react";
-import { Mind, getPostDownvoteCount, getPostUpvoteCount, Post } from "@/lib/types";
+import { Brain, Post } from "@/lib/types";
 import { sanitizeHtml } from "@/lib/sanitize-html";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -36,10 +36,15 @@ import { useLocation } from "wouter";
 import { useProfile } from "@/hooks/use-profile";
 import { useBoards } from "@/hooks/use-boards";
 import { triggerHaptic } from "@/lib/device";
-import { useReputation } from "@/hooks/use-reputation";
 import { useSocial } from "@/hooks/use-social";
 import { useCommunities } from "@/hooks/use-communities";
 import { useMessages } from "@/hooks/use-messages";
+import { useOnlineStatus } from "@/hooks/use-online-status";
+import { useWeightedPostVote } from "@/hooks/use-weighted-post-vote";
+import type { WeightedVoteDirection, WeightedVoteTier } from "@/lib/api/weighted-votes";
+
+// Duplicate-post/Room and direct-message delivery are not verified.
+const UNSAFE_POST_SHARING_ENABLED = false;
 
 // PERF-002: confetti is dynamically imported only when a CELEBRATION (4%) or
 // JACKPOT (1%) vote fires. Previously it was a static import, which put 227
@@ -47,14 +52,13 @@ import { useMessages } from "@/hooks/use-messages";
 // votes never trigger confetti. The isConfettiAllowed() check is inlined
 // below so the 80% LIGHT tier doesn't need to load the module at all.
 
-const MindChatRuntime = lazy(() =>
-  import("@/components/runtime/MindChatRuntime").then((module) => ({ default: module.MindChatRuntime })),
+const BrainChatRuntime = lazy(() =>
+  import("@/components/runtime/BrainChatRuntime").then((module) => ({ default: module.BrainChatRuntime })),
 );
 
 interface PostCardProps {
   post: Post;
   onReact: (postId: string, type: string) => void;
-  topicName?: string;
   authorName?: string;
   authorAvatar?: string;
   onAnswerQuestion?: (questionPost: Post) => void;
@@ -62,16 +66,14 @@ interface PostCardProps {
 
 export function PostCard({
   post,
-  onReact,
-  topicName,
   authorName = "Anonymous",
   authorAvatar,
   onAnswerQuestion,
 }: PostCardProps) {
   const [isCommentsOpen, setIsCommentsOpen] = useState(false);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
-  const [activeMind, setActiveMind] = useState<Mind | null>(null);
-  const [isMindOpen, setIsMindOpen] = useState(false);
+  const [activeBrain, setActiveBrain] = useState<Brain | null>(null);
+  const [isBrainOpen, setIsBrainOpen] = useState(false);
   
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
   const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
@@ -79,84 +81,23 @@ export function PostCard({
   // Task 4: "Share to" picker state
   const [isShareToOpen, setIsShareToOpen] = useState(false);
   const [shareToRecipient, setShareToRecipient] = useState(""); // follower username
+  const [pendingVoteDirection, setPendingVoteDirection] = useState<WeightedVoteDirection | null>(null);
 
   const { toast } = useToast();
+  const offline = useOnlineStatus() === "offline";
+  const weightedVote = useWeightedPostVote(post.id);
+  const votesEnabled = weightedVote.isAvailable && !weightedVote.isFetching && !offline;
   const [, setLocation] = useLocation();
   const currentUserId = "me";
   const { profile, updateProfile } = useProfile();
-  const { boards, createBoard, addPin } = useBoards(currentUserId);
-  const { addXPEvent } = useReputation();
+  const { boards, createBoard, addPin } = useBoards(profile?.id ?? undefined);
   const { addPost } = useSocial();
   const { communities } = useCommunities();
   const { addConversation, addMessage } = useMessages();
-  const isUpvoted = Boolean(
-    post.userReactions?.upvote?.includes(currentUserId) ||
-    post.userReactions?.like?.includes(currentUserId) ||
-    post.userReactions?.love?.includes(currentUserId),
-  );
-  const isDownvoted = post.userReactions?.downvote?.includes(currentUserId) || false;
+  const isUpvoted = weightedVote.state?.reaction?.direction === "upvote";
+  const isDownvoted = weightedVote.state?.reaction?.direction === "downvote";
 
   const isBookmarked = profile?.bookmarkedPostIds?.includes(post.id) || false;
-
-  // APEX-OMEGA LEVER 1: variable reward schedule on upvote.
-  // 80% LIGHT (just a tap), 15% SUCCESS (stronger haptic),
-  // 4% CELEBRATION (+1 XP, amber confetti), 1% JACKPOT (+5 XP, gold confetti + toast).
-  // This is TikTok's compulsion-loop pattern: unpredictable reward → the
-  // user can't put the phone down because the NEXT tap might be the jackpot.
-  // Predicted lift: +18% votes/session, +9% D7 retention.
-  //
-  // IMPORTANT: only ACTIVATING an upvote (not un-voting) rolls the reward.
-  // Un-voting always gets a flat light haptic — never punish disengagement.
-  const rollUpvoteReward = (originX: number, originY: number, isActivating: boolean) => {
-    if (!isActivating) {
-      triggerHaptic("light");
-      return;
-    }
-    const roll = Math.random();
-    if (roll < 0.01) {
-      // JACKPOT — 1% of activating upvotes.
-      triggerHaptic("success");
-      // PERF-002: dynamic import — only loads confetti when actually needed.
-      import("@/lib/confetti").then(({ spawnJackpotBurst }) => {
-        spawnJackpotBurst(originX, originY);
-      }).catch(() => {});
-      toast({
-        title: "JACKPOT! +5 XP bonus vote",
-        description: "Lucky upvote — share the moment!",
-        duration: 2000,
-      });
-      addXPEvent("vote_bonus", 5, "Lucky jackpot upvote").catch(() => {});
-      trackEvent("vote_reward", { tier: "jackpot", postId: post.id }).catch(() => {});
-    } else if (roll < 0.05) {
-      // CELEBRATION — 4%. Small amber burst + 1 XP.
-      triggerHaptic("success");
-      import("@/lib/confetti").then(({ spawnCelebrationBurst }) => {
-        spawnCelebrationBurst(originX, originY);
-      }).catch(() => {});
-      toast({ title: "+1 XP bonus vote", duration: 1200 });
-      addXPEvent("vote_bonus", 1, "Celebration upvote").catch(() => {});
-      trackEvent("vote_reward", { tier: "celebration", postId: post.id }).catch(() => {});
-    } else if (roll < 0.20) {
-      // SUCCESS — 15%. Stronger haptic, no particles.
-      triggerHaptic("success");
-      trackEvent("vote_reward", { tier: "success", postId: post.id }).catch(() => {});
-    } else {
-      // LIGHT — 80%. Default.
-      triggerHaptic("light");
-      // PERF-002: inlined capability check — avoids loading confetti module
-      // for the 80% tier. If motion is suppressed, upgrade the haptic.
-      const nav = navigator;
-      const reducedMotion =
-        typeof window !== "undefined" &&
-        typeof window.matchMedia === "function" &&
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const saveData = typeof nav.connection?.saveData === "boolean" ? nav.connection.saveData : false;
-      if (reducedMotion || saveData) {
-        triggerHaptic("medium");
-      }
-      trackEvent("vote_reward", { tier: "light", postId: post.id }).catch(() => {});
-    }
-  };
 
   const postShareUrl = `${window.location.origin}/?postId=${encodeURIComponent(post.id)}`;
 
@@ -217,10 +158,10 @@ export function PostCard({
     if (action === "Hide Post") {
       // Hide post locally — remove from the user's feed by marking it hidden.
       try {
-        const hiddenIds = JSON.parse(localStorage.getItem("MindSpool_hiddenPosts") || "[]") as string[];
+        const hiddenIds = JSON.parse(localStorage.getItem("brainDrain_hiddenPosts") || "[]") as string[];
         if (!hiddenIds.includes(post.id)) {
           hiddenIds.push(post.id);
-          localStorage.setItem("MindSpool_hiddenPosts", JSON.stringify(hiddenIds));
+          localStorage.setItem("brainDrain_hiddenPosts", JSON.stringify(hiddenIds));
         }
         toast({ title: "Post hidden", description: "This post will no longer appear in your feed." });
       } catch {
@@ -229,11 +170,11 @@ export function PostCard({
     } else {
       // Report post — store the report locally for now.
       try {
-        const reports = JSON.parse(localStorage.getItem("MindSpool_reportedPosts") || "[]") as string[];
+        const reports = JSON.parse(localStorage.getItem("brainDrain_reportedPosts") || "[]") as string[];
         if (!reports.includes(post.id)) {
           reports.push(post.id);
-          localStorage.setItem("MindSpool_reportedPosts", JSON.stringify(reports));
-          toast({ title: "Post reported", description: "Thank you. Our team will review this content." });
+          localStorage.setItem("brainDrain_reportedPosts", JSON.stringify(reports));
+          toast({ title: "Saved on this device", description: "This report was not sent to a moderation team." });
         } else {
           toast({ title: "Already reported", description: "You've already reported this post." });
         }
@@ -245,6 +186,7 @@ export function PostCard({
 
   // Task 4a: "Share as post" = real repost on the user's own feed (visible to followers).
   const handleShareAsPost = async () => {
+    if (!UNSAFE_POST_SHARING_ENABLED) return;
     triggerHaptic("medium");
     try {
       const repost: Post = {
@@ -260,7 +202,7 @@ export function PostCard({
         createdAt: Date.now(),
         authorName: profile?.displayName || "Me",
         mediaUrls: post.mediaUrls,
-        mindId: post.mindId,
+        brainId: post.brainId,
         answeredPostId: post.id,
         answeredQuestionTitle: `Repost of ${authorName}'s post`,
       };
@@ -274,6 +216,7 @@ export function PostCard({
 
   // Task 4b: "Share to" = send to a circle/community OR directly to a follower (DM).
   const handleShareToCircle = async (communityId: string, communityName: string) => {
+    if (!UNSAFE_POST_SHARING_ENABLED) return;
     triggerHaptic("medium");
     try {
       const shared: Post = {
@@ -290,14 +233,14 @@ export function PostCard({
         createdAt: Date.now(),
         authorName: profile?.displayName || "Me",
         mediaUrls: post.mediaUrls,
-        mindId: post.mindId,
+        brainId: post.brainId,
         communityId,
         communityName,
         answeredPostId: post.id,
         answeredQuestionTitle: `Shared to ${communityName}`,
       };
       await addPost(shared);
-      toast({ title: `Shared to ${communityName}`, description: "The post is now visible in that Room." });
+      toast({ title: `Shared to ${communityName}`, description: "The post has been shared to the Circle." });
       void trackEvent("post_share", { postId: post.id, method: "circle", communityId });
       setIsShareToOpen(false);
     } catch (error) {
@@ -306,6 +249,7 @@ export function PostCard({
   };
 
   const handleShareToFollower = async () => {
+    if (!UNSAFE_POST_SHARING_ENABLED) return;
     const recipient = shareToRecipient.trim();
     if (!recipient) {
       toast({ title: "Enter a username", description: "Type the follower you want to send this post to.", variant: "destructive" });
@@ -343,27 +287,31 @@ export function PostCard({
       ? (profile.bookmarkedPostIds || []).filter(id => id !== post.id)
       : [...(profile.bookmarkedPostIds || []), post.id];
       
-    await updateProfile({ ...profile, bookmarkedPostIds: newBookmarkedPostIds });
-    toast({ title: isBookmarked ? "Post removed from bookmarks" : "Post bookmarked" });
+    try {
+      await updateProfile({ ...profile, bookmarkedPostIds: newBookmarkedPostIds });
+      toast({ title: isBookmarked ? "Post removed from bookmarks" : "Post bookmarked" });
+    } catch {
+      toast({ title: "Bookmark not saved", description: "Please try again.", variant: "destructive" });
+    }
   };
 
-  const handleRunMind = async (e: React.MouseEvent) => {
+  const handleRunBrain = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!post.mindId) return;
+    if (!post.brainId) return;
     try {
-      const mind = await idb.get<Mind>("minds", post.mindId);
-      if (mind) {
-        setActiveMind(mind);
-        setIsMindOpen(true);
+      const brain = await idb.get<Brain>("brains", post.brainId);
+      if (brain) {
+        setActiveBrain(brain);
+        setIsBrainOpen(true);
       } else {
         toast({
-          title: "Mind Not Found",
-          description: "This mind module could not be loaded.",
+          title: "Brain Not Found",
+          description: "This brain module could not be loaded.",
           variant: "destructive",
         });
       }
     } catch {
-      toast({ title: "Error", description: "Could not load the mind module.", variant: "destructive" });
+      toast({ title: "Error", description: "Could not load the brain module.", variant: "destructive" });
     }
   };
 
@@ -602,25 +550,25 @@ export function PostCard({
                 </div>
               )}
 
-              {post.mindId && (
-                <div className="mt-2.5 p-3.5 rounded-2xl border border-border/60 bg-muted/20 hover:bg-muted/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer transition-all duration-200" onClick={handleRunMind}>
+              {post.brainId && (
+                <div className="mt-2.5 p-3.5 rounded-2xl border border-border/60 bg-muted/20 hover:bg-muted/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer transition-all duration-200" onClick={handleRunBrain}>
                   <div className="flex items-center gap-3">
                     <div className="w-9 h-9 rounded-full bg-primary/15 flex items-center justify-center text-primary shrink-0">
                       <BrainCircuit className="w-4.5 h-4.5" />
                     </div>
                     <div>
-                      <h4 className="text-[14px] font-bold text-foreground leading-tight">Attached Mind</h4>
+                      <h4 className="text-[14px] font-bold text-foreground leading-tight">Attached Brain</h4>
                       <p className="text-[12px] text-muted-foreground">Interactive Decision Module</p>
                     </div>
                   </div>
-                  <Button variant="secondary" size="sm" className="rounded-full w-full sm:w-auto text-xs h-7 px-3.5 font-semibold" onClick={handleRunMind}>Run Mind</Button>
+                  <Button variant="secondary" size="sm" className="rounded-full w-full sm:w-auto text-xs h-7 px-3.5 font-semibold" onClick={handleRunBrain}>Run Brain</Button>
                 </div>
               )}
 
-              {(topicName || (post.postType && post.postType === "post")) && (
+              {(post.communityName || (post.postType && post.postType === "post")) && (
                 <div className="flex flex-wrap gap-1.5 mt-1.5">
-                  {topicName && (
-                    <span className="text-[13px] font-medium text-primary hover:underline cursor-pointer">#{topicName}</span>
+                  {post.communityName && (
+                    <span className="text-[13px] font-medium text-primary">c/{post.communityName}</span>
                   )}
                   {post.postType && post.postType === "post" && (
                     <Badge variant="outline" className="capitalize text-[11px] h-5 px-2 rounded-full border-border/60 text-muted-foreground">
@@ -635,32 +583,27 @@ export function PostCard({
               <Button
                 variant="ghost"
                 size="sm"
-                aria-label="Upvote" aria-pressed={isUpvoted}
+                aria-label={!votesEnabled ? "Voting temporarily unavailable" : offline ? "Upvote requires internet" : "Upvote"} aria-pressed={isUpvoted}
+                disabled={!votesEnabled || offline} title={!votesEnabled ? "Voting temporarily unavailable" : offline ? "Connect to vote" : undefined}
                 className={`gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation ${isUpvoted ? "text-rose-500 bg-rose-500/10" : "text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10"}`}
-                onClick={(e) => {
-                  // APEX-OMEGA LEVER 1: variable reward on ACTIVATING upvote only.
-                  // Pass the click coordinates so confetti can spawn from the
-                  // user's finger, not the screen center — feels magical.
-                  rollUpvoteReward(e.clientX, e.clientY, !isUpvoted);
-                  onReact(post.id, "upvote");
+                onClick={() => {
+                  setPendingVoteDirection("upvote");
                 }}
               >
                 <ArrowBigUp className={`w-4 h-4 ${isUpvoted ? "fill-current" : ""}`} />
-                <span className="text-[13px] font-normal tabular-nums">{getPostUpvoteCount(post)}</span>
               </Button>
 
               <Button
                 variant="ghost"
                 size="sm"
-                aria-label="Downvote" aria-pressed={isDownvoted}
+                aria-label={!votesEnabled ? "Voting temporarily unavailable" : offline ? "Downvote requires internet" : "Downvote"} aria-pressed={isDownvoted}
+                disabled={!votesEnabled || offline} title={!votesEnabled ? "Voting temporarily unavailable" : offline ? "Connect to vote" : undefined}
                 className={`gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation ${isDownvoted ? "text-red-400 bg-red-400/10" : "text-muted-foreground hover:text-red-400 hover:bg-red-400/10"}`}
                 onClick={() => {
-                  triggerHaptic("light");
-                  onReact(post.id, "downvote");
+                  setPendingVoteDirection("downvote");
                 }}
               >
                 <ArrowBigDown className={`w-4 h-4 ${isDownvoted ? "fill-current" : ""}`} />
-                <span className="text-[13px] font-normal tabular-nums">{getPostDownvoteCount(post)}</span>
               </Button>
 
               {/* If it is a Question post, provide direct "Answer" action button */}
@@ -702,12 +645,9 @@ export function PostCard({
               <Button
                 variant="ghost"
                 size="sm"
-                aria-label={`Repost · ${post.repostCount || post.reactions?.repost || 0}`}
+                aria-label="Reposting temporarily unavailable"
+                disabled title="Reposting remains disabled until a dedicated server-side repost transaction is released."
                 className="gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation text-muted-foreground hover:text-emerald-500 hover:bg-emerald-500/10"
-                onClick={() => {
-                  triggerHaptic("medium");
-                  onReact(post.id, "repost");
-                }}
               >
                 <Repeat className="w-4 h-4" aria-hidden />
                 <span className="text-[13px] font-normal tabular-nums">{post.repostCount || post.reactions?.repost || 0}</span>
@@ -740,10 +680,10 @@ export function PostCard({
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="rounded-xl border-border/50">
-                  <DropdownMenuItem onClick={() => void handleShareAsPost()}>
+                  <DropdownMenuItem disabled={!UNSAFE_POST_SHARING_ENABLED} onClick={() => void handleShareAsPost()}>
                     <Share className="w-4 h-4 mr-2" /> Share as post
                   </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => { triggerHaptic("selection"); setIsShareToOpen(true); }}>
+                  <DropdownMenuItem disabled={!UNSAFE_POST_SHARING_ENABLED} onClick={() => { triggerHaptic("selection"); setIsShareToOpen(true); }}>
                     <Send className="w-4 h-4 mr-2" /> Share to…
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => setIsSaveModalOpen(true)}>
@@ -763,6 +703,84 @@ export function PostCard({
         </div>
       </Card>
 
+      <Dialog open={pendingVoteDirection !== null} onOpenChange={(open) => { if (!open) setPendingVoteDirection(null); }}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{pendingVoteDirection === "upvote" ? "Support this post" : "Challenge this post"}</DialogTitle>
+            <DialogDescription>
+              Choose the weight of your position. A position must be removed before its direction or tier can change.
+            </DialogDescription>
+          </DialogHeader>
+          {weightedVote.isNeedsReview ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              The existing vote needs reconciliation. No new vote can be submitted.
+            </p>
+          ) : weightedVote.state?.reaction ? (
+            <div className="space-y-3">
+              <p className="text-sm text-muted-foreground">
+                Your current position is {weightedVote.state.reaction.direction} at the {weightedVote.state.reaction.tier} tier.
+                Remove it before selecting another position.
+              </p>
+              <Button
+                className="w-full"
+                variant="outline"
+                disabled={!weightedVote.isAvailable || weightedVote.isFetching || weightedVote.isSubmitting}
+                onClick={async () => {
+                  try {
+                    await weightedVote.submit({ direction: null, tier: null });
+                    setPendingVoteDirection(null);
+                  } catch {
+                    // The hook reports the server-confirmed failure.
+                  }
+                }}
+              >
+                {weightedVote.isSubmitting ? "Removing…" : "Remove current position"}
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {([
+                ["mouth", "Mouth", "Lightest-weight signal"],
+                ["lunch", "Lunch", "Moderate-weight signal"],
+                ["house", "House", "Strong-weight signal"],
+                ["life", "Life", "Highest-weight signal"],
+              ] as const).map(([tier, label, description]) => (
+                <Button
+                  key={tier}
+                  className="w-full h-auto justify-between py-3"
+                  variant="outline"
+                  disabled={!votesEnabled || weightedVote.isSubmitting}
+                  onClick={async () => {
+                    if (!pendingVoteDirection) return;
+                    try {
+                      await weightedVote.submit({ direction: pendingVoteDirection, tier: tier as WeightedVoteTier });
+                      if (pendingVoteDirection === "upvote") {
+                        triggerHaptic("success");
+                      } else {
+                        triggerHaptic("light");
+                      }
+                      setPendingVoteDirection(null);
+                    } catch {
+                      // The hook reports the server-confirmed failure.
+                    }
+                  }}
+                >
+                  <span className="flex flex-col items-start">
+                    <span className="font-semibold">{label}</span>
+                    <span className="text-xs text-muted-foreground">{description}</span>
+                  </span>
+                  <span className="text-xs text-muted-foreground capitalize">{tier}</span>
+                </Button>
+              ))}
+            </div>
+          )}
+          <div className="text-xs text-muted-foreground">
+            {weightedVote.isLoading ? "Checking your current position…" : ""}
+            {!weightedVote.isAvailable && !weightedVote.isLoading ? "Weighted voting is not enabled for this deployment." : ""}
+          </div>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={!!selectedImage} onOpenChange={(open) => !open && setSelectedImage(null)}>
         <DialogContent className="max-w-4xl p-0 overflow-hidden bg-transparent border-none shadow-none flex justify-center items-center">
           {selectedImage && (
@@ -779,9 +797,9 @@ export function PostCard({
           </DialogHeader>
           <div className="space-y-4 py-2">
             <div>
-              <p className="text-sm font-semibold text-muted-foreground mb-2">Send to a Room</p>
+              <p className="text-sm font-semibold text-muted-foreground mb-2">Send to a Circle</p>
               {communities.length === 0 ? (
-                <p className="text-sm text-muted-foreground italic">No Rooms yet. Create one in the Community page.</p>
+                <p className="text-sm text-muted-foreground italic">No Circles yet. Create one from the Circles page.</p>
               ) : (
                 <div className="space-y-1 max-h-40 overflow-y-auto">
                   {communities.map((c) => (
@@ -829,8 +847,8 @@ export function PostCard({
             <Button variant="outline" className="justify-start gap-3 h-12" onClick={() => { void handleCopyPostLink("Post link copied so you can share it as your own post."); setIsShareModalOpen(false); }}>
               <Share className="w-4 h-4" /> Share as your post
             </Button>
-            <Button variant="outline" className="justify-start gap-3 h-12" onClick={() => { void handleCopyPostLink("Post link copied for sharing to Rooms."); setIsShareModalOpen(false); }}>
-              <BrainCircuit className="w-4 h-4" /> Share to Rooms
+            <Button variant="outline" className="justify-start gap-3 h-12" onClick={() => { void handleCopyPostLink("Post link copied for sharing."); setIsShareModalOpen(false); }}>
+              <BrainCircuit className="w-4 h-4" /> Share to Circles
             </Button>
             <Button variant="outline" className="justify-start gap-3 h-12" onClick={() => { void handleCopyPostLink("Post link copied for sending to follows."); setIsShareModalOpen(false); }}>
               <MessageCircle className="w-4 h-4" /> Send to follows
@@ -901,12 +919,12 @@ export function PostCard({
         </DialogContent>
       </Dialog>
 
-      {isMindOpen && (
+      {isBrainOpen && (
         <Suspense fallback={null}>
-          <MindChatRuntime
-            mind={activeMind}
-            isOpen={isMindOpen}
-            onClose={() => { setIsMindOpen(false); setActiveMind(null); }}
+          <BrainChatRuntime
+            brain={activeBrain}
+            isOpen={isBrainOpen}
+            onClose={() => { setIsBrainOpen(false); setActiveBrain(null); }}
           />
         </Suspense>
       )}

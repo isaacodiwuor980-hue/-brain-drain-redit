@@ -1,0 +1,117 @@
+# Primary schema reconciliation — 13 December 2026
+
+## Scope and method
+
+This is a catalog-only comparison of the connected primary and staging Supabase projects. It reads table names, column names, migration metadata, function names, policies, grants and security-advisor findings. No user rows, post/comment bodies, passwords, API keys or storage object contents were read. No content rows were changed.
+
+- Primary: `BRAIN DRAIN REDIT` (`reemwkxwtchqsjjmtjuh`)
+- Staging: `BRAIN-DRAIN-STAGING` (`gscuwaoyipuujkbvdefr`)
+
+Both projects currently report `ACTIVE_HEALTHY`. Primary SQL access recovered on 13 December after earlier connection timeouts.
+
+## Table inventory
+
+| Project | Public tables |
+|---|---:|
+| Primary | 38 |
+| Staging | 58 |
+
+### Present in primary but absent in staging
+
+- `app_admins`
+- `reports`
+- `follows`
+- `personality_tests`
+
+### Present in staging but absent in primary
+
+- `otp_requests`
+- `personality_results`
+- `user_tag_authority`
+- `user_cluster`
+- `post_velocity_hourly`
+- `covote_edge`
+- `ring_identity`
+- `post_flag_state`
+- `post_accuracy_label`
+- `user_cohort_fingerprint`
+- `daily_stake_budget`
+- `tsrg_jobs`
+- `topic_authority_grants`
+- `tiered_post_votes`
+- `personality_progress`
+- `weighted_vote_revisions`
+- `weighted_vote_operations`
+- `stories`
+- `story_views`
+- `post_creation_receipts`
+- `story_media_cleanup_jobs`
+- `story_media_upload_registry`
+- `mentorship_operations`
+- `onboarding_operations`
+
+The two projects are not interchangeable. Do not treat staging's 65-file migration history as proof that primary has the same schema.
+
+## Primary content schema observations
+
+- `server_feature_flags` is now present on primary. It contains 26 known flags, all false, with service-role SELECT only. The table does not activate any feature; source-owned release gates remain false.
+
+- `posts` has no audience/visibility column and no Circle/community association. It contains legacy `topic_id`, tags, post type, media, Brain link and counters.
+- `comments` has no audience-scope column; it stores post/parent IDs, author, content, source links and deletion state.
+- `reactions` contains `target_type`, `target_id`, `user_id` and `reaction_type`; it has no weighted tier or tier-source columns. Its target check permits `post`, `comment`, `check_in` and `brain`.
+- `communities` and `community_members` exist, but there is no verified post-to-Circle relation.
+- No bilateral user-block table or moderation-action state table was found.
+- The primary has no `stories` table or Story upload/cleanup registry tables. Story UI code therefore cannot be treated as a live shared Story backend on this project.
+- The active runtime uses Supabase Auth UUIDs directly. The legacy `provision_firebase_identity(text)` function was moved out of `public` and all EXECUTE grants were revoked in both projects. The legacy `user_identity_map` table was retained for audit/history but has no direct privileges for anon, authenticated or service_role.
+- The previous globally readable SELECT policies on profiles, posts, comments, reactions, communities and community_members were removed. Direct table privileges for PUBLIC, anon and authenticated were revoked; service_role access remains. The API server uses a service-role client, which bypasses RLS, so source-owned route authorization interlocks remain necessary.
+
+## API RPC compatibility check
+
+The current default-branch API route inventory was compared against public-schema function names on primary. Of the checked RPCs, only `read_brain_detail_v2(text, uuid)` was present. The checked route contracts also include the following names that were not present in primary at the time of inspection:
+
+- Posts/comments: `create_public_post_idempotent_v1`, `create_post_comment_idempotent`, `edit_post_comment`, `delete_post_comment`, `restore_post_comment`, `toggle_post_comment_pin`
+- Onboarding: `start_onboarding_v1`, `advance_onboarding_v2`
+- Circles: `create_community_v1`, `join_community_v1`, `leave_community_v1`, `approve_community_member_v1`, `set_community_member_role_v1`, `transfer_community_stewardship_v1`, `update_community_charter_v1`
+- Stories: `queue_unpublished_story_media_delete_v1`, `fail_story_media_cleanup_job_v1`, `complete_story_media_cleanup_job_v1`, `mark_story_view_v1`, `delete_story_with_media_cleanup_v1`
+- Messaging: `list_conversations_for_member_v1`, `create_direct_conversation_v1`, `read_conversation_messages_v1`
+- Mentorship/habits: `create_mentorship_request_v1`, `transition_mentorship_v1`, `save_private_habit_v1`, `delete_private_habit_v1`
+- Votes/following/feed privacy: `get_weighted_reaction_state`, `set_weighted_reaction_two_step`, `set_user_follow_v1`, `feed_set_personalization`, `feed_clear_interests`
+
+This is a catalog name check, not proof that every route is mounted or that an identically named private-schema function is absent. It does prove that primary does not currently provide the public RPC contract expected by the checked route code. Keep any dependent feature disabled until the exact route, schema, function body, grants and connected tests are reconciled.
+
+## Supabase branch metadata
+
+The primary project's Supabase branch listing reports a default branch named `main` with status `MIGRATIONS_FAILED`, while the project itself reports `ACTIVE_HEALTHY` and the Supabase health issue check returned no findings. Staging is a standalone project with no development branches. This status discrepancy is unresolved; do not run branch reset, rebase or merge operations, or infer a clean migration state from the project health status alone. The GitHub default branch is treated as the canonical `main` for repository work; this Supabase branch status is a separate deployment concern.
+
+## Migration history
+
+Primary had 13 timestamped migration records before the security remediation and 19 afterward. Staging had 65 before and 71 afterward. The repository retains the original numbered migration chain through `0066` and now adds six timestamped forward migrations matching the primary ledger. Staging has same-name entries with different generated timestamps. The two live ledgers are still not one-to-one.
+
+Never replay all 72 migration files against primary as a shortcut. Never edit `supabase_migrations.schema_migrations` by hand to make histories appear aligned. Build a forward-only migration plan from the actual live catalog and the exact migration source.
+
+## TSRG and release impact
+
+The primary schema cannot currently support the intended live TSRG pipeline:
+
+- no persisted post audience/visibility or Circle association;
+- no bilateral blocks or moderation decision state;
+- no online weighted-vote revision/operation tables;
+- no post-only weighted-vote RPC contract;
+- no exposure-qualified fairness tables or feed snapshot service;
+- no stable snapshot pagination or connected two-account acceptance evidence.
+
+The 70/15/10/5 allocator remains offline-only. The live feed remains disabled. The Wilson-style weighted agreement output remains an internal ranking heuristic, not a factual-confidence or truth score.
+
+## Required next steps
+
+1. Verify an encrypted primary backup and restore it into an isolated Postgres 17 environment.
+2. If a primary-derived Supabase branch is used for migration testing, first confirm its quoted compute cost; no such branch has been created.
+3. Reconcile all existing primary objects against the repository and staging: columns, constraints, indexes, policies, grants, functions, triggers, storage buckets and identity writers.
+4. Build a forward migration set for the missing schema and RPC contracts. Preserve legacy rows and old identity artifacts until every writer and dependency is accounted for.
+5. Implement centralized content authorization before any service-role candidate read, write or idempotency receipt replay.
+6. Add connected two-account tests for private/public/Circle visibility, bilateral blocks, moderation, comments, vote concurrency, account switching and revocation.
+7. Only then consider enabling a single feature gate at a time.
+
+## Current release decision
+
+Keep shared feed, Following, live TSRG, weighted votes, binary comment votes, shared Stories, shared Circles and Brain collaboration disabled. The security remediations in `PRIMARY_DB_SECURITY_REMEDIATION_2026-12-13.md` reduce the primary security-advisor warnings, but they do not close the structural or recovery blockers listed here.

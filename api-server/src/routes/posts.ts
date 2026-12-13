@@ -1,14 +1,23 @@
-import { Router, type IRouter } from "express";
+import { createHash } from "node:crypto";
+import { Router, type IRouter, type RequestHandler } from "express";
 import { z } from "zod";
 import { supabase, SupabaseError } from "../lib/supabase";
+import { config } from "../lib/config";
+import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { requireAuth } from "../middleware/auth";
+import { requireMappedIdentity } from "../middleware/identity-map";
+import type { NextFunction, Request, Response } from "express";
 
 const router: IRouter = Router();
 
 const CreatePostSchema = z.object({
-  id: z.string().min(1).max(120),
-  topicId: z.string().min(1).max(80),
-  content: z.string().min(1).max(10_000),
+  id: z.string().min(1).max(120).regex(/^[A-Za-z0-9_-]+$/),
+  topicId: z.string().min(1).max(80).regex(/^[A-Za-z0-9_-]+$/),
+  content: z.string().trim().min(1).max(10_000),
+  // Only an explicit public audience is supported; never silently strip a
+  // private/Room audience from an older client and publish the post publicly.
+  audience: z.literal("public"),
+  tags: z.array(z.string().trim().min(1).max(40)).max(10).optional(),
   postType: z.enum(["post", "question", "answer"]).default("post"),
   event: z
     .object({
@@ -16,14 +25,48 @@ const CreatePostSchema = z.object({
       startsAt: z.number().int().positive(),
       endsAt: z.number().int().positive().optional(),
       location: z.string().max(200).optional(),
-      communityId: z.string().max(80).optional(),
-      communityName: z.string().max(200).optional(),
+    }).strict()
+    .refine((event) => event.endsAt === undefined || event.endsAt > event.startsAt, {
+      message: "Event end must be later than its start",
+      path: ["endsAt"],
     })
     .optional(),
   mediaUrls: z.array(z.string().url().max(2000)).max(10).optional(),
-  mindId: z.string().max(120).optional(),
-  createdAt: z.number().int().positive().optional(),
-});
+  // PostgREST filters below accept only simple IDs, not filter syntax.
+  brainId: z.string().min(1).max(120).regex(/^[A-Za-z0-9_-]+$/).optional(),
+  // Accepted for backwards compatibility only. The server never trusts it;
+  // the database function stamps created_at with the server transaction time.
+  createdAt: z.number().int().positive().max(8_640_000_000_000_000).optional(),
+}).strict();
+
+async function requireSharedPosts(_req: Request, res: Response, next: NextFunction) {
+  res.setHeader("Cache-Control", "no-store");
+  if (!CONTENT_RELEASE_GATES.sharedPosts) {
+    res.status(404).json({ error: "Shared posts are disabled", code: "FEATURE_DISABLED" });
+    return;
+  }
+  if (!config.features.sharedPostsEnabled) {
+    res.status(404).json({ error: "Shared posts are disabled", code: "FEATURE_DISABLED" });
+    return;
+  }
+  if (!supabase.isConfigured()) {
+    res.status(503).json({ error: "Post storage is not configured", code: "POST_BACKEND_UNAVAILABLE" });
+    return;
+  }
+  try {
+    const flag = await supabase.getOne<{ enabled: boolean }>("server_feature_flags", {
+      select: "enabled",
+      filters: { name: "eq.shared_posts_v1" },
+    });
+    if (flag?.enabled !== true) {
+      res.status(404).json({ error: "Shared posts are disabled", code: "FEATURE_DISABLED" });
+      return;
+    }
+    next();
+  } catch {
+    res.status(503).json({ error: "Post feature status unavailable", code: "FEATURE_STATUS_UNAVAILABLE" });
+  }
+}
 
 const ReactSchema = z.object({
   reactionType: z.enum(["upvote", "downvote", "repost"]),
@@ -33,7 +76,7 @@ const ReactSchema = z.object({
  * Create a post. Authenticated users only. Posts are written to Supabase and
  * also reflected back to the client for optimistic IndexedDB caching.
  */
-router.post("/posts", requireAuth, async (req, res) => {
+router.post("/posts", (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); }, requireSharedPosts, requireAuth, requireMappedIdentity, async (req, res) => {
   const parsed = CreatePostSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid post", details: parsed.error.flatten() });
@@ -45,44 +88,69 @@ router.post("/posts", requireAuth, async (req, res) => {
     return;
   }
 
-  const { auth } = req;
   const input = parsed.data;
 
-  const row = {
-    id: input.id,
-    user_id: auth!.uid,
-    topic_id: input.topicId,
-    content: input.content,
-    post_type: input.postType,
-    event: input.event ?? null,
-    media_urls: input.mediaUrls ?? [],
-    mind_id: input.mindId ?? null,
-    created_at: new Date(input.createdAt ?? Date.now()).toISOString(),
-  };
+  if (input.brainId) {
+    // The current visibility check and post insert are separate transactions.
+    // A concurrent privacy change can otherwise attach a now-private Brain.
+    // Keep this capability unavailable until the reviewed database trigger/RPC
+    // is applied and verified against the live schema.
+    res.status(503).json({ error: "Brain attachments temporarily unavailable" });
+    return;
+  }
 
+  if (input.mediaUrls?.length) {
+    res.status(503).json({ error: "Media post uploads are not enabled yet", code: "POST_MEDIA_UNAVAILABLE" });
+    return;
+  }
+
+  const normalizedTags = (input.tags ?? []).map((tag) => tag.trim());
+  const fingerprint = createHash("sha256").update(JSON.stringify({
+    topicId: input.topicId,
+    content: input.content,
+    tags: normalizedTags,
+    postType: input.postType,
+    event: input.event ?? null,
+  })).digest("hex");
   try {
-    await supabase.insert("posts", row);
-    res.status(201).json({
+    const saved = await supabase.rpc<Record<string, unknown>>("create_public_post_idempotent_v1", {
+      p_post_id: input.id,
+      p_user_id: req.mappedUserId!,
+      p_topic_id: input.topicId,
+      p_content: input.content,
+      p_tags: normalizedTags,
+      p_post_type: input.postType,
+      p_event: input.event ?? null,
+      p_fingerprint: fingerprint,
+    });
+    if (!saved || saved.id !== input.id || saved.user_id !== req.mappedUserId ||
+        saved.topic_id !== input.topicId || typeof saved.created_at !== "string") {
+      res.status(503).json({ error: "Post save could not be confirmed" });
+      return;
+    }
+
+    res.status(saved.replayed === true ? 200 : 201).json({
       post: {
-        id: row.id,
-        userId: row.user_id,
-        topicId: row.topic_id,
-        content: row.content,
-        postType: row.post_type,
-        event: row.event,
-        mediaUrls: row.media_urls,
-        mindId: row.mind_id,
-        reactions: { upvote: 0, downvote: 0, repost: 0 },
-        commentCount: 0,
-        repostCount: 0,
-        createdAt: new Date(row.created_at).getTime(),
+        id: saved.id,
+        userId: saved.user_id,
+        topicId: saved.topic_id,
+        content: saved.content,
+        tags: saved.tags ?? [],
+        postType: saved.post_type,
+        event: saved.event ?? null,
+        mediaUrls: [],
+        brainId: null,
+        reactions: { repost: 0 },
+        commentCount: Number(saved.comment_count ?? 0),
+        repostCount: Number(saved.repost_count ?? 0),
+        createdAt: Date.parse(saved.created_at),
       },
+      replayed: saved.replayed === true,
     });
   } catch (error) {
     if (error instanceof SupabaseError) {
-      // Unique violation (duplicate id) → idempotent success.
       if (error.status === 409) {
-        res.status(200).json({ id: row.id, deduped: true });
+        res.status(409).json({ error: "Post ID is already used by a different post", code: "POST_ID_CONFLICT" });
         return;
       }
       res.status(502).json({ error: "Could not create post" });
@@ -93,11 +161,19 @@ router.post("/posts", requireAuth, async (req, res) => {
 });
 
 /**
- * Toggle a reaction on a post. Upvotes/downvotes are mutually exclusive;
- * clicking the same reaction removes it. Mirrors the local togglePostReaction
- * rules so client and server stay consistent.
+ * Legacy writer is intentionally unavailable: it cannot establish mapped
+ * identity, enforce recent sign-in, handle idempotent retries or hide counts.
+ * No client header or feature flag can enable it. This API gate does not
+ * prevent direct database or privileged-function writes.
  */
-router.post("/posts/:id/react", requireAuth, async (req, res) => {
+router.post("/posts/:id/react", requireAuth, (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.status(503).json({ error: "Voting temporarily unavailable" });
+});
+
+/** Unmounted legacy implementation retained solely for synthetic regression
+ * tests and migration analysis. Never mount in a live router. */
+export const legacyReactionHandlerForTests: RequestHandler = async (req, res) => {
   const parsed = ReactSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid reaction" });
@@ -139,9 +215,6 @@ router.post("/posts/:id/react", requireAuth, async (req, res) => {
       },
     );
 
-    const currentVote = existing.find(
-      (r) => r.reaction_type === "upvote" || r.reaction_type === "downvote",
-    );
     const currentRepost = existing.find((r) => r.reaction_type === "repost");
 
     if (reactionType === "repost") {
@@ -156,20 +229,14 @@ router.post("/posts/:id/react", requireAuth, async (req, res) => {
         });
       }
     } else {
-      // Voting: remove opposite vote if present.
-      const opposite = reactionType === "upvote" ? "downvote" : "upvote";
-      const oppositeRow = existing.find((r) => r.reaction_type === opposite);
-      if (oppositeRow) {
-        await supabase.delete("reactions", { id: oppositeRow.id });
+      // Remove each existing vote at most once, even if legacy data contains
+      // both directions. The active direction toggles off; otherwise switch.
+      const votes = existing.filter((r) => r.reaction_type === "upvote" || r.reaction_type === "downvote");
+      const isActive = votes.some((r) => r.reaction_type === reactionType);
+      for (const vote of votes) {
+        await supabase.delete("reactions", { id: vote.id });
       }
-
-      if (currentVote?.reaction_type === reactionType) {
-        // Toggle off.
-        await supabase.delete("reactions", { id: currentVote.id });
-      } else {
-        if (currentVote) {
-          await supabase.delete("reactions", { id: currentVote.id });
-        }
+      if (!isActive) {
         await supabase.insert("reactions", {
           target_type: "post",
           target_id: postId,
@@ -197,6 +264,6 @@ router.post("/posts/:id/react", requireAuth, async (req, res) => {
     }
     throw error;
   }
-});
+};
 
 export default router;
