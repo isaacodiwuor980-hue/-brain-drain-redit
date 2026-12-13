@@ -247,12 +247,15 @@ COMMENT ON FUNCTION public.get_tsrg_feed_candidates_v1(uuid, text, timestamptz, 
 CREATE TABLE IF NOT EXISTS public.tsrg_feed_snapshots (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   viewer_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  request_id uuid NOT NULL,
+  request_hash text NOT NULL CHECK (length(request_hash) = 32),
   scorer_version text NOT NULL CHECK (length(scorer_version) BETWEEN 1 AND 80),
   allocator_version text NOT NULL CHECK (length(allocator_version) BETWEEN 1 AND 80),
   seed bigint NOT NULL CHECK (seed BETWEEN 0 AND 4294967295),
   created_at timestamptz NOT NULL DEFAULT now(),
   expires_at timestamptz NOT NULL,
-  CONSTRAINT tsrg_feed_snapshot_expiry_v1_check CHECK (expires_at > created_at)
+  CONSTRAINT tsrg_feed_snapshot_expiry_v1_check CHECK (expires_at > created_at),
+  CONSTRAINT tsrg_feed_snapshot_request_v1_unique UNIQUE (viewer_id, request_id)
 );
 CREATE INDEX IF NOT EXISTS idx_tsrg_feed_snapshots_viewer_expiry_v1
   ON public.tsrg_feed_snapshots (viewer_id, expires_at DESC);
@@ -267,6 +270,279 @@ CREATE TABLE IF NOT EXISTS public.tsrg_feed_snapshot_items (
 );
 CREATE INDEX IF NOT EXISTS idx_tsrg_snapshot_items_post_v1
   ON public.tsrg_feed_snapshot_items (post_id);
+
+-- Atomic, idempotent snapshot materialization. The candidate IDs are rechecked
+-- against the authorization RPC inside this transaction before persistence.
+CREATE OR REPLACE FUNCTION public.create_tsrg_feed_snapshot_v1(
+  p_viewer_id uuid,
+  p_request_id uuid,
+  p_scorer_version text,
+  p_allocator_version text,
+  p_seed bigint,
+  p_expires_at timestamptz,
+  p_items jsonb
+)
+RETURNS uuid
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, auth
+AS $create_snapshot$
+DECLARE
+  v_count integer;
+  v_eligible_count integer;
+  v_hash text;
+  v_snapshot_id uuid;
+  v_existing_hash text;
+BEGIN
+  IF p_viewer_id IS NULL OR p_request_id IS NULL OR
+     p_scorer_version IS NULL OR length(p_scorer_version) NOT BETWEEN 1 AND 80 OR
+     p_allocator_version IS NULL OR length(p_allocator_version) NOT BETWEEN 1 AND 80 OR
+     p_seed IS NULL OR p_seed < 0 OR p_seed > 4294967295 OR
+     p_expires_at IS NULL OR p_expires_at <= now() OR p_expires_at > now() + interval '15 minutes' OR
+     p_items IS NULL OR jsonb_typeof(p_items) <> 'array' OR jsonb_array_length(p_items) > 200 THEN
+    RAISE EXCEPTION 'Invalid TSRG snapshot request' USING ERRCODE = '22023';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM auth.users viewer
+    WHERE viewer.id = p_viewer_id
+      AND viewer.deleted_at IS NULL
+      AND (viewer.banned_until IS NULL OR viewer.banned_until <= now())
+      AND viewer.is_anonymous IS NOT TRUE
+  ) THEN
+    RAISE EXCEPTION 'TSRG snapshot viewer unavailable' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT count(*) INTO v_count
+  FROM jsonb_to_recordset(p_items) AS item(position integer, post_id text, bucket text);
+
+  IF EXISTS (
+    SELECT 1
+    FROM jsonb_to_recordset(p_items) AS item(position integer, post_id text, bucket text)
+    WHERE item.position IS NULL OR item.position < 0 OR item.post_id IS NULL OR item.post_id = ''
+      OR item.bucket NOT IN ('top', 'rising', 'fairness', 'discovery')
+  ) OR (
+    v_count > 0 AND (
+      (SELECT count(DISTINCT position) FROM jsonb_to_recordset(p_items) AS item(position integer, post_id text, bucket text)) <> v_count
+      OR (SELECT count(DISTINCT post_id) FROM jsonb_to_recordset(p_items) AS item(position integer, post_id text, bucket text)) <> v_count
+      OR (SELECT min(position) FROM jsonb_to_recordset(p_items) AS item(position integer, post_id text, bucket text)) <> 0
+      OR (SELECT max(position) FROM jsonb_to_recordset(p_items) AS item(position integer, post_id text, bucket text)) <> v_count - 1
+    )
+  ) THEN
+    RAISE EXCEPTION 'Invalid TSRG snapshot item set' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT count(*) INTO v_eligible_count
+  FROM jsonb_to_recordset(p_items) AS item(position integer, post_id text, bucket text)
+  JOIN public.get_tsrg_feed_candidates_v1(p_viewer_id, NULL, NULL, NULL, 200) candidate
+    ON candidate.id = item.post_id;
+
+  IF v_eligible_count <> v_count THEN
+    RAISE EXCEPTION 'TSRG snapshot candidates are no longer eligible' USING ERRCODE = '42501';
+  END IF;
+
+  v_hash := md5(concat_ws('|', p_scorer_version, p_allocator_version, p_seed::text, p_expires_at::text, p_items::text));
+
+  INSERT INTO public.tsrg_feed_snapshots(
+    viewer_id, request_id, request_hash, scorer_version, allocator_version, seed, expires_at
+  )
+  VALUES (
+    p_viewer_id, p_request_id, v_hash, p_scorer_version, p_allocator_version, p_seed, p_expires_at
+  )
+  ON CONFLICT (viewer_id, request_id) DO NOTHING
+  RETURNING id INTO v_snapshot_id;
+
+  IF v_snapshot_id IS NULL THEN
+    SELECT id, request_hash INTO v_snapshot_id, v_existing_hash
+    FROM public.tsrg_feed_snapshots
+    WHERE viewer_id = p_viewer_id AND request_id = p_request_id;
+    IF v_existing_hash IS DISTINCT FROM v_hash THEN
+      RAISE EXCEPTION 'TSRG snapshot idempotency key reused with different request' USING ERRCODE = '23505';
+    END IF;
+    RETURN v_snapshot_id;
+  END IF;
+
+  INSERT INTO public.tsrg_feed_snapshot_items(snapshot_id, position, post_id, bucket)
+  SELECT v_snapshot_id, item.position, item.post_id, item.bucket
+  FROM jsonb_to_recordset(p_items) AS item(position integer, post_id text, bucket text)
+  ORDER BY item.position;
+
+  RETURN v_snapshot_id;
+END
+$create_snapshot$;
+
+-- Every page rechecks current account, moderation, audience, block and Circle
+-- membership state. Revoked rows are skipped without revealing their IDs; the
+-- scan cursor advances across the bounded raw window to avoid leaking counts.
+CREATE OR REPLACE FUNCTION public.read_tsrg_feed_snapshot_page_v1(
+  p_viewer_id uuid,
+  p_snapshot_id uuid,
+  p_after_position integer DEFAULT -1,
+  p_limit integer DEFAULT 20
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, auth
+AS $read_snapshot$
+DECLARE
+  v_expires_at timestamptz;
+  v_scan_through integer;
+  v_items jsonb;
+  v_has_more boolean;
+BEGIN
+  IF p_viewer_id IS NULL OR p_snapshot_id IS NULL OR
+     p_after_position IS NULL OR p_after_position < -1 OR
+     p_limit IS NULL OR p_limit < 1 OR p_limit > 50 THEN
+    RAISE EXCEPTION 'Invalid TSRG snapshot page request' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT snapshot.expires_at INTO v_expires_at
+  FROM public.tsrg_feed_snapshots snapshot
+  WHERE snapshot.id = p_snapshot_id AND snapshot.viewer_id = p_viewer_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'TSRG snapshot not found' USING ERRCODE = 'P0002';
+  END IF;
+  IF v_expires_at <= now() THEN
+    RAISE EXCEPTION 'TSRG snapshot expired' USING ERRCODE = 'P0002';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM auth.users viewer
+    WHERE viewer.id = p_viewer_id
+      AND viewer.deleted_at IS NULL
+      AND (viewer.banned_until IS NULL OR viewer.banned_until <= now())
+      AND viewer.is_anonymous IS NOT TRUE
+  ) THEN
+    RAISE EXCEPTION 'TSRG snapshot viewer unavailable' USING ERRCODE = '42501';
+  END IF;
+
+  WITH page_window AS MATERIALIZED (
+    SELECT item.position, item.bucket, item.post_id
+    FROM public.tsrg_feed_snapshot_items item
+    WHERE item.snapshot_id = p_snapshot_id AND item.position > p_after_position
+    ORDER BY item.position
+    LIMIT LEAST(p_limit * 4, 200)
+  ),
+  eligible AS (
+    SELECT
+      window.position,
+      window.bucket,
+      post.id,
+      post.user_id,
+      post.topic_id,
+      post.content,
+      post.tags,
+      post.post_type,
+      post.event,
+      post.media_urls,
+      post.brain_id,
+      post.repost_count,
+      post.created_at,
+      post.comment_count,
+      topic.name AS topic_name,
+      profile.display_name AS author_display_name,
+      profile.avatar_url AS author_avatar_url
+    FROM page_window window
+    JOIN public.posts post ON post.id = window.post_id
+    JOIN auth.users author ON author.id = post.user_id
+    JOIN public.post_moderation_state moderation ON moderation.post_id = post.id
+    LEFT JOIN public.topics topic ON topic.id = post.topic_id
+    LEFT JOIN public.profiles profile ON profile.id = post.user_id
+    WHERE author.deleted_at IS NULL
+      AND (author.banned_until IS NULL OR author.banned_until <= now())
+      AND author.is_anonymous IS NOT TRUE
+      AND (
+        (post.user_id = p_viewer_id AND moderation.status IN ('pending', 'visible'))
+        OR (
+          moderation.status = 'visible'
+          AND (
+            post.visibility = 'public'
+            OR (
+              post.visibility = 'circle'
+              AND EXISTS (
+                SELECT 1
+                FROM public.community_members membership
+                JOIN public.communities community ON community.id = membership.community_id
+                WHERE membership.community_id = post.community_id
+                  AND membership.user_id = p_viewer_id
+                  AND (
+                    NOT (to_jsonb(membership) ? 'membership_status')
+                    OR to_jsonb(membership)->>'membership_status' = 'active'
+                  )
+                  AND (
+                    NOT (to_jsonb(community) ? 'is_active')
+                    OR to_jsonb(community)->>'is_active' = 'true'
+                  )
+              )
+            )
+          )
+        )
+      )
+      AND (
+        post.user_id = p_viewer_id
+        OR NOT EXISTS (
+          SELECT 1 FROM public.user_blocks block_edge
+          WHERE (block_edge.blocker_id = p_viewer_id AND block_edge.blocked_id = post.user_id)
+             OR (block_edge.blocker_id = post.user_id AND block_edge.blocked_id = p_viewer_id)
+        )
+      )
+  ),
+  window_meta AS (
+    SELECT COALESCE(max(position), p_after_position) AS scan_through
+    FROM page_window
+  )
+  SELECT
+    window_meta.scan_through,
+    COALESCE(
+      jsonb_agg(jsonb_build_object(
+        'position', eligible.position,
+        'bucket', eligible.bucket,
+        'id', eligible.id,
+        'userId', eligible.user_id,
+        'topicId', eligible.topic_id,
+        'content', eligible.content,
+        'tags', eligible.tags,
+        'postType', eligible.post_type,
+        'event', eligible.event,
+        'mediaUrls', eligible.media_urls,
+        'brainId', eligible.brain_id,
+        'repostCount', eligible.repost_count,
+        'createdAt', eligible.created_at,
+        'commentCount', eligible.comment_count,
+        'topicName', eligible.topic_name,
+        'authorDisplayName', eligible.author_display_name,
+        'authorAvatarUrl', eligible.author_avatar_url
+      ) ORDER BY eligible.position) FILTER (WHERE eligible.id IS NOT NULL),
+      '[]'::jsonb
+    )
+  INTO v_scan_through, v_items
+  FROM window_meta
+  LEFT JOIN eligible ON true;
+
+  SELECT EXISTS (
+    SELECT 1 FROM public.tsrg_feed_snapshot_items item
+    WHERE item.snapshot_id = p_snapshot_id AND item.position > v_scan_through
+  ) INTO v_has_more;
+
+  RETURN jsonb_build_object(
+    'snapshotId', p_snapshot_id,
+    'expiresAt', v_expires_at,
+    'items', v_items,
+    'nextPosition', v_scan_through,
+    'hasMore', v_has_more
+  );
+END
+$read_snapshot$;
+
+REVOKE ALL ON FUNCTION public.create_tsrg_feed_snapshot_v1(uuid, uuid, text, text, bigint, timestamptz, jsonb)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.create_tsrg_feed_snapshot_v1(uuid, uuid, text, text, bigint, timestamptz, jsonb)
+  TO service_role;
+REVOKE ALL ON FUNCTION public.read_tsrg_feed_snapshot_page_v1(uuid, uuid, integer, integer)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.read_tsrg_feed_snapshot_page_v1(uuid, uuid, integer, integer)
+  TO service_role;
 
 -- All authorization and snapshot tables are server-owned. RLS is defense in depth; the API must
 -- still re-check current authorization for every snapshot page because this
