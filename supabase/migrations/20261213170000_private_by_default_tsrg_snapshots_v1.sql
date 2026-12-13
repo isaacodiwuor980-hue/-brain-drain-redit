@@ -149,6 +149,9 @@ CREATE INDEX IF NOT EXISTS idx_tsrg_domain_evidence_user_domain_type_v1
 CREATE INDEX IF NOT EXISTS idx_tsrg_domain_evidence_domain_resolved_v1
   ON public.tsrg_domain_evidence_events (domain_key, event_type, resolved_at DESC);
 
+CREATE SCHEMA IF NOT EXISTS private;
+REVOKE ALL ON SCHEMA private FROM PUBLIC, anon, authenticated;
+
 CREATE OR REPLACE VIEW private.tsrg_domain_expertise_v1
 WITH (security_invoker = true)
 AS
@@ -231,9 +234,6 @@ FOR EACH ROW EXECUTE FUNCTION public.seed_post_moderation_state_v1();
 
 -- One shared authorization predicate is used by candidate generation and
 -- snapshot page reads. A snapshot is a saved ordering, never a permission.
-CREATE SCHEMA IF NOT EXISTS private;
-REVOKE ALL ON SCHEMA private FROM PUBLIC, anon, authenticated;
-
 CREATE OR REPLACE FUNCTION private.can_view_post_v1(
   p_post_id text,
   p_viewer_id uuid
