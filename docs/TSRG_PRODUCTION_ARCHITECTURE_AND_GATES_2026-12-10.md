@@ -51,7 +51,7 @@ The current helper computes a weighted positive share:
 
 and uses total dampened weighted mass as the input to a Wilson-style lower-bound formula. The code deliberately calls this a heuristic and says fractional evidence mass is a ranking convention, not a statistical sample count.
 
-That caveat is essential. A classical Wilson interval assumes Bernoulli observations with a well-defined sample size. Self-selected fractional commitment weights, correlated voters and coordinated groups do not satisfy those assumptions. Therefore:
+That caveat is essential. A classical Wilson interval assumes Bernoulli observations with a well-defined sample size. Self-selected fractional commitment weights, correlated voters and coordinated groups do not satisfy those assumptions. Treat the v1 output as a weighted support/stance signal only: it is not independent content-quality evidence, domain expertise, or a truth estimate. Those inputs must remain separate until independently sourced evidence is available. Therefore:
 
 1. Do not label the output a “95% confidence interval”, “probability of truth” or calibrated statistical confidence.
 2. Do not tell users that a higher tier creates multiple independent votes.

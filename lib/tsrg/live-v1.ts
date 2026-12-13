@@ -23,6 +23,8 @@ export interface LiveTsrgCandidate {
 export interface LiveTsrgRankedCandidate extends LiveTsrgCandidate {
   /** Internal ranking value; callers must not return it as factual confidence. */
   rankingScore: number;
+  /** Weighted agreement support heuristic; never content quality, expertise, or truth confidence. */
+  supportSignal: number;
   explicitVoteCount: number;
   ambiguousVoteCount: number;
 }
@@ -118,9 +120,10 @@ export function rankLiveTsrgWindow(
     }
 
     const agreement = estimateWeightedAgreement(trustedVotes);
-    // No evidence is unknown, not a zero-quality finding. Neutral baseline
-    // ensures new posts can enter the feed while evidence accumulates.
-    const quality = agreement?.lowerBound ?? 0.5;
+    // No votes means unknown support, not low quality. This v1 ranker has no
+    // verified content-quality or domain-expertise input; keep support explicit
+    // and separately named so it cannot be mistaken for evidence quality.
+    const supportSignal = agreement?.lowerBound ?? 0.5;
     const age = Math.max(0, now - candidate.createdAt);
     const recency = Math.pow(2, -age / HALF_LIFE_MS);
     const topicInterest = followedTopicIds.size === 0
@@ -142,7 +145,7 @@ export function rankLiveTsrgWindow(
       : 1;
 
     const baseScore =
-      0.5 * quality +
+      0.5 * supportSignal +
       0.25 * recency +
       0.2 * topicInterest +
       0.05 * engagement;
@@ -154,6 +157,7 @@ export function rankLiveTsrgWindow(
     return {
       ...candidate,
       rankingScore,
+      supportSignal,
       explicitVoteCount: trustedVotes.length,
       ambiguousVoteCount,
     };

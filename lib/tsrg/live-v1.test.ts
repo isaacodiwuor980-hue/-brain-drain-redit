@@ -31,12 +31,16 @@ describe("server-side TSRG v1 baseline", () => {
     const ranked = rankLiveTsrgWindow(candidates, votes, new Set(), now);
     expect(ranked.map((item) => item.id)).toEqual(["supported", "opposed"]);
     expect(ranked[0].rankingScore).toBeGreaterThan(ranked[1].rankingScore);
+    expect(ranked[0].supportSignal).toBeGreaterThan(ranked[1].supportSignal);
+    expect("quality" in ranked[0]).toBe(false);
   });
 
   it("keeps a new post eligible instead of treating no evidence as a factual failure", () => {
     const ranked = rankLiveTsrgWindow([candidate("no-votes")], [], new Set(), now);
     expect(ranked[0].explicitVoteCount).toBe(0);
+    expect(ranked[0].supportSignal).toBe(0.5);
     expect(ranked[0].rankingScore).toBeGreaterThan(0);
+    expect("quality" in ranked[0]).toBe(false);
   });
 
   it("uses explicit followed topics as relevance and ignores stale/expired damping", () => {

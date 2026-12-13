@@ -38,17 +38,18 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [x] Verified `main` at merge commit `48cb58b02103be9601d271ef246f3e28c4df8572`. The GitHub repository default-branch setting still points to `arena/7af7488e-brain-drain-redit`; the connected GitHub tool cannot change repository settings.
 
 
-## Deep TSRG v2 follow-up (PR #54)
+## Deep TSRG v2 follow-up (merged PR #54)
 
 - [x] Add a forward-only migration proposal that defaults existing and new posts to `private`, requires Circle association consistency, creates two-way block edges, and seeds all posts as pending moderation. Not applied to either connected Supabase project.
 - [x] Add one private `can_view_post_v1` authorization predicate shared by the service-role candidate RPC and every snapshot-page read. It checks author/viewer Auth standing, audience, current Circle membership, two-way blocks and moderation state before ranking/serving.
 - [x] Add atomic, idempotent snapshot creation and bounded page reads that re-check current access; revocations are skipped without revealing IDs or counts. Add HMAC cursors bound to viewer, snapshot, position and expiry.
 - [x] Add whole-snapshot 70/15/10/5 quota allocation, deterministic underfill redistribution and duplicate suppression; no unsupported Rising/Fairness exposure signals are fabricated.
 - [x] Add append-only, source-versioned domain evidence events and a private derived view. Brier calibration is null until 20 resolved predictions; verified, contested, debunked and honest-error outcomes remain separate. These metrics do not yet affect ranking.
-- [x] Add pure and PostgreSQL migration-chain tests for private defaults, authorization, snapshot replay/revocation, evidence calibration, least-privilege grants and RLS. Exact-head CI is pending; do not mark this follow-up verified until all jobs pass.
+- [x] Add pure and PostgreSQL migration-chain tests for private defaults, authorization, snapshot replay/revocation, evidence calibration, least-privilege grants and RLS. Exact-head PR CI run #3679 passed all 308 test files, lint (zero errors, one warning), TypeScript, zero-vulnerability audit, production build, Netlify artifact upload, Docker runtime smoke, encrypted disposable PostgreSQL backup/restore, Chromium/Firefox/WebKit E2E and PostgreSQL 17 voting concurrency.
 - [x] Add explicit Private/Public/Circle composer selection, private default for legacy/offline posts, Circle association validation and a service-role-only idempotent post writer. New posts remain pending moderation; live publishing is not enabled.
 - [ ] Integrate the snapshot store into the `/feed` request path and build measured Top/Rising/Fairness/Discovery candidate pools before enabling the feed.
-- [ ] Add real connected Supabase two-account tests and apply the migration only after primary/staging ledger reconciliation and isolated restore rehearsal.
+- [x] Run synthetic two-account SQL authorization acceptance in rollback transactions on both connected Supabase projects: private/public/Circle, pending moderation, guest access, Circle membership revocation in an existing snapshot, both block directions, banned/deleted accounts, candidate filtering and snapshot revalidation all passed. No users/schema/migration rows were retained.
+- [ ] Run real signed-JWT/PostgREST two-account acceptance; apply the migration only after primary/staging ledger reconciliation and a real connected primary backup/isolated restore.
 - [ ] Implement a trusted moderation decision workflow; all new posts are pending until an authorized decision makes them visible.
 - [ ] Add bounded snapshot cleanup/retention and adversarial concurrent create/read tests on PostgreSQL.
 - [ ] Build independent exposure telemetry before claiming the 10% Fairness pool is functional; build a measured velocity source before claiming Rising is functional.
@@ -114,3 +115,16 @@ This checklist records verified repository work and remaining acceptance gates. 
 ## Release decision
 
 **Current status: not production-ready.** Repository CI can validate code and disposable infrastructure, but it does not prove the connected primary Supabase schema, service-role authorization, real two-account access, backup/restore or live deployment. Shared feed, shared Stories, live TSRG, weighted voting and collaborative cloud writes remain gated until their specific acceptance criteria pass.
+
+
+## PR #54 merge and current release state — 13 December 2026
+
+- [x] Squash-merge PR #54 into `main` as `03296dde1738b08276d107b892b8ab00ac0d8071`. The private-by-default audience migration, shared authorization predicate, audience-aware idempotent writer, moderation-pending state, snapshot RPCs/cursor adapter, append-only evidence ledger and tests are now in the mainline repository.
+- [x] Exact-head CI run #3679 passed all five job groups: 308 test files; lint with zero errors and one warning; TypeScript; dependency audit with zero vulnerabilities; production build and Netlify-safe artifact; Docker build/runtime smoke; encrypted PostgreSQL 16 disposable backup/restore; Chromium/Firefox/WebKit E2E; PostgreSQL 17 binary-comment-vote concurrency.
+- [x] Rehearse the complete PR #54 migration in explicit rollback transactions on primary and staging. Both schema variants accepted the migration. Synthetic two-account database acceptance passed in both projects for audience isolation, current Circle membership, stale-snapshot revocation, bilateral blocks, pending moderation, guest restrictions, banned/deleted accounts and candidate filtering. Follow-up checks confirmed no retained test users, new tables or migration ledger entry.
+- [x] Close PR #39, #50 and #53 as superseded, not merged. PR #53's core voting code is already present in main; its divergent Arena history was not merged.
+- [ ] Do not apply the PR #54 migration yet. Primary/staging migration histories and Stories/Circle schema remain divergent; a real connected primary backup/restore and signed-JWT/PostgREST acceptance are still required.
+- [ ] Keep all shared-content, live TSRG, weighted-vote, binary-comment-vote, shared Stories and Brain collaboration flags disabled. Both connected projects still report these flags false; the PR #54 migration is absent from both migration ledgers.
+- [ ] Wire persistent snapshots into the live `/feed` route only after measured candidate pools and authorization tests are complete. The current 70/15/10/5 allocator is a pure primitive; Rising/Fairness/Discovery are not yet measured live pools.
+- [ ] Implement the authorized moderation decision workflow, bounded snapshot cleanup, exposure telemetry, Stories storage reconciliation and Brain collaboration schema deployment before enabling their features.
+- [ ] GitHub still reports `arena/7af7488e-brain-drain-redit` as repository default. All current integration PRs target `main`; changing the repository default branch remains a GitHub Settings action unavailable through the connected repository tools.
