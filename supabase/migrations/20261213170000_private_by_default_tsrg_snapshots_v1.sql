@@ -1118,7 +1118,9 @@ COMMIT;
     )
   ),
   CONSTRAINT tsrg_evidence_idempotency_v1_unique
-    UNIQUE (user_id, domain_key, idempotency_key)
+    UNIQUE (user_id, domain_key, idempotency_key),
+  CONSTRAINT tsrg_evidence_source_version_v1_unique
+    UNIQUE (user_id, domain_key, event_type, source_id, source_version)
 );
 CREATE INDEX IF NOT EXISTS idx_tsrg_domain_evidence_user_domain_type_v1
   ON public.tsrg_domain_evidence_events (user_id, domain_key, event_type, created_at DESC);
