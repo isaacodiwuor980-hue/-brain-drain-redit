@@ -69,7 +69,7 @@ describe("post author identity (Supabase Auth and database mocks)", () => {
   it("uses only the authenticated Supabase UUID as the author", async () => {
     const result = await create("alice");
     expect(result.response.status).toBe(201);
-    expect(state.rpc).toHaveBeenCalledWith("create_public_post_idempotent_v1", expect.objectContaining({ p_user_id: alice }));
+    expect(state.rpc).toHaveBeenCalledWith("create_post_with_audience_idempotent_v1", expect.objectContaining({ p_user_id: alice }));
     expect(result.body.post.userId).toBe(alice);
     expect(state.getOne).not.toHaveBeenCalledWith("user_identity_map", expect.anything());
   });
