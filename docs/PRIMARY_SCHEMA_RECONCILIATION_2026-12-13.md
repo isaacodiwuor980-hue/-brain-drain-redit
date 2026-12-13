@@ -54,6 +54,8 @@ The two projects are not interchangeable. Do not treat staging's 65-file migrati
 
 ## Primary content schema observations
 
+- `server_feature_flags` is now present on primary. It contains 26 known flags, all false, with service-role SELECT only. The table does not activate any feature; source-owned release gates remain false.
+
 - `posts` has no audience/visibility column and no Circle/community association. It contains legacy `topic_id`, tags, post type, media, Brain link and counters.
 - `comments` has no audience-scope column; it stores post/parent IDs, author, content, source links and deletion state.
 - `reactions` contains `target_type`, `target_id`, `user_id` and `reaction_type`; it has no weighted tier or tier-source columns. Its target check permits `post`, `comment`, `check_in` and `brain`.
