@@ -559,7 +559,12 @@ BEGIN
   ] LOOP
     EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', table_name);
     EXECUTE format('REVOKE ALL ON public.%I FROM PUBLIC, anon, authenticated', table_name);
-    EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON public.%I TO service_role', table_name);
+    IF table_name = 'tsrg_domain_evidence_events' THEN
+      -- Evidence is append-only for the API; account deletion still cascades.
+      EXECUTE format('GRANT SELECT, INSERT ON public.%I TO service_role', table_name);
+    ELSE
+      EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON public.%I TO service_role', table_name);
+    END IF;
   END LOOP;
 END
 $server_owned$;
@@ -1148,6 +1153,9 @@ SELECT
   count(*) FILTER (
     WHERE evidence.event_type = 'claim_resolution' AND evidence.resolution = 'contested_unresolved'
   )::integer AS contested_claim_count,
+  count(*) FILTER (
+    WHERE evidence.event_type = 'claim_resolution' AND evidence.resolution = 'incorrect_honest'
+  )::integer AS incorrect_honest_claim_count,
   count(*) FILTER (WHERE evidence.event_type = 'correction_accepted')::integer
     AS accepted_correction_count,
   count(DISTINCT evidence.verified_by)::integer AS distinct_verifiers,
