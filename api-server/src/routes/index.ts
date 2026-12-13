@@ -13,6 +13,7 @@ import communitiesRouter from "./communities";
 import voteStateV2Router from "./vote-state-v2";
 import topicsRouter from "./topics";
 import brainsRouter from "./brains";
+import brainCollaborationRouter from "./brain-collaboration";
 import dataApiRouter from "./data-api";
 import searchRouter from "./search";
 import skillsRouter from "./skills";
@@ -47,6 +48,8 @@ router.use(messagesRouter);
 router.use(communitiesRouter);
 router.use(voteStateV2Router);
 router.use(topicsRouter);
+// Reserve /brains/shared before the generic /brains/:id owner/public read route.
+router.use(brainCollaborationRouter);
 router.use(brainsRouter);
 // Phase 3: verify + provenance routers removed (501 stubs that advertised
 // non-existent functionality in llms.txt and /data-quality). Restore them
