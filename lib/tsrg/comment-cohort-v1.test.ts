@@ -174,4 +174,53 @@ describe("offline cohort-sensitive comment reception", () => {
       },
     }])).toThrow(RangeError);
   });
+  it("penalizes same-side downvotes more than cross-side disagreement when the supplied policy says so", () => {
+    const sameSide = scoreCommentCohorts(author, [
+      vote("peer", "downvote", "agree"),
+      vote("supporter", "upvote", "agree"),
+    ]);
+    const crossSide = scoreCommentCohorts(author, [
+      vote("peer", "downvote", "disagree"),
+      vote("supporter", "upvote", "agree"),
+    ]);
+    const weights = {
+      sameSideUpvote: 1,
+      sameSideDownvote: 1,
+      crossSideUpvote: 1,
+      crossSideDownvote: 0.25,
+    };
+    const sameSideScore = scoreCommentCohortReception(sameSide, weights);
+    const crossSideScore = scoreCommentCohortReception(crossSide, weights);
+
+    expect(sameSideScore.oppositionMass).toBeGreaterThan(crossSideScore.oppositionMass);
+    expect(sameSideScore.score).toBeLessThan(crossSideScore.score!);
+    expect(sameSide.rawSameSideDownvotes).toBe(1);
+    expect(crossSide.rawCrossSideDownvotes).toBe(1);
+  });
+
+  it("returns unknown when no classified comment-vote evidence exists", () => {
+    const result = scoreCommentCohorts(author, []);
+    expect(scoreCommentCohortReception(result, {
+      sameSideUpvote: 1,
+      sameSideDownvote: 1,
+      crossSideUpvote: 1,
+      crossSideDownvote: 0.25,
+    })).toEqual({
+      score: null,
+      supportMass: 0,
+      oppositionMass: 0,
+      evidenceMass: 0,
+    });
+  });
+
+  it("requires an explicit policy with stronger same-side downvote weight", () => {
+    const result = scoreCommentCohorts(author, [vote("peer", "downvote", "agree")]);
+    expect(() => scoreCommentCohortReception(result, {
+      sameSideUpvote: 1,
+      sameSideDownvote: 0.25,
+      crossSideUpvote: 1,
+      crossSideDownvote: 0.25,
+    })).toThrow(RangeError);
+  });
+
 });
