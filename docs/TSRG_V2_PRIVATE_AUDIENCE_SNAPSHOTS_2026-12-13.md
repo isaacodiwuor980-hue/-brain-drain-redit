@@ -67,7 +67,7 @@ Comments remain binary upvote/downvote/remove. Cross-group disagreement is not p
 
 ### Domain-specific expertise
 
-Maintain separate expertise records per domain/topic. An evidence event must identify the task/rubric version, evidence provenance, evaluator/verification method, outcome and timestamp. Calibration should be based on predictions with resolved outcomes (e.g. Brier score), not clicks or popularity. Missing history is neutral. Self-declared tags are discovery hints, not authority. Do not publish expertise badges or use them for consequential routing until held-out calibration, subgroup error analysis, appeals and drift checks pass.
+Maintain separate evidence per domain/topic. The new ledger records source ID/version, evidence digest, verification method, verifier, rubric version, outcome and idempotency key. It stores no comment text and no raw attachments. A derived private view exposes Brier calibration only after at least 20 resolved binary predictions; below that threshold calibration is unknown, not zero. It separately reports verified solutions, verified claims, contested-unresolved claims, debunked claims, honest incorrect outcomes and accepted corrections. A contested claim is not a debunked claim. This is an evidence inventory, not a production authority score, and it does not affect feed ranking yet. Missing history is neutral. Self-declared tags are discovery hints, not authority. Do not publish expertise badges or use evidence metrics for consequential routing until held-out calibration, subgroup error analysis, appeals and drift checks pass.
 
 ## Anti-brigading and fairness
 
@@ -86,7 +86,7 @@ Primary and staging are not schema-equivalent:
 - Primary `posts` has `updated_at`; staging's inspected table does not.
 - Primary `communities` has `is_private`; staging has `privacy` and `is_active`.
 - Staging `community_members` has `membership_status`; primary's inspected table does not.
-- Neither project currently has the required posts audience column, `user_blocks`, persistent feed snapshot tables or a dedicated moderation-state table. This PR proposes those structures and the candidate RPC; they are not yet applied.
+- Neither project currently has the required posts audience column, `user_blocks`, persistent feed snapshot tables or a dedicated moderation-state table. This PR proposes those structures, the candidate RPC and domain evidence ledger; they are not yet applied.
 
 The proposal migration intentionally avoids assuming the differing community privacy or membership-status columns. It adds the common audience/Circle relationship and new server-owned tables. It does not pretend to solve account suspension or moderation state. Those facts must be normalized and enforced in the candidate RPC before shared reads are enabled.
 
