@@ -45,7 +45,7 @@ BEGIN
     ALTER TABLE public.posts
       ADD CONSTRAINT posts_community_id_v1_fkey
       FOREIGN KEY (community_id) REFERENCES public.communities(id)
-      ON DELETE SET NULL NOT VALID;
+      ON DELETE RESTRICT NOT VALID;
   END IF;
 END
 $audience_constraints$;
