@@ -24,7 +24,7 @@ No application data rows were selected or changed. No user content, credentials,
 | Staging | 20261213122232 | restrict_direct_content_table_access |
 | Staging | 20261213122548 | disable_legacy_firebase_identity_provisioner |
 
-Repository counterparts use the exact primary ledger versions: `20261213121445_revoke_legacy_security_definer_execute.sql`, `20261213121553_move_policy_helpers_to_private_schema.sql`, `20261213121710_move_pg_trgm_to_extensions.sql`, `20261213122237_restrict_direct_content_table_access.sql`, and `20261213122553_disable_legacy_firebase_identity_provisioner.sql`. Staging has same-name entries with slightly different generated timestamps; do not repair or rewrite either live ledger by hand.
+Repository counterparts use the exact primary ledger versions: `20261213121445_revoke_legacy_security_definer_execute.sql`, `20261213121553_move_policy_helpers_to_private_schema.sql`, `20261213121710_move_pg_trgm_to_extensions.sql`, `20261213122237_restrict_direct_content_table_access.sql`, and `20261213122553_disable_legacy_firebase_identity_provisioner.sql`, and `20261213123459_create_server_feature_flags_default_off.sql`. Staging has same-name entries with slightly different generated timestamps; do not repair or rewrite either live ledger by hand.
 
 ## Verified primary results
 
