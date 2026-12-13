@@ -340,4 +340,30 @@ describe("source-owned shared-content release gates", () => {
     expect(db.delete).not.toHaveBeenCalled();
     expect(db.rpc).not.toHaveBeenCalled();
   });
+
+  it("keeps binary comment voting behind its independent source-owned release interlock", async () => {
+    const read = await fetch(`${baseUrl}/comments/comment-1/vote`);
+    expect(read.status).toBe(404);
+    expect(read.headers.get("cache-control")).toBe("no-store");
+    expect(await read.json()).toEqual({
+      error: "Binary comment voting is not approved for release",
+      code: "COMMENT_VOTING_DISABLED",
+    });
+
+    const write = await fetch(`${baseUrl}/comments/comment-1/vote`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        direction: "upvote",
+        expectedRevision: 0,
+        operationId: "00000000-0000-4000-8000-000000000001",
+      }),
+    });
+    expect(write.status).toBe(404);
+    expect(await write.json()).toMatchObject({ code: "COMMENT_VOTING_DISABLED" });
+
+    expect(db.isConfigured).not.toHaveBeenCalled();
+    expect(db.getOne).not.toHaveBeenCalled();
+    expect(db.rpc).not.toHaveBeenCalled();
+  });
 });
