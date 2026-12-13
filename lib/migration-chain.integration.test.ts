@@ -173,8 +173,8 @@ describe("complete local migration chain (no vector)", () => {
       )).rows[0];
       expect(physicsSummary).toEqual({ resolved_prediction_count: 1, calibrated_brier_score: null });
       expect((await db.query(
-        "SELECT has_table_privilege('service_role', 'public.tsrg_domain_evidence_events', 'UPDATE') AS service_can_rewrite, has_table_privilege('anon', 'public.tsrg_domain_evidence_events', 'SELECT') AS anon_can_read",
-      )).rows).toEqual([{ service_can_rewrite: false, anon_can_read: false }]);
+        "SELECT has_table_privilege('service_role', 'public.tsrg_domain_evidence_events', 'UPDATE') AS service_can_update, has_table_privilege('service_role', 'public.tsrg_domain_evidence_events', 'DELETE') AS service_can_delete, has_table_privilege('service_role', 'public.tsrg_domain_evidence_events', 'TRUNCATE') AS service_can_truncate, has_table_privilege('anon', 'public.tsrg_domain_evidence_events', 'SELECT') AS anon_can_read",
+      )).rows).toEqual([{ service_can_update: false, service_can_delete: false, service_can_truncate: false, anon_can_read: false }]);
       await expect(db.query(
         `INSERT INTO public.tsrg_domain_evidence_events(
           user_id, domain_key, event_type, source_id, source_version, evidence_digest,
