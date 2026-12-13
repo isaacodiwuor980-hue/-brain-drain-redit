@@ -2,7 +2,7 @@
 
 ## Applied changes
 
-Migration `0070_restrict_direct_content_table_access.sql` was applied to both primary and staging.
+Migration `20261213122237_restrict_direct_content_table_access.sql` was applied to both primary and staging.
 
 | Project | Applied version | Name |
 |---|---:|---|
