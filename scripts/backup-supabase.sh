@@ -76,7 +76,7 @@ export PGPORT="${PG_CONFIG[1]}"
 export PGDATABASE="${PG_CONFIG[2]}"
 export PGUSER="${PG_CONFIG[3]}"
 export PGPASSFILE
-export PGSSLMODE=require
+export PGSSLMODE="${PGSSLMODE:-require}"
 export PGCONNECT_TIMEOUT="${PGCONNECT_TIMEOUT:-10}"
 
 echo "Creating PostgreSQL custom-format dump..."
