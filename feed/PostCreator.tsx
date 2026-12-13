@@ -340,13 +340,10 @@ export function PostCreator({
       return null;
     }
 
-    const community = communities.find((item) => item.id === selectedCommunityId);
     return {
       title: eventTitle.trim(),
       startsAt,
       location: eventLocation.trim() || undefined,
-      communityId: community?.id,
-      communityName: community?.name,
     };
   };
 
