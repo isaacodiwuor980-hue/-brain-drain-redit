@@ -39,6 +39,17 @@ beforeAll(async () => {
   );
   await db.exec(await readFile("supabase/migrations/0024_versioned_two_step_weighted_reactions.sql", "utf8"));
   await db.exec(await readFile("supabase/proposals/0067_post_only_weighted_reaction_rpc.sql", "utf8"));
+  const release = await db.query<{ enabled: boolean }>(
+    "SELECT tsrg_private.weighted_post_vote_release_approved() AS enabled",
+  );
+  expect(release.rows[0]?.enabled).toBe(false);
+  // Only this disposable PGlite database may exercise the enabled state.
+  await db.exec(`
+    CREATE OR REPLACE FUNCTION tsrg_private.weighted_post_vote_release_approved()
+    RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = '' AS $test$
+      SELECT true;
+    $test$;
+  `);
 }, 30_000);
 
 afterAll(async () => {
@@ -50,6 +61,23 @@ beforeEach(async () => {
 });
 
 describe("unapplied post-only weighted-vote RPC proposal (disposable PGlite)", () => {
+  it("blocks valid post writes while the database release interlock is false", async () => {
+    await db.exec(`
+      CREATE OR REPLACE FUNCTION tsrg_private.weighted_post_vote_release_approved()
+      RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = '' AS $test$
+        SELECT false;
+      $test$;
+    `);
+    await expect(setVote("post", postId, "upvote", "life", 0, firstOperation))
+      .rejects.toThrow(/not approved for release/i);
+    await db.exec(`
+      CREATE OR REPLACE FUNCTION tsrg_private.weighted_post_vote_release_approved()
+      RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = '' AS $test$
+        SELECT true;
+      $test$;
+    `);
+  });
+
   it("continues to support weighted post voting and own-state reads", async () => {
     const result = await setVote("post", postId, "upvote", "life", 0, firstOperation);
     expect(result).toMatchObject({ targetType: "post", targetId: postId, revision: 1, direction: "upvote", tier: "life", replayed: false });
