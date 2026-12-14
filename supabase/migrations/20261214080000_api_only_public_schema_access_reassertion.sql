@@ -11,6 +11,13 @@
 --
 -- This is forward-only and safe to run on both the primary schema and staging:
 -- REVOKE operations are idempotent and do not mutate application rows.
+--
+-- Scope: the connected migration runner can alter postgres-owned default
+-- privileges, but it is not a member of supabase_admin. Consequently the
+-- separate supabase_admin default ACL is not rewritten here. The public
+-- schema USAGE revocation is the hard boundary for anon/authenticated roles,
+-- including objects later created under that owner. A distinct admin-plane
+-- cleanup is still required to remove those latent per-object defaults.
 
 BEGIN;
 
@@ -20,15 +27,25 @@ REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public
   FROM PUBLIC, anon, authenticated;
 REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public
   FROM PUBLIC, anon, authenticated;
+REVOKE ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA public
+  FROM PUBLIC, anon, authenticated;
+
+-- The API server is the only application caller of public-schema RPCs.
+-- Preserve server RPC execution while removing browser execution paths.
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO service_role;
 
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
   REVOKE ALL ON TABLES FROM PUBLIC, anon, authenticated;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
   REVOKE ALL ON SEQUENCES FROM PUBLIC, anon, authenticated;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+  REVOKE ALL ON FUNCTIONS FROM PUBLIC, anon, authenticated;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
   GRANT ALL ON TABLES TO service_role;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
   GRANT USAGE, SELECT ON SEQUENCES TO service_role;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+  GRANT EXECUTE ON FUNCTIONS TO service_role;
 
 GRANT USAGE ON SCHEMA public TO service_role;
 
