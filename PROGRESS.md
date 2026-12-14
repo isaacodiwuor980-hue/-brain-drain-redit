@@ -175,12 +175,12 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [x] Run the exact migration with synthetic table/view/sequence/function probes inside explicit rollback transactions on primary and staging. Browser effective public table/column/sequence/function access was zero in both rehearsals; public schema/Auth/Storage/Realtime usage remained available; the existing service-role grants and server-function execute counts were unchanged. All probes and migration effects were rolled back.
 - [x] Inspect inherited function-execution grants: primary had six custom functions inheriting PUBLIC EXECUTE and staging had two; trigger helpers were verified attached to existing triggers. Three RPC-style primary helpers have no references in the active repository. The active runtime uses the verified Supabase Auth UUID as canonical identity; no secondary identity lookup is performed.
 - [x] Record the supabase_admin default-ACL limitation and exact connected rehearsal results in docs/PUBLIC_OBJECT_ACL_REASSERTION_2026-12-14.md.
-- [ ] Finish exact-head PR CI (lint/typecheck passed at the latest observed run; unit/integration tests, audit, build/artifact and dependent Docker/E2E/PostgreSQL/backup jobs were still running at last inspection).
+- [x] Complete exact-head PR #60 CI run #3774: lint, TypeScript, full unit/integration tests, zero-vulnerability dependency audit, production build, Netlify-safe artifact, Chromium/Firefox/WebKit E2E, PostgreSQL 17 concurrency, Docker runtime smoke and encrypted disposable PostgreSQL backup/restore all passed. Staging deploy was skipped.
 - [ ] Obtain an authorized supabase_admin path or enforce/review a postgres-only public-object creation rule with ownership/ACL release checks. The connected session is postgres, not a member of supabase_admin; its default ACLs cannot be changed by this migration.
 - [ ] Reconcile primary/staging migration ledgers and the primary Supabase database branch's MIGRATIONS_FAILED status; verify an actual encrypted primary backup + isolated restore including Auth and Storage; complete real signed-JWT/PostgREST two-account acceptance before applying the migration.
 - [ ] Keep shared feed, live TSRG, voting, shared Stories/Circles and Brain collaboration source gates disabled. PR #60 is a bounded ACL repair, not production release approval.
 
-## 14 December 2026 — retired identity bridge cleanup proposal
+## 14 December 2026 — retired identity bridge cleanup proposal (PR #61 merged)
 
 - [x] Confirm through aggregate-only reads that the legacy identity map contains zero rows on primary and staging; no account values were read.
 - [x] Confirm the public provisioner function is already absent on both projects; the private provisioner remains only on staging.
@@ -188,5 +188,6 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [x] Add a forward-only cleanup migration with an ACCESS EXCLUSIVE table lock before the zero-row check, exact function signatures, and DROP TABLE RESTRICT. A non-empty table aborts the full transaction.
 - [x] Add PGlite coverage for zero-row cleanup, non-empty abort/rollback, external-view dependency failure, idempotency and lock-before-count ordering.
 - [x] Rehearse the exact migration on primary and staging inside explicit transactions. The in-transaction checks observed the table and both provisioner locations absent; both transactions were rolled back, and no durable objects were removed.
-- [ ] Finish exact-head CI and review before merging the source proposal.
-- [ ] Keep the migration unapplied until a real encrypted backup/isolated restore, migration-ledger reconciliation and external-writer inventory are complete.
+- [x] Rebase PR #61 onto the PR #60 merge commit, repair its two migration-chain test expectations, and pass exact-head PR CI run #3816: lint, TypeScript, full unit/integration tests, dependency audit, production build, Netlify artifact, Chromium/Firefox/WebKit E2E, PostgreSQL 17 concurrency, Docker runtime smoke and encrypted disposable PostgreSQL backup/restore all passed. Staging deploy was skipped.
+- [x] Squash-merge PR #61 into `main` as `679389442c7b200826adb5686a8ff949f909e09f`.
+- [ ] Keep migration `20261214110000_retire_legacy_identity_bridge.sql` unapplied until a real encrypted primary backup is restored into an isolated target, primary/staging migration ledgers are independently reconciled, and external writers are ruled out. The connected read-only preflight was refreshed after rebase: both projects still have zero rows; public provisioner absent in both; private provisioner exists only in staging; no external relation dependencies. Rollback rehearsals did not persist schema changes.
