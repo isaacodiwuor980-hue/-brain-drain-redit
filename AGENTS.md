@@ -5,7 +5,7 @@ These rules apply to every contributor and coding agent. The active repository d
 ## 1. Product contract — preserve these decisions
 
 - The product is **MindSpool**, a social knowledge network focused on useful knowledge exchange, learning, collaboration and collective intelligence.
-- **Supabase Auth is the sole active authentication provider.** Use the verified Supabase user UUID as the canonical identity. Do not reintroduce Firebase Auth, Firestore, Firebase SDKs, Firebase subject mapping or Firebase as a runtime backend. Historical migration files and legacy database artifacts must be assessed separately; do not delete them without a complete dependency and data-retention review.
+- **Supabase Auth is the sole active authentication provider.** Use the verified Supabase user UUID as the canonical identity. Do not introduce a second identity provider, shadow accounts or an alternate application data backend. Historical migrations and legacy identity artifacts must be assessed separately; do not delete them without a complete dependency and data-retention review.
 - **Circles** are the user-facing home for shared interests and communities. Do not restore standalone Topics navigation. Legacy topic IDs may remain temporarily for database compatibility or internal classification.
 - **Stories are a core feature and must be preserved.** Do not remove Stories or replace the current composer/viewer as part of unrelated work. Keep local media composition distinct from cross-account Story publishing; shared Story delivery remains gated until its storage, authorization and lifecycle path is verified.
 - Contact and Gmail discovery belongs in **Settings**, not the main feed.

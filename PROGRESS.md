@@ -179,3 +179,14 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [ ] Obtain an authorized supabase_admin path or enforce/review a postgres-only public-object creation rule with ownership/ACL release checks. The connected session is postgres, not a member of supabase_admin; its default ACLs cannot be changed by this migration.
 - [ ] Reconcile primary/staging migration ledgers and the primary Supabase database branch's MIGRATIONS_FAILED status; verify an actual encrypted primary backup + isolated restore including Auth and Storage; complete real signed-JWT/PostgREST two-account acceptance before applying the migration.
 - [ ] Keep shared feed, live TSRG, voting, shared Stories/Circles and Brain collaboration source gates disabled. PR #60 is a bounded ACL repair, not production release approval.
+
+## 14 December 2026 — retired identity bridge cleanup proposal
+
+- [x] Confirm through aggregate-only reads that the legacy identity map contains zero rows on primary and staging; no account values were read.
+- [x] Confirm the public provisioner function is already absent on both projects; the private provisioner remains only on staging.
+- [x] Inspect catalog dependencies; no external view or foreign-key dependency was found. The remaining dependency entries are the table's own constraints/default/type/storage objects.
+- [x] Add a forward-only cleanup migration with an ACCESS EXCLUSIVE table lock before the zero-row check, exact function signatures, and DROP TABLE RESTRICT. A non-empty table aborts the full transaction.
+- [x] Add PGlite coverage for zero-row cleanup, non-empty abort/rollback, external-view dependency failure, idempotency and lock-before-count ordering.
+- [x] Rehearse the exact migration on primary and staging inside explicit transactions. The in-transaction checks observed the table and both provisioner locations absent; both transactions were rolled back, and no durable objects were removed.
+- [ ] Finish exact-head CI and review before merging the source proposal.
+- [ ] Keep the migration unapplied until a real encrypted backup/isolated restore, migration-ledger reconciliation and external-writer inventory are complete.

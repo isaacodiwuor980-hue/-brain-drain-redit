@@ -587,23 +587,13 @@ describe("complete local migration chain (no vector)", () => {
       const legacyIdentity = await db.query(`
         SELECT
           to_regprocedure('public.provision_firebase_identity(text)') IS NULL AS not_public,
-          to_regprocedure('private.provision_firebase_identity(text)') IS NOT NULL AS retained_private,
-          has_function_privilege('anon','private.provision_firebase_identity(text)','EXECUTE') AS anon_execute,
-          has_function_privilege('authenticated','private.provision_firebase_identity(text)','EXECUTE') AS auth_execute,
-          has_function_privilege('service_role','private.provision_firebase_identity(text)','EXECUTE') AS service_execute,
-          has_table_privilege('anon','public.user_identity_map','SELECT') AS anon_map_select,
-          has_table_privilege('authenticated','public.user_identity_map','SELECT') AS auth_map_select,
-          has_table_privilege('service_role','public.user_identity_map','SELECT') AS service_map_select
+          to_regprocedure('private.provision_firebase_identity(text)') IS NULL AS private_removed,
+          to_regclass('public.user_identity_map') IS NULL AS mapping_table_removed
       `);
       expect(legacyIdentity.rows).toEqual([{
         not_public: true,
-        retained_private: true,
-        anon_execute: false,
-        auth_execute: false,
-        service_execute: false,
-        anon_map_select: false,
-        auth_map_select: false,
-        service_map_select: false,
+        private_removed: true,
+        mapping_table_removed: true,
       }]);
 
       const featureFlags = await db.query(`
