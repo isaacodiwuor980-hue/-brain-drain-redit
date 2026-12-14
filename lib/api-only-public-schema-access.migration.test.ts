@@ -21,6 +21,17 @@ beforeAll(async () => {
 
     CREATE TABLE public.existing_records(id bigint PRIMARY KEY);
     CREATE TABLE public.column_only_records(id bigint PRIMARY KEY);
+    CREATE TABLE public.trigger_records(id integer PRIMARY KEY, updated_at timestamptz NOT NULL);
+    INSERT INTO public.trigger_records VALUES (1, '2000-01-01T00:00:00Z');
+    CREATE FUNCTION public.touch_trigger_record() RETURNS trigger
+      LANGUAGE plpgsql AS $body$
+      BEGIN
+        NEW.updated_at := now();
+        RETURN NEW;
+      END;
+      $body$;
+    CREATE TRIGGER trigger_records_touch BEFORE UPDATE ON public.trigger_records
+      FOR EACH ROW EXECUTE FUNCTION public.touch_trigger_record();
     CREATE VIEW public.column_only_view AS SELECT id FROM public.column_only_records;
     CREATE SEQUENCE public.existing_records_seq;
     CREATE FUNCTION public.existing_rpc() RETURNS integer
