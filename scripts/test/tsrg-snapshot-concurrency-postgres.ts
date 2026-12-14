@@ -608,7 +608,7 @@ async function main(): Promise<void> {
     await testModeratorDecisionAuditAndIdempotency();
     await testLeastPrivilege();
     process.stdout.write(
-      "PASS: PostgreSQL 17 TSRG snapshot materialization, retry conflicts, pagination, authorization rechecks, cleanup concurrency and least-privilege grants.\n",
+      "PASS: PostgreSQL 17 TSRG snapshots, moderator decisions/audit idempotency, pagination, authorization rechecks, cleanup concurrency and least-privilege grants.\n",
     );
   } finally {
     await pool.end();
