@@ -14,14 +14,17 @@ beforeAll(async () => {
     CREATE SCHEMA storage;
     GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
     GRANT USAGE ON SCHEMA storage TO anon, authenticated, service_role;
+
     CREATE TABLE public.existing_records(id bigint PRIMARY KEY);
+    CREATE TABLE public.column_only_records(id bigint PRIMARY KEY);
     CREATE SEQUENCE public.existing_records_seq;
     CREATE FUNCTION public.existing_rpc() RETURNS integer
       LANGUAGE sql IMMUTABLE AS 'SELECT 7';
 
-    GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
-    GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO anon, authenticated, service_role;
-    GRANT SELECT (id), UPDATE (id) ON public.existing_records TO anon, authenticated;
+    GRANT USAGE ON SCHEMA public TO PUBLIC;
+    GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role;
+    GRANT ALL PRIVILEGES ON public.existing_records TO anon, authenticated;
+    GRANT SELECT (id), UPDATE (id) ON public.column_only_records TO anon, authenticated;
     GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated, service_role;
     GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO anon, authenticated, service_role;
   `);
@@ -35,8 +38,8 @@ afterAll(async () => {
   await db?.close();
 });
 
-describe("API-only public schema access reassertion", () => {
-  it("removes browser schema and existing table/sequence access without changing service grants", async () => {
+describe("API-only public object ACL reassertion", () => {
+  it("preserves Supabase schema usage while removing browser table, sequence, and column access", async () => {
     const result = await db.query(`
       SELECT
         has_schema_privilege('anon', 'public', 'USAGE') AS anon_schema,
@@ -45,8 +48,8 @@ describe("API-only public schema access reassertion", () => {
         has_table_privilege('anon', 'public.existing_records', 'SELECT,INSERT,UPDATE,DELETE') AS anon_table,
         has_table_privilege('authenticated', 'public.existing_records', 'SELECT,INSERT,UPDATE,DELETE') AS authenticated_table,
         has_table_privilege('service_role', 'public.existing_records', 'SELECT,INSERT,UPDATE,DELETE') AS service_table,
-        has_column_privilege('anon', 'public.existing_records', 'id', 'SELECT') AS anon_column,
-        has_column_privilege('authenticated', 'public.existing_records', 'id', 'UPDATE') AS authenticated_column,
+        has_column_privilege('anon', 'public.column_only_records', 'id', 'SELECT') AS anon_column,
+        has_column_privilege('authenticated', 'public.column_only_records', 'id', 'UPDATE') AS authenticated_column,
         has_sequence_privilege('anon', 'public.existing_records_seq', 'USAGE,SELECT,UPDATE') AS anon_sequence,
         has_sequence_privilege('authenticated', 'public.existing_records_seq', 'USAGE,SELECT,UPDATE') AS authenticated_sequence,
         has_sequence_privilege('service_role', 'public.existing_records_seq', 'USAGE,SELECT,UPDATE') AS service_sequence,
@@ -55,8 +58,8 @@ describe("API-only public schema access reassertion", () => {
         has_function_privilege('service_role', 'public.existing_rpc()', 'EXECUTE') AS service_rpc
     `);
     expect(result.rows).toEqual([{
-      anon_schema: false,
-      authenticated_schema: false,
+      anon_schema: true,
+      authenticated_schema: true,
       service_schema: true,
       anon_table: false,
       authenticated_table: false,
@@ -72,25 +75,27 @@ describe("API-only public schema access reassertion", () => {
     }]);
   });
 
-  it("keeps server RPC execution and does not alter the Auth or Storage schemas", async () => {
+  it("does not alter Auth or Storage schema access", async () => {
     const result = await db.query(`
       SELECT
-        has_function_privilege('anon', 'public.existing_rpc()', 'EXECUTE') AS anon_rpc,
-        has_function_privilege('authenticated', 'public.existing_rpc()', 'EXECUTE') AS authenticated_rpc,
-        has_function_privilege('service_role', 'public.existing_rpc()', 'EXECUTE') AS service_rpc,
         has_schema_privilege('anon', 'auth', 'USAGE') AS anon_auth_schema,
-        has_schema_privilege('service_role', 'auth', 'USAGE') AS service_auth_schema
+        has_schema_privilege('authenticated', 'auth', 'USAGE') AS authenticated_auth_schema,
+        has_schema_privilege('service_role', 'auth', 'USAGE') AS service_auth_schema,
+        has_schema_privilege('anon', 'storage', 'USAGE') AS anon_storage_schema,
+        has_schema_privilege('authenticated', 'storage', 'USAGE') AS authenticated_storage_schema,
+        has_schema_privilege('service_role', 'storage', 'USAGE') AS service_storage_schema
     `);
     expect(result.rows).toEqual([{
-      anon_rpc: false,
-      authenticated_rpc: false,
-      service_rpc: true,
       anon_auth_schema: true,
+      authenticated_auth_schema: true,
       service_auth_schema: true,
+      anon_storage_schema: true,
+      authenticated_storage_schema: true,
+      service_storage_schema: true,
     }]);
   });
 
-  it("applies browser-deny and service-role table/sequence defaults to future postgres-owned objects", async () => {
+  it("denies future postgres-owned table/sequence access to browser roles and requires explicit RPC grants", async () => {
     await db.exec(`
       CREATE TABLE public.future_records(id bigint PRIMARY KEY);
       CREATE SEQUENCE public.future_records_seq;
@@ -105,8 +110,8 @@ describe("API-only public schema access reassertion", () => {
         has_sequence_privilege('anon', 'public.future_records_seq', 'USAGE,SELECT,UPDATE') AS anon_sequence,
         has_sequence_privilege('authenticated', 'public.future_records_seq', 'USAGE,SELECT,UPDATE') AS authenticated_sequence,
         has_sequence_privilege('service_role', 'public.future_records_seq', 'USAGE,SELECT') AS service_sequence,
-        has_schema_privilege('anon', 'public', 'USAGE') AS anon_schema,
-        has_schema_privilege('authenticated', 'public', 'USAGE') AS authenticated_schema,
+        has_function_privilege('anon', 'public.future_records_rpc()', 'EXECUTE') AS anon_rpc,
+        has_function_privilege('authenticated', 'public.future_records_rpc()', 'EXECUTE') AS authenticated_rpc,
         has_function_privilege('service_role', 'public.future_records_rpc()', 'EXECUTE') AS service_rpc
     `);
     expect(result.rows).toEqual([{
@@ -116,9 +121,9 @@ describe("API-only public schema access reassertion", () => {
       anon_sequence: false,
       authenticated_sequence: false,
       service_sequence: true,
-      anon_schema: false,
-      authenticated_schema: false,
-      service_rpc: true,
+      anon_rpc: false,
+      authenticated_rpc: false,
+      service_rpc: false,
     }]);
   });
 });
