@@ -30,9 +30,9 @@ REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public
 REVOKE ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA public
   FROM PUBLIC, anon, authenticated;
 
--- The API server is the only application caller of public-schema RPCs.
--- Preserve server RPC execution while removing browser execution paths.
-GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO service_role;
+-- Preserve existing service_role function grants unchanged. Do not grant
+-- EXECUTE across the entire function schema: some functions are deliberately
+-- restricted more tightly than ordinary application RPCs.
 
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
   REVOKE ALL ON TABLES FROM PUBLIC, anon, authenticated;
