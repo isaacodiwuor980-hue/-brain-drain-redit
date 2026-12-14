@@ -62,6 +62,13 @@ const expiredBob: Story = {
   expiresAt: NOW,
 };
 
+const nearExpiryBob: Story = {
+  ...expiredBob,
+  id: "near-expiry-bob",
+  content: "Still stored for another local account",
+  expiresAt: NOW + 25,
+};
+
 let result: ReturnType<typeof useStories>;
 let root: ReturnType<typeof createRoot>;
 let container: HTMLDivElement;
@@ -139,6 +146,42 @@ describe("local Story expiry cleanup", () => {
 
     expect(mock.getAll).toHaveBeenCalledTimes(2);
     expect(mock.deleteAll).toHaveBeenCalledWith("stories", ["active-alice"]);
+    expect(result.stories).toEqual([]);
+  });
+
+  it("schedules cleanup for another account's local Story when the active account has no Stories", async () => {
+    mock.getAll.mockResolvedValue([nearExpiryBob]);
+
+    await mount("alice");
+
+    expect(result.stories).toEqual([]);
+    expect(mock.deleteAll).not.toHaveBeenCalled();
+
+    vi.spyOn(Date, "now").mockRestore();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    });
+
+    expect(mock.getAll).toHaveBeenCalledTimes(2);
+    expect(mock.deleteAll).toHaveBeenCalledWith("stories", ["near-expiry-bob"]);
+    expect(result.stories).toEqual([]);
+  });
+
+  it("schedules cleanup for locally stored Stories while signed out", async () => {
+    mock.getAll.mockResolvedValue([nearExpiryBob]);
+
+    await mount();
+
+    expect(result.stories).toEqual([]);
+    expect(mock.deleteAll).not.toHaveBeenCalled();
+
+    vi.spyOn(Date, "now").mockRestore();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    });
+
+    expect(mock.getAll).toHaveBeenCalledTimes(2);
+    expect(mock.deleteAll).toHaveBeenCalledWith("stories", ["near-expiry-bob"]);
     expect(result.stories).toEqual([]);
   });
 
