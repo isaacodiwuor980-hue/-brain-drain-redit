@@ -212,7 +212,7 @@ export function SettingsPage() {
       id: "discovery",
       title: "Discover people",
       icon: Users,
-      description: "Circle-based people suggestions will appear here after shared membership and visibility checks are available."
+      description: "People suggestions are paused until Circle membership and visibility checks are available. Contact and Gmail matching are also paused."
     },
     {
       id: "privacy",
@@ -372,7 +372,7 @@ export function SettingsPage() {
                 <Users className="w-5 h-5 text-primary" /> Discover people
               </h2>
               <p className="text-sm text-muted-foreground mt-1">
-                Find people through shared Circles and declared profile interests. Phone and Gmail matching are temporarily paused while a secure cross-account matching service is implemented.
+                People suggestions are paused until Circle membership and visibility checks are available. Contact and Gmail matching are also paused.
               </p>
             </div>
             <Card>
