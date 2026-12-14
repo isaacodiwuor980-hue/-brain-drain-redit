@@ -9,6 +9,12 @@ const envSource = readFileSync(new URL("../lib/env.ts", import.meta.url), "utf8"
 const sampleSeed = readFileSync(new URL("../scripts/seed-sample-posts.ts", import.meta.url), "utf8");
 const roadmapCover = readFileSync(new URL("../scripts/roadmap_cover.html", import.meta.url), "utf8");
 const dataQualityHtml = renderDataQualityPage({ origin: "https://mindspool.example" });
+const appMetadata = JSON.parse(readFileSync(new URL("../metadata.json", import.meta.url), "utf8")) as { name: string };
+const importModal = readFileSync(new URL("../ImportModal.tsx", import.meta.url), "utf8");
+const runtimeEngine = readFileSync(new URL("../RuntimeEngine.tsx", import.meta.url), "utf8");
+const brainChatRuntime = readFileSync(new URL("../runtime/BrainChatRuntime.tsx", import.meta.url), "utf8");
+const messagesSource = readFileSync(new URL("../hooks/use-messages.ts", import.meta.url), "utf8");
+const settingsSource = readFileSync(new URL("../pages/SettingsPage.tsx", import.meta.url), "utf8");
 const manifest = JSON.parse(
   readFileSync(new URL("../public/manifest.webmanifest", import.meta.url), "utf8"),
 ) as { name: string; short_name: string; description: string };
@@ -21,6 +27,22 @@ describe("MindSpool public identity", () => {
     expect(manifest.name).toContain("MindSpool");
     expect(manifest.short_name).toBe("MindSpool");
     expect(html).not.toMatch(/<title>Brain Drain/i);
+  });
+
+  it("uses MindSpool for app install metadata, import feedback and shared result text", () => {
+    expect(appMetadata.name).toBe("MindSpool");
+    expect(importModal).toContain("valid MindSpool Brain data");
+    expect(importModal).not.toContain("Brain Builder");
+    expect(runtimeEngine).toContain("Ran with MindSpool:");
+    expect(runtimeEngine).toContain("using MindSpool!");
+    expect(runtimeEngine).not.toContain("Brain Builder");
+    expect(brainChatRuntime).toContain("Ran with MindSpool:");
+    expect(brainChatRuntime).toContain("using MindSpool!");
+    expect(brainChatRuntime).not.toContain("Brain Builder");
+    expect(messagesSource).toContain("your MindSpool Brain coming along");
+    expect(settingsSource).toContain("Customize how MindSpool looks on your device.");
+    expect(settingsSource).toContain("mindspool-local-export-");
+    expect(settingsSource).not.toContain("Brain Builder");
   });
 
   it("describes the product without the retired four-river messaging", () => {

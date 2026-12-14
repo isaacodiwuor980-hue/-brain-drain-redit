@@ -350,7 +350,7 @@ export function BrainChatRuntime({ brain, isOpen, onClose }: BrainChatRuntimePro
                 className="flex-1 h-11 text-xs font-semibold rounded-full gap-2 transition-all cursor-pointer"
                 onClick={async () => {
                   triggerHaptic("selection");
-                  const shareText = `🧠 Brain Diagnostic Result: ${brain.title}\n✅ Result: ${currentNode?.result_text || "Complete"}\n📋 Next Steps: ${currentNode?.next_steps || "None"}\n\nRan with Brain Builder: ${window.location.origin}`;
+                  const shareText = `🧠 Brain Diagnostic Result: ${brain.title}\n✅ Result: ${currentNode?.result_text || "Complete"}\n📋 Next Steps: ${currentNode?.next_steps || "None"}\n\nRan with MindSpool: ${window.location.origin}`;
                   try {
                     if (navigator.clipboard && navigator.clipboard.writeText) {
                       await navigator.clipboard.writeText(shareText);
@@ -376,7 +376,7 @@ export function BrainChatRuntime({ brain, isOpen, onClose }: BrainChatRuntimePro
                 className="h-11 px-4 text-xs font-semibold rounded-full gap-2 cursor-pointer border-border/60"
                 onClick={async () => {
                   triggerHaptic("selection");
-                  const shareText = `🧠 Just resolved "${brain.title}" using Brain Builder!\nOutcome: ${currentNode?.result_text}`;
+                  const shareText = `🧠 Just resolved "${brain.title}" using MindSpool!\nOutcome: ${currentNode?.result_text}`;
                   if (typeof navigator !== "undefined" && navigator.share) {
                     try {
                       await navigator.share({

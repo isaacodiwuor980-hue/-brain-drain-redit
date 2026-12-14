@@ -45,7 +45,7 @@ export function ImportModal({ isOpen, onClose, onImport }: ImportModalProps) {
           const toSelect = json.brains.map((b: Brain) => b.id).filter((id: string) => !eIds.has(id));
           setSelectedIds(new Set(toSelect));
         } else {
-          toast({ title: "Invalid Format", description: "The file doesn't contain valid Brain Builder data.", variant: "destructive" });
+          toast({ title: "Invalid Format", description: "The file doesn't contain valid MindSpool Brain data.", variant: "destructive" });
         }
       } catch {
         toast({ title: "Parse Error", description: "Failed to read the JSON file.", variant: "destructive" });

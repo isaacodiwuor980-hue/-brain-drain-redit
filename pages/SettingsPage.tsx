@@ -224,7 +224,7 @@ export function SettingsPage() {
       id: "appearance",
       title: "Appearance",
       icon: Paintbrush,
-      description: "Customize the look and feel of Brain Builder."
+      description: "Customize the look and feel of MindSpool."
     },
     {
       id: "advanced",
@@ -251,7 +251,7 @@ export function SettingsPage() {
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = `brain-builder-local-export-${new Date().toISOString().slice(0, 10)}.json`;
+      anchor.download = `mindspool-local-export-${new Date().toISOString().slice(0, 10)}.json`;
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
@@ -393,7 +393,7 @@ export function SettingsPage() {
               <h2 className="text-xl font-semibold flex items-center gap-2">
                 <Paintbrush className="w-5 h-5 text-primary" /> Appearance
               </h2>
-              <p className="text-sm text-muted-foreground mt-1">Customize how Brain Builder looks on your device.</p>
+              <p className="text-sm text-muted-foreground mt-1">Customize how MindSpool looks on your device.</p>
             </div>
 
             <Card>
