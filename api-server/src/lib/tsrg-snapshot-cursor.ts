@@ -108,6 +108,9 @@ export function verifyTsrgSnapshotCursor(
   }
 
   const supplied = Buffer.from(parts[1], "base64url");
+  if (supplied.toString("base64url") !== parts[1]) {
+    throw new TsrgSnapshotCursorError();
+  }
   const expected = createHmac("sha256", secretBytes).update(parts[0]).digest();
   if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
     throw new TsrgSnapshotCursorError();
