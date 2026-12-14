@@ -277,7 +277,7 @@ export function useMessages(activeConversationId?: string) {
         const convs: Conversation[] = [
           {
             id: conv1Id, isDevelopmentSample: true, participantIds: ["user-1", "user-2"],
-            lastMessage: "Hey, how is the brain builder coming along?", lastMessageAt: Date.now() - 3600000, unreadCount: 1,
+            lastMessage: "Hey, how is your MindSpool Brain coming along?", lastMessageAt: Date.now() - 3600000, unreadCount: 1,
           },
           {
             id: conv2Id, isDevelopmentSample: true, participantIds: ["user-1", "user-3"],
@@ -287,7 +287,7 @@ export function useMessages(activeConversationId?: string) {
         const msgs: Message[] = [
           {
             id: crypto.randomUUID(), isDevelopmentSample: true, conversationId: conv1Id, senderId: "user-2",
-            content: "Hey, how is the brain builder coming along?", createdAt: Date.now() - 3600000,
+            content: "Hey, how is your MindSpool Brain coming along?", createdAt: Date.now() - 3600000,
           },
           {
             id: crypto.randomUUID(), isDevelopmentSample: true, conversationId: conv2Id, senderId: "user-3",
