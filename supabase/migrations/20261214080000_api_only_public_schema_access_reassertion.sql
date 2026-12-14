@@ -25,6 +25,37 @@ REVOKE ALL ON SCHEMA public FROM PUBLIC, anon, authenticated;
 
 REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public
   FROM PUBLIC, anon, authenticated;
+
+-- Table-level REVOKE does not remove independently granted column privileges.
+-- Revoke them explicitly so no column ACL remains as a future foot-gun.
+DO $
+DECLARE
+  target record;
+BEGIN
+  FOR target IN
+    SELECT
+      n.nspname AS schema_name,
+      c.relname AS table_name,
+      string_agg(format('%I', a.attname), ', ' ORDER BY a.attnum) AS column_names
+    FROM pg_attribute a
+    JOIN pg_class c ON c.oid = a.attrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public'
+      AND c.relkind IN ('r', 'p')
+      AND a.attnum > 0
+      AND NOT a.attisdropped
+    GROUP BY n.nspname, c.relname
+  LOOP
+    EXECUTE format(
+      'REVOKE ALL (%s) ON TABLE %I.%I FROM PUBLIC, anon, authenticated',
+      target.column_names,
+      target.schema_name,
+      target.table_name
+    );
+  END LOOP;
+END
+$;
+
 REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public
   FROM PUBLIC, anon, authenticated;
 REVOKE ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA public
