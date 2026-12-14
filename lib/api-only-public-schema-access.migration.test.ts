@@ -118,6 +118,28 @@ describe("API-only public object ACL reassertion", () => {
     }]);
   });
 
+  it("keeps pre-existing triggers working after callers lose direct function EXECUTE", async () => {
+    const before = await db.query(`
+      SELECT has_function_privilege('anon', 'public.touch_trigger_record()', 'EXECUTE') AS anon_execute
+    `);
+    expect(before.rows).toEqual([{ anon_execute: false }]);
+
+    // A table writer can still fire an already-installed trigger without
+    // receiving direct EXECUTE on its trigger helper function.
+    await db.exec(`
+      GRANT UPDATE ON public.trigger_records TO anon;
+      SET ROLE anon;
+      UPDATE public.trigger_records SET updated_at = '1999-01-01T00:00:00Z';
+      RESET ROLE;
+    `);
+    const result = await db.query(`
+      SELECT updated_at > '2020-01-01T00:00:00Z'::timestamptz AS trigger_fired
+      FROM public.trigger_records
+      WHERE id = 1
+    `);
+    expect(result.rows).toEqual([{ trigger_fired: true }]);
+  });
+
   it("denies future postgres-owned table/sequence access to browser roles and requires explicit RPC grants", async () => {
     await db.exec(`
       CREATE TABLE public.future_records(id bigint PRIMARY KEY);
