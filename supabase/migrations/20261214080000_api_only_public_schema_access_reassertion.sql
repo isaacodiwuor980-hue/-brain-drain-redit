@@ -1,33 +1,38 @@
--- Reassert the API-only public-schema boundary on projects whose live
--- migration history predates the common browser-access revocation.
+-- Remove direct browser-role access from existing public-schema objects.
 --
--- The browser uses Supabase Auth and the same-origin application API. The
--- API server is the only application component that accesses public-schema
--- data through its server-only Supabase service-role client. This migration
--- deliberately preserves every existing service_role table/sequence grant;
--- it only removes PUBLIC/anon/authenticated access and hardens future
--- postgres-owned tables/sequences. Storage and Supabase Auth schemas are not
--- changed.
+-- Supabase requires USAGE on the public schema for its Data API/service
+-- connections. Do not revoke schema USAGE from PUBLIC, anon, or authenticated:
+-- doing so can break PostgREST, Auth/Storage/Realtime integrations and other
+-- Supabase-managed services. Restrict the objects themselves instead.
 --
--- This is forward-only and safe to run on both the primary schema and staging:
--- REVOKE operations are idempotent and do not mutate application rows.
+-- The browser application uses Supabase Auth and the same-origin application
+-- API. Application data access is server-side through a server-only
+-- service_role client. Any direct Data API access from anon/authenticated to
+-- public tables, sequences, and existing RPCs is therefore not required.
 --
--- Scope: the connected migration runner can alter postgres-owned default
--- privileges, but it is not a member of supabase_admin. Consequently the
--- separate supabase_admin default ACL is not rewritten here. The public
--- schema USAGE revocation is the hard boundary for anon/authenticated roles,
--- including objects later created under that owner. A distinct admin-plane
--- cleanup is still required to remove those latent per-object defaults.
+-- This migration affects existing public objects and future objects created
+-- by postgres. Default ACLs owned by supabase_admin cannot be changed by the
+-- connected postgres runner because it is not a member of that role. That
+-- owner-specific residual must remain a release gate until an authorized
+-- supabase_admin migration/administrative path handles it.
+--
+-- New public RPCs must explicitly grant EXECUTE to service_role (and must not
+-- grant it to browser roles) in the same migration that creates the function.
+-- The global postgres default revocation below removes PostgreSQL's default
+-- PUBLIC EXECUTE on future postgres-created functions in every schema.
 
 BEGIN;
 
-REVOKE ALL ON SCHEMA public FROM PUBLIC, anon, authenticated;
+-- Keep Supabase's required schema visibility intact.
+GRANT USAGE ON SCHEMA public TO PUBLIC;
+GRANT USAGE ON SCHEMA public TO service_role;
 
+-- Existing table/view/partition privileges.
 REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public
   FROM PUBLIC, anon, authenticated;
 
--- Table-level REVOKE does not remove independently granted column privileges.
--- Revoke them explicitly so no column ACL remains as a future foot-gun.
+-- A table-level revoke does not remove independently granted column ACLs.
+-- Revoke only the remaining explicit column grants as defense in depth.
 DO $acl$
 DECLARE
   target record;
@@ -61,23 +66,25 @@ REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public
 REVOKE ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA public
   FROM PUBLIC, anon, authenticated;
 
--- Preserve existing service_role function grants unchanged. Do not grant
--- EXECUTE across the entire function schema: some functions are deliberately
--- restricted more tightly than ordinary application RPCs.
-
+-- Future tables/sequences created by postgres remain API-service accessible
+-- but are not directly available to browser roles.
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
   REVOKE ALL ON TABLES FROM PUBLIC, anon, authenticated;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
   REVOKE ALL ON SEQUENCES FROM PUBLIC, anon, authenticated;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
-  REVOKE ALL ON FUNCTIONS FROM PUBLIC, anon, authenticated;
-ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
   GRANT ALL ON TABLES TO service_role;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
   GRANT USAGE, SELECT ON SEQUENCES TO service_role;
-ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
-  GRANT EXECUTE ON FUNCTIONS TO service_role;
 
-GRANT USAGE ON SCHEMA public TO service_role;
+-- PostgreSQL grants EXECUTE on new functions to PUBLIC by default. A
+-- per-schema REVOKE cannot subtract a global default grant, so revoke it
+-- globally for functions created by postgres. Also remove any schema-specific
+-- direct defaults for anon/authenticated. Each new API RPC must explicitly
+-- GRANT EXECUTE TO service_role in its own migration.
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres
+  REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+  REVOKE EXECUTE ON FUNCTIONS FROM anon, authenticated;
 
 COMMIT;
