@@ -209,3 +209,13 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [ ] Keep the 26 server feature flags off until live authorization, migration and deployment acceptance is complete.
 
 **Release decision remains NOT PRODUCTION-READY.** The connected Netlify project exists but has not received a deploy; repository CI success does not substitute for API hosting, Redis readiness, live Supabase acceptance or recovery proof.
+
+
+## 14 December 2026 — clarified connected deployment status
+
+- [x] Verify PR #62's main-branch CI eligibility change and PR #63's staging signed-JWT acceptance gate are present in the integration history. Main run #3831 passed its configured code, browser, PostgreSQL concurrency, Docker and disposable database backup/restore jobs; the staging job was skipped.
+- [x] Verify PR #64 merged at `6908833e32890e4b56d262db18427dfd6434c7f7`; exact main run #3835 passed the configured checks. The Netlify artifact used placeholder values and was not published.
+- [x] Distinguish the two Netlify projects: new `mindspool` has no deploys or site environment variables; older `brain-drain-redit` has the failed production build on the Arena branch at commit `4a96ff11488b1368939a6622938b4720bd2d24ee`.
+- [x] Verify the failed legacy site's error is a generic build exit code 2. Its site variable list is empty and the repository helper requires a valid HTTPS API origin for cloud mode; full Netlify console log is unavailable, so retain the precise root cause as unconfirmed.
+- [ ] Keep deployment explicitly deferred. Do not change Netlify project settings, add guessed frontend API origins, publish the static placeholder artifact, or deploy the API as part of this source/database remediation phase.
+- [ ] Continue source-level tasks (TSRG live feed, moderator decision workflow, Story media path acceptance and collaboration feature tests) without enabling cloud feature flags or applying unapproved database migrations.
