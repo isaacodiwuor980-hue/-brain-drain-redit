@@ -552,6 +552,22 @@ async function testModeratorDecisionAuditAndIdempotency(): Promise<void> {
     service_role_direct_read: false,
     rls_enabled: true,
   });
+
+  // Deleting an Auth account must not be blocked by audit history. Its actor
+  // foreign key is anonymized while the moderator decision remains recorded.
+  const erasureRequest = "30000000-0000-4000-8000-000000000005";
+  await serviceValue(
+    "SELECT public.decide_post_moderation_v1($1,$2,$3,$4,$5) AS value",
+    [circlePostId, charlie, "hidden", "privacy", erasureRequest],
+  );
+  await pool.query("DELETE FROM auth.users WHERE id=$1", [charlie]);
+  const erasedActor = await pool.query<{ actor_id: string | null; decisions: number }>(`
+    SELECT
+      (SELECT moderator_id FROM public.post_moderation_decisions WHERE post_id=$1 AND request_id=$2) AS actor_id,
+      (SELECT count(*)::int FROM public.post_moderation_decisions WHERE post_id=$1 AND request_id=$2) AS decisions
+  `, [circlePostId, erasureRequest]);
+  assert.equal(erasedActor.rows[0].actor_id, null);
+  assert.equal(erasedActor.rows[0].decisions, 1);
 }
 
 async function testLeastPrivilege(): Promise<void> {
