@@ -25,7 +25,7 @@ beforeAll(async () => {
     GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO anon, authenticated, service_role;
   `);
   await db.exec(await readFile(
-    "supabase/migrations/20261214090000_api_only_public_schema_access_reassertion.sql",
+    "supabase/migrations/20261214080000_api_only_public_schema_access_reassertion.sql",
     "utf8",
   ));
 }, 30000);
@@ -67,7 +67,7 @@ describe("API-only public schema access reassertion", () => {
     }]);
   });
 
-  it("keeps server function grants unchanged and does not alter the Auth or Storage schemas", async () => {
+  it("keeps server RPC execution and does not alter the Auth or Storage schemas", async () => {
     const result = await db.query(`
       SELECT
         has_function_privilege('anon', 'public.existing_rpc()', 'EXECUTE') AS anon_rpc,
@@ -77,8 +77,8 @@ describe("API-only public schema access reassertion", () => {
         has_schema_privilege('service_role', 'auth', 'USAGE') AS service_auth_schema
     `);
     expect(result.rows).toEqual([{
-      anon_rpc: true,
-      authenticated_rpc: true,
+      anon_rpc: false,
+      authenticated_rpc: false,
       service_rpc: true,
       anon_auth_schema: true,
       service_auth_schema: true,
