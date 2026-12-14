@@ -8,7 +8,8 @@ BEGIN;
 CREATE TABLE IF NOT EXISTS public.post_moderation_decisions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   post_id text NOT NULL REFERENCES public.posts(id) ON DELETE CASCADE,
-  moderator_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE RESTRICT,
+  -- Auth-user deletion anonymizes the actor reference without blocking erasure.
+  moderator_id uuid REFERENCES auth.users(id) ON DELETE SET NULL,
   previous_status text NOT NULL CHECK (previous_status IN ('pending', 'visible', 'hidden', 'deleted')),
   new_status text NOT NULL CHECK (new_status IN ('visible', 'hidden', 'deleted')),
   reason_code text NOT NULL CHECK (reason_code ~ '^[a-z][a-z0-9_]{0,79}$'),
