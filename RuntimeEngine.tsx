@@ -335,7 +335,7 @@ export function RuntimeEngine({ brain, isOpen, onClose }: RuntimeEngineProps) {
                           className="h-11 px-5 text-sm font-semibold rounded-full gap-2 transition-all cursor-pointer"
                           onClick={async () => {
                             triggerHaptic("selection");
-                            const shareText = `🧠 Brain Diagnostic Result: ${brain.title}\n✅ Result: ${currentNode.result_text}\n📋 Next Steps: ${currentNode.next_steps}\n\nRan with Brain Builder: ${window.location.origin}`;
+                            const shareText = `🧠 Brain Diagnostic Result: ${brain.title}\n✅ Result: ${currentNode.result_text}\n📋 Next Steps: ${currentNode.next_steps}\n\nRan with MindSpool: ${window.location.origin}`;
                             try {
                               if (!navigator.clipboard?.writeText) {
                                 throw new Error("Clipboard access is unavailable in this browser.");
@@ -366,7 +366,7 @@ export function RuntimeEngine({ brain, isOpen, onClose }: RuntimeEngineProps) {
                           className="h-11 px-5 text-sm font-semibold rounded-full gap-2 cursor-pointer border-border/60"
                           onClick={async () => {
                             triggerHaptic("selection");
-                            const shareText = `🧠 Just resolved "${brain.title}" using Brain Builder!\nOutcome: ${currentNode.result_text}`;
+                            const shareText = `🧠 Just resolved "${brain.title}" using MindSpool!\nOutcome: ${currentNode.result_text}`;
                             if (typeof navigator !== "undefined" && navigator.share) {
                               try {
                                 await navigator.share({
