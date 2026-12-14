@@ -152,6 +152,9 @@ export const config = {
     cursorSecret: readString("TSRG_CURSOR_SECRET"),
   },
   features: {
+    // Post moderation remains off until the source-owned approval and live
+    // schema/authorization acceptance have both been completed.
+    postModerationEnabled: readBoolean("SUPABASE_POST_MODERATION_ENABLED", false),
     sharedPostsEnabled: readBoolean("SUPABASE_SHARED_POSTS_ENABLED", false),
     sharedCommentsEnabled: readBoolean("SUPABASE_SHARED_COMMENTS_ENABLED", false),
     weightedAgreementEnabled: readBoolean("SUPABASE_WEIGHTED_AGREEMENT_ENABLED", false),
