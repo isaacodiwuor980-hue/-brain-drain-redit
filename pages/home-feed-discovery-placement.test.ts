@@ -9,6 +9,13 @@ describe("home feed discovery placement", () => {
     expect(source).not.toContain("FindFriendsFromGmail");
   });
 
+  it("does not promise people suggestions while Circle-backed discovery is paused", () => {
+    const settings = readFileSync(new URL("./SettingsPage.tsx", import.meta.url), "utf8");
+    expect(settings).toContain("People suggestions are paused until Circle membership and visibility checks are available.");
+    expect(settings).not.toContain("Find people through shared Circles and declared profile interests.");
+    expect(settings).not.toContain("Circle-based people suggestions will appear here");
+  });
+
   it("keeps Circle people suggestions paused instead of using legacy topic overlap", () => {
     const card = readFileSync(new URL("../feed/PeopleYouMayKnow.tsx", import.meta.url), "utf8");
     const hooks = readFileSync(new URL("../hooks/use-discover.ts", import.meta.url), "utf8");
