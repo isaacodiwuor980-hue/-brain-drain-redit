@@ -48,6 +48,8 @@ The exact migration was executed inside explicit transactions and rolled back on
 
 Future public functions created by postgres no longer inherit PUBLIC EXECUTE. They do not automatically grant EXECUTE to service_role; each API RPC needs an explicit per-function GRANT. This is intentional least privilege.
 
+The current primary's six browser-executable public functions were `db_diagnostics()`, `feed_page(integer, integer, text)`, `search_content(text, integer)`, `habits_fts_sync()`, `skills_fts_sync()`, and `touch_updated_at()`. The staging project had two (`skills_fts_update()` and `touch_updated_at()`). Catalog inspection confirmed the trigger helpers are attached to existing triggers. Repository search found no active call sites for the three RPC-style primary helpers. Supabase internal roles lose inherited EXECUTE on these custom application functions; no internal-role function dependency was found in the repo, and their Auth/Storage/Realtime schema grants remain intact. A connected rollback rehearsal confirmed a trigger still fires after the invoker loses direct EXECUTE, consistent with PostgreSQL's trigger execution model.
+
 ## Known residual: supabase_admin default ACLs
 
 The live catalog has public-schema default ACL entries owned by both postgres and supabase_admin. PostgreSQL permits ALTER DEFAULT PRIVILEGES only for the current role or roles of which it is a member. The connected runner cannot change supabase_admin's default ACLs.
