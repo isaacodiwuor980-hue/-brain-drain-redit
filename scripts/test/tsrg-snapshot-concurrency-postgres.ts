@@ -231,6 +231,10 @@ async function setupDatabase(): Promise<void> {
     "supabase/migrations/20261213190100_tsrg_snapshot_retention_v1.sql",
     "utf8",
   ));
+  await pool.query(await readFile(
+    "supabase/migrations/20261214113300_post_moderation_decisions_v1.sql",
+    "utf8",
+  ));
 
   // All fixtures except the pending-moderation case start visible.
   await pool.query(
@@ -475,6 +479,81 @@ async function testSnapshotCleanupConcurrency(): Promise<void> {
   assert.equal(leftovers.rows[0].items, 0);
 }
 
+async function testModeratorDecisionAuditAndIdempotency(): Promise<void> {
+  const requestId = "30000000-0000-4000-8000-000000000001";
+  const decide = async (status: "visible" | "hidden" | "deleted", reason = "approved") =>
+    serviceValue<Record<string, unknown>>(
+      `SELECT public.decide_post_moderation_v1($1,$2,$3,$4,$5) AS value`,
+      [pendingPostId, alice, status, reason, requestId],
+    );
+
+  const [first, ...replays] = await Promise.all(
+    Array.from({ length: 12 }, () => decide("visible")),
+  );
+  assert.equal(first.post_id, pendingPostId);
+  assert.equal(first.previous_status, "pending");
+  assert.equal(first.status, "visible");
+  assert.equal(first.reason_code, "approved");
+  assert.equal(first.replayed, false);
+  assert.ok(replays.every((result) => result.replayed === true));
+  assert.ok(replays.every((result) => result.created_at === first.created_at));
+
+  const state = await pool.query<{ status: string; decided_by: string; reason_code: string }>(
+    "SELECT status,decided_by,reason_code FROM public.post_moderation_state WHERE post_id=$1",
+    [pendingPostId],
+  );
+  assert.deepEqual(state.rows[0], {
+    status: "visible",
+    decided_by: alice,
+    reason_code: "approved",
+  });
+
+  const audit = await pool.query<{ count: number }>(
+    "SELECT count(*)::int AS count FROM public.post_moderation_decisions WHERE post_id=$1 AND moderator_id=$2 AND request_id=$3",
+    [pendingPostId, alice, requestId],
+  );
+  assert.equal(audit.rows[0].count, 1, "concurrent retries must append exactly one decision");
+
+  await expectSqlState(() => decide("hidden"), "23505");
+  await expectSqlState(() => serviceValue(
+    "SELECT public.decide_post_moderation_v1($1,$2,$3,$4,$5) AS value",
+    [privatePostId, alice, "pending", "approved", "30000000-0000-4000-8000-000000000002"],
+  ), "22023");
+  await expectSqlState(() => serviceValue(
+    "SELECT public.decide_post_moderation_v1($1,$2,$3,$4,$5) AS value",
+    ["missing-post", alice, "hidden", "spam", "30000000-0000-4000-8000-000000000003"],
+  ), "P0002");
+  await expectSqlState(() => serviceValue(
+    "SELECT public.decide_post_moderation_v1($1,$2,$3,$4,$5) AS value",
+    [privatePostId, "00000000-0000-4000-8000-000000000099", "hidden", "spam", "30000000-0000-4000-8000-000000000004"],
+  ), "42501");
+
+  const privileges = await pool.query<{
+    anon_execute: boolean;
+    authenticated_execute: boolean;
+    anon_read: boolean;
+    authenticated_read: boolean;
+    service_role_direct_read: boolean;
+    rls_enabled: boolean;
+  }>(`
+    SELECT
+      has_function_privilege('anon','public.decide_post_moderation_v1(text,uuid,text,text,uuid)','EXECUTE') AS anon_execute,
+      has_function_privilege('authenticated','public.decide_post_moderation_v1(text,uuid,text,text,uuid)','EXECUTE') AS authenticated_execute,
+      has_table_privilege('anon','public.post_moderation_decisions','SELECT') AS anon_read,
+      has_table_privilege('authenticated','public.post_moderation_decisions','SELECT') AS authenticated_read,
+      has_table_privilege('service_role','public.post_moderation_decisions','SELECT') AS service_role_direct_read,
+      (SELECT relrowsecurity FROM pg_class WHERE oid='public.post_moderation_decisions'::regclass) AS rls_enabled
+  `);
+  assert.deepEqual(privileges.rows[0], {
+    anon_execute: false,
+    authenticated_execute: false,
+    anon_read: false,
+    authenticated_read: false,
+    service_role_direct_read: false,
+    rls_enabled: true,
+  });
+}
+
 async function testLeastPrivilege(): Promise<void> {
   const privileges = await pool.query<{
     tables_rls: boolean;
@@ -526,6 +605,7 @@ async function main(): Promise<void> {
     await testStablePaginationAndCrossViewerIsolation();
     await testCurrentAuthorizationOnEveryPage();
     await testSnapshotCleanupConcurrency();
+    await testModeratorDecisionAuditAndIdempotency();
     await testLeastPrivilege();
     process.stdout.write(
       "PASS: PostgreSQL 17 TSRG snapshot materialization, retry conflicts, pagination, authorization rechecks, cleanup concurrency and least-privilege grants.\n",
