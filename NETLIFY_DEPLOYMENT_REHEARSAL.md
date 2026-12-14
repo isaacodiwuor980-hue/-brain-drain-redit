@@ -17,7 +17,7 @@ The owner selected Netlify as the intended beta host. The connected-app lookup f
 4. Review build artifact exposure, secret isolation, public/private caching and browser security headers with independent security review. Measure baseline latency and bundle sizes before optimization; record results and retain rollback/canary and monitoring plans. Provider functionality, free-tier limits and pricing are not established.
 5. Once the owner/operator has identified the exact existing Netlify site and backend, establish deploy target and build command, branch/commit SHA, required environment variable names, reviewed routing, trusted proxy configuration, scope, rollback and health verification. Do not access or reveal secret values. Verify recovery and schema compatibility and seek explicit approval for that exact stage before modifying live systems. Do not merge PR #3 without separate authorization.
 
-## Verified repository state — 13 December 2026
+## Verified repository state — 14 December 2026
 
 - `netlify.toml` is present and sets Node 22, build command `npm run build:netlify`, and publish directory `dist-netlify`.
 - `scripts/prepare-netlify-site.mjs` validates HTTPS origins for `VITE_API_BASE_URL` and Supabase Auth, refuses symlinks/environment files/server artifacts/source maps in the publish directory, adds CSP/security headers, and creates an explicit JSON 404 target for API paths.
@@ -25,7 +25,7 @@ The owner selected Netlify as the intended beta host. The connected-app lookup f
 - The Express API remains a separate Node service. The API must be deployed and healthy before the static site is pointed at its HTTPS origin. Netlify must receive only public `VITE_*` values; the Supabase service-role key and Redis credentials belong only on the API host.
 - The GitHub workflow's optional staging deployment uses a Render deploy hook and is disabled by default. It is not a Netlify deployment.
 - The Netlify connector search returned no Netlify integration. The actual Netlify site, domain, deploy history, Git link and environment values remain unverified. No Netlify site or settings were changed and no deployment was performed.
-- Current release integration is PR #52 targeting `main`; it must pass exact-head CI and merge before any default-branch auto-deploy can be considered.
+- PR #52 and the later source-only security/feed work are already merged into `main`. The latest repository code changes still do not constitute a Netlify deployment. No connected Netlify site, domain, Git integration, deploy history or environment has been verified.
 
 ## Migration coupling
 
@@ -38,3 +38,15 @@ A production build was run locally with a scrubbed environment and no configured
 ## 2026-12-07 implementation update
 
 A repository Netlify static-site build path has now been added on the release branch: `netlify.toml`, `scripts/prepare-netlify-site.mjs`, its tests, and the `build:netlify` npm script. It publishes only `dist-netlify/`; it rejects missing cloud API URL configuration and excludes the Node server bundle and source maps. This is not a Netlify deployment and does not supply an Express API host. See `NETLIFY_DEPLOYMENT.md` for the required two-service arrangement and release checks.
+
+
+## 14 December 2026 — deployment status re-check
+
+- The static Netlify build path is unchanged: `npm run build:netlify` publishes only `dist-netlify/`. `netlify.toml` sends `/api` and `/api/*` to a deliberate JSON 404 because the Express API is not hosted by Netlify.
+- CI injects `https://api.example.invalid` and a placeholder Supabase publishable key when preparing the artifact. It explicitly comments that the CI artifact is not deployable. Uploading that artifact is a packaging check, not a live deployment.
+- The API is a separate Express Node service. Before the static site can serve real app traffic, a separately hosted API must be built and deployed with a real HTTPS origin, Supabase URL/service-role credentials and Redis URL held only on the server. The browser build receives only public `VITE_*` settings.
+- The connected-app/plugin inventory has no Netlify integration or verified Netlify site. No site ID, domain, deploy history, environment-variable names/values, deploy hook or DNS configuration was retrieved. No Netlify site was created or modified.
+- The optional GitHub staging workflow uses a Render deploy hook and remains disabled; it is not a Netlify deploy.
+- No production build has been published to the user's Netlify site, no Express API has been deployed to a verified host, and no remote `/api/ready` or authenticated end-to-end smoke has been completed.
+
+**Deployment status: NOT DEPLOYED.** Do not point Netlify at the current placeholder artifact or call CI artifact upload a production deployment.
