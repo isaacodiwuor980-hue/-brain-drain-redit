@@ -219,3 +219,19 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [x] Verify the failed legacy site's error is a generic build exit code 2. Its site variable list is empty and the repository helper requires a valid HTTPS API origin for cloud mode; full Netlify console log is unavailable, so retain the precise root cause as unconfirmed.
 - [ ] Keep deployment explicitly deferred. Do not change Netlify project settings, add guessed frontend API origins, publish the static placeholder artifact, or deploy the API as part of this source/database remediation phase.
 - [ ] Continue source-level tasks (TSRG live feed, moderator decision workflow, Story media path acceptance and collaboration feature tests) without enabling cloud feature flags or applying unapproved database migrations.
+
+## 14 December 2026 — Stories, release ledger and TSRG snapshot acceptance
+
+- [x] Merge PR #65 (verified deployment and release blockers) and PR #66 (stable hidden Story list during account switch).
+- [x] Add a Stories regression test proving repeated intermediate account-switch renders reuse one stable empty list while the next owner's local read is pending. This prevents unnecessary effect/timer churn and does not change Story ownership or visibility.
+- [x] Add PR #67's PostgreSQL 17 snapshot SQL acceptance harness and merge at `f45aa29219f77f1b38589e77ae234f2fbb0a1522`.
+- [x] Verify the exact snapshot migration and retention migration in a fresh disposable PostgreSQL 17 database. Tested concurrent idempotent snapshot creation/retry, conflicting request-ID reuse, viewer isolation, stable pagination, current authorization rechecks after blocks/moderation/audience/Circle membership revocation, bounded concurrent cleanup/cascade, RLS and service-role grants.
+- [x] Exact PR run #3861 passed quality/lint/typecheck/tests/audit/build, Netlify-safe artifact preparation, Chromium/Firefox/WebKit E2E, Docker runtime smoke, PostgreSQL 17 binary comment-vote concurrency, PostgreSQL 17 TSRG snapshot concurrency and encrypted disposable PostgreSQL backup/restore. Staging deployment was skipped by design.
+- [x] Confirm the new snapshot test is required by the staging/release job's CI dependency list.
+- [ ] Run the post-merge `main` workflow for `f45aa29219f77f1b38589e77ae234f2fbb0a1522` to completion; the current quality job is still validating the exact main commit at the time of this ledger update.
+- [ ] Wire the snapshot RPC path into the server feed handler and client cursor contract. The database functions and disposable SQL tests do not mean the live route consumes persisted snapshots yet. Preserve the hard-false source interlocks until schema reconciliation and real signed-JWT tests pass.
+- [ ] Do not treat the 70/15/10/5 allocator primitive as a complete feed. Trusted rising velocity, exposure-qualified fairness, discovery eligibility, privacy opt-out, candidate source provenance, moderation evidence and load budgets remain missing. Do not fabricate those signals.
+- [ ] Do not apply either snapshot migration to primary or staging. Their ledgers/schemas differ and the primary migration branch remains failed; use object-by-object reconciliation and an independently verified recovery plan first.
+- [ ] Deployment remains deferred. No Netlify settings, environment variables, API/Redis infrastructure, connected Supabase schema, data, feature flags or production deployment were changed in this work.
+
+**Verified boundary:** repository tests prove the source and SQL contracts in disposable CI environments. They do not prove that the connected Supabase projects have the same schema, that live policies behave correctly, that Auth users can pass the real two-account acceptance, or that production backup/Storage recovery is complete.
