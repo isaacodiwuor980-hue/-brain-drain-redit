@@ -58,6 +58,19 @@ describe("TSRG snapshot cursor", () => {
       .toThrow(TsrgSnapshotCursorError);
   });
 
+  it("rejects non-canonical base64url spellings of an otherwise valid signature", () => {
+    const token = signTsrgSnapshotCursor(payload(), SECRET, NOW);
+    const [body, signature] = token.split(".");
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    const last = alphabet.indexOf(signature.at(-1)!);
+    const alternate = alphabet[(last & 0b111100) | ((last + 1) & 0b000011)];
+    const nonCanonical = `${body}.${signature.slice(0, -1)}${alternate}`;
+
+    expect(Buffer.from(signature, "base64url")).toEqual(Buffer.from(alternate === signature.at(-1) ? signature : `${signature.slice(0, -1)}${alternate}`, "base64url"));
+    expect(() => verifyTsrgSnapshotCursor(nonCanonical, SECRET, VIEWER, NOW))
+      .toThrow(TsrgSnapshotCursorError);
+  });
+
   it("rejects a cursor signed by a different deployment secret", () => {
     const token = signTsrgSnapshotCursor(payload(), SECRET, NOW);
     expect(() => verifyTsrgSnapshotCursor(token, "different-secret-that-is-also-long-enough", VIEWER, NOW))
