@@ -70,6 +70,7 @@ const nearExpiryBob: Story = {
 };
 
 let result: ReturnType<typeof useStories>;
+let storyReferences: Story[][] = [];
 let root: ReturnType<typeof createRoot>;
 let container: HTMLDivElement;
 
@@ -77,6 +78,7 @@ function Probe({ ownerId }: { ownerId?: string }) {
   const value = useStories(ownerId);
   useEffect(() => {
     result = value;
+    storyReferences.push(value.stories);
   }, [value]);
   return null;
 }
@@ -93,6 +95,7 @@ beforeEach(() => {
   vi.spyOn(Date, "now").mockReturnValue(NOW);
   mock.getAll.mockReset().mockResolvedValue([activeAlice, expiredAlice, expiredBob]);
   mock.deleteAll.mockReset().mockResolvedValue(undefined);
+  storyReferences = [];
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -113,6 +116,24 @@ describe("local Story expiry cleanup", () => {
     expect(result.stories.map((story) => story.id)).toEqual(["active-alice"]);
     expect(result.stories.some((story) => story.userId === "bob")).toBe(false);
     expect(result.storiesError).toBeNull();
+  });
+
+  it("reuses the hidden empty Story list while a new account load is pending", async () => {
+    await mount("alice");
+
+    // Keep the next account's IndexedDB read pending so the old owner's
+    // state remains present but must stay hidden for every intermediate render.
+    mock.getAll.mockImplementationOnce(() => new Promise<Story[]>(() => undefined));
+    storyReferences = [];
+
+    await act(async () => {
+      root.render(<Probe ownerId="bob" />);
+      await Promise.resolve();
+    });
+
+    expect(result.stories).toEqual([]);
+    expect(storyReferences.length).toBeGreaterThan(1);
+    expect(new Set(storyReferences).size).toBe(1);
   });
 
   it("keeps valid Stories visible when expiry cleanup itself fails", async () => {
