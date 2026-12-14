@@ -16,6 +16,10 @@ interface StoryState {
 }
 
 const sharedStoriesEnabled = env.apiEnabled && env.features.sharedStories;
+// Reuse one immutable-by-convention empty list while the previous account's
+// data is hidden during an account switch. A fresh [] here retriggers effects
+// on every render and creates unnecessary timer churn.
+const EMPTY_STORIES: Story[] = [];
 // Browser timers clamp delays above the signed 32-bit timeout range.
 const MAX_STORY_EXPIRY_TIMEOUT_MS = 2_147_000_000;
 
@@ -33,7 +37,7 @@ export function useStories(ownerId?: string) {
 
   // Do not render the prior account's data during a switch. Public shared
   // Stories are still scoped to the session that requested the latest list.
-  const stories = state.ownerId === activeOwner ? state.items : [];
+  const stories = state.ownerId === activeOwner ? state.items : EMPTY_STORIES;
 
   const loadStories = useCallback(async () => {
     const requestedOwner = activeOwner;
