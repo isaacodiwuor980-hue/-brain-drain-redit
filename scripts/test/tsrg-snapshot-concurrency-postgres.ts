@@ -341,7 +341,7 @@ async function testConflictingRequestIdempotency(): Promise<void> {
   assert.ok(fulfilled.length > 0);
   assert.ok(rejected.length > 0);
   assert.ok(rejected.every((result) => sqlState(result.reason) === "23505"));
-  assert.equal(new Set(fulfilled).size, 1);
+  assert.equal(new Set(fulfilled.map((result) => result.value)).size, 1);
 
   const stored = await pool.query<{ count: number }>(
     "SELECT count(*)::int AS count FROM public.tsrg_feed_snapshots WHERE viewer_id=$1 AND request_id=$2",
@@ -452,7 +452,7 @@ async function testSnapshotCleanupConcurrency(): Promise<void> {
 
   await pool.query(
     `INSERT INTO public.tsrg_feed_snapshot_items(snapshot_id,position,post_id,bucket)
-     SELECT id,0,$2,'top' FROM unnest($1::uuid[]) AS id`,
+     SELECT expired.snapshot_id,0,$2,'top' FROM unnest($1::uuid[]) AS expired(snapshot_id)`,
     [inserted.rows.map((row) => row.id), publicPostIds[0]],
   );
   await pool.query(
