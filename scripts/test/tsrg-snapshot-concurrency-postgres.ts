@@ -487,15 +487,18 @@ async function testModeratorDecisionAuditAndIdempotency(): Promise<void> {
       [pendingPostId, alice, status, reason, requestId],
     );
 
-  const [first, ...replays] = await Promise.all(
+  const decisions = await Promise.all(
     Array.from({ length: 12 }, () => decide("visible")),
   );
+  const originalWrites = decisions.filter((result) => result.replayed === false);
+  const replays = decisions.filter((result) => result.replayed === true);
+  assert.equal(originalWrites.length, 1, "exactly one concurrent request creates the decision");
+  assert.equal(replays.length, 11, "all other concurrent requests replay the same decision");
+  const first = originalWrites[0];
   assert.equal(first.post_id, pendingPostId);
   assert.equal(first.previous_status, "pending");
   assert.equal(first.status, "visible");
   assert.equal(first.reason_code, "approved");
-  assert.equal(first.replayed, false);
-  assert.ok(replays.every((result) => result.replayed === true));
   assert.ok(replays.every((result) => result.created_at === first.created_at));
 
   const state = await pool.query<{ status: string; decided_by: string; reason_code: string }>(
