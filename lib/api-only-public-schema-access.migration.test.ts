@@ -17,6 +17,7 @@ beforeAll(async () => {
 
     CREATE TABLE public.existing_records(id bigint PRIMARY KEY);
     CREATE TABLE public.column_only_records(id bigint PRIMARY KEY);
+    CREATE VIEW public.column_only_view AS SELECT id FROM public.column_only_records;
     CREATE SEQUENCE public.existing_records_seq;
     CREATE FUNCTION public.existing_rpc() RETURNS integer
       LANGUAGE sql IMMUTABLE AS 'SELECT 7';
@@ -25,6 +26,7 @@ beforeAll(async () => {
     GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role;
     GRANT ALL PRIVILEGES ON public.existing_records TO anon, authenticated;
     GRANT SELECT (id), UPDATE (id) ON public.column_only_records TO anon, authenticated;
+    GRANT SELECT (id) ON public.column_only_view TO anon, authenticated;
     GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated, service_role;
     GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO anon, authenticated, service_role;
   `);
@@ -50,6 +52,7 @@ describe("API-only public object ACL reassertion", () => {
         has_table_privilege('service_role', 'public.existing_records', 'SELECT,INSERT,UPDATE,DELETE') AS service_table,
         has_column_privilege('anon', 'public.column_only_records', 'id', 'SELECT') AS anon_column,
         has_column_privilege('authenticated', 'public.column_only_records', 'id', 'UPDATE') AS authenticated_column,
+        has_column_privilege('anon', 'public.column_only_view', 'id', 'SELECT') AS anon_view_column,
         has_sequence_privilege('anon', 'public.existing_records_seq', 'USAGE,SELECT,UPDATE') AS anon_sequence,
         has_sequence_privilege('authenticated', 'public.existing_records_seq', 'USAGE,SELECT,UPDATE') AS authenticated_sequence,
         has_sequence_privilege('service_role', 'public.existing_records_seq', 'USAGE,SELECT,UPDATE') AS service_sequence,
@@ -66,6 +69,7 @@ describe("API-only public object ACL reassertion", () => {
       service_table: true,
       anon_column: false,
       authenticated_column: false,
+      anon_view_column: false,
       anon_sequence: false,
       authenticated_sequence: false,
       service_sequence: true,
