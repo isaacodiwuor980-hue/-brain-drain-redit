@@ -52,9 +52,11 @@ The current primary's six browser-executable public functions were `db_diagnosti
 
 ## Known residual: supabase_admin default ACLs
 
-The live catalog has public-schema default ACL entries owned by both postgres and supabase_admin. PostgreSQL permits ALTER DEFAULT PRIVILEGES only for the current role or roles of which it is a member. The connected runner cannot change supabase_admin's default ACLs.
+The live catalog has default ACL entries owned by both postgres and supabase_admin. On both projects, supabase_admin's default ACLs explicitly grant anon/authenticated/service_role broad table and sequence privileges and function EXECUTE in public, graphql and graphql_public. New objects created under supabase_admin can therefore regain browser-role access even after this migration has removed access from existing public objects. The global function-default change for the postgres owner does not alter these explicit supabase_admin-owned ACLs.
 
-Consequently this migration hardens existing objects and future postgres-created objects, but it does **not** prove that future public objects created by supabase_admin will inherit safe privileges. This must be addressed through an authorized supabase_admin administrative path, or public-object creation must be constrained to the reviewed postgres migration path and verified by a release-time ownership/ACL check. Do not claim the default-ACL risk is fully closed.
+PostgreSQL permits ALTER DEFAULT PRIVILEGES only for the current role or roles of which it is a member. The connected SQL runner is postgres, is not a superuser, and is not a member of supabase_admin. supabase_admin is a separate superuser role and a member of pg_database_owner; that membership does not grant postgres the right to alter its default privileges.
+
+Consequently this migration hardens existing public objects and future postgres-created objects, but it does **not** prove that future public objects created under supabase_admin will inherit safe privileges. This must be addressed through an authorized supabase_admin administrative path, or public-object creation must be constrained to the reviewed postgres migration path and verified by a release-time ownership/ACL check. The related graphql/graphql_public default ACLs require a separate exposure review; this public-schema migration does not change them. Do not claim the default-ACL risk is fully closed.
 
 ## Remaining release gates
 
