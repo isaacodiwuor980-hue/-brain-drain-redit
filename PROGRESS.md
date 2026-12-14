@@ -139,10 +139,30 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [x] Exact-head CI run #3689 passed lint, TypeScript, tests, zero-vulnerability audit, production build, Netlify-safe artifact, encrypted disposable backup/restore, PostgreSQL 17 voting concurrency, Docker runtime smoke and Chromium/Firefox/WebKit E2E.
 
 
-## PR #56 snapshot retention follow-up (pending CI)
+## PR #56 snapshot retention follow-up — merged 14 December 2026
 
 - [x] Add forward-only migration `20261213190100_tsrg_snapshot_retention_v1.sql` after PR #54's snapshot schema.
 - [x] Add an indexed expiry scan, `FOR UPDATE SKIP LOCKED`, bounded manual cleanup (1–5,000 rows), service-role-only execute grant, and opportunistic cleanup of up to 100 expired snapshots on each new snapshot insert.
 - [x] Add migration-chain tests for trigger cleanup, cascading snapshot-item deletion, and privilege/batch bounds.
 - [x] Execute PR #54 and PR #56 migrations together inside explicit rollback transactions on both connected Supabase projects; both schema variants accepted the SQL. No persistent changes retained.
-- [ ] Await exact-head CI and merge PR #56 only after all jobs pass. This does not apply the migration or turn on feed flags.
+- [x] Merge PR #56 as `43b02d503e3a184d4a15e4a3bf486876793cec27` after exact-head lint, typecheck, tests, audit, build, browser E2E, Docker runtime, PostgreSQL 17 concurrency and encrypted disposable PostgreSQL restore acceptance passed. Staging deployment was skipped. The migration remains unapplied to both connected projects and no feed flag was enabled.
+
+
+## 14 December 2026 — continuation and release checkpoint
+
+- [x] Merge PR #57 as `9839f48bde6f013af65d8072b2a1aeb536f7c466`: repaired the mirrored proof-agent shell URL extraction and errexit counters; scheduled local Story cleanup from all local owners (including signed-out/inactive-account records); and removed misleading active people-discovery promises from Settings. Exact PR CI passed lint, typecheck, tests, audit, production build, Docker, browser E2E, PostgreSQL 17 concurrency and encrypted disposable restore.
+- [x] Merge PR #58 as `c3a3e259a4cfa8fc8468eb50939d0ca2f770ae75`: aligned install metadata, Brain import errors, runtime and Brain Chat result-sharing text, sample conversation, Settings appearance labels and local export filename to MindSpool. Exact-head PR CI passed lint, typecheck, tests, dependency audit, production build, Docker runtime, Chromium/Firefox/WebKit E2E, PostgreSQL 17 concurrency and encrypted disposable restore. Staging deployment was skipped.
+- [x] Re-read connected Supabase ledgers and catalogs on 14 December: primary remains 38 public tables / 23 migration records; staging remains 58 public tables / 75 migration records. All 26 named server feature flags are false in both projects.
+- [x] Refresh primary/staging advisors on 14 December: primary has one Auth security warning (leaked-password protection disabled), three informational RLS-enabled/no-policy notices and nine multiple-permissive-policy performance warnings; no health findings. Staging has 34 informational RLS-enabled/no-policy notices and no performance or health findings. The RLS notices are not treated as public exposure without checking grants; privileged service-role paths still require route/RPC authorization.
+- [x] Confirm source-only migrations `20261213170000_private_by_default_tsrg_snapshots_v1.sql` and `20261213190100_tsrg_snapshot_retention_v1.sql` exist in the repository and are absent from both connected migration ledgers. Their SQL was tested in rollback transactions and disposable CI, not persisted to either project.
+- [ ] Reconcile primary/staging schema differences before applying any structural migration. Primary `user_follows` IDs are text while staging uses UUID; comments/community structures and tables differ. Do not replay the numbered repository chain blindly.
+- [ ] Complete an actual encrypted backup and isolated restore of primary including Supabase Auth configuration/users and Storage object bytes. Disposable PostgreSQL CI restore is not this acceptance.
+- [ ] Complete signed-JWT/PostgREST two-account HTTP tests for audience/visibility, Circle membership and revocation, both block directions, moderation decisions, comments, votes, Brain grants/revocation, account switching and idempotent retries.
+- [ ] Complete the moderator decision UI/API and operational audit path before pending-moderation posts can become visible.
+- [ ] Integrate persistent snapshot create/read into the live feed request path and implement measured Top/Rising/Fairness/Discovery candidate pools, stable pagination, exposure-qualified fairness metrics, privacy/opt-out and performance budgets. The current 70/15/10/5 allocator is offline-only; do not label it live.
+- [ ] Verify a real separate Express API host with Supabase service-role and Redis secrets stored server-side, HTTPS origin and `/api/ready`. Netlify only builds/publishes the static frontend; CI uses non-routable placeholders and its artifact is not deployable. The actual Netlify site/domain/environment/deploy history is unverified.
+- [ ] Enable Supabase leaked-password protection in the project Auth dashboard and rerun the security advisor. The connected Supabase toolset does not expose the Auth-security setting update.
+- [ ] Resolve the Supabase database branch `main` status `MIGRATIONS_FAILED` through a reviewed operator workflow; do not reset/rebase/merge it as a shortcut.
+- [ ] Switch GitHub repository default branch from `arena/7af7488e-brain-drain-redit` to the user-designated `main` in repository Settings. Current PRs target `main`, but the GitHub setting is still separate from the integration convention.
+
+**Release decision on 14 December 2026: NOT PRODUCTION-READY.** Repository CI is strong, but the external data, authorization, recovery, moderation and deployment acceptance gates above remain open. Shared feed, Following, weighted votes, binary comment votes, live TSRG, shared Stories/Circles and Brain collaboration must stay disabled.
