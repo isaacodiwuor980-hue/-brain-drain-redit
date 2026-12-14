@@ -121,6 +121,39 @@ jobs:
           PG_TEST_URL: postgres://postgres:postgres@127.0.0.1:5432/brain_drain_contract
         run: npm run test:postgres:comment-votes
 
+  postgres-tsrg-snapshots:
+    name: PostgreSQL 17 TSRG Snapshot Create/Read/Revocation Concurrency
+    runs-on: ubuntu-latest
+    needs: quality
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: mindspool_tsrg_contract
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d mindspool_tsrg_contract"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run TSRG snapshot SQL concurrency and authorization tests
+        env:
+          PG_TEST_URL: postgres://postgres:postgres@127.0.0.1:5432/mindspool_tsrg_contract
+        run: npm run test:postgres:tsrg-snapshots
+
   backup-restore:
     name: Encrypted PostgreSQL Backup + Isolated Restore Acceptance
     runs-on: ubuntu-24.04
@@ -284,7 +317,7 @@ jobs:
   deploy-staging:
     name: Deploy + Verify Staging
     runs-on: ubuntu-latest
-    needs: [quality, docker, e2e, postgres-comment-votes]
+    needs: [quality, docker, e2e, postgres-comment-votes, postgres-tsrg-snapshots]
     if: github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || github.ref == 'refs/heads/main') && vars.ENABLE_STAGING_DEPLOYMENT == 'true' && vars.STAGING_BASE_URL != ''
     environment:
       name: staging
