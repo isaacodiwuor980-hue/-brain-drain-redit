@@ -46,7 +46,10 @@ describe("API-only public schema access reassertion", () => {
         has_table_privilege('service_role', 'public.existing_records', 'SELECT,INSERT,UPDATE,DELETE') AS service_table,
         has_sequence_privilege('anon', 'public.existing_records_seq', 'USAGE,SELECT,UPDATE') AS anon_sequence,
         has_sequence_privilege('authenticated', 'public.existing_records_seq', 'USAGE,SELECT,UPDATE') AS authenticated_sequence,
-        has_sequence_privilege('service_role', 'public.existing_records_seq', 'USAGE,SELECT,UPDATE') AS service_sequence
+        has_sequence_privilege('service_role', 'public.existing_records_seq', 'USAGE,SELECT,UPDATE') AS service_sequence,
+        has_function_privilege('anon', 'public.existing_rpc()', 'EXECUTE') AS anon_rpc,
+        has_function_privilege('authenticated', 'public.existing_rpc()', 'EXECUTE') AS authenticated_rpc,
+        has_function_privilege('service_role', 'public.existing_rpc()', 'EXECUTE') AS service_rpc
     `);
     expect(result.rows).toEqual([{
       anon_schema: false,
@@ -58,6 +61,9 @@ describe("API-only public schema access reassertion", () => {
       anon_sequence: false,
       authenticated_sequence: false,
       service_sequence: true,
+      anon_rpc: false,
+      authenticated_rpc: false,
+      service_rpc: true,
     }]);
   });
 
@@ -83,6 +89,8 @@ describe("API-only public schema access reassertion", () => {
     await db.exec(`
       CREATE TABLE public.future_records(id bigint PRIMARY KEY);
       CREATE SEQUENCE public.future_records_seq;
+      CREATE FUNCTION public.future_records_rpc() RETURNS integer
+        LANGUAGE sql IMMUTABLE AS 'SELECT 11';
     `);
     const result = await db.query(`
       SELECT
@@ -91,7 +99,10 @@ describe("API-only public schema access reassertion", () => {
         has_table_privilege('service_role', 'public.future_records', 'SELECT,INSERT,UPDATE,DELETE') AS service_table,
         has_sequence_privilege('anon', 'public.future_records_seq', 'USAGE,SELECT,UPDATE') AS anon_sequence,
         has_sequence_privilege('authenticated', 'public.future_records_seq', 'USAGE,SELECT,UPDATE') AS authenticated_sequence,
-        has_sequence_privilege('service_role', 'public.future_records_seq', 'USAGE,SELECT') AS service_sequence
+        has_sequence_privilege('service_role', 'public.future_records_seq', 'USAGE,SELECT') AS service_sequence,
+        has_function_privilege('anon', 'public.future_records_rpc()', 'EXECUTE') AS anon_rpc,
+        has_function_privilege('authenticated', 'public.future_records_rpc()', 'EXECUTE') AS authenticated_rpc,
+        has_function_privilege('service_role', 'public.future_records_rpc()', 'EXECUTE') AS service_rpc
     `);
     expect(result.rows).toEqual([{
       anon_table: false,
@@ -100,6 +111,9 @@ describe("API-only public schema access reassertion", () => {
       anon_sequence: false,
       authenticated_sequence: false,
       service_sequence: true,
+      anon_rpc: false,
+      authenticated_rpc: false,
+      service_rpc: true,
     }]);
   });
 });
