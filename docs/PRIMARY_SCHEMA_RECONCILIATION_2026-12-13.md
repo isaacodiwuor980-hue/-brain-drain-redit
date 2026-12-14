@@ -130,3 +130,25 @@ Keep shared feed, Following, live TSRG, weighted votes, binary comment votes, sh
 ## Post-merge connected rollback acceptance — 13 December 2026
 
 The merged PR #54 migration was run with synthetic two-account fixtures inside explicit transactions on both connected projects, then rolled back. The tests passed for private owner-only access, public visibility, Circle member access and membership revocation after snapshot creation, pending moderation, guest restrictions, both block directions, banned/deleted author and viewer rejection, candidate filtering and snapshot read-time revalidation. The primary project's auth-user creation trigger required the synthetic fixture to include its email metadata; the final fixture passed. Follow-up checks confirmed zero retained synthetic Auth users, no audience/block/moderation/snapshot/evidence tables and no 20261213170000 migration ledger record. This is database-level SQL acceptance, not a signed-JWT/PostgREST HTTP test or backup/restore of the actual Supabase primary.
+
+
+## 14 December 2026 — connected catalog and feature-flag re-check
+
+A fresh read-only query on 14 December 2026 reconfirmed the primary/staging divergence:
+
+| Check | Primary | Staging |
+|---|---:|---:|
+| Public tables | 38 | 58 |
+| Applied migration records | 23 | 75 |
+| Named server release flags | 26 | 26 |
+| Named server flags enabled | 0 | 0 |
+
+The primary migration tail remains `20261213133157_index_missing_fk_columns`; staging's tail includes the same logical security-remediation migrations with different generated timestamps, ending `20261213133201_index_missing_fk_columns`. Neither connected migration ledger contains `20261213170000_private_by_default_tsrg_snapshots_v1` or `20261213190100_tsrg_snapshot_retention_v1`.
+
+The primary has no persisted TSRG snapshot tables or snapshot RPCs; staging has operational TSRG signal tables but likewise does not yet have the new private-audience/snapshot schema. The new migration and its retention follow-up are source-only. All 26 server feature flags are false in both projects.
+
+The schema mismatch is still material. Primary has 38 tables versus staging's 58; several staging-only vote/TSRG/Story operations remain absent from primary. Primary uses TEXT identifiers on `user_follows`, while staging uses UUID. Comments and Circle/community columns differ. These facts reinforce that neither project's migration ledger can be replayed wholesale against the other.
+
+PR #56 added bounded service-role snapshot retention in merge commit `43b02d503e3a184d4a15e4a3bf486876793cec27`. Its unit/migration-chain tests, PostgreSQL concurrency, Docker, browser and encrypted disposable PostgreSQL restore CI passed. That CI restore is not an actual primary backup/restore; the migration was not applied to primary or staging.
+
+**Release status remains NOT READY.** No live flag was enabled, no production/staging migration was applied by this checkpoint, and no data rows were changed during this read-only re-check. Complete the forward-only migration design, actual primary/Auth/Storage backup and restore, PostgREST JWT two-account acceptance, moderator decision workflow, live snapshot integration and real deployment verification before enabling any shared or TSRG feature.
