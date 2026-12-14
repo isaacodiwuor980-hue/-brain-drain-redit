@@ -21,6 +21,7 @@ beforeAll(async () => {
 
     GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
     GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO anon, authenticated, service_role;
+    GRANT SELECT (id), UPDATE (id) ON public.existing_records TO anon, authenticated;
     GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated, service_role;
     GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO anon, authenticated, service_role;
   `);
@@ -44,6 +45,8 @@ describe("API-only public schema access reassertion", () => {
         has_table_privilege('anon', 'public.existing_records', 'SELECT,INSERT,UPDATE,DELETE') AS anon_table,
         has_table_privilege('authenticated', 'public.existing_records', 'SELECT,INSERT,UPDATE,DELETE') AS authenticated_table,
         has_table_privilege('service_role', 'public.existing_records', 'SELECT,INSERT,UPDATE,DELETE') AS service_table,
+        has_column_privilege('anon', 'public.existing_records', 'id', 'SELECT') AS anon_column,
+        has_column_privilege('authenticated', 'public.existing_records', 'id', 'UPDATE') AS authenticated_column,
         has_sequence_privilege('anon', 'public.existing_records_seq', 'USAGE,SELECT,UPDATE') AS anon_sequence,
         has_sequence_privilege('authenticated', 'public.existing_records_seq', 'USAGE,SELECT,UPDATE') AS authenticated_sequence,
         has_sequence_privilege('service_role', 'public.existing_records_seq', 'USAGE,SELECT,UPDATE') AS service_sequence,
@@ -58,6 +61,8 @@ describe("API-only public schema access reassertion", () => {
       anon_table: false,
       authenticated_table: false,
       service_table: true,
+      anon_column: false,
+      authenticated_column: false,
       anon_sequence: false,
       authenticated_sequence: false,
       service_sequence: true,
