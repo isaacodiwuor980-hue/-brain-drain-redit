@@ -1,6 +1,6 @@
 # Netlify beta deployment rehearsal — planning only
 
-The owner selected Netlify as the intended beta host. The connected-app lookup for Netlify reported **unsupported**, so this session cannot inspect the actual Netlify site, settings, deploy history, environment, build hooks or domains through that connector. Do not claim a deployment occurred, request credentials, use a guessed site ID, create a site, or change settings. A production deployment or PR merge still requires the exact separately authorized operation.
+The owner selected Netlify as the intended beta host and has explicitly deferred deployment/publishing until repository and connected-service readiness work is complete. The Netlify connector is now available and two distinct projects have been inspected: the new `mindspool` project and the older `brain-drain-redit` project. Do not publish either site or change hosting settings in this repository-only phase.
 
 ## Repository facts to reconcile with the real host
 
@@ -45,8 +45,42 @@ A repository Netlify static-site build path has now been added on the release br
 - The static Netlify build path is unchanged: `npm run build:netlify` publishes only `dist-netlify/`. `netlify.toml` sends `/api` and `/api/*` to a deliberate JSON 404 because the Express API is not hosted by Netlify.
 - CI injects `https://api.example.invalid` and a placeholder Supabase publishable key when preparing the artifact. It explicitly comments that the CI artifact is not deployable. Uploading that artifact is a packaging check, not a live deployment.
 - The API is a separate Express Node service. Before the static site can serve real app traffic, a separately hosted API must be built and deployed with a real HTTPS origin, Supabase URL/service-role credentials and Redis URL held only on the server. The browser build receives only public `VITE_*` settings.
-- The connected-app/plugin inventory has no Netlify integration or verified Netlify site. No site ID, domain, deploy history, environment-variable names/values, deploy hook or DNS configuration was retrieved. No Netlify site was created or modified.
+- This was the initial pre-connection planning snapshot. It is superseded by the connected project and deploy-history verification in the final section below.
 - The optional GitHub staging workflow uses a Render deploy hook and remains disabled; it is not a Netlify deploy.
 - No production build has been published to the user's Netlify site, no Express API has been deployed to a verified host, and no remote `/api/ready` or authenticated end-to-end smoke has been completed.
 
 **Deployment status: NOT DEPLOYED.** Do not point Netlify at the current placeholder artifact or call CI artifact upload a production deployment.
+
+
+## 14 December 2026 — connected Netlify verification update
+
+The Netlify connector is now available and the project was created in the authenticated team.
+
+- Project: `mindspool` (site ID `c590f10a-8c9f-474a-aac3-8552b9220a8a`).
+- Project dashboard: https://app.netlify.com/projects/mindspool
+- Site hostname: `mindspool.netlify.app`; team SSO protection is enabled.
+- The project has no published deploy and no site-scoped environment variables. The deploy history query returned zero deploys and the current published deploy is empty.
+- No verified API origin or shared Redis endpoint has been provided to this deployment. The static build cannot serve the Express API; `/api` and `/api/*` intentionally return JSON 404.
+- The Netlify deployment helper returns a CLI command for the owner to run in the checked-out repository; it does not itself publish the site. No production deployment has occurred.
+- PR #64 merged the `.netlify/` ignore rule as `6908833e32890e4b56d262db18427dfd6434c7f7`; exact-head CI run #3835 passed.
+- The GitHub repository is still configured with `arena/7af7488e-brain-drain-redit` as its default branch. The connected GitHub tools expose repository reads and code/PR operations but not the repository-settings write needed to change that setting.
+
+**Current deployment decision: NOT DEPLOYED.** Do not publish the CI placeholder artifact or point the app at a fabricated API URL. First deploy and verify the Express API with Supabase and shared Redis, then configure only the public browser variables on Netlify and run a real Netlify build plus remote smoke tests.
+
+
+## 14 December 2026 — older site's failed build identified
+
+The connected team contains two distinct projects:
+
+| Project | Site ID | Status |
+|---|---|---|
+| `mindspool` | `c590f10a-8c9f-474a-aac3-8552b9220a8a` | New intended project; no deploy records, no site-scoped environment variables; team SSO enabled. |
+| `brain-drain-redit` | `642aee04-fef2-40c7-b731-633e33ee0d86` | Older project; latest inspected deploy failed during build. |
+
+The failed deploy on the older project is `6b1fd3862212aad9f69bc2a4`, created 14 December 2026. It attempted production branch `arena/7af7488e-brain-drain-redit` at commit `4a96ff11488b1368939a6622938b4720bd2d24ee`. Netlify's recorded failure is `Failed during stage 'building site': Build script returned non-zero exit code: 2`. No deploy URL or published version resulted.
+
+The deploy-detail tool did not return the full build log. The source at that exact commit shows that `build:netlify` calls `scripts/prepare-netlify-site.mjs`, which requires an HTTPS `VITE_API_BASE_URL` for cloud mode and checks the public Supabase browser settings. The older site's site-level environment-variable list was empty. This is a strong configuration mismatch, but without the full log it is not proven to be the only failure cause.
+
+The exact current `main` CI run #3835 passed lint, typecheck, tests, dependency audit, production build, Netlify-safe artifact preparation, browser E2E, PostgreSQL 17 concurrency, Docker smoke and disposable encrypted backup/restore. It used deliberately fake CI-only public origins and keys and did not deploy anything.
+
+**Deployment is deferred by the owner.** Keep both sites unchanged until the separate API origin, server-side Supabase configuration, shared Redis and live acceptance checks are complete.
