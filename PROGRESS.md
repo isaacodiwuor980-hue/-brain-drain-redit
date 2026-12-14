@@ -141,7 +141,7 @@ This checklist records verified repository work and remaining acceptance gates. 
 
 ## PR #56 snapshot retention follow-up (pending CI)
 
-- [x] Add forward-only migration `20261213180000_tsrg_snapshot_retention_v1.sql` after PR #54's snapshot schema.
+- [x] Add forward-only migration `20261213190100_tsrg_snapshot_retention_v1.sql` after PR #54's snapshot schema.
 - [x] Add an indexed expiry scan, `FOR UPDATE SKIP LOCKED`, bounded manual cleanup (1–5,000 rows), service-role-only execute grant, and opportunistic cleanup of up to 100 expired snapshots on each new snapshot insert.
 - [x] Add migration-chain tests for trigger cleanup, cascading snapshot-item deletion, and privilege/batch bounds.
 - [x] Execute PR #54 and PR #56 migrations together inside explicit rollback transactions on both connected Supabase projects; both schema variants accepted the SQL. No persistent changes retained.
