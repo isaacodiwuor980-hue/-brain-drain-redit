@@ -191,3 +191,21 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [x] Rebase PR #61 onto the PR #60 merge commit, repair its two migration-chain test expectations, and pass exact-head PR CI run #3816: lint, TypeScript, full unit/integration tests, dependency audit, production build, Netlify artifact, Chromium/Firefox/WebKit E2E, PostgreSQL 17 concurrency, Docker runtime smoke and encrypted disposable PostgreSQL backup/restore all passed. Staging deploy was skipped.
 - [x] Squash-merge PR #61 into `main` as `679389442c7b200826adb5686a8ff949f909e09f`.
 - [ ] Keep migration `20261214110000_retire_legacy_identity_bridge.sql` unapplied until a real encrypted primary backup is restored into an isolated target, primary/staging migration ledgers are independently reconciled, and external writers are ruled out. The connected read-only preflight was refreshed after rebase: both projects still have zero rows; public provisioner absent in both; private provisioner exists only in staging; no external relation dependencies. Rollback rehearsals did not persist schema changes.
+
+
+## 14 December 2026 — Netlify/GitHub live-state verification
+
+- [x] Create the Netlify project `mindspool` (site ID `c590f10a-8c9f-474a-aac3-8552b9220a8a`) in the connected team; retain team SSO protection.
+- [x] Merge PR #64 adding `.netlify/` to `.gitignore` as `6908833e32890e4b56d262db18427dfd6434c7f7`; exact-head CI run #3835 passed.
+- [x] Verify current Netlify project state: no published deploy, zero site environment variables and no deployment history.
+- [x] Verify the Netlify helper only returns a CLI command for execution in the owner's checkout; it does not perform a remote deployment.
+- [ ] Connect/verify the repository's Git-based Netlify build configuration and set reviewed public build variables only after a real Express API origin is available.
+- [ ] Deploy the Express API to a verified Node host with server-only Supabase service-role credentials and shared Redis; verify HTTPS `/api/healthz` and `/api/ready`.
+- [ ] Run remote signed-JWT two-account API acceptance before enabling any shared cloud features.
+- [ ] Switch the GitHub repository default branch from `arena/7af7488e-brain-drain-redit` to `main` in repository Settings; current connected GitHub tools cannot perform this repository-settings write.
+- [ ] Resolve primary Supabase development branch `MIGRATIONS_FAILED` using the actual failure detail; historical log query returned no retained postgres log rows for the branch creation window, so do not reset/rebase/merge without the failure evidence.
+- [ ] Complete real primary backup/isolated restore (including Auth and Storage object bytes), reconcile primary/staging ledgers independently, and close the `supabase_admin` default-ACL gap before applying the pending ACL and identity-cleanup migrations.
+- [ ] Enable leaked-password protection in Supabase Auth settings and re-run security checks.
+- [ ] Keep the 26 server feature flags off until live authorization, migration and deployment acceptance is complete.
+
+**Release decision remains NOT PRODUCTION-READY.** The connected Netlify project exists but has not received a deploy; repository CI success does not substitute for API hosting, Redis readiness, live Supabase acceptance or recovery proof.
