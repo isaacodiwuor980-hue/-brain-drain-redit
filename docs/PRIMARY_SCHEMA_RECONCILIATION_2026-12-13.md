@@ -154,3 +154,29 @@ The schema mismatch is still material. Primary has 38 tables versus staging's 58
 PR #56 added bounded service-role snapshot retention in merge commit `43b02d503e3a184d4a15e4a3bf486876793cec27`. Its unit/migration-chain tests, PostgreSQL concurrency, Docker, browser and encrypted disposable PostgreSQL restore CI passed. That CI restore is not an actual primary backup/restore; the migration was not applied to primary or staging.
 
 **Release status remains NOT READY.** No live flag was enabled, no production/staging migration was applied by this checkpoint, and no data rows were changed during this read-only re-check. Complete the forward-only migration design, actual primary/Auth/Storage backup and restore, PostgREST JWT two-account acceptance, moderator decision workflow, live snapshot integration and real deployment verification before enabling any shared or TSRG feature.
+
+## 14 December 2026 — post-PR #60 live ACL verification
+
+This addendum supersedes the 13 December grant summary above for the current live catalog. It records read-only catalog results after PR #60 was merged into the repository but before its SQL migration was applied to either connected project.
+
+| Live catalog check | Primary | Staging |
+|---|---:|---:|
+| Public base tables | 38 | 58 |
+| Applied migration records | 23 | 75 |
+| Public base tables with effective anon SELECT | 29 | 0 |
+| Public base tables with effective authenticated SELECT | 29 | 0 |
+| Public views with effective anon/authenticated SELECT | 1 | 0 |
+| Named server feature flags | 26 | 26 |
+| Named server feature flags enabled | 0 | 0 |
+
+On primary, each of the 29 browser-readable base tables is owned by postgres and has explicit object ACL entries granting the anon and authenticated roles broad table privileges. RLS is enabled on all 29 base tables. The only public view is `posts_with_counts`; it also has browser SELECT grants, but its `security_invoker=true` option is set, so the view evaluates underlying table permissions and RLS as the invoking role rather than bypassing them as the owner.
+
+RLS policy inspection confirms that a direct table grant does not by itself imply that all rows are readable. For example, `posts` has no SELECT policy and `profiles` has no SELECT policy in this catalog snapshot; both therefore deny ordinary RLS-based SELECT despite the object ACL. Other tables intentionally permit public reads under scoped policies, such as public topics, public pathways, public score summaries, published skills/habits, public brains and public check-ins. Private data policies remain owner/member-scoped. No table rows or content were queried for this addendum.
+
+The primary ACL migration `20261214080000_api_only_public_schema_access_reassertion` is present in source on main but absent from both connected migration ledgers. Therefore the primary grants above are still live. The staging catalog returned no public relation with effective anon/authenticated SELECT in the same check. Do not confuse the rollback-only rehearsal of the migration with a durable connected change.
+
+The current browser application data client is the same-origin API client; repository search found no browser `supabase.from(...)` table queries or Supabase Realtime channel subscriptions. The API uses a server-only service-role Supabase client. The ACL migration is intended to keep that server route while removing direct browser table access; it preserves public-schema USAGE for PostgREST/Supabase services. Signed-JWT/PostgREST compatibility still requires real account-based acceptance before applying the migration.
+
+The primary branch still reports `MIGRATIONS_FAILED`; primary and staging migration histories remain different. The primary Auth advisor still reports leaked-password protection disabled, and nine multiple-permissive-policy performance warnings remain. Staging's Auth/security/performance/health warning result was clear in the latest advisor query.
+
+**Current decision:** PR #60 and PR #61 are merged source changes only. Neither the ACL reassertion nor the identity-bridge cleanup migration has been applied to primary or staging. Do not apply either until an actual encrypted primary/Auth/Storage backup has been restored in isolation, the default-ACL ownership residual is addressed, and the independent migration-ledger and signed-JWT authorization gates pass.
