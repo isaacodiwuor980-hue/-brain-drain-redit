@@ -60,7 +60,7 @@ See [`.env.example`](.env.example) for the full list with descriptions. Key vari
 - `VITE_SUPABASE_URL` + `VITE_SUPABASE_PUBLISHABLE_KEY` — browser authentication
 - `CORS_ORIGIN` — comma-separated allowed origins
 - `MAINTENANCE_MODE` — `true` returns 503 on all routes except health
-- `REDIS_URL` — required in production; all API instances must use the same shared Redis endpoint for atomic, distributed rate limits. Missing/unreachable Redis fails closed with 503; in-memory fallback is development-only. `/api/healthz` is liveness and `/api/ready` checks Redis plus cloud dependencies. Authentication is Supabase Auth (Google OAuth + email/password + PKCE recovery). Configure the Supabase Auth providers and redirect allow-list before enabling sign-in. Firebase is not part of the active app authentication or data path.
+- `REDIS_URL` — required in production; all API instances must use the same shared Redis endpoint for atomic, distributed rate limits. Missing/unreachable Redis fails closed with 503; in-memory fallback is development-only. `/api/healthz` is liveness and `/api/ready` checks Redis plus cloud dependencies. Authentication is Supabase Auth (Google OAuth + email/password + PKCE recovery). Configure the Supabase Auth providers and redirect allow-list before enabling sign-in. Supabase Auth is the sole active application identity provider; the verified Supabase UUID is canonical.
 
 ## Architecture
 
