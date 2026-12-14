@@ -85,11 +85,11 @@ describe("retired secondary identity bridge cleanup", () => {
         .toEqual([{ legacy_subject: "legacy-subject-alice", supabase_uid: uid }]);
       expect((await db.query(`
         SELECT
-          to_regprocedure('public.provision_firebase_identity(text)') AS public_fn,
-          to_regprocedure('private.provision_firebase_identity(text)') AS private_fn
+          to_regprocedure('public.provision_firebase_identity(text)') IS NOT NULL AS public_fn_exists,
+          to_regprocedure('private.provision_firebase_identity(text)') IS NOT NULL AS private_fn_exists
       `)).rows[0]).toEqual({
-        public_fn: "public.provision_firebase_identity(text)",
-        private_fn: "private.provision_firebase_identity(text)",
+        public_fn_exists: true,
+        private_fn_exists: true,
       });
     } finally {
       await db.close();
