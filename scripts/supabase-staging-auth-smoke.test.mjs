@@ -112,6 +112,10 @@ describe("staging Supabase Auth smoke", () => {
         return new Response(null, { status: 204 });
       }
       if (url.pathname === "/rest/v1/profiles" && method === "GET") {
+        const token = (init.headers?.Authorization ?? "").replace(/^Bearer\s+/, "");
+        if (tokens.has(token)) {
+          return jsonResponse({ code: "42501", message: "permission denied for schema public" }, 403);
+        }
         const id = url.searchParams.get("id")?.replace(/^eq\./, "");
         return jsonResponse(id && profiles.has(id) ? [{ id }] : []);
       }
@@ -154,6 +158,7 @@ describe("staging Supabase Auth smoke", () => {
       expect(allLogs).not.toContain(credentials.password);
     }
     expect(allLogs).not.toContain("access-");
+    expect(allLogs).toContain("signed browser sessions are denied direct PostgREST profile access");
     expect(allLogs).toContain("cross-account identity override is rejected");
     expect(allLogs).toContain("global refresh-token sessions were revoked");
     const foreignProfileRead = requests.find(({ url, init }) =>
