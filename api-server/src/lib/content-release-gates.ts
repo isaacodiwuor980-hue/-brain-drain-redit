@@ -8,6 +8,7 @@
  */
 export const CONTENT_RELEASE_GATES = Object.freeze({
   postModerationOperations: false,
+  tsrgCandidateSnapshots: false,
   sharedPosts: false,
   sharedHabits: false,
   sharedMessaging: false,
