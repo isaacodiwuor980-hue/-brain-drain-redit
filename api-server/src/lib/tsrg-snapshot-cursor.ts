@@ -6,14 +6,19 @@ const MIN_SECRET_BYTES = 32;
 const MAX_TOKEN_LENGTH = 2_048;
 const MAX_SNAPSHOT_ITEMS = 200;
 const MAX_SNAPSHOT_TTL_SECONDS = 15 * 60;
+const VIEWER_BINDING_DOMAIN = "mindspool:tsrg-snapshot-viewer:v1\\0";
 
-export interface TsrgSnapshotCursorPayload {
-  v: 1;
-  viewerId: string;
+export interface TsrgSnapshotCursorInput {
   snapshotId: string;
   afterPosition: number;
   /** Unix seconds, matching the snapshot's database expiry. */
   expiresAt: number;
+}
+
+export interface TsrgSnapshotCursorPayload extends TsrgSnapshotCursorInput {
+  v: 1;
+  /** Keyed, one-way viewer binding; never contains the raw Supabase user UUID. */
+  viewerBinding: string;
 }
 
 export class TsrgSnapshotCursorError extends Error {
@@ -30,18 +35,42 @@ function assertSecret(secret: string): Buffer {
   return Buffer.from(secret, "utf8");
 }
 
-function validatePayload(
-  value: unknown,
-  nowSeconds: number,
-): value is TsrgSnapshotCursorPayload {
+function makeViewerBinding(secret: Buffer, viewerId: string): Buffer {
+  return createHmac("sha256", secret)
+    .update(VIEWER_BINDING_DOMAIN, "utf8")
+    .update(viewerId.toLowerCase(), "utf8")
+    .digest();
+}
+
+function validateInput(value: unknown, nowSeconds: number): value is TsrgSnapshotCursorInput {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const input = value as Record<string, unknown>;
+  const keys = Object.keys(input).sort();
+  const expected = ["afterPosition", "expiresAt", "snapshotId"];
+  if (keys.length !== expected.length || keys.some((key, index) => key !== expected[index])) return false;
+
+  return typeof input.snapshotId === "string" && UUID_PATTERN.test(input.snapshotId) &&
+    typeof input.afterPosition === "number" &&
+    Number.isSafeInteger(input.afterPosition) &&
+    input.afterPosition >= -1 &&
+    input.afterPosition < MAX_SNAPSHOT_ITEMS &&
+    typeof input.expiresAt === "number" &&
+    Number.isSafeInteger(input.expiresAt) &&
+    input.expiresAt > nowSeconds &&
+    input.expiresAt <= nowSeconds + MAX_SNAPSHOT_TTL_SECONDS;
+}
+
+function validatePayload(value: unknown, nowSeconds: number): value is TsrgSnapshotCursorPayload {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const payload = value as Record<string, unknown>;
   const keys = Object.keys(payload).sort();
-  const expected = ["afterPosition", "expiresAt", "snapshotId", "v", "viewerId"];
+  const expected = ["afterPosition", "expiresAt", "snapshotId", "v", "viewerBinding"];
   if (keys.length !== expected.length || keys.some((key, index) => key !== expected[index])) return false;
 
   return payload.v === 1 &&
-    typeof payload.viewerId === "string" && UUID_PATTERN.test(payload.viewerId) &&
+    typeof payload.viewerBinding === "string" &&
+    BASE64URL_PATTERN.test(payload.viewerBinding) &&
+    payload.viewerBinding.length === 43 &&
     typeof payload.snapshotId === "string" && UUID_PATTERN.test(payload.snapshotId) &&
     typeof payload.afterPosition === "number" &&
     Number.isSafeInteger(payload.afterPosition) &&
@@ -56,21 +85,36 @@ function validatePayload(
 /**
  * Sign a viewer-bound cursor for one immutable server-side TSRG snapshot.
  *
- * The token contains only the snapshot UUID, position, viewer UUID and expiry.
- * It never contains candidate IDs, post bodies, vote aggregates or ranking scores.
- * The Supabase page RPC must still re-check current access for every item.
+ * The payload contains only the snapshot UUID, scan position, expiry, version
+ * and a keyed viewer binding. It never exposes the viewer UUID, candidate IDs,
+ * post bodies, vote aggregates or ranking scores. The page RPC must still
+ * re-check current access for every item.
  */
 export function signTsrgSnapshotCursor(
-  payload: TsrgSnapshotCursorPayload,
+  input: TsrgSnapshotCursorInput,
   secret: string,
+  viewerId: string,
   nowMs = Date.now(),
 ): string {
   const secretBytes = assertSecret(secret);
   const nowSeconds = Math.floor(nowMs / 1000);
-  if (!Number.isFinite(nowMs) || nowMs < 0 || !validatePayload(payload, nowSeconds)) {
+  if (
+    !Number.isFinite(nowMs) ||
+    nowMs < 0 ||
+    typeof viewerId !== "string" ||
+    !UUID_PATTERN.test(viewerId) ||
+    !validateInput(input, nowSeconds)
+  ) {
     throw new TsrgSnapshotCursorError();
   }
 
+  const payload: TsrgSnapshotCursorPayload = {
+    v: 1,
+    viewerBinding: makeViewerBinding(secretBytes, viewerId).toString("base64url"),
+    snapshotId: input.snapshotId,
+    afterPosition: input.afterPosition,
+    expiresAt: input.expiresAt,
+  };
   const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
   const signature = createHmac("sha256", secretBytes).update(encoded).digest("base64url");
   return `${encoded}.${signature}`;
@@ -79,6 +123,7 @@ export function signTsrgSnapshotCursor(
 /**
  * Verify signature, strict payload shape, expiry and authenticated viewer.
  * Call only after Supabase Auth middleware has verified the current bearer token.
+ * Derive the real viewer UUID from auth again for the DB RPC, never from the cursor.
  */
 export function verifyTsrgSnapshotCursor(
   token: string,
@@ -127,9 +172,16 @@ export function verifyTsrgSnapshotCursor(
   }
 
   const nowSeconds = Math.floor(nowMs / 1000);
+  if (!validatePayload(parsed, nowSeconds)) {
+    throw new TsrgSnapshotCursorError();
+  }
+
+  const suppliedBinding = Buffer.from(parsed.viewerBinding, "base64url");
+  const expectedBinding = makeViewerBinding(secretBytes, expectedViewerId);
   if (
-    !validatePayload(parsed, nowSeconds) ||
-    parsed.viewerId.toLowerCase() !== expectedViewerId.toLowerCase()
+    suppliedBinding.toString("base64url") !== parsed.viewerBinding ||
+    suppliedBinding.length !== expectedBinding.length ||
+    !timingSafeEqual(suppliedBinding, expectedBinding)
   ) {
     throw new TsrgSnapshotCursorError();
   }
