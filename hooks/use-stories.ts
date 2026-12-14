@@ -24,6 +24,7 @@ export function useStories(ownerId?: string) {
   const [state, setState] = useState<StoryState>({ ownerId: activeOwner, items: [] });
   const [isLoading, setIsLoading] = useState(Boolean(activeOwner));
   const [storiesError, setStoriesError] = useState<string | null>(null);
+  const [nextLocalExpiryAt, setNextLocalExpiryAt] = useState<number | null>(null);
   const ownerRef = useRef<string | null>(activeOwner);
 
   useEffect(() => {
@@ -44,6 +45,7 @@ export function useStories(ownerId?: string) {
       try {
         localStories = await idb.getAll<Story>("stories");
         const expiredIds = expiredStoryIds(localStories, now);
+        let cleanupRetryAt: number | null = null;
         if (expiredIds.length > 0) {
           try {
             // Story media is stored inside these local records as data URLs.
@@ -51,11 +53,29 @@ export function useStories(ownerId?: string) {
             // also releases the associated IndexedDB storage.
             await idb.deleteAll("stories", expiredIds);
           } catch (error) {
-            // Cleanup failure must not hide still-valid Stories from the owner.
+            // Keep valid Stories visible, but retry cleanup while this hook
+            // remains mounted so expired media is not retained indefinitely.
+            cleanupRetryAt = now + 60_000;
             console.warn("Could not purge expired local Stories", error);
           }
         }
+
+        // Schedule cleanup from the entire local store, not the visible
+        // account-filtered list. This also cleans abandoned rows while signed
+        // out or while a different account has no visible Stories.
+        const nearestLocalExpiry = localStories.reduce((nearest, story) => {
+          const expiresAt = story?.expiresAt;
+          return Number.isFinite(expiresAt) && expiresAt > now
+            ? Math.min(nearest, expiresAt)
+            : nearest;
+        }, Number.POSITIVE_INFINITY);
+        const nextCleanupAt = Math.min(
+          nearestLocalExpiry,
+          cleanupRetryAt ?? Number.POSITIVE_INFINITY,
+        );
+        setNextLocalExpiryAt(Number.isFinite(nextCleanupAt) ? nextCleanupAt : null);
       } catch (error) {
+        setNextLocalExpiryAt(null);
         // The API remains usable when local storage is unavailable. In local
         // mode the outer handler reports the genuine persistence failure.
         if (sharedStoriesEnabled) {
@@ -100,11 +120,15 @@ export function useStories(ownerId?: string) {
     // Expire and purge media even when the Home feed stays open for the full
     // 24-hour Story window. Recompute after every feed update so the timer
     // always targets the nearest remaining Story expiry.
-    const nextExpiryAt = stories.reduce(
+    const nextVisibleExpiryAt = stories.reduce(
       (nearest, story) => Number.isFinite(story.expiresAt)
         ? Math.min(nearest, story.expiresAt)
         : nearest,
       Number.POSITIVE_INFINITY,
+    );
+    const nextExpiryAt = Math.min(
+      nextLocalExpiryAt ?? Number.POSITIVE_INFINITY,
+      nextVisibleExpiryAt,
     );
     if (!Number.isFinite(nextExpiryAt)) return;
 
@@ -117,7 +141,7 @@ export function useStories(ownerId?: string) {
     }, delay);
 
     return () => clearTimeout(timer);
-  }, [stories, loadStories]);
+  }, [stories, nextLocalExpiryAt, loadStories]);
 
   useEffect(() => {
     // The callback awaits the active persistence source before committing state.
