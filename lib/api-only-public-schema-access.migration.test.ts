@@ -100,8 +100,8 @@ describe("API-only public schema access reassertion", () => {
         has_sequence_privilege('anon', 'public.future_records_seq', 'USAGE,SELECT,UPDATE') AS anon_sequence,
         has_sequence_privilege('authenticated', 'public.future_records_seq', 'USAGE,SELECT,UPDATE') AS authenticated_sequence,
         has_sequence_privilege('service_role', 'public.future_records_seq', 'USAGE,SELECT') AS service_sequence,
-        has_function_privilege('anon', 'public.future_records_rpc()', 'EXECUTE') AS anon_rpc,
-        has_function_privilege('authenticated', 'public.future_records_rpc()', 'EXECUTE') AS authenticated_rpc,
+        has_schema_privilege('anon', 'public', 'USAGE') AS anon_schema,
+        has_schema_privilege('authenticated', 'public', 'USAGE') AS authenticated_schema,
         has_function_privilege('service_role', 'public.future_records_rpc()', 'EXECUTE') AS service_rpc
     `);
     expect(result.rows).toEqual([{
@@ -111,8 +111,8 @@ describe("API-only public schema access reassertion", () => {
       anon_sequence: false,
       authenticated_sequence: false,
       service_sequence: true,
-      anon_rpc: false,
-      authenticated_rpc: false,
+      anon_schema: false,
+      authenticated_schema: false,
       service_rpc: true,
     }]);
   });
