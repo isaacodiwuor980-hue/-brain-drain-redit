@@ -221,12 +221,6 @@ async function setupDatabase(): Promise<void> {
     );
   }
 
-  // All fixtures except the pending-moderation case start visible.
-  await pool.query(
-    "UPDATE public.post_moderation_state SET status='visible' WHERE post_id <> $1",
-    [pendingPostId],
-  );
-
   // The audience migration is source-only and is applied only to this empty
   // disposable PostgreSQL database. Neither connected Supabase project is used.
   await pool.query(await readFile(
@@ -237,6 +231,12 @@ async function setupDatabase(): Promise<void> {
     "supabase/migrations/20261213190100_tsrg_snapshot_retention_v1.sql",
     "utf8",
   ));
+
+  // All fixtures except the pending-moderation case start visible.
+  await pool.query(
+    "UPDATE public.post_moderation_state SET status='visible' WHERE post_id <> $1",
+    [pendingPostId],
+  );
 
   await pool.query(
     "UPDATE public.posts SET visibility='public' WHERE id = ANY($1::text[])",
