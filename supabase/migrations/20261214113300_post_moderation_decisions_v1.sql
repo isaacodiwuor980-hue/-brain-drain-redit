@@ -45,7 +45,7 @@ BEGIN
   IF p_post_id IS NULL OR p_post_id !~ '^[A-Za-z0-9_-]{1,120}$'
      OR p_moderator_id IS NULL
      OR p_request_id IS NULL
-     OR p_status NOT IN ('visible', 'hidden', 'deleted')
+     OR p_status IS NULL OR p_status NOT IN ('visible', 'hidden', 'deleted')
      OR p_reason_code IS NULL OR p_reason_code !~ '^[a-z][a-z0-9_]{0,79}$' THEN
     RAISE EXCEPTION 'invalid moderator decision' USING ERRCODE = '22023';
   END IF;
