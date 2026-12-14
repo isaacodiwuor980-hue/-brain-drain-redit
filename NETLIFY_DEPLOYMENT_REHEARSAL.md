@@ -50,3 +50,19 @@ A repository Netlify static-site build path has now been added on the release br
 - No production build has been published to the user's Netlify site, no Express API has been deployed to a verified host, and no remote `/api/ready` or authenticated end-to-end smoke has been completed.
 
 **Deployment status: NOT DEPLOYED.** Do not point Netlify at the current placeholder artifact or call CI artifact upload a production deployment.
+
+
+## 14 December 2026 — connected Netlify verification update
+
+The Netlify connector is now available and the project was created in the authenticated team.
+
+- Project: `mindspool` (site ID `c590f10a-8c9f-474a-aac3-8552b9220a8a`).
+- Project dashboard: https://app.netlify.com/projects/mindspool
+- Site hostname: `mindspool.netlify.app`; team SSO protection is enabled.
+- The project has no published deploy and no site-scoped environment variables. The deploy history query returned zero deploys and the current published deploy is empty.
+- No verified API origin or shared Redis endpoint has been provided to this deployment. The static build cannot serve the Express API; `/api` and `/api/*` intentionally return JSON 404.
+- The Netlify deployment helper returns a CLI command for the owner to run in the checked-out repository; it does not itself publish the site. No production deployment has occurred.
+- PR #64 merged the `.netlify/` ignore rule as `6908833e32890e4b56d262db18427dfd6434c7f7`; exact-head CI run #3835 passed.
+- The GitHub repository is still configured with `arena/7af7488e-brain-drain-redit` as its default branch. The connected GitHub tools expose repository reads and code/PR operations but not the repository-settings write needed to change that setting.
+
+**Current deployment decision: NOT DEPLOYED.** Do not publish the CI placeholder artifact or point the app at a fabricated API URL. First deploy and verify the Express API with Supabase and shared Redis, then configure only the public browser variables on Netlify and run a real Netlify build plus remote smoke tests.
