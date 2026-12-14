@@ -27,6 +27,7 @@ Thumbs.db
 *.swp
 
 # Tooling output
+.netlify/
 .cache/
 coverage/
 screenshots/
