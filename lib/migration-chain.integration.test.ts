@@ -214,6 +214,7 @@ describe("complete local migration chain (no vector)", () => {
       expect(await candidateIds(null)).toEqual(["public-visible-2-check", "public-visible-check"]);
       expect(await candidateIds(secondUser)).toEqual(["public-visible-2-check", "public-visible-check"]);
 
+      await db.query("ALTER TABLE public.tsrg_feed_snapshots DISABLE TRIGGER trg_cleanup_expired_tsrg_snapshots_v1");
       const requestId = "33333333-aaaa-4bbb-8ccc-333333333333";
       const snapshotItems = JSON.stringify([
         { position: 0, post_id: "public-visible-2-check", bucket: "top" },
@@ -252,6 +253,22 @@ describe("complete local migration chain (no vector)", () => {
       expect(secondPage.nextPosition).toBe(1);
       expect(secondPage.hasMore).toBe(false);
       await expect(readSnapshot(legacyOwner)).rejects.toThrow();
+      await db.query("ALTER TABLE public.tsrg_feed_snapshots ENABLE TRIGGER trg_cleanup_expired_tsrg_snapshots_v1");
+
+      expect((await db.query(
+        "SELECT has_function_privilege('anon', 'public.cleanup_expired_tsrg_feed_snapshots_v1(integer)', 'EXECUTE') AS anon_can_cleanup, has_function_privilege('service_role', 'public.cleanup_expired_tsrg_feed_snapshots_v1(integer)', 'EXECUTE') AS service_can_cleanup",
+      )).rows).toEqual([{ anon_can_cleanup: false, service_can_cleanup: true }]);
+      expect((await db.query(
+        "SELECT tgname FROM pg_trigger WHERE tgname='trg_cleanup_expired_tsrg_snapshots_v1' AND tgenabled='O' AND NOT tgisinternal",
+      )).rows).toEqual([{ tgname: "trg_cleanup_expired_tsrg_snapshots_v1" }]);
+      expect((await db.query(
+        "SELECT indexname FROM pg_indexes WHERE schemaname='public' AND indexname='idx_tsrg_feed_snapshots_expiry_v1'",
+      )).rows).toEqual([{ indexname: "idx_tsrg_feed_snapshots_expiry_v1" }]);
+      const cleanupDefinition = await db.query(
+        "SELECT pg_get_functiondef('public.cleanup_expired_tsrg_feed_snapshots_v1(integer)'::regprocedure) AS definition",
+      );
+      expect(cleanupDefinition.rows[0].definition).toContain("SKIP LOCKED");
+      expect(cleanupDefinition.rows[0].definition).toContain("between 1 and 5000");
 
       // Existing private draft remains visible to its owner, never to another account.
       expect(await candidateIds(legacyOwner)).toContain("legacy-private-check");

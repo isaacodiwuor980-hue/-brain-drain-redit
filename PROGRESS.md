@@ -51,7 +51,8 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [x] Run synthetic two-account SQL authorization acceptance in rollback transactions on both connected Supabase projects: private/public/Circle, pending moderation, guest access, Circle membership revocation in an existing snapshot, both block directions, banned/deleted accounts, candidate filtering and snapshot revalidation all passed. No users/schema/migration rows were retained.
 - [ ] Run real signed-JWT/PostgREST two-account acceptance; apply the migration only after primary/staging ledger reconciliation and a real connected primary backup/isolated restore.
 - [ ] Implement a trusted moderation decision workflow; all new posts are pending until an authorized decision makes them visible.
-- [ ] Add bounded snapshot cleanup/retention and adversarial concurrent create/read tests on PostgreSQL.
+- [x] Add bounded snapshot cleanup/retention through an indexed, service-role-only cleanup RPC and opportunistic post-insert trigger (PR #56; migration is not applied).
+- [ ] Add adversarial concurrent snapshot create/read tests on PostgreSQL.
 - [ ] Build independent exposure telemetry before claiming the 10% Fairness pool is functional; build a measured velocity source before claiming Rising is functional.
 - [ ] Keep shared feed, live TSRG, audience selection, Circle publishing and reputation-based ranking disabled until all connected-service and deployment gates pass.
 
@@ -126,7 +127,7 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [ ] Do not apply the PR #54 migration yet. Primary/staging migration histories and Stories/Circle schema remain divergent; a real connected primary backup/restore and signed-JWT/PostgREST acceptance are still required.
 - [ ] Keep all shared-content, live TSRG, weighted-vote, binary-comment-vote, shared Stories and Brain collaboration flags disabled. Both connected projects still report these flags false; the PR #54 migration is absent from both migration ledgers.
 - [ ] Wire persistent snapshots into the live `/feed` route only after measured candidate pools and authorization tests are complete. The current 70/15/10/5 allocator is a pure primitive; Rising/Fairness/Discovery are not yet measured live pools.
-- [ ] Implement the authorized moderation decision workflow, bounded snapshot cleanup, exposure telemetry, Stories storage reconciliation and Brain collaboration schema deployment before enabling their features.
+- [ ] Implement the authorized moderation decision workflow, exposure telemetry, Stories storage reconciliation and Brain collaboration schema deployment before enabling their features.
 - [ ] GitHub still reports `arena/7af7488e-brain-drain-redit` as repository default. All current integration PRs target `main`; changing the repository default branch remains a GitHub Settings action unavailable through the connected repository tools.
 
 
@@ -136,3 +137,12 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [x] Rename the live-v1 weighted-agreement output from the misleading `quality` label to `supportSignal`; keep the numeric ranking formula unchanged and assert the neutral no-vote baseline.
 - [x] Document that weighted agreement is support/stance only, not evidence quality, domain expertise or truth confidence. The feed route consumes ranked IDs only; the internal support signal is not returned as a client-facing quality claim.
 - [x] Exact-head CI run #3689 passed lint, TypeScript, tests, zero-vulnerability audit, production build, Netlify-safe artifact, encrypted disposable backup/restore, PostgreSQL 17 voting concurrency, Docker runtime smoke and Chromium/Firefox/WebKit E2E.
+
+
+## PR #56 snapshot retention follow-up (pending CI)
+
+- [x] Add forward-only migration `20261213190100_tsrg_snapshot_retention_v1.sql` after PR #54's snapshot schema.
+- [x] Add an indexed expiry scan, `FOR UPDATE SKIP LOCKED`, bounded manual cleanup (1–5,000 rows), service-role-only execute grant, and opportunistic cleanup of up to 100 expired snapshots on each new snapshot insert.
+- [x] Add migration-chain tests for trigger cleanup, cascading snapshot-item deletion, and privilege/batch bounds.
+- [x] Execute PR #54 and PR #56 migrations together inside explicit rollback transactions on both connected Supabase projects; both schema variants accepted the SQL. No persistent changes retained.
+- [ ] Await exact-head CI and merge PR #56 only after all jobs pass. This does not apply the migration or turn on feed flags.
