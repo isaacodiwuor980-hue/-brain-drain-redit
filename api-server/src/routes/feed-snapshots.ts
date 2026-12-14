@@ -59,6 +59,14 @@ function errorCode(error: unknown): string {
   if (!error || typeof error !== "object") return "";
   const record = error as { code?: unknown; body?: unknown };
   if (typeof record.code === "string") return record.code;
+  if (typeof record.body === "string") {
+    try {
+      const body = JSON.parse(record.body) as { code?: unknown };
+      return typeof body.code === "string" ? body.code : "";
+    } catch {
+      return "";
+    }
+  }
   if (record.body && typeof record.body === "object" && "code" in record.body) {
     const code = (record.body as { code?: unknown }).code;
     return typeof code === "string" ? code : "";
@@ -66,9 +74,14 @@ function errorCode(error: unknown): string {
   return "";
 }
 
-function failClosed(_req: Request, res: Response, next: NextFunction): void {
+function noStore(_req: Request, res: Response, next: NextFunction): void {
+  // Set before authentication so even 401/403 responses are never cacheable.
   res.setHeader("Cache-Control", "private, no-store");
   res.setHeader("Vary", "Authorization");
+  next();
+}
+
+function failClosed(_req: Request, res: Response, next: NextFunction): void {
   if (!CONTENT_RELEASE_GATES.tsrgCandidateSnapshots || !config.features.tsrgSnapshotCandidatesEnabled) {
     res.status(404).json({ error: "Persisted candidate snapshots are disabled", code: "FEATURE_DISABLED" });
     return;
@@ -86,6 +99,7 @@ function failClosed(_req: Request, res: Response, next: NextFunction): void {
 
 router.post(
   "/feed/snapshots/candidates-v1",
+  noStore,
   requireAuth,
   failClosed,
   async (req, res) => {
