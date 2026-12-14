@@ -28,7 +28,7 @@ REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public
 
 -- Table-level REVOKE does not remove independently granted column privileges.
 -- Revoke them explicitly so no column ACL remains as a future foot-gun.
-DO $
+DO $acl$
 DECLARE
   target record;
 BEGIN
@@ -54,7 +54,7 @@ BEGIN
     );
   END LOOP;
 END
-$;
+$acl$;
 
 REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public
   FROM PUBLIC, anon, authenticated;
