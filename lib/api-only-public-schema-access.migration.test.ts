@@ -10,10 +10,14 @@ beforeAll(async () => {
     CREATE ROLE anon;
     CREATE ROLE authenticated;
     CREATE ROLE service_role BYPASSRLS;
+    CREATE ROLE authenticator NOINHERIT;
+    CREATE ROLE supabase_realtime_admin;
     CREATE SCHEMA auth;
     CREATE SCHEMA storage;
+    CREATE SCHEMA realtime;
     GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
     GRANT USAGE ON SCHEMA storage TO anon, authenticated, service_role;
+    GRANT USAGE ON SCHEMA realtime TO supabase_realtime_admin;
 
     CREATE TABLE public.existing_records(id bigint PRIMARY KEY);
     CREATE TABLE public.column_only_records(id bigint PRIMARY KEY);
@@ -47,6 +51,7 @@ describe("API-only public object ACL reassertion", () => {
         has_schema_privilege('anon', 'public', 'USAGE') AS anon_schema,
         has_schema_privilege('authenticated', 'public', 'USAGE') AS authenticated_schema,
         has_schema_privilege('service_role', 'public', 'USAGE') AS service_schema,
+        has_schema_privilege('authenticator', 'public', 'USAGE') AS authenticator_schema,
         has_table_privilege('anon', 'public.existing_records', 'SELECT,INSERT,UPDATE,DELETE') AS anon_table,
         has_table_privilege('authenticated', 'public.existing_records', 'SELECT,INSERT,UPDATE,DELETE') AS authenticated_table,
         has_table_privilege('service_role', 'public.existing_records', 'SELECT,INSERT,UPDATE,DELETE') AS service_table,
@@ -64,6 +69,7 @@ describe("API-only public object ACL reassertion", () => {
       anon_schema: true,
       authenticated_schema: true,
       service_schema: true,
+      authenticator_schema: true,
       anon_table: false,
       authenticated_table: false,
       service_table: true,
@@ -87,7 +93,8 @@ describe("API-only public object ACL reassertion", () => {
         has_schema_privilege('service_role', 'auth', 'USAGE') AS service_auth_schema,
         has_schema_privilege('anon', 'storage', 'USAGE') AS anon_storage_schema,
         has_schema_privilege('authenticated', 'storage', 'USAGE') AS authenticated_storage_schema,
-        has_schema_privilege('service_role', 'storage', 'USAGE') AS service_storage_schema
+        has_schema_privilege('service_role', 'storage', 'USAGE') AS service_storage_schema,
+        has_schema_privilege('supabase_realtime_admin', 'realtime', 'USAGE') AS realtime_admin_schema
     `);
     expect(result.rows).toEqual([{
       anon_auth_schema: true,
@@ -96,6 +103,7 @@ describe("API-only public object ACL reassertion", () => {
       anon_storage_schema: true,
       authenticated_storage_schema: true,
       service_storage_schema: true,
+      realtime_admin_schema: true,
     }]);
   });
 
