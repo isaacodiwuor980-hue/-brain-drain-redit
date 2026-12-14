@@ -10,6 +10,10 @@ beforeAll(async () => {
     CREATE ROLE anon;
     CREATE ROLE authenticated;
     CREATE ROLE service_role BYPASSRLS;
+    CREATE SCHEMA auth;
+    CREATE SCHEMA storage;
+    GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
+    GRANT USAGE ON SCHEMA storage TO anon, authenticated, service_role;
     CREATE TABLE public.existing_records(id bigint PRIMARY KEY);
     CREATE SEQUENCE public.existing_records_seq;
     CREATE FUNCTION public.existing_rpc() RETURNS integer
@@ -70,8 +74,8 @@ describe("API-only public schema access reassertion", () => {
       anon_rpc: true,
       authenticated_rpc: true,
       service_rpc: true,
-      anon_auth_schema: false,
-      service_auth_schema: false,
+      anon_auth_schema: true,
+      service_auth_schema: true,
     }]);
   });
 
