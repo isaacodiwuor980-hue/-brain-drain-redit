@@ -169,6 +169,28 @@ async function apiRequest(fetchImpl, config, path, { token, method = "GET", body
   );
 }
 
+async function assertDirectPostgrestBlocked(fetchImpl, config, caller, targetUserId) {
+  const url = new URL("/rest/v1/profiles", config.supabaseUrl);
+  url.searchParams.set("select", "id");
+  url.searchParams.set("id", `eq.${targetUserId}`);
+  const result = await requestJson(
+    fetchImpl,
+    url,
+    {
+      method: "GET",
+      headers: {
+        apikey: config.publishableKey,
+        Authorization: `Bearer ${caller.accessToken}`,
+        Accept: "application/json",
+      },
+    },
+    `Reject direct PostgREST access for account ${caller.label}`,
+    [401, 403],
+  );
+  assert(result.body?.code === "42501",
+    `Direct PostgREST access for account ${caller.label} did not fail with PostgreSQL insufficient_privilege (42501).`);
+}
+
 async function cleanupDisposableUser(fetchImpl, config, account) {
   const failures = [];
   const profileUrl = new URL("/rest/v1/profiles", config.supabaseUrl);
@@ -302,6 +324,13 @@ export async function runStagingAuthSmoke({
       "Account A was able to select account B's profile through a query parameter.");
     const originalBDisplayName = profileB.body.profile.displayName;
 
+    // Authenticated browser tokens must not bypass the same-origin API and
+    // read another user's rows through PostgREST. Verify both directions.
+    await Promise.all([
+      assertDirectPostgrestBlocked(fetchImpl, config, accountA, accountB.id),
+      assertDirectPostgrestBlocked(fetchImpl, config, accountB, accountA.id),
+    ]);
+
     const changedName = `Staging Smoke A ${randomUUID().slice(0, 8)}`;
     const updatedA = await apiRequest(
       fetchImpl,
@@ -350,6 +379,7 @@ export async function runStagingAuthSmoke({
       [401],
     );
 
+    log("PASS: both signed browser sessions are denied direct PostgREST profile access (SQLSTATE 42501).");
     log("PASS: two independent Supabase sessions resolve to their own API UUIDs.");
     log("PASS: profile writes remain caller-owned; cross-account identity override is rejected.");
     log("PASS: missing, publishable and service-role credentials are not accepted as user sessions.");
