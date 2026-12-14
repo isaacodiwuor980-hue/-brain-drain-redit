@@ -291,6 +291,11 @@ jobs:
       url: ${{ vars.STAGING_BASE_URL }}
     timeout-minutes: 20
     steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
       - name: Trigger deployment
         id: deploy
         env:
@@ -330,3 +335,10 @@ jobs:
           echo "::error::Staging did not pass API + Supabase readiness within 10 minutes."
           if [ -f /tmp/readiness.json ]; then cat /tmp/readiness.json; fi
           exit 1
+      - name: Run real two-account Supabase Auth and API ownership acceptance
+        env:
+          STAGING_SUPABASE_URL: https://gscuwaoyipuujkbvdefr.supabase.co
+          STAGING_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.STAGING_SUPABASE_PUBLISHABLE_KEY }}
+          STAGING_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.STAGING_SUPABASE_SERVICE_ROLE_KEY }}
+          STAGING_API_BASE_URL: ${{ vars.STAGING_BASE_URL }}
+        run: node scripts/supabase-staging-auth-smoke.mjs
