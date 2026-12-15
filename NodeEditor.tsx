@@ -228,6 +228,7 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
   const makeNewNode = (type: "question" | "outcome"): Node => ({
     id: crypto.randomUUID(),
     brain_id: brainId,
+    ...((user?.uid ?? user?.id) ? { localOwnerId: user?.uid ?? user?.id } : {}),
     ...(branchId ? { branch_id: branchId } : {}),
     node_type: type,
     question_text: type === "question" ? "" : undefined,
