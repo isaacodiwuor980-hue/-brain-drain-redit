@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Search, Plus, Network, Share, Download, PlayCircle } from "lucide-react";
 import { collectLocalBrainExport } from "@/lib/brain-local-export";
+import { createLocalBrainBranchExport } from "@/lib/brain-local-branch-export";
 import { SampleBrainLibrary } from "@/components/ui/SampleBrainLibrary";
 import { useAuth } from "@/components/auth/AuthContext";
 
@@ -299,22 +300,36 @@ export function Dashboard() {
         onDelete={deleteBrain}
         onUpdated={refresh}
         onFork={(b) => { setIsDrawerOpen(false); openForkDialog(b); }}
-        onExport={(b) => {
+        onExport={(b, snapshot) => {
           if (!ownerId) {
             toast({ title: "Sign in first", description: "A local Brain export requires an account owner.", variant: "destructive" });
             return;
           }
-          if (!window.confirm("Export this account's local Brain? Cloud data and unowned legacy records are excluded.")) return;
+          if (!snapshot || snapshot.brainId !== b.id) {
+            toast({ title: "Select a local branch", description: "Open an owner-controlled local branch before exporting it.", variant: "destructive" });
+            return;
+          }
+          if (!window.confirm("Export only the selected local branch as an independent Brain? Other branches and cloud data are excluded.")) return;
           collectLocalBrainExport(b.id, ownerId).then(exportObj => {
-            const blob = new Blob([JSON.stringify(exportObj, null, 2)], { type: "application/json" });
+            const ownedNodes = new Set(exportObj.nodes.map((node) => node.id));
+            if (snapshot.nodes.some((node) => !ownedNodes.has(node.id))) {
+              throw new Error("The selected branch changed or contains a node that is not part of this account's local Brain.");
+            }
+            const portable = createLocalBrainBranchExport(
+              exportObj.brains[0],
+              snapshot.nodes,
+              ownerId,
+              snapshot.rootNodeId,
+            );
+            const blob = new Blob([JSON.stringify(portable, null, 2)], { type: "application/json" });
             const url = URL.createObjectURL(blob);
             const a = document.createElement("a");
             a.href = url;
-            a.download = `${(b.title || "brain").replace(/\s+/g, '-').toLowerCase()}-export.json`;
+            a.download = `${(b.title || "brain").replace(/\s+/g, '-').toLowerCase()}-${snapshot.branchId.replace(/[^a-zA-Z0-9_-]/g, "-")}-export.json`;
             a.click();
             URL.revokeObjectURL(url);
-          }).catch(() => {
-            toast({ title: "Export failed", description: "Could not read brain data.", variant: "destructive" });
+          }).catch((error) => {
+            toast({ title: "Export failed", description: error instanceof Error ? error.message : "Could not read the selected local branch.", variant: "destructive" });
           });
         }}
       />
