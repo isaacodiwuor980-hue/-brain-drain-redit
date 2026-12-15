@@ -24,22 +24,20 @@ interface SavedSettings {
   displayName: string;
   bio: string;
   notifications: boolean;
-  privateProfile: boolean;
 }
 
 const DEFAULT_SETTINGS: SavedSettings = {
   displayName: "",
   bio: "",
   notifications: true,
-  privateProfile: false,
 };
 
 export function SettingsPage() {
   const { theme, setTheme } = useTheme();
   const { toast } = useToast();
   const { user, profile, updateProfileData, logOut } = useAuth();
-  // Privacy preferences are local to this account on this device. Legacy
-  // unscoped settings are retained but are not copied into a new account.
+  // Non-authoritative preferences are scoped to this account on this device.
+  // Local values never grant or deny access to server-side resources.
   const privacySettingsId = `privacy-settings:${user?.uid ?? "signed-out"}`;
 
   const [savedSettings, setSavedSettings] = useState<SavedSettings>(DEFAULT_SETTINGS);
@@ -47,7 +45,6 @@ export function SettingsPage() {
   const [displayName, setDisplayName] = useState(savedSettings.displayName);
   const [bio, setBio] = useState(savedSettings.bio);
   const [notifications, setNotifications] = useState(savedSettings.notifications);
-  const [privateProfile, setPrivateProfile] = useState(savedSettings.privateProfile);
   const [localActivity, setLocalActivity] = useState<boolean | null>(null);
   const [activityBusy, setActivityBusy] = useState(false);
   useEffect(() => {
@@ -99,7 +96,6 @@ export function SettingsPage() {
         const privacy = await idb.getStrict<Partial<SavedSettings>>("settings", privacySettingsId);
         if (privacy) {
           if (typeof privacy.notifications === "boolean") next.notifications = privacy.notifications;
-          if (typeof privacy.privateProfile === "boolean") next.privateProfile = privacy.privateProfile;
         }
       } catch {
         // Best-effort; defaults are fine.
@@ -109,7 +105,6 @@ export function SettingsPage() {
       setDisplayName(next.displayName);
       setBio(next.bio);
       setNotifications(next.notifications);
-      setPrivateProfile(next.privateProfile);
     };
     void hydrate();
     return () => {
@@ -142,7 +137,6 @@ export function SettingsPage() {
     displayName !== savedSettings.displayName ||
     bio !== savedSettings.bio ||
     notifications !== savedSettings.notifications ||
-    privateProfile !== savedSettings.privateProfile;
 
   useEffect(() => {
     window.__isAppDirty = isDirty;
@@ -155,7 +149,6 @@ export function SettingsPage() {
     setDisplayName(savedSettings.displayName);
     setBio(savedSettings.bio);
     setNotifications(savedSettings.notifications);
-    setPrivateProfile(savedSettings.privateProfile);
     toast({
       title: "Changes Discarded",
       description: "Settings reverted to their previously saved state.",
@@ -168,21 +161,23 @@ export function SettingsPage() {
       displayName,
       bio,
       notifications,
-      privateProfile,
+
     };
     try {
       // Signed-in profile fields go through AuthContext to the Supabase API;
-      // guest profile fields remain local. Privacy toggles are local only.
+      // guest profile fields and non-authoritative preferences remain local.
       await updateProfileData({ displayName: displayName.trim() || "Builder", bio });
       // Preserve legacy fields, including an earlier saved-off activity
       // preference, until the separate activity control is explicitly set.
       // These are authoritative local preferences, not a disposable cache.
-      const previous = await idb.getStrict<Record<string, unknown>>("settings", privacySettingsId);
+      const previous = (await idb.getStrict<Record<string, unknown>>("settings", privacySettingsId)) ?? {};
+      // Drop the old local-only privacy preference; it never changed server visibility.
+      delete previous.privateProfile;
       await idb.putStrict("settings", {
         ...previous,
         id: privacySettingsId,
         notifications,
-        privateProfile,
+
       });
       setSavedSettings(next);
       toast({
@@ -499,12 +494,9 @@ export function SettingsPage() {
                   <Switch checked={notifications} onCheckedChange={setNotifications} />
                 </div>
 
-                <div className="p-6 flex items-center justify-between">
-                  <div className="space-y-0.5">
-                    <h3 className="font-medium">Private Profile</h3>
-                    <p className="text-sm text-muted-foreground">Saved preference only; it does not restrict profile, post, or brain visibility.</p>
-                  </div>
-                  <Switch checked={privateProfile} onCheckedChange={setPrivateProfile} />
+                <div className="p-6 space-y-1" role="status" aria-live="polite">
+                  <h3 className="font-medium">Account-wide profile privacy is not available yet</h3>
+                  <p className="text-sm text-muted-foreground">This setting cannot make profile details, posts, or Brains private. Do not rely on a device-local preference as an access control; visibility is determined by each feature's current server-side rules.</p>
                 </div>
 
                 <div className="p-6 space-y-4">
