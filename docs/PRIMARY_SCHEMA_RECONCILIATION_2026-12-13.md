@@ -242,3 +242,60 @@ This inventory means a generic "run all repository migrations" strategy is unsaf
 **Next reconciliation method:** define a canonical desired schema per feature; map every primary/staging object to that schema; inventory existing rows without exporting their contents; prove conversion/backfill on a disposable clone; verify all foreign keys, constraints, indexes, policies, triggers, function signatures and effective role grants; then write separately reviewed forward migrations for each target. Do not apply a combined migration to either connected project until a primary-derived database + Auth + Storage recovery is successfully restored in isolation and real two-account signed-JWT/PostgREST acceptance passes.
 
 The query was read-only. No row contents, credentials, Auth identities, Storage objects or service secrets were retrieved; no migration, policy, table, flag or data was changed.
+
+## 15 December 2026 — full object/ACL comparison
+
+This is a read-only comparison of the live primary and staging catalogs. Fingerprints cover definitions rather than row data. No application rows, user records, tokens or secrets were queried.
+
+### Indexes, constraints, policies, triggers and routines
+
+| Catalog object | Primary | Staging | Primary only | Staging only | Same-name definition changes |
+|---|---:|---:|---:|---:|---:|
+| Indexes | 135 | 156 | 62 | 83 | 2 |
+| Constraints | 119 | 220 | 20 | 121 | 4 |
+| RLS policies | 80 | 50 | 45 | 15 | 15 |
+| User triggers | 27 | 15 | 17 | 5 | 1 |
+| Public functions | 26 | 47 | 21 | 42 | 5 |
+
+Representative differences:
+- Indexes: primary includes legacy follows, app_admins, and additional brain/profile/post indexes; staging has Story, Following, vote, and feed-velocity-specific indexes. The skills_source_brain_idx and user_follows_pkey definitions differ.
+- Constraints: staging adds many Story, weighted-vote, moderator, onboarding and community constraints. Shared definitions differ for habits_author_id_fkey, reactions_target_type_check, skills_author_id_fkey and user_follows_pkey.
+- Policies: examples only on primary include community administration/join, comment editing and the primary analytics insert policy. Staging-only examples include separate Brain-node write policies, Stories/mentorship reads, and onboarding policies. Several same-named Brain, comments, messages, posts and notifications policies differ in expressions.
+- Triggers: primary has additional community/member-count, follows notification/count, comments notification/timestamp, habits FTS and profile/post update triggers. Staging adds Expert/Mentor/Onboarding timestamps, Story/post receipt cleanup and skills FTS. The comments-count trigger differs.
+- Functions: staging has 47 public functions vs 26 on primary. Many staging-only functions implement Stories media cleanup, weighted votes, onboarding, mentorship, idempotent comments/messages/posts, and moderation/feed operations. Five common signatures differ in body/security/search-path/ACL fingerprint, including handle_new_user, leave_community_v1, touch_updated_at, transfer_community_stewardship_v1 and update_post_comment_count.
+
+### Row-level security and direct grants
+
+RLS is enabled on all public base tables in both projects (38/38 primary, 58/58 staging); FORCE ROW LEVEL SECURITY is enabled on zero tables in both. RLS being enabled is not the same as access being revoked.
+
+| Direct public-schema privilege inventory | Primary | Staging |
+|---|---:|---:|
+| Tables with direct anon/authenticated SELECT privilege | 29 | 0 |
+| role_table_grants rows for anon | 211 | 0 |
+| role_table_grants rows for authenticated | 211 | 0 |
+| role_table_grants rows for service_role | 261 | 318 |
+| column_privileges rows for anon | 1,040 | 0 |
+| column_privileges rows for authenticated | 1,040 | 0 |
+| column_privileges rows for service_role | 975 | 1,492 |
+
+The table-grant rows are role/privilege/table combinations; multiple privilege rows may refer to the same table. Primary's anon and authenticated roles each hold SELECT plus additional table privileges on 30 public relations (including a TRUNCATE grant on one relation). Staging has no direct anon or authenticated public-table/column grants in the current catalog. Both still have RLS enabled, so effective row visibility also depends on policy expressions; a grant alone does not prove that every row is readable.
+
+### Default privileges
+
+The postgres owner's default privileges in public differ:
+- Primary: future public tables (r) and sequences (S) default to broad grants for anon, authenticated and service_role.
+- Staging: future public tables and sequences default to service_role only.
+- Public function default execute grants (f) remain granted to anon, authenticated and service_role for the postgres owner in both projects.
+- The supabase_admin-owned defaults for public tables, sequences and functions still grant to browser roles in both catalogs. The connected session is not a member of supabase_admin, so the current SQL session cannot alter those defaults directly.
+
+These differences confirm the prior ACL migration cannot be considered applied or complete merely because it exists in Git. A change to default ACLs and existing grants can break direct browser readers/writers; revoking them without a complete consumer inventory and test plan is not a safe quick fix. Conversely, RLS alone does not make the broad grants equivalent to the staging configuration.
+
+### Remediation order
+
+1. Inventory every browser direct-table/column reader and writer, every server service-role writer, every SECURITY DEFINER function, view and trigger; map its intended access contract. The application server's service role bypasses RLS, so also map its explicit content authorization.
+2. Reconcile data types and semantics for the 14 drifting shared tables and the primary-only/staging-only tables. Do not rename follows/user_follows, cast habits.completion_log, or rename comment/community columns without data-preserving mappings and per-feature acceptance.
+3. Resolve the supabase_admin default-ACL path with an authorized owner role or a reviewed post-creation grant guard. A postgres-only migration must not pretend it changed defaults owned by supabase_admin.
+4. Validate each proposed ACL/RLS/policy/trigger/function change against a primary-derived isolated restore with production-like auth configuration and storage bytes. Run signed-JWT two-account tests for anonymous, own, other-user, private, blocked, Circle and moderator paths.
+5. Apply separate forward-only migrations to staging only after the staging rehearsal is approved; rerun the full catalog fingerprint and advisor checks. Promote to primary only after the actual primary recovery and rollback gates pass.
+
+No migration, ACL, RLS policy, trigger, function, data or project setting was changed by this comparison.
