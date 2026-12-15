@@ -106,6 +106,21 @@ export function Dashboard() {
     (b.category || "").toLowerCase().includes((searchQuery || "").toLowerCase())
   );
 
+  // React Query scopes library records by owner. A drawer/runner selection is
+  // local component state, though, so resolve it against the *current* owner's
+  // result before rendering. This prevents a prior account's selection from
+  // lingering after a sign-out/sign-in transition.
+  const visibleSelectedBrain = selectedBrain
+    ? brains.find((brain) => brain.id === selectedBrain.id) ?? null
+    : null;
+  const visibleBrainToFork = brainToFork
+    ? brains.find((brain) => brain.id === brainToFork.id) ?? null
+    : null;
+  const visibleEngineSnapshot = visibleSelectedBrain?.localOwnerId === ownerId
+    ? engineSnapshot
+    : null;
+
+
   const handleCardClick = (brain: Brain) => {
     setSelectedBrain(brain);
     setIsDrawerOpen(true);
@@ -141,7 +156,7 @@ export function Dashboard() {
   const runBrain = (brain: Brain) => launchEngine(brain);
 
   const executeFork = async () => {
-    if (!brainToFork || !forkTitle) return;
+    if (!brainToFork || !visibleBrainToFork || !forkTitle) return;
     if (isForking) return; // guard against rapid double-click
     setIsForking(true);
     try {
@@ -293,8 +308,8 @@ export function Dashboard() {
       </div>
 
       <BrainDrawer 
-        brain={selectedBrain}
-        isOpen={isDrawerOpen}
+        brain={visibleSelectedBrain}
+        isOpen={isDrawerOpen && Boolean(visibleSelectedBrain)}
         onClose={() => setIsDrawerOpen(false)}
         onLaunch={launchEngine}
         onDelete={deleteBrain}
@@ -354,13 +369,13 @@ export function Dashboard() {
       />
 
       <RuntimeEngine
-        brain={selectedBrain}
-        isOpen={isEngineOpen}
-        snapshot={engineSnapshot}
+        brain={visibleSelectedBrain}
+        isOpen={isEngineOpen && Boolean(visibleSelectedBrain)}
+        snapshot={visibleEngineSnapshot}
         onClose={() => { setIsEngineOpen(false); setEngineSnapshot(null); }}
       />
 
-      <Dialog open={isForkOpen} onOpenChange={setIsForkOpen}>
+      <Dialog open={isForkOpen && Boolean(visibleBrainToFork)} onOpenChange={setIsForkOpen}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Fork Brain</DialogTitle>
