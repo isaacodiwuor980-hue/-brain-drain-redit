@@ -756,7 +756,7 @@ export const idb = {
   async readLocalBrainBranchSnapshot<
     TBrain extends { id: string; localOwnerId?: string; __cloudMetadataOnly?: boolean; root_node_id?: string | null },
     TBranch extends { id: string; brain_id: string; name: string; isMain?: boolean; root_node_id?: string | null },
-    TNode extends { id: string; brain_id: string; branch_id?: string; localOwnerId?: string },
+    TNode extends { id: string; brain_id: string; branch_id?: string; localOwnerId?: string; node_type?: string },
   >(brainId: string, branchId: string, ownerId: string): Promise<{ brain: TBrain; branch: TBranch; nodes: TNode[]; rootNodeId: string | null }> {
     if (!brainId || !branchId || !ownerId) throw new Error("Brain, branch and account are required.");
     const db = await openDB();
@@ -911,6 +911,8 @@ export const idb = {
       id: string;
       brain_id: string;
       branch_id?: string;
+      localOwnerId?: string;
+      node_type?: string;
       forked_from_node_id?: string;
       if_true_node_id?: string | null;
       if_false_node_id?: string | null;
@@ -928,7 +930,7 @@ export const idb = {
       const nodesStore = tx.objectStore("nodes");
       let failure: Error | null = null;
       let brainReady = false;
-      let brainRecord: { id: string; localOwnerId?: string; __cloudMetadataOnly?: boolean } | undefined;
+      let brainRecord: { id: string; localOwnerId?: string; __cloudMetadataOnly?: boolean; root_node_id?: string | null } | undefined;
       let branches: Array<{ id: string; brain_id: string; name: string; isMain?: boolean }> = [];
       let sourceNodes: TNode[] = [];
       let branchesReady = false;
