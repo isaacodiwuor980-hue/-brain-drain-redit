@@ -299,3 +299,18 @@ These differences confirm the prior ACL migration cannot be considered applied o
 5. Apply separate forward-only migrations to staging only after the staging rehearsal is approved; rerun the full catalog fingerprint and advisor checks. Promote to primary only after the actual primary recovery and rollback gates pass.
 
 No migration, ACL, RLS policy, trigger, function, data or project setting was changed by this comparison.
+
+
+### Current primary public-role policies and advisor findings
+
+The current primary advisor reports:
+- One security warning: leaked-password protection is disabled.
+- Nine performance warnings for multiple permissive policies. Affected tables include brain_nodes, community_members, experts, milestones and personality_tests, with policy/action details returned by the live advisor. Staging currently reports no warning findings.
+
+A catalog query of public/anon SELECT policies found the following public-read candidates:
+- Policies with unconditional USING true: brain_scores, check_ins, follows, pathways, post_scores, topic_followers and topics.
+- Other public-role SELECT policies apply content/ownership predicates on brain_nodes, brains, conversations, conversation_participants, habits, milestones, missions, reputation, skills and xp_events.
+
+The unconditional policies may be intentional for public aggregate/discovery objects, but each table's contents, business purpose, and client/server readers must be reviewed before changing them. The presence of a policy is not proof of actual row exposure if another layer restricts access; the direct Data API grants and effective role behavior still need signed-JWT/anonymous HTTP tests. Do not expose table rows in this reconciliation document.
+
+The primary RLS advisor findings are not equivalent to a confirmed vulnerability: multiple permissive policies are currently reported as performance warnings, while the leaked-password protection finding is a security warning. These should be tracked and remediated separately, with before/after policy behavior tests so a policy consolidation does not silently broaden or remove access.
