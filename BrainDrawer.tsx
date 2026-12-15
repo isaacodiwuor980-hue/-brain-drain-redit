@@ -1068,6 +1068,7 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
                   setRootNodeId={setRootNodeId}
                   brainId={brain.id}
                   brainTitle={brain.title}
+                  branchId={activeBranchId}
                 />
                 <div className="sticky bottom-0 flex justify-end border-t bg-background/95 py-3 backdrop-blur">
                   <Button onClick={() => void handleSaveBranchNodes()} disabled={isSavingBranch || !dataReady}>
