@@ -237,7 +237,8 @@ This section supersedes earlier status statements above where later evidence is 
 ### Hosting and operational readiness
 
 - The connected Netlify account currently returns the `mindspool` site, which has SSO required for all deploys, no deployment history and no site-scoped environment variables. Team-level environment variables are also empty. The previously recorded `brain-drain-redit` site ID now returns 404 and no replacement site with that name was found.
-- No production HTTPS Express API origin, shared Redis endpoint, or scheduled Story-cleanup caller has been verified. The Express API is a separate Node service; a successful static Vite build does not deploy or validate it.
+- No production HTTPS Express API origin or shared Redis endpoint has been verified. The Express API is a separate Node service; a successful static Vite build does not deploy or validate it.
+- A bounded GitHub Actions schedule exists at `.github/workflows/stories-cleanup.yml` on both `main` and the current default branch; the file is identical on both refs. It only calls the worker when the corresponding `STORY_CLEANUP_STAGING_ENABLED` or `STORY_CLEANUP_PRODUCTION_ENABLED` repository variable is `true`, and requires an HTTPS API base URL plus a cleanup secret. The effective repository variables/secrets, reachable API host and successful worker execution were not verified, so scheduled cleanup is not accepted as operational.
 - No Netlify deploy, Netlify environment-variable mutation, Supabase feature-flag activation, or production release was performed.
 
 ### Outstanding release gates
