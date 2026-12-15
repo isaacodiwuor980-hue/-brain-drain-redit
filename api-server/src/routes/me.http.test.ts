@@ -37,6 +37,7 @@ const profileRow = {
   tags: {},
   follower_count: 0,
   following_count: 0,
+  is_discoverable: true,
 };
 
 let server: Server, base: string;
@@ -97,23 +98,25 @@ describe("Supabase-backed profile endpoints", () => {
       username: profileRow.username,
       display_name: "Supabase Name",
       avatar_url: "https://cdn.example/avatar.png",
+      is_discoverable: true,
     }), "resolution=merge-duplicates");
   });
 
   it("updates only caller-owned profile columns and confirms the saved row", async () => {
-    const updated = { ...profileRow, display_name: "New Display Name", bio: "A short bio" };
+    const updated = { ...profileRow, display_name: "New Display Name", bio: "A short bio", is_discoverable: false };
     mock.getOne.mockResolvedValueOnce(profileRow).mockResolvedValueOnce(updated);
     const response = await fetch(`${base}/api/me/profile`, {
       method: "PATCH",
       headers: { ...auth, "content-type": "application/json" },
-      body: JSON.stringify({ displayName: "New Display Name", bio: "A short bio", coverUrl: "https://cdn.example/cover.webp" }),
+      body: JSON.stringify({ displayName: "New Display Name", bio: "A short bio", coverUrl: "https://cdn.example/cover.webp", isDiscoverable: false }),
     });
     expect(response.status).toBe(200);
-    expect((await response.json()).profile.displayName).toBe("New Display Name");
+    expect((await response.json()).profile).toMatchObject({ displayName: "New Display Name", isDiscoverable: false });
     expect(mock.update).toHaveBeenCalledWith("profiles", { id: uid }, expect.objectContaining({
       display_name: "New Display Name",
       bio: "A short bio",
       cover_url: "https://cdn.example/cover.webp",
+      is_discoverable: false,
     }));
     expect(JSON.stringify(mock.update.mock.calls)).not.toContain("follower_count");
   });

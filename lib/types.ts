@@ -730,6 +730,8 @@ export interface UserProfile {
   username: string;
   displayName: string;
   bio: string;
+  /** Controls public people-search/recommendation inclusion only. */
+  isDiscoverable?: boolean;
   avatarUrl?: string;
   /** Task 13: cover/banner image URL for the profile header. */
   coverUrl?: string;

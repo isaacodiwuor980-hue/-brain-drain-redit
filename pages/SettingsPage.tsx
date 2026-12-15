@@ -7,6 +7,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/auth/AuthContext";
+import { isGuestUser } from "@/lib/user-data";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -24,12 +25,14 @@ interface SavedSettings {
   displayName: string;
   bio: string;
   notifications: boolean;
+  isDiscoverable: boolean;
 }
 
 const DEFAULT_SETTINGS: SavedSettings = {
   displayName: "",
   bio: "",
   notifications: true,
+  isDiscoverable: true,
 };
 
 export function SettingsPage() {
@@ -45,6 +48,8 @@ export function SettingsPage() {
   const [displayName, setDisplayName] = useState(savedSettings.displayName);
   const [bio, setBio] = useState(savedSettings.bio);
   const [notifications, setNotifications] = useState(savedSettings.notifications);
+  const [isDiscoverable, setIsDiscoverable] = useState(DEFAULT_SETTINGS.isDiscoverable);
+  const canManageDiscoverability = Boolean(user && !isGuestUser(user) && typeof profile?.isDiscoverable === "boolean");
   const [localActivity, setLocalActivity] = useState<boolean | null>(null);
   const [activityBusy, setActivityBusy] = useState(false);
   useEffect(() => {
@@ -91,6 +96,7 @@ export function SettingsPage() {
       if (profile) {
         next.displayName = profile.displayName || user?.displayName || "";
         next.bio = profile.bio || "";
+        next.isDiscoverable = profile.isDiscoverable ?? true;
       }
       try {
         const privacy = await idb.getStrict<Partial<SavedSettings>>("settings", privacySettingsId);
@@ -105,6 +111,7 @@ export function SettingsPage() {
       setDisplayName(next.displayName);
       setBio(next.bio);
       setNotifications(next.notifications);
+       setIsDiscoverable(next.isDiscoverable);
     };
     void hydrate();
     return () => {
@@ -136,7 +143,8 @@ export function SettingsPage() {
   const isDirty = 
     displayName !== savedSettings.displayName ||
     bio !== savedSettings.bio ||
-    notifications !== savedSettings.notifications;
+    notifications !== savedSettings.notifications ||
+    isDiscoverable !== savedSettings.isDiscoverable;
 
   useEffect(() => {
     window.__isAppDirty = isDirty;
@@ -149,6 +157,7 @@ export function SettingsPage() {
     setDisplayName(savedSettings.displayName);
     setBio(savedSettings.bio);
     setNotifications(savedSettings.notifications);
+    setIsDiscoverable(savedSettings.isDiscoverable);
     toast({
       title: "Changes Discarded",
       description: "Settings reverted to their previously saved state.",
@@ -161,12 +170,17 @@ export function SettingsPage() {
       displayName,
       bio,
       notifications,
+      isDiscoverable,
 
     };
     try {
       // Signed-in profile fields go through AuthContext to the Supabase API;
       // guest profile fields and non-authoritative preferences remain local.
-      await updateProfileData({ displayName: displayName.trim() || "Builder", bio });
+      await updateProfileData({
+        displayName: displayName.trim() || "Builder",
+        bio,
+        ...(canManageDiscoverability ? { isDiscoverable } : {}),
+      });
       // Preserve legacy fields, including an earlier saved-off activity
       // preference, until the separate activity control is explicitly set.
       // These are authoritative local preferences, not a disposable cache.
@@ -494,9 +508,13 @@ export function SettingsPage() {
                   <Switch checked={notifications} onCheckedChange={setNotifications} />
                 </div>
 
-                <div className="p-6 space-y-1" role="status" aria-live="polite">
-                  <h3 className="font-medium">Account-wide profile privacy is not available yet</h3>
-                  <p className="text-sm text-muted-foreground">This setting cannot make profile details, posts, or Brains private. Do not rely on a device-local preference as an access control; visibility is determined by each feature's current server-side rules.</p>
+                <div className="p-6 flex items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <h3 className="font-medium">Appear in people search and recommendations</h3>
+                    <p className="text-sm text-muted-foreground">When off, your account is excluded from public people search and profile suggestions. This does not hide explicitly public posts or Brains, remove existing followers, or change Circle membership.</p>
+                    {!canManageDiscoverability && <p className="text-xs text-muted-foreground">Sign in to a permanent account and load your server profile to change this setting.</p>}
+                  </div>
+                  <Switch aria-label="Appear in people search and recommendations" checked={isDiscoverable} disabled={!canManageDiscoverability || isSaving} onCheckedChange={setIsDiscoverable} />
                 </div>
 
                 <div className="p-6 space-y-4">

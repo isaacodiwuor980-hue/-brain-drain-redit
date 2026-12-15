@@ -106,7 +106,7 @@ router.get(
         avatar_url: string | null; follower_count: number;
       }>("profiles", {
         select: "id,username,display_name,avatar_url,follower_count",
-        filters: { id: userFilter },
+        filters: { id: userFilter, is_discoverable: "eq.true" },
         limit,
       });
       const profileMap = new Map(profiles.map((profile) => [profile.id, profile]));
@@ -287,6 +287,7 @@ router.post(
 
 /** Public username search reads public profile projections, not caller-owned records. */
 router.get("/discover/search-users", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
   const query = String(req.query.q ?? "").trim();
   if (query.length < 3) {
     res.status(400).json({ error: "Query must be at least 3 characters" });
@@ -313,7 +314,7 @@ router.get("/discover/search-users", async (req, res) => {
       avatar_url: string | null; follower_count: number;
     }>("profiles", {
       select: "id,username,display_name,avatar_url,follower_count",
-      filters: { username: "ilike.*" + escaped + "*" },
+      filters: { username: "ilike.*" + escaped + "*", is_discoverable: "eq.true" },
       order: { column: "username", ascending: true },
       limit,
     });

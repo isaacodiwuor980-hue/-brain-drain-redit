@@ -104,6 +104,26 @@ describe("discovery identity and follow containment", () => {
     expect(db.get).not.toHaveBeenCalled();
   });
 
+  it("filters public people search to accounts that opted into discoverability", async () => {
+    db.get.mockResolvedValueOnce([{
+      id: "00000000-0000-4000-8000-000000000002",
+      username: "discoverable_user",
+      display_name: "Discoverable User",
+      avatar_url: null,
+      follower_count: 2,
+    }]);
+    const response = await get("/discover/search-users?q=discoverable");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toMatchObject({
+      results: [{ username: "discoverable_user" }],
+      source: "supabase",
+    });
+    expect(db.get).toHaveBeenCalledWith("profiles", expect.objectContaining({
+      filters: { username: "ilike.*discoverable*", is_discoverable: "eq.true" },
+    }));
+  });
+
   it("does not query storage when discovery is unconfigured", async () => {
     db.isConfigured.mockReturnValueOnce(false);
     const response = await get("/discover/by-topics");
