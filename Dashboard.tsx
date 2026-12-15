@@ -320,7 +320,7 @@ export function Dashboard() {
             toast({ title: "Sign in first", description: "A local Brain export requires an account owner.", variant: "destructive" });
             return;
           }
-          if (!snapshot || snapshot.brainId !== b.id) {
+          if (!snapshot || snapshot.brainId !== b.id || snapshot.branch.brain_id !== b.id) {
             toast({ title: "Select a local branch", description: "Open an owner-controlled local branch before exporting it.", variant: "destructive" });
             return;
           }
@@ -335,6 +335,7 @@ export function Dashboard() {
               snapshot.nodes,
               ownerId,
               snapshot.rootNodeId,
+              snapshot.branch,
             );
             const blob = new Blob([JSON.stringify(portable, null, 2)], { type: "application/json" });
             const url = URL.createObjectURL(blob);
