@@ -867,9 +867,10 @@ export const idb = {
         }
         const isDefault = branch.isMain === true;
         const belongsToBranch = (node: TNode) =>
-          node.branch_id === branchId ||
-          node.branch_id === branch.name ||
-          (isDefault && !node.branch_id);
+          node.localOwnerId === ownerId &&
+          (node.branch_id === branchId ||
+            node.branch_id === branch.name ||
+            (isDefault && !node.branch_id));
         const current = allNodes.filter((node) => belongsToBranch(node));
         const currentIds = new Set(current.map((node) => node.id));
         for (const node of nodes) {
@@ -1170,9 +1171,12 @@ export const idb = {
         }
         const targetNodes = nodes.filter((node) =>
           node.localOwnerId === ownerId &&
-          (node.branch_id === target.id || node.branch_id === target.name)
+          (node.branch_id === target.id ||
+            node.branch_id === target.name ||
+            (target.id === previous.id && !node.branch_id))
         );
         const targetRoot = target.root_node_id ??
+          (target.id === previous.id ? brain.root_node_id : null) ??
           targetNodes.find((node) => node.node_type === "question")?.id ??
           targetNodes[0]?.id ??
           null;
