@@ -42,6 +42,38 @@ const makeNode = (
 });
 
 describe("atomic local Brain branch persistence", () => {
+  it("seeds only one default branch when concurrent tabs open the same Brain", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    await idb.putStrict("brains", makeBrain("main-root"));
+
+    const [first, second] = await Promise.all([
+      idb.ensureLocalBrainDefaultBranch("brain-1", OWNER_ID, {
+        id: "main-first", brain_id: "brain-1", name: "main", isMain: true,
+        root_node_id: "main-root", created_at: 1,
+      }),
+      idb.ensureLocalBrainDefaultBranch("brain-1", OWNER_ID, {
+        id: "main-second", brain_id: "brain-1", name: "main", isMain: true,
+        root_node_id: "main-root", created_at: 2,
+      }),
+    ]);
+
+    expect(first.id).toBe(second.id);
+    expect(first.name).toBe("main");
+    expect(first.isMain).toBe(true);
+    const branches = await idb.getAllByIndex<Record<string, unknown>>("branches", "brain_id", "brain-1");
+    expect(branches).toHaveLength(1);
+    expect(branches[0]?.id).toBe(first.id);
+  });
+
+  it("does not seed a main branch for another account", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    await idb.putStrict("brains", { ...makeBrain(), localOwnerId: "another-owner" });
+    await expect(idb.ensureLocalBrainDefaultBranch("brain-1", OWNER_ID, {
+      id: "main-first", brain_id: "brain-1", name: "main", isMain: true, created_at: 1,
+    })).rejects.toThrow(/another or unverified account/i);
+    expect(await idb.getAllByIndex("branches", "brain_id", "brain-1")).toEqual([]);
+  });
+
   it("forks the default branch and remaps graph edges in one transaction", async () => {
     vi.stubGlobal("indexedDB", new IDBFactory());
     await idb.putStrict("brains", makeBrain("main-root"));
