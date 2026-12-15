@@ -14,6 +14,8 @@ export interface Branch {
   isMain: boolean;
   /** Local fork lineage; not a persisted commit hash. */
   parent_branch_id?: string;
+  /** Root node for this local branch snapshot; not a cloud commit cursor. */
+  root_node_id?: string | null;
   /** Retained only for legacy records that actually reference a BrainVersion. */
   parent_version_id?: string;
   created_at: number;
