@@ -22,6 +22,8 @@ const nodes: Node[] = [{
   node_type: "question",
   question_text: "What should happen?",
   attachments: [],
+  branch_id: "local-feature-branch",
+  forked_from_node_id: "source-node",
 }];
 
 describe("portable Brain sharing", () => {
@@ -35,6 +37,8 @@ describe("portable Brain sharing", () => {
     expect(decoded.payload.brain).not.toHaveProperty("cloudRevision");
     expect(decoded.payload.brain.repo_status).toBe("private");
     expect(decoded.payload.nodes[0]).not.toHaveProperty("localOwnerId");
+    expect(decoded.payload.nodes[0]).not.toHaveProperty("branch_id");
+    expect(decoded.payload.nodes[0]).not.toHaveProperty("forked_from_node_id");
     expect(decoded.payload.nodes[0].brain_id).toBe("brain-1");
   });
 
