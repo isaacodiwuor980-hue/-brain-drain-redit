@@ -193,8 +193,9 @@ The connected project check returned the distinct migration baselines:
 | Applied migration records | 23 | 75 |
 | Latest migration version | `20261213133157` | `20261213133201` |
 | Development branches | default `main`, `MIGRATIONS_FAILED` | none |
+| Server feature flags | 26 total, 0 enabled | 26 total, 0 enabled |
 
-Primary's current security/performance advisor returns a leaked-password-protection warning and nine multiple-permissive-policy warnings. Staging currently returns no warning findings. Leaked-password protection remains disabled on primary.
+Primary's current security/performance advisor returns a leaked-password-protection warning and nine multiple-permissive-policy warnings. Staging currently returns no warning findings. Leaked-password protection remains disabled on primary. A fresh read-only query confirms 26 server-feature-flag rows and zero enabled flags in each project.
 
 After this catalog review, source-only changes added `20261214113300_post_moderation_decisions_v1.sql` and `20261214124000_tsrg_snapshot_request_lookup_v1.sql`. Together with `20261213170000_private_by_default_tsrg_snapshots_v1.sql` and `20261213190100_tsrg_snapshot_retention_v1.sql`, these migrations are still unapplied to both connected projects. Their SQL is exercised only in disposable PostgreSQL 17 CI; no connected project was changed.
 
