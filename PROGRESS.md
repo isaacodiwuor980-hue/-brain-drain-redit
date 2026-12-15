@@ -277,3 +277,12 @@ This checklist records verified repository work and remaining acceptance gates. 
 - Deployment remains deferred. Netlify settings and projects were not changed; the new `mindspool` site remains unpublished. The Express API origin and shared Redis service are still unverified.
 
 **Release boundary:** PR #74 adds tested source transport and database SQL, not live database compatibility. The new lookup migration, snapshot/retention migration and moderation migration remain unapplied to connected Supabase. Disposable PostgreSQL CI and encrypted fixture restore do not constitute a primary-derived DB/Auth/Storage recovery drill or real two-account PostgREST acceptance.
+
+## 15 December 2026 — weighted-vote database boundary hardening (source-only)
+
+- [x] Trace the mounted weighted-vote route: the active API uses Supabase Auth UUIDs directly; the legacy subject-string RPCs are not called and are conditionally revoked by the v2/reassertion migrations.
+- [x] Add source-only migration `20261215120000_post_only_authorized_weighted_votes_v1.sql`: both UUID-native weighted-vote RPCs reject comment targets and call `private.can_view_post_v1` before returning/writing a caller vote.
+- [x] Add post-only `NOT VALID` checks to weighted vote revision/operation tables so legacy comment receipts remain stored while new weighted-comment operations are rejected.
+- [x] Extend PGlite tests for privacy, Circle membership, bilateral blocks, moderation status, post-only SQL enforcement and preservation of historical comment receipts.
+- [ ] Run exact-head CI for the source migration and tests, then merge only after all required jobs pass.
+- [ ] Keep the weighted-vote route, client and SQL proposal disabled/unapplied until primary/staging schema reconciliation, primary-derived backup/restore, real two-account signed-JWT/PostgREST and concurrent block/membership/moderation-writer tests pass.
