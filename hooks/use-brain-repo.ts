@@ -117,7 +117,7 @@ export function useBrainRepo(brainId: string, ownerId: string) {
 
   const deleteBranch = useCallback(async (id: string) => {
     if (!ownerId) throw new Error("A verified local owner is required.");
-    await idb.deleteLocalBrainBranch(id, brainId, activeBranch);
+    await idb.deleteLocalBrainBranch(id, brainId, activeBranch, ownerId);
     setBranches((previous) => previous.filter((item) => item.id !== id));
   }, [brainId, activeBranch, ownerId]);
 
@@ -128,7 +128,7 @@ export function useBrainRepo(brainId: string, ownerId: string) {
     }
     const target = branches.find((item) => item.id === id && item.brain_id === brainId);
     if (!target) throw new Error("Branch not found.");
-    await idb.renameLocalBrainBranch(id, brainId, cleanName);
+    await idb.renameLocalBrainBranch(id, brainId, cleanName, ownerId);
     const updated = { ...target, name: cleanName };
     setBranches((previous) => previous.map((item) => item.id === id ? updated : item));
     if (target.name === activeBranch) setActiveBranch(cleanName);
