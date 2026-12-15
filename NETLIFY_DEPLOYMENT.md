@@ -1,6 +1,6 @@
 # Netlify deployment guide — frontend + separately hosted API
 
-Status: **Netlify build configuration prepared; no Netlify site has been connected or deployed.** This repository's production application is an Express server that mounts the API and serves the Vite SPA. Netlify's static hosting can publish the SPA, but this configuration does not turn the Express API into Netlify Functions.
+Status as of **15 December 2026**: **two Netlify projects are connected to the account, but neither has a usable production deployment.** `mindspool` has no deploy records and no site-scoped environment variables. `brain-drain-redit` has a failed production build from the Arena branch and no successful current deployment. Both sites require team SSO for all deploys, and neither has site-scoped environment variables. No deployment or hosting-setting change was performed. This repository's production application is an Express server that mounts the API and serves the Vite SPA. Netlify's static hosting can publish the SPA, but this configuration does not turn the Express API into Netlify Functions.
 
 ## Required deployment architecture
 
@@ -27,7 +27,7 @@ The normal Vite `dist/` directory must **not** be selected as the Netlify publis
 
 ## Netlify site configuration
 
-Connect the GitHub repository to a Netlify site and use the repository's default branch as the production branch. Netlify should read the committed `netlify.toml`; expected values are:
+Use the existing `mindspool` project for the intended new site; do not create a duplicate Netlify project. It is already connected to the account, but currently has no deployments or site-scoped build variables. The older `brain-drain-redit` project has a failed production deploy from `arena/7af7488e-brain-drain-redit` at commit `4a96ff11488b1368939a6622938b4720bd2d24ee` (deploy `6b1fd3862212aad9f69bc2a4`, build exited with code 2). Its deploy record did not expose a successful published version. Both projects require team SSO for all deploys. Neither project's site-scoped environment-variable list currently contains variables. The repository's GitHub default branch is still `arena/7af7488e-brain-drain-redit`, although the application work is being merged to `main`; change the repository default branch to `main` in GitHub Settings before relying on Netlify's production-branch tracking. Netlify should read the committed `netlify.toml`; expected values are:
 
 - Build command: `npm run build:netlify`
 - Publish directory: `dist-netlify`
@@ -85,4 +85,4 @@ Before declaring the public site ready:
 
 ## Known items that still prevent a production-ready declaration
 
-The connected Netlify site, its production branch, custom domain, API origin and deployment history are not visible through the available connection. The repository does not contain a verified existing production API host URL. Production Supabase schema/grants/recovery remain unverified, staging contains no real Supabase Auth test users or verified two-account tests, and the latest release-head CI must pass before merge. Do not replace these unknowns with guessed domains, secrets, site IDs or deployment success claims.
+The Netlify connection has been inspected: `mindspool` has no deploy history, and `brain-drain-redit` has one failed production build from the Arena branch (deploy `6b1fd3862212aad9f69bc2a4`) with no successful current deploy returned. Both projects have no site-scoped environment variables and require team SSO. No production API host or verified HTTPS `VITE_API_BASE_URL` has been identified, and shared Redis is not verified. Production Supabase schema, effective grants and live backup/recovery remain unverified; primary and staging schemas materially differ. No live two-account acceptance has been completed for RHC or shared Stories media. The current source-only branch editor work has been merged to `main`; the repository default-branch setting still needs to be changed manually. Deployment remains deferred: do not publish a placeholder artifact, add a guessed API URL, weaken SSO, change environment variables or enable cloud feature flags to make a build appear green.
