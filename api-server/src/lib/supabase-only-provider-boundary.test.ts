@@ -35,8 +35,11 @@ describe("Supabase-only authentication boundary", () => {
       ...packageManifest.peerDependencies,
     });
     const lockedPackages = Object.entries(lockfile.packages ?? {})
-      .map(([path, metadata]) => metadata.name ?? path.split("/").at(-1) ?? path)
-      .filter(Boolean);
+      .map(([path, metadata]) => {
+        if (metadata.name) return metadata.name;
+        return path.startsWith("node_modules/") ? path.slice("node_modules/".length) : path;
+      })
+      .filter((name) => name !== "");
 
     const isFirebasePackage = (name: string) =>
       name === "firebase" ||
@@ -62,6 +65,9 @@ describe("Supabase-only authentication boundary", () => {
     )).filter((path): path is string => path !== null);
 
     expect(present).toEqual([]);
+
+    const environmentExample = await readRootFile(".env.example");
+    expect(environmentExample).not.toMatch(/^FIREBASE_[A-Z0-9_]*=/im);
   });
 
   it("verifies API bearer tokens through Supabase Auth and canonical UUIDs", async () => {
