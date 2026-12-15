@@ -1,9 +1,10 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { useLocation } from "wouter";
-import { Brain, Node } from "@/lib/types";
+import { Brain, Branch, Node } from "@/lib/types";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { loadBrainData } from "@/lib/load-brain-data";
+import { idb } from "@/lib/db";
 import { RotateCcw, AlertTriangle, CheckCircle2, Activity, Copy, Check, Share2, Network, ListOrdered, PlayCircle } from "lucide-react";
 import { ReasoningTree } from "@/components/ui/reasoning-tree";
 import { ReasoningWalkthrough } from "@/components/ui/reasoning-walkthrough";
@@ -19,10 +20,11 @@ import { useAuth } from "@/components/auth/AuthContext";
 interface RuntimeEngineProps {
   brain: Brain | null;
   isOpen: boolean;
+  snapshot?: { brainId: string; branchId: string; nodes: Node[]; rootNodeId: string | null } | null;
   onClose: () => void;
 }
 
-export function RuntimeEngine({ brain, isOpen, onClose }: RuntimeEngineProps) {
+export function RuntimeEngine({ brain, isOpen, snapshot, onClose }: RuntimeEngineProps) {
   const [, setLocation] = useLocation();
   const { user } = useAuth();
   const ownerId = user?.uid ?? user?.id ?? null;
@@ -30,6 +32,7 @@ export function RuntimeEngine({ brain, isOpen, onClose }: RuntimeEngineProps) {
   const [loadState, setLoadState] = useState<{ id: string; error?: string } | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [currentNodeId, setCurrentNodeId] = useState<string | null>(null);
+  const [runtimeRootNodeId, setRuntimeRootNodeId] = useState<string | null>(null);
   const [path, setPath] = useState<{ node: Node; decision?: boolean }[]>([]);
   const [isCopied, setIsCopied] = useState(false);
   /**
@@ -62,33 +65,78 @@ export function RuntimeEngine({ brain, isOpen, onClose }: RuntimeEngineProps) {
     // (incomplete brain), fall back to the first question node, then
     // the first node of any type, then null only if the brain is empty.
     const fallbackStart =
-      brain?.root_node_id ||
+      runtimeRootNodeId ||
       nodes.find(n => n.node_type === "question")?.id ||
       nodes[0]?.id ||
       null;
     setCurrentNodeId(fallbackStart);
     setPath([]);
-  }, [brain?.root_node_id, nodes]);
+  }, [runtimeRootNodeId, nodes]);
 
   useEffect(() => {
     if (!brain || !isOpen) return;
     let cancelled = false;
-    loadBrainData(brain.id, ownerId ?? "").then((data) => {
-      if (cancelled) return;
-      if (!data) throw new Error("Brain data is unavailable on this device.");
-      setNodes(data.nodes);
-      setCurrentNodeId(data.brain.root_node_id || data.nodes.find((n) => n.node_type === "question")?.id || data.nodes[0]?.id || null);
-      setPath([]);
-      setLoadState({ id: brain.id });
-    }).catch((error: unknown) => {
-      if (cancelled) return;
-      setNodes([]);
-      setCurrentNodeId(null);
-      setPath([]);
-      setLoadState({ id: brain.id, error: error instanceof Error ? error.message : "Could not load brain data." });
-    });
+    const load = async () => {
+      try {
+        let selectedNodes: Node[];
+        let selectedRoot: string | null;
+        if (snapshot?.brainId === brain.id) {
+          selectedNodes = snapshot.nodes;
+          selectedRoot = snapshot.rootNodeId;
+        } else {
+          const data = await loadBrainData(brain.id, ownerId ?? "");
+          if (!data) throw new Error("Brain data is unavailable on this device.");
+          selectedNodes = data.nodes;
+          selectedRoot = data.brain.root_node_id ?? null;
+
+          // Local Brains are run from their selected default branch only. Remote
+          // visibility-checked snapshots are already branch-free server data.
+          if (ownerId && data.brain.localOwnerId === ownerId) {
+            const allBranches = await idb.getAllStrict<Branch>("branches");
+            let brainBranches = allBranches.filter((item) => item.brain_id === brain.id);
+            if (brainBranches.length === 0) {
+              const mainBranch: Branch = {
+                id: crypto.randomUUID(),
+                brain_id: brain.id,
+                name: "main",
+                isMain: true,
+                root_node_id: data.brain.root_node_id ?? null,
+                created_at: Date.now(),
+              };
+              await idb.putStrict("branches", mainBranch);
+              brainBranches = [mainBranch];
+            }
+            const defaultBranch = brainBranches.find((item) => item.isMain) ??
+              brainBranches.find((item) => item.name === "main");
+            if (!defaultBranch) throw new Error("This local Brain has no default branch to run.");
+            if (!defaultBranch.isMain) {
+              await idb.setLocalBrainDefaultBranch(brain.id, defaultBranch.name, ownerId);
+            }
+            const localSnapshot = await idb.readLocalBrainBranchSnapshot<Brain, Branch, Node>(
+              brain.id, defaultBranch.id, ownerId,
+            );
+            selectedNodes = localSnapshot.nodes;
+            selectedRoot = localSnapshot.rootNodeId;
+          }
+        }
+        if (cancelled) return;
+        setNodes(selectedNodes);
+        setRuntimeRootNodeId(selectedRoot);
+        setCurrentNodeId(selectedRoot || selectedNodes.find((n) => n.node_type === "question")?.id || selectedNodes[0]?.id || null);
+        setPath([]);
+        setLoadState({ id: brain.id });
+      } catch (error) {
+        if (cancelled) return;
+        setNodes([]);
+        setRuntimeRootNodeId(null);
+        setCurrentNodeId(null);
+        setPath([]);
+        setLoadState({ id: brain.id, error: error instanceof Error ? error.message : "Could not load brain data." });
+      }
+    };
+    void load();
     return () => { cancelled = true; };
-  }, [brain, isOpen, loadAttempt, ownerId]);
+  }, [brain?.id, isOpen, loadAttempt, ownerId, snapshot]);
 
   const currentNode = nodes.find(n => n.id === currentNodeId);
   // Detect the "brain has no nodes at all" case so we can show a helpful
