@@ -4,7 +4,7 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Network, Play, Link2, Activity, GitCommit, Target, MessageSquare, GitBranch, GitPullRequest, GitMerge, FileArchive, BrainCircuit, Star, ChevronDown, Plus, Tag as TagIcon, Code, Download, Laptop, MoreHorizontal, Settings } from "lucide-react";
+import { Network, Play, Link2, Activity, GitCommit, Target, MessageSquare, GitBranch, GitPullRequest, GitMerge, FileArchive, BrainCircuit, Star, ChevronDown, Plus, Tag as TagIcon, Download, MoreHorizontal, Settings } from "lucide-react";
 import { idb } from "@/lib/db";
 import { loadBrainData } from "@/lib/load-brain-data";
 import { getBrainSyncState, saveBrainSnapshot } from "@/lib/api/brains";
@@ -25,7 +25,7 @@ import { BranchManagerSidebar } from "./BranchManagerSidebar";
 import { NodeEditor } from "./NodeEditor";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator, DropdownMenuLabel } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SelectGroup } from "@/components/ui/select";
@@ -657,7 +657,6 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [isBranchManagerOpen, setIsBranchManagerOpen] = useState(false);
   const [isStarred, setIsStarred] = useState(false);
-  const [isTagModalOpen, setIsTagModalOpen] = useState(false);
   // Publish flow: brain → scrape → edit → publish (Skill or Habit).
   // extractMode is null when the modal is closed; "skill" | "habit" when open.
   const [extractMode, setExtractMode] = useState<ExtractMode | null>(null);
@@ -866,7 +865,7 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
             <div className="flex items-center gap-1.5 hover:text-foreground cursor-pointer transition-colors" onClick={() => setIsBranchManagerOpen(true)}>
               <GitBranch className="w-4 h-4" /> {branches.length} branch{branches.length === 1 ? "" : "es"}
             </div>
-            <div className="flex items-center gap-1.5 hover:text-foreground cursor-pointer transition-colors" onClick={() => setIsTagModalOpen(true)}>
+            <div className="flex items-center gap-1.5 hover:text-foreground cursor-pointer transition-colors" onClick={() => setIsBranchManagerOpen(true)}>
               <TagIcon className="w-4 h-4" /> {tags.length} tag{tags.length === 1 ? "" : "s"}
             </div>
             <div className="flex items-center gap-1.5 text-muted-foreground">
@@ -924,89 +923,19 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
                   </SelectContent>
                 </Select>
                 
-                <Dialog open={isTagModalOpen} onOpenChange={setIsTagModalOpen}>
-                  <DialogTrigger asChild>
-                    <Button variant="outline" size="sm" className="h-9 gap-2">
-                      <TagIcon className="w-3.5 h-3.5" /> Tags
-                    </Button>
-                  </DialogTrigger>
-                  <DialogContent>
-                    <DialogHeader>
-                      <DialogTitle>Switch Branches / Tags</DialogTitle>
-                    </DialogHeader>
-                    <div className="space-y-4 pt-2">
-                      <Input placeholder="Search branches or tags..." autoFocus />
-                      <div className="space-y-2">
-                        <Label>Create New Tag</Label>
-                        <div className="flex gap-2">
-                          <Input placeholder="Tag Name (e.g. v1.0)" />
-                          <Button>Create Tag</Button>
-                        </div>
-                      </div>
-                      <div className="space-y-2">
-                        <Label>Tag Target</Label>
-                        <Select defaultValue="recent">
-                          <SelectTrigger><SelectValue placeholder="Select target..." /></SelectTrigger>
-                          <SelectContent>
-                            <SelectGroup>
-                              <DropdownMenuLabel>Commit History</DropdownMenuLabel>
-                              <SelectItem value="no-commits" disabled>No persisted commits yet</SelectItem>
-                            </SelectGroup>
-                            <SelectGroup>
-                              <DropdownMenuLabel>Brain Branches</DropdownMenuLabel>
-                              {branches.map(b => <SelectItem key={`branch-${b.id}`} value={`branch-${b.id}`}>{b.name}</SelectItem>)}
-                            </SelectGroup>
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    </div>
-                  </DialogContent>
-                </Dialog>
+
               </div>
 
-              {/* Code Button */}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button size="sm" className="h-9 gap-2 bg-green-600 hover:bg-green-700 text-white shadow-sm w-full sm:w-auto">
-                    <Code className="w-4 h-4" /> Code <ChevronDown className="w-3.5 h-3.5" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-64">
-                  <Tabs defaultValue="local" className="w-full">
-                    <TabsList className="w-full grid grid-cols-2 p-1">
-                      <TabsTrigger value="local" className="text-xs h-7">Local</TabsTrigger>
-                      <TabsTrigger value="codespaces" className="text-xs h-7">Codespaces</TabsTrigger>
-                    </TabsList>
-                    <TabsContent value="local" className="p-2 space-y-3">
-                      <div className="space-y-2">
-                        <Label className="text-xs">Clone using URL</Label>
-                        <div className="flex gap-1">
-                          <Input value={`https://brain-builder.com/repo/${brain.id}.git`} readOnly className="h-8 text-xs font-mono" />
-                          <Button size="sm" variant="outline" className="h-8 px-2" onClick={() => toast({ title: "Copied clone URL" })}>Copy</Button>
-                        </div>
-                        <div className="flex gap-2 text-[10px] text-muted-foreground font-medium">
-                          <span className="hover:text-foreground cursor-pointer underline">HTTPS</span>
-                          <span className="hover:text-foreground cursor-pointer">SSH</span>
-                          <span className="hover:text-foreground cursor-pointer">CLI</span>
-                        </div>
-                      </div>
-                      <DropdownMenuSeparator />
-                      <Button variant="ghost" size="sm" disabled={!dataReady} className="w-full justify-start h-8 text-xs gap-2" onClick={() => onExport(brain)}>
-                        <Download className="w-3.5 h-3.5" /> Export JSON
-                      </Button>
-                    </TabsContent>
-                    <TabsContent value="codespaces" className="p-2 space-y-2">
-                      <Button variant="outline" size="sm" className="w-full h-8 text-xs gap-2 justify-start">
-                        <Laptop className="w-3.5 h-3.5" /> Open Codespace
-                      </Button>
-                      <Button size="sm" className="w-full h-8 text-xs gap-2 justify-start">
-                        <Plus className="w-3.5 h-3.5" /> Create Codespace
-                      </Button>
-                    </TabsContent>
-                  </Tabs>
-                </DropdownMenuContent>
-              </DropdownMenu>
-              
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-9 gap-2 w-full sm:w-auto"
+                disabled={!dataReady}
+                onClick={() => onExport(brain)}
+              >
+                <Download className="w-4 h-4" /> Export JSON
+              </Button>
+
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" size="sm" className="h-9 px-2 hidden sm:flex">
