@@ -33,7 +33,10 @@ export function preparePortableBrainShare(
     repo_status: _repoStatus,
     ...shareableBrain
   } = brain;
-  const shareableNodes = nodes.map(({ localOwnerId: _nodeOwnerId, ...node }) => node);
+  // A selected local branch is exported as an independent Brain. Strip local
+  // branch IDs and fork lineage so an import cannot depend on this browser's
+  // branch registry or attach to another local branch.
+  const shareableNodes = nodes.map(({ localOwnerId: _nodeOwnerId, branch_id: _branchId, forked_from_node_id: _forkedFrom, ...node }) => node);
 
   return buildShareUrl(origin, pathname, {
     brain: { ...shareableBrain, repo_status: "private" },
