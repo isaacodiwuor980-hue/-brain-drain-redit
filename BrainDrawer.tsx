@@ -641,7 +641,7 @@ interface BrainDrawerProps {
   onClose: () => void;
   onLaunch: (brain: Brain, snapshot?: { brainId: string; branchId: string; nodes: Node[]; rootNodeId: string | null }) => void;
   onDelete: (brainId: string) => Promise<BrainDeletionResult>;
-  onExport: (brain: Brain) => void;
+  onExport: (brain: Brain, snapshot?: { brainId: string; branchId: string; nodes: Node[]; rootNodeId: string | null }) => void;
   onFork?: (brain: Brain) => void;
   onUpdated?: () => void;
 }
@@ -942,8 +942,8 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
                 size="sm"
                 variant="outline"
                 className="h-9 gap-2 w-full sm:w-auto"
-                disabled={!dataReady}
-                onClick={() => onExport(brain)}
+                disabled={!dataReady || !activeBranchId}
+                onClick={() => onExport(brain, { brainId: brain.id, branchId: activeBranchId, nodes, rootNodeId })}
               >
                 <Download className="w-4 h-4" /> Export JSON
               </Button>
