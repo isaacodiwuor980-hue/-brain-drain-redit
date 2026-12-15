@@ -271,12 +271,12 @@ RLS is enabled on all public base tables in both projects (38/38 primary, 58/58 
 | Direct public-schema privilege inventory | Primary | Staging |
 |---|---:|---:|
 | Tables with direct anon/authenticated SELECT privilege | 29 | 0 |
-| role_table_grants rows for anon | 211 | 0 |
-| role_table_grants rows for authenticated | 211 | 0 |
-| role_table_grants rows for service_role | 261 | 318 |
+| role_table_grants rows for anon | 181 | 0 |
+| role_table_grants rows for authenticated | 181 | 0 |
+| role_table_grants rows for service_role | 260 | 307 |
 | column_privileges rows for anon | 1,040 | 0 |
 | column_privileges rows for authenticated | 1,040 | 0 |
-| column_privileges rows for service_role | 975 | 1,492 |
+| column_privileges rows for service_role | 1,299 | 1,522 |
 
 The table-grant rows are role/privilege/table combinations; multiple privilege rows may refer to the same table. Primary's anon and authenticated roles each hold SELECT plus additional table privileges on 30 public relations (including a TRUNCATE grant on one relation). Staging has no direct anon or authenticated public-table/column grants in the current catalog. Both still have RLS enabled, so effective row visibility also depends on policy expressions; a grant alone does not prove that every row is readable.
 
