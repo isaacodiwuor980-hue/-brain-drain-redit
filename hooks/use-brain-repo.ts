@@ -105,7 +105,6 @@ export function useBrainRepo(brainId: string, ownerId: string) {
     };
     const result = await idb.forkLocalBrainBranch(newBranch, ownerId);
     setBranches((previous) => [...previous, result.branch]);
-    return result.branch;
   }, [brainId, ownerId, branches]);
 
   const switchBranch = useCallback((idOrName: string) => {
