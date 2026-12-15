@@ -23,14 +23,14 @@ describe("private habits API", () => {
   });
   it("lists the current owner's cloud habits with no cache", async () => {
     mock.get.mockResolvedValue({ habits: [habit], source: "supabase" });
-    await expect(listMySharedHabits("firebase-token")).resolves.toEqual([habit]);
+    await expect(listMySharedHabits("supabase-token")).resolves.toEqual([habit]);
     expect(mock.get).toHaveBeenCalledWith("/api/v1/habits/mine", expect.objectContaining({
-      cache: "no-store", headers: { Authorization: "Bearer firebase-token" },
+      cache: "no-store", headers: { Authorization: "Bearer supabase-token" },
     }));
   });
   it("writes private fields but not ownership or moderation claims", async () => {
     mock.request.mockResolvedValue({ habit, source: "supabase" });
-    await expect(savePrivateHabit(habit, "firebase-token")).resolves.toEqual(habit);
+    await expect(savePrivateHabit(habit, "supabase-token")).resolves.toEqual(habit);
     expect(mock.request).toHaveBeenCalledWith("/api/v1/habits", expect.objectContaining({
       method: "PUT",
       json: expect.objectContaining({ id: "habit-1", newRoutine: "Read", targetStreak: 7 }),
@@ -42,9 +42,9 @@ describe("private habits API", () => {
   });
   it("deletes with the authenticated owner session", async () => {
     mock.request.mockResolvedValue(undefined);
-    await expect(deletePrivateHabit("habit-1", "firebase-token")).resolves.toBeUndefined();
+    await expect(deletePrivateHabit("habit-1", "supabase-token")).resolves.toBeUndefined();
     expect(mock.request).toHaveBeenCalledWith("/api/v1/habits/habit-1", expect.objectContaining({
-      method: "DELETE", headers: { Authorization: "Bearer firebase-token" },
+      method: "DELETE", headers: { Authorization: "Bearer supabase-token" },
     }));
   });
 });
