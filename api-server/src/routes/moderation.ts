@@ -13,6 +13,7 @@ import { config } from "../lib/config";
 import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { requireAuth } from "../middleware/auth";
 import { requireRecentAuthentication } from "../middleware/recent-auth";
+import { requireServerFeature } from "../middleware/server-feature-flag";
 
 const router: IRouter = Router();
 router.use("/moderation", (_req, res, next) => {
@@ -76,6 +77,7 @@ router.post(
   requireAuth,
   requireRecentAuthentication,
   requireModerationReady,
+  requireServerFeature("moderation_v1"),
   requireModerator,
   async (req, res) => {
     const postId = String(req.params.postId ?? "");
