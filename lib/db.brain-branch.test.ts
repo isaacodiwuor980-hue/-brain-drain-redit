@@ -131,6 +131,7 @@ describe("atomic local Brain branch persistence", () => {
     const main = makeBranch("main-id", "main", "brain-1", true);
     const feature = makeBranch("feature-id", "feature/solver");
     const another = makeBranch("another-id", "feature/research");
+    await idb.putStrict("brains", makeBrain("main-node"));
     await idb.putStrict("branches", main);
     await idb.putStrict("branches", feature);
     await idb.putStrict("branches", another);
@@ -138,7 +139,7 @@ describe("atomic local Brain branch persistence", () => {
     await idb.putStrict("nodes", makeNode("feature-node", "brain-1", feature.id));
     await idb.putStrict("nodes", makeNode("another-node", "brain-1", another.id));
 
-    await idb.deleteLocalBrainBranch(feature.id, "brain-1", "main");
+    await idb.deleteLocalBrainBranch(feature.id, "brain-1", "main", OWNER_ID);
 
     expect(await idb.get("branches", feature.id)).toBeUndefined();
     expect(await idb.get("nodes", "feature-node")).toBeUndefined();
@@ -150,25 +151,27 @@ describe("atomic local Brain branch persistence", () => {
 
   it("refuses to delete the default or active branch", async () => {
     vi.stubGlobal("indexedDB", new IDBFactory());
+    await idb.putStrict("brains", makeBrain("main-node"));
     await idb.putStrict("branches", makeBranch("main-id", "main", "brain-1", true));
     await idb.putStrict("branches", makeBranch("work-id", "work"));
 
-    await expect(idb.deleteLocalBrainBranch("main-id", "brain-1", "main")).rejects.toThrow(/default or active/i);
-    await expect(idb.deleteLocalBrainBranch("work-id", "brain-1", "work")).rejects.toThrow(/default or active/i);
+    await expect(idb.deleteLocalBrainBranch("main-id", "brain-1", "main", OWNER_ID)).rejects.toThrow(/default or active/i);
+    await expect(idb.deleteLocalBrainBranch("work-id", "brain-1", "work", OWNER_ID)).rejects.toThrow(/default or active/i);
     expect(await idb.get("branches", "main-id")).toBeDefined();
     expect(await idb.get("branches", "work-id")).toBeDefined();
   });
 
   it("renames a branch and rejects a duplicate name without overwriting other records", async () => {
     vi.stubGlobal("indexedDB", new IDBFactory());
+    await idb.putStrict("brains", makeBrain());
     const first = makeBranch("first", "analysis");
     const second = makeBranch("second", "research");
     await idb.putStrict("branches", first);
     await idb.putStrict("branches", second);
 
-    await idb.renameLocalBrainBranch(first.id, "brain-1", "analysis/final");
+    await idb.renameLocalBrainBranch(first.id, "brain-1", "analysis/final", OWNER_ID);
     expect(await idb.get("branches", first.id)).toMatchObject({ name: "analysis/final" });
-    await expect(idb.renameLocalBrainBranch(first.id, "brain-1", "RESEARCH")).rejects.toThrow(/already exists/i);
+    await expect(idb.renameLocalBrainBranch(first.id, "brain-1", "RESEARCH", OWNER_ID)).rejects.toThrow(/already exists/i);
     expect(await idb.get("branches", second.id)).toEqual(second);
   });
 
