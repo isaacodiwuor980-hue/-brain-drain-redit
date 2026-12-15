@@ -719,6 +719,14 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
     !loadState.error &&
     !loadError;
 
+  const handleRenameLocalBranch = async (branchId: string, name: string) => {
+    await renameBranch(branchId, name);
+    // Rename canonicalizes legacy node.branch_id values in IndexedDB.
+    // Reload the selected branch so the in-memory editor/runtime snapshot
+    // cannot keep references to the old branch name.
+    setLoadAttempt((attempt) => attempt + 1);
+  };
+
   const handleSaveBranchNodes = async () => {
     if (!ownerId || !activeBranchId || !dataReady || isSavingBranch) return;
     setIsSavingBranch(true);
@@ -1390,7 +1398,7 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
         onSwitchBranch={switchBranch}
         onCreateBranch={createBranch}
         onDeleteBranch={deleteBranch}
-        onRenameBranch={renameBranch}
+        onRenameBranch={handleRenameLocalBranch}
         onCreateTag={createTag}
       />
     </Sheet>
