@@ -901,6 +901,96 @@ export const idb = {
   },
 
   /**
+   * Atomically return or seed the one default local branch for a Brain.
+   * Concurrent tabs serialize on the same IndexedDB read-write transaction,
+   * preventing duplicate "main" branches during first open.
+   */
+  async ensureLocalBrainDefaultBranch<
+    TBrain extends { id: string; localOwnerId?: string; __cloudMetadataOnly?: boolean; root_node_id?: string | null },
+    TBranch extends { id: string; brain_id: string; name: string; created_at: number; isMain?: boolean; root_node_id?: string | null },
+  >(brainId: string, ownerId: string, draft: TBranch): Promise<TBranch> {
+    if (!brainId || !ownerId || !draft.id || draft.brain_id !== brainId || draft.name.trim().toLowerCase() !== "main") {
+      throw new Error("A valid Brain owner and main-branch seed are required.");
+    }
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(["brains", "branches"], "readwrite");
+      const brainStore = tx.objectStore("brains");
+      const branchStore = tx.objectStore("branches");
+      const brainRequest = brainStore.get(brainId);
+      const branchesRequest = branchStore.index("brain_id").getAll(brainId);
+      let brain: TBrain | undefined;
+      let branches: TBranch[] | undefined;
+      let output: TBranch | undefined;
+      let failure: Error | null = null;
+      let applied = false;
+      const abortWith = (error: Error) => {
+        if (failure) return;
+        failure = error;
+        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+      };
+      const apply = () => {
+        if (failure || applied || !brain || !branches) return;
+        applied = true;
+        if (brain.localOwnerId !== ownerId || brain.__cloudMetadataOnly) {
+          abortWith(new Error("Brain belongs to another or unverified account."));
+          return;
+        }
+        const defaults = branches.filter((item) => item.isMain === true);
+        if (defaults.length > 1) {
+          abortWith(new Error("This Brain has multiple default local branches; resolve the duplicate branch metadata before editing."));
+          return;
+        }
+        if (defaults.length === 1) {
+          output = defaults[0];
+          return;
+        }
+        const namedMain = branches.filter((item) => item.name.trim().toLowerCase() === "main");
+        if (namedMain.length > 1) {
+          abortWith(new Error("This Brain has duplicate main branches; resolve the duplicate branch metadata before editing."));
+          return;
+        }
+        if (namedMain.length === 1) {
+          const selected = {
+            ...namedMain[0],
+            name: "main",
+            isMain: true,
+            root_node_id: namedMain[0].root_node_id ?? brain.root_node_id ?? null,
+          };
+          branchStore.put(selected);
+          output = selected;
+          return;
+        }
+        if (branches.length > 0) {
+          abortWith(new Error("No default local branch is configured. Choose a default branch before editing."));
+          return;
+        }
+        const created = {
+          ...draft,
+          name: "main",
+          isMain: true,
+          root_node_id: brain.root_node_id ?? null,
+        };
+        branchStore.add(created);
+        output = created;
+      };
+      brainRequest.onsuccess = () => { brain = brainRequest.result as TBrain | undefined; apply(); };
+      branchesRequest.onsuccess = () => { branches = branchesRequest.result as TBranch[]; apply(); };
+      brainRequest.onerror = () => abortWith(brainRequest.error ?? new Error("Could not verify Brain ownership."));
+      branchesRequest.onerror = () => abortWith(branchesRequest.error ?? new Error("Could not load Brain branches."));
+      tx.oncomplete = () => {
+        if (!output) {
+          reject(failure ?? new Error("Default local branch transaction completed without a result."));
+          return;
+        }
+        resolve(output);
+      };
+      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not ensure the default local Brain branch."));
+      tx.onabort = () => reject(failure ?? new Error("Default local branch transaction was aborted."));
+    });
+  },
+
+  /**
    * Fork the selected Brain's default branch and persist the branch plus node
    * snapshot in one IndexedDB transaction. Reads are performed inside the
    * same read-write transaction so a concurrent local write cannot slip
