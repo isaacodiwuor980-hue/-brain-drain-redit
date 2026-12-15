@@ -73,19 +73,28 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
     }
     const token = await getVerifiedAuthToken(ownerId);
     const data = await loadBrainData(brainId, ownerId);
-    if (!data || data.brain.id !== brainId) {
-      throw new Error("This Brain could not be loaded from the active account.");
+    if (!data || data.brain.id !== brainId || data.brain.localOwnerId !== ownerId) {
+      throw new Error("Only a locally owned Brain can be shared from this device.");
     }
-    const cloudOwnerId = (data.brain as Brain & { authorId?: string | null }).authorId;
-    if (data.brain.localOwnerId !== ownerId && cloudOwnerId !== ownerId) {
-      throw new Error("Only a Brain owned by the active account can be shared.");
+    const localBranches = await idb.getAllStrict<import("@/lib/types").Branch>("branches");
+    const defaultBranch = localBranches.find((item) => item.brain_id === brainId && item.isMain === true);
+    if (!defaultBranch) {
+      throw new Error("A verified default local branch is required before creating a cloud snapshot.");
     }
-    if (data.nodes.some((node) => (node.attachments?.length ?? 0) > 0)) {
+    const mainSnapshot = await idb.readLocalBrainBranchSnapshot<Brain, import("@/lib/types").Branch, Node>(
+      brainId, defaultBranch.id, ownerId,
+    );
+    const uploadBrain: Brain = { ...mainSnapshot.brain, root_node_id: mainSnapshot.rootNodeId };
+    const mainNodes = mainSnapshot.nodes;
+    if (mainNodes.some((node) => (node.attachments?.length ?? 0) > 0)) {
       throw new Error("This Brain contains private file attachments. Secure media sync is not enabled yet, so it cannot be uploaded or shared.");
     }
+    // Local branch IDs and fork lineage are private device metadata. The cloud
+    // repository baseline contains only the selected owner-controlled main.
+    const cloudNodes = mainNodes.map(({ branch_id: _branchId, forked_from_node_id: _forkedFrom, ...node }) => node);
 
     const state = await getBrainSyncState(brainId, token);
-    const localRevision = data.brain.cloudRevision ?? 0;
+    const localRevision = uploadBrain.cloudRevision ?? 0;
     if (state.exists && localRevision !== state.revision) {
       throw new Error("The cloud Brain has a different or newer revision than this device. Reload and compare the cloud version before sharing; no overwrite was attempted.");
     }
@@ -96,16 +105,16 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
     const result = await saveBrainSnapshot(brainId, {
       expectedRevision: state.revision,
       operationId: crypto.randomUUID(),
-      brain: data.brain,
-      nodes: data.nodes,
+      brain: uploadBrain,
+      nodes: cloudNodes,
     }, token);
 
     const localBrain: Brain = {
-      ...data.brain,
+      ...uploadBrain,
       localOwnerId: ownerId,
       cloudRevision: result.revision,
     };
-    const localNodes: Node[] = data.nodes.map((node) => ({ ...node, localOwnerId: ownerId }));
+    const localNodes: Node[] = mainNodes.map((node) => ({ ...node, localOwnerId: ownerId }));
     try {
       await idb.saveBrainWithNodes(localBrain, localNodes, ownerId);
     } catch {
