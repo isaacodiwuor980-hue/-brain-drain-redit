@@ -413,13 +413,10 @@ export function openDB(): Promise<IDBDatabase> {
       }
 
       if (oldVersion < 18) {
-        // PERF-001: boards + pins were previously stored in Firestore, which
-        // forced a large optional cloud SDK into the home-feed bundle
-        // (PostCard → useBoards → the legacy cloud barrel). Moving them to
-        // IndexedDB keeps boards local-first and removes that SDK from the feed
-        // from the critical path. The "boards" store keyed by id with an
-        // index on ownerId for fast per-user queries; "pins" store keyed
-        // by id with indexes on boardId + postId for lookups.
+        // Keep boards and pins local-first in IndexedDB so the home-feed
+        // path does not depend on optional cloud services. The "boards" store
+        // is keyed by id with an ownerId index; "pins" is keyed by id with
+        // boardId and postId indexes for fast local lookups.
         if (!db.objectStoreNames.contains("boards")) {
           const boardStore = db.createObjectStore("boards", { keyPath: "id" });
           boardStore.createIndex("ownerId", "ownerId", { unique: false });

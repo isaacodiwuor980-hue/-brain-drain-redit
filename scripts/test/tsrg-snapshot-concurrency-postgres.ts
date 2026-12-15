@@ -235,6 +235,10 @@ async function setupDatabase(): Promise<void> {
     "supabase/migrations/20261214113300_post_moderation_decisions_v1.sql",
     "utf8",
   ));
+  await pool.query(await readFile(
+    "supabase/migrations/20261214124000_tsrg_snapshot_request_lookup_v1.sql",
+    "utf8",
+  ));
 
   // All fixtures except the pending-moderation case start visible.
   await pool.query(
@@ -303,6 +307,14 @@ async function testConcurrentSnapshotCreateAndReplay(): Promise<void> {
   `, [snapshotId]);
   assert.equal(counts.rows[0].snapshots, 1);
   assert.equal(counts.rows[0].items, 2);
+
+  const lookup = (viewerId: string, id: string) => serviceValue<string | null>(
+    "SELECT public.find_tsrg_feed_snapshot_v1($1::uuid,$2::uuid) AS value",
+    [viewerId, id],
+  );
+  assert.equal(await lookup(bob, requestId), snapshotId);
+  assert.equal(await lookup(charlie, requestId), null);
+  assert.equal(await lookup(bob, "20000000-0000-4000-8000-000000000099"), null);
 
   const [originalExpiry] = await pool.query<{ expires_at: Date }>(
     "SELECT expires_at FROM public.tsrg_feed_snapshots WHERE id=$1",
@@ -607,6 +619,17 @@ async function testLeastPrivilege(): Promise<void> {
     service_create_execute: true,
     anon_create_execute: false,
     auth_create_execute: false,
+  });
+  const lookupPrivileges = await pool.query<{ service_execute: boolean; anon_execute: boolean; auth_execute: boolean }>(`
+    SELECT
+      has_function_privilege('service_role','public.find_tsrg_feed_snapshot_v1(uuid,uuid)','EXECUTE') AS service_execute,
+      has_function_privilege('anon','public.find_tsrg_feed_snapshot_v1(uuid,uuid)','EXECUTE') AS anon_execute,
+      has_function_privilege('authenticated','public.find_tsrg_feed_snapshot_v1(uuid,uuid)','EXECUTE') AS auth_execute
+  `);
+  assert.deepEqual(lookupPrivileges.rows[0], {
+    service_execute: true,
+    anon_execute: false,
+    auth_execute: false,
   });
 
   await expectSqlState(

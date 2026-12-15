@@ -7,6 +7,7 @@ vi.mock("pino-http", () => ({ default: () => (_req: unknown, _res: unknown, next
 vi.mock("./routes/index", async () => {
   const { Router } = await import("express");
   const router = Router(); router.get("/feed", (_req, res) => res.json({ posts: [] }));
+  router.post("/feed/snapshots/candidates-v1", (_req, res) => res.json({ ok: true }));
   router.get("/search", (_req, res) => res.json({ results: [] }));
   router.post("/posts", (_req, res) => res.json({ saved: true }));
   router.patch("/me/profile", (_req, res) => res.json({ saved: true }));
@@ -20,7 +21,7 @@ beforeAll(async () => {
   // Mirror the production server: it sets a full document CSP before
   // mounting the API app. The API middleware must not replace that policy.
   const host = express();
-  const siteCsp = "default-src 'self'; script-src 'self' https://apis.google.com; frame-src 'self' https://thin-script-nwh20.firebaseapp.com https://accounts.google.com";
+  const siteCsp = "default-src 'self'; script-src 'self' https://apis.google.com; frame-src 'self' https://accounts.google.com";
   host.use((_req, res, next) => { res.setHeader("Content-Security-Policy", siteCsp); next(); });
   host.use(app);
   await new Promise<void>(resolve => { server = host.listen(0, "127.0.0.1", resolve); });
@@ -33,7 +34,7 @@ it("preserves the full site CSP when the API middleware is mounted inside the pr
   const response = await fetch(base + "/api/feed");
   expect(response.status).toBe(200);
   expect(response.headers.get("content-security-policy")).toBe(
-    "default-src 'self'; script-src 'self' https://apis.google.com; frame-src 'self' https://thin-script-nwh20.firebaseapp.com https://accounts.google.com",
+    "default-src 'self'; script-src 'self' https://apis.google.com; frame-src 'self' https://accounts.google.com",
   );
 });
 
@@ -86,6 +87,23 @@ it("applies the auth budget to account profile edits without changing public rea
         "x-forwarded-for": "203.0.113.12",
       },
       body: JSON.stringify({ displayName: "Test" }),
+    });
+    statuses.push(response.status);
+  }
+  expect(statuses.slice(0, 20).every((status) => status === 200)).toBe(true);
+  expect(statuses[20]).toBe(429);
+});
+
+it("applies the auth-tier budget to persisted snapshot requests before route auth", async () => {
+  const statuses: number[] = [];
+  for (let index = 0; index < 21; index += 1) {
+    const response = await fetch(`${base}/api/feed/snapshots/candidates-v1`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-forwarded-for": "203.0.113.15",
+      },
+      body: JSON.stringify({}),
     });
     statuses.push(response.status);
   }

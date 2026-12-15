@@ -59,8 +59,8 @@ describe("owner-checked Brain detail loading", () => {
     expect(await idb.getAllByIndex("nodes", "brain_id", "b1")).toEqual([]);
   });
 
-  it("refuses a cloud token captured from a different Firebase account", async () => {
-    mocks.getAuthSession.mockResolvedValue({ uid: "firebase-user-b", token: "token-b" });
+  it("refuses a cloud token captured from a different Supabase Auth account", async () => {
+    mocks.getAuthSession.mockResolvedValue({ uid: "supabase-user-b", token: "token-b" });
     await expect(loadBrainData("b1", owner)).rejects.toThrow(/sign-in changed/i);
     expect(mocks.getBrain).not.toHaveBeenCalled();
   });
