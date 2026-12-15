@@ -180,3 +180,65 @@ The current browser application data client is the same-origin API client; repos
 The primary branch still reports `MIGRATIONS_FAILED`; primary and staging migration histories remain different. The primary Auth advisor still reports leaked-password protection disabled, and nine multiple-permissive-policy performance warnings remain. Staging's Auth/security/performance/health warning result was clear in the latest advisor query.
 
 **Current decision:** PR #60 and PR #61 are merged source changes only. Neither the ACL reassertion nor the identity-bridge cleanup migration has been applied to primary or staging. Do not apply either until an actual encrypted primary/Auth/Storage backup has been restored in isolation, the default-ACL ownership residual is addressed, and the independent migration-ledger and signed-JWT authorization gates pass.
+
+
+## 15 December 2026 — read-only release status re-check
+
+The connected project check returned the distinct migration baselines:
+
+| Live check | Primary | Staging |
+|---|---:|---:|
+| Project status | `ACTIVE_HEALTHY` | `ACTIVE_HEALTHY` |
+| Public tables (last catalog inventory) | 38 | 58 |
+| Applied migration records | 23 | 75 |
+| Latest migration version | `20261213133157` | `20261213133201` |
+| Development branches | default `main`, `MIGRATIONS_FAILED` | none |
+| Server feature flags | 26 total, 0 enabled | 26 total, 0 enabled |
+
+Primary's current security/performance advisor returns a leaked-password-protection warning and nine multiple-permissive-policy warnings. Staging currently returns no warning findings. Leaked-password protection remains disabled on primary. A fresh read-only query confirms 26 server-feature-flag rows and zero enabled flags in each project.
+
+After this catalog review, source-only changes added `20261214113300_post_moderation_decisions_v1.sql` and `20261214124000_tsrg_snapshot_request_lookup_v1.sql`. Together with `20261213170000_private_by_default_tsrg_snapshots_v1.sql` and `20261213190100_tsrg_snapshot_retention_v1.sql`, these migrations are still unapplied to both connected projects. Their SQL is exercised only in disposable PostgreSQL 17 CI; no connected project was changed.
+
+The primary schema inventory has not been re-run against the newly added moderation/audit and lookup functions. Staging's 75 migration records and additional tables do not make it schema-equivalent to primary. The default primary development branch still reports `MIGRATIONS_FAILED`; do not reset, rebase or merge it as a shortcut.
+
+No Auth users, content rows, tokens, service secrets or Storage objects were queried in this re-check. No SQL, Auth setting, policy, project setting, migration ledger or feature flag was changed. A project-specific forward-only reconciliation and a primary-derived database + Auth + Storage isolated restore remain prerequisites to any connected migration.
+
+
+## 15 December 2026 — verbose public catalog delta (read-only)
+
+A fresh verbose `list_tables` comparison was run against both connected projects. It inspected table metadata, column definitions, primary keys and foreign-key constraints; it did not select application rows.
+
+| Object-set result | Primary | Staging |
+|---|---:|---:|
+| Public base tables | 38 | 58 |
+| Table names shared | 34 | 34 |
+| Tables present only in this project | 4 primary-only | 24 staging-only |
+| Shared tables with column/type drift | - | 14 |
+
+**Primary-only tables:** `app_admins`, `follows`, `personality_tests`, `reports`.
+
+**Staging-only tables:** `covote_edge`, `daily_stake_budget`, `mentorship_operations`, `onboarding_operations`, `otp_requests`, `personality_progress`, `personality_results`, `post_accuracy_label`, `post_creation_receipts`, `post_flag_state`, `post_velocity_hourly`, `ring_identity`, `stories`, `story_media_cleanup_jobs`, `story_media_upload_registry`, `story_views`, `tiered_post_votes`, `topic_authority_grants`, `tsrg_jobs`, `user_cluster`, `user_cohort_fingerprint`, `user_tag_authority`, `weighted_vote_operations`, `weighted_vote_revisions`.
+
+**Shared-table column/type differences:**
+
+| Table | Primary shape | Staging shape |
+|---|---|---|
+| `brain_nodes` | has `updated_at` | lacks `updated_at` |
+| `brains` | lacks `search_vector`, `tags` | has `search_vector`, `tags` |
+| `comments` | has `deleted_at`, `edited_at`, `is_pinned` | has `is_deleted`, `source_links`, `updated_at` |
+| `communities` | has `allow_mature`, `category`, charter fields, `cover_image`, `is_active`, `language`, `location`, `privacy` | has `is_private`; lacks the listed primary fields |
+| `community_members` | has `membership_status` | lacks `membership_status` |
+| `habits` | `completion_log jsonb`, has `fts` | `completion_log ARRAY`, lacks `fts` |
+| `mentors`, `onboarding` | have `revision` | lack `revision` |
+| `posts` | lacks `search_vector`, `title`, `updated_at` | has those fields |
+| `profiles` | has `cover_url`, `email_hash`, `phone_hash`, `salt` | has `expert_id`, `is_expert`, `search_vector` |
+| `reactions` | has `reaction_tier_source`, `tier` | lacks those fields |
+| `skills` | has `embedding`, `reviewer_id uuid` | lacks `embedding`, `reviewer_id text` |
+| `topics` | lacks `search_vector` | has `search_vector` |
+| `user_follows` | `follower_id text`, `following_id` | `follower_id uuid`, `followee_id` |
+
+This inventory means a generic "run all repository migrations" strategy is unsafe. In particular, column additions alone will not reconcile changed semantics such as comments deletion/edit/pin fields, community privacy/activation and membership status, `habits.completion_log` JSONB-versus-array, `skills.reviewer_id` UUID-versus-text, or the follower/followee naming and type. These need explicit source/consumer mapping, data-preserving conversion plans, index/constraint/grant/RLS review and rollback design, not automatic casts or destructive renames.
+
+**Next reconciliation method:** define a canonical desired schema per feature; map every primary/staging object to that schema; inventory existing rows without exporting their contents; prove conversion/backfill on a disposable clone; verify all foreign keys, constraints, indexes, policies, triggers, function signatures and effective role grants; then write separately reviewed forward migrations for each target. Do not apply a combined migration to either connected project until a primary-derived database + Auth + Storage recovery is successfully restored in isolation and real two-account signed-JWT/PostgREST acceptance passes.
+
+The query was read-only. No row contents, credentials, Auth identities, Storage objects or service secrets were retrieved; no migration, policy, table, flag or data was changed.

@@ -818,9 +818,21 @@ The earlier November 25–26 entries saying non-vote XP and automatic streak upd
 ### Viewer-bound cursor and moderation/audit work — 14 December 2026
 
 - PR #69 adds `api-server/src/lib/tsrg-snapshot-cursor.ts`. HMAC-SHA256 signature and a keyed one-way viewer binding keep the raw Supabase Auth UUID out of the cursor. Strict canonical Base64URL, token size, UUID, page position and 15-minute expiry checks are covered by adversarial tests.
-- The cursor helper is currently unused. The feed handler/client still need to create/read persistent snapshots with a viewer-derived DB UUID, server-held cursor secret, bounded page RPC calls and reauthorization on every page.
+- PR #74 now consumes the cursor helper in the separate, hard-disabled candidate-snapshot endpoint. The standard `GET /api/feed`, `fetchFeed`, `useSocial` and HomeFeed paths still do not call that endpoint; they need a separate reviewed response-contract integration. The new endpoint does derive its DB viewer UUID from verified Supabase Auth, use a server-held secret, call bounded page RPCs and re-check access on every page.
 - PR #71 adds the gated server-owned moderation decision endpoint and an append-only audit table/RPC proposal. It verifies a recent Supabase Auth session and allow-listed verified admin email, derives moderator identity from auth middleware, uses idempotent request IDs and never accepts a client actor UUID.
 - The moderation release gate is source-owned false and the runtime environment flag defaults off. There is no moderator UI, no live moderator provisioning and no connected database migration. Do not enable or apply the proposal until schema reconciliation, backup/restore, admin governance, and actual two-account authorization acceptance pass.
 - The PostgreSQL 17 test harness exercises concurrent moderator decisions, exactly one initial write plus idempotent replays, request conflict rejection, account-erasure anonymization and least-privilege access in a fresh disposable database only.
 - PR #72 fixes a nondeterministic test assertion: concurrency result order is not guaranteed, so tests now count original/replay results independent of Promise completion order. Corrected push and PR CI passed the PostgreSQL snapshot/moderation suite and the browser/backup checks.
 - Still missing from live TSRG: route/client integration for persistent snapshots; trusted Rising velocity, exposure-qualified fairness and Discovery signals; source provenance and load/performance acceptance. Do not synthesize unsupported inputs or open the release gates.
+
+
+### PR #74 — persisted candidate snapshot transport and retry recovery (15 December 2026)
+
+- Merged at `af84b978a74bc78319031f84469df2c362ef6ae1`.
+- Added `POST /api/feed/snapshots/candidates-v1` as a separate, hard-disabled chronological snapshot transport. It obtains the viewer UUID from verified Supabase Auth, requires a UUID idempotency header for the first page, uses service-role-only candidate/create/page RPCs, and signs a cursor with a keyed one-way viewer binding.
+- Retries look up the existing snapshot for the authenticated viewer + request key before querying current candidates. If another request creates the same key between lookup and write, the handler recovers the winning snapshot. The new lookup function is service-role-only and verifies the viewer remains active.
+- Applied the stricter auth-tier limiter before Auth, and private no-store / `Vary: Authorization` before authentication.
+- Exact PR run #3939 passed quality/build, both PostgreSQL 17 concurrency tests, encrypted disposable restore, Chromium/Firefox/WebKit E2E and Docker smoke. Staging deploy remained skipped.
+- **Still not connected to the ordinary feed:** `GET /api/feed`, `fetchFeed`, `useSocial` and HomeFeed keep the existing feed contract. The new route is not used by a browser client.
+- **Still not full TSRG:** this endpoint stores one chronological bucket. No trusted Rising velocity, exposure-qualified Fairness, Discovery evidence, privacy-safe provenance, complete page mix or live performance/fairness acceptance is claimed. The source and runtime gates remain false and the new SQL remains unapplied.
+- The actual primary/staging migration histories remain 23/75, schemas 38/58 tables, and primary branch status remains `MIGRATIONS_FAILED`. Do not enable or apply the new RPCs until live catalog reconciliation, connected backup/restore and real signed-JWT/PostgREST tests pass.
