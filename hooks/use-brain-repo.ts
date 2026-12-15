@@ -30,12 +30,13 @@ export function useBrainRepo(brainId: string, ownerId: string) {
 
       try {
         const brain = await idb.getStrict<Brain & { __cloudMetadataOnly?: boolean }>("brains", brainId);
-        if (!brain) throw new Error("Brain was not found on this device.");
-        if (brain.localOwnerId !== ownerId || brain.__cloudMetadataOnly) {
-          // A cloud-only Brain can still be read/run through the visibility-
-          // checked API. It must not get a device-local branch registry.
+        if (!brain || brain.localOwnerId !== ownerId || brain.__cloudMetadataOnly) {
+          // A Brain without a locally owned record is read-only here. The
+          // drawer's API loader decides whether the requested cloud Brain is
+          // actually visible; this hook must not block that valid read path.
           if (!cancelled) {
             setBranches([]);
+            setPullRequests([]);
             setActiveBranchId("");
             setLoadError(null);
             setIsLocalBrain(false);
