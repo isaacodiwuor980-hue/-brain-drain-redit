@@ -7,7 +7,7 @@ import { mappedIdentity } from "../middleware/identity-map";
 const router: IRouter = Router();
 
 const PROFILE_SELECT =
-  "id,username,display_name,bio,avatar_url,cover_url,category,pinned_details,personal_details,family,tags,follower_count,following_count";
+  "id,username,display_name,bio,avatar_url,cover_url,category,pinned_details,personal_details,family,tags,follower_count,following_count,is_discoverable";
 
 interface ProfileRow {
   id: string;
@@ -23,6 +23,7 @@ interface ProfileRow {
   tags: UserProfileJson;
   follower_count: number;
   following_count: number;
+  is_discoverable: boolean;
 }
 type UserProfileJson = Record<string, unknown>;
 
@@ -35,6 +36,7 @@ const ProfilePatchSchema = z.object({
   username: z.string().trim().min(3).max(32).regex(/^[A-Za-z0-9_]+$/).optional(),
   displayName: z.string().trim().min(1).max(80).optional(),
   bio: z.string().max(1000).optional(),
+  isDiscoverable: z.boolean().optional(),
   avatarUrl: z.string().url().max(2000).refine(value => value.startsWith("https://"), "Avatar URL must use HTTPS").nullable().optional(),
   coverUrl: z.string().url().max(2000).refine(value => value.startsWith("https://"), "Cover URL must use HTTPS").nullable().optional(),
   category: z.enum(categories).nullable().optional(),
@@ -67,6 +69,7 @@ function serializeProfile(row: ProfileRow) {
     username: row.username,
     displayName: row.display_name,
     bio: row.bio,
+    isDiscoverable: row.is_discoverable === true,
     avatarUrl: row.avatar_url || undefined,
     coverUrl: row.cover_url || undefined,
     category: row.category || undefined,
@@ -104,6 +107,7 @@ async function getOrCreateProfile(req: Request): Promise<ProfileRow> {
     tags: {},
     follower_count: 0,
     following_count: 0,
+    is_discoverable: true,
   };
 
   try {
@@ -168,6 +172,7 @@ router.patch("/me/profile", (_req, res, next) => {
   if (input.username !== undefined) changes.username = input.username.toLowerCase();
   if (input.displayName !== undefined) changes.display_name = input.displayName;
   if (input.bio !== undefined) changes.bio = input.bio;
+  if (input.isDiscoverable !== undefined) changes.is_discoverable = input.isDiscoverable;
   if (input.avatarUrl !== undefined) changes.avatar_url = input.avatarUrl;
   if (input.coverUrl !== undefined) changes.cover_url = input.coverUrl;
   if (input.category !== undefined) changes.category = input.category;
