@@ -84,3 +84,18 @@ The deploy-detail tool did not return the full build log. The source at that exa
 The exact current `main` CI run #3835 passed lint, typecheck, tests, dependency audit, production build, Netlify-safe artifact preparation, browser E2E, PostgreSQL 17 concurrency, Docker smoke and disposable encrypted backup/restore. It used deliberately fake CI-only public origins and keys and did not deploy anything.
 
 **Deployment is deferred by the owner.** Keep both sites unchanged until the separate API origin, server-side Supabase configuration, shared Redis and live acceptance checks are complete.
+
+## 15 December 2026 — live Netlify connector verification
+
+Two distinct Netlify projects exist on the connected team:
+
+| Project | Site ID | Current deployment state | Site variables |
+|---|---|---|---|
+| mindspool | c590f10a-8c9f-474a-aac3-8552b9220a8a | No deploys found; no current published deploy | None |
+| brain-drain-redit | 642aee04-fef2-40c7-b731-633e33ee0d86 | Latest observed production attempt is an error; no successful current deploy returned | None |
+
+Both projects require team SSO login for all deploys. The legacy site's last returned deploy record is branch arena/7af7488e-brain-drain-redit, production context, with error "Failed during stage 'building site': Build script returned non-zero exit code: 2" (deploy 6b1fd3862212aad9f69bc2a4). The new mindspool project has no deployment history in the connector result.
+
+The repository's current Netlify build is a static Vite publish to dist-netlify. It deliberately routes /api and /api/* to JSON 404 because this project does not deploy the Express API as Netlify Functions. Production configuration requires a real HTTPS VITE_API_BASE_URL; publishing a static bundle without an API origin would produce a non-functional cloud app. The Express server additionally requires Supabase server credentials and shared Redis in its own runtime.
+
+No site variables, domains, Git links, visitor access settings or deployments were changed in this check. Do not add a fake API URL or publish a local-only build as production.

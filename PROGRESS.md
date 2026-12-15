@@ -277,3 +277,20 @@ This checklist records verified repository work and remaining acceptance gates. 
 - Deployment remains deferred. Netlify settings and projects were not changed; the new `mindspool` site remains unpublished. The Express API origin and shared Redis service are still unverified.
 
 **Release boundary:** PR #74 adds tested source transport and database SQL, not live database compatibility. The new lookup migration, snapshot/retention migration and moderation migration remain unapplied to connected Supabase. Disposable PostgreSQL CI and encrypted fixture restore do not constitute a primary-derived DB/Auth/Storage recovery drill or real two-account PostgREST acceptance.
+
+## 15 December 2026 — final full catalog and hosting re-check
+
+- [x] Compare public table/column definitions, indexes, constraints, RLS policies, triggers, public function signatures/definition fingerprints, RLS state, direct table/column grants and default ACLs for primary vs staging.
+- [x] Confirm all public base tables have RLS enabled in both projects (38/38 and 58/58), but zero have FORCE RLS; primary has direct anon/authenticated SELECT privileges on 29 public tables while staging has none.
+- [x] Record exact drift counts: indexes 135/156 (62 primary-only, 83 staging-only, 2 changed); constraints 119/220 (20, 121, 4); policies 80/50 (45, 15, 15); triggers 27/15 (17, 5, 1); public functions 26/47 (21, 42, 5).
+- [x] Confirm primary's postgres-owned default ACLs grant browser roles privileges on future public tables and sequences, while staging's postgres defaults grant only service_role. Supabase_admin-owned public defaults still grant browser roles in both projects and cannot be modified by the current postgres session.
+- [ ] Inventory and contract-test each direct browser table/column reader/writer, server service-role writer, SECURITY DEFINER function, view and trigger before an ACL revoke.
+- [ ] Resolve the supabase_admin default-ACL ownership gap through an authorized owner role or an independently reviewed DDL/grant guard.
+- [ ] Complete primary-derived isolated recovery including Auth settings/users and Storage object bytes; synthetic CI database restore is not a substitute.
+- [ ] Complete real signed-JWT/PostgREST two-account acceptance across public/private content, blocks, Circles, moderation, Stories media, comments/votes, Brain grants/revocation and account deletion.
+- [ ] Apply only separate, reviewed forward migrations after staging rehearsal and exact post-migration catalog/advisor rechecks; promote to primary only after primary-specific rollback readiness.
+- [x] Verify Netlify project inventory: mindspool exists but has zero deploys and zero site variables; team SSO login is required for all project deploys. The legacy brain-drain-redit site has one failed production build and no successful current deploy.
+- [ ] Deploy the static MindSpool frontend only after a real Express API HTTPS origin and shared Redis are available; configure only reviewed public frontend variables. Keep service-role and Redis secrets on the API host.
+- [ ] Do not publish a local-only build as production and do not point cloud-enabled frontend code at a placeholder/non-routable API origin.
+- [ ] Change GitHub default branch from arena/7af7488e-brain-drain-redit to main in repository settings; the connected GitHub write tools do not expose this repository property.
+- [ ] Enable leaked-password protection through Supabase Auth project settings and re-run security advisor; the connected Supabase toolset has no Auth-config setter.
