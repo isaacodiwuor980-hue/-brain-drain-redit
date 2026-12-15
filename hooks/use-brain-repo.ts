@@ -143,7 +143,7 @@ export function useBrainRepo(brainId: string, ownerId: string) {
     const updated = { ...target, name: cleanName };
     setBranches((previous) => previous.map((item) => item.id === id ? updated : item));
     if (target.name === activeBranch) setActiveBranch(cleanName);
-  }, [brainId, activeBranch, branches]);
+  }, [brainId, activeBranch, branches, ownerId]);
 
   const setDefaultBranch = useCallback(async (name: string) => {
     if (!ownerId) throw new Error("A verified local owner is required.");
