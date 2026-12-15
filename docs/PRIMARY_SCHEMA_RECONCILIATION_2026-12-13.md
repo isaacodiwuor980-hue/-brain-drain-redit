@@ -180,3 +180,24 @@ The current browser application data client is the same-origin API client; repos
 The primary branch still reports `MIGRATIONS_FAILED`; primary and staging migration histories remain different. The primary Auth advisor still reports leaked-password protection disabled, and nine multiple-permissive-policy performance warnings remain. Staging's Auth/security/performance/health warning result was clear in the latest advisor query.
 
 **Current decision:** PR #60 and PR #61 are merged source changes only. Neither the ACL reassertion nor the identity-bridge cleanup migration has been applied to primary or staging. Do not apply either until an actual encrypted primary/Auth/Storage backup has been restored in isolation, the default-ACL ownership residual is addressed, and the independent migration-ledger and signed-JWT authorization gates pass.
+
+
+## 15 December 2026 — read-only release status re-check
+
+The connected project check returned the distinct migration baselines:
+
+| Live check | Primary | Staging |
+|---|---:|---:|
+| Project status | `ACTIVE_HEALTHY` | `ACTIVE_HEALTHY` |
+| Public tables (last catalog inventory) | 38 | 58 |
+| Applied migration records | 23 | 75 |
+| Latest migration version | `20261213133157` | `20261213133201` |
+| Development branches | default `main`, `MIGRATIONS_FAILED` | none |
+
+Primary's current security/performance advisor returns a leaked-password-protection warning and nine multiple-permissive-policy warnings. Staging currently returns no warning findings. Leaked-password protection remains disabled on primary.
+
+After this catalog review, source-only changes added `20261214113300_post_moderation_decisions_v1.sql` and `20261214124000_tsrg_snapshot_request_lookup_v1.sql`. Together with `20261213170000_private_by_default_tsrg_snapshots_v1.sql` and `20261213190100_tsrg_snapshot_retention_v1.sql`, these migrations are still unapplied to both connected projects. Their SQL is exercised only in disposable PostgreSQL 17 CI; no connected project was changed.
+
+The primary schema inventory has not been re-run against the newly added moderation/audit and lookup functions. Staging's 75 migration records and additional tables do not make it schema-equivalent to primary. The default primary development branch still reports `MIGRATIONS_FAILED`; do not reset, rebase or merge it as a shortcut.
+
+No Auth users, content rows, tokens, service secrets or Storage objects were queried in this re-check. No SQL, Auth setting, policy, project setting, migration ledger or feature flag was changed. A project-specific forward-only reconciliation and a primary-derived database + Auth + Storage isolated restore remain prerequisites to any connected migration.
