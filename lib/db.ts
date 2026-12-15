@@ -830,7 +830,7 @@ export const idb = {
     if (!brainId || !branchId || !ownerId || !Array.isArray(nodes)) {
       throw new Error("Brain branch save input is invalid.");
     }
-    if (nodes.some((node) => !node?.id || node.brain_id !== brainId) ||
+    if (nodes.some((node) => !node?.id || node.brain_id !== brainId || (node.localOwnerId !== undefined && node.localOwnerId !== ownerId)) ||
         new Set(nodes.map((node) => node.id)).size !== nodes.length ||
         (rootNodeId !== null && !nodes.some((node) => node.id === rootNodeId))) {
       throw new Error("Brain branch contains invalid node or root references.");
