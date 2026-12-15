@@ -147,7 +147,7 @@ describe("server-side post moderation decisions", () => {
     state.getOne.mockResolvedValue({ enabled: false });
     const response = await decide();
     expect(response.status).toBe(404);
-    expect(await response.json()).toMatchObject({ code: "FEATURE_DISABLED" });
+    expect(await response.json()).toEqual({ error: "Feature unavailable" });
     expect(state.getOne).toHaveBeenCalledWith("server_feature_flags", {
       select: "enabled",
       filters: { name: "eq.moderation_v1" },
