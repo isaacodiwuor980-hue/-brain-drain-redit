@@ -867,7 +867,7 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
         </div>
 
         {!dataReady && (
-          <div role={loadState?.id === brain.id && loadState.error ? "alert" : "status"} className="px-6 py-3 text-sm text-muted-foreground">
+          <div role={loadState?.id === brain.id && loadState?.branchId === activeBranchId && loadState.error ? "alert" : "status"} className="px-6 py-3 text-sm text-muted-foreground">
             {loadState?.id === brain.id && loadState?.branchId === activeBranchId && loadState.error ? (
               <>{loadState.error} <Button size="sm" variant="outline" onClick={() => setLoadAttempt((n) => n + 1)}>Retry</Button></>
             ) : loadError ? loadError : "Loading the selected local branch…"}
