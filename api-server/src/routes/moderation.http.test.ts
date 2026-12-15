@@ -6,6 +6,7 @@ const state = vi.hoisted(() => ({
   sourceGate: false,
   runtimeGate: false,
   configured: true,
+  getOne: vi.fn(),
   auth: {
     uid: "00000000-0000-4000-8000-000000000001",
     email: "moderator@example.com",
@@ -33,6 +34,7 @@ vi.mock("../lib/supabase", () => ({
   supabase: {
     isConfigured: () => state.configured,
     rpc: state.rpc,
+    getOne: state.getOne,
   },
   SupabaseError: class MockSupabaseError extends Error {
     constructor(
@@ -85,6 +87,8 @@ beforeEach(() => {
   state.sourceGate = false;
   state.runtimeGate = false;
   state.configured = true;
+  state.getOne.mockReset();
+  state.getOne.mockResolvedValue({ enabled: false });
   state.auth = {
     uid: "00000000-0000-4000-8000-000000000001",
     email: "moderator@example.com",
@@ -93,6 +97,12 @@ beforeEach(() => {
   };
   state.rpc.mockResolvedValue(responseRow);
 });
+
+function enableModeration() {
+  state.sourceGate = true;
+  state.runtimeGate = true;
+  state.getOne.mockResolvedValue({ enabled: true });
+}
 
 async function decide(body: unknown = {
   decision: "visible",
@@ -131,6 +141,30 @@ describe("server-side post moderation decisions", () => {
     expect(state.rpc).not.toHaveBeenCalled();
   });
 
+  it("requires the persisted moderation kill switch even when source and runtime gates are enabled", async () => {
+    state.sourceGate = true;
+    state.runtimeGate = true;
+    state.getOne.mockResolvedValue({ enabled: false });
+    const response = await decide();
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ code: "FEATURE_DISABLED" });
+    expect(state.getOne).toHaveBeenCalledWith("server_feature_flags", {
+      select: "enabled",
+      filters: { name: "eq.moderation_v1" },
+    });
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when the persisted moderation flag cannot be read", async () => {
+    state.sourceGate = true;
+    state.runtimeGate = true;
+    state.getOne.mockRejectedValue(new Error("database unavailable"));
+    const response = await decide();
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error: "Feature service unavailable" });
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
   it("requires recent authentication before any moderation decision", async () => {
     state.auth.authTime = undefined as unknown as number;
     const response = await decide();
@@ -140,8 +174,7 @@ describe("server-side post moderation decisions", () => {
   });
 
   it("requires a verified moderator email in the server allow-list", async () => {
-    state.sourceGate = true;
-    state.runtimeGate = true;
+    enableModeration();
     state.auth.emailVerified = false;
     let response = await decide();
     expect(response.status).toBe(403);
@@ -154,8 +187,7 @@ describe("server-side post moderation decisions", () => {
   });
 
   it("rejects an invalid post ID and unknown fields in the strict decision body", async () => {
-    state.sourceGate = true;
-    state.runtimeGate = true;
+    enableModeration();
     let response = await decide(undefined, "bad.id");
     expect(response.status).toBe(400);
 
@@ -170,8 +202,7 @@ describe("server-side post moderation decisions", () => {
   });
 
   it("uses the Auth-verified actor UUID and writes one atomic decision", async () => {
-    state.sourceGate = true;
-    state.runtimeGate = true;
+    enableModeration();
     const response = await decide();
     expect(response.status).toBe(201);
     expect(response.headers.get("cache-control")).toBe("no-store");
@@ -193,8 +224,7 @@ describe("server-side post moderation decisions", () => {
   });
 
   it("returns 200 for an idempotent retry without creating a new decision", async () => {
-    state.sourceGate = true;
-    state.runtimeGate = true;
+    enableModeration();
     state.rpc.mockResolvedValueOnce({ ...responseRow, replayed: true });
     const response = await decide();
     expect(response.status).toBe(200);
@@ -202,8 +232,7 @@ describe("server-side post moderation decisions", () => {
   });
 
   it("maps missing posts and conflicting request IDs without leaking database details", async () => {
-    state.sourceGate = true;
-    state.runtimeGate = true;
+    enableModeration();
     const { SupabaseError } = await import("../lib/supabase");
     state.rpc.mockRejectedValueOnce(new SupabaseError("missing", 404, { code: "P0002" }));
     let response = await decide();
