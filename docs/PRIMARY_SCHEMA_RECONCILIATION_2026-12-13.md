@@ -202,3 +202,43 @@ After this catalog review, source-only changes added `20261214113300_post_modera
 The primary schema inventory has not been re-run against the newly added moderation/audit and lookup functions. Staging's 75 migration records and additional tables do not make it schema-equivalent to primary. The default primary development branch still reports `MIGRATIONS_FAILED`; do not reset, rebase or merge it as a shortcut.
 
 No Auth users, content rows, tokens, service secrets or Storage objects were queried in this re-check. No SQL, Auth setting, policy, project setting, migration ledger or feature flag was changed. A project-specific forward-only reconciliation and a primary-derived database + Auth + Storage isolated restore remain prerequisites to any connected migration.
+
+
+## 15 December 2026 — verbose public catalog delta (read-only)
+
+A fresh verbose `list_tables` comparison was run against both connected projects. It inspected table metadata, column definitions, primary keys and foreign-key constraints; it did not select application rows.
+
+| Object-set result | Primary | Staging |
+|---|---:|---:|
+| Public base tables | 38 | 58 |
+| Table names shared | 34 | 34 |
+| Tables present only in this project | 4 primary-only | 24 staging-only |
+| Shared tables with column/type drift | - | 14 |
+
+**Primary-only tables:** `app_admins`, `follows`, `personality_tests`, `reports`.
+
+**Staging-only tables:** `covote_edge`, `daily_stake_budget`, `mentorship_operations`, `onboarding_operations`, `otp_requests`, `personality_progress`, `personality_results`, `post_accuracy_label`, `post_creation_receipts`, `post_flag_state`, `post_velocity_hourly`, `ring_identity`, `stories`, `story_media_cleanup_jobs`, `story_media_upload_registry`, `story_views`, `tiered_post_votes`, `topic_authority_grants`, `tsrg_jobs`, `user_cluster`, `user_cohort_fingerprint`, `user_tag_authority`, `weighted_vote_operations`, `weighted_vote_revisions`.
+
+**Shared-table column/type differences:**
+
+| Table | Primary shape | Staging shape |
+|---|---|---|
+| `brain_nodes` | has `updated_at` | lacks `updated_at` |
+| `brains` | lacks `search_vector`, `tags` | has `search_vector`, `tags` |
+| `comments` | has `deleted_at`, `edited_at`, `is_pinned` | has `is_deleted`, `source_links`, `updated_at` |
+| `communities` | has `allow_mature`, `category`, charter fields, `cover_image`, `is_active`, `language`, `location`, `privacy` | has `is_private`; lacks the listed primary fields |
+| `community_members` | has `membership_status` | lacks `membership_status` |
+| `habits` | `completion_log jsonb`, has `fts` | `completion_log ARRAY`, lacks `fts` |
+| `mentors`, `onboarding` | have `revision` | lack `revision` |
+| `posts` | lacks `search_vector`, `title`, `updated_at` | has those fields |
+| `profiles` | has `cover_url`, `email_hash`, `phone_hash`, `salt` | has `expert_id`, `is_expert`, `search_vector` |
+| `reactions` | has `reaction_tier_source`, `tier` | lacks those fields |
+| `skills` | has `embedding`, `reviewer_id uuid` | lacks `embedding`, `reviewer_id text` |
+| `topics` | lacks `search_vector` | has `search_vector` |
+| `user_follows` | `follower_id text`, `following_id` | `follower_id uuid`, `followee_id` |
+
+This inventory means a generic "run all repository migrations" strategy is unsafe. In particular, column additions alone will not reconcile changed semantics such as comments deletion/edit/pin fields, community privacy/activation and membership status, `habits.completion_log` JSONB-versus-array, `skills.reviewer_id` UUID-versus-text, or the follower/followee naming and type. These need explicit source/consumer mapping, data-preserving conversion plans, index/constraint/grant/RLS review and rollback design, not automatic casts or destructive renames.
+
+**Next reconciliation method:** define a canonical desired schema per feature; map every primary/staging object to that schema; inventory existing rows without exporting their contents; prove conversion/backfill on a disposable clone; verify all foreign keys, constraints, indexes, policies, triggers, function signatures and effective role grants; then write separately reviewed forward migrations for each target. Do not apply a combined migration to either connected project until a primary-derived database + Auth + Storage recovery is successfully restored in isolation and real two-account signed-JWT/PostgREST acceptance passes.
+
+The query was read-only. No row contents, credentials, Auth identities, Storage objects or service secrets were retrieved; no migration, policy, table, flag or data was changed.
