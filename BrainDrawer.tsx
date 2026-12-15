@@ -4,7 +4,7 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Network, Play, Link2, Activity, GitCommit, Target, MessageSquare, GitBranch, GitPullRequest, GitMerge, FileArchive, BrainCircuit, Star, ChevronDown, Plus, Tag as TagIcon, Download, MoreHorizontal, Settings } from "lucide-react";
+import { Network, Play, Link2, Activity, GitCommit, Target, MessageSquare, GitBranch, GitPullRequest, GitMerge, FileArchive, BrainCircuit, Star, ChevronDown, Tag as TagIcon, Download, MoreHorizontal, Settings } from "lucide-react";
 import { idb } from "@/lib/db";
 import { loadBrainData } from "@/lib/load-brain-data";
 import { getBrainSyncState, saveBrainSnapshot } from "@/lib/api/brains";
@@ -671,19 +671,18 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
   
   const { branches, versions, pullRequests, activeBranch, activeBranchId, loadError, isLocalBrain, createBranch, switchBranch, deleteBranch, renameBranch, setDefaultBranch, createTag } = useBrainRepo(brain?.id || "", ownerId || "");
 
+  const selectedBrainId = brain?.id;
+
   useEffect(() => {
-    if (!brain || !isOpen || !ownerId) return;
+    if (!selectedBrainId || !isOpen || !ownerId) return;
     let cancelled = false;
-    setNodes([]);
-    setRootNodeId(null);
-    setBranchSaveError(null);
-    loadBrainData(brain.id, ownerId).then(async (data) => {
+    loadBrainData(selectedBrainId, ownerId).then(async (data) => {
       if (!data) throw new Error("Brain data is unavailable on this device.");
       if (data.brain.localOwnerId !== ownerId) {
         if (cancelled) return;
         setNodes(data.nodes);
         setRootNodeId(data.brain.root_node_id ?? null);
-        setLoadState({ id: brain.id, branchId: "remote" });
+        setLoadState({ id: selectedBrainId, branchId: "remote" });
         return;
       }
       if (!activeBranchId) {
@@ -691,26 +690,27 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
         return;
       }
       const snapshot = await idb.readLocalBrainBranchSnapshot<Brain, import("@/lib/types").Branch, Node>(
-        brain.id, activeBranchId, ownerId,
+        selectedBrainId, activeBranchId, ownerId,
       );
       if (cancelled) return;
-      if (snapshot.brain.id !== data.brain.id) throw new Error("The selected Brain changed while loading its branch.");
+      if (snapshot.selectedBrainId !== data.selectedBrainId) throw new Error("The selected Brain changed while loading its branch.");
       setNodes(snapshot.nodes);
+      setBranchSaveError(null);
       setRootNodeId(snapshot.rootNodeId);
-      setLoadState({ id: brain.id, branchId: activeBranchId });
+      setLoadState({ id: selectedBrainId, branchId: activeBranchId });
     }).catch((error: unknown) => {
       if (!cancelled) {
         setNodes([]);
         setRootNodeId(null);
         setLoadState({
-          id: brain.id,
+          id: selectedBrainId,
           branchId: activeBranchId,
           error: error instanceof Error ? error.message : "Could not load the selected Brain branch.",
         });
       }
     });
     return () => { cancelled = true; };
-  }, [brain?.id, isOpen, loadAttempt, ownerId, activeBranchId, loadError]);
+  }, [selectedBrainId, isOpen, loadAttempt, ownerId, activeBranchId, loadError]);
 
   if (!brain) return null;
   const expectedBranchId = activeBranchId || "remote";
@@ -742,9 +742,10 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
     }
   };
 
+  const visibleNodes = dataReady ? nodes : [];
   const tags = (brain.category || "").split(",").map(t => t.trim()).filter(Boolean);
-  const qNodes = nodes.filter(n => n.node_type === "question").length;
-  const oNodes = nodes.filter(n => n.node_type === "outcome").length;
+  const qNodes = visibleNodes.filter(n => n.node_type === "question").length;
+  const oNodes = visibleNodes.filter(n => n.node_type === "outcome").length;
 
   const handleDeleteConfirm = async () => {
     if (deleteInProgress.current) return;
@@ -769,7 +770,7 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
     try {
       const url = preparePortableBrainShare(
         { ...brain, root_node_id: rootNodeId },
-        nodes,
+        visibleNodes,
         ownerId,
         window.location.origin,
         window.location.pathname,
@@ -943,7 +944,7 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
                 variant="outline"
                 className="h-9 gap-2 w-full sm:w-auto"
                 disabled={!dataReady || !activeBranchId}
-                onClick={() => onExport(brain, { brainId: brain.id, branchId: activeBranchId, nodes, rootNodeId })}
+                onClick={() => onExport(brain, { brainId: brain.id, branchId: activeBranchId, nodes: visibleNodes, rootNodeId })}
               >
                 <Download className="w-4 h-4" /> Export JSON
               </Button>
@@ -956,7 +957,7 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem onClick={() => setIsBranchManagerOpen(true)}>Branches</DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setIsTagModalOpen(true)}>Tags</DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setIsBranchManagerOpen(true)}>Tags & branches</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
@@ -998,7 +999,7 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
             </div>
             
             <div className="flex flex-col gap-3 py-4 sm:justify-start">
-              <Button disabled={!dataReady} onClick={() => { triggerHaptic("success"); void trackEvent("brain_launch", { brainId: brain.id, source: "brain_drawer", branchId: activeBranchId || undefined }); onLaunch(brain, activeBranchId ? { brainId: brain.id, branchId: activeBranchId, nodes, rootNodeId } : undefined); }} className="w-full h-12 text-base font-semibold shadow-primary/20 shadow-lg">
+              <Button disabled={!dataReady} onClick={() => { triggerHaptic("success"); void trackEvent("brain_launch", { brainId: brain.id, source: "brain_drawer", branchId: activeBranchId || undefined }); onLaunch(brain, activeBranchId ? { brainId: brain.id, branchId: activeBranchId, nodes: visibleNodes, rootNodeId } : undefined); }} className="w-full h-12 text-base font-semibold shadow-primary/20 shadow-lg">
                 <Play className="w-5 h-5 mr-2 fill-current" /> Run Brain
               </Button>
               <div className="grid grid-cols-2 gap-2 w-full">
@@ -1061,7 +1062,7 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
             {dataReady && activeBranchId ? (
               <>
                 <NodeEditor
-                  nodes={nodes}
+                  nodes={visibleNodes}
                   setNodes={setNodes}
                   rootNodeId={rootNodeId}
                   setRootNodeId={setRootNodeId}
@@ -1373,7 +1374,7 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
       {extractMode && (
         <SkillExtractModal
           brain={brain}
-          nodes={nodes}
+          nodes={visibleNodes}
           mode={extractMode}
           isOpen={extractMode !== null}
           onClose={() => setExtractMode(null)}
