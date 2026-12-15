@@ -98,3 +98,16 @@ A read-only metadata review was performed against the separate `BRAIN-DRAIN-STAG
 - Do not apply 0063 or enable voting until a verified staging backup/restore checkpoint and migration review are complete. After application, re-query function/table grants and confirm old rows remain unchanged; then test through two isolated identities and concurrent database sessions.
 
 This is a staging-only catalog observation, not a production statement. The application database project's migration-list and table-metadata requests timed out during this review, so its deployed state remains unverified.
+
+## Superseding active-path check — 15 December 2026
+
+The historical Firebase/secondary-subject descriptions below are retained for traceability and are not the current active authentication model.
+
+- The mounted `api-server/src/routes/vote-state-v2.ts` path uses `requireAuth` for verified Supabase Auth and `requireMappedIdentity` only to validate/pass the canonical Supabase UUID. `api-server/src/middleware/identity-map.ts` does not query a secondary mapping table.
+- The active route calls only the UUID-native `get_weighted_reaction_state(uuid, text, text)` and `set_weighted_reaction_two_step(uuid, text, text, text, text, bigint, uuid)` RPCs. The route applies source-owned, environment and database gates; writes also require recent Supabase authentication.
+- The legacy `toggle_post_reaction_atomic(text,...)`, `set_post_reaction_atomic(text,...)` and `set_tiered_post_vote(text,...)` functions were written around `user_identity_map`; the v2 migration conditionally revokes their execution. The follow-up migration `0063_reassert_weighted_vote_legacy_revocations.sql` repeats those revocations for older deployments. The older `0022_remove_secondary_identity_mapping.sql` drops the exact legacy functions and table in a separate source-only migration; it is not applied to connected projects.
+- The legacy `/posts/:id/react` route remains explicitly unavailable. `api-server/src/routes/posts.ts` returns 503 rather than calling the old setter.
+- The current API rejects weighted comment targets before the SQL RPC, but the existing v2 SQL functions still accepted `target_type='comment'` if reached directly with service-role authority. The new forward-only proposal `20261215120000_post_only_authorized_weighted_votes_v1.sql` closes that database-layer mismatch by restricting new revision/operation records to posts (NOT VALID to preserve historical comment receipts), rejects comments in both RPCs, and checks the target through `private.can_view_post_v1` before own-state reads or writes.
+- The proposal is covered by the expanded PGlite migration test for public/private/Circle/blocked/hidden/pending posts, bilateral blocks, membership, existing comment receipt retention, and refusal of new weighted comment state.
+
+**Release boundary:** The route, browser controls and source-owned weighted-vote interlock remain disabled. This is a source proposal, not a live database change. The helper checks authorization in the same RPC transaction, but concurrent changes to block/membership/moderation records require consistent writer locking and real multi-account race acceptance before activation. The migration must not be applied to primary or staging until the actual schema, backup/restore and grant states are reconciled.
