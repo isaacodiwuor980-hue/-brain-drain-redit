@@ -164,7 +164,10 @@ describe("primary duplicate permissive RLS policy cleanup", () => {
 
   it("preserves Circle self-removal and blocks removing another member", async () => {
     await asOwner("DELETE FROM public.community_members WHERE community_id='circle-1' AND user_id=$1",[owner]);
-    await expect(asOwner("DELETE FROM public.community_members WHERE community_id='circle-1' AND user_id=$1",[other])).rejects.toThrow();
+    const denied = await asOwner("DELETE FROM public.community_members WHERE community_id='circle-1' AND user_id=$1 RETURNING user_id",[other]);
+    expect(denied.rowCount).toBe(0);
+    const remaining = await db.query<{user_id:string}>("SELECT user_id FROM public.community_members WHERE community_id='circle-1'");
+    expect(remaining.rows).toEqual([{user_id:other}]);
   });
 
   it("preserves owner-only milestone and personality-test access", async () => {
