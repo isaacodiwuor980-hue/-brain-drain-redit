@@ -21,7 +21,7 @@ beforeAll(async () => {
   // Mirror the production server: it sets a full document CSP before
   // mounting the API app. The API middleware must not replace that policy.
   const host = express();
-  const siteCsp = "default-src 'self'; script-src 'self' https://apis.google.com; frame-src 'self' https://thin-script-nwh20.firebaseapp.com https://accounts.google.com";
+  const siteCsp = "default-src 'self'; script-src 'self' https://apis.google.com; frame-src 'self' https://accounts.google.com";
   host.use((_req, res, next) => { res.setHeader("Content-Security-Policy", siteCsp); next(); });
   host.use(app);
   await new Promise<void>(resolve => { server = host.listen(0, "127.0.0.1", resolve); });
@@ -34,7 +34,7 @@ it("preserves the full site CSP when the API middleware is mounted inside the pr
   const response = await fetch(base + "/api/feed");
   expect(response.status).toBe(200);
   expect(response.headers.get("content-security-policy")).toBe(
-    "default-src 'self'; script-src 'self' https://apis.google.com; frame-src 'self' https://thin-script-nwh20.firebaseapp.com https://accounts.google.com",
+    "default-src 'self'; script-src 'self' https://apis.google.com; frame-src 'self' https://accounts.google.com",
   );
 });
 
