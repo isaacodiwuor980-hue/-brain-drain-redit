@@ -137,12 +137,14 @@ describe("atomic local Brain branch persistence", () => {
     await idb.putStrict("branches", another);
     await idb.putStrict("nodes", makeNode("main-node", "brain-1", "main-id"));
     await idb.putStrict("nodes", makeNode("feature-node", "brain-1", feature.id));
+    await idb.putStrict("nodes", makeNode("legacy-feature-node", "brain-1", feature.name));
     await idb.putStrict("nodes", makeNode("another-node", "brain-1", another.id));
 
     await idb.deleteLocalBrainBranch(feature.id, "brain-1", "main", OWNER_ID);
 
     expect(await idb.get("branches", feature.id)).toBeUndefined();
     expect(await idb.get("nodes", "feature-node")).toBeUndefined();
+    expect(await idb.get("nodes", "legacy-feature-node")).toBeUndefined();
     expect(await idb.get("branches", main.id)).toEqual(main);
     expect(await idb.get("nodes", "main-node")).toBeDefined();
     expect(await idb.get("branches", another.id)).toEqual(another);
@@ -166,11 +168,13 @@ describe("atomic local Brain branch persistence", () => {
     await idb.putStrict("brains", makeBrain());
     const first = makeBranch("first", "analysis");
     const second = makeBranch("second", "research");
+    await idb.putStrict("nodes", makeNode("legacy-named-node", "brain-1", "analysis"));
     await idb.putStrict("branches", first);
     await idb.putStrict("branches", second);
 
     await idb.renameLocalBrainBranch(first.id, "brain-1", "analysis/final", OWNER_ID);
     expect(await idb.get("branches", first.id)).toMatchObject({ name: "analysis/final" });
+    expect(await idb.get("nodes", "legacy-named-node")).toMatchObject({ branch_id: first.id });
     await expect(idb.renameLocalBrainBranch(first.id, "brain-1", "RESEARCH", OWNER_ID)).rejects.toThrow(/already exists/i);
     expect(await idb.get("branches", second.id)).toEqual(second);
   });
@@ -211,6 +215,9 @@ describe("atomic local Brain branch persistence", () => {
     )).rejects.toThrow(/different local branch/i);
     await expect(idb.readLocalBrainBranchSnapshot("brain-1", "feature-id", "another-owner"))
       .rejects.toThrow(/another or unverified account/i);
+    await expect(idb.saveLocalBrainBranchSnapshot(
+      "brain-1", "feature-id", OWNER_ID, [{ ...makeNode("new-foreign-node", "brain-1", "feature-id"), localOwnerId: "another-owner" }], "new-foreign-node",
+    )).rejects.toThrow(/invalid node or root references/i);
     expect(await idb.get("nodes", "main-root")).toBeDefined();
   });
 
