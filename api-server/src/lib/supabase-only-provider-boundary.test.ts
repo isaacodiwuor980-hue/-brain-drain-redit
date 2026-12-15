@@ -70,6 +70,23 @@ describe("Supabase-only authentication boundary", () => {
     expect(environmentExample).not.toMatch(/^FIREBASE_[A-Z0-9_]*=/im);
   });
 
+  it("keeps active API/client test fixtures free of retired provider labels", async () => {
+    const activeFixturePaths = [
+      "lib/api/communities.test.ts",
+      "lib/api/habits.test.ts",
+      "lib/api/messages.test.ts",
+      "lib/api/comments.test.ts",
+      "api-server/src/routes/posts.http.test.ts",
+      "api-server/src/routes/habits.http.test.ts",
+      "api-server/src/routes/profile-media.http.test.ts",
+    ];
+    const fixtures = await Promise.all(activeFixturePaths.map(readRootFile));
+
+    for (const fixture of fixtures) {
+      expect(fixture).not.toMatch(/firebase|firestore/i);
+    }
+  });
+
   it("verifies API bearer tokens through Supabase Auth and canonical UUIDs", async () => {
     const authMiddleware = await readRootFile("api-server/src/middleware/auth.ts");
     const authVerifier = await readRootFile("api-server/src/lib/supabase-auth.ts");
