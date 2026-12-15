@@ -194,9 +194,9 @@ This section supersedes earlier status statements above where later evidence is 
 
 ### Repository and CI
 
-- Current `main` commit: `37576a22e77c7089fe5b097385869b62a4167647`.
-- Merged changes since the earlier baseline include PR #84 (local Brain branch editor), #88 (server-backed discoverability preference), #90 (primary RLS policy-overlap cleanup), #91 (database kill switch for TSRG snapshot transport), and #92 (database kill switch for moderation decisions).
-- The exact-head CI run for the current `main` commit is green: lint, typecheck, unit/integration tests, dependency audit, production build, Docker smoke test, PostgreSQL TSRG concurrency, PostgreSQL binary-comment-vote concurrency, encrypted backup/isolated-restore acceptance, and Chromium/Firefox/WebKit E2E all passed. The **Deploy + Verify Staging** job was skipped. The backup/restore job validates an isolated CI database; it is not a backup or restore of the connected primary project.
+- Current `main` commit at this update: `8a3476ed15ab583b7fca76b783d699e807d22a5e`.
+- Merged changes since the earlier baseline include PR #84 (local Brain branch editor), #88 (server-backed discoverability preference), #90 (primary RLS policy-overlap cleanup), #91 (database kill switch for TSRG snapshot transport), #92 (database kill switch for moderation decisions), and #94 (dedicated database kill switch for binary comment votes).
+- PR #94 passed its exact-head CI matrix: lint, typecheck, unit/integration tests, dependency audit, production build, Docker smoke test, PostgreSQL TSRG concurrency, PostgreSQL binary-comment-vote concurrency, encrypted backup/isolated-restore acceptance, and Chromium/Firefox/WebKit E2E all passed. The post-merge `main` workflow for `8a3476e` is running at the time of this update; its result must be checked independently. The **Deploy + Verify Staging** job was skipped. The backup/restore job validates an isolated CI database; it is not a backup or restore of the connected primary project.
 - PR #89 was closed as a duplicate of merged PR #90; its same-version migration must not be applied independently.
 - The GitHub repository default branch is still `arena/7af7488e-brain-drain-redit`. `main` is the intended integration branch but has not been made the repository default. Change it in GitHub Settings → General → Default branch; this connector did not perform that repository-settings change.
 
