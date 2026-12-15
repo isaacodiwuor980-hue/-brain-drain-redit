@@ -78,6 +78,39 @@ describe("discovery identity and follow containment", () => {
     expect(JSON.stringify(db.get.mock.calls)).not.toContain("non-uuid-auth-subject");
   });
 
+  it("excludes opted-out accounts from topic-overlap recommendations", async () => {
+    const targetId = "00000000-0000-4000-8000-000000000002";
+    db.get.mockImplementation(async (table: string, options: { filters?: Record<string, string> }) => {
+      if (table === "topic_followers" && options.filters?.user_id === "eq.00000000-0000-4000-8000-000000000001") {
+        return [{ topic_id: "topic-1" }];
+      }
+      if (table === "topic_followers" && options.filters?.topic_id === 'in.("topic-1")') {
+        return [{ user_id: targetId }];
+      }
+      if (table === "profiles") {
+        return [{
+          id: targetId,
+          username: "discoverable_user",
+          display_name: "Discoverable User",
+          avatar_url: null,
+          follower_count: 2,
+        }];
+      }
+      return [];
+    });
+
+    const response = await get("/discover/by-topics");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toMatchObject({
+      suggestions: [{ id: targetId, username: "discoverable_user" }],
+      source: "supabase",
+    });
+    expect(db.get).toHaveBeenCalledWith("profiles", expect.objectContaining({
+      filters: { id: 'in.("' + targetId + '")', is_discoverable: "eq.true" },
+    }));
+  });
+
   it("uses the mapped UUID for follower-count queries", async () => {
     db.get.mockResolvedValueOnce([{ follower_count: 4 }]);
     const response = await get("/discover/follower-count");
