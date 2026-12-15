@@ -252,3 +252,28 @@ This checklist records verified repository work and remaining acceptance gates. 
 **Important release boundary:** the moderation endpoint is not active. `CONTENT_RELEASE_GATES.postModerationOperations` is source-owned `false`, the runtime flag defaults to `false`, and the SQL migration has not been applied to either connected Supabase project. There is no moderator dashboard or live role provisioning. The HMAC cursor utility is not yet consumed by the feed route.
 
 **Verified Supabase state at this update:** primary project migration ledger remains 23 records through `20261213133157 index_missing_fk_columns`; staging remains 75 through `20261213133201 index_missing_fk_columns`. Primary development branch still reports `MIGRATIONS_FAILED`. No SQL, data or feature flag was changed in either project.
+
+
+## 15 December 2026 — PR #74 merged; release remains blocked
+
+- [x] Merge PR #74 at `af84b978a74bc78319031f84469df2c362ef6ae1`.
+- [x] Add the separate `POST /api/feed/snapshots/candidates-v1` endpoint. It creates bounded viewer-owned chronological candidate snapshots, reads each page through the RPC that rechecks current authorization, and issues a signed continuation cursor.
+- [x] Add idempotency recovery: look up `(verified Supabase viewer UUID, Idempotency-Key)` before candidate retrieval; after a same-key race, re-read and return the winning committed snapshot. Add service-role-only lookup RPC migration `20261214124000_tsrg_snapshot_request_lookup_v1.sql`.
+- [x] Put the endpoint under the auth-tier rate limiter before authentication, and set private no-store plus `Vary: Authorization` before Auth. Add route tests, duplicate-candidate tests, existing-snapshot retry tests, same-key race tests and a 21-request limiter test.
+- [x] Exact PR CI run #3939 passed quality/lint/typecheck/tests/audit/build, PostgreSQL 17 TSRG snapshot/moderation concurrency, PostgreSQL 17 comment-vote concurrency, encrypted disposable backup/restore, Chromium/Firefox/WebKit E2E and Docker runtime smoke. Staging deployment was skipped.
+- [ ] Complete post-merge `main` run #3940 for `af84b978a74bc78319031f84469df2c362ef6ae1`; it was still running during this record update.
+- [ ] Integrate this separate transport into the standard `GET /api/feed` / `useSocial` / HomeFeed contract. PR #74 does not change the current feed client or route.
+- [ ] Finish the trusted 70/15/10/5 ranking input pipeline: Top evidence/quality eligibility, Rising velocity, exposure-qualified Fairness, Discovery eligibility, privacy opt-out, provenance, page composition/backfill and load budgets. The current endpoint explicitly uses one chronological transport bucket; it is not the finished ranker.
+- [ ] Keep source-owned `tsrgCandidateSnapshots=false` and runtime `SUPABASE_TSRG_SNAPSHOT_CANDIDATES_ENABLED=false`. Keep the server-only cursor secret unconfigured until a reviewed deployment. No browser client calls the endpoint yet.
+- [ ] Continue to keep shared posts/comments, weighted voting, moderation decisions, shared Stories, Circles and Brain collaboration disabled until actual connected-schema and two-account authorization gates pass. No new migration from PR #74 has been applied to primary or staging.
+
+### Connected service and deployment status — 15 December 2026
+
+- Primary Supabase: `ACTIVE_HEALTHY`, 23 migrations through `20261213133157 index_missing_fk_columns`; default development branch `main` still reports `MIGRATIONS_FAILED`.
+- Staging Supabase: `ACTIVE_HEALTHY`, 75 migrations through `20261213133201 index_missing_fk_columns`; no development branches.
+- Primary security/performance advisor: leaked-password protection remains disabled and nine multiple-permissive-policy warnings remain. Staging currently reports no warning findings.
+- The latest schema inventory remains 38 public tables on primary versus 58 on staging. No user/content rows, tokens, keys or Storage objects were read; no database, Auth, policy or flag setting was changed.
+- GitHub still reports `arena/7af7488e-brain-drain-redit` as the repository default branch. `main` is the integration branch; the current GitHub connection cannot edit the repository default-branch setting.
+- Deployment remains deferred. Netlify settings and projects were not changed; the new `mindspool` site remains unpublished. The Express API origin and shared Redis service are still unverified.
+
+**Release boundary:** PR #74 adds tested source transport and database SQL, not live database compatibility. The new lookup migration, snapshot/retention migration and moderation migration remain unapplied to connected Supabase. Disposable PostgreSQL CI and encrypted fixture restore do not constitute a primary-derived DB/Auth/Storage recovery drill or real two-account PostgREST acceptance.
