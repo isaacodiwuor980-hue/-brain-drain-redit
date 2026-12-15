@@ -7,6 +7,7 @@ vi.mock("pino-http", () => ({ default: () => (_req: unknown, _res: unknown, next
 vi.mock("./routes/index", async () => {
   const { Router } = await import("express");
   const router = Router(); router.get("/feed", (_req, res) => res.json({ posts: [] }));
+  router.post("/feed/snapshots/candidates-v1", (_req, res) => res.json({ ok: true }));
   router.get("/search", (_req, res) => res.json({ results: [] }));
   router.post("/posts", (_req, res) => res.json({ saved: true }));
   router.patch("/me/profile", (_req, res) => res.json({ saved: true }));
@@ -86,6 +87,23 @@ it("applies the auth budget to account profile edits without changing public rea
         "x-forwarded-for": "203.0.113.12",
       },
       body: JSON.stringify({ displayName: "Test" }),
+    });
+    statuses.push(response.status);
+  }
+  expect(statuses.slice(0, 20).every((status) => status === 200)).toBe(true);
+  expect(statuses[20]).toBe(429);
+});
+
+it("applies the auth-tier budget to persisted snapshot requests before route auth", async () => {
+  const statuses: number[] = [];
+  for (let index = 0; index < 21; index += 1) {
+    const response = await fetch(`${base}/api/feed/snapshots/candidates-v1`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-forwarded-for": "203.0.113.15",
+      },
+      body: JSON.stringify({}),
     });
     statuses.push(response.status);
   }
