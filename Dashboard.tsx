@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Brain, BrainData } from "@/lib/types";
+import { Brain, BrainData, Node } from "@/lib/types";
 import { useDatabase } from "@/hooks/use-database";
 import { useToast } from "@/hooks/use-toast";
 import { BrainCard } from "./BrainCard";
@@ -28,6 +28,7 @@ export function Dashboard() {
   const [isWizardOpen, setIsWizardOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isEngineOpen, setIsEngineOpen] = useState(false);
+  const [engineSnapshot, setEngineSnapshot] = useState<{ brainId: string; branchId: string; nodes: Node[]; rootNodeId: string | null } | null>(null);
   const [isSamplesOpen, setIsSamplesOpen] = useState(false);
   
   // Forking state
@@ -109,8 +110,9 @@ export function Dashboard() {
     setIsDrawerOpen(true);
   };
 
-  const launchEngine = (brain: Brain) => {
+  const launchEngine = (brain: Brain, snapshot?: { brainId: string; branchId: string; nodes: Node[]; rootNodeId: string | null }) => {
     setSelectedBrain(brain);
+    setEngineSnapshot(snapshot ?? null);
     setIsEngineOpen(true);
     setIsDrawerOpen(false); // Close drawer behind it
   };
@@ -339,7 +341,8 @@ export function Dashboard() {
       <RuntimeEngine
         brain={selectedBrain}
         isOpen={isEngineOpen}
-        onClose={() => setIsEngineOpen(false)}
+        snapshot={engineSnapshot}
+        onClose={() => { setIsEngineOpen(false); setEngineSnapshot(null); }}
       />
 
       <Dialog open={isForkOpen} onOpenChange={setIsForkOpen}>
