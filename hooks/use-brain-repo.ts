@@ -50,16 +50,16 @@ export function useBrainRepo(brainId: string, ownerId: string) {
         if (cancelled) return;
 
         if (brainBranches.length === 0) {
-          const mainBranch: Branch = {
+          await idb.ensureLocalBrainDefaultBranch<Brain, Branch>(brainId, ownerId, {
             id: crypto.randomUUID(),
             brain_id: brainId,
             name: "main",
             isMain: true,
             root_node_id: brain.root_node_id ?? null,
             created_at: Date.now(),
-          };
-          await idb.putStrict("branches", mainBranch);
-          brainBranches = [mainBranch];
+          });
+          const refreshedBranches = await idb.getAllStrict<Branch>("branches");
+          brainBranches = refreshedBranches.filter((item) => item.brain_id === brainId);
         }
 
         if (cancelled) return;
