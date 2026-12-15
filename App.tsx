@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, Component, ErrorInfo, ReactNode, useState } from "react";
 import { Switch, Route, Router as WouterRouter, useLocation } from "wouter";
-import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/lib/theme";
@@ -12,8 +12,6 @@ import { useRouteAnalytics, useSessionAnalytics } from "@/hooks/use-analytics";
 import { AuthProvider } from "@/components/auth/AuthContext";
 import { Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { Topic } from "@/lib/types";
-import { idb } from "@/lib/db";
 import NotFound from "@/pages/not-found";
 import { reportError } from "@/lib/error-monitor";
 import { safeStorage } from "@/lib/safe-storage";
@@ -67,26 +65,6 @@ function PageLoader() {
       <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
     </div>
   );
-}
-
-function usePrefetch() {
-  const queryClient = useQueryClient();
-
-  useEffect(() => {
-    // Prefetch topics
-    queryClient.prefetchQuery({
-      queryKey: ["topics"],
-      queryFn: async () => {
-        const allTopics = await idb.getAll<Topic>("topics");
-        return [...allTopics].sort((a, b) => {
-          const orderA = a.order !== undefined ? a.order : 999999;
-          const orderB = b.order !== undefined ? b.order : 999999;
-          return orderA - orderB;
-        });
-      }
-    });
-
-  }, [queryClient]);
 }
 
 interface ErrorBoundaryProps {
@@ -317,7 +295,6 @@ function LegacyTopicsRedirect() {
 
 function Router() {
   const { paletteOpen, setPaletteOpen } = useShortcuts();
-  usePrefetch();
   useMissionReminders();
   useSessionAnalytics();
   useRouteAnalytics();
