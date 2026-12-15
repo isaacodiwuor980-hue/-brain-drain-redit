@@ -101,7 +101,7 @@ describe("atomic local Brain branch persistence", () => {
     await idb.putStrict("nodes", makeNode("first", "brain-1", "main-id"));
     await idb.putStrict("nodes", makeNode("second", "brain-1", "main-id"));
 
-    await expect(idb.forkLocalBrainBranch(makeBranch("feature-id", "feature"))).rejects.toThrow();
+    await expect(idb.forkLocalBrainBranch(makeBranch("feature-id", "feature"), OWNER_ID)).rejects.toThrow();
     expect(await idb.get("branches", "feature-id")).toBeUndefined();
     const nodes = await idb.getAllByIndex<Record<string, unknown>>("nodes", "brain_id", "brain-1");
     expect(nodes).toHaveLength(2);
@@ -114,7 +114,7 @@ describe("atomic local Brain branch persistence", () => {
     await idb.putStrict("branches", makeBranch("main-id", "main", "brain-1", true));
     await idb.putStrict("nodes", makeNode("main-node", "brain-1", "main-id"));
     await idb.forkLocalBrainBranch(makeBranch("one", "feature/solver"), OWNER_ID);
-    await expect(idb.forkLocalBrainBranch(makeBranch("two", "FEATURE/SOLVER"))).rejects.toThrow(/already exists/i);
+    await expect(idb.forkLocalBrainBranch(makeBranch("two", "FEATURE/SOLVER"), OWNER_ID)).rejects.toThrow(/already exists/i);
     expect(await idb.get("branches", "two")).toBeUndefined();
   });
 
@@ -172,8 +172,48 @@ describe("atomic local Brain branch persistence", () => {
     expect(await idb.get("branches", second.id)).toEqual(second);
   });
 
+  it("reads and saves only the selected owner-scoped branch snapshot", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    await idb.putStrict("brains", makeBrain("main-root"));
+    await idb.putStrict("branches", { ...makeBranch("main-id", "main", "brain-1", true), root_node_id: "main-root" });
+    await idb.putStrict("branches", { ...makeBranch("feature-id", "analysis"), root_node_id: "feature-root" });
+    await idb.putStrict("nodes", makeNode("main-root", "brain-1", undefined));
+    await idb.putStrict("nodes", makeNode("feature-root", "brain-1", "feature-id"));
+
+    const before = await idb.readLocalBrainBranchSnapshot("brain-1", "feature-id", OWNER_ID);
+    expect(before.rootNodeId).toBe("feature-root");
+    expect(before.nodes.map((node) => node.id)).toEqual(["feature-root"]);
+
+    const edited = makeNode("feature-root-edited", "brain-1", "feature-id");
+    await idb.saveLocalBrainBranchSnapshot("brain-1", "feature-id", OWNER_ID, [edited], edited.id);
+
+    const afterFeature = await idb.readLocalBrainBranchSnapshot("brain-1", "feature-id", OWNER_ID);
+    const afterMain = await idb.readLocalBrainBranchSnapshot("brain-1", "main-id", OWNER_ID);
+    expect(afterFeature.nodes.map((node) => node.id)).toEqual(["feature-root-edited"]);
+    expect(afterFeature.rootNodeId).toBe("feature-root-edited");
+    expect(afterMain.nodes.map((node) => node.id)).toEqual(["main-root"]);
+    expect(await idb.get("nodes", "feature-root")).toBeUndefined();
+  });
+
+  it("rejects a branch snapshot that collides with a different branch or another owner", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    await idb.putStrict("brains", makeBrain("main-root"));
+    await idb.putStrict("branches", { ...makeBranch("main-id", "main", "brain-1", true), root_node_id: "main-root" });
+    await idb.putStrict("branches", makeBranch("feature-id", "analysis"));
+    await idb.putStrict("nodes", makeNode("main-root", "brain-1", undefined));
+    await idb.putStrict("nodes", makeNode("feature-root", "brain-1", "feature-id"));
+
+    await expect(idb.saveLocalBrainBranchSnapshot(
+      "brain-1", "feature-id", OWNER_ID, [makeNode("main-root", "brain-1", "feature-id")], "main-root",
+    )).rejects.toThrow(/different local branch/i);
+    await expect(idb.readLocalBrainBranchSnapshot("brain-1", "feature-id", "another-owner"))
+      .rejects.toThrow(/another or unverified account/i);
+    expect(await idb.get("nodes", "main-root")).toBeDefined();
+  });
+
   it("sets one default branch without changing another Brain", async () => {
     vi.stubGlobal("indexedDB", new IDBFactory());
+    await idb.putStrict("brains", makeBrain("main-node"));
     const main = makeBranch("main", "main", "brain-1", true);
     const feature = makeBranch("feature", "feature", "brain-1", false);
     const otherMain = makeBranch("other-main", "main", "brain-2", true);
@@ -181,7 +221,7 @@ describe("atomic local Brain branch persistence", () => {
     await idb.putStrict("branches", feature);
     await idb.putStrict("branches", otherMain);
 
-    await idb.setLocalBrainDefaultBranch("brain-1", "feature");
+    await idb.setLocalBrainDefaultBranch("brain-1", "feature", OWNER_ID);
 
     expect(await idb.get("branches", "main")).toMatchObject({ isMain: false });
     expect(await idb.get("branches", "feature")).toMatchObject({ isMain: true });
