@@ -136,7 +136,7 @@ export function SettingsPage() {
   const isDirty = 
     displayName !== savedSettings.displayName ||
     bio !== savedSettings.bio ||
-    notifications !== savedSettings.notifications ||
+    notifications !== savedSettings.notifications;
 
   useEffect(() => {
     window.__isAppDirty = isDirty;
