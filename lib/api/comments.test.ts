@@ -79,7 +79,7 @@ describe("Supabase shared comment client", () => {
     await expect(listPostComments("post-1")).resolves.toMatchObject({ comments: [comment] });
     expect(mock.get.mock.calls[0][1].headers).toBeUndefined();
 
-    mock.get.mockResolvedValueOnce({ comments: [], source: "firestore" });
+    mock.get.mockResolvedValueOnce({ comments: [], source: "unsupported-legacy-source" });
     await expect(listPostComments("post-1")).rejects.toThrow("Invalid shared comments response");
   });
 

@@ -310,3 +310,12 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [x] Extend PGlite tests for public/private/Circle membership, bilateral blocks, hidden/pending moderation, comment target refusal and historic receipt preservation.
 - [x] Exact-head PR CI #3992 passed quality/build, both PostgreSQL 17 contracts, Docker smoke, encrypted disposable restore and all 12 Chromium/Firefox/WebKit E2E tests; staging deploy skipped.
 - [ ] Keep the migration unapplied until primary/staging schema, ACLs and legacy data are reconciled, a primary-derived DB/Auth/Storage restore is verified, and real two-account tests plus concurrent block/membership/moderation-writer locking tests pass.
+
+## 15 December 2026 — active Supabase-only fixture and roadmap cleanup
+
+- [x] Replace legacy bearer-token labels with Supabase session fixtures in active client/API tests.
+- [x] Replace external-subject test values with canonical UUID fixtures in current Supabase Auth route tests.
+- [x] Remove the Firestore-only invalid-source label from comment API tests; it now uses an explicit unsupported legacy source.
+- [x] Correct the current P0 and production-readiness roadmap statements to distinguish Supabase-only runtime from older identity snapshots.
+- [x] Extend the Supabase-only provider boundary test to check active API/client fixtures for reintroduced legacy provider labels.
+- [ ] Preserve old migration files and dated audit snapshots; retirement of historical identity tables/functions still requires catalog, external-writer and backup/restore review.

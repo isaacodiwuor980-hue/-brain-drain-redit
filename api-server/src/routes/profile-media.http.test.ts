@@ -20,7 +20,7 @@ vi.mock("../lib/config", () => ({
 vi.mock("../middleware/auth", () => ({
   requireAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
     if (!req.headers.authorization) { res.status(401).json({ error: "Authentication required" }); return; }
-    req.auth = { uid: "firebase-user" } as express.Request["auth"];
+    req.auth = { uid: "00000000-0000-4000-8000-000000000001" } as express.Request["auth"];
     next();
   },
 }));
@@ -35,7 +35,7 @@ import router from "./profile-media";
 let server: Server;
 let base: string;
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01]);
-const authHeaders = { authorization: "Bearer verified-firebase-token", "content-type": "image/png" };
+const authHeaders = { authorization: "Bearer verified-supabase-token", "content-type": "image/png" };
 const appFetch = globalThis.fetch.bind(globalThis);
 
 beforeAll(async () => {

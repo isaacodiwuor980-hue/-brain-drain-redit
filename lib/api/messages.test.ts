@@ -40,30 +40,30 @@ describe("shared messaging client", () => {
     expect(isSharedMessagingFeatureDisabled(new ApiError("not a member", 404, { code: "CONVERSATION_NOT_FOUND" }))).toBe(false);
     expect(isSharedMessagingFeatureDisabled(new ApiError("outage", 503, { code: "MESSAGING_UNAVAILABLE" }))).toBe(false);
   });
-  it("loads conversations with the Firebase bearer token and validates source", async () => {
+  it("loads conversations with a Supabase Auth bearer token and validates source", async () => {
     mock.get.mockResolvedValue({ conversations: [conversation], source: "supabase" });
-    await expect(listSharedConversations("firebase-token")).resolves.toEqual([conversation]);
+    await expect(listSharedConversations("supabase-token")).resolves.toEqual([conversation]);
     expect(mock.get).toHaveBeenCalledWith("/api/conversations", expect.objectContaining({
-      cache: "no-store", headers: { Authorization: "Bearer firebase-token" },
+      cache: "no-store", headers: { Authorization: "Bearer supabase-token" },
     }));
     mock.get.mockResolvedValueOnce({ conversations: [], source: "indexeddb" });
-    await expect(listSharedConversations("firebase-token")).rejects.toThrow("Invalid shared conversations response");
+    await expect(listSharedConversations("supabase-token")).rejects.toThrow("Invalid shared conversations response");
   });
   it("creates a direct conversation by username, never by client-supplied participant IDs", async () => {
     mock.post.mockResolvedValue({ conversation, source: "supabase" });
-    await expect(createSharedConversation("person", "firebase-token")).resolves.toEqual(conversation);
+    await expect(createSharedConversation("person", "supabase-token")).resolves.toEqual(conversation);
     expect(mock.post).toHaveBeenCalledWith("/api/conversations", { recipientUsername: "person" }, expect.any(Object));
   });
   it("reads a conversation's messages and sends a stable idempotent message", async () => {
     const page = { messages: [message], source: "supabase", hasMore: false, nextCursor: null };
     mock.get.mockResolvedValue(page);
-    await expect(listSharedMessages("dm-abc", "firebase-token")).resolves.toEqual(page);
+    await expect(listSharedMessages("dm-abc", "supabase-token")).resolves.toEqual(page);
     expect(mock.get).toHaveBeenCalledWith("/api/conversations/dm-abc/messages", expect.objectContaining({
       cache: "no-store",
-      headers: { Authorization: "Bearer firebase-token" },
+      headers: { Authorization: "Bearer supabase-token" },
     }));
     mock.post.mockResolvedValue({ message, source: "supabase", replayed: true });
-    await expect(sendSharedMessage("dm-abc", { id: message.id, content: "Hello" }, "firebase-token"))
+    await expect(sendSharedMessage("dm-abc", { id: message.id, content: "Hello" }, "supabase-token"))
       .resolves.toMatchObject({ replayed: true, message });
   });
   it("requests an older page using the opaque cursor", async () => {
@@ -73,7 +73,7 @@ describe("shared messaging client", () => {
       hasMore: true,
       nextCursor: "next-page-cursor",
     });
-    await expect(listSharedMessages("dm-abc", "firebase-token", {
+    await expect(listSharedMessages("dm-abc", "supabase-token", {
       before: "previous-page-cursor",
     })).resolves.toMatchObject({ hasMore: true, nextCursor: "next-page-cursor" });
     expect(mock.get).toHaveBeenCalledWith(
@@ -88,6 +88,6 @@ describe("shared messaging client", () => {
       hasMore: false,
       nextCursor: null,
     });
-    await expect(listSharedMessages("dm-abc", "firebase-token")).rejects.toThrow("Invalid shared message response");
+    await expect(listSharedMessages("dm-abc", "supabase-token")).rejects.toThrow("Invalid shared message response");
   });
 });
