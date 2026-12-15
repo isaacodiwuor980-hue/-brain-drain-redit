@@ -1,152 +1,177 @@
 import { useState, useEffect, useCallback } from "react";
-import { BrainVersion, Branch, PullRequest } from "@/lib/types";
+import type { Brain, BrainVersion, Branch, PullRequest } from "@/lib/types";
 import { idb } from "@/lib/db";
 
 /**
- * use-brain-repo — per-brain branch + version + PR store.
- *
- * Phase B-5: previously this used in-memory mock data. Now it reads and
- * writes the IDB `branches` + `pull_requests` stores (added in DB v13)
- * so branches survive reloads. Version history is intentionally empty until
- * immutable commits are persisted; a fabricated in-memory version must never
- * be presented as a recoverable commit.
- *
- * When a brain has no branches yet, we auto-seed a "main" branch on
- * first access so the BranchManagerSidebar always has something to show.
+ * Device-local Brain repository metadata. Branch nodes and root pointers are
+ * persisted separately from cloud collaboration; no local branch is exposed
+ * as a server branch or a recoverable commit.
  */
-export function useBrainRepo(brainId: string) {
+export function useBrainRepo(brainId: string, ownerId: string) {
   const [branches, setBranches] = useState<Branch[]>([]);
   const [versions, setVersions] = useState<BrainVersion[]>([]);
   const [pullRequests, setPullRequests] = useState<PullRequest[]>([]);
-  const [activeBranch, setActiveBranch] = useState<string>("main");
+  const [activeBranch, setActiveBranch] = useState("main");
+  const [activeBranchId, setActiveBranchId] = useState("");
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [isLocalBrain, setIsLocalBrain] = useState(false);
 
-  // Load branches + PRs from IDB. Seed a "main" branch if none exist.
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
-      if (!brainId) {
-        setBranches([]);
-        setPullRequests([]);
-        return;
-      }
-      const allBranches = await idb.getAll<Branch>("branches");
-      const brainBranches = allBranches.filter((b) => b.brain_id === brainId);
-      if (cancelled) return;
-
-      if (brainBranches.length === 0) {
-        // Auto-seed a "main" branch for this brain.
-        const mainBranch: Branch = {
-          id: crypto.randomUUID(),
-          brain_id: brainId,
-          name: "main",
-          isMain: true,
-          created_at: Date.now(),
-        };
-        await idb.put("branches", mainBranch);
-        if (cancelled) return;
-        setBranches([mainBranch]);
-        setActiveBranch("main");
-      } else {
-        setBranches(brainBranches);
-        // Pick the main branch as active, or the first one.
-        const main = brainBranches.find((b) => b.isMain) ?? brainBranches[0];
-        setActiveBranch(main?.name ?? "main");
-      }
-
-      const allPRs = await idb.getAll<PullRequest>("pull_requests");
-      if (cancelled) return;
-      const brainPRs = allPRs.filter((pr) => pr.brain_id === brainId);
-      setPullRequests(brainPRs);
-
-      // No persisted commit store/API exists yet. Keep history empty rather
-      // than inventing a commit that cannot be recovered or audited.
+      setBranches([]);
+      setPullRequests([]);
+      setActiveBranch("main");
+      setActiveBranchId("");
+      setLoadError(null);
+      setIsLocalBrain(false);
       setVersions([]);
+      if (!brainId || !ownerId) return;
+
+      try {
+        const brain = await idb.getStrict<Brain & { __cloudMetadataOnly?: boolean }>("brains", brainId);
+        if (!brain || brain.localOwnerId !== ownerId || brain.__cloudMetadataOnly) {
+          // A Brain without a locally owned record is read-only here. The
+          // drawer's API loader decides whether the requested cloud Brain is
+          // actually visible; this hook must not block that valid read path.
+          if (!cancelled) {
+            setBranches([]);
+            setPullRequests([]);
+            setActiveBranchId("");
+            setLoadError(null);
+            setIsLocalBrain(false);
+          }
+          return;
+        }
+        setIsLocalBrain(true);
+
+        const allBranches = await idb.getAllStrict<Branch>("branches");
+        let brainBranches = allBranches.filter((item) => item.brain_id === brainId);
+        if (cancelled) return;
+
+        if (brainBranches.length === 0) {
+          await idb.ensureLocalBrainDefaultBranch<Brain, Branch>(brainId, ownerId, {
+            id: crypto.randomUUID(),
+            brain_id: brainId,
+            name: "main",
+            isMain: true,
+            root_node_id: brain.root_node_id ?? null,
+            created_at: Date.now(),
+          });
+          const refreshedBranches = await idb.getAllStrict<Branch>("branches");
+          brainBranches = refreshedBranches.filter((item) => item.brain_id === brainId);
+        }
+
+        if (cancelled) return;
+        setBranches(brainBranches);
+        let preferred = brainBranches.find((item) => item.isMain) ??
+          brainBranches.find((item) => item.name === "main");
+        if (!preferred) {
+          setLoadError("No default local branch is configured. Choose a default branch in Branch Settings before creating or editing a branch.");
+        } else {
+          if (!preferred.isMain) {
+            await idb.setLocalBrainDefaultBranch(brainId, preferred.name, ownerId);
+            preferred = { ...preferred, isMain: true, root_node_id: preferred.root_node_id ?? brain.root_node_id ?? null };
+            brainBranches = brainBranches.map((item) => item.id === preferred!.id ? preferred! : { ...item, isMain: false });
+          }
+          setBranches(brainBranches);
+          setActiveBranch(preferred.name);
+          setActiveBranchId(preferred.id);
+        }
+
+        const allPRs = await idb.getAllStrict<PullRequest>("pull_requests");
+        if (cancelled) return;
+        setPullRequests(allPRs.filter((item) => item.brain_id === brainId));
+
+        // Commits are not persisted yet. Do not fabricate version history.
+        setVersions([]);
+      } catch (error) {
+        if (!cancelled) {
+          setBranches([]);
+          setActiveBranchId("");
+          setLoadError(error instanceof Error ? error.message : "Could not load local Brain branches.");
+        }
+      }
     };
     void load();
-    return () => {
-      cancelled = true;
-    };
-  }, [brainId]);
+    return () => { cancelled = true; };
+  }, [brainId, ownerId]);
 
-  /**
-   * Create a device-local fork of the current default branch.
-   *
-   * The fork stores independent node copies and remaps graph edges. It is
-   * not yet a branch-aware editor or a shared expert collaboration workflow:
-   * branch-specific editing, durable commits, review and merge still require
-   * the repository/editor integration and server-backed collaboration API.
-   */
   const createBranch = useCallback(async (name: string) => {
-    if (!brainId) throw new Error("A Brain must be selected before creating a branch.");
+    if (!brainId || !ownerId) throw new Error("A Brain and verified local owner are required.");
     const cleanName = name.trim();
     if (!cleanName || cleanName.length > 80) {
       throw new Error("Branch names must contain 1–80 characters.");
     }
+    const base = branches.find((item) => item.isMain);
+    if (!base) throw new Error("Choose a default branch before creating a fork.");
+    const snapshot = await idb.readLocalBrainBranchSnapshot<Brain, Branch, import("@/lib/types").Node>(
+      brainId, base.id, ownerId,
+    );
     const newBranch: Branch = {
       id: crypto.randomUUID(),
       brain_id: brainId,
       name: cleanName,
       isMain: false,
+      root_node_id: snapshot.rootNodeId,
       created_at: Date.now(),
     };
-    // The database helper reads the default branch and its nodes, validates
-    // the name, remaps all graph edges, then stores the branch + fork snapshot
-    // in one read-write transaction.
-    const result = await idb.forkLocalBrainBranch(newBranch);
-    setBranches((prev) => [...prev, result.branch]);
-  }, [brainId]);
+    const result = await idb.forkLocalBrainBranch(newBranch, ownerId);
+    setBranches((previous) => [...previous, result.branch]);
+  }, [brainId, ownerId, branches]);
 
   const switchBranch = useCallback((idOrName: string) => {
-    // Tolerate either a UUID or a name so this works regardless of how
-    // the caller is wired (Select passes the name).
-    const branch = branches.find((b) => b.id === idOrName || b.name === idOrName);
-    if (branch) {
-      setActiveBranch(branch.name);
-    }
+    const target = branches.find((item) => item.id === idOrName || item.name === idOrName);
+    if (!target) return;
+    setActiveBranch(target.name);
+    setActiveBranchId(target.id);
   }, [branches]);
 
   const deleteBranch = useCallback(async (id: string) => {
-    await idb.deleteLocalBrainBranch(id, brainId, activeBranch);
-    setBranches((prev) => prev.filter((branch) => branch.id !== id));
-  }, [brainId, activeBranch]);
+    if (!ownerId) throw new Error("A verified local owner is required.");
+    await idb.deleteLocalBrainBranch(id, brainId, activeBranch, ownerId);
+    setBranches((previous) => previous.filter((item) => item.id !== id));
+  }, [brainId, activeBranch, ownerId]);
 
   const renameBranch = useCallback(async (id: string, name: string) => {
     const cleanName = name.trim();
     if (!cleanName || cleanName.length > 80) {
       throw new Error("Branch names must contain 1–80 characters.");
     }
-    const branch = branches.find((item) => item.id === id);
-    if (!branch || branch.brain_id !== brainId) throw new Error("Branch not found.");
-    await idb.renameLocalBrainBranch(id, brainId, cleanName);
-    const updated = { ...branch, name: cleanName };
-    setBranches((prev) => prev.map((item) => item.id === id ? updated : item));
-    if (branch.name === activeBranch) setActiveBranch(cleanName);
-  }, [brainId, activeBranch, branches]);
+    const target = branches.find((item) => item.id === id && item.brain_id === brainId);
+    if (!target) throw new Error("Branch not found.");
+    await idb.renameLocalBrainBranch(id, brainId, cleanName, ownerId);
+    const updated = { ...target, name: cleanName };
+    setBranches((previous) => previous.map((item) => item.id === id ? updated : item));
+    if (target.name === activeBranch) setActiveBranch(cleanName);
+  }, [brainId, activeBranch, branches, ownerId]);
 
   const setDefaultBranch = useCallback(async (name: string) => {
-    await idb.setLocalBrainDefaultBranch(brainId, name);
-    setBranches((prev) => prev.map((branch) => ({
-      ...branch,
-      isMain: branch.brain_id === brainId && branch.name === name,
+    if (!ownerId) throw new Error("A verified local owner is required.");
+    await idb.setLocalBrainDefaultBranch(brainId, name, ownerId);
+    setBranches((previous) => previous.map((item) => ({
+      ...item,
+      isMain: item.brain_id === brainId && item.name === name,
     })));
-  }, [brainId]);
+  }, [brainId, ownerId]);
 
-  /**
-   * Task 10: create a tag on a branch. Tags are stored on the branch's `tags`
-   * array (e.g. "v1.0", "stable", "experiment"). Idempotent — adding a tag
-   * that already exists on that branch is a no-op.
-   */
   const createTag = useCallback(async (branchId: string, tag: string) => {
     const trimmed = tag.trim();
     if (!trimmed) return;
-    const branch = await idb.get<Branch>("branches", branchId);
-    if (!branch) return;
-    const existing = branch.tags ?? [];
-    if (existing.includes(trimmed)) return; // idempotent
-    const updated = { ...branch, tags: [...existing, trimmed] };
-    await idb.put("branches", updated);
-    setBranches((prev) => prev.map((b) => (b.id === branchId ? updated : b)));
-  }, []);
+    const brain = await idb.getStrict<Brain>("brains", brainId);
+    const target = await idb.getStrict<Branch>("branches", branchId);
+    if (!brain || brain.localOwnerId !== ownerId || !target || target.brain_id !== brainId) {
+      throw new Error("Branch ownership could not be verified.");
+    }
+    const existing = target.tags ?? [];
+    if (existing.includes(trimmed)) return;
+    const updated = { ...target, tags: [...existing, trimmed] };
+    await idb.putStrict("branches", updated);
+    setBranches((previous) => previous.map((item) => item.id === branchId ? updated : item));
+  }, [brainId, ownerId]);
 
-  return { branches, versions, pullRequests, activeBranch, createBranch, switchBranch, deleteBranch, renameBranch, setDefaultBranch, createTag };
+  return {
+    branches, versions, pullRequests, activeBranch, activeBranchId, loadError, isLocalBrain,
+    createBranch, switchBranch, deleteBranch, renameBranch, setDefaultBranch, createTag,
+  };
 }

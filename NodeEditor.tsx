@@ -25,9 +25,11 @@ interface NodeEditorProps {
   setRootNodeId: React.Dispatch<React.SetStateAction<string | null>>;
   brainId: string;
   brainTitle?: string;
+  /** Stable ID of the device-local branch being edited, when applicable. */
+  branchId?: string;
 }
 
-export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId, brainTitle = "" }: NodeEditorProps) {
+export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId, brainTitle = "", branchId }: NodeEditorProps) {
   const { toast } = useToast();
   const { user } = useAuth();
   const [activeNodeId, setActiveNodeId] = useState<string | null>(
@@ -226,6 +228,8 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
   const makeNewNode = (type: "question" | "outcome"): Node => ({
     id: crypto.randomUUID(),
     brain_id: brainId,
+    ...((user?.uid ?? user?.id) ? { localOwnerId: user?.uid ?? user?.id } : {}),
+    ...(branchId ? { branch_id: branchId } : {}),
     node_type: type,
     question_text: type === "question" ? "" : undefined,
     if_true_node_id: null,

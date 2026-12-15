@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Brain, BrainData } from "@/lib/types";
+import { Brain, BrainData, Node } from "@/lib/types";
 import { useDatabase } from "@/hooks/use-database";
 import { useToast } from "@/hooks/use-toast";
 import { BrainCard } from "./BrainCard";
@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Search, Plus, Network, Share, Download, PlayCircle } from "lucide-react";
 import { collectLocalBrainExport } from "@/lib/brain-local-export";
+import { createLocalBrainBranchExport } from "@/lib/brain-local-branch-export";
 import { SampleBrainLibrary } from "@/components/ui/SampleBrainLibrary";
 import { useAuth } from "@/components/auth/AuthContext";
 
@@ -28,6 +29,7 @@ export function Dashboard() {
   const [isWizardOpen, setIsWizardOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isEngineOpen, setIsEngineOpen] = useState(false);
+  const [engineSnapshot, setEngineSnapshot] = useState<{ brainId: string; branchId: string; nodes: Node[]; rootNodeId: string | null } | null>(null);
   const [isSamplesOpen, setIsSamplesOpen] = useState(false);
   
   // Forking state
@@ -104,13 +106,29 @@ export function Dashboard() {
     (b.category || "").toLowerCase().includes((searchQuery || "").toLowerCase())
   );
 
+  // React Query scopes library records by owner. A drawer/runner selection is
+  // local component state, though, so resolve it against the *current* owner's
+  // result before rendering. This prevents a prior account's selection from
+  // lingering after a sign-out/sign-in transition.
+  const visibleSelectedBrain = selectedBrain
+    ? brains.find((brain) => brain.id === selectedBrain.id) ?? null
+    : null;
+  const visibleBrainToFork = brainToFork
+    ? brains.find((brain) => brain.id === brainToFork.id) ?? null
+    : null;
+  const visibleEngineSnapshot = visibleSelectedBrain?.localOwnerId === ownerId
+    ? engineSnapshot
+    : null;
+
+
   const handleCardClick = (brain: Brain) => {
     setSelectedBrain(brain);
     setIsDrawerOpen(true);
   };
 
-  const launchEngine = (brain: Brain) => {
+  const launchEngine = (brain: Brain, snapshot?: { brainId: string; branchId: string; nodes: Node[]; rootNodeId: string | null }) => {
     setSelectedBrain(brain);
+    setEngineSnapshot(snapshot ?? null);
     setIsEngineOpen(true);
     setIsDrawerOpen(false); // Close drawer behind it
   };
@@ -138,7 +156,7 @@ export function Dashboard() {
   const runBrain = (brain: Brain) => launchEngine(brain);
 
   const executeFork = async () => {
-    if (!brainToFork || !forkTitle) return;
+    if (!brainToFork || !visibleBrainToFork || !forkTitle) return;
     if (isForking) return; // guard against rapid double-click
     setIsForking(true);
     try {
@@ -290,29 +308,44 @@ export function Dashboard() {
       </div>
 
       <BrainDrawer 
-        brain={selectedBrain}
-        isOpen={isDrawerOpen}
+        brain={visibleSelectedBrain}
+        isOpen={isDrawerOpen && Boolean(visibleSelectedBrain)}
         onClose={() => setIsDrawerOpen(false)}
         onLaunch={launchEngine}
         onDelete={deleteBrain}
         onUpdated={refresh}
         onFork={(b) => { setIsDrawerOpen(false); openForkDialog(b); }}
-        onExport={(b) => {
+        onExport={(b, snapshot) => {
           if (!ownerId) {
             toast({ title: "Sign in first", description: "A local Brain export requires an account owner.", variant: "destructive" });
             return;
           }
-          if (!window.confirm("Export this account's local Brain? Cloud data and unowned legacy records are excluded.")) return;
+          if (!snapshot || snapshot.brainId !== b.id || snapshot.branch.brain_id !== b.id) {
+            toast({ title: "Select a local branch", description: "Open an owner-controlled local branch before exporting it.", variant: "destructive" });
+            return;
+          }
+          if (!window.confirm("Export only the selected local branch as an independent Brain? Other branches and cloud data are excluded.")) return;
           collectLocalBrainExport(b.id, ownerId).then(exportObj => {
-            const blob = new Blob([JSON.stringify(exportObj, null, 2)], { type: "application/json" });
+            const ownedNodes = new Set(exportObj.nodes.map((node) => node.id));
+            if (snapshot.nodes.some((node) => !ownedNodes.has(node.id))) {
+              throw new Error("The selected branch changed or contains a node that is not part of this account's local Brain.");
+            }
+            const portable = createLocalBrainBranchExport(
+              exportObj.brains[0],
+              snapshot.nodes,
+              ownerId,
+              snapshot.rootNodeId,
+              snapshot.branch,
+            );
+            const blob = new Blob([JSON.stringify(portable, null, 2)], { type: "application/json" });
             const url = URL.createObjectURL(blob);
             const a = document.createElement("a");
             a.href = url;
-            a.download = `${(b.title || "brain").replace(/\s+/g, '-').toLowerCase()}-export.json`;
+            a.download = `${(b.title || "brain").replace(/\s+/g, '-').toLowerCase()}-${snapshot.branchId.replace(/[^a-zA-Z0-9_-]/g, "-")}-export.json`;
             a.click();
             URL.revokeObjectURL(url);
-          }).catch(() => {
-            toast({ title: "Export failed", description: "Could not read brain data.", variant: "destructive" });
+          }).catch((error) => {
+            toast({ title: "Export failed", description: error instanceof Error ? error.message : "Could not read the selected local branch.", variant: "destructive" });
           });
         }}
       />
@@ -337,12 +370,13 @@ export function Dashboard() {
       />
 
       <RuntimeEngine
-        brain={selectedBrain}
-        isOpen={isEngineOpen}
-        onClose={() => setIsEngineOpen(false)}
+        brain={visibleSelectedBrain}
+        isOpen={isEngineOpen && Boolean(visibleSelectedBrain)}
+        snapshot={visibleEngineSnapshot}
+        onClose={() => { setIsEngineOpen(false); setEngineSnapshot(null); }}
       />
 
-      <Dialog open={isForkOpen} onOpenChange={setIsForkOpen}>
+      <Dialog open={isForkOpen && Boolean(visibleBrainToFork)} onOpenChange={setIsForkOpen}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Fork Brain</DialogTitle>

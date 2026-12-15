@@ -111,7 +111,7 @@ export function BranchManagerSidebar({
             <GitBranch className="w-5 h-5 text-primary" /> Branch Management
           </SheetTitle>
           <SheetDescription>
-            Manage this Brain's local working branches. Expert access, shared reviews, server commits and owner-approved merges are part of Real Human Coordination and are not connected in this local branch workspace yet.
+            Manage device-local working branches. Each branch has its own saved node snapshot and root; shared commits, expert reviews and cloud merges remain separate owner-controlled workflows.
           </SheetDescription>
         </SheetHeader>
 
