@@ -6,6 +6,7 @@ import { supabase, SupabaseError } from "../lib/supabase";
 import { optionalAuth, requireAuth } from "../middleware/auth";
 import { requireMappedIdentity, lookupMappedIdentity } from "../middleware/identity-map";
 import { BINARY_COMMENT_VOTE_RELEASE_APPROVED } from "../lib/binary-comment-vote-release";
+import { requireServerFeature } from "../middleware/server-feature-flag";
 
 const router: IRouter = Router();
 
@@ -402,6 +403,7 @@ router.get(
   "/comments/:commentId/vote",
   requireBinaryCommentVoteRelease,
   requireSharedComments,
+  requireServerFeature("binary_comment_votes_v1"),
   (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
   requireAuth,
   requireMappedIdentity,
@@ -435,6 +437,7 @@ router.put(
   "/comments/:commentId/vote",
   requireBinaryCommentVoteRelease,
   requireSharedComments,
+  requireServerFeature("binary_comment_votes_v1"),
   (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
   requireAuth,
   requireMappedIdentity,
