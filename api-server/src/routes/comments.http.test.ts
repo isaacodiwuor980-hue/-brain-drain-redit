@@ -517,8 +517,8 @@ describe("Supabase shared comment routes", () => {
     });
     expect(read.status).toBe(404);
     expect(write.status).toBe(404);
-    expect(await read.json()).toMatchObject({ code: "FEATURE_DISABLED" });
-    expect(await write.json()).toMatchObject({ code: "FEATURE_DISABLED" });
+    expect(await read.json()).toEqual({ error: "Feature unavailable" });
+    expect(await write.json()).toEqual({ error: "Feature unavailable" });
     expect(state.getOne).toHaveBeenCalledWith("server_feature_flags", {
       select: "enabled",
       filters: { name: "eq.binary_comment_votes_v1" },
