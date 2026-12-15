@@ -301,5 +301,12 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [x] Add source-only migration `20261215120000_post_only_authorized_weighted_votes_v1.sql`: both UUID-native weighted-vote RPCs reject comment targets and call `private.can_view_post_v1` before returning/writing a caller vote.
 - [x] Add post-only `NOT VALID` checks to weighted vote revision/operation tables so legacy comment receipts remain stored while new weighted-comment operations are rejected.
 - [x] Extend PGlite tests for privacy, Circle membership, bilateral blocks, moderation status, post-only SQL enforcement and preservation of historical comment receipts.
-- [ ] Run exact-head CI for the source migration and tests, then merge only after all required jobs pass.
-- [ ] Keep the weighted-vote route, client and SQL proposal disabled/unapplied until primary/staging schema reconciliation, primary-derived backup/restore, real two-account signed-JWT/PostgREST and concurrent block/membership/moderation-writer tests pass.
+- [x] Merge PR #80 at c6a7122815da7ffcef3b6d1b9c250c73d132d5c3. Exact-head CI run #3992 passed lint, TypeScript, unit/integration tests, dependency audit, production build, Netlify-safe artifact preparation, PostgreSQL 17 snapshot/moderation concurrency, PostgreSQL 17 comment-vote concurrency, Docker runtime smoke, encrypted disposable restore, and 12 Chromium/Firefox/WebKit browser tests. Staging deploy was skipped.
+- [ ] Keep the weighted-vote route and client disabled and keep migration 20261215120000_post_only_authorized_weighted_votes_v1.sql unapplied until primary/staging schema reconciliation, primary-derived backup/restore, real two-account signed-JWT/PostgREST and concurrent block/membership/moderation-writer tests pass.
+## 15 December 2026 — weighted-vote SQL hardening merged
+
+- [x] Merge PR #80 (c6a7122815da7ffcef3b6d1b9c250c73d132d5c3) on current main.
+- [x] Add the source-only migration 20261215120000_post_only_authorized_weighted_votes_v1.sql: both UUID-native weighted vote RPCs reject comment targets, call private.can_view_post_v1 before returning/writing a caller vote, and enforce post-only constraints on new vote revision/operation rows without deleting legacy comment receipts.
+- [x] Extend PGlite tests for public/private/Circle membership, bilateral blocks, hidden/pending moderation, comment target refusal and historic receipt preservation.
+- [x] Exact-head PR CI #3992 passed quality/build, both PostgreSQL 17 contracts, Docker smoke, encrypted disposable restore and all 12 Chromium/Firefox/WebKit E2E tests; staging deploy skipped.
+- [ ] Keep the migration unapplied until primary/staging schema, ACLs and legacy data are reconciled, a primary-derived DB/Auth/Storage restore is verified, and real two-account tests plus concurrent block/membership/moderation-writer locking tests pass.
