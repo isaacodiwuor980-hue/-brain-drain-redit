@@ -16,7 +16,11 @@ describe("runtime release defaults", () => {
       "SUPABASE_SHARED_COMMUNITIES_ENABLED",
       "SUPABASE_BRAIN_COLLABORATION_ENABLED",
       "SUPABASE_SHARED_COMMENTS_ENABLED",
-      "SUPABASE_WEIGHTED_VOTING_ENABLED",
+      "SUPABASE_WEIGHTED_AGREEMENT_ENABLED",
+      "SUPABASE_FOLLOWING_ENABLED",
+      "SUPABASE_SHARED_MESSAGING_ENABLED",
+      "SUPABASE_SHARED_HABITS_ENABLED",
+      "SUPABASE_BRAIN_SNAPSHOT_CAS_ENABLED",
       "SUPABASE_MENTORSHIP_ENABLED",
     ]) {
       vi.stubEnv(name, "");
@@ -34,8 +38,12 @@ describe("runtime release defaults", () => {
     expect(config.features.sharedCommunitiesEnabled).toBe(false);
     expect(config.features.brainCollaborationEnabled).toBe(false);
     expect(config.features.sharedCommentsEnabled).toBe(false);
-    expect(config.features.weightedVotingEnabled).toBe(false);
+    expect(config.features.weightedAgreementEnabled).toBe(false);
     expect(config.features.mentorshipEnabled).toBe(false);
+    expect(config.features.sharedMessagingEnabled).toBe(false);
+    expect(config.features.sharedHabitsEnabled).toBe(false);
+    expect(config.features.followingEnabled).toBe(false);
+    expect(config.features.brainSnapshotCasEnabled).toBe(false);
     expect(config.tsrg.cursorSecret).toBe("");
   });
 });
