@@ -22,6 +22,7 @@ import { useAuth } from "@/components/auth/AuthContext";
 import { useBrainRepo } from "@/hooks/use-brain-repo";
 import { BrainChatRuntime } from "./runtime/BrainChatRuntime";
 import { BranchManagerSidebar } from "./BranchManagerSidebar";
+import { NodeEditor } from "./NodeEditor";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator, DropdownMenuLabel } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -638,8 +639,11 @@ interface BrainDrawerProps {
 
 export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExport, onUpdated }: BrainDrawerProps) {
   const [nodes, setNodes] = useState<Node[]>([]);
+  const [rootNodeId, setRootNodeId] = useState<string | null>(null);
+  const [isSavingBranch, setIsSavingBranch] = useState(false);
+  const [branchSaveError, setBranchSaveError] = useState<string | null>(null);
   const deleteInProgress = useRef(false);
-  const [loadState, setLoadState] = useState<{ id: string; error?: string } | null>(null);
+  const [loadState, setLoadState] = useState<{ id: string; branchId: string; error?: string } | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [isBranchManagerOpen, setIsBranchManagerOpen] = useState(false);
@@ -657,24 +661,66 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
   const { user } = useAuth();
   const ownerId = user?.uid ?? user?.id ?? null;
   
-  const { branches, versions, pullRequests, activeBranch, createBranch, switchBranch, deleteBranch, renameBranch, setDefaultBranch, createTag } = useBrainRepo(brain?.id || "");
+  const { branches, versions, pullRequests, activeBranch, activeBranchId, loadError, createBranch, switchBranch, deleteBranch, renameBranch, setDefaultBranch, createTag } = useBrainRepo(brain?.id || "", ownerId || "");
 
   useEffect(() => {
-    if (!brain || !isOpen) return;
+    if (!brain || !isOpen || !ownerId || !activeBranchId) return;
     let cancelled = false;
-    loadBrainData(brain.id, ownerId ?? "").then((data) => {
-      if (cancelled) return;
+    setNodes([]);
+    setRootNodeId(null);
+    setBranchSaveError(null);
+    loadBrainData(brain.id, ownerId).then(async (data) => {
       if (!data) throw new Error("Brain data is unavailable on this device.");
-      setNodes(data.nodes);
-      setLoadState({ id: brain.id });
+      const snapshot = await idb.readLocalBrainBranchSnapshot<Brain, import("@/lib/types").Branch, Node>(
+        brain.id, activeBranchId, ownerId,
+      );
+      if (cancelled) return;
+      if (snapshot.brain.id !== data.brain.id) throw new Error("The selected Brain changed while loading its branch.");
+      setNodes(snapshot.nodes);
+      setRootNodeId(snapshot.rootNodeId);
+      setLoadState({ id: brain.id, branchId: activeBranchId });
     }).catch((error: unknown) => {
-      if (!cancelled) setLoadState({ id: brain.id, error: error instanceof Error ? error.message : "Could not load brain data." });
+      if (!cancelled) {
+        setNodes([]);
+        setRootNodeId(null);
+        setLoadState({
+          id: brain.id,
+          branchId: activeBranchId,
+          error: error instanceof Error ? error.message : "Could not load the selected Brain branch.",
+        });
+      }
     });
     return () => { cancelled = true; };
-  }, [brain, isOpen, loadAttempt, ownerId]);
+  }, [brain?.id, isOpen, loadAttempt, ownerId, activeBranchId]);
 
   if (!brain) return null;
-  const dataReady = loadState?.id === brain.id && !loadState.error;
+  const dataReady = loadState?.id === brain.id &&
+    loadState?.branchId === activeBranchId &&
+    !loadState.error &&
+    !loadError;
+
+  const handleSaveBranchNodes = async () => {
+    if (!ownerId || !activeBranchId || !dataReady || isSavingBranch) return;
+    setIsSavingBranch(true);
+    setBranchSaveError(null);
+    try {
+      await idb.saveLocalBrainBranchSnapshot<Brain, import("@/lib/types").Branch, Node>(
+        brain.id, activeBranchId, ownerId, nodes, rootNodeId,
+      );
+      setLoadState({ id: brain.id, branchId: activeBranchId });
+      toast({
+        title: "Local branch saved",
+        description: `Saved ${nodes.length} node(s) to ${activeBranch}; other branches and the shared cloud copy were not changed.`,
+      });
+      onUpdated?.();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Could not save this local Brain branch.";
+      setBranchSaveError(message);
+      toast({ title: "Branch save blocked", description: message, variant: "destructive" });
+    } finally {
+      setIsSavingBranch(false);
+    }
+  };
 
   const tags = (brain.category || "").split(",").map(t => t.trim()).filter(Boolean);
   const qNodes = nodes.filter(n => n.node_type === "question").length;
@@ -701,10 +747,9 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
   const handleShareLink = async () => {
     triggerHaptic("selection");
     try {
-      const currentNodes = await idb.getAllByIndex<Node>("nodes", "brain_id", brain.id);
       const url = preparePortableBrainShare(
-        brain,
-        currentNodes,
+        { ...brain, root_node_id: rootNodeId },
+        nodes,
         ownerId,
         window.location.origin,
         window.location.pathname,
@@ -823,14 +868,15 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
 
         {!dataReady && (
           <div role={loadState?.id === brain.id && loadState.error ? "alert" : "status"} className="px-6 py-3 text-sm text-muted-foreground">
-            {loadState?.id === brain.id && loadState.error ? (
+            {loadState?.id === brain.id && loadState?.branchId === activeBranchId && loadState.error ? (
               <>{loadState.error} <Button size="sm" variant="outline" onClick={() => setLoadAttempt((n) => n + 1)}>Retry</Button></>
-            ) : "Loading brain data…"}
+            ) : loadError ? loadError : "Loading the selected local branch…"}
           </div>
         )}
         <Tabs defaultValue="overview" className="flex-1 flex flex-col overflow-hidden">
           <TabsList className="w-full rounded-none justify-start px-2 border-b bg-transparent h-12 overflow-x-auto flex-nowrap hide-scrollbar">
             <TabsTrigger value="overview" className="data-[state=active]:bg-muted/50 data-[state=active]:shadow-none h-9 whitespace-nowrap">Overview</TabsTrigger>
+            <TabsTrigger value="edit" className="data-[state=active]:bg-muted/50 data-[state=active]:shadow-none h-9 whitespace-nowrap">Edit nodes</TabsTrigger>
             <TabsTrigger value="connections" className="data-[state=active]:bg-muted/50 data-[state=active]:shadow-none h-9 gap-2 whitespace-nowrap">
               <Link2 className="w-3.5 h-3.5" /> Connections
             </TabsTrigger>
@@ -1003,7 +1049,7 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
             
             <div className="flex flex-col gap-3 py-4 sm:justify-start">
               <Button disabled={!dataReady} onClick={() => { triggerHaptic("success"); void trackEvent("brain_launch", { brainId: brain.id, source: "brain_drawer" }); onLaunch(brain); }} className="w-full h-12 text-base font-semibold shadow-primary/20 shadow-lg">
-                <Play className="w-5 h-5 mr-2 fill-current" /> Edit & Repair Brain
+                <Play className="w-5 h-5 mr-2 fill-current" /> Run Brain
               </Button>
               <div className="grid grid-cols-2 gap-2 w-full">
                 <Button disabled={!dataReady} onClick={() => setIsChatOpen(true)} className="w-full h-10 text-sm font-semibold border-primary/50 text-primary hover:bg-primary/10" variant="outline">
@@ -1049,6 +1095,40 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
                 </div>
               )}
             </div>
+          </TabsContent>
+
+          <TabsContent value="edit" className="flex-1 overflow-y-auto m-0 p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
+              <div className="min-w-0">
+                <h3 className="font-semibold">Local branch editor</h3>
+                <p className="text-xs text-muted-foreground">
+                  Editing <span className="font-mono font-semibold">{activeBranch || "—"}</span>. Changes are saved only to this device and this branch.
+                </p>
+              </div>
+              <Badge variant="outline">Device only</Badge>
+            </div>
+            {branchSaveError && <p role="alert" className="text-sm text-destructive">{branchSaveError}</p>}
+            {dataReady ? (
+              <>
+                <NodeEditor
+                  nodes={nodes}
+                  setNodes={setNodes}
+                  rootNodeId={rootNodeId}
+                  setRootNodeId={setRootNodeId}
+                  brainId={brain.id}
+                  brainTitle={brain.title}
+                />
+                <div className="sticky bottom-0 flex justify-end border-t bg-background/95 py-3 backdrop-blur">
+                  <Button onClick={() => void handleSaveBranchNodes()} disabled={isSavingBranch || !dataReady}>
+                    {isSavingBranch ? "Saving branch…" : `Save ${activeBranch} changes`}
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <div role={loadError ? "alert" : "status"} className="rounded-lg border border-dashed p-6 text-sm text-muted-foreground">
+                {loadError || "Loading the selected branch before enabling edits…"}
+              </div>
+            )}
           </TabsContent>
 
           {/* Connections tab — link brains, add source refs, view related by tags */}
