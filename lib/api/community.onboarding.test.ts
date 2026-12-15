@@ -9,7 +9,7 @@ it("requests private onboarding state with the current token and no-store",async
   expect(mock.get).toHaveBeenCalledWith("/api/onboarding",{cache:"no-store",headers:{Authorization:"Bearer synthetic-token"}});
 });
 
-it("loads personality and expert self-state with the signed-in Firebase token", async () => {
+it("loads personality and expert self-state with the signed-in Supabase Auth token", async () => {
   mock.get.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
   await personalityApi.get();
   await expertsApi.me();
