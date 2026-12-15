@@ -44,12 +44,12 @@ describe("settings local data controls", () => {
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining("cloud data will be preserved"));
     expect(mock.clearAllStrict).not.toHaveBeenCalled();
   });
-  it("does not present the legacy local-only privacy preference as an access control", async () => {
+  it("offers an account-backed discoverability control without overstating its privacy scope", async () => {
     await act(async () => root.render(<SettingsPage />));
     await act(async () => container.querySelector<HTMLButtonElement>("#privacy > button")?.click());
-    expect(container.textContent).toContain("Account-wide profile privacy is not available yet");
-    expect(container.textContent).toContain("cannot make profile details, posts, or Brains private");
-    expect([...container.querySelectorAll("h3")].some((heading) => heading.textContent === "Private Profile")).toBe(false);
+    expect(container.textContent).toContain("Appear in people search and recommendations");
+    expect(container.textContent).toContain("excluded from public people search and profile suggestions");
+    expect(container.textContent).toContain("does not hide explicitly public posts or Brains");
     expect(container.textContent).toContain("does not delete activity already sent, control other devices, or stop other analytics services");
     const activitySwitch = container.querySelector<HTMLButtonElement>('[aria-labelledby="local-activity-label"]');
     expect(activitySwitch?.getAttribute("aria-checked")).toBe("true");
