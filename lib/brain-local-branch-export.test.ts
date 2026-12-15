@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Brain, Node } from "./types";
+import type { Brain, Branch, Node } from "./types";
 import { createLocalBrainBranchExport } from "./brain-local-branch-export";
 
 const owner = "owner-1";
@@ -14,7 +14,10 @@ const brain: Brain = {
   root_node_id: "main-root",
   repo_status: "public_repo",
 };
-const makeNode = (id: string, branchId: string): Node => ({
+const feature: Branch = { id: "feature-branch", brain_id: brain.id, name: "feature/analysis", isMain: false, created_at: 1 };
+const main: Branch = { id: "main-branch", brain_id: brain.id, name: "main", isMain: true, created_at: 1 };
+
+const makeNode = (id: string, branchId?: string): Node => ({
   id,
   brain_id: brain.id,
   localOwnerId: owner,
@@ -27,7 +30,7 @@ const makeNode = (id: string, branchId: string): Node => ({
 describe("selected local Brain branch export", () => {
   it("exports only the supplied branch and removes device-only metadata", () => {
     const selected = makeNode("feature-root", "feature-branch");
-    const exported = createLocalBrainBranchExport(brain, [selected], owner, selected.id);
+    const exported = createLocalBrainBranchExport(brain, [selected], owner, selected.id, feature);
     expect(exported.brains).toHaveLength(1);
     expect(exported.brains[0]).toMatchObject({ id: "brain-1", root_node_id: "feature-root", repo_status: "private" });
     expect(exported.brains[0]).not.toHaveProperty("localOwnerId");
@@ -41,18 +44,33 @@ describe("selected local Brain branch export", () => {
 
   it("rejects cross-owner nodes, duplicate nodes, and roots outside the selection", () => {
     expect(() => createLocalBrainBranchExport(
-      brain, [{ ...makeNode("foreign", "feature-branch"), localOwnerId: "another-owner" }], owner, "foreign",
+      brain, [{ ...makeNode("foreign", "feature-branch"), localOwnerId: "another-owner" }], owner, "foreign", feature,
     )).toThrow(/not owned/);
     expect(() => createLocalBrainBranchExport(
-      brain, [makeNode("same", "feature-branch"), makeNode("same", "feature-branch")], owner, "same",
+      brain, [makeNode("same", "feature-branch"), makeNode("same", "feature-branch")], owner, "same", feature,
     )).toThrow(/duplicate/);
     expect(() => createLocalBrainBranchExport(
-      brain, [makeNode("only-node", "feature-branch")], owner, "missing-root",
+      brain, [makeNode("only-node", "feature-branch")], owner, "missing-root", feature,
     )).toThrow(/root/);
   });
 
+  it("rejects nodes belonging to a sibling branch", () => {
+    expect(() => createLocalBrainBranchExport(
+      brain, [makeNode("sibling-node", "another-branch")], owner, "sibling-node", feature,
+    )).toThrow(/outside its owner or branch boundary/i);
+  });
+
+  it("allows legacy untagged nodes only when exporting the default branch", () => {
+    expect(() => createLocalBrainBranchExport(
+      brain, [makeNode("legacy-main-node")], owner, "legacy-main-node", main,
+    )).not.toThrow();
+    expect(() => createLocalBrainBranchExport(
+      brain, [makeNode("legacy-feature-node")], owner, "legacy-feature-node", feature,
+    )).toThrow(/outside its owner or branch boundary/i);
+  });
+
   it("rejects a Brain belonging to another account", () => {
-    expect(() => createLocalBrainBranchExport({ ...brain, localOwnerId: "another-owner" }, [], owner, null))
+    expect(() => createLocalBrainBranchExport({ ...brain, localOwnerId: "another-owner" }, [], owner, null, feature))
       .toThrow(/verified owner/);
   });
 });
