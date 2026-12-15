@@ -51,11 +51,17 @@ export function useBrainRepo(brainId: string, ownerId: string) {
 
         if (cancelled) return;
         setBranches(brainBranches);
-        const preferred = brainBranches.find((item) => item.isMain) ??
+        let preferred = brainBranches.find((item) => item.isMain) ??
           brainBranches.find((item) => item.name === "main");
         if (!preferred) {
           setLoadError("No default local branch is configured. Choose a default branch in Branch Settings before creating or editing a branch.");
         } else {
+          if (!preferred.isMain) {
+            await idb.setLocalBrainDefaultBranch(brainId, preferred.name, ownerId);
+            preferred = { ...preferred, isMain: true, root_node_id: preferred.root_node_id ?? brain.root_node_id ?? null };
+            brainBranches = brainBranches.map((item) => item.id === preferred!.id ? preferred! : { ...item, isMain: false });
+          }
+          setBranches(brainBranches);
           setActiveBranch(preferred.name);
           setActiveBranchId(preferred.id);
         }
@@ -130,7 +136,7 @@ export function useBrainRepo(brainId: string, ownerId: string) {
 
   const setDefaultBranch = useCallback(async (name: string) => {
     if (!ownerId) throw new Error("A verified local owner is required.");
-    await idb.setLocalBrainDefaultBranch(brainId, name);
+    await idb.setLocalBrainDefaultBranch(brainId, name, ownerId);
     setBranches((previous) => previous.map((item) => ({
       ...item,
       isMain: item.brain_id === brainId && item.name === name,
