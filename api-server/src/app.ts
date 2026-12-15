@@ -228,6 +228,7 @@ app.use("/api/feed-privacy", authLimiter);
 // and/or server-side Supabase writes. Keep them on the stricter auth budget
 // instead of allowing them to consume the general public-read allowance.
 app.use([
+  "/api/feed/snapshots",
   "/api/comments",
   "/api/conversations",
   "/api/me/profile-image",
