@@ -50,12 +50,12 @@ vi.mock("../lib/supabase", () => ({
 }));
 vi.mock("../middleware/auth", () => ({
   requireAuth(req: express.Request, _res: express.Response, next: express.NextFunction) {
-    req.auth = { uid: "firebase-subject-123", displayName: "Verified Member" };
+    req.auth = { uid: state.mappedId, displayName: "Verified Member" };
     next();
   },
   optionalAuth(req: express.Request, _res: express.Response, next: express.NextFunction) {
     if (req.header("authorization")) {
-      req.auth = { uid: "firebase-subject-123", displayName: "Verified Member" };
+      req.auth = { uid: state.mappedId, displayName: "Verified Member" };
     } else {
       req.auth = undefined;
     }
@@ -111,7 +111,7 @@ describe("private habit persistence route", () => {
     state.enabled = false;
     let response = await fetch(`${baseUrl}/api/v1/habits`, {
       method: "PUT",
-      headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+      headers: { "content-type": "application/json", authorization: "Bearer supabase-token" },
       body: JSON.stringify({
         id: "habit-1", newRoutine: "Read", anchorHabit: "Breakfast",
         timing: "after", reward: "Tea", topic: "learning", completionLog: [], targetStreak: 7,
@@ -125,7 +125,7 @@ describe("private habit persistence route", () => {
     state.dbFlagEnabled = false;
     response = await fetch(`${baseUrl}/api/v1/habits`, {
       method: "PUT",
-      headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+      headers: { "content-type": "application/json", authorization: "Bearer supabase-token" },
       body: JSON.stringify({
         id: "habit-1", newRoutine: "Read", anchorHabit: "Breakfast",
         timing: "after", reward: "Tea", topic: "learning", completionLog: [], targetStreak: 7,
@@ -143,7 +143,7 @@ describe("private habit persistence route", () => {
       fetch(`${baseUrl}/api/v1/habits/habit-1`),
       fetch(`${baseUrl}/api/v1/habits`, {
         method: "PUT",
-        headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+        headers: { "content-type": "application/json", authorization: "Bearer supabase-token" },
         body: JSON.stringify({
           id: "habit-1", newRoutine: "Read", anchorHabit: "Breakfast",
           timing: "after", reward: "Tea", topic: "learning", completionLog: [], targetStreak: 7,
@@ -167,7 +167,7 @@ describe("private habit persistence route", () => {
     state.get.mockResolvedValueOnce([state.habit]);
 
     const response = await fetch(`${baseUrl}/api/v1/habits/habit-1`, {
-      headers: { authorization: "Bearer firebase-token" },
+      headers: { authorization: "Bearer supabase-token" },
     });
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
@@ -189,7 +189,7 @@ describe("private habit persistence route", () => {
     state.get.mockResolvedValueOnce([]);
 
     const mine = await fetch(`${baseUrl}/api/v1/habits/mine`, {
-      headers: { authorization: "Bearer firebase-token" },
+      headers: { authorization: "Bearer supabase-token" },
     });
     expect(mine.status).toBe(200);
     expect(mine.headers.get("cache-control")).toBe("no-store");
@@ -201,7 +201,7 @@ describe("private habit persistence route", () => {
     state.rpc.mockResolvedValueOnce(true);
     const deleted = await fetch(`${baseUrl}/api/v1/habits/habit-1`, {
       method: "DELETE",
-      headers: { authorization: "Bearer firebase-token" },
+      headers: { authorization: "Bearer supabase-token" },
     });
     expect(deleted.status).toBe(204);
     expect(state.rpc).toHaveBeenCalledWith("delete_private_habit_v1", {
@@ -210,10 +210,10 @@ describe("private habit persistence route", () => {
     });
   });
 
-  it("saves private habits with the mapped UUID and verified Firebase display name", async () => {
+  it("saves private habits with the canonical Supabase Auth UUID and verified display name", async () => {
     const response = await fetch(`${baseUrl}/api/v1/habits`, {
       method: "PUT",
-      headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+      headers: { "content-type": "application/json", authorization: "Bearer supabase-token" },
       body: JSON.stringify({
         id: "habit-1", newRoutine: "Read", anchorHabit: "Breakfast",
         timing: "after", reward: "Tea", topic: "learning", completionLog: [], targetStreak: 7,
@@ -226,13 +226,13 @@ describe("private habit persistence route", () => {
       p_habit_id: "habit-1",
       p_completion_log: [],
     }));
-    expect(JSON.stringify(state.rpc.mock.calls)).not.toContain("firebase-subject-123");
+    expect(JSON.stringify(state.rpc.mock.calls)).not.toContain("supabase-token");
   });
 
   it("accepts valid ISO completion dates and rejects malformed dates", async () => {
     const valid = await fetch(`${baseUrl}/api/v1/habits`, {
       method: "PUT",
-      headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+      headers: { "content-type": "application/json", authorization: "Bearer supabase-token" },
       body: JSON.stringify({
         id: "habit-2", newRoutine: "Read", anchorHabit: "Breakfast",
         timing: "after", reward: "Tea", topic: "learning",
@@ -247,7 +247,7 @@ describe("private habit persistence route", () => {
     state.rpc.mockClear();
     const invalid = await fetch(`${baseUrl}/api/v1/habits`, {
       method: "PUT",
-      headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+      headers: { "content-type": "application/json", authorization: "Bearer supabase-token" },
       body: JSON.stringify({
         id: "habit-3", newRoutine: "Read", anchorHabit: "Breakfast",
         timing: "after", reward: "Tea", topic: "learning",
@@ -261,7 +261,7 @@ describe("private habit persistence route", () => {
   it("rejects forged moderation or ownership fields", async () => {
     const response = await fetch(`${baseUrl}/api/v1/habits`, {
       method: "PUT",
-      headers: { "content-type": "application/json", authorization: "Bearer firebase-token" },
+      headers: { "content-type": "application/json", authorization: "Bearer supabase-token" },
       body: JSON.stringify({
         id: "habit-1", newRoutine: "Read", anchorHabit: "Breakfast",
         timing: "after", reward: "Tea", topic: "learning", completionLog: [], targetStreak: 7,
@@ -276,7 +276,7 @@ describe("private habit persistence route", () => {
     state.rpc.mockResolvedValueOnce(true);
     const response = await fetch(`${baseUrl}/api/v1/habits/habit-1`, {
       method: "DELETE",
-      headers: { authorization: "Bearer firebase-token" },
+      headers: { authorization: "Bearer supabase-token" },
     });
     expect(response.status).toBe(204);
     expect(state.rpc).toHaveBeenCalledWith("delete_private_habit_v1", {
@@ -287,7 +287,7 @@ describe("private habit persistence route", () => {
     state.rpc.mockResolvedValueOnce(false);
     const missing = await fetch(`${baseUrl}/api/v1/habits/habit-1`, {
       method: "DELETE",
-      headers: { authorization: "Bearer firebase-token" },
+      headers: { authorization: "Bearer supabase-token" },
     });
     expect(missing.status).toBe(404);
   });
