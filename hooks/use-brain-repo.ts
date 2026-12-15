@@ -14,6 +14,7 @@ export function useBrainRepo(brainId: string, ownerId: string) {
   const [activeBranch, setActiveBranch] = useState("main");
   const [activeBranchId, setActiveBranchId] = useState("");
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [isLocalBrain, setIsLocalBrain] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -23,14 +24,25 @@ export function useBrainRepo(brainId: string, ownerId: string) {
       setActiveBranch("main");
       setActiveBranchId("");
       setLoadError(null);
+      setIsLocalBrain(false);
       setVersions([]);
       if (!brainId || !ownerId) return;
 
       try {
         const brain = await idb.getStrict<Brain & { __cloudMetadataOnly?: boolean }>("brains", brainId);
-        if (!brain || brain.localOwnerId !== ownerId || brain.__cloudMetadataOnly) {
-          throw new Error("This Brain is not owned by the active account on this device.");
+        if (!brain) throw new Error("Brain was not found on this device.");
+        if (brain.localOwnerId !== ownerId || brain.__cloudMetadataOnly) {
+          // A cloud-only Brain can still be read/run through the visibility-
+          // checked API. It must not get a device-local branch registry.
+          if (!cancelled) {
+            setBranches([]);
+            setActiveBranchId("");
+            setLoadError(null);
+            setIsLocalBrain(false);
+          }
+          return;
         }
+        setIsLocalBrain(true);
 
         const allBranches = await idb.getAllStrict<Branch>("branches");
         let brainBranches = allBranches.filter((item) => item.brain_id === brainId);
@@ -158,7 +170,7 @@ export function useBrainRepo(brainId: string, ownerId: string) {
   }, [brainId, ownerId]);
 
   return {
-    branches, versions, pullRequests, activeBranch, activeBranchId, loadError,
+    branches, versions, pullRequests, activeBranch, activeBranchId, loadError, isLocalBrain,
     createBranch, switchBranch, deleteBranch, renameBranch, setDefaultBranch, createTag,
   };
 }
