@@ -750,13 +750,163 @@ export const idb = {
   },
 
   /**
+   * Read a private, device-local Brain branch as one consistent snapshot.
+   * Legacy untagged nodes belong only to the selected default branch.
+   */
+  async readLocalBrainBranchSnapshot<
+    TBrain extends { id: string; localOwnerId?: string; __cloudMetadataOnly?: boolean; root_node_id?: string | null },
+    TBranch extends { id: string; brain_id: string; name: string; isMain?: boolean; root_node_id?: string | null },
+    TNode extends { id: string; brain_id: string; branch_id?: string; localOwnerId?: string },
+  >(brainId: string, branchId: string, ownerId: string): Promise<{ brain: TBrain; branch: TBranch; nodes: TNode[]; rootNodeId: string | null }> {
+    if (!brainId || !branchId || !ownerId) throw new Error("Brain, branch and account are required.");
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(["brains", "branches", "nodes"], "readonly");
+      const brainRequest = tx.objectStore("brains").get(brainId);
+      const branchRequest = tx.objectStore("branches").get(branchId);
+      const nodesRequest = tx.objectStore("nodes").index("brain_id").getAll(brainId);
+      let brain: TBrain | undefined;
+      let branch: TBranch | undefined;
+      let allNodes: TNode[] | undefined;
+      let failure: Error | null = null;
+      let output: { brain: TBrain; branch: TBranch; nodes: TNode[]; rootNodeId: string | null } | undefined;
+      const fail = (error: Error) => {
+        if (failure) return;
+        failure = error;
+        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+      };
+      const build = () => {
+        if (failure || !brain || !branch || !allNodes) return;
+        if (brain.localOwnerId !== ownerId || brain.__cloudMetadataOnly) {
+          fail(new Error("Brain belongs to another or unverified account."));
+          return;
+        }
+        if (branch.brain_id !== brainId) {
+          fail(new Error("Branch does not belong to this Brain."));
+          return;
+        }
+        const isDefault = branch.isMain === true || branch.name === "main";
+        const scoped = allNodes.filter((node) =>
+          node.localOwnerId === ownerId &&
+          (node.branch_id === branchId ||
+            node.branch_id === branch.name ||
+            (isDefault && !node.branch_id))
+        );
+        const rootNodeId = branch.root_node_id ??
+          (isDefault ? brain.root_node_id : null) ??
+          scoped.find((node) => node.node_type === "question")?.id ??
+          scoped[0]?.id ??
+          null;
+        output = { brain, branch, nodes: scoped, rootNodeId };
+      };
+      brainRequest.onsuccess = () => { brain = brainRequest.result as TBrain | undefined; build(); };
+      branchRequest.onsuccess = () => { branch = branchRequest.result as TBranch | undefined; build(); };
+      nodesRequest.onsuccess = () => { allNodes = nodesRequest.result as TNode[]; build(); };
+      brainRequest.onerror = () => fail(brainRequest.error ?? new Error("Could not read Brain ownership."));
+      branchRequest.onerror = () => fail(branchRequest.error ?? new Error("Could not read Brain branch."));
+      nodesRequest.onerror = () => fail(nodesRequest.error ?? new Error("Could not read Brain branch nodes."));
+      tx.oncomplete = () => {
+        if (!output) {
+          reject(failure ?? new Error("Brain branch snapshot was incomplete."));
+          return;
+        }
+        resolve(output);
+      };
+      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not read Brain branch snapshot."));
+      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Brain branch snapshot was aborted."));
+    });
+  },
+
+  /**
+   * Replace one local branch snapshot atomically. Nodes outside the selected
+   * branch are never deleted or overwritten; IDs that collide with another
+   * branch are rejected. The Brain owner is checked inside the transaction.
+   */
+  async saveLocalBrainBranchSnapshot<
+    TBrain extends { id: string; localOwnerId?: string; __cloudMetadataOnly?: boolean; root_node_id?: string | null },
+    TBranch extends { id: string; brain_id: string; name: string; isMain?: boolean; root_node_id?: string | null },
+    TNode extends { id: string; brain_id: string; branch_id?: string; localOwnerId?: string },
+  >(brainId: string, branchId: string, ownerId: string, nodes: TNode[], rootNodeId: string | null): Promise<void> {
+    if (!brainId || !branchId || !ownerId || !Array.isArray(nodes)) {
+      throw new Error("Brain branch save input is invalid.");
+    }
+    if (nodes.some((node) => !node?.id || node.brain_id !== brainId) ||
+        new Set(nodes.map((node) => node.id)).size !== nodes.length ||
+        (rootNodeId !== null && !nodes.some((node) => node.id === rootNodeId))) {
+      throw new Error("Brain branch contains invalid node or root references.");
+    }
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(["brains", "branches", "nodes"], "readwrite");
+      const brainStore = tx.objectStore("brains");
+      const branchStore = tx.objectStore("branches");
+      const nodeStore = tx.objectStore("nodes");
+      const brainRequest = brainStore.get(brainId);
+      const branchRequest = branchStore.get(branchId);
+      const nodesRequest = nodeStore.index("brain_id").getAll(brainId);
+      let brain: TBrain | undefined;
+      let branch: TBranch | undefined;
+      let allNodes: TNode[] | undefined;
+      let failure: Error | null = null;
+      let saved = false;
+      const fail = (error: Error) => {
+        if (failure) return;
+        failure = error;
+        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+      };
+      const write = () => {
+        if (failure || saved || !brain || !branch || !allNodes) return;
+        saved = true;
+        if (brain.localOwnerId !== ownerId || brain.__cloudMetadataOnly) {
+          fail(new Error("Brain belongs to another or unverified account."));
+          return;
+        }
+        if (branch.brain_id !== brainId) {
+          fail(new Error("Branch does not belong to this Brain."));
+          return;
+        }
+        const isDefault = branch.isMain === true || branch.name === "main";
+        const belongsToBranch = (node: TNode) =>
+          node.branch_id === branchId ||
+          node.branch_id === branch.name ||
+          (isDefault && !node.branch_id);
+        const current = allNodes.filter((node) => belongsToBranch(node));
+        const currentIds = new Set(current.map((node) => node.id));
+        for (const node of nodes) {
+          const collision = allNodes.find((existing) => existing.id === node.id);
+          if (collision && !currentIds.has(collision.id)) {
+            fail(new Error("A node ID already belongs to a different local branch."));
+            return;
+          }
+        }
+        for (const node of current) nodeStore.delete(node.id);
+        for (const node of nodes) {
+          nodeStore.put({ ...node, localOwnerId: ownerId, branch_id: branchId });
+        }
+        const updatedBranch = { ...branch, root_node_id: rootNodeId };
+        branchStore.put(updatedBranch);
+        if (isDefault) brainStore.put({ ...brain, root_node_id: rootNodeId });
+      };
+      brainRequest.onsuccess = () => { brain = brainRequest.result as TBrain | undefined; write(); };
+      branchRequest.onsuccess = () => { branch = branchRequest.result as TBranch | undefined; write(); };
+      nodesRequest.onsuccess = () => { allNodes = nodesRequest.result as TNode[]; write(); };
+      brainRequest.onerror = () => fail(brainRequest.error ?? new Error("Could not verify Brain ownership."));
+      branchRequest.onerror = () => fail(branchRequest.error ?? new Error("Could not verify branch ownership."));
+      nodesRequest.onerror = () => fail(nodesRequest.error ?? new Error("Could not read existing Brain nodes."));
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not save Brain branch."));
+      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Brain branch save was aborted."));
+    });
+  },
+
+  /**
    * Fork the selected Brain's default branch and persist the branch plus node
    * snapshot in one IndexedDB transaction. Reads are performed inside the
    * same read-write transaction so a concurrent local write cannot slip
    * between snapshot creation and persistence.
    */
   async forkLocalBrainBranch<
-    TBranch extends { id: string; brain_id: string; name: string; created_at: number; isMain?: boolean },
+    TBranch extends { id: string; brain_id: string; name: string; created_at: number; isMain?: boolean; root_node_id?: string | null },
     TNode extends {
       id: string;
       brain_id: string;
@@ -765,17 +915,20 @@ export const idb = {
       if_true_node_id?: string | null;
       if_false_node_id?: string | null;
     },
-  >(draft: TBranch): Promise<{ branch: TBranch & { parent_branch_id?: string }; copiedNodeCount: number }> {
+  >(draft: TBranch, ownerId: string): Promise<{ branch: TBranch & { parent_branch_id?: string }; copiedNodeCount: number }> {
     const name = draft.name.trim();
-    if (!draft.id || !draft.brain_id || !name || name.length > 80) {
-      throw new Error("Brain branch is invalid.");
+    if (!draft.id || !draft.brain_id || !name || name.length > 80 || !ownerId) {
+      throw new Error("Brain branch or owner is invalid.");
     }
     const db = await openDB();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(["branches", "nodes"], "readwrite");
+      const tx = db.transaction(["brains", "branches", "nodes"], "readwrite");
+      const brainStore = tx.objectStore("brains");
       const branchesStore = tx.objectStore("branches");
       const nodesStore = tx.objectStore("nodes");
       let failure: Error | null = null;
+      let brainReady = false;
+      let brainRecord: { id: string; localOwnerId?: string; __cloudMetadataOnly?: boolean } | undefined;
       let branches: Array<{ id: string; brain_id: string; name: string; isMain?: boolean }> = [];
       let sourceNodes: TNode[] = [];
       let branchesReady = false;
@@ -789,8 +942,12 @@ export const idb = {
         try { tx.abort(); } catch { /* transaction may already be inactive */ }
       };
       const maybeFork = () => {
-        if (failure || started || !branchesReady || !nodesReady) return;
+        if (failure || started || !brainReady || !branchesReady || !nodesReady) return;
         started = true;
+        if (!brainRecord || brainRecord.localOwnerId !== ownerId || brainRecord.__cloudMetadataOnly) {
+          abortWith(new Error("Brain belongs to another or unverified account."));
+          return;
+        }
         const sameBrain = branches.filter((item) => item.brain_id === draft.brain_id);
         if (branches.some((item) => item.id === draft.id)) {
           abortWith(new Error("A branch with that identifier already exists."));
@@ -807,11 +964,11 @@ export const idb = {
         }
 
         const baseNodes = sourceNodes.filter((node) =>
-          base
+          node.localOwnerId === ownerId && (base
             ? node.branch_id === base.id ||
               node.branch_id === base.name ||
               (!node.branch_id && base.isMain === true)
-            : !node.branch_id || node.branch_id === "main"
+            : !node.branch_id || node.branch_id === "main")
         );
         const idMap = new Map<string, string>();
         for (const node of baseNodes) idMap.set(node.id, crypto.randomUUID());
@@ -824,9 +981,13 @@ export const idb = {
           if_true_node_id: node.if_true_node_id ? (idMap.get(node.if_true_node_id) ?? null) : null,
           if_false_node_id: node.if_false_node_id ? (idMap.get(node.if_false_node_id) ?? null) : null,
         }));
+        const requestedRootId = draft.root_node_id ?? (base ? brainRecord.root_node_id : null);
+        const mappedRootId = requestedRootId ? idMap.get(requestedRootId) : undefined;
+        const fallbackRootId = forkedNodes.find((node) => node.node_type === "question")?.id ?? forkedNodes[0]?.id ?? null;
         const createdBranch = {
           ...draft,
           name,
+          root_node_id: mappedRootId ?? fallbackRootId,
           ...(base ? { parent_branch_id: base.id } : {}),
         };
         try {
@@ -847,6 +1008,14 @@ export const idb = {
       };
       tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not fork local Brain branch."));
       tx.onabort = () => reject(failure ?? tx.error ?? new Error("Local Brain branch fork was aborted."));
+
+      const brainRequest = brainStore.get(draft.brain_id);
+      brainRequest.onerror = () => abortWith(brainRequest.error ?? new Error("Could not verify Brain ownership."));
+      brainRequest.onsuccess = () => {
+        brainRecord = brainRequest.result as typeof brainRecord;
+        brainReady = true;
+        maybeFork();
+      };
 
       const allBranches = branchesStore.getAll();
       allBranches.onerror = () => abortWith(allBranches.error ?? new Error("Could not load Brain branches."));
