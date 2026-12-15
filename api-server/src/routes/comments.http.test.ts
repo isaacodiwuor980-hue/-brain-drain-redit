@@ -5,6 +5,8 @@ import type { Server } from "node:http";
 const state = vi.hoisted(() => ({
   enabled: true,
   dbFlagEnabled: true,
+  binaryVoteDbFlagEnabled: true,
+  binaryVoteFlagUnavailable: false,
   configured: true,
   get: vi.fn(),
   getOne: vi.fn(),
@@ -103,12 +105,20 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.enabled = true;
   state.dbFlagEnabled = true;
+  state.binaryVoteDbFlagEnabled = true;
+  state.binaryVoteFlagUnavailable = false;
   state.configured = true;
   state.mappedId = mappedUser;
   state.authEnabled = true;
   state.lookup.mockResolvedValue(mappedUser);
-  state.getOne.mockImplementation(async (table: string) => {
-    if (table === "server_feature_flags") return { enabled: state.dbFlagEnabled };
+  state.getOne.mockImplementation(async (table: string, query: { filters?: { name?: string } } = {}) => {
+    if (table === "server_feature_flags") {
+      if (query.filters?.name === "eq.binary_comment_votes_v1") {
+        if (state.binaryVoteFlagUnavailable) throw new Error("database unavailable");
+        return { enabled: state.binaryVoteDbFlagEnabled };
+      }
+      return { enabled: state.dbFlagEnabled };
+    }
     if (table === "posts") return { ...post, user_id: "00000000-0000-4000-8000-000000000002" };
     if (table === "profiles") return { id: mappedUser, display_name: "Mapped Member", avatar_url: "https://example.test/avatar.png" };
     return null;
@@ -488,6 +498,41 @@ describe("Supabase shared comment routes", () => {
     });
     expect(databaseDisabled.status).toBe(404);
     expect(databaseDisabledWrite.status).toBe(404);
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it("requires the dedicated binary-comment-vote database kill switch", async () => {
+    state.binaryVoteDbFlagEnabled = false;
+    const read = await fetch(`${baseUrl}/api/comments/comment-1/vote`, {
+      headers: { authorization: "Bearer verified-test-token" },
+    });
+    const write = await fetch(`${baseUrl}/api/comments/comment-1/vote`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
+      body: JSON.stringify({
+        direction: "upvote",
+        expectedRevision: 0,
+        operationId: "10000000-0000-4000-8000-000000000021",
+      }),
+    });
+    expect(read.status).toBe(404);
+    expect(write.status).toBe(404);
+    expect(await read.json()).toMatchObject({ code: "FEATURE_DISABLED" });
+    expect(await write.json()).toMatchObject({ code: "FEATURE_DISABLED" });
+    expect(state.getOne).toHaveBeenCalledWith("server_feature_flags", {
+      select: "enabled",
+      filters: { name: "eq.binary_comment_votes_v1" },
+    });
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when the binary-comment-vote database flag cannot be read", async () => {
+    state.binaryVoteFlagUnavailable = true;
+    const response = await fetch(`${baseUrl}/api/comments/comment-1/vote`, {
+      headers: { authorization: "Bearer verified-test-token" },
+    });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: "Feature service unavailable" });
     expect(state.rpc).not.toHaveBeenCalled();
   });
 
