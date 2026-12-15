@@ -785,7 +785,7 @@ export const idb = {
           fail(new Error("Branch does not belong to this Brain."));
           return;
         }
-        const isDefault = branch.isMain === true || branch.name === "main";
+        const isDefault = branch.isMain === true;
         const scoped = allNodes.filter((node) =>
           node.localOwnerId === ownerId &&
           (node.branch_id === branchId ||
@@ -865,7 +865,7 @@ export const idb = {
           fail(new Error("Branch does not belong to this Brain."));
           return;
         }
-        const isDefault = branch.isMain === true || branch.name === "main";
+        const isDefault = branch.isMain === true;
         const belongsToBranch = (node: TNode) =>
           node.branch_id === branchId ||
           node.branch_id === branch.name ||
@@ -1119,33 +1119,80 @@ export const idb = {
     });
   },
 
-  /** Set the default local branch without touching any other Brain. */
-  async setLocalBrainDefaultBranch(brainId: string, name: string): Promise<void> {
-    if (!brainId || !name) throw new Error("Brain and default branch are required.");
+  /** Change the default local branch without losing legacy untagged main nodes. */
+  async setLocalBrainDefaultBranch(brainId: string, name: string, ownerId: string): Promise<void> {
+    if (!brainId || !name || !ownerId) throw new Error("Brain, default branch and owner are required.");
     const db = await openDB();
     return new Promise<void>((resolve, reject) => {
-      const tx = db.transaction("branches", "readwrite");
-      const store = tx.objectStore("branches");
+      const tx = db.transaction(["brains", "branches", "nodes"], "readwrite");
+      const brainStore = tx.objectStore("brains");
+      const branchStore = tx.objectStore("branches");
+      const nodeStore = tx.objectStore("nodes");
+      const brainRequest = brainStore.get(brainId);
+      const branchRequest = branchStore.index("brain_id").getAll(brainId);
+      const nodeRequest = nodeStore.index("brain_id").getAll(brainId);
+      let brain: { id: string; localOwnerId?: string; __cloudMetadataOnly?: boolean; root_node_id?: string | null } | undefined;
+      let branches: Array<{ id: string; name: string; isMain?: boolean; root_node_id?: string | null }> | undefined;
+      let nodes: Array<{ id: string; localOwnerId?: string; branch_id?: string; node_type?: string }> | undefined;
       let failure: Error | null = null;
+      let applied = false;
       const abortWith = (error: Error) => {
         if (failure) return;
         failure = error;
         try { tx.abort(); } catch { /* transaction may already be inactive */ }
       };
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not update default Brain branch."));
-      tx.onabort = () => reject(failure ?? new Error("Default branch update was aborted."));
-      const request = store.index("brain_id").getAll(brainId);
-      request.onerror = () => abortWith(request.error ?? new Error("Could not load Brain branches."));
-      request.onsuccess = () => {
-        const current = request.result as Array<{ id: string; name: string; isMain?: boolean }>;
-        const target = current.find((item) => item.name === name);
+      const apply = () => {
+        if (failure || applied || !brain || !branches || !nodes) return;
+        applied = true;
+        if (brain.localOwnerId !== ownerId || brain.__cloudMetadataOnly) {
+          abortWith(new Error("Brain belongs to another or unverified account."));
+          return;
+        }
+        const target = branches.find((item) => item.name === name);
+        const previous = branches.find((item) => item.isMain === true) ??
+          branches.find((item) => item.name === "main");
         if (!target) {
           abortWith(new Error("Default branch not found in this Brain."));
           return;
         }
-        for (const item of current) store.put({ ...item, isMain: item.id === target.id });
+        if (!previous) {
+          abortWith(new Error("A current default branch must exist before it can be changed."));
+          return;
+        }
+        if (previous.id !== target.id) {
+          const legacyMainRoot = previous.root_node_id ?? brain.root_node_id ?? null;
+          for (const node of nodes) {
+            if (!node.branch_id && node.localOwnerId === ownerId) {
+              nodeStore.put({ ...node, branch_id: previous.id });
+            }
+          }
+          branchStore.put({ ...previous, root_node_id: legacyMainRoot, isMain: false });
+        }
+        const targetNodes = nodes.filter((node) =>
+          node.localOwnerId === ownerId &&
+          (node.branch_id === target.id || node.branch_id === target.name)
+        );
+        const targetRoot = target.root_node_id ??
+          targetNodes.find((node) => node.node_type === "question")?.id ??
+          targetNodes[0]?.id ??
+          null;
+        branchStore.put({ ...target, root_node_id: targetRoot, isMain: true });
+        for (const item of branches) {
+          if (item.id !== previous.id && item.id !== target.id) {
+            branchStore.put({ ...item, isMain: false });
+          }
+        }
+        brainStore.put({ ...brain, root_node_id: targetRoot });
       };
+      brainRequest.onsuccess = () => { brain = brainRequest.result; apply(); };
+      branchRequest.onsuccess = () => { branches = branchRequest.result; apply(); };
+      nodeRequest.onsuccess = () => { nodes = nodeRequest.result; apply(); };
+      brainRequest.onerror = () => abortWith(brainRequest.error ?? new Error("Could not verify Brain ownership."));
+      branchRequest.onerror = () => abortWith(branchRequest.error ?? new Error("Could not load Brain branches."));
+      nodeRequest.onerror = () => abortWith(nodeRequest.error ?? new Error("Could not load Brain nodes."));
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not update default Brain branch."));
+      tx.onabort = () => reject(failure ?? new Error("Default branch update was aborted."));
     });
   },
 
