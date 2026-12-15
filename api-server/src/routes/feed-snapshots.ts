@@ -37,6 +37,7 @@ const CandidateSchema = z.object({
 }).passthrough();
 
 const CandidateListSchema = z.array(CandidateSchema).max(MAX_CANDIDATES);
+const ExistingSnapshotSchema = z.string().uuid().nullable();
 
 const SnapshotPageSchema = z.object({
   snapshotId: z.string().uuid(),
@@ -135,48 +136,80 @@ router.post(
           return;
         }
 
-        const candidates = await supabase.rpc<unknown>("get_tsrg_feed_candidates_v1", {
-          p_viewer_id: viewerId,
-          p_topic_id: null,
-          p_after_created_at: null,
-          p_after_id: null,
-          p_limit: MAX_CANDIDATES,
-        });
-        const parsedCandidates = CandidateListSchema.safeParse(candidates);
-        if (!parsedCandidates.success) {
-          res.status(503).json({ error: "Candidate source returned an invalid response", code: "CANDIDATE_SOURCE_INVALID" });
-          return;
-        }
-
-        const ids = parsedCandidates.data.map((candidate) => candidate.id);
-        if (new Set(ids).size !== ids.length) {
-          res.status(503).json({ error: "Candidate source returned duplicate IDs", code: "CANDIDATE_SOURCE_INVALID" });
-          return;
-        }
-
-        // The candidate RPC's order is deterministic chronological order.
-        // "top" is only the currently supported transport bucket here, not a
-        // claim that the candidate has been scored as high quality/popular.
-        const items = ids.map((post_id, position) => ({
-          position,
-          post_id,
-          bucket: "top" as const,
-        }));
-        const expiresAt = new Date(Date.now() + SNAPSHOT_TTL_MS).toISOString();
-        const created = await supabase.rpc<unknown>("create_tsrg_feed_snapshot_v1", {
+        // Resolve retries before recomputing candidates. The original snapshot
+        // is the idempotent result even if the live candidate set has changed.
+        const existing = await supabase.rpc<unknown>("find_tsrg_feed_snapshot_v1", {
           p_viewer_id: viewerId,
           p_request_id: idempotencyKey,
-          p_scorer_version: SCORER_VERSION,
-          p_allocator_version: ALLOCATOR_VERSION,
-          p_seed: 0,
-          p_expires_at: expiresAt,
-          p_items: items,
         });
-        if (typeof created !== "string" || !z.string().uuid().safeParse(created).success) {
-          res.status(503).json({ error: "Snapshot creation could not be confirmed", code: "SNAPSHOT_CREATE_UNCONFIRMED" });
+        const parsedExisting = ExistingSnapshotSchema.safeParse(existing);
+        if (!parsedExisting.success) {
+          res.status(503).json({ error: "Snapshot lookup returned an invalid response", code: "SNAPSHOT_LOOKUP_UNCONFIRMED" });
           return;
         }
-        snapshotId = created;
+
+        if (parsedExisting.data) {
+          snapshotId = parsedExisting.data;
+        } else {
+          const candidates = await supabase.rpc<unknown>("get_tsrg_feed_candidates_v1", {
+            p_viewer_id: viewerId,
+            p_topic_id: null,
+            p_after_created_at: null,
+            p_after_id: null,
+            p_limit: MAX_CANDIDATES,
+          });
+          const parsedCandidates = CandidateListSchema.safeParse(candidates);
+          if (!parsedCandidates.success) {
+            res.status(503).json({ error: "Candidate source returned an invalid response", code: "CANDIDATE_SOURCE_INVALID" });
+            return;
+          }
+
+          const ids = parsedCandidates.data.map((candidate) => candidate.id);
+          if (new Set(ids).size !== ids.length) {
+            res.status(503).json({ error: "Candidate source returned duplicate IDs", code: "CANDIDATE_SOURCE_INVALID" });
+            return;
+          }
+
+          // The candidate RPC's order is deterministic chronological order.
+          // "top" is only the currently supported transport bucket here, not a
+          // claim that the candidate has been scored as high quality/popular.
+          const items = ids.map((post_id, position) => ({
+            position,
+            post_id,
+            bucket: "top" as const,
+          }));
+          const expiresAt = new Date(Date.now() + SNAPSHOT_TTL_MS).toISOString();
+          let created: unknown;
+          try {
+            created = await supabase.rpc<unknown>("create_tsrg_feed_snapshot_v1", {
+              p_viewer_id: viewerId,
+              p_request_id: idempotencyKey,
+              p_scorer_version: SCORER_VERSION,
+              p_allocator_version: ALLOCATOR_VERSION,
+              p_seed: 0,
+              p_expires_at: expiresAt,
+              p_items: items,
+            });
+          } catch (createError) {
+            // Another request may have won the same-key race after our first
+            // lookup. Recover its committed snapshot rather than making the
+            // client abandon an idempotency key whose write already succeeded.
+            if (errorCode(createError) !== "23505") throw createError;
+            const racedSnapshot = await supabase.rpc<unknown>("find_tsrg_feed_snapshot_v1", {
+              p_viewer_id: viewerId,
+              p_request_id: idempotencyKey,
+            });
+            const parsedRacedSnapshot = ExistingSnapshotSchema.safeParse(racedSnapshot);
+            if (!parsedRacedSnapshot.success || !parsedRacedSnapshot.data) throw createError;
+            snapshotId = parsedRacedSnapshot.data;
+            created = snapshotId;
+          }
+          if (typeof created !== "string" || !z.string().uuid().safeParse(created).success) {
+            res.status(503).json({ error: "Snapshot creation could not be confirmed", code: "SNAPSHOT_CREATE_UNCONFIRMED" });
+            return;
+          }
+          snapshotId = created;
+        }
       }
 
       const rawPage = await supabase.rpc<unknown>("read_tsrg_feed_snapshot_page_v1", {
