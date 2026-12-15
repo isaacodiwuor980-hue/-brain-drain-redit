@@ -693,7 +693,7 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
         selectedBrainId, activeBranchId, ownerId,
       );
       if (cancelled) return;
-      if (snapshot.selectedBrainId !== data.selectedBrainId) throw new Error("The selected Brain changed while loading its branch.");
+      if (snapshot.brain.id !== data.brain.id) throw new Error("The selected Brain changed while loading its branch.");
       setNodes(snapshot.nodes);
       setBranchSaveError(null);
       setRootNodeId(snapshot.rootNodeId);
