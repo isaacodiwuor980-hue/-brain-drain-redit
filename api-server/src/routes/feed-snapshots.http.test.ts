@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   cursorSecret: "test-only-cursor-secret-with-at-least-thirty-two-bytes",
   auth: { uid: "00000000-0000-4000-8000-000000000001" as string } as { uid: string } | null,
   rpc: vi.fn(),
+  getOne: vi.fn(),
 }));
 
 vi.mock("../lib/content-release-gates", () => ({
@@ -33,6 +34,7 @@ vi.mock("../lib/supabase", () => ({
   supabase: {
     isConfigured: () => state.configured,
     rpc: state.rpc,
+    getOne: state.getOne,
   },
 }));
 
@@ -104,6 +106,7 @@ async function request(body: unknown = {}, headers: Record<string, string> = {})
 function enableFeature() {
   state.sourceGate = true;
   state.runtimeGate = true;
+  state.getOne.mockResolvedValue({ enabled: true });
 }
 
 function mockInitialSnapshot() {
@@ -144,6 +147,8 @@ beforeEach(() => {
   state.cursorSecret = "test-only-cursor-secret-with-at-least-thirty-two-bytes";
   state.auth = { uid: VIEWER };
   state.rpc.mockReset();
+  state.getOne.mockReset();
+  state.getOne.mockResolvedValue({ enabled: false });
 });
 
 describe("persisted TSRG candidate snapshot transport", () => {
@@ -162,6 +167,30 @@ describe("persisted TSRG candidate snapshot transport", () => {
     mockInitialSnapshot();
     const response = await request({}, { "Idempotency-Key": IDEMPOTENCY_KEY });
     expect(response.status).toBe(404);
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it("requires the database kill switch even when source and runtime gates are enabled", async () => {
+    enableFeature();
+    state.getOne.mockResolvedValue({ enabled: false });
+    mockInitialSnapshot();
+    const response = await request({}, { "Idempotency-Key": IDEMPOTENCY_KEY });
+    expect(response.status).toBe(404);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(state.getOne).toHaveBeenCalledWith("server_feature_flags", {
+      select: "enabled",
+      filters: { name: "eq.tsrg_snapshot_v1" },
+    });
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when the database feature flag cannot be read", async () => {
+    enableFeature();
+    state.getOne.mockRejectedValue(new Error("database unavailable"));
+    mockInitialSnapshot();
+    const response = await request({}, { "Idempotency-Key": IDEMPOTENCY_KEY });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error: "Feature service unavailable" });
     expect(state.rpc).not.toHaveBeenCalled();
   });
 

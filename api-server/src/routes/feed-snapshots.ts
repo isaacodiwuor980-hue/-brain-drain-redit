@@ -20,6 +20,7 @@ import {
   verifyTsrgSnapshotCursor,
 } from "../lib/tsrg-snapshot-cursor";
 import { requireAuth } from "../middleware/auth";
+import { requireServerFeature } from "../middleware/server-feature-flag";
 
 const router: IRouter = Router();
 const MAX_CANDIDATES = 200;
@@ -103,6 +104,7 @@ router.post(
   noStore,
   requireAuth,
   failClosed,
+  requireServerFeature("tsrg_snapshot_v1"),
   async (req, res) => {
     const parsed = RequestSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
