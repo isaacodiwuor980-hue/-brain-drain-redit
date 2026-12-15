@@ -641,7 +641,7 @@ interface BrainDrawerProps {
   onClose: () => void;
   onLaunch: (brain: Brain, snapshot?: { brainId: string; branchId: string; nodes: Node[]; rootNodeId: string | null }) => void;
   onDelete: (brainId: string) => Promise<BrainDeletionResult>;
-  onExport: (brain: Brain, snapshot?: { brainId: string; branchId: string; nodes: Node[]; rootNodeId: string | null }) => void;
+  onExport: (brain: Brain, snapshot?: { brainId: string; branchId: string; branch: Pick<import("@/lib/types").Branch, "id" | "name" | "brain_id" | "isMain">; nodes: Node[]; rootNodeId: string | null }) => void;
   onFork?: (brain: Brain) => void;
   onUpdated?: () => void;
 }
@@ -750,6 +750,7 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
     }
   };
 
+  const activeBranchRecord = branches.find((branch) => branch.id === activeBranchId);
   const visibleNodes = dataReady ? nodes : [];
   const tags = (brain.category || "").split(",").map(t => t.trim()).filter(Boolean);
   const qNodes = visibleNodes.filter(n => n.node_type === "question").length;
@@ -952,7 +953,7 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
                 variant="outline"
                 className="h-9 gap-2 w-full sm:w-auto"
                 disabled={!dataReady || !activeBranchId}
-                onClick={() => onExport(brain, { brainId: brain.id, branchId: activeBranchId, nodes: visibleNodes, rootNodeId })}
+                onClick={() => activeBranchRecord && onExport(brain, { brainId: brain.id, branchId: activeBranchId, branch: { id: activeBranchRecord.id, name: activeBranchRecord.name, brain_id: activeBranchRecord.brain_id, isMain: activeBranchRecord.isMain }, nodes: visibleNodes, rootNodeId })}
               >
                 <Download className="w-4 h-4" /> Export JSON
               </Button>
