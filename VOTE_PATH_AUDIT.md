@@ -111,3 +111,10 @@ The historical Firebase/secondary-subject descriptions below are retained for tr
 - The proposal is covered by the expanded PGlite migration test for public/private/Circle/blocked/hidden/pending posts, bilateral blocks, membership, existing comment receipt retention, and refusal of new weighted comment state.
 
 **Release boundary:** The route, browser controls and source-owned weighted-vote interlock remain disabled. This is a source proposal, not a live database change. The helper checks authorization in the same RPC transaction, but concurrent changes to block/membership/moderation records require consistent writer locking and real multi-account race acceptance before activation. The migration must not be applied to primary or staging until the actual schema, backup/restore and grant states are reconciled.
+## PR #80 merged — 15 December 2026
+
+The source-only forward migration 20261215120000_post_only_authorized_weighted_votes_v1.sql is merged into main at c6a7122815da7ffcef3b6d1b9c250c73d132d5c3. It rejects comment targets in both UUID-native weighted-vote RPCs; requires the same current post-visibility predicate used by feed snapshots before own-state reads and writes; and adds NOT VALID post-only checks to new revision/operation records while preserving historic comment receipts.
+
+Exact-head CI run #3992 passed quality/build, both PostgreSQL 17 suites, Docker smoke, encrypted disposable restore and all 12 Chromium/Firefox/WebKit browser tests. Staging deploy was skipped.
+
+The migration is merged in source but unapplied to both connected databases. Weighted-vote source, environment, database and client gates remain false. Application requires project-specific schema/grant reconciliation, a real primary DB/Auth/Storage recovery, signed-JWT two-account acceptance, and consistent locking/race tests for block, membership and moderation writers.
