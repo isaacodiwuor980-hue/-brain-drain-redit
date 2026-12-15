@@ -108,6 +108,7 @@ function enableFeature() {
 
 function mockInitialSnapshot() {
   state.rpc.mockImplementation(async (name: string) => {
+    if (name === "find_tsrg_feed_snapshot_v1") return null;
     if (name === "get_tsrg_feed_candidates_v1") {
       return [{ id: "post-1" }, { id: "post-2" }];
     }
@@ -216,14 +217,18 @@ describe("persisted TSRG candidate snapshot transport", () => {
     expect(cursor.snapshotId).toBe(SNAPSHOT);
     expect(cursor.afterPosition).toBe(1);
 
-    expect(state.rpc).toHaveBeenNthCalledWith(1, "get_tsrg_feed_candidates_v1", {
+    expect(state.rpc).toHaveBeenNthCalledWith(1, "find_tsrg_feed_snapshot_v1", {
+      p_viewer_id: VIEWER,
+      p_request_id: IDEMPOTENCY_KEY,
+    });
+    expect(state.rpc).toHaveBeenNthCalledWith(2, "get_tsrg_feed_candidates_v1", {
       p_viewer_id: VIEWER,
       p_topic_id: null,
       p_after_created_at: null,
       p_after_id: null,
       p_limit: 200,
     });
-    expect(state.rpc).toHaveBeenNthCalledWith(2, "create_tsrg_feed_snapshot_v1", expect.objectContaining({
+    expect(state.rpc).toHaveBeenNthCalledWith(3, "create_tsrg_feed_snapshot_v1", expect.objectContaining({
       p_viewer_id: VIEWER,
       p_request_id: IDEMPOTENCY_KEY,
       p_scorer_version: "chronological_candidate_snapshot_v1",
@@ -234,11 +239,60 @@ describe("persisted TSRG candidate snapshot transport", () => {
         { position: 1, post_id: "post-2", bucket: "top" },
       ],
     }));
-    expect(state.rpc).toHaveBeenNthCalledWith(3, "read_tsrg_feed_snapshot_page_v1", {
+    expect(state.rpc).toHaveBeenNthCalledWith(4, "read_tsrg_feed_snapshot_page_v1", {
       p_viewer_id: VIEWER,
       p_snapshot_id: SNAPSHOT,
       p_after_position: -1,
       p_limit: 2,
+    });
+  });
+
+  it("replays an existing snapshot before querying current candidates", async () => {
+    enableFeature();
+    state.rpc.mockImplementation(async (name: string) => {
+      if (name === "find_tsrg_feed_snapshot_v1") return SNAPSHOT;
+      if (name === "read_tsrg_feed_snapshot_page_v1") return page();
+      throw new Error(`Unexpected RPC during idempotent replay: ${name}`);
+    });
+
+    const response = await request({ limit: 2 }, { "Idempotency-Key": IDEMPOTENCY_KEY });
+    expect(response.status).toBe(200);
+    expect(state.rpc).toHaveBeenNthCalledWith(1, "find_tsrg_feed_snapshot_v1", {
+      p_viewer_id: VIEWER,
+      p_request_id: IDEMPOTENCY_KEY,
+    });
+    expect(state.rpc).toHaveBeenNthCalledWith(2, "read_tsrg_feed_snapshot_page_v1", {
+      p_viewer_id: VIEWER,
+      p_snapshot_id: SNAPSHOT,
+      p_after_position: -1,
+      p_limit: 2,
+    });
+    expect(state.rpc).toHaveBeenCalledTimes(2);
+  });
+
+  it("recovers the winning snapshot when concurrent creation loses the same-key race", async () => {
+    enableFeature();
+    let lookups = 0;
+    state.rpc.mockImplementation(async (name: string) => {
+      if (name === "find_tsrg_feed_snapshot_v1") {
+        lookups += 1;
+        return lookups === 1 ? null : SNAPSHOT;
+      }
+      if (name === "get_tsrg_feed_candidates_v1") return [{ id: "post-1" }, { id: "post-2" }];
+      if (name === "create_tsrg_feed_snapshot_v1") throw { code: "23505" };
+      if (name === "read_tsrg_feed_snapshot_page_v1") return page();
+      throw new Error(`Unexpected RPC: ${name}`);
+    });
+
+    const response = await request({}, { "Idempotency-Key": IDEMPOTENCY_KEY });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ snapshotId: SNAPSHOT });
+    expect(state.rpc.mock.calls.filter(([name]) => name === "find_tsrg_feed_snapshot_v1")).toHaveLength(2);
+    expect(state.rpc).toHaveBeenLastCalledWith("read_tsrg_feed_snapshot_page_v1", {
+      p_viewer_id: VIEWER,
+      p_snapshot_id: SNAPSHOT,
+      p_after_position: -1,
+      p_limit: 20,
     });
   });
 
@@ -282,16 +336,25 @@ describe("persisted TSRG candidate snapshot transport", () => {
 
   it("rejects duplicate or malformed candidate rows without creating a snapshot", async () => {
     enableFeature();
-    state.rpc.mockResolvedValueOnce([{ id: "post-1" }, { id: "post-1" }]);
+    state.rpc.mockImplementation(async (name: string) => {
+      if (name === "find_tsrg_feed_snapshot_v1") return null;
+      if (name === "get_tsrg_feed_candidates_v1") return [{ id: "post-1" }, { id: "post-1" }];
+      throw new Error(`Unexpected RPC: ${name}`);
+    });
     const response = await request({}, { "Idempotency-Key": IDEMPOTENCY_KEY });
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ code: "CANDIDATE_SOURCE_INVALID" });
-    expect(state.rpc).toHaveBeenCalledTimes(1);
+    expect(state.rpc).toHaveBeenCalledTimes(2);
   });
 
   it("maps a conflicting idempotency request to a safe 409 response", async () => {
     enableFeature();
-    state.rpc.mockRejectedValue({ code: "23505" });
+    state.rpc.mockImplementation(async (name: string) => {
+      if (name === "find_tsrg_feed_snapshot_v1") return null;
+      if (name === "get_tsrg_feed_candidates_v1") return [];
+      if (name === "create_tsrg_feed_snapshot_v1") throw { code: "23505" };
+      throw new Error(`Unexpected RPC: ${name}`);
+    });
     const response = await request({}, { "Idempotency-Key": IDEMPOTENCY_KEY });
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ code: "SNAPSHOT_IDEMPOTENCY_CONFLICT" });
