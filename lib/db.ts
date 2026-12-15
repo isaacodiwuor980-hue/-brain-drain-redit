@@ -1078,7 +1078,7 @@ export const idb = {
           const cursor = cursorRequest.result;
           if (!cursor) return;
           const node = cursor.value as { branch_id?: string; localOwnerId?: string };
-          if (node.localOwnerId === ownerId && node.branch_id === branchId) cursor.delete();
+          if (node.localOwnerId === ownerId && (node.branch_id === branchId || node.branch_id === branch.name)) cursor.delete();
           cursor.continue();
         };
       };
@@ -1092,38 +1092,43 @@ export const idb = {
     });
   },
 
-  /** Rename a branch only after verifying the active account owns its Brain. */
+  /** Rename a branch and canonicalize legacy name-based node references. */
   async renameLocalBrainBranch(branchId: string, brainId: string, name: string, ownerId: string): Promise<void> {
     const cleanName = name.trim();
     if (!cleanName || cleanName.length > 80) throw new Error("Branch names must contain 1–80 characters.");
     if (!ownerId) throw new Error("A verified local owner is required.");
     const db = await openDB();
     return new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(["brains", "branches"], "readwrite");
+      const tx = db.transaction(["brains", "branches", "nodes"], "readwrite");
       const brainStore = tx.objectStore("brains");
-      const store = tx.objectStore("branches");
+      const branchStore = tx.objectStore("branches");
+      const nodeStore = tx.objectStore("nodes");
       const brainRequest = brainStore.get(brainId);
-      const request = store.getAll();
+      const branchesRequest = branchStore.getAll();
+      const nodesRequest = nodeStore.index("brain_id").getAll(brainId);
       let brain: { localOwnerId?: string; __cloudMetadataOnly?: boolean } | undefined;
-      let all: Array<{ id: string; brain_id: string; name: string; root_node_id?: string | null }> | undefined;
+      let branches: Array<{ id: string; brain_id: string; name: string; root_node_id?: string | null }> | undefined;
+      let nodes: Array<{ id: string; localOwnerId?: string; branch_id?: string }> | undefined;
       let failure: Error | null = null;
+      let applied = false;
       const abortWith = (error: Error) => {
         if (failure) return;
         failure = error;
         try { tx.abort(); } catch { /* transaction may already be inactive */ }
       };
       const apply = () => {
-        if (failure || !brain || !all) return;
+        if (failure || applied || !brain || !branches || !nodes) return;
+        applied = true;
         if (brain.localOwnerId !== ownerId || brain.__cloudMetadataOnly) {
           abortWith(new Error("Brain belongs to another or unverified account."));
           return;
         }
-        const current = all.find((item) => item.id === branchId && item.brain_id === brainId);
+        const current = branches.find((item) => item.id === branchId && item.brain_id === brainId);
         if (!current) {
           abortWith(new Error("Branch not found in this Brain."));
           return;
         }
-        if (all.some((item) =>
+        if (branches.some((item) =>
           item.brain_id === brainId &&
           item.id !== branchId &&
           item.name.toLowerCase() === cleanName.toLowerCase()
@@ -1131,12 +1136,19 @@ export const idb = {
           abortWith(new Error("A branch with that name already exists in this Brain."));
           return;
         }
-        store.put({ ...current, name: cleanName });
+        branchStore.put({ ...current, name: cleanName });
+        for (const node of nodes) {
+          if (node.localOwnerId === ownerId && node.branch_id === current.name) {
+            nodeStore.put({ ...node, branch_id: branchId });
+          }
+        }
       };
       brainRequest.onsuccess = () => { brain = brainRequest.result; apply(); };
-      request.onsuccess = () => { all = request.result; apply(); };
+      branchesRequest.onsuccess = () => { branches = branchesRequest.result; apply(); };
+      nodesRequest.onsuccess = () => { nodes = nodesRequest.result; apply(); };
       brainRequest.onerror = () => abortWith(brainRequest.error ?? new Error("Could not verify Brain ownership."));
-      request.onerror = () => abortWith(request.error ?? new Error("Could not validate branch names."));
+      branchesRequest.onerror = () => abortWith(branchesRequest.error ?? new Error("Could not validate branch names."));
+      nodesRequest.onerror = () => abortWith(nodesRequest.error ?? new Error("Could not read branch nodes."));
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not rename local Brain branch."));
       tx.onabort = () => reject(failure ?? new Error("Local Brain branch rename was aborted."));
