@@ -272,7 +272,7 @@ This checklist records verified repository work and remaining acceptance gates. 
 - Primary Supabase: `ACTIVE_HEALTHY`, 23 migrations through `20261213133157 index_missing_fk_columns`; default development branch `main` still reports `MIGRATIONS_FAILED`.
 - Staging Supabase: `ACTIVE_HEALTHY`, 75 migrations through `20261213133201 index_missing_fk_columns`; no development branches.
 - Primary security/performance advisor: leaked-password protection remains disabled and nine multiple-permissive-policy warnings remain. Staging currently reports no warning findings.
-- The latest schema inventory remains 38 public tables on primary versus 58 on staging. No user/content rows, tokens, keys or Storage objects were read; no database, Auth, policy or flag setting was changed.
+- A fresh read-only catalog query confirms 38 public base tables on primary versus 58 on staging. A fresh query of `server_feature_flags` confirms 26 rows and zero enabled flags in each project. No user/content rows, tokens, keys or Storage objects were read; no database, Auth, policy or flag setting was changed.
 - GitHub still reports `arena/7af7488e-brain-drain-redit` as the repository default branch. `main` is the integration branch; the current GitHub connection cannot edit the repository default-branch setting.
 - Deployment remains deferred. Netlify settings and projects were not changed; the new `mindspool` site remains unpublished. The Express API origin and shared Redis service are still unverified.
 
