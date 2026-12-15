@@ -15,13 +15,94 @@ beforeAll(async () => {
     CREATE ROLE authenticated;
     CREATE ROLE service_role BYPASSRLS;
     CREATE SCHEMA auth;
-    CREATE TABLE auth.users(id uuid PRIMARY KEY);
-    CREATE TABLE public.posts(id text PRIMARY KEY);
+    CREATE TABLE auth.users(
+      id uuid PRIMARY KEY,
+      deleted_at timestamptz,
+      banned_until timestamptz,
+      is_anonymous boolean NOT NULL DEFAULT false
+    );
+    CREATE SCHEMA private;
+    CREATE TABLE public.posts(
+      id text PRIMARY KEY,
+      user_id uuid NOT NULL REFERENCES auth.users(id),
+      visibility text NOT NULL DEFAULT 'public' CHECK (visibility IN ('private','public','circle')),
+      community_id text
+    );
     CREATE TABLE public.comments(
       id text PRIMARY KEY,
       post_id text NOT NULL REFERENCES public.posts(id) ON DELETE CASCADE,
       deleted_at timestamptz
     );
+    CREATE TABLE public.post_moderation_state(
+      post_id text PRIMARY KEY REFERENCES public.posts(id) ON DELETE CASCADE,
+      status text NOT NULL
+    );
+    CREATE TABLE public.user_blocks(
+      blocker_id uuid NOT NULL REFERENCES auth.users(id),
+      blocked_id uuid NOT NULL REFERENCES auth.users(id),
+      PRIMARY KEY (blocker_id, blocked_id)
+    );
+    CREATE TABLE public.communities(id text PRIMARY KEY, is_active boolean NOT NULL DEFAULT true);
+    CREATE TABLE public.community_members(
+      community_id text NOT NULL REFERENCES public.communities(id),
+      user_id uuid NOT NULL REFERENCES auth.users(id),
+      membership_status text NOT NULL DEFAULT 'active',
+      PRIMARY KEY (community_id, user_id)
+    );
+    CREATE FUNCTION private.can_view_post_v1(p_post_id text, p_viewer_id uuid)
+    RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER
+    SET search_path = pg_catalog, public, auth
+    AS $can_view$
+      SELECT EXISTS (
+        SELECT 1
+        FROM public.posts post
+        JOIN auth.users author ON author.id = post.user_id
+        JOIN public.post_moderation_state moderation ON moderation.post_id = post.id
+        WHERE post.id = p_post_id
+          AND author.deleted_at IS NULL
+          AND (author.banned_until IS NULL OR author.banned_until <= now())
+          AND author.is_anonymous IS NOT TRUE
+          AND (
+            p_viewer_id IS NULL
+            OR EXISTS (
+              SELECT 1 FROM auth.users viewer
+              WHERE viewer.id = p_viewer_id
+                AND viewer.deleted_at IS NULL
+                AND (viewer.banned_until IS NULL OR viewer.banned_until <= now())
+                AND viewer.is_anonymous IS NOT TRUE
+            )
+          )
+          AND (
+            (post.user_id = p_viewer_id AND moderation.status IN ('pending','visible'))
+            OR (
+              moderation.status = 'visible'
+              AND (
+                post.visibility = 'public'
+                OR (
+                  post.visibility = 'circle'
+                  AND EXISTS (
+                    SELECT 1
+                    FROM public.community_members membership
+                    JOIN public.communities community ON community.id = membership.community_id
+                    WHERE membership.community_id = post.community_id
+                      AND membership.user_id = p_viewer_id
+                      AND membership.membership_status = 'active'
+                      AND community.is_active = true
+                  )
+                )
+              )
+            )
+          )
+          AND (
+            post.user_id = p_viewer_id
+            OR NOT EXISTS (
+              SELECT 1 FROM public.user_blocks block_edge
+              WHERE (block_edge.blocker_id = p_viewer_id AND block_edge.blocked_id = post.user_id)
+                 OR (block_edge.blocker_id = post.user_id AND block_edge.blocked_id = p_viewer_id)
+            )
+          )
+      )
+    $can_view$;
     CREATE TABLE public.reactions(
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       target_type text NOT NULL CHECK (target_type IN ('post','comment')),
@@ -34,9 +115,21 @@ beforeAll(async () => {
       created_at timestamptz NOT NULL DEFAULT now(),
       UNIQUE(target_type,target_id,user_id,reaction_type)
     );
-    INSERT INTO auth.users VALUES ('${alice}'), ('${bob}');
-    INSERT INTO public.posts VALUES ('post-1');
+    INSERT INTO auth.users(id) VALUES ('${alice}'), ('${bob}');
+    INSERT INTO public.posts(id,user_id,visibility,community_id) VALUES
+      ('post-1','${alice}','public',NULL),
+      ('post-private','${alice}','private',NULL),
+      ('post-circle','${alice}','circle','circle-1'),
+      ('post-hidden','${alice}','public',NULL),
+      ('post-pending','${alice}','public',NULL);
     INSERT INTO public.comments(id,post_id) VALUES ('comment-1','post-1');
+    INSERT INTO public.communities(id,is_active) VALUES ('circle-1',true);
+    INSERT INTO public.post_moderation_state(post_id,status) VALUES
+      ('post-1','visible'),
+      ('post-private','visible'),
+      ('post-circle','visible'),
+      ('post-hidden','hidden'),
+      ('post-pending','pending');
     GRANT SELECT ON public.posts, public.comments TO service_role;
     GRANT SELECT, INSERT, UPDATE, DELETE ON public.reactions TO service_role;
     CREATE FUNCTION public.toggle_weighted_reaction(uuid,text,text,text,text)
@@ -52,11 +145,29 @@ beforeAll(async () => {
   // rows can be injected and proven to fail closed. Production schema keeps
   // its NOT NULL and tier CHECK constraints.
   await db.exec("ALTER TABLE public.reactions DROP CONSTRAINT reactions_tier_check; ALTER TABLE public.reactions ALTER COLUMN tier DROP NOT NULL;");
+
+  // Preserve a historical weighted-comment revision and receipt while the
+  // forward migration makes all new weighted-comment targets invalid.
+  await db.query(
+    `INSERT INTO public.weighted_vote_revisions(user_id,target_type,target_id,revision)
+     VALUES ($1,'comment','legacy-comment',3)`,
+    [alice],
+  );
+  await db.query(
+    `INSERT INTO public.weighted_vote_operations(
+       user_id,operation_id,target_type,target_id,desired_direction,desired_tier,expected_revision,result_revision
+     ) VALUES ($1,$2,'comment','legacy-comment','upvote','mouth',2,3)`,
+    [alice,operation(900)],
+  );
+  await db.exec(await readFile(
+    "supabase/migrations/20261215120000_post_only_authorized_weighted_votes_v1.sql",
+    "utf8",
+  ));
 }, 30000);
 
 beforeEach(async () => {
-  await db.query("DELETE FROM public.weighted_vote_operations");
-  await db.query("DELETE FROM public.weighted_vote_revisions");
+  await db.query("DELETE FROM public.weighted_vote_operations WHERE target_type='post'");
+  await db.query("DELETE FROM public.weighted_vote_revisions WHERE target_type='post'");
   await db.query("DELETE FROM public.reactions");
 });
 
@@ -71,17 +182,18 @@ async function setVote(
   tier: "mouth" | "lunch" | "house" | "life" | null,
   revision: number,
   op: string,
+  userId = alice,
 ) {
   return (await db.query<{ result: Record<string, unknown> }>(
     `SELECT public.set_weighted_reaction_two_step($1,$2,$3,$4,$5,$6,$7) AS result`,
-    [alice, targetType, targetId, direction, tier, revision, op],
+    [userId, targetType, targetId, direction, tier, revision, op],
   )).rows[0].result;
 }
 
-async function state(targetType: "post" | "comment", targetId: string) {
+async function state(targetType: "post" | "comment", targetId: string, userId = alice) {
   return (await db.query<{ result: Record<string, unknown> }>(
     "SELECT public.get_weighted_reaction_state($1,$2,$3) AS result",
-    [alice, targetType, targetId],
+    [userId, targetType, targetId],
   )).rows[0].result;
 }
 
@@ -146,23 +258,71 @@ describe("versioned two-step weighted reactions (synthetic PGlite only)", () => 
     });
   });
 
-  it("uses the same private protocol for comments and preserves reposts", async () => {
+  it("preserves historic comment receipts but rejects every new weighted-comment path", async () => {
+    expect((await db.query(
+      "SELECT target_id,revision FROM public.weighted_vote_revisions WHERE target_type='comment' AND user_id=$1",
+      [alice],
+    )).rows).toEqual([{ target_id: "legacy-comment", revision: 3 }]);
+    expect((await db.query(
+      "SELECT target_id,operation_id FROM public.weighted_vote_operations WHERE target_type='comment' AND user_id=$1",
+      [alice],
+    )).rows).toEqual([{ target_id: "legacy-comment", operation_id: operation(900) }]);
+
+    await expect(state("comment", "comment-1")).rejects.toMatchObject({ code: "22023" });
+    await expect(setVote("comment", "comment-1", "upvote", "life", 0, operation(30)))
+      .rejects.toMatchObject({ code: "22023" });
+
+    await expect(db.query(
+      "INSERT INTO public.weighted_vote_revisions(user_id,target_type,target_id) VALUES ($1,'comment','new-comment')",
+      [alice],
+    )).rejects.toMatchObject({ code: "23514" });
+    await expect(db.query(
+      `INSERT INTO public.weighted_vote_operations(
+        user_id,operation_id,target_type,target_id,desired_direction,desired_tier,expected_revision,result_revision
+      ) VALUES ($1,$2,'comment','new-comment','upvote','life',0,1)`,
+      [alice,operation(901)],
+    )).rejects.toMatchObject({ code: "23514" });
+  });
+
+  it("checks current audience, Circle membership, bilateral blocks and moderation at the SQL boundary", async () => {
+    expect(await state("post","post-1",bob)).toMatchObject({ status:"ready" });
+    await expect(state("post","post-private",bob)).rejects.toMatchObject({ code:"P0002" });
+    await expect(setVote("post","post-private","upvote","life",0,operation(70),bob))
+      .rejects.toMatchObject({ code:"P0002" });
+
+    await expect(state("post","post-circle",bob)).rejects.toMatchObject({ code:"P0002" });
+    await db.query(
+      "INSERT INTO public.community_members(community_id,user_id,membership_status) VALUES ('circle-1',$1,'active')",
+      [bob],
+    );
+    expect(await state("post","post-circle",bob)).toMatchObject({ status:"ready" });
+
+    await db.query(
+      "INSERT INTO public.user_blocks(blocker_id,blocked_id) VALUES ($1,$2)",
+      [alice,bob],
+    );
+    await expect(state("post","post-1",bob)).rejects.toMatchObject({ code:"P0002" });
+    await expect(setVote("post","post-1","upvote","house",0,operation(71),bob))
+      .rejects.toMatchObject({ code:"P0002" });
+
+    await expect(state("post","post-hidden",bob)).rejects.toMatchObject({ code:"P0002" });
+    await expect(state("post","post-pending",bob)).rejects.toMatchObject({ code:"P0002" });
+    expect(await state("post","post-pending",alice)).toMatchObject({ status:"ready" });
+  });
+
+  it("preserves reposts while weighted votes remain post-only", async () => {
     await db.query(
       "INSERT INTO public.reactions(target_type,target_id,user_id,reaction_type,tier,reaction_tier_source) VALUES ('post','post-1',$1,'repost','mouth','legacy_default')",
       [alice],
     );
-    expect(await setVote("comment", "comment-1", "upvote", "lunch", 0, operation(30)))
-      .toMatchObject({ revision: 1 });
-    await expect(setVote("comment", "comment-1", "downvote", "house", 1, operation(31)))
-      .rejects.toMatchObject({ code: "23514" });
-    expect(await setVote("comment", "comment-1", null, null, 1, operation(32)))
-      .toMatchObject({ revision: 2 });
+    expect(await setVote("post", "post-1", "upvote", "lunch", 0, operation(80)))
+      .toMatchObject({ revision: 1, direction:"upvote" });
     expect(
       (await db.query(
-        "SELECT reaction_type FROM public.reactions WHERE target_type='post' AND target_id='post-1' AND user_id=$1",
+        "SELECT reaction_type FROM public.reactions WHERE target_type='post' AND target_id='post-1' AND user_id=$1 ORDER BY reaction_type",
         [alice],
       )).rows,
-    ).toEqual([{ reaction_type: "repost" }]);
+    ).toEqual([{ reaction_type: "repost" }, { reaction_type: "upvote" }]);
   });
 
   it("does not infer an explicit confidence tier from legacy default rows", async () => {
