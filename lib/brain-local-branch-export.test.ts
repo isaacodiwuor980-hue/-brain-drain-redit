@@ -45,7 +45,7 @@ describe("selected local Brain branch export", () => {
   it("rejects cross-owner nodes, duplicate nodes, and roots outside the selection", () => {
     expect(() => createLocalBrainBranchExport(
       brain, [{ ...makeNode("foreign", "feature-branch"), localOwnerId: "another-owner" }], owner, "foreign", feature,
-    )).toThrow(/not owned/);
+    )).toThrow(/outside its owner or branch boundary/i);
     expect(() => createLocalBrainBranchExport(
       brain, [makeNode("same", "feature-branch"), makeNode("same", "feature-branch")], owner, "same", feature,
     )).toThrow(/duplicate/);
