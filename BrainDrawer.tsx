@@ -669,16 +669,27 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
   const { user } = useAuth();
   const ownerId = user?.uid ?? user?.id ?? null;
   
-  const { branches, versions, pullRequests, activeBranch, activeBranchId, loadError, createBranch, switchBranch, deleteBranch, renameBranch, setDefaultBranch, createTag } = useBrainRepo(brain?.id || "", ownerId || "");
+  const { branches, versions, pullRequests, activeBranch, activeBranchId, loadError, isLocalBrain, createBranch, switchBranch, deleteBranch, renameBranch, setDefaultBranch, createTag } = useBrainRepo(brain?.id || "", ownerId || "");
 
   useEffect(() => {
-    if (!brain || !isOpen || !ownerId || !activeBranchId) return;
+    if (!brain || !isOpen || !ownerId) return;
     let cancelled = false;
     setNodes([]);
     setRootNodeId(null);
     setBranchSaveError(null);
     loadBrainData(brain.id, ownerId).then(async (data) => {
       if (!data) throw new Error("Brain data is unavailable on this device.");
+      if (data.brain.localOwnerId !== ownerId) {
+        if (cancelled) return;
+        setNodes(data.nodes);
+        setRootNodeId(data.brain.root_node_id ?? null);
+        setLoadState({ id: brain.id, branchId: "remote" });
+        return;
+      }
+      if (!activeBranchId) {
+        if (loadError) throw new Error(loadError);
+        return;
+      }
       const snapshot = await idb.readLocalBrainBranchSnapshot<Brain, import("@/lib/types").Branch, Node>(
         brain.id, activeBranchId, ownerId,
       );
@@ -699,11 +710,12 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
       }
     });
     return () => { cancelled = true; };
-  }, [brain?.id, isOpen, loadAttempt, ownerId, activeBranchId]);
+  }, [brain?.id, isOpen, loadAttempt, ownerId, activeBranchId, loadError]);
 
   if (!brain) return null;
+  const expectedBranchId = activeBranchId || "remote";
   const dataReady = loadState?.id === brain.id &&
-    loadState?.branchId === activeBranchId &&
+    loadState?.branchId === expectedBranchId &&
     !loadState.error &&
     !loadError;
 
@@ -884,7 +896,7 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
         <Tabs defaultValue="overview" className="flex-1 flex flex-col overflow-hidden">
           <TabsList className="w-full rounded-none justify-start px-2 border-b bg-transparent h-12 overflow-x-auto flex-nowrap hide-scrollbar">
             <TabsTrigger value="overview" className="data-[state=active]:bg-muted/50 data-[state=active]:shadow-none h-9 whitespace-nowrap">Overview</TabsTrigger>
-            <TabsTrigger value="edit" className="data-[state=active]:bg-muted/50 data-[state=active]:shadow-none h-9 whitespace-nowrap">Edit nodes</TabsTrigger>
+            <TabsTrigger value="edit" disabled={!activeBranchId} className="data-[state=active]:bg-muted/50 data-[state=active]:shadow-none h-9 whitespace-nowrap">Edit nodes</TabsTrigger>
             <TabsTrigger value="connections" className="data-[state=active]:bg-muted/50 data-[state=active]:shadow-none h-9 gap-2 whitespace-nowrap">
               <Link2 className="w-3.5 h-3.5" /> Connections
             </TabsTrigger>
@@ -986,14 +998,14 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
             </div>
             
             <div className="flex flex-col gap-3 py-4 sm:justify-start">
-              <Button disabled={!dataReady} onClick={() => { triggerHaptic("success"); void trackEvent("brain_launch", { brainId: brain.id, source: "brain_drawer", branchId: activeBranchId }); onLaunch(brain, { brainId: brain.id, branchId: activeBranchId, nodes, rootNodeId }); }} className="w-full h-12 text-base font-semibold shadow-primary/20 shadow-lg">
+              <Button disabled={!dataReady} onClick={() => { triggerHaptic("success"); void trackEvent("brain_launch", { brainId: brain.id, source: "brain_drawer", branchId: activeBranchId || undefined }); onLaunch(brain, activeBranchId ? { brainId: brain.id, branchId: activeBranchId, nodes, rootNodeId } : undefined); }} className="w-full h-12 text-base font-semibold shadow-primary/20 shadow-lg">
                 <Play className="w-5 h-5 mr-2 fill-current" /> Run Brain
               </Button>
               <div className="grid grid-cols-2 gap-2 w-full">
                 <Button disabled={!dataReady} onClick={() => setIsChatOpen(true)} className="w-full h-10 text-sm font-semibold border-primary/50 text-primary hover:bg-primary/10" variant="outline">
                   <MessageSquare className="w-4 h-4 mr-2" /> Chat Mode
                 </Button>
-                <Button variant="outline" disabled={!dataReady} onClick={handleShareLink} className="w-full h-10 text-sm border-primary/30 text-primary hover:bg-primary/10">
+                <Button variant="outline" disabled={!dataReady || !activeBranchId} onClick={handleShareLink} className="w-full h-10 text-sm border-primary/30 text-primary hover:bg-primary/10">
                   <Link2 className="w-4 h-4 mr-2" /> Share Link
                 </Button>
               </div>
@@ -1046,7 +1058,7 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
               <Badge variant="outline">Device only</Badge>
             </div>
             {branchSaveError && <p role="alert" className="text-sm text-destructive">{branchSaveError}</p>}
-            {dataReady ? (
+            {dataReady && activeBranchId ? (
               <>
                 <NodeEditor
                   nodes={nodes}
@@ -1062,6 +1074,12 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
                   </Button>
                 </div>
               </>
+            ) : isLocalBrain && loadError ? (
+              <div role="alert" className="rounded-lg border border-dashed p-6 text-sm text-muted-foreground">{loadError}</div>
+            ) : !isLocalBrain && dataReady ? (
+              <div role="status" className="rounded-lg border border-dashed p-6 text-sm text-muted-foreground">
+                This Brain is available as a cloud read-only copy on this device. Local branch editing and portable export require a Brain owned in this device's private library.
+              </div>
             ) : (
               <div role={loadError ? "alert" : "status"} className="rounded-lg border border-dashed p-6 text-sm text-muted-foreground">
                 {loadError || "Loading the selected branch before enabling edits…"}
