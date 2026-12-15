@@ -145,8 +145,9 @@ BEGIN
     EXECUTE 'DROP POLICY "users can leave communities" ON public.community_members';
   END IF;
 
-  -- Milestones: ALL uses the same owner predicate for both USING and its
-  -- implicit WITH CHECK. Its SELECT already covers the separate read policy.
+  -- Milestones: retain the explicit read policy and split the duplicate
+  -- owner ALL policy into three writes using exactly the same mission-owner
+  -- predicate. This removes the duplicate SELECT path without broadening access.
   SELECT * INTO v_read_policy
   FROM pg_policies
   WHERE schemaname='public'
@@ -168,11 +169,39 @@ BEGIN
      AND coalesce(v_read_policy.qual,'') LIKE '%missions%'
      AND coalesce(v_read_policy.qual,'') LIKE '%auth.uid()%'
      AND coalesce(v_read_policy.qual,'') LIKE '%mission_id%' THEN
-    EXECUTE 'DROP POLICY "users can read their own milestones" ON public.milestones';
+    EXECUTE 'DROP POLICY "users can write their own milestones" ON public.milestones';
+    EXECUTE $policy$
+      CREATE POLICY milestones_insert_own ON public.milestones
+      FOR INSERT TO public
+      WITH CHECK (EXISTS (
+        SELECT 1 FROM public.missions m
+        WHERE m.id=milestones.mission_id AND m.user_id=(SELECT auth.uid())
+      ))
+    $policy$;
+    EXECUTE $policy$
+      CREATE POLICY milestones_update_own ON public.milestones
+      FOR UPDATE TO public
+      USING (EXISTS (
+        SELECT 1 FROM public.missions m
+        WHERE m.id=milestones.mission_id AND m.user_id=(SELECT auth.uid())
+      ))
+      WITH CHECK (EXISTS (
+        SELECT 1 FROM public.missions m
+        WHERE m.id=milestones.mission_id AND m.user_id=(SELECT auth.uid())
+      ))
+    $policy$;
+    EXECUTE $policy$
+      CREATE POLICY milestones_delete_own ON public.milestones
+      FOR DELETE TO public
+      USING (EXISTS (
+        SELECT 1 FROM public.missions m
+        WHERE m.id=milestones.mission_id AND m.user_id=(SELECT auth.uid())
+      ))
+    $policy$;
   END IF;
 
-  -- Personality tests: the ALL owner-write policy already permits the exact
-  -- same owner's SELECT. Retain its predicate for INSERT/UPDATE/DELETE.
+  -- Personality tests: keep the explicit SELECT policy and replace only the
+  -- duplicate ALL write policy with owner-scoped INSERT/UPDATE/DELETE.
   SELECT * INTO v_read_policy
   FROM pg_policies
   WHERE schemaname='public'
@@ -193,7 +222,23 @@ BEGIN
      AND (v_write_policy.with_check IS NULL OR v_write_policy.with_check=v_write_policy.qual)
      AND coalesce(v_read_policy.qual,'') LIKE '%auth.uid()%'
      AND coalesce(v_read_policy.qual,'') LIKE '%user_id%' THEN
-    EXECUTE 'DROP POLICY "personality_tests read own" ON public.personality_tests';
+    EXECUTE 'DROP POLICY "personality_tests write own" ON public.personality_tests';
+    EXECUTE $policy$
+      CREATE POLICY personality_tests_insert_own ON public.personality_tests
+      FOR INSERT TO authenticated
+      WITH CHECK ((SELECT auth.uid())=user_id)
+    $policy$;
+    EXECUTE $policy$
+      CREATE POLICY personality_tests_update_own ON public.personality_tests
+      FOR UPDATE TO authenticated
+      USING ((SELECT auth.uid())=user_id)
+      WITH CHECK ((SELECT auth.uid())=user_id)
+    $policy$;
+    EXECUTE $policy$
+      CREATE POLICY personality_tests_delete_own ON public.personality_tests
+      FOR DELETE TO authenticated
+      USING ((SELECT auth.uid())=user_id)
+    $policy$;
   END IF;
 END
 $policy_cleanup$;
