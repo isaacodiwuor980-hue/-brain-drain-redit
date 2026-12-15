@@ -5,6 +5,7 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { loadBrainData } from "@/lib/load-brain-data";
 import { idb } from "@/lib/db";
+import { assertLocalBrainBranchSnapshotAccess } from "@/lib/brain-branch-snapshot";
 import { RotateCcw, AlertTriangle, CheckCircle2, Activity, Copy, Check, Share2, Network, ListOrdered, PlayCircle } from "lucide-react";
 import { ReasoningTree } from "@/components/ui/reasoning-tree";
 import { ReasoningWalkthrough } from "@/components/ui/reasoning-walkthrough";
@@ -83,6 +84,12 @@ export function RuntimeEngine({ brain, isOpen, snapshot, onClose }: RuntimeEngin
         let selectedNodes: Node[];
         let selectedRoot: string | null;
         if (snapshot?.brainId === selectedBrainId) {
+          const localBrain = await idb.getStrict<Brain & { __cloudMetadataOnly?: boolean }>("brains", selectedBrainId);
+          const localBranch = await idb.getStrict<Branch>("branches", snapshot.branchId);
+          if (!localBrain || !localBranch) {
+            throw new Error("The selected local Brain branch is no longer available.");
+          }
+          assertLocalBrainBranchSnapshotAccess(snapshot, ownerId ?? "", localBrain, localBranch);
           selectedNodes = snapshot.nodes;
           selectedRoot = snapshot.rootNodeId;
         } else {
