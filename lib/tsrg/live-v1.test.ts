@@ -83,7 +83,7 @@ describe("server-side TSRG v1 baseline", () => {
     expect(ranked[0].ambiguousVoteCount).toBe(2);
   });
 
-  it("applies only active server-provided moderation dampening", () => {
+  it("applies only active server-provided coordination-risk dampening", () => {
     const ranked = rankLiveTsrgWindow([
       candidate("flagged", { brigadeDamping: 0.1, brigadeUntil: now + 60_000 }),
       candidate("normal"),
@@ -117,6 +117,27 @@ describe("server-side TSRG v1 baseline", () => {
     }
     expect(authorCounts.get("same-author")).toBeLessThanOrEqual(2);
     expect(topicCounts.get("same-topic")).toBeLessThanOrEqual(4);
+  });
+
+  it("rejects malformed author, topic and voter identifiers", () => {
+    expect(() => rankLiveTsrgWindow([
+      candidate("post", { authorId: " " }),
+    ], [], new Set(), now)).toThrow("Invalid TSRG candidate");
+    expect(() => rankLiveTsrgWindow([
+      candidate("post", { topicId: "topic with spaces" }),
+    ], [], new Set(), now)).toThrow("Invalid TSRG candidate");
+    expect(() => rankLiveTsrgWindow(
+      [candidate("post")],
+      [vote("post", " voter-with-padding ", "agree")],
+      new Set(),
+      now,
+    )).toThrow("Invalid TSRG vote");
+    expect(() => rankLiveTsrgWindow(
+      [candidate("post")],
+      [vote("post", "", "agree")],
+      new Set(),
+      now,
+    )).toThrow("Invalid TSRG vote");
   });
 
   it("rejects malformed candidate and vote inputs", () => {
