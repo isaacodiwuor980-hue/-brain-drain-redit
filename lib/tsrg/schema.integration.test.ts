@@ -25,6 +25,48 @@ describe("TSRG foundation migration", () => {
     expect((await db.query("SELECT * FROM public.user_cluster")).rows).toEqual([]);
     expect((await db.query("SELECT * FROM public.post_accuracy_label")).rows).toEqual([]);
   });
+  it("backfills existing posts and creates default coordination rows for future posts", async () => {
+    const migration = await readFile(
+      "supabase/migrations/20261216150000_tsrg_default_coordination_state.sql",
+      "utf8",
+    );
+    await db.exec(migration);
+    const initial = await db.query(
+      "SELECT post_id, brigade_damping, ring_damping FROM public.post_flag_state ORDER BY post_id",
+    );
+    expect(initial.rows).toEqual([
+      { post_id: "post-text-id", brigade_damping: "1.00", ring_damping: "1.00" },
+    ]);
+
+    await db.query(
+      "UPDATE public.post_flag_state SET brigade_damping = 0.42, brigade_until = now() + interval '1 hour' WHERE post_id = $1",
+      ["post-text-id"],
+    );
+    await db.exec(migration);
+    const preserved = await db.query(
+      "SELECT brigade_damping FROM public.post_flag_state WHERE post_id = $1",
+      ["post-text-id"],
+    );
+    expect(preserved.rows[0].brigade_damping).toBe("0.42");
+
+    await db.query("INSERT INTO public.posts(id) VALUES ($1)", ["post-created-after-migration"]);
+    const created = await db.query(
+      "SELECT post_id, brigade_damping, ring_damping FROM public.post_flag_state WHERE post_id = $1",
+      ["post-created-after-migration"],
+    );
+    expect(created.rows).toEqual([
+      { post_id: "post-created-after-migration", brigade_damping: "1.00", ring_damping: "1.00" },
+    ]);
+
+    const access = await db.query<{ rls: boolean; anon: boolean; auth: boolean; service: boolean }>(`SELECT
+      c.relrowsecurity AS rls,
+      has_table_privilege('anon','public.post_flag_state','SELECT') AS anon,
+      has_table_privilege('authenticated','public.post_flag_state','SELECT') AS auth,
+      has_table_privilege('service_role','public.post_flag_state','SELECT') AS service
+      FROM pg_class c WHERE c.oid='public.post_flag_state'::regclass`);
+    expect(access.rows[0]).toEqual({ rls: true, anon: false, auth: false, service: true });
+  });
+
   it("accepts text post ids and enforces ownership references and canonical edges", async () => {
     await db.query("INSERT INTO public.post_velocity_hourly(post_id,hour_bucket,up_mass) VALUES ($1,now(),$2)", ["post-text-id", "4294967296"]);
     await db.query("INSERT INTO public.covote_edge(u1,u2) VALUES ($1,$2)", [alice, bob]);
