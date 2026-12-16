@@ -65,6 +65,11 @@ describe("TSRG foundation migration", () => {
       has_table_privilege('service_role','public.post_flag_state','SELECT') AS service
       FROM pg_class c WHERE c.oid='public.post_flag_state'::regclass`);
     expect(access.rows[0]).toEqual({ rls: true, anon: false, auth: false, service: true });
+
+    const functionAccess = await db.query<{ anon: boolean; service: boolean }>(`SELECT
+      has_function_privilege('anon', 'public.ensure_post_coordination_state()', 'EXECUTE') AS anon,
+      has_function_privilege('service_role', 'public.ensure_post_coordination_state()', 'EXECUTE') AS service`);
+    expect(functionAccess.rows[0]).toEqual({ anon: false, service: true });
   });
 
   it("accepts text post ids and enforces ownership references and canonical edges", async () => {
