@@ -1,5 +1,5 @@
 /**
- * Trusted coordination-risk/dampening inputs for TSRG ranking.
+ * Server-supplied coordination-risk/dampening inputs for TSRG ranking.
  *
  * These rows describe temporary brigade/ring coordination signals only.
  * They are NOT moderation decisions, report outcomes, blocks, visibility,
@@ -29,6 +29,12 @@ export function indexCompleteTsrgCoordinationSignals(
   candidateIds: readonly string[],
   rows: readonly TsrgCoordinationSignalRow[],
 ): Map<string, TsrgCoordinationSignalRow> {
+  if (
+    !Array.isArray(candidateIds) ||
+    candidateIds.some((id) => typeof id !== "string" || !/^[A-Za-z0-9_-]{1,120}$/.test(id))
+  ) {
+    throw new RangeError("Invalid TSRG coordination candidate IDs");
+  }
   const expected = new Set(candidateIds);
   if (expected.size !== candidateIds.length || rows.length !== expected.size) {
     throw new RangeError("Incomplete TSRG coordination signals");
@@ -39,6 +45,7 @@ export function indexCompleteTsrgCoordinationSignals(
     if (
       !row ||
       typeof row.post_id !== "string" ||
+      !/^[A-Za-z0-9_-]{1,120}$/.test(row.post_id) ||
       !expected.has(row.post_id) ||
       indexed.has(row.post_id) ||
       !Number.isFinite(row.brigade_damping) ||
