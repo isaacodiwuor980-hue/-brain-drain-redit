@@ -73,8 +73,10 @@ export function rankLiveTsrgWindow(
       !candidate ||
       typeof candidate.id !== "string" || !/^[A-Za-z0-9_-]{1,120}$/.test(candidate.id) ||
       ids.has(candidate.id) ||
-      typeof candidate.authorId !== "string" || !candidate.authorId ||
-      typeof candidate.topicId !== "string" || !candidate.topicId ||
+      typeof candidate.authorId !== "string" ||
+      !/^[A-Za-z0-9_-]{1,120}$/.test(candidate.authorId) ||
+      typeof candidate.topicId !== "string" ||
+      !/^[A-Za-z0-9_-]{1,80}$/.test(candidate.topicId) ||
       !Number.isFinite(candidate.createdAt) || candidate.createdAt <= 0 ||
       !Number.isSafeInteger(candidate.commentCount) || candidate.commentCount < 0 ||
       !Number.isSafeInteger(candidate.repostCount) || candidate.repostCount < 0 ||
@@ -90,7 +92,8 @@ export function rankLiveTsrgWindow(
     if (
       !vote ||
       !ids.has(vote.postId) ||
-      typeof vote.voterId !== "string" || !vote.voterId ||
+      typeof vote.voterId !== "string" ||
+      !/^[A-Za-z0-9_-]{1,120}$/.test(vote.voterId) ||
       (vote.direction !== "agree" && vote.direction !== "disagree") ||
       !["mouth", "lunch", "house", "life"].includes(vote.tier)
     ) throw new RangeError("Invalid TSRG vote");
