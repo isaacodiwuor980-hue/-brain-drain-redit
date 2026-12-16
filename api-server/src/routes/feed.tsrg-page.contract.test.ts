@@ -139,13 +139,13 @@ describe("TSRG server feed-page adapter (synthetic database contract)", () => {
       coordinationRows: topicSignals,
       topicRows: [{ topic_id: "topic-followed" }],
     });
-    state.lookupMappedIdentity.mockResolvedValue("mapped-user");
+    state.lookupMappedIdentity.mockResolvedValue("00000000-0000-4000-8000-000000000999");
 
-    const req = { auth: { uid: "verified-auth-subject" } } as unknown as Request;
+    const req = { auth: { uid: "00000000-0000-4000-8000-000000000998" } } as unknown as Request;
     const page = await fetchTsrgFeedPage(req, undefined, 20, 0, null);
 
     expect(page.posts[0].id).toBe("post-supported");
-    expect(state.lookupMappedIdentity).toHaveBeenCalledWith("verified-auth-subject");
+    expect(state.lookupMappedIdentity).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000998");
     expect(state.get).toHaveBeenCalledWith("topic_followers", expect.objectContaining({
       filters: { user_id: "eq.mapped-user" },
       limit: 501,
