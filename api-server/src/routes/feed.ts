@@ -309,7 +309,7 @@ router.get("/feed", (_req, res, next) => { res.setHeader("Cache-Control", "no-st
  * If reaction volume exceeds the bounded aggregate cap, or coordination-risk signals
  * cannot be verified, the caller falls back to chronological ordering.
  */
-async function fetchTsrgFeedPage(
+export async function fetchTsrgFeedPage(
   req: Request,
   topic: string | undefined,
   limit: number,
