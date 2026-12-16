@@ -46,6 +46,15 @@ describe("TSRG coordination-signal coverage", () => {
     ])).toThrow();
   });
 
+  it("rejects malformed candidate and row IDs", () => {
+    expect(() => indexCompleteTsrgCoordinationSignals([""], [])).toThrow(
+      "Invalid TSRG coordination candidate IDs",
+    );
+    expect(() => indexCompleteTsrgCoordinationSignals(["post-a"], [
+      row("bad post id"),
+    ])).toThrow();
+  });
+
   it("accepts an empty candidate page only with an empty coordination result", () => {
     expect(indexCompleteTsrgCoordinationSignals([], []).size).toBe(0);
     expect(() => indexCompleteTsrgCoordinationSignals([], [row("post-a")])).toThrow();
