@@ -1,0 +1,144 @@
+# TSRG parallel QA audit — 16 December 2026
+
+## Status and scope
+
+This is a source-level QA and release-blocker record for the MindSpool TSRG work. It is deliberately non-activating.
+
+- Integration target: `main`.
+- Audited base commit: `faf71d27aa9b3472f662abb49fef2c1aa7f3f6c7`.
+- Main-branch CI run at that base: GitHub Actions run `49798363392` completed successfully for lint, TypeScript, full unit/integration tests, dependency audit, production build, Netlify-safe artifact, Docker runtime smoke, PostgreSQL 17 comment-vote concurrency, PostgreSQL 17 TSRG snapshot concurrency, encrypted disposable PostgreSQL backup/restore, and Chromium/Firefox/WebKit E2E. The staging deploy/verify job was skipped.
+- This main CI run predates this branch. CI for this branch is required before this work can be described as tested.
+- No connected database schema, data, migration ledger, feature flag, environment variable or deployment was changed during this audit.
+
+## Source correction in this branch
+
+### Coordination risk is not moderation
+
+The former `lib/tsrg/moderation-state.ts` naming described rows from `post_flag_state` as moderation state. That table supplies temporary brigade/ring damping values; it is not an actual moderator decision, a report outcome, block relationship, audience/visibility authorization or account restriction.
+
+This branch:
+- renames the pure helper to `lib/tsrg/coordination-state.ts`;
+- names the fields and function around coordination signals;
+- rejects missing, duplicate, unexpected or malformed signal rows, invalid damping values, invalid expiry timestamps and malformed candidate IDs;
+- keeps the feed route's fail-closed behavior when coordination-signal input is missing;
+- removes the misleading module and test names; and
+- clarifies that a unique reaction row is not proof that the voter is an expert or trusted authority. The current scorer's hard-coded `1.0` factor is only a neutral arithmetic multiplier.
+
+The ranking formula, vote weights, feature gates, request order, candidate set and database behavior are unchanged in this branch.
+
+## Current TSRG implementation boundary
+
+### Bounded-window ranker
+
+`lib/tsrg/live-v1.ts` is a server-side scorer for one cursor-bounded candidate page, not a globally ranked feed. The currently documented inputs include:
+- explicit post-only reaction choices;
+- recency;
+- explicit followed-topic relevance;
+- neutral engagement while normalized exposure telemetry is absent;
+- ambiguity damping for duplicate/dual-direction voter rows;
+- server-supplied coordination damping; and
+- author/topic concentration caps.
+
+It does not yet consume independently validated content quality, domain expertise, verified outcome, calibration, exposure fairness or rising-velocity inputs. It does not establish truth. The Home Feed's standard contract is not yet backed by a complete persisted TSRG ranking snapshot.
+
+### Weighted agreement and the cold-start scale question
+
+Post commitment levels remain distinct from binary comment votes:
+- Mouth = 0
+- Lunch = 1/3
+- House = 2/3
+- Life = 1
+
+The Wilson-style result is a weighted support/stance heuristic. Fractional, self-selected, potentially correlated voter mass is not a classical independent Bernoulli sample, so it must not be shown as a statistical confidence interval, probability of truth, verified quality or proof of expertise.
+
+A scoring issue requires a deliberate, labelled comparison before any live policy is selected: the current ranker uses `0.5` as the no-vote support fallback, while low-volume unanimous positive weighted reactions can return a Wilson-style lower-bound value below `0.5`. With all other signals identical, that can cause a post with no vote evidence to rank above one with a small number of positive reactions. This is a cold-start scale discontinuity, not a demonstrated production defect or a reason to pick an arbitrary replacement.
+
+Existing offline-only candidates are available in:
+- `lib/tsrg/wilson-prior-candidate.ts` (V3);
+- `lib/tsrg/wilson-prior-v4.ts` (symmetric prior also applied to the no-vote baseline); and
+- `lib/tsrg/wilson-no-prior-v5.ts` (no prior).
+
+They have synthetic directional/arithmetic tests, but none is an approved production policy. They still cannot solve correlated votes, self-selected commitment, minority correctness or missing identity/authority evidence. Do not switch the live scorer until a pre-registered comparison uses independently labelled outcomes and tests cold start, minority protection, manipulation and cohort fairness.
+
+### Allocation and discovery primitives
+
+`lib/tsrg/live-allocation-v1.ts` contains a deterministic 70/15/10/5 snapshot allocator. It is a selection primitive only: it needs validated, separately sourced Top quality, Rising velocity, exposure-qualified Fairness and Discovery eligibility inputs. The helper's synthetic tests do not create those data sources.
+
+`lib/tsrg/human-contribution-v1.ts` is an offline-only candidate relevance layer. It cleanly separates explicit user intent, interest and task-evidence-backed capability, and keeps unknown capability neutral. It is a promising future contributor-matching input, but its experimental weights are uncalibrated and its source data, opt-out enforcement and API integration are not yet complete.
+
+The persisted snapshot endpoint currently provides chronological candidate transport, not the completed 70/15/10/5 ranked feed. It is not a drop-in replacement for the regular `GET /api/feed` / HomeFeed cursor and response contract.
+
+## Connected Supabase verification — read only
+
+Both projects returned `ACTIVE_HEALTHY`. Their schemas and migration histories are not equivalent.
+
+| Required TSRG surface | Primary | Staging |
+|---|---|---|
+| `posts.visibility` and Circle association column | Missing | Present |
+| Explicit post reaction tier/provenance columns | Missing | Present |
+| `post_flag_state` coordination source | Missing | Present |
+| `post_moderation_state` | Missing | Present |
+| `user_blocks` | Missing | Present |
+| Persisted TSRG feed snapshot tables | Missing | Present |
+| TSRG domain evidence event table | Missing | Present |
+| Server feature flags | Present | Present |
+| `community_members.membership_status` | Missing (legacy role schema) | Present |
+
+The current read-only table listings showed 52 public tables on primary and 73 on staging. The primary migration ledger contained 37 entries, while staging contained 83. Staging's latest TSRG-related migrations include private-by-default snapshot, snapshot retention, snapshot request lookup and authorized post-only weighted votes. These schema differences make it unsafe to activate the current TSRG route against primary.
+
+Read-only SQL confirmed all 27 current server feature flags are disabled in both projects, including `tsrg_live_v1`, `tsrg_snapshot_v1`, `experimental_tsrg_feed`, `tsrg_phase1_data_collection` through `tsrg_phase8_corpus`, post visibility, moderation, blocks and weighted votes. The staging `tsrg_domain_evidence_events` count is currently zero, so live calibration against real, adjudicated outcome evidence is not available.
+
+The primary Supabase security advisor also reports leaked-password protection disabled (WARN). It reports service-role-oriented tables with RLS enabled but no policies (INFO); these need a grant/access-path review, not blanket public policies. The performance advisor reports unindexed foreign keys and unused indexes; unused-index findings are not authorization to drop indexes, especially on a low-traffic/new pilot database.
+
+## Release and regression gates
+
+### P0 — must be complete before any live TSRG/feed activation
+
+1. Reconcile primary and staging migration ledgers, actual schema, functions, triggers, grants, RLS and every writer. Do not apply staging-only migrations to primary by assumption.
+2. Establish a primary-derived, encrypted backup and a successful isolated restore including Auth and Storage bytes; the CI disposable database restore is not this proof.
+3. Complete a real signed-JWT/PostgREST two-account matrix for public/private/Circle access, both block directions, moderation states, removed users, Circle membership removal, snapshot replay, cursor viewer binding and revocation between pages.
+4. Prove that authorization occurs before privileged candidate reads and before ranking; service-role access bypasses ordinary RLS.
+5. Keep all source/config/database release interlocks disabled until those checks pass.
+6. Resolve the vote support/cold-start discontinuity using the existing offline candidates and independently reviewed labels. No arbitrary weights or confidence claims.
+7. Ensure missing/partial vote and coordination aggregates trigger the documented safe fallback; never interpret missing signals as clean/neutral proof.
+
+### P1 — inputs and integration needed for the intended TSRG design
+
+1. Establish provenance and lifecycle for verified claims, task outcomes, accepted corrections and domain-specific expertise. Interest, followers, self-declared tags, reaction volume and account age are not capability proof.
+2. Implement exposure telemetry before Fairness ranking: deduplicated genuine rendered impressions, bounded retention, privacy/opt-out enforcement, anti-refresh inflation and aggregate-only ranker inputs.
+3. Implement measured velocity before Rising ranking; no proxy based on raw comment/repost counts.
+4. Integrate the 70/15/10/5 allocator only after each pool has a defined, audited source and the allocator can underfill safely.
+5. Add an explicit response adapter from persisted snapshot items to the standard API/HomeFeed contract; prove duplicate-free, skip-free pagination while new posts, votes, blocks, moderation and membership changes occur.
+6. Evaluate `human-contribution-v1` as an explicit-intent relevance layer only after trusted capability evidence, opt-out and privacy checks exist. It must not infer happiness, hunger, health, mood or other sensitive states.
+
+### P2 — measurable operation and long-run refinement
+
+1. Collect independently reviewed predictions/outcomes before calibration or public domain reliability indicators.
+2. Measure latency, query plans, rows scanned, ranking cost, snapshot retention/cleanup, invalidation and error rates at expected pilot load.
+3. Test legitimate synchronized communities alongside simulated brigades; coordination suspicion should lead to reversible review, not automatic penalties.
+4. Evaluate fairness across language, account age, network size and new/low-exposure creators without using age as a proxy for skill.
+5. Keep Stories, Circles and Brain collaboration as separate product experiences with their own authorization models. Their data may help discovery only after their respective release gates pass.
+
+## Test matrix for this branch and subsequent fragments
+
+| Area | Existing evidence | Remaining acceptance |
+|---|---|---|
+| Coordination state | New pure-unit tests cover full/missing/duplicate/malformed rows, malformed IDs, bounded damping and invalid expiry. | CI on this exact branch; route fallback test against all failure cases. |
+| Post reactions | Existing pure tests cover tier mapping, explicit provenance, unique voter rows, dual-direction ambiguity and synthetic directional monotonicity. | Real two-account/JWT writer and cross-device concurrency acceptance on a reconciled schema. |
+| Comments | Separate binary contract and PostgreSQL 17 concurrency tests pass in CI. | Real connected API/SQL acceptance; keep comments separate from post commitment mass. |
+| Ranking | Deterministic bounded-window tests, caps, recency/topic behavior and neutral fallback are covered synthetically. | Independent outcome labels, cold-start/minority review, cohort fairness and stable global pagination. |
+| Allocation | Deterministic 70/15/10/5 pure tests cover quotas, scarce/empty pools, caps, deduplication, underfill and eligibility flags. | Trusted real candidate pools, measured exposure and velocity; no live pool until those sources exist. |
+| Snapshots | PostgreSQL 17 CI covers idempotency, stable pagination, viewer isolation, revocation and cleanup. | Connected Supabase migrations/schema reconciliation and signed-JWT two-account acceptance. |
+| Full application | Main baseline CI passed lint, types, tests, audit, build, Docker smoke, PostgreSQL concurrency, isolated restore and Chromium/Firefox/WebKit E2E. | Run the same required CI matrix on this branch; staging deploy job remains separate and is not approved by this audit. |
+
+## Non-negotiable product constraints
+
+- Keep TSRG online and server-authoritative; do not move ranking data or voter histories onto phones.
+- Keep post commitment, comment reception, factual review, moderation, authorization, domain expertise and outcome calibration as separate concepts.
+- Do not expose voter identities, trust multipliers, cohort graphs, coordination diagnostics, raw ranking scores or private signals to clients.
+- Do not equate a high vote score with truth, a profile label with expertise, or a suspicion signal with abuse.
+- Preserve MindSpool's original purpose: surface useful ideas and people across domains, help users develop their Brains and Circles, and reward demonstrated mutual benefit rather than raw popularity or time spent.
+
+## Changes deliberately not made
+
+No score weights/formula were changed; no live ranking or allocation was activated; no API release interlock or feature flag was enabled; no Supabase migration, SQL mutation, schema alteration, data collection, new resource, paid service or production deployment was performed.
