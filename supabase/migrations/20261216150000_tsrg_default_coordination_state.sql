@@ -29,7 +29,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.post_flag_state TO service_
 CREATE OR REPLACE FUNCTION public.ensure_post_coordination_state()
 RETURNS trigger
 LANGUAGE plpgsql
-SECURITY DEFINER
+SECURITY INVOKER
 SET search_path = pg_catalog, public
 AS $function$
 BEGIN
