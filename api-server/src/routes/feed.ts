@@ -276,7 +276,7 @@ router.get("/feed", (_req, res, next) => { res.setHeader("Cache-Control", "no-st
         }
       } catch {
         // Ranking is an optional enhancement. If its gate, aggregate query or
-        // moderation dampening source is unavailable, return the safe,
+        // coordination-risk signal data is unavailable, return the safe,
         // chronological public feed below rather than a partial ranked page.
         req.log?.warn?.({ stage: "tsrg-v1" }, "TSRG ranking unavailable; using chronological feed");
       }
@@ -306,7 +306,7 @@ router.get("/feed", (_req, res, next) => { res.setHeader("Cache-Control", "no-st
 /**
  * Rank one cursor-bounded candidate page using server-owned signals only.
  * Vote aggregates are read in memory and never included in the client payload.
- * If reaction volume exceeds the bounded aggregate cap, or moderation dampening
+ * If reaction volume exceeds the bounded aggregate cap, or coordination-risk signals
  * cannot be verified, the caller falls back to chronological ordering.
  */
 async function fetchTsrgFeedPage(
@@ -321,7 +321,7 @@ async function fetchTsrgFeedPage(
   if (!ids.length) return page;
   const idList = `in.(${ids.map((id) => `"${id}"`).join(",")})`;
 
-  const [reactionRows, flagRows] = await Promise.all([
+  const [reactionRows, coordinationSignalRows] = await Promise.all([
     supabase.get<{
       target_id: string;
       user_id: string;
@@ -369,7 +369,7 @@ async function fetchTsrgFeedPage(
     };
   });
 
-  const coordinationSignals = indexCompleteTsrgCoordinationSignals(ids, flagRows);
+  const coordinationSignals = indexCompleteTsrgCoordinationSignals(ids, coordinationSignalRows);
 
   let followedTopics = new Set<string>();
   const subject = req.auth?.uid;
@@ -400,7 +400,7 @@ async function fetchTsrgFeedPage(
   const now = Date.now();
   const ranked = rankLiveTsrgWindow(
     page.posts.map((post) => {
-      const flag = coordinationSignals.get(String(post.id));
+      const coordinationSignal = coordinationSignals.get(String(post.id));
       return {
         id: String(post.id),
         authorId: String(post.userId),
@@ -408,10 +408,10 @@ async function fetchTsrgFeedPage(
         createdAt: Number(post.createdAt),
         commentCount: Number(post.commentCount ?? 0),
         repostCount: Number(post.repostCount ?? 0),
-        brigadeDamping: flag?.brigade_damping ?? 1,
-        brigadeUntil: flag?.brigade_until ? Date.parse(flag.brigade_until) : null,
-        ringDamping: flag?.ring_damping ?? 1,
-        ringUntil: flag?.ring_until ? Date.parse(flag.ring_until) : null,
+        brigadeDamping: coordinationSignal?.brigade_damping ?? 1,
+        brigadeUntil: coordinationSignal?.brigade_until ? Date.parse(coordinationSignal.brigade_until) : null,
+        ringDamping: coordinationSignal?.ring_damping ?? 1,
+        ringUntil: coordinationSignal?.ring_until ? Date.parse(coordinationSignal.ring_until) : null,
       };
     }),
     votes,
