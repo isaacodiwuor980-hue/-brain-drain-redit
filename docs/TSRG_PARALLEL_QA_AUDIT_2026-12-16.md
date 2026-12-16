@@ -24,7 +24,7 @@ This branch:
 - removes the misleading module and test names; and
 - clarifies that a unique reaction row is not proof that the voter is an expert or trusted authority. The current scorer's hard-coded `1.0` factor is only a neutral arithmetic multiplier.
 
-The ranking formula, vote weights, feature gates, request order, candidate set and database behavior are unchanged in this branch.
+The runtime ranking formula, vote weights, feature gates, request order and candidate set are unchanged in this branch. A new migration proposal adds a per-post coordination-state lifecycle, but it has not been applied to either connected database.
 
 ## Current TSRG implementation boundary
 
@@ -49,7 +49,7 @@ The offline V3/V4/V5 candidates are not yet apples-to-apples with the live path:
 
 Next offline comparison must report at least: no evidence; Mouth-only; one positive/negative Lunch, House and Life; small unanimous positive and negative groups; balanced groups; high-volume groups; correlated/synchronized voter groups; a single large-mass voter versus many independent voters; and new/low-exposure creators. Compare score ordering and exposure outcomes separately. No candidate should be chosen based on synthetic monotonicity alone; independently adjudicated task outcomes and cohort fairness remain required.
 
-### Weighted agreement and the cold-start scale question
+### Remaining statistical limitations
 
 Post commitment levels remain distinct from binary comment votes:
 - Mouth = 0
