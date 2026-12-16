@@ -76,6 +76,17 @@ They have synthetic directional/arithmetic tests, but none is an approved produc
 
 The persisted snapshot endpoint currently provides chronological candidate transport, not the completed 70/15/10/5 ranked feed. It is not a drop-in replacement for the regular `GET /api/feed` / HomeFeed cursor and response contract.
 
+## Coordination-state lifecycle defect and proposed repair
+
+A repository-wide code search found no application-side writer for `post_flag_state`. The foundation migration creates the table with default damping values but does not backfill existing posts or install a trigger for new posts. The feed adapter requires a complete state row for every candidate. Therefore, on a database where the table exists but has no manually populated rows, the gated TSRG page adapter always fails closed and falls back to chronological ordering.
+
+This branch adds:
+- `supabase/migrations/20261216150000_tsrg_default_coordination_state.sql`: idempotently creates the service-only table if absent, installs an AFTER INSERT trigger for future posts, and backfills existing posts without overwriting existing dampening values.
+- An isolated PGlite integration test that applies the migration twice, verifies existing signal values are preserved, verifies the trigger creates default rows for new posts, and checks RLS/table grants.
+- A synthetic server adapter contract test covering ranking order, no leakage of internal score/voter fields, incomplete coordination-state fallback, vote aggregate cap, malformed voter identities and mapped-topic personalization.
+
+**Important limitation:** default damping values mean "no recorded coordination assessment"; they do not prove that a post is free of coordinated manipulation. No trusted production producer for brigade/ring signals was found. The migration is a proposed source change only; it has not been applied to primary or staging. The route's source-level release interlocks remain false.
+
 ## Connected Supabase verification — read only
 
 Both projects returned `ACTIVE_HEALTHY`. Their schemas and migration histories are not equivalent.
