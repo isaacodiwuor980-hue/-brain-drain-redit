@@ -157,7 +157,7 @@ Notable incompatible shared column definitions remain:
 - `user_follows.follower_id`: text in primary, uuid in staging.
 - Additional differences exist in `community_members.role` default, habits author defaults and skills defaults.
 
-The migration ledgers also differ materially: primary has 34 recorded migrations; staging has 77. The primary has received only the narrow access, RHC/CAS, Stories and profile-media changes recorded above—not a blind replay of the staging history.
+The migration ledgers also differ materially: primary has 37 recorded migrations; staging has 83. The primary has received only the narrow access, RHC/CAS, Stories and profile-media changes recorded above—not a blind replay of the staging history.
 
 ### Decision
 
@@ -184,3 +184,73 @@ Do **not** copy staging schema wholesale or apply the remaining migration direct
 8. Configure the existing `mindspool` Netlify site only after the API origin, environment values, CORS allowlist, branch tracking and deployment plan are verified.
 
 **Release status: not production-ready.** The access-grant incident is contained and the RHC/Stories database foundations pass synthetic SQL tests, but account privacy, real feature acceptance, TSRG, privileged default ACLs, schema reconciliation and live infrastructure still need work.
+
+
+---
+
+## Verified live-state update — 15 December 2026, after PR #92
+
+This section supersedes earlier status statements above where later evidence is available. Earlier dated sections remain as a history of what was true at their preparation time. This update is a release ledger, not production approval.
+
+### Repository and CI
+
+- Current `main` commit at this refresh: `de2cfaa2ecd2102eb56b2402ebdc5916d65df568` (PR #95 merged). The latest post-merge CI run `49575257920` has passed lint/typecheck/tests/audit/build, both PostgreSQL concurrency suites, isolated backup/restore, and Docker smoke; Chromium/Firefox/WebKit E2E was still running at the time of this refresh. Staging deployment was not part of this run.
+- Merged changes since the earlier baseline include PR #84 (local Brain branch editor), #88 (server-backed discoverability preference), #90 (primary RLS policy-overlap cleanup), #91 (database kill switch for TSRG snapshot transport), #92 (database kill switch for moderation decisions), and #94 (dedicated database kill switch for binary comment votes).
+- PR #94 passed its exact-head CI matrix: lint, typecheck, unit/integration tests, dependency audit, production build, Docker smoke test, PostgreSQL TSRG concurrency, PostgreSQL binary-comment-vote concurrency, encrypted backup/isolated-restore acceptance, and Chromium/Firefox/WebKit E2E all passed. `main` commit `8a3476e` passed its post-merge technical CI matrix. Its **Deploy + Verify Staging** job was skipped. PR #95 subsequently merged as a test-only discoverability regression fix; its exact-head CI matrix passed. The new `main` head is `de2cfaa2ecd2102eb56b2402ebdc5916d65df568`; post-merge run `49575257920` had quality and both PostgreSQL concurrency jobs passing while browser E2E, Docker smoke, and isolated backup/restore were still running at this update. The backup/restore job validates an isolated CI database; it is not a backup or restore of the connected primary project.
+- PR #89 was closed as a duplicate of merged PR #90; its same-version migration must not be applied independently.
+- The GitHub repository default branch is still `arena/7af7488e-brain-drain-redit`. `main` is the intended integration branch but has not been made the repository default. Change it in GitHub Settings → General → Default branch; this connector did not perform that repository-settings change.
+
+### Security and database policy state
+
+- The primary migration `20261215140000_consolidate_primary_rls_policy_overlaps_v1.sql` was applied successfully and is recorded in the primary migration ledger as version `20261215143459`. Post-application catalog checks show one policy per expected operation on `brain_nodes`, `experts`, `community_members`, `milestones`, and `personality_tests`.
+- The primary Supabase issue check reports one warning: **Leaked Password Protection Disabled**. It also reports info-level linter groups: 17 RLS-enabled tables without policies, 22 unindexed foreign keys, and 101 unused indexes. Staging has no warning or critical findings in the current issue check, but does report info-level groups: 49 RLS-enabled tables without policies, 24 unindexed foreign keys, and 62 unused indexes. These low-severity findings require per-object review; do not add broad policies or drop indexes automatically. Direct catalog checks confirm zero `anon`/`authenticated` table grants and zero browser-role sequence-usage grants on public objects in both projects. The detailed grant query found no browser EXECUTE grants in the `public` schema; the remaining grants it returned are limited to named helpers in the non-exposed `private` schema.
+- Current organization plan: Free. Supabase documentation states leaked-password protection is available on Pro and above: [Password security](https://supabase.com/docs/guides/auth/password-security). The connected tools do not expose a project Auth-settings write operation, and the current plan does not include this control. Do not claim it is enabled.
+- The `supabase_admin` default ACL still contains internal defaults for browser roles, but a current catalog audit found no public tables/views/sequences/functions owned by `supabase_admin`, and no such object is browser-accessible. The extensions are located in `extensions`, `pg_catalog`, and `vault`, not `public`. The internal default ACL remains a platform-level limitation, not a currently identified public-object exposure.
+- Browser-role grants remain revoked from public application tables; service-role access remains. Every API route still requires explicit identity, owner, audience and release checks because the API uses service-role access and bypasses RLS.
+
+### Account privacy
+
+- PR #88 added `profiles.is_discoverable` and the authenticated profile API contract. Public username search and the profile-suggestion query now filter to accounts whose owner has `is_discoverable = true`. The Settings control is server-backed for permanent accounts.
+- **Scope is deliberately narrow:** it excludes an opted-out account from public people search and profile suggestions only. It does not make the profile private, hide already-public posts or Brains, remove existing followers, change Circle membership, protect direct profile URLs, or implement follow requests.
+- The existing Settings export is still a selected local IndexedDB export, not a complete cloud account export. There is no verified all-service account erasure lifecycle for Auth identity, posts/comments, Brains, Stories media, messages, Circles, logs, analytics, backups and retention. Do not advertise complete account export or complete account deletion.
+
+### Stories and Real Human Coordination
+
+- Synthetic SQL acceptance for Stories passed on primary and staging in rollback-only transactions: registered upload publication, viewer view, non-owner delete denial, owner delete, outbox enqueue and cleanup lease claim. Synthetic RHC acceptance also passed on both databases: owner grant, branch and commit creation, non-owner merge denial, owner-only merge and revocation.
+- Synthetic fixture transactions were rolled back. These checks do not substitute for real independent Supabase Auth sessions, browser flows, real image/video/PDF Storage uploads, signed-URL access, object deletion, or a deployed cleanup worker.
+- Stories, RHC and messaging remain disabled by source/config/database gates. No real-session two-account acceptance or production API host/scheduler has been verified.
+
+### Feed, TSRG and weighted votes
+
+- Both primary and staging currently have 27 server feature-flag rows; all 27 are disabled on each project. Source-owned release gates for shared posts, comments, Circles, Stories, messaging, following, weighted votes, moderation, RHC, feed-interest tracking and TSRG also remain off.
+- PR #91 added the database-owned `tsrg_snapshot_v1` check to the persisted snapshot transport route; PR #92 added the database-owned `moderation_v1` check to moderation decisions. Both changes preserve the source/config kill switches. The snapshot endpoint is chronological candidate transport, not a completed TSRG ranker.
+- The primary project does not have `posts.visibility`, `private.can_view_post_v1`, `weighted_vote_revisions`, `weighted_vote_operations`, `user_blocks`, `post_moderation_state`, or `tsrg_feed_snapshots`. The post-only authorized weighted-vote migration therefore fails its prerequisite contract on primary and must not be applied by bypassing the preflight.
+- The private-by-default/TSRG foundation migration is applied in staging but remains unapplied on primary. It would change existing primary posts to private/pending moderation and introduces blocks, moderation and snapshot structures. Primary currently contains 16 posts. Do not apply this migration until the existing-post impact, writer inventory, recovery path, retention and forward-fix plan have been reviewed and approved.
+- TSRG ranking still lacks a production-accepted global ranking pipeline with trusted expertise evidence, authoritative moderation/eligibility signals, velocity, exposure-qualified fairness, opt-out enforcement across all surfaces, complete provenance, cursor backfill and bounded resource budgets. Do not enable live TSRG or snapshot flags.
+
+### Primary/staging schema and recovery
+
+- The projects are not schema-identical. The latest catalog comparison found 52 public tables and 451 public columns on primary, versus 73 public tables and 601 public columns on staging, with additional differences in types, constraints, indexes, policies, triggers and functions. Identity-related differences include `user_follows` ID types and `skills.reviewer_id`; `habits.completion_log` is jsonb on primary and text[] on staging.
+- The migration ledgers remain materially different. Do not replay staging migrations wholesale or make destructive schema changes merely to align counts. Reconcile each object, dependent writers and data semantics before further production DDL.
+- Supabase's branch inventory still reports the primary project's linked development branch `main` as `MIGRATIONS_FAILED`, while the primary project itself reports `ACTIVE_HEALTHY`. The migration ledger records the direct migration applications described above, but the branch status has not been reconciled. No branch reset or rebase was attempted because those operations can discard untracked branch changes.
+- No downloadable primary database/Auth/Storage backup and no primary restore drill were established in this work. Supabase's current documentation notes that database backups are not available for download on the Free plan: [Production checklist](https://supabase.com/docs/guides/deployment/going-into-prod). A successful isolated CI backup/restore job does not prove recoverability of the connected primary project.
+
+### Hosting and operational readiness
+
+- The connected Netlify account currently returns the `mindspool` site, which has SSO required for all deploys, no deployment history and no site-scoped environment variables. Team-level environment variables are also empty. The previously recorded `brain-drain-redit` site ID now returns 404 and no replacement site with that name was found.
+- No production HTTPS Express API origin or shared Redis endpoint has been verified. The Express API is a separate Node service; a successful static Vite build does not deploy or validate it.
+- A bounded GitHub Actions schedule exists at `.github/workflows/stories-cleanup.yml` on both `main` and the current default branch; the file is identical on both refs. It only calls the worker when the corresponding `STORY_CLEANUP_STAGING_ENABLED` or `STORY_CLEANUP_PRODUCTION_ENABLED` repository variable is `true`, and requires an HTTPS API base URL plus a cleanup secret. The effective repository variables/secrets, reachable API host and successful worker execution were not verified, so scheduled cleanup is not accepted as operational.
+- No Netlify deploy, Netlify environment-variable mutation, Supabase feature-flag activation, or production release was performed.
+
+### Outstanding release gates
+
+1. Make `main` the repository default branch in GitHub Settings.
+2. Reconcile primary/staging schema and migration history without bulk replay; resolve recovery/restore strategy for the Free-plan primary project before high-impact migrations.
+3. Complete primary's private-by-default/block/moderation schema foundation only after its impact on existing posts and all legacy writers has been reviewed and approved; then apply the dependent weighted-vote migration and validate real authorization.
+4. Finish the full private-profile/follow-request model, private content authorization across API/search/cache/Brain/Story surfaces, complete cloud export, and full account deletion/retention lifecycle.
+5. Run real independent-account RHC and Stories media browser acceptance; deploy the Express API, configure the private Storage cleanup scheduler, and verify the actual Storage upload/sign/read/delete lifecycle.
+6. Finish TSRG signal provenance, expertise calibration, moderation, eligibility, fairness, global pagination and performance testing before any live ranking flag is enabled.
+7. Configure a verified HTTPS API host, Redis, required Supabase/Netlify environment variables and observability; run a staging deploy and readiness smoke tests before production deployment.
+8. Resolve the primary Auth leaked-password warning through an eligible plan/settings path, or explicitly accept and document it as a launch risk.
+
+**Release status: not production-ready.** The merged code and green CI improve the source baseline, but the remaining database, account-privacy, operational, and live-user acceptance gates above are real blockers.
