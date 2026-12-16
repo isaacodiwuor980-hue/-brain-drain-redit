@@ -43,6 +43,14 @@ It does not yet consume independently validated content quality, domain expertis
 
 ### Weighted agreement and the cold-start scale question
 
+**Confirmed implementation detail:** the live `weighted-agreement.ts` path uses `z = 1.96` (95% Wilson-style lower-bound arithmetic) and the product's explicit weight mapping `Mouth=0, Lunch=1/3, House=2/3, Life=1`. With no weighted evidence, `estimateWeightedAgreement` returns `null`; the live-v1 ranker substitutes `0.5`. For one unanimous Life reaction, the lower-bound heuristic is approximately `0.2065432915`. Therefore, with all other inputs equal, the no-vote candidate scores above a candidate with one positive Life reaction. A regression test now locks this as a known defect so it cannot be mistaken for intended behavior.
+
+The offline V3/V4/V5 candidates are not yet apples-to-apples with the live path: they use `WILSON_Z = 1.281551565545`, not 1.96; V3/V4 use a prior of 1.86 while V5 has no prior. Their score differences therefore conflate the prior policy and confidence parameter. A fair comparison must first hold constant the confidence parameter, the product tier weights, dampening, candidate population, and the no-evidence treatment, then compare only the prior choice. The 1.86 prior itself remains uncalibrated and must not be treated as a production default.
+
+Next offline comparison must report at least: no evidence; Mouth-only; one positive/negative Lunch, House and Life; small unanimous positive and negative groups; balanced groups; high-volume groups; correlated/synchronized voter groups; a single large-mass voter versus many independent voters; and new/low-exposure creators. Compare score ordering and exposure outcomes separately. No candidate should be chosen based on synthetic monotonicity alone; independently adjudicated task outcomes and cohort fairness remain required.
+
+### Weighted agreement and the cold-start scale question
+
 Post commitment levels remain distinct from binary comment votes:
 - Mouth = 0
 - Lunch = 1/3
