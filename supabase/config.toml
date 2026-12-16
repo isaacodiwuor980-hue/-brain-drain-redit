@@ -1,7 +1,9 @@
-# Supabase configuration for Brain Drain Pro.
-# Apply with: supabase db push (or run migrations/0001_initial_schema.sql)
+# Supabase local-development configuration for MindSpool.
+# The linked primary and staging projects both run PostgreSQL 17.
+# This file controls the local Supabase stack only; it does not migrate remote databases.
+# Do not push remote migrations until the environment-specific ledgers and recovery gates are reconciled.
 
-project_id = "brain-drain-pro"
+project_id = "brain-drain-pro" # Historical local stack identity; not a remote project reference.
 
 [api]
 enabled = true
@@ -12,7 +14,7 @@ max_rows = 1000
 
 [db]
 port = 54322
-major_version = 15
+major_version = 17
 
 [studio]
 enabled = true
