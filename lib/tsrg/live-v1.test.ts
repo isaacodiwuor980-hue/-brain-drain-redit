@@ -43,6 +43,25 @@ describe("server-side TSRG v1 baseline", () => {
     expect("quality" in ranked[0]).toBe(false);
   });
 
+  it("documents the current cold-start discontinuity for one positive Life vote", () => {
+    const noEvidence = rankLiveTsrgWindow([candidate("unknown")], [], new Set(), now)[0];
+    const onePositiveLife = rankLiveTsrgWindow(
+      [candidate("supported")],
+      [vote("supported", "one-voter", "agree", "life")],
+      new Set(),
+      now,
+    )[0];
+
+    // Current v1 uses a 95% Wilson lower-bound heuristic for observed weighted
+    // evidence, but uses 0.5 for unknown evidence. A single positive Life vote
+    // therefore scores below an otherwise identical post with no votes.
+    // This test intentionally locks the known defect for diagnosis; it does
+    // not endorse the ordering or select a replacement policy.
+    expect(noEvidence.supportSignal).toBe(0.5);
+    expect(onePositiveLife.supportSignal).toBeCloseTo(0.20654329147389294, 12);
+    expect(noEvidence.rankingScore).toBeGreaterThan(onePositiveLife.rankingScore);
+  });
+
   it("uses explicit followed topics as relevance and ignores stale/expired damping", () => {
     const followed = candidate("followed", { topicId: "followed" });
     const other = candidate("other", { topicId: "other" });
