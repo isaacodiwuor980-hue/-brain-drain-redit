@@ -5,7 +5,7 @@ import { config } from "../lib/config";
 import { optionalAuth } from "../middleware/auth";
 import { lookupMappedIdentity } from "../middleware/identity-map";
 import { rankLiveTsrgWindow, type LiveTsrgVote } from "../../../lib/tsrg/live-v1";
-import { indexCompleteTsrgModerationState } from "../../../lib/tsrg/moderation-state";
+import { indexCompleteTsrgCoordinationSignals } from "../../../lib/tsrg/coordination-state";
 import { isFeedCursor, isFeedCursorTimestamp, type FeedCursor } from "../../../lib/feed-cursor";
 
 // Release interlocks: no shared post body may be read through this service-role
@@ -369,7 +369,7 @@ async function fetchTsrgFeedPage(
     };
   });
 
-  const flags = indexCompleteTsrgModerationState(ids, flagRows);
+  const coordinationSignals = indexCompleteTsrgCoordinationSignals(ids, flagRows);
 
   let followedTopics = new Set<string>();
   const subject = req.auth?.uid;
@@ -400,7 +400,7 @@ async function fetchTsrgFeedPage(
   const now = Date.now();
   const ranked = rankLiveTsrgWindow(
     page.posts.map((post) => {
-      const flag = flags.get(String(post.id));
+      const flag = coordinationSignals.get(String(post.id));
       return {
         id: String(post.id),
         authorId: String(post.userId),
