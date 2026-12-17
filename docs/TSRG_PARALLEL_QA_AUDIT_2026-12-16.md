@@ -174,3 +174,22 @@ The primary Supabase security advisor also reports leaked-password protection di
 ## Changes deliberately not made
 
 No score weights/formula were changed; no live ranking or allocation was activated; no API release interlock or feature flag was enabled; no Supabase migration, SQL mutation, schema alteration, data collection, new resource, paid service or production deployment was performed.
+
+## Post-merge verification — 17 December 2026
+
+- PR [#106](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/pull/106) was squash-merged into main as [44a3d49](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/commit/44a3d49a2e5b1fa5ec949039b435c7940fb48a0d).
+- The PR-head CI run [50013423858](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/50013423858) passed lint, typecheck, unit/integration tests, dependency audit, production build, Netlify static artifact preparation, Netlify Function bundling, PostgreSQL concurrency, encrypted backup/restore, Docker smoke and Chromium/Firefox/WebKit E2E.
+- A separate push CI run [50015030464](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/50015030464) was triggered for the merge commit. Its completion must be checked before calling post-merge verification complete.
+- The Netlify mindspool project returned no deploy records and no active deploys. The PR title and merge commit contain [skip netlify]; the site-wide Build status has not been changed or verified by the available connector.
+- No Supabase migration, schema/data write, migration-ledger write, environment-variable update or feature-flag activation was performed.
+
+### Live feed and TSRG release blockers remain
+
+- The primary database still lacks posts.visibility, posts.community_id, reactions.tier, reactions.reaction_tier_source, post_flag_state, post_moderation_state, user_blocks, the persisted TSRG snapshot tables, tsrg_domain_evidence_events, and community_members.membership_status. Staging has these structures; the two schemas are not interchangeable.
+- All 27 server feature flags were verified false in both primary and staging.
+- The source-level SHARED_POST_FEED_READ_RELEASE_APPROVED and TSRG_LIVE_RELEASE_APPROVED interlocks remain false. The shared feed is fail-closed; enabling a database flag alone cannot override these source gates.
+- lib/tsrg/live-v1.ts is a bounded candidate-page scorer, not a global feed ranker. The 70/15/10/5 allocator and human-contribution scorer are not wired to the live feed. The binary comment-cohort helper remains offline-only.
+- The known cold-start discontinuity remains documented: one positive Life reaction can produce a lower support heuristic than the no-evidence baseline. No uncalibrated prior or score change was activated.
+- No trusted production brigade/ring signal producer or independently adjudicated domain-outcome corpus has been verified. The staging evidence-event table previously contained zero rows.
+
+**Release decision:** the code QA and integration work in PR #106 is merged, but the live shared feed and live TSRG are not production-ready. Do not enable the source gates or database flags until schema parity, authorization, trusted signal provenance, calibration and fairness checks are complete.
