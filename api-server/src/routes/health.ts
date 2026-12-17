@@ -38,7 +38,7 @@ router.get("/ready", async (_req, res) => {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 2_000);
     try {
-      const authUrl = `${config.supabase.url.replace(/\\/+$/, "")}/auth/v1/settings`;
+      const authUrl = `${config.supabase.url.replace(/\/+$/, "")}/auth/v1/settings`;
       const response = await fetch(authUrl, {
         method: "GET",
         headers: { apikey: config.supabase.publishableKey, Accept: "application/json" },

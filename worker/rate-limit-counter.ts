@@ -41,7 +41,7 @@ export function nextFixedWindowCounter(
 
 /**
  * Sharded Cloudflare Durable Object for strict, shared rate-limit counters.
- * Only a SHA-256 digest of the client IP + limiter namespace is persisted.
+ * Only a keyed HMAC-SHA-256 digest of the client IP + limiter namespace is persisted.
  * This is operational security state, not MindSpool application data.
  */
 export class RateLimitCounter {
