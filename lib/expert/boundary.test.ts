@@ -4,7 +4,10 @@ import { describe, expect, it } from "vitest";
 import { EXPERT_INTERVIEW_RELEASE_APPROVED, isExpertInterviewAvailable } from "./release-gate";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
-const SKIP = new Set(["node_modules", "dist", "build", ".git", "coverage", ".cache", "logs"]);
+// "scripts" is offline dev tooling (e.g. scripts/expert/pipeline-proof.ts, the
+// phase-2 proof runner) — it is never bundled into the app, so only runtime
+// sources are scanned. Tests are excluded below for the same reason.
+const SKIP = new Set(["node_modules", "dist", "build", ".git", "coverage", ".cache", "logs", "scripts"]);
 
 function sources(dir: string, out: string[] = []): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

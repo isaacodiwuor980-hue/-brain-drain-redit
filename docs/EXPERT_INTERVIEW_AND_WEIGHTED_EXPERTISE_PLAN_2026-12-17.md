@@ -83,7 +83,7 @@ migration history was edited, and no release flag was enabled.
 ## 5. Phased roadmap (each phase has an exit gate)
 
 1. **Foundation** — this change. Gate: lint, typecheck, tests, build green; gate constant `false`.
-2. **Interview to draft, offline** — a script feeds recorded sample interviews through the draft session using the stub interviewer. Gate: provenance and validator checks hold on 20 sample interviews.
+2. **Interview to draft, offline** — a script feeds recorded sample interviews through the draft session using the stub interviewer. Gate: provenance and validator checks hold on 20 sample interviews. **Status: gate met on synthetic recorded-style fixtures** (`lib/expert/sample-interviews.ts`, runner `lib/expert/pipeline-proof.ts`, script `scripts/expert/pipeline-proof.ts`); real recorded interviews from domain experts are still outstanding before the claim extends beyond synthetic data.
 3. **Sidebar UI** (small, collapsible; Interview / Refine / Manual modes) with ghost nodes written live, one-tap confirm, typing over a ghost replaces it, undo, visible changelog. Manual mode is the existing Wizard/Node editor; both paths share one draft and one validator. Gate: browser tests; works offline for manual.
 4. **Self-hosted small model** behind `InterviewerPort`, server-side only. It only asks the next question and extracts structure; reading files, gap-finding and schema mapping stay classical. Gate: measured acceptance rate of AI-drafted nodes; no data leaves our infrastructure.
 5. **File intake** — server-side text extraction and OCR with size/type limits and scanning; each source recorded as `source_refs` with a page anchor; no base64 source material inside nodes; private attachments stay out of shared snapshots (AGENTS.md §1).
@@ -124,3 +124,10 @@ It is not claimed. Experts often know more than they can say. Instead:
 - After: 5 new test files, 35 tests; combined with the brain suites 21 files / 151 tests passing; `eslint lib/expert` clean; `tsc` clean; `npm run build` succeeds.
 - `npm audit` reports the pre-existing `vite` advisory (E-07); this change adds no dependencies.
 - The complete suite exceeds a 5-minute sandbox limit, so exact-head CI is the authority for the full run.
+
+### 9.1 Phase-2 follow-up (same branch)
+
+- Removed the creation wizard's dead "Factors" step: the traits typed there were never persisted (`WizardModal` Step 2 fed nothing into `handleSave`), so it was silent data loss for experts. The wizard is now Basics → Questions.
+- Added the phase-2 offline proof: 20 synthetic recorded-style interviews (5 domains × 4 flow variants: AI questions + expert outcomes, AI everything + expert edit over a ghost, source-grounded proposal, judgment sidecar + rejection). Runner asserts: all three anti-hallucination probes rejected per interview, AI overwrite of expert-touched nodes rejected, stub interviewer asks validator gap questions until "done", final build has 0 validator errors AND 0 warnings with no dropped links or pending ghosts, every AI-drafted node cites expert/source evidence, replay agreement matches the cases with the honesty note and small-sample flag.
+- Result: 6 test files / 40 tests in `lib/expert` (45 across expert + brain suites, 69 with validator/view/sample suites); `npx tsx scripts/expert/pipeline-proof.ts` prints 20/20 PASS; `tsc` clean; `eslint` clean; build green.
+- `lib/expert/boundary.test.ts` now skips `scripts/**` in the import scan: offline proof scripts never bundle into the app, and phase 2 requires such a script. Runtime code still may not import `lib/expert` (gate stays `false`).
