@@ -147,7 +147,7 @@ describe("TSRG server feed-page adapter (synthetic database contract)", () => {
     expect(page.posts[0].id).toBe("post-supported");
     expect(state.lookupMappedIdentity).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000998");
     expect(state.get).toHaveBeenCalledWith("topic_followers", expect.objectContaining({
-      filters: { user_id: "eq.mapped-user" },
+      filters: { user_id: "eq.00000000-0000-4000-8000-000000000999" },
       limit: 501,
     }));
   });
