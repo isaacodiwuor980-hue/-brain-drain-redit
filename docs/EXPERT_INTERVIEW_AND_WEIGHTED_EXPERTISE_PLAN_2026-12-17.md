@@ -1,0 +1,126 @@
+# Expert interview and weighted-expertise plan — 17 December 2026
+
+**Status: experimental foundation. Source-gated OFF. Not production-ready.**
+This document is a plan and an evidence record. It is not deployment approval,
+and nothing here authorizes enabling a feature, applying a migration, or
+treating a score as truth (AGENTS.md §1–§3).
+
+## 1. Vision
+
+MindSpool lets experts "drain" their reasoning into Brains (yes/no reasoning
+trees ending in outcomes) that others can run, fork, branch and improve. The
+goal of this work is to make capturing that reasoning low-friction and
+trustworthy, so institutions (hospitals, labs, schools, companies) can rely on
+it.
+
+Compared with a classic expert system, MindSpool deliberately differs:
+
+| | Classic expert system | MindSpool |
+|---|---|---|
+| Knowledge source | A knowledge engineer interviews the expert and writes rules | The expert writes their own reasoning; an interviewer assists |
+| Keeping it current | Slow and costly (the "knowledge-acquisition bottleneck") | Fork, branch, proposal and version history |
+| Reasoning | Multi-condition rules plus an inference engine | Hand-authored decision paths |
+| Trust | Rules are correct and tested | Named people stand behind claims; replay-tested against real cases |
+
+The interviewer plays the knowledge-engineer role. **The expert remains the
+author.**
+
+## 2. Principles
+
+1. The AI is a scribe and interviewer, never a source of truth.
+2. Every AI proposal must cite transcript evidence spoken by the expert or
+   taken from a source file — never evidence the interviewer wrote itself.
+3. Proposals stay pending "ghost" nodes until the expert confirms them. A node
+   the expert edited, confirmed or rejected can never be overwritten by the AI.
+4. Every change is undoable and logged with who did it.
+5. No claim of "100%", "verified" or "perfect extraction". Tacit knowledge
+   cannot be fully verbalized; fidelity is measured, not asserted.
+6. Weights rank claims; they do not prove them. Standing is computed
+   server-side only and never shipped to the browser (AGENTS.md §3).
+7. The owner keeps a veto over merges and the default fork (see §6).
+
+## 3. What this change adds (`lib/expert/`, pure code, tested, not wired in)
+
+| Module | Purpose |
+|---|---|
+| `release-gate.ts` | Source-owned interlock, literal `false`. |
+| `draft-session.ts` | Live-draft state: transcript, evidence-gated AI proposals, expert edits that always win, confirm/reject, undo/redo, audit log. Provenance is a sidecar, so `Node`, IndexedDB and API schemas are untouched. |
+| `draft-to-brain.ts` | Turns only confirmed nodes into `Brain`/`Node`, clears and reports links to unconfirmed nodes, runs the existing `validateBrain`; not "ready" while proposals are pending. |
+| `replay-validation.ts` | Runs a finished brain on real past cases the expert decided; reports agreement on those cases only, with an honesty note and a minimum-sample flag. |
+| `gap-questions.ts` | Deterministic "what did you forget?" questions from validator issues (no model). |
+| `interviewer-port.ts` | Swappable interviewer interface plus a model-free stub. |
+| `boundary.test.ts` | Proves the gate is `false` and that no runtime code imports `lib/expert`. |
+
+Tacit knowledge: a node may carry `judgment: { explained: false, exampleCaseIds }`
+in the sidecar so "I just know" is stored honestly as judgment-based, with
+example cases, instead of being forced into a made-up rule.
+
+## 4. Issue register and disposition
+
+| ID | Issue | Disposition |
+|---|---|---|
+| E-01 | No expert-interview foundation | **Done in this change** (tested, gated off). |
+| E-02 | AI could invent knowledge | **Mitigated in code**: evidence rule, pending nodes, expert lock. |
+| E-03 | No measure of how faithfully a brain captures an expert | **Done**: replay validation (offline). |
+| E-04 | Tacit knowledge has nowhere honest to live | **Done**: judgment note sidecar. |
+| E-05 | Experts forget branches | **Done**: validator-driven gap questions. |
+| E-06 | Model lock-in / data-privacy concern | **Done**: swappable port; model stays behind a server-side adapter. |
+| E-07 | `npm audit`: critical advisory GHSA-p4f5-76q4-ffq7 in `vite` 8.3.0–8.3.6 (dev-server RCE). Present on main before this change; the CI audit step fails on it. | **Owner action**: run `npm audit fix` and review the lockfile diff. In a sandbox this gave 0 vulnerabilities and a passing build/typecheck, but it also pruned 37 stale lockfile entries (old gRPC/protobuf packages) and changed 8, so a human should review it. A minimal alternative is `npm update vite`. Not applied here because the 325 KB lockfile cannot be safely pushed through the available GitHub tool. |
+| E-08 | Primary vs staging Supabase schemas differ (52 vs 73 public tables; 37 vs 83 migration records) | **Gated — not touched.** See `docs/PRIMARY_SCHEMA_RECONCILIATION_2026-12-13.md`. |
+| E-09 | Primary development branch reports `MIGRATIONS_FAILED` | **Gated — not touched.** |
+| E-10 | Primary leaked-password-protection warning | **Owner action** in the Supabase dashboard. |
+| E-11 | Real two-account signed-JWT/PostgREST acceptance tests outstanding | **Gated.** |
+| E-12 | Full connected backup/restore incl. Auth and Storage unverified | **Gated.** |
+| E-13 | Express API / shared Redis unverified | **Owner/infra action.** |
+| E-14 | README banner and PROGRESS baseline say the Arena branch is the GitHub default; a fresh clone shows `origin/HEAD -> main` and PR #106 targets `main` | **Owner to confirm** in GitHub settings, then correct the docs. |
+| E-15 | Per-node weighted stakes (proposed during brainstorming) conflict with AGENTS.md §3 (weighted commitments apply to original posts only) | **Not built.** Needs an explicit owner contract change and a separate design before any code. |
+| E-16 | Institution-readiness: private organizations, roles, SSO, signed versions, audit trail, public API/export format | **Roadmap** (§5, phase 6); each needs its own design and gates. |
+| E-17 | Clinical/regulatory exposure for medical decision aids | **Legal review required** before any clinical claim; start with education and internal-protocol use. |
+
+Per AGENTS.md §2 no connected Supabase migration or data mutation was run, no
+migration history was edited, and no release flag was enabled.
+
+## 5. Phased roadmap (each phase has an exit gate)
+
+1. **Foundation** — this change. Gate: lint, typecheck, tests, build green; gate constant `false`.
+2. **Interview to draft, offline** — a script feeds recorded sample interviews through the draft session using the stub interviewer. Gate: provenance and validator checks hold on 20 sample interviews.
+3. **Sidebar UI** (small, collapsible; Interview / Refine / Manual modes) with ghost nodes written live, one-tap confirm, typing over a ghost replaces it, undo, visible changelog. Manual mode is the existing Wizard/Node editor; both paths share one draft and one validator. Gate: browser tests; works offline for manual.
+4. **Self-hosted small model** behind `InterviewerPort`, server-side only. It only asks the next question and extracts structure; reading files, gap-finding and schema mapping stay classical. Gate: measured acceptance rate of AI-drafted nodes; no data leaves our infrastructure.
+5. **File intake** — server-side text extraction and OCR with size/type limits and scanning; each source recorded as `source_refs` with a page anchor; no base64 source material inside nodes; private attachments stay out of shared snapshots (AGENTS.md §1).
+6. **Institution features** — private organizations, roles, SSO, signed versions, audit trail, public API/export format.
+7. **Weighted standing** (§6) — only after the contract question in E-15 is settled and the TSRG release gates are met.
+
+## 6. Weighted standing (design intent, not implemented)
+
+Owner-confirmed uses of weight: outcome trust, which answer path is shown
+first, who may edit or merge, and which fork becomes default. Constraints:
+
+- Computed on the server from trusted inputs; never computed or stored in the browser.
+- Keep claim weight (how well-backed a node is) separate from authority (how reliable a person is in a tag) to avoid winner-take-all lock-in.
+- A brain with no review shows "not yet reviewed", not a low score.
+- Outcome trust is the weakest link on the path, shown beside — not merged with — structure and source presence.
+- The brain owner keeps a final veto over merges and the default fork; a fork becomes default only after leading by a margin for a set period.
+- Reuse the offline `brain-branch-rank-v1` and dampening helpers for simulation first.
+
+## 7. Interviewer data policy
+
+- Model calls run on the server; keys and conversation text never reach the browser.
+- Ask for explicit consent before conversation text is processed; no training or retention of experts' data without a separate opt-in.
+- Warn against entering patient or personal data.
+- Interview transcripts and drafts are deleted with account erasure.
+- Log AI-drafted versus expert-confirmed content in version history.
+
+## 8. What "100%" means here
+
+It is not claimed. Experts often know more than they can say. Instead:
+
+- **Replay validation**: the expert runs a finished brain on 10+ real past cases not used to build it; the agreement rate is reported with its limits.
+- **Judgment cases**: "I just know" is kept as judgment-based with examples and shown as such.
+- **Trust labels** stay separated: structure, sources, human review. Never one merged "verified" badge.
+
+## 9. Evidence for this change
+
+- Baseline before changes: typecheck clean; brain-related suites 20 files / 136 tests passing.
+- After: 5 new test files, 35 tests; combined with the brain suites 21 files / 151 tests passing; `eslint lib/expert` clean; `tsc` clean; `npm run build` succeeds.
+- `npm audit` reports the pre-existing `vite` advisory (E-07); this change adds no dependencies.
+- The complete suite exceeds a 5-minute sandbox limit, so exact-head CI is the authority for the full run.
