@@ -241,9 +241,10 @@ await test("INFRA: PORT env var respected", async () => {
   return src.includes("process.env.PORT");
 });
 
-await test("INFRA: IDB v19 (skills + habits stores)", async () => {
+await test("INFRA: IDB stores for skills + habits (versioned >= 19)", async () => {
   const src = await readSource("lib/db.ts");
-  return src.includes("DB_VERSION = 19") && src.includes("skills") && src.includes("habits");
+  const version = Number(/DB_VERSION = (\d+)/.exec(src)?.[1] ?? 0);
+  return version >= 19 && src.includes("skills") && src.includes("habits");
 });
 
 await test("INFRA: IDB put durability (tx.oncomplete)", async () => {

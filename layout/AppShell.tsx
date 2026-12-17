@@ -16,6 +16,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   ArrowUp,
+  Bookmark,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -162,6 +163,7 @@ export function AppShell({ children }: AppShellProps) {
     "/library": () => import("@/pages/LibraryPage"),
     "/missions": () => import("@/pages/MissionsPage"),
     "/community": () => import("@/pages/CommunityPage"),
+    "/saved": () => import("@/pages/SavedPage"),
     "/messages": () => import("@/pages/MessagesPage"),
     "/notifications": () => import("@/pages/NotificationsPage"),
     "/profile": () => import("@/pages/ProfilePage"),
@@ -193,6 +195,7 @@ export function AppShell({ children }: AppShellProps) {
   // Secondary destinations — communication and account activity live in
   // the More sheet; topic discovery is handled inside Circles.
   const secondaryNav = [
+    { href: "/saved", icon: Bookmark, label: "Saved" },
     { href: "/messages", icon: MessageSquare, label: "Messages" },
     { href: "/notifications", icon: Bell, label: "Notifications" },
   ];

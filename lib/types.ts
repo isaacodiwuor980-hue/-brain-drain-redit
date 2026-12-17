@@ -795,6 +795,34 @@ export interface Pin {
   createdAt: number;
 }
 
+/**
+ * One saved post, scoped to a single account on this device.
+ *
+ * This replaces the flat `bookmarkedPostIds` array as the source of truth for
+ * the Saved screen. The legacy array is imported once per account (see
+ * hooks/use-saved-posts) and is never written again.
+ */
+export interface SavedPost {
+  /** `${ownerId}:${postId}` — one row per account per post. */
+  id: string;
+  ownerId: string;
+  postId: string;
+  savedAt: number;
+  /**
+   * Minimal display snapshot taken at save time. The Saved screen renders from
+   * this instead of refetching the feed, so it works offline and while shared
+   * post surfaces are gate-closed. `content` is empty when the post was not in
+   * the local cache at migration time.
+   */
+  snapshot: {
+    content: string;
+    title?: string;
+    authorName?: string;
+    postType?: PostType;
+    createdAt: number;
+  };
+}
+
 export interface BrainDNA {
   id: string;
   brainId: string;
@@ -917,11 +945,19 @@ export interface BrainContribution {
   status: "proposed" | "reviewing" | "merged" | "rejected";
 }
 
-// ── Phase 4: Bookmark Collections ───────────────────────────────
+// ── Phase 4: Bookmark Collections (DEPRECATED scaffolding) ──────
+//
+// These types were never read or written by any code path. The shipped save
+// model is `Board` + `Pin` (collections) and `SavedPost` (the Saved screen).
+// Kept for backwards compatibility of the exported type surface only; do not
+// add a fourth mechanism. The matching `bookmark_collections` IndexedDB store
+// is likewise unused and is retained rather than deleted, because deleting an
+// object store forces a destructive upgrade for existing databases.
 
 export type CollectionVisibility = "private" | "selected" | "circle" | "public";
 export type CollectionPermission = "viewer" | "contributor" | "editor" | "owner";
 
+/** @deprecated Use `Board` + `Pin`. Never implemented. */
 export interface BookmarkCollection {
   id: string;
   name: string;
@@ -937,6 +973,7 @@ export interface BookmarkCollection {
   }>;
 }
 
+/** @deprecated Use `Pin`. Never implemented. */
 export interface BookmarkItem {
   id: string;
   collectionId: string;

@@ -1,6 +1,6 @@
 # Facebook-Parity Blueprint — Auth, Saved, Edit Profile, Circles
 
-**Status:** Phase 1 (auth/startup) implemented. Phases 2–4 planned below.
+**Status:** Phases 1–2 implemented (auth/startup, Saved). Phases 3–4 planned below.
 **Author:** engineering review, 2026-12-17
 **Scope source:** 25 phone screenshots supplied by the product owner (11 account-creation, 14 group/profile/saved).
 **Explicitly out of scope:** the "Google Play services isn't allowed to use mobile data" device-permission toast (owner instruction: ignore device-info screenshots).
@@ -144,20 +144,25 @@ is one privacy value plus a separate discoverability bit. **Recommendation:** ke
 `privacy` canonical, treat `visibility` as a pure projection, and add tests asserting
 they never diverge.
 
-### 4.2 Bookmark writes are very likely failing for signed-in users
+### 4.2 Bookmark writes are very likely failing for signed-in users — **RESOLVED (Phase 2)**
 `PostCard` sends the whole profile object (`{...profile, bookmarkedPostIds}`) to a
 `.strict()` Zod schema with no such key and several extra keys. That should produce a
 400 and the catch-all "Bookmark not saved" toast — and the user's bookmark state is
 then lost on reload because `serializeProfile` never returns it. Guest mode works
-(IndexedDB). **Action:** reproduce with a signed-in session before writing the Saved
-screen; the fix is a dedicated save path, not a widened profile patch.
+(IndexedDB). **Resolved:** saves now go through `hooks/use-saved-posts.ts` into the
+`saved_posts` IndexedDB store (v22). `PostCard` no longer spreads the profile into
+a PATCH, and `feed/postcard-saved-posts.test.ts` blocks the old shape from
+returning. Saves are device-local and the UI says so; cross-device sync needs a
+server column that does not exist yet.
 
-### 4.3 Dead save scaffolding
+### 4.3 Dead save scaffolding — **MARKED DEPRECATED (Phase 2)**
 `bookmark_collections` store (`lib/db.ts:257`) and `BookmarkCollection`/`BookmarkItem`
 types (`lib/types.ts:909-930`) are unused. Two competing collection models (`Board` vs
-`BookmarkCollection`) plus a flat id list is three save systems. **Action:** pick one
-(`Board`/`Pin`, already wired to PostCard) and delete or formally adopt the dead one.
-Do not ship a fourth.
+`BookmarkCollection`) plus a flat id list is three save systems. **Resolved by adoption:** `Board`/`Pin` is the only collection model and
+`SavedPost` the only flat-save model. The unused `bookmark_collections` store and
+`BookmarkCollection`/`BookmarkItem` types are now explicitly `@deprecated` in
+source; they are not deleted because removing an IndexedDB store forces a
+destructive upgrade.
 
 ### 4.4 Role/badge ambiguity we would inherit
 FB itself renders Admin/Moderator toggles beside invented member badges, then shows a
@@ -245,7 +250,7 @@ to Supabase until the final step. Files: `auth/AuthContext.tsx`, new
 `auth/SignupWizard.tsx`, `lib/types.ts` (optional `realName`, `dateOfBirth`,
 `genderVisibility`), `api-server/src/routes/me.ts` schema, tests.
 
-**Phase 2 — Saved.** New `/saved` route: tabs Saved items / Collections, type filter,
+**Phase 2 — Saved (implemented).** New `/saved` route: tabs Saved items / Collections, type filter,
 time buckets, row layout per screenshot, overflow menu (remove, add to collection).
 Consolidate `Board`/`Pin` as the only collection store, add a single `useSavedPosts`
 hook, fix §4.2, delete or adopt §4.3. Files: `App.tsx`, `pages/SavedPage.tsx`,

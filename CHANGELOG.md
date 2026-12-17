@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Saved screen + bookmark persistence fix — 2026-12-17
+- Added `/saved`: **Saved items** and **Collections** tabs, an All-types filter, and Today / Past Week / Past Month / Earlier grouping with per-row overflow (add to collection, copy link, remove). Reachable from the desktop sidebar and the mobile More sheet.
+- Fixed a real defect: the bookmark button used to PATCH the entire profile document, which the strict `/api/me/profile` schema rejects, so signed-in saves always failed and were never returned by the server. Saves now live in a dedicated `saved_posts` IndexedDB store (DB v22) through one store module (`hooks/use-saved-posts.ts`), shared by every `PostCard` and the Saved page.
+- Legacy `profile.bookmarkedPostIds` values are imported exactly once per account, including ids whose post is no longer cached (shown as "Not available on this device" rather than dropped). A per-account marker prevents removed saves from reappearing.
+- Collections reuse the existing `Board`/`Pin` model; `useBoards` gained an on-demand `loadPins(boardId)` reader. The unused `bookmark_collections` store and `BookmarkCollection`/`BookmarkItem` types are marked deprecated instead of deleted (deleting an IndexedDB store forces a destructive upgrade).
+- Copy is honest about scope: saves are device-local because there is no bookmark column server-side and shared-post surfaces remain gate-closed.
+- Version-pinned test assertions (`DB_VERSION = 19`, `... toBe(21)`) were made version-agnostic so additive stores stop breaking them.
+
 ### Auth startup rebuild + account-creation wizard — 2026-12-17
 - Replaced the single-card sign-in screen with a responsive startup screen following the reference flow's information architecture (language row, product mark, one primary action, outlined secondary action, guest escape hatch, legal footer) in MindSpool's own palette. No Meta branding is used anywhere.
 - Added `auth/SignupWizard.tsx`: name → birthday → gender + audience → credentials → consent, one decision per screen, with a progress bar, per-field validation and an explicit "Log in" escape hatch.

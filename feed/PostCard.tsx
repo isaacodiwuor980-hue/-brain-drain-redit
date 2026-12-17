@@ -35,6 +35,7 @@ import { trackEvent } from "@/lib/analytics";
 import { useLocation } from "wouter";
 import { useProfile } from "@/hooks/use-profile";
 import { useBoards } from "@/hooks/use-boards";
+import { useSavedPosts } from "@/hooks/use-saved-posts";
 import { triggerHaptic } from "@/lib/device";
 import { useSocial } from "@/hooks/use-social";
 import { useCommunities } from "@/hooks/use-communities";
@@ -89,15 +90,16 @@ export function PostCard({
   const votesEnabled = weightedVote.isAvailable && !weightedVote.isFetching && !offline;
   const [, setLocation] = useLocation();
   const currentUserId = "me";
-  const { profile, updateProfile } = useProfile();
+  const { profile } = useProfile();
   const { boards, createBoard, addPin } = useBoards(profile?.id ?? undefined);
+  const { isSaved, toggleSaved } = useSavedPosts(profile?.id, profile?.bookmarkedPostIds);
   const { addPost } = useSocial();
   const { communities } = useCommunities();
   const { addConversation, addMessage } = useMessages();
   const isUpvoted = weightedVote.state?.reaction?.direction === "upvote";
   const isDownvoted = weightedVote.state?.reaction?.direction === "downvote";
 
-  const isBookmarked = profile?.bookmarkedPostIds?.includes(post.id) || false;
+  const isBookmarked = isSaved(post.id);
 
   const postShareUrl = `${window.location.origin}/?postId=${encodeURIComponent(post.id)}`;
 
@@ -281,17 +283,23 @@ export function PostCard({
     }
   };
 
+  /**
+   * Saves live in IndexedDB (store `saved_posts`) through the one saved-posts
+   * store. The previous implementation PATCHed the whole profile document,
+   * which the strict `/api/me/profile` schema rejects — so signed-in saves
+   * always failed. There is no bookmark column server-side, so the toast says
+   * "on this device" rather than promising sync.
+   */
   const handleToggleBookmark = async () => {
     if (!profile) return;
-    const newBookmarkedPostIds = isBookmarked
-      ? (profile.bookmarkedPostIds || []).filter(id => id !== post.id)
-      : [...(profile.bookmarkedPostIds || []), post.id];
-      
     try {
-      await updateProfile({ ...profile, bookmarkedPostIds: newBookmarkedPostIds });
-      toast({ title: isBookmarked ? "Post removed from bookmarks" : "Post bookmarked" });
+      const nowSaved = await toggleSaved(post);
+      toast({
+        title: nowSaved ? "Saved on this device" : "Removed from saved",
+        description: nowSaved ? "Find it in Saved." : undefined,
+      });
     } catch {
-      toast({ title: "Bookmark not saved", description: "Please try again.", variant: "destructive" });
+      toast({ title: "Couldn't update saved posts", description: "Please try again.", variant: "destructive" });
     }
   };
 
