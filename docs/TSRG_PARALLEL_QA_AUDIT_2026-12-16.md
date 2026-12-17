@@ -49,6 +49,18 @@ The offline V3/V4/V5 candidates are not yet apples-to-apples with the live path:
 
 Next offline comparison must report at least: no evidence; Mouth-only; one positive/negative Lunch, House and Life; small unanimous positive and negative groups; balanced groups; high-volume groups; correlated/synchronized voter groups; a single large-mass voter versus many independent voters; and new/low-exposure creators. Compare score ordering and exposure outcomes separately. No candidate should be chosen based on synthetic monotonicity alone; independently adjudicated task outcomes and cohort fairness remain required.
 
+### Binary comment-cohort signal remains offline-only
+
+The founder's same-vote-group rule has a pure, unit-tested prototype in `lib/tsrg/comment-cohort-v1.ts`:
+
+- It classifies binary comment votes into same-side upvotes, same-side downvotes, cross-side upvotes and cross-side downvotes using the comment author's parent-post position and each voter's immutable vote-time parent-post position.
+- Its optional reception scorer requires an explicit weight policy and rejects a policy where same-side downvotes do not outweigh cross-side downvotes. It invents no production coefficients.
+- The helper is explicitly offline-only. Repository-wide code search found references only in the helper and its unit tests; there is no import from the live API or feed ranker, no server aggregate RPC and no online ranking consumer.
+
+The SQL migration contains private author-position and voter-position snapshot structures, but the database comment-vote interlock returns `false`; the application interlock `BINARY_COMMENT_VOTE_RELEASE_APPROVED` is also `false`. The comment endpoint returns only the authenticated account's own direction/revision. It does not return cohort aggregates or expose other voter identities. The author-position capture trigger collects only when the database release interlock is true, so existing comments do not have a valid historical author-position snapshot to backfill. Do not infer their original side from the author's current vote.
+
+**Release conclusion:** the same-side-versus-cross-side rule is represented and unit-tested offline, but it is not operational in online comment ranking. Do not describe it as integrated or live. Before integration, require (1) author snapshots captured immutably at comment creation after explicit release approval; treat pre-existing comments with no snapshot as unclassified; (2) voter-side snapshots captured atomically at vote time; (3) a narrow, authorized server-only aggregation that never returns voter IDs or private stance rows; (4) a documented, validated weight policy with cold-start and anti-brigading tests; and (5) measured outcome/fairness validation before any ranking influence. The optional voter-parent-post-tier sensitivity fields in the pure helper are not captured by the current binary comment-vote schema and must not be silently inferred or mixed into binary comment votes.
+
 ### Remaining statistical limitations
 
 Post commitment levels remain distinct from binary comment votes:
