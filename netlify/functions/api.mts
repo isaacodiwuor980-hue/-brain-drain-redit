@@ -48,7 +48,6 @@ const RUNTIME_ENV_KEYS = [
   "CSP_FRAME_ANCESTORS",
   "LOG_LEVEL",
   "BODY_LIMIT",
-  "TRUST_PROXY",
   "RATE_LIMIT_WINDOW_MS",
   "RATE_LIMIT_MAX",
   "SUPABASE_ANALYTICS_TABLE",
@@ -87,6 +86,8 @@ function loadFunctionEnvironment(): void {
   }
   // Production rate limiting must fail closed when Redis is absent.
   process.env.NODE_ENV = "production";
+  // Do not trust caller-supplied X-Forwarded-For in the Netlify adapter.
+  process.env.TRUST_PROXY = "false";
 }
 
 export async function toGatewayV2Event(

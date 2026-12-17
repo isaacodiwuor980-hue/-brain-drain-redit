@@ -6,7 +6,7 @@ vi.mock("../api-server/src/lib/rate-limit", () => ({
   checkRateLimitStore: vi.fn(async () => false),
 }));
 
-import { handler, toGatewayV2Event } from "../netlify/functions/api.mts";
+import { config as functionConfig, handler, toGatewayV2Event } from "../netlify/functions/api.mts";
 
 type NetlifyGlobals = typeof globalThis & {
   Netlify?: { env: { get(name: string): string | undefined } };
@@ -17,6 +17,7 @@ const previousNetlify = globals.Netlify;
 const previousNodeEnv = process.env.NODE_ENV;
 const previousBodyLimit = process.env.BODY_LIMIT;
 const previousCorsOrigin = process.env.CORS_ORIGIN;
+const previousTrustProxy = process.env.TRUST_PROXY;
 const runtimeValues: Record<string, string> = { BODY_LIMIT: "32b", CORS_ORIGIN: "" };
 const context = { ip: "203.0.113.45", requestId: "test-netlify-request-id" };
 
@@ -33,9 +34,15 @@ afterAll(() => {
   else process.env.BODY_LIMIT = previousBodyLimit;
   if (previousCorsOrigin === undefined) delete process.env.CORS_ORIGIN;
   else process.env.CORS_ORIGIN = previousCorsOrigin;
+  if (previousTrustProxy === undefined) delete process.env.TRUST_PROXY;
+  else process.env.TRUST_PROXY = previousTrustProxy;
 });
 
 describe("Netlify Express API Function adapter", () => {
+  it("claims only the same-site API paths", () => {
+    expect(functionConfig.path).toEqual(["/api", "/api/*"]);
+  });
+
   it("preserves /api and serves the existing health route", async () => {
     const response = await handler(new Request("https://mindspool.example/api/healthz?probe=1"), context);
     const body = await response.json();
@@ -48,6 +55,7 @@ describe("Netlify Express API Function adapter", () => {
     expect(response.headers.get("referrer-policy")).toBe("no-referrer");
     expect(response.headers.get("strict-transport-security")).toContain("max-age=31536000");
     expect(process.env.NODE_ENV).toBe("production");
+    expect(process.env.TRUST_PROXY).toBe("false");
   });
 
   it("uses trusted Netlify IP and not client-supplied forwarding headers", async () => {

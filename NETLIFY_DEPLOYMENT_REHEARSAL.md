@@ -25,7 +25,7 @@ The Vite client already uses same-origin /api when VITE_API_BASE_URL is empty. N
 
 ## Function boundary and security requirements
 
-The Function adapter builds an Express-compatible request from the incoming Web Request, preserves the original URL and query string, and supplies Netlify's trusted context.ip as the remote socket address. It does not promote arbitrary X-Forwarded-For values into the trusted client IP. The Express app keeps its own auth verification, identity mapping, CORS rules, JSON parser limits, body-parser error handling and Redis rate limits.
+The Function adapter builds an Express-compatible request from the incoming Web Request, preserves the original URL and query string, and supplies Netlify's trusted context.ip as the remote socket address. The adapter forces Express TRUST_PROXY=false and does not promote arbitrary X-Forwarded-For values into the trusted client IP. The Express app keeps its own auth verification, identity mapping, CORS rules, JSON parser limits, body-parser error handling and Redis rate limits.
 
 Unknown /api paths return JSON 404, never index.html. API responses are no-store. Function response security headers are set in the Express application because static _headers files do not control Function responses.
 

@@ -59,9 +59,9 @@ Function runtime variables (Functions scope):
 | SUPABASE_SERVICE_ROLE_KEY | Server-only privileged Supabase key |
 | REDIS_URL | Shared Redis-compatible endpoint for production rate limits |
 
-Optional Function-scoped variables are read by the existing API configuration when needed: CORS_ORIGIN (exact origins only for approved cross-origin callers), BODY_LIMIT, RATE_LIMIT_WINDOW_MS, RATE_LIMIT_MAX, SUPABASE_REQUEST_TIMEOUT_MS, SUPABASE_ANALYTICS_TABLE, CSP_FRAME_ANCESTORS, TRUST_PROXY, STORY_CLEANUP_SECRET, TSRG_CURSOR_SECRET, ADMIN_EMAILS, SENTRY_DSN and SENTRY_RELEASE. The Function uses the Netlify runtime environment API to load only an explicit allowlist before the Express app is imported.
+Optional Function-scoped variables are read by the existing API configuration when needed: CORS_ORIGIN (exact origins only for approved cross-origin callers), BODY_LIMIT, RATE_LIMIT_WINDOW_MS, RATE_LIMIT_MAX, SUPABASE_REQUEST_TIMEOUT_MS, SUPABASE_ANALYTICS_TABLE, CSP_FRAME_ANCESTORS, STORY_CLEANUP_SECRET, TSRG_CURSOR_SECRET, ADMIN_EMAILS, SENTRY_DSN and SENTRY_RELEASE. The Function uses the Netlify runtime environment API to load only an explicit allowlist before the Express app is imported.
 
-Do not set TRUST_PROXY to a permissive value. The adapter supplies Netlify's trusted context.ip directly to the Express request socket; arbitrary forwarded headers are not trusted. Keep any cross-origin CORS allowlist exact. Same-origin browser requests do not need a separate API origin.
+The Function forces Express TRUST_PROXY=false and supplies Netlify's trusted context.ip directly to the Express request socket; arbitrary forwarded headers are not trusted. Keep any cross-origin CORS allowlist exact. Same-origin browser requests do not need a separate API origin.
 
 ## Redis is a production release gate
 
