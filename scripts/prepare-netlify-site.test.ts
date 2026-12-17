@@ -28,14 +28,14 @@ afterEach(async () => {
 });
 
 describe("Netlify static publish preparation", () => {
-  it("copies browser assets, excludes the Express bundle and source maps, and writes safe routing headers", async () => {
+  it("copies browser assets, excludes the Express bundle and maps, and supports same-origin API routing", async () => {
     const paths = await fixture();
     execFileSync(process.execPath, [scriptPath], {
       cwd: paths.root,
       env: {
         ...process.env,
         VITE_LOCAL_ONLY: "false",
-        VITE_API_BASE_URL: "https://api.example.test",
+        VITE_API_BASE_URL: "",
         VITE_SUPABASE_URL: "https://fixture-project.supabase.co",
         VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_fixture",
       },
@@ -49,7 +49,8 @@ describe("Netlify static publish preparation", () => {
     await expect(readFile(path.join(paths.publish, "assets", "app.js.map"), "utf8")).rejects.toMatchObject({ code: "ENOENT" });
 
     const headers = await readFile(path.join(paths.publish, "_headers"), "utf8");
-    expect(headers).toContain("https://api.example.test");
+    expect(headers).toContain("connect-src 'self' https://fixture-project.supabase.co");
+    expect(headers).not.toContain("api.example");
     expect(headers).toContain("script-src 'self'");
     expect(headers).toContain("frame-src 'self'");
     expect(headers).toContain("https://fixture-project.supabase.co");
@@ -59,11 +60,30 @@ describe("Netlify static publish preparation", () => {
     expect(headers).toContain("Cache-Control: public, max-age=31536000, immutable");
   });
 
-  it("refuses a cloud-enabled build without an external API origin", async () => {
+  it("allows a cloud build with same-origin API and Supabase browser settings", async () => {
     const paths = await fixture();
     expect(() => execFileSync(process.execPath, [scriptPath], {
       cwd: paths.root,
       env: { ...process.env, VITE_LOCAL_ONLY: "false", VITE_API_BASE_URL: "", VITE_SUPABASE_URL: "https://fixture-project.supabase.co", VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_fixture" },
+      stdio: "pipe",
+    } )).not.toThrow();
+  });
+
+  it("supports an explicitly configured HTTPS API origin for compatibility", async () => {
+    const paths = await fixture();
+    execFileSync(process.execPath, [scriptPath], {
+      cwd: paths.root,
+      env: { ...process.env, VITE_LOCAL_ONLY: "false", VITE_API_BASE_URL: "https://api.example.test", VITE_SUPABASE_URL: "https://fixture-project.supabase.co", VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_fixture" },
+    });
+    const headers = await readFile(path.join(paths.publish, "_headers"), "utf8");
+    expect(headers).toContain("connect-src 'self' https://api.example.test https://fixture-project.supabase.co");
+  });
+
+  it("rejects a path-qualified external API URL", async () => {
+    const paths = await fixture();
+    expect(() => execFileSync(process.execPath, [scriptPath], {
+      cwd: paths.root,
+      env: { ...process.env, VITE_LOCAL_ONLY: "false", VITE_API_BASE_URL: "https://api.example.test/v1", VITE_SUPABASE_URL: "https://fixture-project.supabase.co", VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_fixture" },
       stdio: "pipe",
     })).toThrow();
   });
@@ -89,8 +109,7 @@ describe("Netlify static publish preparation", () => {
       cwd: paths.root,
       env: { ...process.env, VITE_LOCAL_ONLY: "true", VITE_API_BASE_URL: "" },
     });
-    const apiError = await readFile(path.join(paths.publish, "api-not-hosted.json"), "utf8");
-    expect(JSON.parse(apiError)).toMatchObject({ code: "API_BACKEND_NOT_HOSTED" });
+    await expect(readFile(path.join(paths.publish, "api-not-hosted.json"), "utf8")).rejects.toMatchObject({ code: "ENOENT" });
     const headers = await readFile(path.join(paths.publish, "_headers"), "utf8");
     expect(headers).not.toContain("firebase");
   });

@@ -137,7 +137,8 @@ export default defineConfig({
     port,
     strictPort: true,
     host: "0.0.0.0",
-    allowedHosts: true,
+    // Keep Vite's default hostname allowlist. Do not set allowedHosts:true:
+    // DNS rebinding can otherwise expose source files to arbitrary websites.
     hmr: process.env.DISABLE_HMR !== "true",
     watch: process.env.DISABLE_HMR === "true" ? null : {},
     fs: {
@@ -147,6 +148,6 @@ export default defineConfig({
   preview: {
     port,
     host: "0.0.0.0",
-    allowedHosts: true,
+    // preview.allowedHosts inherits the secure server default.
   },
 });

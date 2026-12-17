@@ -40,9 +40,9 @@ The staging project had zero Auth users, Stories, upload-registry rows, cleanup 
 ## 1. Confirm the environment
 
 - [ ] Confirm the project is the intended isolated staging project; record its non-secret project name/region privately.
-- [ ] Confirm staging frontend origin, API origin, Supabase URL and configured Google OAuth callback/redirect allow-list.
-- [ ] Confirm VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY and VITE_API_BASE_URL are correct for the browser build.
-- [ ] Confirm API-only SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, server-only SUPABASE_SERVICE_ROLE_KEY, REDIS_URL, CORS_ORIGIN and NODE_ENV=production are configured in the secret manager.
+- [ ] Confirm the staging Netlify site origin, same-origin /api Function routes, Supabase URL and configured Google OAuth callback/redirect allow-list.
+- [ ] Confirm VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY are correct for the browser build and VITE_API_BASE_URL is empty/unset for same-origin /api.
+- [ ] Confirm SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, server-only SUPABASE_SERVICE_ROLE_KEY and REDIS_URL are configured in Netlify Function runtime scope; keep all secrets out of browser build variables.
 - [ ] Confirm no service-role key, DB URL, Redis credential or scheduler secret appears in client variables, build artifacts, logs or responses.
 - [ ] Confirm shared-feature flags and the live TSRG source interlock remain off for the initial auth-only tests.
 

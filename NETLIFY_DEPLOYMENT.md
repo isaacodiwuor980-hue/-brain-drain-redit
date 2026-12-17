@@ -1,88 +1,90 @@
-# Netlify deployment guide — frontend + separately hosted API
+# Netlify deployment guide — one site, frontend and API
 
-Status as of **15 December 2026**: **two Netlify projects are connected to the account, but neither has a usable production deployment.** `mindspool` has no deploy records and no site-scoped environment variables. `brain-drain-redit` has a failed production build from the Arena branch and no successful current deployment. Both sites require team SSO for all deploys, and neither has site-scoped environment variables. No deployment or hosting-setting change was performed. This repository's production application is an Express server that mounts the API and serves the Vite SPA. Netlify's static hosting can publish the SPA, but this configuration does not turn the Express API into Netlify Functions.
+**Status checked 17 December 2026.** The code change is being prepared in draft PR #106. The existing Netlify project is named mindspool, on the Free team, with no deployment records returned by the Netlify connection. The site- and team-level environment-variable lists were empty. Team SSO is required for all deploy contexts. No environment variables, visitor-access controls or deploys have been changed.
 
-## Required deployment architecture
+## Target architecture
 
-- **Netlify:** hosts the browser application from `dist-netlify/`.
-- **Node API service:** runs this repository's Express server, including `/api/*`, Supabase Auth token verification, Supabase data access and rate limiting.
-- **Supabase:** remains the application-data database and Storage provider.
-- **Supabase Auth:** sole application authentication provider.
-- **Redis:** remains required by production API rate limiting.
+Use the existing mindspool Netlify project for both parts of the application:
 
-Do not point the browser at Netlify's origin for API calls. A cloud-enabled Netlify build fails unless `VITE_API_BASE_URL` is set to the HTTPS origin of the separately deployed Express API. The build script refuses a missing, non-HTTPS, or path-qualified API URL. `VITE_LOCAL_ONLY=true` is permitted only for an explicitly offline/demo site; it is not a production cloud deployment.
+- The Vite/React browser app is published from dist-netlify.
+- A Netlify Function wraps the existing exported Express app and owns /api and /api/*.
+- The Function imports api-server/src/app.ts only. It does not import server.ts, call app.listen(), open a TCP port or start feed warmup/scheduler work.
+- Supabase remains the sole application database, Auth and Storage platform.
+- Redis remains required for production distributed rate limiting.
 
-## CI artifact safety
+The browser's API client already treats an empty VITE_API_BASE_URL as a same-origin URL, so the normal Netlify setting is to leave that variable empty or unset. Do not configure a second API host.
 
-The GitHub Actions `netlify-site` artifact is a publish-boundary smoke test only. CI builds it with non-routable `.invalid` API and Supabase URLs and a placeholder publishable key. **Do not deploy that artifact.** A real Netlify site build must use the actual production `VITE_API_BASE_URL`, `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` values in Netlify's build environment. Never commit those settings to the repository; the publishable key is public configuration, but service-role/database/Redis secrets remain server-only.
+## Repository configuration
 
-## Netlify configuration already committed to this branch
+The intended Netlify settings are:
 
-- `netlify.toml` sets the build command to `npm run build:netlify` and the publish directory to `dist-netlify`.
-- `scripts/prepare-netlify-site.mjs` copies the browser output from `dist/` to `dist-netlify/`, excluding `server.cjs`, other CommonJS bundles and source maps. It adds the static security headers and a JSON response for accidental API requests.
-- SPA route fallback rewrites non-API paths to `/index.html`; `/api/*` does not fall through to the app shell.
-- The script requires `VITE_API_BASE_URL` for cloud-enabled builds and validates it before publication. Automated tests cover the publish artifact boundary and missing API configuration.
+- Base directory: repository root.
+- Build command: npm run build:netlify.
+- Publish directory: dist-netlify.
+- Node version: 22.
+- Function directory: netlify/functions.
+- Function bundler: esbuild.
+- The api Function is routed directly to /api and /api/* before the SPA fallback.
 
-The normal Vite `dist/` directory must **not** be selected as the Netlify publish directory; it contains the Node server bundle. Publish only `dist-netlify/`.
+The static publishing script copies only the browser output, refuses environment files and symbolic links, and excludes server bundles and source maps. Function source is outside dist-netlify. Static _headers rules do not apply to Function responses; security headers are set by the Express app.
 
-## Netlify site configuration
+The Function uses Netlify's platform-provided context.ip as the remote address passed to Express. Client-supplied X-Forwarded-For is not used as the trusted source IP. Production mode is forced inside the Function so missing or unavailable Redis cannot silently downgrade rate limiting to process-local memory.
 
-Use the existing `mindspool` project for the intended new site; do not create a duplicate Netlify project. It is already connected to the account, but currently has no deployments or site-scoped build variables. The older `brain-drain-redit` project has a failed production deploy from `arena/7af7488e-brain-drain-redit` at commit `4a96ff11488b1368939a6622938b4720bd2d24ee` (deploy `6b1fd3862212aad9f69bc2a4`, build exited with code 2). Its deploy record did not expose a successful published version. Both projects require team SSO for all deploys. Neither project's site-scoped environment-variable list currently contains variables. The repository's GitHub default branch is still `arena/7af7488e-brain-drain-redit`, although the application work is being merged to `main`; change the repository default branch to `main` in GitHub Settings before relying on Netlify's production-branch tracking. Netlify should read the committed `netlify.toml`; expected values are:
+## Request and platform limits
 
-- Build command: `npm run build:netlify`
-- Publish directory: `dist-netlify`
-- Node version: `22`
-- Base directory: repository root
+Netlify synchronous Functions have a 60-second execution limit and a 6 MB buffered request/response limit. The Express app is stateless at the Function boundary; do not add in-memory sessions, WebSockets, local schedulers or background feed refresh. Large media uploads need a separate, explicitly reviewed upload design rather than exceeding the Function payload limit.
 
-Add these non-secret build variables in the Netlify site's production build environment:
+The API preserves the existing Express JSON parsing, body-size checks, authentication, account mapping, Supabase access controls, rate-limit tiers and API error handling. Unknown /api routes return JSON 404 and never the SPA index.html.
 
-| Variable | Required value |
+## Environment variables — manual owner setup remains
+
+No values are currently configured on the mindspool site or its team. Add variables in the Netlify UI only after reviewing this PR and the site-access implications. Do not put server secrets in build variables or any VITE_ variable.
+
+Browser build variables (Builds scope):
+
+| Name | Value |
 | --- | --- |
-| `VITE_API_BASE_URL` | Public HTTPS origin of the Express API, e.g. `https://api.example.com` (replace with the real host) |
-| `VITE_SUPABASE_URL` | Supabase production project URL |
-| `VITE_SUPABASE_PUBLISHABLE_KEY` | Active Supabase publishable key (never the service-role key) |
-| `VITE_LOCAL_ONLY` | `false` |
-| `BASE_PATH` | `/` |
+| VITE_SUPABASE_URL | The selected Supabase project URL |
+| VITE_SUPABASE_PUBLISHABLE_KEY | The public Supabase publishable key |
+| VITE_LOCAL_ONLY | false |
+| BASE_PATH | / |
+| VITE_API_BASE_URL | Leave empty or unset for same-origin /api |
 
-The Supabase URL and publishable key are public client configuration. Keep `SUPABASE_SERVICE_ROLE_KEY`, database credentials and Redis credentials on the API host only. Do not paste keys into GitHub source files or commit history. The current phone/Gmail contact-matching controls are paused; `VITE_GOOGLE_OAUTH_CLIENT_ID` is not required for this release.
+Function runtime variables (Functions scope):
 
-Netlify reads variables from its build environment; do not assume the repository's local `.env` file is loaded in the Netlify build. `VITE_API_BASE_URL` is public and compiled into the client bundle. Never put Supabase service-role credentials, Redis credentials, cleanup secrets or database URLs in any `VITE_*` variable.
+| Name | Purpose |
+| --- | --- |
+| SUPABASE_URL | Supabase project URL used by the API |
+| SUPABASE_PUBLISHABLE_KEY | Public key used by the API to verify Supabase Auth sessions |
+| SUPABASE_SERVICE_ROLE_KEY | Server-only privileged Supabase key |
+| REDIS_URL | Shared Redis-compatible endpoint for production rate limits |
 
-Set distinct values for deploy previews only after there is a verified preview API and the API's CORS allowlist includes the exact preview origin(s). Do not use a wildcard origin as a shortcut.
+Optional Function-scoped variables are read by the existing API configuration when needed: CORS_ORIGIN (exact origins only for approved cross-origin callers), BODY_LIMIT, RATE_LIMIT_WINDOW_MS, RATE_LIMIT_MAX, SUPABASE_REQUEST_TIMEOUT_MS, SUPABASE_ANALYTICS_TABLE, CSP_FRAME_ANCESTORS, STORY_CLEANUP_SECRET, TSRG_CURSOR_SECRET, ADMIN_EMAILS, SENTRY_DSN and SENTRY_RELEASE. The Function uses the Netlify runtime environment API to load only an explicit allowlist before the Express app is imported.
 
-## Express API host configuration
+The Function forces Express TRUST_PROXY=false and supplies Netlify's trusted context.ip directly to the Express request socket; arbitrary forwarded headers are not trusted. Keep any cross-origin CORS allowlist exact. Same-origin browser requests do not need a separate API origin.
 
-Deploy the same release commit as a Node service, not as a static directory:
+## Redis is a production release gate
 
-- Build command: `npm ci --ignore-scripts --no-audit --no-fund && npm run build`
-- Start command: `npm start`
-- Health endpoint: `/api/healthz`
-- Dependency readiness endpoint: `/api/ready`
+The current rate limiter deliberately fails closed in production when REDIS_URL is absent or Redis is unavailable. API routes other than health probes will return HTTP 503 rather than silently switch to per-instance memory. /api/ready reports not-ready until Supabase Auth, Supabase data access and Redis are healthy. Do not disable this behavior or create a paid service. The owner must select and configure an approved Redis-compatible endpoint before the API can be considered ready.
 
-Set the required backend-only environment variables using the actual provider's secret store:
+## Current Netlify account blockers
 
-- `NODE_ENV=production`
-- `PORT` (provider-injected)
-- `SUPABASE_URL`
-- `SUPABASE_PUBLISHABLE_KEY` (used by the API to verify Supabase Auth sessions)
-- `SUPABASE_SERVICE_ROLE_KEY`
-- `REDIS_URL` (shared Redis endpoint)
-- `TRUST_PROXY=1` when the host is behind one trusted reverse-proxy hop
-- `CORS_ORIGIN` containing the exact Netlify production site origin and any approved custom domain
+The inspected mindspool project is on the Free team. The connector returned no deploy records and the site- and team-level environment-variable lists were empty. Visitor access currently requires team SSO for all deploy contexts. These settings were not changed. A public launch requires the owner to review and deliberately change the access policy; do not turn off SSO as part of code integration.
 
-Keep all cloud feature flags at their reviewed default-off state. Identity provisioning, shared posts/comments/votes/Stories/messaging/Circles/habits and live TSRG must not be enabled by the act of deployment.
+A passing GitHub build or Function bundle check is not a Netlify deploy-preview test. There is no verified Function deployment, live /api/healthz result, real Supabase Auth test, Redis readiness result or two-account isolation acceptance yet.
 
-## Release verification
+## Release checklist
 
-Before declaring the public site ready:
+Before the first deploy preview:
 
-1. Verify the deployed API commit matches the Netlify frontend commit and that `GET /api/healthz` succeeds.
-2. Verify `GET /api/ready` reports the Supabase Auth, Supabase data and Redis checks healthy. A health endpoint alone is not proof of identity ownership or recovery.
-3. Check the Netlify site has the expected HTTPS origin and the backend CORS allowlist contains that exact origin.
-4. Test a browser deep link, sign-in, an intentionally unmapped test identity, account switch, feed/API read, and disabled-feature responses. Use synthetic identities only.
-5. Verify API errors remain JSON (not the SPA HTML), that the public site does not contain `server.cjs`, source maps or secrets, and that private data is not exposed.
-6. Verify rollback to the previous Netlify deploy and previous API release can be performed independently. Database migrations and feature-flag changes are not part of a static-site deploy.
+1. Review PR #106 and ensure exact-head CI passes.
+2. Configure the browser build variables listed above using the intended Supabase project.
+3. Configure SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, SUPABASE_SERVICE_ROLE_KEY and REDIS_URL in the Function runtime secret store. Never paste secrets into chat, GitHub files, VITE_ variables or CI artifacts.
+4. Confirm SSO and preview access are suitable for the people performing acceptance; do not weaken site access without the owner deciding.
+5. Build a deploy preview, not production, and verify the Function bundle appears under Netlify Functions.
+6. Test /api/healthz, /api/ready, JSON 404 behavior, malformed JSON, body limits, authentication, mapped identity, account isolation and rate limiting against an isolated Supabase project and the configured Redis endpoint.
+7. Test browser sign-in, page deep links and same-origin API fetches through the preview URL.
+8. Verify no server.cjs, source maps, env files or service-role keys are present in the static publish artifact or browser responses.
+9. Record the exact deploy commit, Function logs and rollback procedure.
 
-## Known items that still prevent a production-ready declaration
-
-The Netlify connection has been inspected: `mindspool` has no deploy history, and `brain-drain-redit` has one failed production build from the Arena branch (deploy `6b1fd3862212aad9f69bc2a4`) with no successful current deploy returned. Both projects have no site-scoped environment variables and require team SSO. No production API host or verified HTTPS `VITE_API_BASE_URL` has been identified, and shared Redis is not verified. Production Supabase schema, effective grants and live backup/recovery remain unverified; primary and staging schemas materially differ. No live two-account acceptance has been completed for RHC or shared Stories media. The current source-only branch editor work has been merged to `main`; the repository default-branch setting still needs to be changed manually. Deployment remains deferred: do not publish a placeholder artifact, add a guessed API URL, weaken SSO, change environment variables or enable cloud feature flags to make a build appear green.
+Keep all collaborative feature flags, weighted-vote activation, snapshot feed serving and live TSRG disabled until their separate schema, identity, authorization, source-provenance and fairness gates pass. No Supabase migration or data mutation is part of the Netlify code integration.

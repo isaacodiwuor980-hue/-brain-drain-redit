@@ -134,6 +134,21 @@ describe("offline cohort-sensitive comment reception", () => {
     expect(votes).toEqual(before);
   });
 
+  it("rejects padded or non-canonical voter and author identifiers", () => {
+    expect(() => scoreCommentCohorts(
+      { commentAuthorId: "author-a ", parentPostPosition: "agree" },
+      [vote("peer", "upvote", "agree")],
+    )).toThrow("Invalid comment author id");
+
+    expect(() => scoreCommentCohorts(author, [
+      vote(" peer", "upvote", "agree"),
+    ])).toThrow("Invalid voter id");
+
+    expect(() => scoreCommentCohorts(author, [
+      vote("peer ", "upvote", "agree"),
+    ])).toThrow("Invalid voter id");
+  });
+
   it("rejects malformed positions, directions, tiers, and provenance", () => {
     expect(() => scoreCommentCohorts(author, [{
       voterId: "x",

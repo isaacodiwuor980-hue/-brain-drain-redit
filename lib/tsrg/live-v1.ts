@@ -1,5 +1,10 @@
 import { estimateWeightedAgreement, type AgreementTier } from "./weighted-agreement";
 
+/**
+ * A post-only reaction row supplied by a trusted server query.
+ * Callers must filter for explicit tier provenance and authorize the candidate
+ * before calling the ranker; this pure helper cannot prove either condition.
+ */
 export interface LiveTsrgVote {
   postId: string;
   voterId: string;
@@ -23,8 +28,9 @@ export interface LiveTsrgCandidate {
 export interface LiveTsrgRankedCandidate extends LiveTsrgCandidate {
   /** Internal ranking value; callers must not return it as factual confidence. */
   rankingScore: number;
-  /** Weighted agreement support heuristic; never content quality, expertise, or truth confidence. */
+  /** Weighted agreement support heuristic; never quality, expertise or truth confidence. */
   supportSignal: number;
+  /** Distinct reaction rows after per-post voter deduplication, not trusted experts. */
   explicitVoteCount: number;
   ambiguousVoteCount: number;
 }
@@ -67,8 +73,10 @@ export function rankLiveTsrgWindow(
       !candidate ||
       typeof candidate.id !== "string" || !/^[A-Za-z0-9_-]{1,120}$/.test(candidate.id) ||
       ids.has(candidate.id) ||
-      typeof candidate.authorId !== "string" || !candidate.authorId ||
-      typeof candidate.topicId !== "string" || !candidate.topicId ||
+      typeof candidate.authorId !== "string" ||
+      !/^[A-Za-z0-9_-]{1,120}$/.test(candidate.authorId) ||
+      typeof candidate.topicId !== "string" ||
+      !/^[A-Za-z0-9_-]{1,80}$/.test(candidate.topicId) ||
       !Number.isFinite(candidate.createdAt) || candidate.createdAt <= 0 ||
       !Number.isSafeInteger(candidate.commentCount) || candidate.commentCount < 0 ||
       !Number.isSafeInteger(candidate.repostCount) || candidate.repostCount < 0 ||
@@ -84,7 +92,8 @@ export function rankLiveTsrgWindow(
     if (
       !vote ||
       !ids.has(vote.postId) ||
-      typeof vote.voterId !== "string" || !vote.voterId ||
+      typeof vote.voterId !== "string" ||
+      !/^[A-Za-z0-9_-]{1,120}$/.test(vote.voterId) ||
       (vote.direction !== "agree" && vote.direction !== "disagree") ||
       !["mouth", "lunch", "house", "life"].includes(vote.tier)
     ) throw new RangeError("Invalid TSRG vote");
@@ -97,7 +106,7 @@ export function rankLiveTsrgWindow(
 
   const ranked = candidates.map((candidate) => {
     const voters = voteGroups.get(candidate.id) ?? new Map<string, LiveTsrgVote[]>();
-    const trustedVotes: Array<{
+    const distinctVoterRows: Array<{
       voterId: string;
       direction: "agree" | "disagree";
       tier: AgreementTier;
@@ -111,15 +120,17 @@ export function rankLiveTsrgWindow(
         ambiguousVoteCount += rows.length;
         continue;
       }
-      trustedVotes.push({
+      distinctVoterRows.push({
         voterId,
         direction: rows[0].direction,
         tier: rows[0].tier,
+        // 1.0 is a neutral arithmetic multiplier, not verified user trust,
+        // expertise, authority or a reputation score.
         trust: 1,
       });
     }
 
-    const agreement = estimateWeightedAgreement(trustedVotes);
+    const agreement = estimateWeightedAgreement(distinctVoterRows);
     // No votes means unknown support, not low quality. This v1 ranker has no
     // verified content-quality or domain-expertise input; keep support explicit
     // and separately named so it cannot be mistaken for evidence quality.
@@ -134,7 +145,7 @@ export function rankLiveTsrgWindow(
     // post's score change when a cursor page contained different candidates.
     const engagement = 0.5;
     const ambiguityRatio = ambiguousVoteCount /
-      Math.max(1, ambiguousVoteCount + trustedVotes.length);
+      Math.max(1, ambiguousVoteCount + distinctVoterRows.length);
     const ambiguityFactor = 1 - Math.min(0.5, ambiguityRatio * 0.5);
 
     const brigadeDamping = candidate.brigadeUntil && candidate.brigadeUntil > now
@@ -158,7 +169,7 @@ export function rankLiveTsrgWindow(
       ...candidate,
       rankingScore,
       supportSignal,
-      explicitVoteCount: trustedVotes.length,
+      explicitVoteCount: distinctVoterRows.length,
       ambiguousVoteCount,
     };
   });
