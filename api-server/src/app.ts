@@ -1,5 +1,6 @@
 import express, { type Express } from "express";
 import cors from "cors";
+import { createRequire } from "node:module";
 import type {} from "pino-http";
 import router from "./routes/index";
 import { logger } from "./lib/logger";
@@ -8,9 +9,29 @@ import { createRateLimiter } from "./lib/rate-limit";
 
 const app: Express = express();
 const isCloudflareWorker = process.env.WORKER_RUNTIME === "cloudflare";
-const pinoHttpMiddleware = isCloudflareWorker
-  ? null
-  : (await import("pino-http")).default;
+
+function loadPinoHttpMiddleware(): typeof import("pino-http").default | null {
+  if (isCloudflareWorker) return null;
+
+  const runtimeRequire = createRequire(`${process.cwd()}/package.json`);
+  const loaded: unknown = runtimeRequire("pino-http");
+
+  if (typeof loaded === "function") {
+    return loaded as typeof import("pino-http").default;
+  }
+  if (
+    loaded &&
+    typeof loaded === "object" &&
+    "default" in loaded &&
+    typeof loaded.default === "function"
+  ) {
+    return loaded.default as typeof import("pino-http").default;
+  }
+
+  throw new Error("pino-http did not export a middleware factory.");
+}
+
+const pinoHttpMiddleware = loadPinoHttpMiddleware();
 
 // S-1 fix: configure `trust proxy` so req.ip reflects the real client IP
 // (validated from X-Forwarded-For) instead of the proxy's IP. This is what
