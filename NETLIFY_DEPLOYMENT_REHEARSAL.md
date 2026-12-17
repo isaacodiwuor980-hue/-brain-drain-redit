@@ -1,6 +1,6 @@
 # Netlify deployment rehearsal — same-site Function integration
 
-**Status checked 17 December 2026.** Netlify remains the selected beta host. The repository work is isolated in draft PR #106; production publishing is not authorized by this change.
+**Status checked 17 December 2026 after merge.** Netlify remains the selected beta host. PR #106 is merged to main as 44a3d49a2e5b1fa5ec949039b435c7940fb48a0d. The exact-head PR CI passed; the separate post-merge main CI run must also finish successfully. No production publishing is authorized by this code merge.
 
 ## Verified account state
 
@@ -9,7 +9,7 @@
 - Netlify returned no deploy records for this site.
 - Site-level and team-level environment-variable lists were empty.
 - Team SSO is currently required for all deploy contexts.
-- No setting was changed, no secret was read, and no deployment was started.
+- No setting was changed, no secret was read, and no deployment was started. The latest deployment inspection returned no deploy records and no active deploys.
 
 ## Architecture decision
 
@@ -52,3 +52,11 @@ A green build or synthetic adapter test does not establish that production envir
 6. Validate upload payload sizes, API error JSON, browser deep links, cache privacy, and rollback before any production publication.
 
 No production deploy, access-control change, environment-variable write, Supabase migration, schema/data mutation or feature-flag activation is part of this rehearsal.
+
+## Automatic build pause
+
+The Netlify connector used for this review does not expose the site's Build status control. The site currently has no active deploy reported, but automatic builds have not been globally paused.
+
+To stop all future builds, open the mindspool project and use **Project configuration → Developer settings → Continuous deployment → Build settings → Configure → Build status → Stopped builds**. Do not use only **Stop auto publishing** if the goal is to stop builds entirely. See the [Netlify stop-builds documentation](https://docs.netlify.com/build/configure-builds/stop-or-activate-builds/).
+
+The PR title and merge commit use [skip netlify] so the reviewed merge is skipped by Git-triggered Netlify builds. This is a one-commit safeguard, not a substitute for the site-wide stopped-builds setting.
