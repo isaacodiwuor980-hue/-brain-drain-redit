@@ -1,6 +1,6 @@
 # Netlify deployment guide — one site, frontend and API
 
-**Status checked 17 December 2026 after merge.** PR #106 was merged into main as commit 44a3d49a2e5b1fa5ec949039b435c7940fb48a0d. Its exact-head CI run 50013423858 passed all six jobs. The mindspool Netlify project returned no deploy records and no active deploys. Team SSO is required for all deploy contexts; site- and team-level environment-variable lists were empty at the last inspection. The PR title and merge commit include [skip netlify]; this skips the corresponding Git-triggered build but does not pause all future builds. No deployment or Netlify setting was changed.
+**Status checked 17 December 2026 after merge.** PR #106 was merged into main as commit 44a3d49a2e5b1fa5ec949039b435c7940fb48a0d. Its exact-head CI run 50013423858 passed all six jobs. The post-merge push CI run 50015030464 also completed successfully on the merge commit across all six jobs; a second overlapping run 50015200488 was cancelled and is not counted as a pass. The mindspool Netlify project returned no deploy records and no active deploys. Team SSO is required for all deploy contexts; site- and team-level environment-variable lists were empty at the last inspection. The PR title and merge commit include [skip netlify]; this skips the corresponding Git-triggered build but does not pause all future builds. No deployment or Netlify setting was changed.
 
 ## Target architecture
 
