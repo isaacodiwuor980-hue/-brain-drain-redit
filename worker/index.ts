@@ -67,7 +67,6 @@ function initializeWorkerEnvironment(env: WorkerEnv): void {
 
   // Workers use the platform's trusted client IP and a one-hop Express proxy.
   // Do not create a Redis socket or use a filesystem-backed analytics fallback.
-  process.env.NODE_ENV = "production";
   process.env.TRUST_PROXY = "1";
   process.env.REDIS_URL = "";
   process.env.ANALYTICS_DISABLE_FILE_STORAGE = "true";

@@ -53,7 +53,7 @@ For local testing, create an untracked `.dev.vars` file with the required secret
 ## Commands
 
 - `npm run cloudflare:check` builds the existing application, prepares the protected static asset directory, then runs Wrangler's **dry-run** bundler. It does not deploy.
-- `npm run cloudflare:dev` starts Wrangler's local Worker runtime after building. It requires valid build-time Supabase browser settings and local Worker secrets.
+- `npm run cloudflare:dev` starts Wrangler's local Worker runtime after building. Its launcher forces the Worker bundle into production mode even in local simulation, so production-only authorization and fail-closed rate-limit behavior are exercised. It requires valid build-time Supabase browser settings and local Worker secrets.
 - `npm run cloudflare:deploy` is the explicit deployment command. It is included for a later owner-approved release; it has not been run as part of this migration work.
 
 Use Node.js 22.19.0 or later for the pinned Wrangler CLI (4.175.0). The CI workflow runs the same static-asset preparation and Wrangler dry-run validation. It does not authenticate to Cloudflare or publish a Worker.

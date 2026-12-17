@@ -90,6 +90,8 @@ jobs:
       - name: Local Cloudflare Worker runtime smoke test (no deployment)
         if: steps.build.outcome == 'success'
         shell: bash
+        env:
+          NODE_ENV: production
         run: |
           set -euo pipefail
           cat > .dev.vars <<'EOF'
@@ -98,7 +100,7 @@ jobs:
           SUPABASE_PUBLISHABLE_KEY=sb_publishable_worker_smoke_placeholder
           RATE_LIMIT_HASH_SECRET=worker-smoke-test-only-secret-with-more-than-thirty-two-characters
           EOF
-          npx --yes wrangler@4.175.0 dev --local --ip 127.0.0.1 --port 8787 --log-level error >/tmp/mindspool-wrangler.log 2>&1 &
+          NODE_ENV=production npx --yes wrangler@4.175.0 dev --local --ip 127.0.0.1 --port 8787 --log-level info >/tmp/mindspool-wrangler.log 2>&1 &
           worker_pid=$!
           cleanup() {
             kill "$worker_pid" 2>/dev/null || true
@@ -108,7 +110,7 @@ jobs:
           trap cleanup EXIT
           ready=0
           for attempt in $(seq 1 45); do
-            if curl --fail --silent http://127.0.0.1:8787/api/healthz >/tmp/mindspool-worker-health.json; then
+            if curl --silent --show-error -H 'CF-Connecting-IP: 127.0.0.1' -o /tmp/mindspool-worker-health.json -w '%{http_code}' http://127.0.0.1:8787/api/healthz | grep -qx '200'; then
               ready=1
               break
             fi
@@ -123,7 +125,7 @@ jobs:
           curl --fail --silent --show-error -D /tmp/mindspool-worker-root.headers http://127.0.0.1:8787/ -o /tmp/mindspool-worker-root.html
           grep -qi '^content-security-policy:' /tmp/mindspool-worker-root.headers
           grep -qi '^x-content-type-options: nosniff' /tmp/mindspool-worker-root.headers
-          curl --silent --show-error -D /tmp/mindspool-worker-api.headers http://127.0.0.1:8787/api/route-that-does-not-exist -o /tmp/mindspool-worker-api.json
+          curl --silent --show-error -H 'CF-Connecting-IP: 127.0.0.1' -D /tmp/mindspool-worker-api.headers http://127.0.0.1:8787/api/route-that-does-not-exist -o /tmp/mindspool-worker-api.json
           jq -e '.code == "API_ROUTE_NOT_FOUND"' /tmp/mindspool-worker-api.json
           grep -qi '^content-security-policy:' /tmp/mindspool-worker-api.headers
           for asset in server.cjs server.cjs.map; do
