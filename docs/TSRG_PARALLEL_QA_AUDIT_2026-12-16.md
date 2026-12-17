@@ -141,6 +141,7 @@ The primary Supabase security advisor also reports leaked-password protection di
 4. Integrate the 70/15/10/5 allocator only after each pool has a defined, audited source and the allocator can underfill safely.
 5. Add an explicit response adapter from persisted snapshot items to the standard API/HomeFeed contract; prove duplicate-free, skip-free pagination while new posts, votes, blocks, moderation and membership changes occur.
 6. Evaluate `human-contribution-v1` as an explicit-intent relevance layer only after trusted capability evidence, opt-out and privacy checks exist. It must not infer happiness, hunger, health, mood or other sensitive states.
+7. Integrate the same-side/cross-side binary comment-vote cohort scorer only after the two release interlocks, immutable author-position capture, vote-time voter-position snapshots and a private server aggregate are complete. Preserve unclassified legacy comments, keep voter IDs and stances server-side, and validate the same-side downvote penalty against reasoned disagreement and brigading before assigning weights.
 
 ### P2 — measurable operation and long-run refinement
 
