@@ -451,13 +451,111 @@ export function ProfilePage() {
                   <div><span className="text-muted-foreground block text-xs uppercase mb-1">Birthday</span>{currentProfile.personalDetails.birthday}</div>
                 )}
                 {currentProfile.personalDetails?.gender && (
-                  <div><span className="text-muted-foreground block text-xs uppercase mb-1">Gender</span>{currentProfile.personalDetails.gender}</div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-muted-foreground block text-xs uppercase mb-1">Gender</span>
+                    {currentProfile.personalDetails.gender}
+                    {currentProfile.personalDetails.visibility?.gender === "only_me" && (
+                      <Badge variant="outline" className="text-[10px] uppercase">Only me</Badge>
+                    )}
+                  </div>
+                )}
+                {currentProfile.family?.relationship && (
+                  <div><span className="text-muted-foreground block text-xs uppercase mb-1">Relationship</span>{currentProfile.family.relationship}</div>
                 )}
                 {currentProfile.personalDetails?.languages && currentProfile.personalDetails.languages.length > 0 && (
                   <div><span className="text-muted-foreground block text-xs uppercase mb-1">Languages</span>{currentProfile.personalDetails.languages.join(", ")}</div>
                 )}
               </div>
             </div>
+          )}
+
+          {/* Work */}
+          {currentProfile.personalDetails?.work && currentProfile.personalDetails.work.length > 0 && (
+            <AboutSection title="Work">
+              <ul className="space-y-2 text-sm">
+                {currentProfile.personalDetails.work.map((entry, index) => (
+                  <li key={`${entry.title}-${index}`}>
+                    <span className="font-medium">{entry.title}</span>
+                    {entry.company ? <span className="text-muted-foreground"> · {entry.company}</span> : null}
+                    {entry.years ? <span className="block text-xs text-muted-foreground">{entry.years}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            </AboutSection>
+          )}
+
+          {/* Education */}
+          {currentProfile.personalDetails?.education && currentProfile.personalDetails.education.length > 0 && (
+            <AboutSection title="Education">
+              <ul className="space-y-2 text-sm">
+                {currentProfile.personalDetails.education.map((entry, index) => (
+                  <li key={`${entry.school}-${index}`}>
+                    <span className="font-medium">{entry.school}</span>
+                    {entry.year ? <span className="block text-xs text-muted-foreground">{entry.year}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            </AboutSection>
+          )}
+
+          {/* Hobbies */}
+          {((currentProfile.personalDetails?.hobbies?.length ?? 0) > 0 ||
+            (currentProfile.tags?.pets?.length ?? 0) > 0 ||
+            (currentProfile.tags?.instruments?.length ?? 0) > 0) && (
+            <AboutSection title="Hobbies">
+              <div className="space-y-3 text-sm">
+                <TagList label="Hobbies" values={currentProfile.personalDetails?.hobbies} />
+                <TagList label="Pets" values={currentProfile.tags?.pets} />
+                <TagList label="Instruments" values={currentProfile.tags?.instruments} />
+              </div>
+            </AboutSection>
+          )}
+
+          {/* Interests */}
+          {((currentProfile.personalDetails?.interests &&
+            Object.values(currentProfile.personalDetails.interests).some((values) => (values?.length ?? 0) > 0)) ||
+            (currentProfile.tags?.movies?.length ?? 0) > 0 ||
+            (currentProfile.tags?.sports?.length ?? 0) > 0) && (
+            <AboutSection title="Interests">
+              <div className="space-y-3 text-sm">
+                <TagList label="Music" values={currentProfile.personalDetails?.interests?.music} />
+                <TagList label="TV shows" values={currentProfile.personalDetails?.interests?.tvShows} />
+                <TagList label="Movies" values={currentProfile.personalDetails?.interests?.movies ?? currentProfile.tags?.movies} />
+                <TagList label="Games" values={currentProfile.personalDetails?.interests?.games} />
+                <TagList label="Sports" values={currentProfile.personalDetails?.interests?.sports ?? currentProfile.tags?.sports} />
+              </div>
+            </AboutSection>
+          )}
+
+          {/* Travel */}
+          {currentProfile.personalDetails?.places && currentProfile.personalDetails.places.length > 0 && (
+            <AboutSection title="Travel">
+              <div className="flex flex-wrap gap-2">
+                {currentProfile.personalDetails.places.map((place) => (
+                  <Badge key={place} variant="secondary">{place}</Badge>
+                ))}
+              </div>
+            </AboutSection>
+          )}
+
+          {/* Contact info */}
+          {(currentProfile.personalDetails?.phone || (currentProfile.personalDetails?.socialLinks?.length ?? 0) > 0) && (
+            <AboutSection title="Contact info">
+              <div className="space-y-2 text-sm">
+                {currentProfile.personalDetails?.phone && (
+                  <div className="flex items-center gap-2">
+                    <span className="text-muted-foreground text-xs uppercase">Phone</span>
+                    <span>{currentProfile.personalDetails.phone}</span>
+                    <Badge variant="outline" className="text-[10px] uppercase">Only me</Badge>
+                  </div>
+                )}
+                {currentProfile.personalDetails?.socialLinks?.map((link, index) => (
+                  <a key={index} href={link} target="_blank" rel="noopener noreferrer" className="block text-primary hover:underline">
+                    {link}
+                  </a>
+                ))}
+              </div>
+            </AboutSection>
           )}
 
           {/* Links */}
@@ -693,6 +791,31 @@ export function ProfilePage() {
           </div>
         </TabsContent>
       </Tabs>
+    </div>
+  );
+}
+
+/** Section wrapper shared by the About tab's profile fields. */
+function AboutSection({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="space-y-4">
+      <h3 className="font-semibold text-lg border-b pb-2">{title}</h3>
+      {children}
+    </div>
+  );
+}
+
+/** Label + badges row, hidden entirely when the list is empty. */
+function TagList({ label, values }: { label: string; values?: string[] }) {
+  if (!values || values.length === 0) return null;
+  return (
+    <div>
+      <span className="text-muted-foreground block text-xs uppercase mb-1">{label}</span>
+      <div className="flex flex-wrap gap-1.5">
+        {values.map((value) => (
+          <Badge key={value} variant="secondary">{value}</Badge>
+        ))}
+      </div>
     </div>
   );
 }

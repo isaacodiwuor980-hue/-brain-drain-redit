@@ -757,8 +757,46 @@ export interface UserProfile {
     languages?: string[];
     websiteLinks?: string[];
     socialLinks?: string[];
+    /** Work entries (Edit profile → Work). Stored in `personal_details` jsonb. */
+    work?: Array<{ title: string; company?: string; years?: string }>;
+    /** Education entries (Edit profile → Education). */
+    education?: Array<{ school: string; year?: string }>;
+    /** Free-form hobbies (Edit profile → Hobbies). */
+    hobbies?: string[];
+    /** Interests by category (Edit profile → Interests). */
+    interests?: {
+      music?: string[];
+      tvShows?: string[];
+      movies?: string[];
+      games?: string[];
+      sports?: string[];
+    };
+    /** Places travelled / want to visit (Edit profile → Travel). */
+    places?: string[];
+    /**
+     * Per-field audience. MindSpool has no friends graph, so the only honest
+     * values are public and only-me. Enforced on this app's profile surfaces;
+     * there is no public profile API to enforce it server-side yet.
+     */
+    visibility?: Partial<
+      Record<
+        | "location"
+        | "birthday"
+        | "gender"
+        | "phone"
+        | "relationship"
+        | "work"
+        | "education"
+        | "hobbies"
+        | "interests"
+        | "places",
+        "public" | "only_me"
+      >
+    >;
   };
   family?: {
+    /** Relationship status line, e.g. "In an open relationship". */
+    relationship?: string;
     spouse?: string;
     parents?: string[];
     children?: string[];

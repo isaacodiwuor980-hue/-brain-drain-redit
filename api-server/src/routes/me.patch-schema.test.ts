@@ -38,9 +38,32 @@ describe("PATCH /api/me/profile schema", () => {
     expect(ProfilePatchSchema.safeParse({ personalDetails: { phone: "123" } }).success).toBe(false);
   });
 
+  it("accepts the Phase 3 edit-profile sections", () => {
+    const parsed = ProfilePatchSchema.safeParse({
+      personalDetails: {
+        work: [{ title: "Engineer", company: "Acme", years: "2024" }],
+        education: [{ school: "University", year: "2023" }],
+        hobbies: ["chess"],
+        places: ["Nairobi"],
+        interests: { music: ["Benga"], sports: ["Athletics"] },
+        visibility: { phone: "only_me", work: "public" },
+      },
+      family: { relationship: "Single" },
+    });
+    expect(parsed.success).toBe(true);
+  });
+
   it("still rejects unknown personal detail keys", () => {
-    const parsed = ProfilePatchSchema.safeParse({ personalDetails: { hobbies: ["chess"] } });
-    expect(parsed.success).toBe(false);
+    expect(ProfilePatchSchema.safeParse({ personalDetails: { nickname: "Izzy" } }).success).toBe(
+      false,
+    );
+    expect(
+      ProfilePatchSchema.safeParse({ personalDetails: { work: [{ title: "Dev", salary: "1" }] } })
+        .success,
+    ).toBe(false);
+    expect(
+      ProfilePatchSchema.safeParse({ personalDetails: { visibility: { aura: "public" } } }).success,
+    ).toBe(false);
   });
 
   it("still rejects fields outside the profile contract", () => {

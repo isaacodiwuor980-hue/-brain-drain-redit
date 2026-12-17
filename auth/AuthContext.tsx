@@ -20,6 +20,7 @@ import {
   type SignupPersonalFields,
 } from "@/lib/pending-signup";
 import { fullName, normalizeEmail, normalizePhone } from "@/lib/signup-validation";
+import { buildProfilePatch, isEmptyProfilePatch } from "@/lib/profile-patch";
 
 interface AuthContextType {
   user: AppUser | null;
@@ -404,9 +405,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const updateProfileData = async (data: Partial<UserProfile>) => {
     if (!user || !profile) throw new Error("Your profile is not available yet. Please try again.");
+    // Single choke point: callers may hand us a whole profile document, but only
+    // fields the API accepts are sent. The strict PATCH schema was rejecting
+    // `id`, `followerCount`, `bookmarkedPostIds`, etc., which silently broke
+    // profile edits for signed-in accounts.
+    const patch = buildProfilePatch(data);
+    if (isEmptyProfilePatch(patch)) throw new Error("No profile changes to save.");
     const generation = authGenerationRef.current;
     const stillCurrent = () => providerMountedRef.current && authGenerationRef.current === generation;
-    let updatedProfile = { ...profile, ...data };
+    let updatedProfile = { ...profile, ...patch };
     try {
       if (isGuestUser(user)) {
         await idb.putStrict("profile", { ...updatedProfile, id: GUEST_PROFILE_ID });
@@ -418,7 +425,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const response = await api.request<{ profile: UserProfile }>("/api/me/profile", {
           method: "PATCH",
           headers: { Authorization: `Bearer ${session.access_token}` },
-          json: data,
+          json: patch,
           timeoutMs: 10_000,
         });
         if (!stillCurrent() || supabaseAuth.getCurrentSession()?.user.id !== user.uid) {

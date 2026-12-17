@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Edit-profile accordion + profile write hardening — 2026-12-17
+- Rebuilt the Edit profile dialog as a single upload-style accordion (Intro, Category, Personal details, Contact info, Work, Education, Hobbies, Interests, Travel, Communities, Badges) matching the reference flow's information architecture in MindSpool's own styling.
+- Added `lib/profile-patch.ts`, the one sanitiser between any caller and `PATCH /api/me/profile`: it strips local-only fields (`id`, follower counts, `bookmarkedPostIds`), drops empty strings and non-HTTPS URLs, clamps list lengths and empties, and refuses to send an empty patch. `AuthContext.updateProfileData` now routes every write through it, so the strict server schema can no longer 400 a save.
+- `ProfilePatchSchema` grew the accordion's fields — `work`, `education`, `hobbies`, `places`, `interests`, per-field `visibility` and `family.relationship` — all inside the existing `personal_details`/`family` jsonb. No migration, no new columns. Unknown keys still fail.
+- Per-field audiences are limited to `public` and `only me`: MindSpool has no friends graph, so a "friends" audience would be a promise the app cannot keep. The constraint is enforced on this app's own surfaces, not by a server-side visibility engine — stated plainly rather than overclaimed.
+- The old tabs advertised two things that were purely cosmetic (a timezone `<Select>` with no handler and "Open to Work"/"Hire Me" switches with no state). Both were removed instead of being made to look persisted.
+- Profile **About**: now shows work, education, hobbies (including pets and instruments), interests, places travelled, contact info (phone marked "Only me"), relationship status and the gender audience badge.
+- Draft validation runs before the save request, so an empty display name or a malformed link becomes a field-level message instead of a silent failure. `onSave` is awaited and failures surface as an error toast — no false success.
+- Tests: `lib/profile-patch.test.ts` (key-for-key parity with the server schema), two new `me.patch-schema.test.ts` cases, plus render and interaction tests for the accordion. Suite is 341 files / 1650 tests.
+
 ### Saved screen + bookmark persistence fix — 2026-12-17
 - Added `/saved`: **Saved items** and **Collections** tabs, an All-types filter, and Today / Past Week / Past Month / Earlier grouping with per-row overflow (add to collection, copy link, remove). Reachable from the desktop sidebar and the mobile More sheet.
 - Fixed a real defect: the bookmark button used to PATCH the entire profile document, which the strict `/api/me/profile` schema rejects, so signed-in saves always failed and were never returned by the server. Saves now live in a dedicated `saved_posts` IndexedDB store (DB v22) through one store module (`hooks/use-saved-posts.ts`), shared by every `PostCard` and the Saved page.

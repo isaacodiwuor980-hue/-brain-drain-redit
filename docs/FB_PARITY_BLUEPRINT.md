@@ -1,6 +1,7 @@
 # Facebook-Parity Blueprint — Auth, Saved, Edit Profile, Circles
 
-**Status:** Phases 1–2 implemented (auth/startup, Saved). Phases 3–4 planned below.
+**Status:** Phases 1–3 implemented (auth/startup, Saved, Edit profile). Phase 4
+(Circles) planned below.
 **Author:** engineering review, 2026-12-17
 **Scope source:** 25 phone screenshots supplied by the product owner (11 account-creation, 14 group/profile/saved).
 **Explicitly out of scope:** the "Google Play services isn't allowed to use mobile data" device-permission toast (owner instruction: ignore device-info screenshots).
@@ -257,12 +258,18 @@ hook, fix §4.2, delete or adopt §4.3. Files: `App.tsx`, `pages/SavedPage.tsx`,
 `hooks/use-saved-posts.ts`, `feed/PostCard.tsx`, `lib/db.ts` (migration of the dead
 store), tests.
 
-**Phase 3 — Edit profile.** Convert `EditProfileModal` tabs into the accordion IA;
-add Categories/Personal details/Links/Work/Education/Hobbies/Interests/Contact info/
-Badges; per-field audience chips for fields we can actually enforce; row-with-pencil
-editing dialogs; single Save. Persist through the existing jsonb objects; extend
-`ProfilePatchSchema` accordingly. Files: `profile/EditProfileModal.tsx`,
-`pages/ProfilePage.tsx`, `lib/types.ts`, `api-server/src/routes/me.ts`, tests.
+**Phase 3 — Edit profile (implemented).** `EditProfileModal` is now one accordion
+(Intro, Category, Personal details, Contact info, Work, Education, Hobbies, Interests,
+Travel, Communities, Badges) with per-field audience selects, repeatable work/education
+rows and a single awaited Save. Two fields that were cosmetic (timezone select,
+"Open to Work"/"Hire Me" switches) were removed rather than faked. Writes go through
+`lib/profile-patch.ts`, which sanitises any patch to exactly the keys `ProfilePatchSchema`
+accepts; the schema gained `work`, `education`, `hobbies`, `places`, `interests`,
+`personalDetails.visibility` and `family.relationship` — jsonb only, no DDL. Audience
+vocabulary is `public | only me` because there is no friends graph; that constraint is
+enforced on our surfaces and is *not* a server-side visibility engine. Files:
+`profile/EditProfileModal.tsx`, `lib/profile-patch.ts`, `pages/ProfilePage.tsx`,
+`lib/types.ts`, `auth/AuthContext.tsx`, `api-server/src/routes/me.ts`, tests.
 
 **Phase 4 — Circles.** Restructure `CircleRootAdmin` into FB IA: Group info (public/
 visible explanations, description, members, settings row, rules), Group settings
