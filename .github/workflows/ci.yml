@@ -77,6 +77,126 @@ jobs:
         run: |
           npx esbuild netlify/functions/api.mts --bundle --platform=node --target=node22 --format=esm --external:express --outfile=/tmp/mindspool-netlify-api.mjs
           node --check /tmp/mindspool-netlify-api.mjs
+      - name: Bundle and validate Cloudflare Worker (dry-run only)
+        if: steps.build.outcome == 'success'
+        env:
+          VITE_API_BASE_URL: ""
+          VITE_SUPABASE_URL: https://supabase.example.invalid
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
+          VITE_LOCAL_ONLY: "false"
+        run: |
+          node scripts/prepare-cloudflare-assets.mjs
+          npx --yes wrangler@4.175.0 deploy --dry-run
+      - name: Local Cloudflare Worker runtime smoke test (no deployment)
+        if: steps.build.outcome == 'success'
+        shell: bash
+        env:
+          NODE_ENV: production
+        run: |
+          set -euo pipefail
+          cat > .dev.vars <<'EOF'
+          SUPABASE_URL=https://project.supabase.co
+          SUPABASE_SERVICE_ROLE_KEY=fixture-service-role-key-not-valid
+          SUPABASE_PUBLISHABLE_KEY=sb_publishable_worker_smoke_placeholder
+          RATE_LIMIT_HASH_SECRET=worker-smoke-test-only-secret-with-more-than-thirty-two-characters
+          RATE_LIMIT_MAX=1
+          CORS_ORIGIN=https://mindspool-smoke.example
+          EOF
+          NODE_ENV=production npx --yes wrangler@4.175.0 dev --local --ip 127.0.0.1 --port 8787 --log-level info >/tmp/mindspool-wrangler.log 2>&1 &
+          worker_pid=$!
+          cleanup() {
+            kill "$worker_pid" 2>/dev/null || true
+            wait "$worker_pid" 2>/dev/null || true
+            rm -f .dev.vars
+          }
+          trap cleanup EXIT
+          ready=0
+          for attempt in $(seq 1 45); do
+            if curl --silent --show-error -H 'CF-Connecting-IP: 127.0.0.1' -D /tmp/mindspool-worker-health.headers -o /tmp/mindspool-worker-health.json -w '%{http_code}' http://127.0.0.1:8787/api/healthz | grep -qx '200'; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "::error::Cloudflare Worker did not serve /api/healthz."
+            cat /tmp/mindspool-wrangler.log
+            exit 1
+          fi
+          jq -e '.status == "ok"' /tmp/mindspool-worker-health.json
+          grep -Eqi '^x-request-id: [a-f0-9-]{36}' /tmp/mindspool-worker-health.headers
+          curl --fail --silent --show-error -D /tmp/mindspool-worker-root.headers http://127.0.0.1:8787/ -o /tmp/mindspool-worker-root.html
+          grep -qi '^content-security-policy:' /tmp/mindspool-worker-root.headers
+          grep -qi '^x-content-type-options: nosniff' /tmp/mindspool-worker-root.headers
+          allowed_preflight_status=$(curl --silent --show-error -X OPTIONS \
+            -H 'Origin: https://mindspool-smoke.example' \
+            -H 'Access-Control-Request-Method: POST' \
+            -H 'Access-Control-Request-Headers: authorization,content-type' \
+            -D /tmp/mindspool-worker-cors-allowed.headers \
+            -o /tmp/mindspool-worker-cors-allowed.body \
+            -w '%{http_code}' http://127.0.0.1:8787/api/__worker-smoke__/preflight)
+          test "$allowed_preflight_status" = "204"
+          grep -qi '^access-control-allow-origin: https://mindspool-smoke.example' /tmp/mindspool-worker-cors-allowed.headers
+          denied_preflight_status=$(curl --silent --show-error -X OPTIONS \
+            -H 'Origin: https://denied-smoke.example' \
+            -H 'Access-Control-Request-Method: POST' \
+            -H 'Access-Control-Request-Headers: authorization,content-type' \
+            -D /tmp/mindspool-worker-cors-denied.headers \
+            -o /tmp/mindspool-worker-cors-denied.body \
+            -w '%{http_code}' http://127.0.0.1:8787/api/__worker-smoke__/preflight)
+          if grep -qi '^access-control-allow-origin:' /tmp/mindspool-worker-cors-denied.headers; then
+            echo "::error::The Worker allowed a CORS origin outside CORS_ORIGIN."
+            exit 1
+          fi
+          post_body_status=$(curl --silent --show-error -X POST \
+            -H 'CF-Connecting-IP: 127.0.0.1' \
+            -H 'Content-Type: application/json' \
+            --data '{"workerSmoke":true}' \
+            -D /tmp/mindspool-worker-post.headers \
+            -o /tmp/mindspool-worker-post.json \
+            -w '%{http_code}' http://127.0.0.1:8787/api/__worker-smoke__/body)
+          test "$post_body_status" = "404"
+          jq -e '.code == "API_ROUTE_NOT_FOUND"' /tmp/mindspool-worker-post.json
+          malformed_body_status=$(curl --silent --show-error -X POST \
+            -H 'CF-Connecting-IP: 127.0.0.1' \
+            -H 'Content-Type: application/json' \
+            --data '{' \
+            -D /tmp/mindspool-worker-malformed.headers \
+            -o /tmp/mindspool-worker-malformed.json \
+            -w '%{http_code}' http://127.0.0.1:8787/api/__worker-smoke__/body)
+          test "$malformed_body_status" = "400"
+          jq -e '.error == "Malformed JSON body."' /tmp/mindspool-worker-malformed.json
+          curl --silent --show-error -H 'CF-Connecting-IP: 127.0.0.1' -D /tmp/mindspool-worker-api.headers http://127.0.0.1:8787/api/route-that-does-not-exist -o /tmp/mindspool-worker-api.json
+          jq -e '.code == "API_ROUTE_NOT_FOUND"' /tmp/mindspool-worker-api.json
+          grep -qi '^content-security-policy:' /tmp/mindspool-worker-api.headers
+          # Exercise the actual SQLite-backed Durable Object counter, not only a mocked store.
+          for attempt in $(seq 1 6); do
+            status=$(curl --silent --show-error \
+              -H 'CF-Connecting-IP: 198.51.100.222' \
+              -D /tmp/mindspool-worker-rate-limit.headers \
+              -o /tmp/mindspool-worker-rate-limit.json \
+              -w '%{http_code}' http://127.0.0.1:8787/api/__worker-smoke__/rate-limit)
+            if [ "$attempt" -le 5 ]; then
+              test "$status" = "404"
+              jq -e '.code == "API_ROUTE_NOT_FOUND"' /tmp/mindspool-worker-rate-limit.json
+            else
+              test "$status" = "429"
+              jq -e '.error == "Too many requests, please try again later."' /tmp/mindspool-worker-rate-limit.json
+              grep -qi '^x-ratelimit-limit: 5' /tmp/mindspool-worker-rate-limit.headers
+            fi
+          done
+          for asset in server.cjs server.cjs.map; do
+            status=$(curl --silent --show-error -o /tmp/mindspool-worker-private-asset.body -w '%{http_code}' "http://127.0.0.1:8787/$asset")
+            if [ "$status" -ne 200 ] && [ "$status" -ne 404 ]; then
+              echo "::error::Unexpected status $status for excluded asset $asset."
+              exit 1
+            fi
+            if [ "$status" -eq 200 ] && ! grep -qi '<!doctype html' /tmp/mindspool-worker-private-asset.body; then
+              echo "::error::Private Node bundle or source map was exposed at /$asset."
+              exit 1
+            fi
+          done
+          echo "Cloudflare Worker local runtime smoke test passed. No deployment occurred."
       - name: Upload Netlify publish artifact
         if: steps.netlify_function.outcome == 'success'
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5

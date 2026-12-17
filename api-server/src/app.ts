@@ -1,12 +1,37 @@
 import express, { type Express } from "express";
 import cors from "cors";
-import pinoHttp from "pino-http";
+import { createRequire } from "node:module";
+import type {} from "pino-http";
 import router from "./routes/index";
 import { logger } from "./lib/logger";
 import { config } from "./lib/config";
 import { createRateLimiter } from "./lib/rate-limit";
 
 const app: Express = express();
+const isCloudflareWorker = process.env.WORKER_RUNTIME === "cloudflare";
+
+function loadPinoHttpMiddleware(): typeof import("pino-http").default | null {
+  if (isCloudflareWorker) return null;
+
+  const runtimeRequire = createRequire(`${process.cwd()}/package.json`);
+  const loaded: unknown = runtimeRequire("pino-http");
+
+  if (typeof loaded === "function") {
+    return loaded as typeof import("pino-http").default;
+  }
+  if (
+    loaded &&
+    typeof loaded === "object" &&
+    "default" in loaded &&
+    typeof loaded.default === "function"
+  ) {
+    return loaded.default as typeof import("pino-http").default;
+  }
+
+  throw new Error("pino-http did not export a middleware factory.");
+}
+
+const pinoHttpMiddleware = loadPinoHttpMiddleware();
 
 // S-1 fix: configure `trust proxy` so req.ip reflects the real client IP
 // (validated from X-Forwarded-For) instead of the proxy's IP. This is what
@@ -49,34 +74,72 @@ app.use((_req, res, next) => {
   next();
 });
 
-app.use(
-  pinoHttp({
-    logger,
-    // PERF (20k-user scale): health probes are executed every few seconds by
-    // the load balancer, and a 200 on /api/healthz carries no diagnostic
-    // value. Logging them flooded stdout — and synchronous log writes are a
-    // top cause of event-loop stalls under load. Drop successful probes and
-    // keep failures (they matter for alerting).
-    autoLogging: {
-      ignore: (req) =>
-        (req.url?.startsWith("/api/healthz") || req.url?.startsWith("/api/ready")) === true,
-    },
-    serializers: {
-      req(req) {
-        return {
-          id: req.id,
-          method: req.method,
-          url: req.url?.split("?")[0],
-        };
+if (pinoHttpMiddleware) {
+  app.use(
+    pinoHttpMiddleware({
+      logger,
+      // PERF (20k-user scale): health probes are executed every few seconds by
+      // the load balancer, and a 200 on /api/healthz carries no diagnostic
+      // value. Logging them flooded stdout — and synchronous log writes are a
+      // top cause of event-loop stalls under load. Drop successful probes and
+      // keep failures (they matter for alerting).
+      autoLogging: {
+        ignore: (req) =>
+          (req.url?.startsWith("/api/healthz") || req.url?.startsWith("/api/ready")) === true,
       },
-      res(res) {
-        return {
-          statusCode: res.statusCode,
-        };
+      serializers: {
+        req(req) {
+          return {
+            id: req.id,
+            method: req.method,
+            url: req.url?.split("?")[0],
+          };
+        },
+        res(res) {
+          return {
+            statusCode: res.statusCode,
+          };
+        },
       },
-    },
-  }),
-);
+    }),
+  );
+} else {
+  // pino-http reads pino.symbols from its Node export at module evaluation.
+  // Cloudflare resolves Pino to its browser-compatible export, which does not
+  // expose those internals. Preserve the request logging contract without
+  // loading pino-http in the Worker runtime.
+  app.use((req, res, next) => {
+    const requestId = globalThis.crypto.randomUUID();
+    const requestLogger = logger.child({ requestId });
+
+    req.id = requestId;
+    req.log = requestLogger;
+    res.setHeader("X-Request-Id", requestId);
+
+    const startedAt = Date.now();
+    res.once("finish", () => {
+      if (req.path === "/api/healthz" || req.path === "/api/ready") return;
+
+      const fields = {
+        requestId,
+        method: req.method,
+        url: req.path,
+        statusCode: res.statusCode,
+        responseTimeMs: Date.now() - startedAt,
+      };
+
+      if (res.statusCode >= 500) {
+        requestLogger.error(fields, "API request failed");
+      } else if (res.statusCode >= 400) {
+        requestLogger.warn(fields, "API request completed");
+      } else {
+        requestLogger.info(fields, "API request completed");
+      }
+    });
+
+    next();
+  });
+}
 
 const allowedOrigins = config.corsOrigins;
 
