@@ -2,7 +2,7 @@
 
 ## Target architecture
 
-MindSpool uses Cloudflare Workers for the API runtime and Workers Static Assets for the existing React/Vite build. The Worker adapts the existing Express application through Cloudflare's `httpServerHandler`; the existing Node server entrypoint is deliberately not imported.
+MindSpool uses Cloudflare Workers for the API runtime and Workers Static Assets for the existing React/Vite build. The Worker registers the existing Express application on Cloudflare's Node HTTP server compatibility layer and dispatches each API `Request` through `handleAsNodeRequest(port, request)`. The existing Node server entrypoint is deliberately not imported; `httpServerHandler` is not used as an ordinary request function.
 
 Supabase remains the only application backend and system of record:
 - Supabase Auth remains the identity provider.
@@ -23,6 +23,12 @@ Cloudflare Durable Objects are used only for operational rate-limit counters. Th
 7. **Release gates:** every Worker variable for shared feed, moderation, weighted agreement, following, messaging, communities, mentorship, and live TSRG is explicitly set to `false`.
 
 The Node server's Vite middleware, filesystem static server, Node Sentry bootstrap, and Netlify adapter are not part of the Worker entrypoint.
+
+## API authentication and upload boundaries
+
+The existing API contract uses **Supabase access tokens in the Bearer authorization header**. The Worker forwards the authorization header to Express, where the API verifies the token with Supabase Auth and checks the project issuer, authenticated role, audience, and subject. Do not treat a Cloudflare Access identity, client-supplied user ID, cookie, or Worker request header as a substitute for this verification. The API does not introduce a separate Cloudflare cookie-session mechanism.
+
+Binary profile and Story uploads use Express raw-body parsing and existing server-side Supabase Storage operations. The server derives object ownership from the verified Supabase Auth UUID; the browser never receives the service-role key. Story media remains private and is signed through the existing application flow. A local fixture smoke test cannot prove real-account ownership or storage authorization, so those must be exercised with two real test accounts before traffic cutover.
 
 ## Required build-time browser settings
 
@@ -56,7 +62,7 @@ For local testing, create an untracked `.dev.vars` file with the required secret
 - `npm run cloudflare:dev` starts Wrangler's local Worker runtime after building. Its launcher forces the Worker bundle into production mode even in local simulation, so production-only authorization and fail-closed rate-limit behavior are exercised. It requires valid build-time Supabase browser settings and local Worker secrets.
 - `npm run cloudflare:deploy` is the explicit deployment command. It is included for a later owner-approved release; it has not been run as part of this migration work.
 
-Use Node.js 22.19.0 or later for the pinned Wrangler CLI (4.175.0). The CI workflow runs the same static-asset preparation and Wrangler dry-run validation. It does not authenticate to Cloudflare or publish a Worker.
+Use Node.js 22.19.0 or later for the pinned Wrangler CLI (4.175.0). The CI workflow runs the same static-asset preparation and Wrangler dry-run validation, then starts a local Wrangler Worker to test health, request IDs, CORS allow/deny behavior, POST body parsing, JSON API misses, security headers, and private-bundle exclusion. These fixture-only checks do not authenticate to Cloudflare, validate real Supabase credentials, or publish a Worker.
 
 ## Cost and scaling notes
 
