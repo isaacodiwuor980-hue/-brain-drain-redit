@@ -110,7 +110,7 @@ jobs:
           trap cleanup EXIT
           ready=0
           for attempt in $(seq 1 45); do
-            if curl --silent --show-error -H 'CF-Connecting-IP: 127.0.0.1' -o /tmp/mindspool-worker-health.json -w '%{http_code}' http://127.0.0.1:8787/api/healthz | grep -qx '200'; then
+            if curl --silent --show-error -H 'CF-Connecting-IP: 127.0.0.1' -D /tmp/mindspool-worker-health.headers -o /tmp/mindspool-worker-health.json -w '%{http_code}' http://127.0.0.1:8787/api/healthz | grep -qx '200'; then
               ready=1
               break
             fi
@@ -122,6 +122,7 @@ jobs:
             exit 1
           fi
           jq -e '.status == "ok"' /tmp/mindspool-worker-health.json
+          grep -Eqi '^x-request-id: [a-f0-9-]{36}' /tmp/mindspool-worker-health.headers
           curl --fail --silent --show-error -D /tmp/mindspool-worker-root.headers http://127.0.0.1:8787/ -o /tmp/mindspool-worker-root.html
           grep -qi '^content-security-policy:' /tmp/mindspool-worker-root.headers
           grep -qi '^x-content-type-options: nosniff' /tmp/mindspool-worker-root.headers
