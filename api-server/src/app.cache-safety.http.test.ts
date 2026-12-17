@@ -2,8 +2,24 @@ import express from "express";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Server } from "node:http";
 vi.mock("./lib/config", () => ({ config: { trustProxy: "true", corsOrigins: [], bodyLimit: "256kb", rateLimit: { windowMs: 60000, max: 60 }, redis: { url: "" }, frameAncestors: ["'self'"], nodeEnv: "test" } }));
-vi.mock("./lib/logger", () => ({ logger: { error: vi.fn() } }));
-vi.mock("pino-http", () => ({ default: () => (_req: unknown, _res: unknown, next: () => void) => next() }));
+vi.mock("./lib/logger", () => {
+  const child = vi.fn();
+  const logger = {
+    child,
+    error: vi.fn(),
+    warn: vi.fn(),
+    info: vi.fn(),
+    debug: vi.fn(),
+    trace: vi.fn(),
+    fatal: vi.fn(),
+    silent: vi.fn(),
+    level: "info",
+    levelVal: 30,
+    isLevelEnabled: vi.fn(() => true),
+  };
+  child.mockReturnValue(logger);
+  return { logger };
+});
 vi.mock("./routes/index", async () => {
   const { Router } = await import("express");
   const router = Router(); router.get("/feed", (_req, res) => res.json({ posts: [] }));
