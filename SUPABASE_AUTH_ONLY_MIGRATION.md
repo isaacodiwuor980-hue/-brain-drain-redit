@@ -14,21 +14,21 @@
 
 ## Environment
 
-Browser build variables:
-- `VITE_SUPABASE_URL`
-- `VITE_SUPABASE_PUBLISHABLE_KEY`
-- `VITE_API_BASE_URL` for the separate Express API origin (required for a Netlify static deployment)
-- `VITE_LOCAL_ONLY=false`
+Browser build variables for the single Netlify site:
+- VITE_SUPABASE_URL
+- VITE_SUPABASE_PUBLISHABLE_KEY
+- VITE_LOCAL_ONLY=false
+- BASE_PATH=/
+- VITE_API_BASE_URL left empty or unset: the browser calls the same-origin Netlify Function at /api.
 
-API host variables:
-- `SUPABASE_URL`
-- `SUPABASE_PUBLISHABLE_KEY`
-- `SUPABASE_SERVICE_ROLE_KEY` (server-only)
-- `REDIS_URL`
-- `CORS_ORIGIN`
-- `NODE_ENV=production`
+Function runtime variables (Functions scope, never VITE variables):
+- SUPABASE_URL
+- SUPABASE_PUBLISHABLE_KEY
+- SUPABASE_SERVICE_ROLE_KEY (server-only)
+- REDIS_URL (required for production distributed rate limits)
+- CORS_ORIGIN only when an explicitly approved cross-origin caller is needed.
 
-Never expose the service-role key, DB URL, Redis credentials or scheduler secrets through any VITE variable.
+The Netlify Function reads an explicit allowlist of runtime values before importing the existing Express API. Keep service-role, Redis and other server secrets out of browser build variables, source code, Git history and client artifacts. The current Netlify site has no configured site/team variables and has not been verified through a deploy preview; see NETLIFY_DEPLOYMENT.md.
 
 ## Supabase Auth setup
 

@@ -32,7 +32,10 @@ function resolveHttpsOrigin(value, variableName) {
 
 function resolveApiOrigin(env) {
   if (isTrue(env.VITE_LOCAL_ONLY)) return null;
-  return resolveHttpsOrigin(env.VITE_API_BASE_URL, "VITE_API_BASE_URL");
+  const configured = String(env.VITE_API_BASE_URL ?? "").trim();
+  // Empty means this Netlify origin serves /api through a Function.
+  if (!configured) return null;
+  return resolveHttpsOrigin(configured, "VITE_API_BASE_URL");
 }
 
 function resolveSupabaseAuthOrigin(env, localOnly) {
@@ -125,15 +128,6 @@ export async function prepareNetlifySite({
   await access(publishedIndex);
 
   await writeFile(path.join(publishDir, "_headers"), securityHeaders(apiOrigin, supabaseAuthOrigin), "utf8");
-  await writeFile(
-    path.join(publishDir, "api-not-hosted.json"),
-    JSON.stringify({
-      error: "This Netlify site serves the web application only. The API must be hosted separately.",
-      code: "API_BACKEND_NOT_HOSTED",
-    }),
-    "utf8",
-  );
-
   // Defence in depth: never allow a server bundle or source map into the public directory.
   const verify = async (directory) => {
     for (const entry of await readdir(directory, { withFileTypes: true })) {
@@ -147,7 +141,8 @@ export async function prepareNetlifySite({
   };
   await verify(publishDir);
 
-  return { publishDir, apiOrigin, supabaseAuthOrigin, localOnly };
+  const apiMode = localOnly ? "local-only" : apiOrigin ? "external API" : "same-origin API";
+  return { publishDir, apiOrigin, supabaseAuthOrigin, localOnly, apiMode };
 }
 
 const invokedPath = process.argv[1] ? path.resolve(process.argv[1]) : "";
@@ -155,7 +150,7 @@ if (invokedPath === fileURLToPath(import.meta.url)) {
   try {
     const result = await prepareNetlifySite();
     process.stdout.write(
-      `Prepared safe Netlify publish directory: ${result.publishDir} (mode: ${result.localOnly ? "local-only" : "external API"})\n`,
+      `Prepared safe Netlify publish directory: ${result.publishDir} (mode: ${result.apiMode})\n`,
     );
   } catch (error) {
     process.stderr.write(`Netlify publish preparation failed: ${error instanceof Error ? error.message : "unknown error"}\n`);

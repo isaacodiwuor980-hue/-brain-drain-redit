@@ -36,8 +36,13 @@ app.use((_req, res, next) => {
   if (!res.hasHeader("Content-Security-Policy")) {
     res.setHeader("Content-Security-Policy", `frame-ancestors ${config.frameAncestors.join(" ")};`);
   }
-  if (config.nodeEnv === "production") res.setHeader("X-Frame-Options", "SAMEORIGIN");
-  else res.removeHeader("X-Frame-Options");
+  if (config.nodeEnv === "production") {
+    res.setHeader("X-Frame-Options", "SAMEORIGIN");
+    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  } else {
+    res.removeHeader("X-Frame-Options");
+    res.removeHeader("Strict-Transport-Security");
+  }
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader("X-DNS-Prefetch-Control", "off");
   res.removeHeader("X-Powered-By");
@@ -300,6 +305,13 @@ app.delete("/api/v1/skills/:id", authLimiter);
 app.post("/api/me/profile-image/:kind", mediaUploadLimiter);
 app.post("/api/stories/media", mediaUploadLimiter);
 app.use("/api", router);
+
+// API misses are JSON. An unknown /api path must never fall through to a
+// static SPA document or Express's default HTML 404 page.
+app.use("/api", (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.status(404).json({ error: "API route not found", code: "API_ROUTE_NOT_FOUND" });
+});
 
 // Centralized error handler (body size limits, CORS rejections, etc.).
 app.use(
