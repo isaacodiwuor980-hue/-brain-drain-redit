@@ -1,0 +1,67 @@
+# Cloudflare Workers runtime
+
+## Target architecture
+
+MindSpool uses Cloudflare Workers for the API runtime and Workers Static Assets for the existing React/Vite build. The Worker adapts the existing Express application through Cloudflare's `httpServerHandler`; the existing Node server entrypoint is deliberately not imported.
+
+Supabase remains the only application backend and system of record:
+- Supabase Auth remains the identity provider.
+- Supabase Postgres/PostgREST remains the application database.
+- Supabase Storage remains the application media store.
+- The Supabase service-role key is available only to the Worker as a server secret.
+
+Cloudflare Durable Objects are used only for operational rate-limit counters. They do not store posts, accounts, comments, messages, stories, brains, votes, or other application records.
+
+## Runtime compatibility decisions
+
+1. **Express adapter:** `worker/index.ts` initializes Worker bindings into `process.env` before dynamically importing the validated Express app and configuration.
+2. **Trusted proxy:** the Worker replaces caller-supplied forwarding headers with the platform-provided `CF-Connecting-IP`, request host, and protocol. Express trusts exactly one proxy hop.
+3. **Rate limiting:** Node deployments continue to use their existing Redis implementation. The Worker injects an atomic, fixed-window store backed by 256 sharded SQLite Durable Objects. The store hashes the namespace and client IP before persisting a key. If the counter store fails, production rejects the request with HTTP 503; it does not downgrade to per-instance memory or Cloudflare's approximate regional limiter.
+4. **Analytics:** `ANALYTICS_DISABLE_FILE_STORAGE=true` prevents the Worker from relying on a local filesystem. The current `POST /api/events` route deliberately returns HTTP 403 and does not ingest events. This hosting change does not turn analytics collection on. Any future ingestion change needs its own consent, retention, authorization and Supabase-only storage review; the Worker must keep file fallback disabled.
+5. **Static assets:** `scripts/prepare-cloudflare-assets.mjs` writes a `.assetsignore` file so `dist/server.cjs`, CJS bundles, and source maps are never public. It also generates Workers Static Assets `_headers` rules with the existing restrictive CSP, HSTS, and cache policy.
+6. **SSR routes:** `/sitemap.xml`, `/llms.txt`, and `/data-quality` are implemented as Worker routes. React client-side routes use the SPA fallback.
+7. **Release gates:** every Worker variable for shared feed, moderation, weighted agreement, following, messaging, communities, mentorship, and live TSRG is explicitly set to `false`.
+
+The Node server's Vite middleware, filesystem static server, Node Sentry bootstrap, and Netlify adapter are not part of the Worker entrypoint.
+
+## Required build-time browser settings
+
+Set these variables in the shell before building. They are public browser configuration, not secrets:
+
+- `VITE_SUPABASE_URL`
+- `VITE_SUPABASE_PUBLISHABLE_KEY` (or the repository's supported `VITE_SUPABASE_ANON_KEY`)
+- `VITE_API_BASE_URL` must be empty so browser API calls use the same-origin `/api` Worker.
+- `VITE_LOCAL_ONLY=false`
+
+The Cloudflare asset preparation script deliberately fails if local-only mode is enabled, the Supabase browser configuration is missing, or an external API origin is configured.
+
+## Required Worker secrets
+
+Set server-only values with Wrangler secrets; never put these values in `wrangler.jsonc`, `VITE_*` variables, source files, or GitHub:
+
+- `SUPABASE_URL`
+- `SUPABASE_SERVICE_ROLE_KEY`
+- `SUPABASE_PUBLISHABLE_KEY` (or `SUPABASE_ANON_KEY`, if the environment still uses that name)
+- `RATE_LIMIT_HASH_SECRET` (generate a random value with at least 32 characters, for example `openssl rand -hex 32`; used only to HMAC client-IP rate-limit keys)
+- `STORY_CLEANUP_SECRET`, only if the scheduled/internal cleanup route is used
+- `TSRG_CURSOR_SECRET`, only when snapshot cursor functionality is separately approved and configured
+
+Operational configuration such as CORS origins, log level, body limit, and rate-limit thresholds can be added as Worker variables. The committed configuration deliberately contains no credentials.
+
+For local testing, create an untracked `.dev.vars` file with the required secret values. It is covered by the repository's environment-file ignore rule.
+
+## Commands
+
+- `npm run cloudflare:check` builds the existing application, prepares the protected static asset directory, then runs Wrangler's **dry-run** bundler. It does not deploy.
+- `npm run cloudflare:dev` starts Wrangler's local Worker runtime after building. It requires valid build-time Supabase browser settings and local Worker secrets.
+- `npm run cloudflare:deploy` is the explicit deployment command. It is included for a later owner-approved release; it has not been run as part of this migration work.
+
+Use Node.js 22.19.0 or later for the pinned Wrangler CLI (4.175.0). The CI workflow runs the same static-asset preparation and Wrangler dry-run validation. It does not authenticate to Cloudflare or publish a Worker.
+
+## Cost and scaling notes
+
+Static asset delivery is designed to use Workers Static Assets directly; only `/api/*` and the three dynamic document routes invoke the Worker. API traffic, Durable Object operations, and CPU usage must be measured against the account's current plan before a public launch. The 256-shard rate-limit layout avoids a single global counter object, but it still requires load testing with realistic IP distributions and request bursts.
+
+## Not completed by this configuration
+
+This is a repository-side runtime adapter and build validation, not a completed production migration. No Cloudflare account secrets, deployment, custom domain, DNS, traffic cutover, Supabase schema migration, feature-flag change, or release-gate change has been performed. Keep the existing Netlify configuration intact as a rollback path until an owner-approved Cloudflare preview passes API, auth, upload, browser, rate-limit, and load tests.

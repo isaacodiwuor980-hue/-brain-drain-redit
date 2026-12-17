@@ -15,6 +15,30 @@ interface Bucket {
 
 export type RateLimiter = (req: Request, res: Response, next: NextFunction) => Promise<void> | void;
 
+export type RateLimitNamespace = "read" | "write" | "auth" | "media";
+
+export interface SharedRateLimitStore {
+  consume(input: {
+    key: string;
+    namespace: RateLimitNamespace;
+    windowMs: number;
+    max: number;
+  }): Promise<{ count: number; resetAtEpochSec: number }>;
+  check(): Promise<boolean>;
+}
+
+let sharedRateLimitStore: SharedRateLimitStore | null = null;
+
+/** Inject a platform-native atomic counter backend without changing Node/Redis behavior. */
+export function configureSharedRateLimitStore(store: SharedRateLimitStore | null): void {
+  sharedRateLimitStore = store;
+}
+
+/** True when production has a configured fleet-wide counter implementation. */
+export function hasConfiguredRateLimitStore(): boolean {
+  return sharedRateLimitStore !== null || Boolean(config.redis.url);
+}
+
 export interface RedisLike {
   incr(key: string): Promise<number>;
   expire(key: string, seconds: number): Promise<number>;
@@ -224,6 +248,14 @@ async function getSharedRedisClient(redisUrl: string): Promise<IoredisClient | n
 
 /** Used by readiness probes; liveness probes deliberately do not call this. */
 export async function checkRateLimitStore(): Promise<boolean> {
+  if (sharedRateLimitStore) {
+    try {
+      return await sharedRateLimitStore.check();
+    } catch {
+      return false;
+    }
+  }
+
   const redisUrl = config.redis.url;
   if (!redisUrl) return false;
   const client = await getSharedRedisClient(redisUrl);
@@ -243,6 +275,49 @@ export async function checkRateLimitStore(): Promise<boolean> {
  */
 export function createRateLimiter(opts: RateLimitOptions): RateLimiter {
   const fallback = config.isProduction ? createUnavailableLimiter() : createInMemoryLimiter(opts);
+  const sharedStore = sharedRateLimitStore;
+
+  if (sharedStore) {
+    return async function rateLimit(req, res, next) {
+      if (isHealthCheckRequest(req)) {
+        next();
+        return;
+      }
+
+      try {
+        const result = await sharedStore.consume({
+          key: req.ip || req.socket?.remoteAddress || "unknown",
+          namespace: opts.namespace ?? "read",
+          windowMs: opts.windowMs,
+          max: opts.max,
+        });
+        if (
+          !Number.isSafeInteger(result.count) ||
+          result.count < 1 ||
+          !Number.isSafeInteger(result.resetAtEpochSec) ||
+          result.resetAtEpochSec < 1
+        ) {
+          throw new Error("Invalid shared rate-limit response");
+        }
+
+        setHeaders(
+          res,
+          opts.max,
+          Math.max(0, opts.max - result.count),
+          result.resetAtEpochSec,
+        );
+        if (result.count > opts.max) {
+          reject(res);
+          return;
+        }
+        next();
+      } catch {
+        // A production store failure must remain fail-closed (503).
+        await fallback(req, res, next);
+      }
+    };
+  }
+
   const redisUrl = config.redis.url;
   if (!redisUrl) return fallback;
 

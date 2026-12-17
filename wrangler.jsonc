@@ -1,0 +1,60 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "mindspool-cloudflare",
+  "main": "./worker/index.ts",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "enable_nodejs_http_server_modules",
+    "enable_nodejs_http_modules"
+  ],
+  "workers_dev": true,
+  "assets": {
+    "directory": "./dist/",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": [
+      "/api",
+      "/api/*",
+      "/sitemap.xml",
+      "/llms.txt",
+      "/data-quality"
+    ]
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "RATE_LIMITER",
+        "class_name": "RateLimitCounter"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "RateLimitCounter"
+      ]
+    }
+  ],
+  "vars": {
+    "NODE_ENV": "production",
+    "TRUST_PROXY": "1",
+    "CSP_FRAME_ANCESTORS": "'self'",
+    "ANALYTICS_DISABLE_FILE_STORAGE": "true",
+    "SUPABASE_POST_MODERATION_ENABLED": "false",
+    "SUPABASE_TSRG_SNAPSHOT_CANDIDATES_ENABLED": "false",
+    "SUPABASE_SHARED_POSTS_ENABLED": "false",
+    "SUPABASE_SHARED_COMMENTS_ENABLED": "false",
+    "SUPABASE_WEIGHTED_AGREEMENT_ENABLED": "false",
+    "SUPABASE_TSRG_LIVE_ENABLED": "false",
+    "SUPABASE_FOLLOWING_ENABLED": "false",
+    "SUPABASE_SHARED_STORIES_ENABLED": "false",
+    "SUPABASE_SHARED_MESSAGING_ENABLED": "false",
+    "SUPABASE_SHARED_HABITS_ENABLED": "false",
+    "SUPABASE_SHARED_COMMUNITIES_ENABLED": "false",
+    "SUPABASE_MENTORSHIP_ENABLED": "false",
+    "SUPABASE_BRAIN_COLLABORATION_ENABLED": "false",
+    "SUPABASE_BRAIN_SNAPSHOT_CAS_ENABLED": "false"
+  }
+}

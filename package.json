@@ -20,7 +20,11 @@
     "test:postgres:comment-votes": "tsx scripts/test/comment-binary-votes-postgres.ts",
     "test:postgres:tsrg-snapshots": "tsx scripts/test/tsrg-snapshot-concurrency-postgres.ts",
     "security:audit": "npm audit --audit-level=low",
-    "build:netlify": "npm run build && node scripts/prepare-netlify-site.mjs"
+    "build:netlify": "npm run build && node scripts/prepare-netlify-site.mjs",
+    "cloudflare:prepare": "node scripts/prepare-cloudflare-assets.mjs",
+    "cloudflare:check": "npm run build && npm run cloudflare:prepare && npx --yes wrangler@4.175.0 deploy --dry-run",
+    "cloudflare:dev": "npm run build && npm run cloudflare:prepare && npx --yes wrangler@4.175.0 dev",
+    "cloudflare:deploy": "npm run build && npm run cloudflare:prepare && npx --yes wrangler@4.175.0 deploy"
   },
   "dependencies": {
     "@radix-ui/react-alert-dialog": "^1.1.7",
