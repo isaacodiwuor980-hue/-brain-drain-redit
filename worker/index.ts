@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { httpServerHandler } from "cloudflare:node";
+import { handleAsNodeRequest } from "cloudflare:node";
 import { renderDataQualityPage } from "../lib/data-quality-page";
 import { createWorkerRateLimitStore } from "./rate-limit-store";
 import { createTrustedApiRequest } from "./request-security";
@@ -57,7 +57,8 @@ const WORKER_ENV_KEYS = [
   "SUPABASE_BRAIN_SNAPSHOT_CAS_ENABLED",
 ] as const;
 
-let apiHandlerPromise: Promise<(request: Request) => Response | Promise<Response>> | null = null;
+const API_SERVER_PORT = 8787;
+let apiServerPromise: Promise<void> | null = null;
 
 function safeErrorSummary(error: unknown, env: WorkerEnv): string {
   const raw = error instanceof Error
@@ -92,8 +93,8 @@ function initializeWorkerEnvironment(env: WorkerEnv): void {
   process.env.ANALYTICS_DISABLE_FILE_STORAGE = "true";
 }
 
-async function getApiHandler(env: WorkerEnv): Promise<(request: Request) => Response | Promise<Response>> {
-  if (!apiHandlerPromise) {
+async function ensureApiServer(env: WorkerEnv): Promise<void> {
+  if (!apiServerPromise) {
     const initialization = (async () => {
       initializeWorkerEnvironment(env);
 
@@ -106,21 +107,21 @@ async function getApiHandler(env: WorkerEnv): Promise<(request: Request) => Resp
 
       const { default: app } = await import("../api-server/src/app");
       const server = createServer(app);
-      server.listen(8787);
-      return httpServerHandler({ port: 8787 });
+      // In Workers this is a routing key, not a TCP listener.
+      server.listen(API_SERVER_PORT);
     })();
 
-    apiHandlerPromise = initialization.catch((error: unknown) => {
+    apiServerPromise = initialization.catch((error: unknown) => {
       console.error(
         "[mindspool-worker] Express API initialization failed:",
         safeErrorSummary(error, env),
       );
-      apiHandlerPromise = null;
+      apiServerPromise = null;
       throw error;
     });
   }
 
-  return apiHandlerPromise;
+  await apiServerPromise;
 }
 
 function getFrameAncestors(raw: unknown): string {
@@ -203,7 +204,7 @@ function sitemapResponse(origin: string, env: WorkerEnv): Response {
   ];
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${pages.map((page) => `  <url>\n    <loc>${origin}${page.loc}</loc>\n    <lastmod>${now}</lastmod>\n    <changefreq>${page.changefreq}</changefreq>\n    <priority>${page.priority}</priority>\n  </url>`).join("\n")}
+${pages.map((page) => `  <url>\\n    <loc>${origin}${page.loc}</loc>\\n    <lastmod>${now}</lastmod>\\n    <changefreq>${page.changefreq}</changefreq>\\n    <priority>${page.priority}</priority>\\n  </url>`).join("\\n")}
 </urlset>`;
   return withSecurityHeaders(
     new Response(xml, {
@@ -285,8 +286,14 @@ export default {
       if (!trustedRequest) return withSecurityHeaders(jsonUnavailable(), env);
 
       try {
-        const handler = await getApiHandler(env);
-        return withSecurityHeaders(await handler(trustedRequest), env);
+        await ensureApiServer(env);
+        // This bridge routes the Request to the Node HTTP server registered
+        // above. httpServerHandler() returns a Worker handler object and is
+        // intended for a top-level export, not to be called as a function here.
+        return withSecurityHeaders(
+          await handleAsNodeRequest(API_SERVER_PORT, trustedRequest),
+          env,
+        );
       } catch (error) {
         console.error(
           "[mindspool-worker] Express API request failed:",
