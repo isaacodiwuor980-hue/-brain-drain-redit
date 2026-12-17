@@ -171,10 +171,10 @@ jobs:
           grep -qi '^content-security-policy:' /tmp/mindspool-worker-api.headers
           # Exercise the actual SQLite-backed Durable Object counter, not only a mocked store.
           for attempt in $(seq 1 6); do
-            status=$(curl --silent --show-error \\
-              -H 'CF-Connecting-IP: 198.51.100.222' \\
-              -D /tmp/mindspool-worker-rate-limit.headers \\
-              -o /tmp/mindspool-worker-rate-limit.json \\
+            status=$(curl --silent --show-error \
+              -H 'CF-Connecting-IP: 198.51.100.222' \
+              -D /tmp/mindspool-worker-rate-limit.headers \
+              -o /tmp/mindspool-worker-rate-limit.json \
               -w '%{http_code}' http://127.0.0.1:8787/api/__worker-smoke__/rate-limit)
             if [ "$attempt" -le 5 ]; then
               test "$status" = "404"
