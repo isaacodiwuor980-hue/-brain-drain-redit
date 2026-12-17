@@ -59,6 +59,25 @@ const WORKER_ENV_KEYS = [
 
 let apiHandlerPromise: Promise<(request: Request) => Response | Promise<Response>> | null = null;
 
+function safeErrorSummary(error: unknown, env: WorkerEnv): string {
+  const raw = error instanceof Error
+    ? `${error.name}: ${error.message}`
+    : "Unknown runtime error";
+  let safe = raw;
+
+  for (const [key, value] of Object.entries(env)) {
+    if (
+      typeof value === "string" &&
+      value.length >= 4 &&
+      /(KEY|SECRET|TOKEN|PASSWORD|URL)/i.test(key)
+    ) {
+      safe = safe.split(value).join("[redacted]");
+    }
+  }
+
+  return safe.slice(0, 500);
+}
+
 function initializeWorkerEnvironment(env: WorkerEnv): void {
   for (const key of WORKER_ENV_KEYS) {
     const value = env[key];
@@ -91,6 +110,10 @@ async function getApiHandler(env: WorkerEnv): Promise<(request: Request) => Resp
     })();
 
     apiHandlerPromise = initialization.catch((error: unknown) => {
+      console.error(
+        "[mindspool-worker] Express API initialization failed:",
+        safeErrorSummary(error, env),
+      );
       apiHandlerPromise = null;
       throw error;
     });
@@ -263,7 +286,11 @@ export default {
       try {
         const handler = await getApiHandler(env);
         return withSecurityHeaders(await handler(trustedRequest), env);
-      } catch {
+      } catch (error) {
+        console.error(
+          "[mindspool-worker] Express API request failed:",
+          safeErrorSummary(error, env),
+        );
         return withSecurityHeaders(jsonUnavailable(), env);
       }
     }

@@ -1,5 +1,42 @@
 import { describe, expect, it } from "vitest";
-import { createTrustedApiRequest } from "./request-security";
+import { createTrustedApiRequest, isValidIpAddress } from "./request-security";
+
+describe("Cloudflare client IP validation", () => {
+  it("accepts IPv4, IPv6 and IPv4-mapped IPv6 addresses", () => {
+    for (const address of [
+      "203.0.113.17",
+      "0.0.0.0",
+      "255.255.255.255",
+      "::",
+      "::1",
+      "2001:db8::1",
+      "2001:db8:0:1:2:3:4:5",
+      "::ffff:192.0.2.1",
+      "2001:db8::192.0.2.1",
+    ]) {
+      expect(isValidIpAddress(address), address).toBe(true);
+    }
+  });
+
+  it("rejects malformed, ambiguous, scoped and out-of-range addresses", () => {
+    for (const address of [
+      "",
+      "not-an-ip",
+      "127.0.0.1:8080",
+      "256.0.0.1",
+      "192.168.1",
+      "01.2.3.4",
+      "2001:::1",
+      "2001:db8::1::2",
+      "1:2:3:4:5:6:7",
+      "1:2:3:4:5:6:7:8:9",
+      "fe80::1%eth0",
+      "::ffff:256.0.2.1",
+    ]) {
+      expect(isValidIpAddress(address), address).toBe(false);
+    }
+  });
+});
 
 describe("Cloudflare trusted API request headers", () => {
   it("replaces caller-supplied proxy headers and preserves the request body", async () => {
