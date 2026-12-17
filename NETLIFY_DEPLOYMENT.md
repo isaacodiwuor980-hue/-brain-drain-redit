@@ -1,6 +1,6 @@
 # Netlify deployment guide — one site, frontend and API
 
-**Status checked 17 December 2026.** The code change is being prepared in draft PR #106. The existing Netlify project is named mindspool, on the Free team, with no deployment records returned by the Netlify connection. The site- and team-level environment-variable lists were empty. Team SSO is required for all deploy contexts. No environment variables, visitor-access controls or deploys have been changed.
+**Status checked 17 December 2026 after merge.** PR #106 was merged into main as commit 44a3d49a2e5b1fa5ec949039b435c7940fb48a0d. Its exact-head CI run 50013423858 passed all six jobs. The mindspool Netlify project returned no deploy records and no active deploys. Team SSO is required for all deploy contexts; site- and team-level environment-variable lists were empty at the last inspection. The PR title and merge commit include [skip netlify]; this skips the corresponding Git-triggered build but does not pause all future builds. No deployment or Netlify setting was changed.
 
 ## Target architecture
 
@@ -88,3 +88,16 @@ Before the first deploy preview:
 9. Record the exact deploy commit, Function logs and rollback procedure.
 
 Keep all collaborative feature flags, weighted-vote activation, snapshot feed serving and live TSRG disabled until their separate schema, identity, authorization, source-provenance and fairness gates pass. No Supabase migration or data mutation is part of the Netlify code integration.
+
+## Pausing automatic builds
+
+The Netlify integration available during this audit can inspect deployments but cannot change the site's Build status. No active deploy is currently reported, but the global build-pause state has not been verified.
+
+To stop all automatic Netlify builds (including production deploys, Deploy Previews and branch deploys):
+
+1. Open the [mindspool Netlify project](https://app.netlify.com/projects/mindspool).
+2. Go to **Project configuration → Developer settings → Continuous deployment → Build settings**.
+3. Select **Configure**.
+4. Set **Build status** to **Stopped builds** and save.
+
+This is stronger than **Stop auto publishing**: stopping auto publishing still allows builds to run. Re-enable **Active builds** only when a deploy is intentionally authorized. See the [Netlify stop-builds documentation](https://docs.netlify.com/build/configure-builds/stop-or-activate-builds/).
