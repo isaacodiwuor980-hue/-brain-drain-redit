@@ -81,7 +81,12 @@ const TIER_SOURCES = new Set<string>([
 ]);
 
 function validateId(value: unknown, label: string, maxLength: number): asserts value is string {
-  if (typeof value !== "string" || !value.trim() || value.length > maxLength) {
+  if (
+    typeof value !== "string" ||
+    value.length < 1 ||
+    value.length > maxLength ||
+    !/^[A-Za-z0-9_-]+$/.test(value)
+  ) {
     throw new RangeError(`Invalid ${label}`);
   }
 }
