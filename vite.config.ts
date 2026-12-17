@@ -13,12 +13,23 @@ if (Number.isNaN(port) || port <= 0) {
 
 const basePath = process.env.BASE_PATH || "/";
 
+/**
+ * Development/preview host allowlist.
+ *
+ * The default allowlist only covers localhost and IP addresses, which 403s the
+ * hosted preview URL. `allowedHosts: true` is NOT an option: it disables the
+ * Host check entirely and re-opens DNS-rebinding reads of source files.
+ * Instead we allow the platform's preview domain (only *.e2b.app subdomains,
+ * which the platform owns) plus any extra hosts supplied explicitly through
+ * ALLOWED_DEV_HOSTS, and nothing else.
+ */
+const allowedDevHosts = [".e2b.app", ...(process.env.ALLOWED_DEV_HOSTS ?? "").split(",")]
+  .map((host) => host.trim())
+  .filter(Boolean);
+
 export default defineConfig({
   base: basePath,
-  plugins: [
-    react(),
-    tailwindcss(),
-  ],
+  plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
       "@/components": path.resolve(import.meta.dirname),
@@ -77,7 +88,9 @@ export default defineConfig({
             {
               name: "radix-shell",
               test: (id: string) =>
-                /node_modules[\\/]@radix-ui[\\/](react-(tooltip|alert-dialog|dialog|dropdown-menu|label|toast))[\\/]/.test(id),
+                /node_modules[\\/]@radix-ui[\\/](react-(tooltip|alert-dialog|dialog|dropdown-menu|label|toast))[\\/]/.test(
+                  id,
+                ),
               priority: 40,
             },
             {
@@ -108,7 +121,7 @@ export default defineConfig({
               "react-label",
               "react-toast", // Toaster is rendered eagerly in App.tsx
             ];
-            const isShell = shellPackages.some(pkg => id.includes(`/@radix-ui/${pkg}/`));
+            const isShell = shellPackages.some((pkg) => id.includes(`/@radix-ui/${pkg}/`));
             return isShell ? "radix-shell" : "radix-lazy";
           }
           // PERF: split date-fns into its own chunk so it's NOT in the
@@ -121,11 +134,7 @@ export default defineConfig({
           if (id.includes("@tanstack/")) return "tanstack";
           // PERF: wouter (router) in its own chunk — small but deduped.
           if (id.includes("/wouter/")) return "wouter";
-          if (
-            id.includes("/react/") ||
-            id.includes("/react-dom/") ||
-            id.includes("/scheduler/")
-          ) {
+          if (id.includes("/react/") || id.includes("/react-dom/") || id.includes("/scheduler/")) {
             return "react-vendor";
           }
           return undefined;
@@ -137,8 +146,10 @@ export default defineConfig({
     port,
     strictPort: true,
     host: "0.0.0.0",
-    // Keep Vite's default hostname allowlist. Do not set allowedHosts:true:
-    // DNS rebinding can otherwise expose source files to arbitrary websites.
+    // Keep hostname validation. Do not set allowedHosts:true: DNS rebinding can
+    // otherwise expose source files to arbitrary websites. See the allowlist
+    // above for the preview-domain exception.
+    allowedHosts: allowedDevHosts,
     hmr: process.env.DISABLE_HMR !== "true",
     watch: process.env.DISABLE_HMR === "true" ? null : {},
     fs: {

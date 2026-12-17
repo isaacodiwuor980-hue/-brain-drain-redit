@@ -1,0 +1,287 @@
+# Facebook-Parity Blueprint — Auth, Saved, Edit Profile, Circles
+
+**Status:** Phase 1 (auth/startup) implemented. Phases 2–4 planned below.
+**Author:** engineering review, 2026-12-17
+**Scope source:** 25 phone screenshots supplied by the product owner (11 account-creation, 14 group/profile/saved).
+**Explicitly out of scope:** the "Google Play services isn't allowed to use mobile data" device-permission toast (owner instruction: ignore device-info screenshots).
+
+---
+
+## 0. The one constraint that shapes everything
+
+`api-server/src/lib/content-release-gates.ts` hard-freezes `sharedCircles: false`,
+`sharedPosts: false`, `sharedComments: false`, `following: false`, and nine other
+surfaces. The comment above it is unambiguous: *"Environment variables and database
+flags cannot override these approvals."* `README.md` additionally records that primary
+and staging schemas differ materially (52 vs 73 tables) and that all 27 database flags
+are disabled on both projects.
+
+**Consequence:** every feature below must work with (a) local IndexedDB data,
+(b) the existing `/api/me/*` and feed contracts, and (c) visibly disabled/degraded
+states where a gate is closed. Nothing here may depend on a new migration being
+applied to primary. That rules out "add tables and turn it on" as an approach.
+
+---
+
+## 1. Method
+
+For each screenshot surface:
+
+1. **Locate** the equivalent surface in this repo with `file:line` evidence.
+2. **Compare** the data model (what the screen reads/writes) before the pixels.
+3. **Classify** each gap as `reuse`, `extend`, `additive-new`, or `do-not-build`.
+4. **Name the non-duplication rule** so the next engineer cannot accidentally create
+   a second store, second role system, or second save path.
+
+"FB" below means the observable behaviour in the screenshots, not private Meta
+internals. Where I infer backend shape I label it **inferred**; where I verified this
+repo I label it with a path.
+
+---
+
+## 2. Where each feature lives in Facebook, and what it implies
+
+| FB surface | FB information architecture | Backend shape (inferred, standard for this class of product) | What it means for us |
+|---|---|---|---|
+| Sign-up wizard | Separate top-level route stack: name → birthday → gender → contact → code → terms → email → contacts → friends. No app chrome; one decision per screen; "Find my account" escape hatch. | `auth.users` + a `profiles` row created immediately after the identity row, with DOB/gender as **profile** attributes (not credentials) and a phone verification challenge table. | The wizard is a *profile-bootstrap* flow, not an auth-mechanism change. Auth stays Supabase; the wizard collects profile fields and consent. |
+| Saved | `/saved`: two tabs (**Saved items**, **Collections**), type filter, time buckets (Today / Past Week / Past Month), row = thumb + title + `Type · owner` + overflow. | Bookmark table `(user_id, object_type, object_id, collection_id, created_at)` with a polymorphic object reference; collections are named, ownable, shareable. | We already have `Board` + `Pin` (collections) and `profile.bookmarkedPostIds` (flat save). Two mechanisms, one of them broken (§4.2). Consolidate, don't add a third. |
+| Edit profile | One long accordion: Intro, Category, Personal details, Links, Communities, Offers, Work, Education, Hobbies, Interests, Travel, Contact info, Badges. Each row: icon, value, pencil. Per-field audience chip (`Public`, `Only me`) and verification chip (`Pending confirmation`). | Single profile document with per-field visibility metadata; contact points are first-class verified records, not strings. | We have tabs, not accordion; no per-field audience; no work/education/hobbies; contact info is absent. All extendable through existing `jsonb` columns — no DDL (§5). |
+| Group info | Public/Visible badges with plain-language explanations, description with "See more", row list (Members, Notifications, Events, Photos, History, Settings, Activity log, Change cover photo, Group status), then admin-authored rules. | Group record + membership + settings doc + rules ordered list. | Our `Community` type already carries most of this; it has no rules list and no member-facing "group info" screen separate from the feed. |
+| Group settings | Sections: Basic Info (name, description, cover, colour, tags, privacy, hide), Membership (badges), Manage discussion (anonymous posts, post approval ×2, approve edits, sort posts, who can create chats). | Settings document, defaults inherited from group type. | We have `CircleRootAdmin` with different IA (Active Relay, Content Config, Moderation & Rules, Charter, Member Roles, Recommendation Engine). Re-organise; do not fork a second admin sheet. |
+| Group badges | Toggle list mixing **preset roles** (Admin, Moderator) with **free-form member badges** (Socializer, Advisor, Top voice, Username, plus two lower-case custom ones). | Two distinct concepts rendered identically — a known source of admin confusion. | We have exactly one role vocabulary (steward/curator/contributor/observer, `lib/types.ts:715`). Do **not** add a parallel one; if badges are wanted they must be explicitly non-authority. |
+| Group roles | "Standard roles — have preset responsibilities that can't be customized": Admin 3, Moderator 3. The custom badges do not appear. | Roles are a closed enum with capability grants. | Confirms the model: roles = authority, badges = recognition. |
+| Tags picker | Curated taxonomy, icon per chip, hard cap 2, discovery copy, "members will be notified if you change them". | `group_tags(group_id, tag_id)` join + a static taxonomy table. | We accept free text `tags` comma-separated (`CreateCircleDialog.tsx:29,85`). Needs a curated list + cap, not a text field. |
+| Admin dashboard | "To review" counters (Reported, Pending approvals, Moderation alerts, Potential spam) with *new today* deltas; Tool shortcuts; Settings; Support. | Queue counts materialised per group; each counter links to a filtered queue. | We have no review queue. Reporting/moderation operations are gate-frozen (`postModerationOperations: false`). Build the surface; keep actions disabled with reasons. |
+| Add features | Card grid of installed features + "Other features" list with Add/Settings. | Feature flags per group with per-feature settings docs. | No equivalent. Additive, but must be inert while gates are closed. |
+| Group overflow menu | Manage your content, Manage notifications, Unfollow, Unpin, Share, Pause, Leave. | Membership-scoped actions. | We have join/leave/approve only. Extend the existing membership hook. |
+
+---
+
+## 3. Current-state inventory (verified)
+
+### 3.1 Auth / startup
+
+- `auth/AuthContext.tsx:438` `SignInScreen` — one centred card, mode toggle
+  `signin | signup`, email + password + display name, Google OAuth, guest mode,
+  forgot-password. This is the entire pre-auth surface.
+- `auth/AuthContext.tsx:335-346` — loading splash ("Warming up your brain…").
+- `auth/AuthContext.tsx:400-427` — `PasswordRecoveryScreen`.
+- `lib/supabase-auth.ts:403,414,438` — password sign-in, password sign-up,
+  Google OAuth. No phone/OTP method exists anywhere in the codebase.
+- `onboarding/OnboardingFlow.tsx:37` — post-auth 5-step machine
+  `profile → interests → personality → experts → done`, server-revision-backed.
+  **This already occupies the "tell us about yourself" moment.** Any signup wizard
+  must not duplicate it; see §6.
+
+### 3.2 Saved
+
+- Save affordance: `feed/PostCard.tsx:659-667` (icon) and `:377,690` (menu items).
+- State: `profile.bookmarkedPostIds` (`lib/types.ts:762`), written at
+  `feed/PostCard.tsx:284-296` via `updateProfile({ ...profile, bookmarkedPostIds })`.
+- Persistence path: `hooks/use-profile.ts:34` → `auth/AuthContext.tsx:298-322`
+  → `PATCH /api/me/profile` with the raw patch object.
+- API contract: `api-server/src/routes/me.ts:35-64` `ProfilePatchSchema` is
+  `.strict()` and has **no** `bookmarkedPostIds`, `id`, `followerCount`, or
+  `followingCount` key; `me.ts:66` `serializeProfile` does not return bookmarks.
+- Collections: `hooks/use-boards.ts` (`Board`, per-owner, IndexedDB-only),
+  `lib/db.ts:255-257` defines a **`bookmark_collections` store that nothing reads or
+  writes**; `lib/types.ts:909-930` defines `BookmarkCollection` / `BookmarkItem`
+  types with **zero references** outside their own declaration.
+- No `/saved` route exists (`App.tsx:307-324`).
+- Related known-bad state: `pages/HomeFeed.tsx:312` already tells the user
+  "Saved posts are hidden until their visibility can be verified."
+
+### 3.3 Edit profile
+
+- `profile/EditProfileModal.tsx:24` — modal with three tabs (`basic`, `personal`,
+  `family`), fields: picture URL, display name, bio (250), pinned details,
+  open-to-work, hire-me, category, location, timezone (cosmetic, not persisted —
+  `:177` uses `defaultValue="UTC"`), birthday, gender, languages, website links,
+  spouse, parents, children, siblings, pet/sport/movie/instrument tags.
+- `pages/ProfilePage.tsx:441-540` renders About: Personal Details, Links, Family,
+  Interests & Tags. No Hobbies/Interests/Communities/Work/Education/Contact/Badges.
+- Persisted shape: `UserProfile` (`lib/types.ts:731-766`) +
+  `profiles.personal_details|family|tags jsonb`
+  (`supabase/migrations/0001_initial_schema.sql:16-31`).
+- API accepts only the fixed key sets in `me.ts:44-63` (`.strict()` per object).
+- Discovery privacy exists only as a single `isDiscoverable` boolean
+  (`pages/SettingsPage.tsx:28-52`, `profiles.is_discoverable`).
+
+### 3.4 Circles / groups
+
+- Type: `lib/types.ts:669-717` — `Community` with `name`, `description`, `image`,
+  `coverImage`, `memberCount`, `privacy: public|restricted|private`,
+  `visibility: open|gated|sealed`, `category`, `tags: string[]`, `language`,
+  `location`, `charter{mission,scope}`, `role: steward|curator|contributor|observer`,
+  `joinStatus`, `allowMature`, `createdBy`, `localOwnerId`.
+- Admin UI: `community/CircleRootAdmin.tsx:16` — bottom sheet, six tabs, charter
+  editor, member directory, promote/demote/observe, approve join, transfer
+  stewardship. Local + shared paths interleaved.
+- Creation: `community/CreateCircleDialog.tsx:22-42` — name, description, mission,
+  scope, category, **free-text tags**, language, location, privacy, mature, icon and
+  cover as data URLs.
+- Listing/joins: `pages/CommunityPage.tsx` (843 lines) with Civilization /
+  Purpose-Based / Leaderboard tabs; `hooks/use-communities.ts` (local IndexedDB
+  mirror + shared API when `env.features.sharedCommunities`).
+- API: `api-server/src/routes/communities.ts:115-467` — list, get, members, create,
+  join, leave, approve, role patch, transfer stewardship, charter patch. All behind
+  `requireSharedCircles`, which is false.
+- No group settings doc, no rules list, no badges, no review queue, no feature
+  toggles, no tag taxonomy, no pause/unpin/unfollow semantics.
+
+---
+
+## 4. Defects found while comparing (fix before adding anything)
+
+These are observations from the code, not speculation. Each needs a confirming test
+before it is declared fixed.
+
+### 4.1 Duplicate visibility vocabularies
+`Community.privacy` (`public|restricted|private`) and `Community.visibility`
+(`open|gated|sealed`) describe the same axis; `lib/types.ts:709-715` says visibility is
+*derived* from privacy at read time. Two sources of truth for one decision. FB's model
+is one privacy value plus a separate discoverability bit. **Recommendation:** keep
+`privacy` canonical, treat `visibility` as a pure projection, and add tests asserting
+they never diverge.
+
+### 4.2 Bookmark writes are very likely failing for signed-in users
+`PostCard` sends the whole profile object (`{...profile, bookmarkedPostIds}`) to a
+`.strict()` Zod schema with no such key and several extra keys. That should produce a
+400 and the catch-all "Bookmark not saved" toast — and the user's bookmark state is
+then lost on reload because `serializeProfile` never returns it. Guest mode works
+(IndexedDB). **Action:** reproduce with a signed-in session before writing the Saved
+screen; the fix is a dedicated save path, not a widened profile patch.
+
+### 4.3 Dead save scaffolding
+`bookmark_collections` store (`lib/db.ts:257`) and `BookmarkCollection`/`BookmarkItem`
+types (`lib/types.ts:909-930`) are unused. Two competing collection models (`Board` vs
+`BookmarkCollection`) plus a flat id list is three save systems. **Action:** pick one
+(`Board`/`Pin`, already wired to PostCard) and delete or formally adopt the dead one.
+Do not ship a fourth.
+
+### 4.4 Role/badge ambiguity we would inherit
+FB itself renders Admin/Moderator toggles beside invented member badges, then shows a
+"Standard roles" screen that omits the badges. Copying the layout without separating
+authority from decoration would import the confusion. **Action:** our badge work must
+be explicitly `authority: false` and must never appear in role enforcement.
+
+### 4.5 Cosmetic fields that look persisted
+`profile/EditProfileModal.tsx:177` timezone `<Select defaultValue="UTC">` is not tied
+to state and never saved. Any accordion rebuild must either persist it or drop it —
+silently accepting input and discarding it is the worst option.
+
+---
+
+## 5. Can we add fields without database migrations?
+
+Yes, for most of it. `personal_details`, `family`, and `tags` are `jsonb`
+(`0001_initial_schema.sql:24-26`) and the API's Zod objects are `.strict()`, so adding
+`hobbies`, `interests`, `education`, `work`, `contactInfo`, and per-field audiences
+requires **only** a TypeScript + API-schema change — no DDL, no new table, no flag
+flip. That is the cheapest correct path.
+
+What genuinely needs new storage (and therefore must wait for gate approval):
+
+| Need | Would require | Verdict |
+|---|---|---|
+| Cross-device saved posts | new table or column + API + RLS | Defer; keep local with honest copy |
+| Phone verification | Supabase phone provider + SMS vendor | Defer until owner decides (§7 Q2) |
+| Circle rules ordering | new table/column | Defer; local array in a settings doc |
+| Badge assignments | new table | Defer; local-only, `authority: false` |
+| Review queue counts | new tables + moderation ops | Surface only, actions disabled |
+
+---
+
+## 6. Non-duplication rules (binding for this work)
+
+1. **One auth screen.** Edit `SignInScreen` in `auth/AuthContext.tsx`; do not create a
+   second sign-in route or a parallel auth context.
+2. **One post-auth onboarding.** `OnboardingFlow` owns `profile → interests →
+   personality → experts`. The signup wizard must collect only what onboarding does
+   not (real name, DOB, consent, optional phone) and must hand off at `done`. No
+   duplicated interest picker.
+3. **One save model.** `Board`/`Pin` is the collection model; `bookmarkedPostIds` may
+   remain as a fast flag but must have exactly one writer and one reader module.
+4. **One profile editor.** Extend `profile/EditProfileModal.tsx`. No second edit
+   surface, no separate "hobbies page".
+5. **One role vocabulary.** `steward | curator | contributor | observer`. Badges are
+   decoration with `authority: false`.
+6. **One circle admin.** Extend `community/CircleRootAdmin.tsx` under the FB IA; do not
+   add a second admin sheet for settings.
+7. **Gates stay closed.** No change to `content-release-gates.ts`, no new env flag that
+   weakens a gate, no migration applied to primary.
+8. **No Facebook branding.** FB's layout grammar (single decision per screen, one
+   primary action, row+chevron lists, accordion sections) is fine to adopt. Meta
+   logos, the "f" mark, the wordmark, and Facebook's exact blue on a sign-in screen
+   are not — an app that looks like Facebook's login is indistinguishable from
+   phishing. Use MindSpool's palette and name throughout.
+
+---
+
+## 7. Decisions recorded (2026-12-17)
+
+| Decision | Choice |
+|---|---|
+| Fidelity | FB information architecture and interaction grammar, MindSpool skin and palette. No Meta logo/wordmark/brand colour. |
+| Auth depth | Multi-step wizard (name → birthday → gender → credentials → consent), handing off to the existing `OnboardingFlow`. No SMS: there is no phone provider, so the number is optional and stored unverified. |
+| Field storage | Extend the existing `personal_details` jsonb plus `ProfilePatchSchema`. No DDL, no migration, no schema drift. |
+| Circles | Reorganise the UI on existing capabilities **and** prepare the gated backend routes/migrations, left unapplied and flag-off. |
+| First increment | Auth/startup. |
+
+---
+
+## 8. Phased plan (after decisions)
+
+**Phase 0 — Safety rails (½ day).** Confirm the §4 defects with tests; add a
+source-level guard test asserting a single writer per store (the repo already uses this
+pattern, e.g. `scripts/feature-smoke-test.ts`). No UI change.
+
+**Phase 1 — Auth/startup.** Rebuild `SignInScreen` as the FB-style entry (logo block,
+language row, mobile-or-email + password, primary button, forgot, create-account,
+footer). Add a wizard route behind it: name → birthday (with the age guard FB shows as
+"0 years old") → gender → contact (email required, phone optional) → terms → handoff to
+`OnboardingFlow`. Progress stays in local draft state until submit; nothing is written
+to Supabase until the final step. Files: `auth/AuthContext.tsx`, new
+`auth/SignupWizard.tsx`, `lib/types.ts` (optional `realName`, `dateOfBirth`,
+`genderVisibility`), `api-server/src/routes/me.ts` schema, tests.
+
+**Phase 2 — Saved.** New `/saved` route: tabs Saved items / Collections, type filter,
+time buckets, row layout per screenshot, overflow menu (remove, add to collection).
+Consolidate `Board`/`Pin` as the only collection store, add a single `useSavedPosts`
+hook, fix §4.2, delete or adopt §4.3. Files: `App.tsx`, `pages/SavedPage.tsx`,
+`hooks/use-saved-posts.ts`, `feed/PostCard.tsx`, `lib/db.ts` (migration of the dead
+store), tests.
+
+**Phase 3 — Edit profile.** Convert `EditProfileModal` tabs into the accordion IA;
+add Categories/Personal details/Links/Work/Education/Hobbies/Interests/Contact info/
+Badges; per-field audience chips for fields we can actually enforce; row-with-pencil
+editing dialogs; single Save. Persist through the existing jsonb objects; extend
+`ProfilePatchSchema` accordingly. Files: `profile/EditProfileModal.tsx`,
+`pages/ProfilePage.tsx`, `lib/types.ts`, `api-server/src/routes/me.ts`, tests.
+
+**Phase 4 — Circles.** Restructure `CircleRootAdmin` into FB IA: Group info (public/
+visible explanations, description, members, settings row, rules), Group settings
+(basic info, membership, manage discussion), Roles, Badges (`authority: false`), Tags
+(curated taxonomy, max 2), Review queue (counts live, actions disabled with reasons),
+Add features (inert cards), overflow actions (unfollow/unpin/share/pause/leave) mapped
+to the existing membership hook. All local-first, gate-aware. Files:
+`community/CircleRootAdmin.tsx`, `community/CircleSettings*.tsx`,
+`community/CreateCircleDialog.tsx`, `lib/circle-tags.ts`, `hooks/use-communities.ts`,
+`lib/types.ts`, tests.
+
+**Phase 5 — Verification.** `npm run typecheck`, `npm run lint`, `npm test`, then a
+live preview pass at mobile width with a signed-out, guest, and signed-in session.
+
+---
+
+## 9. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Accidentally enabling gated surfaces | No gate edits; UI degrades with explicit reasons |
+| Primary schema drift | No DDL; jsonb-only extension |
+| Duplicate stores/roles | §6 rules + source-guard tests |
+| Phishing resemblance | No Meta branding; our palette; visible product name |
+| Regressing the working signing-in path | Keep Supabase calls identical; wizard is additive and cancellable |
+| Silent data loss (bookmarks, timezone) | §4 fixes with tests before UI |
+| Large refactor breaking tests | One surface per phase, tests green between phases |

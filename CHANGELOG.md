@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Auth startup rebuild + account-creation wizard — 2026-12-17
+- Replaced the single-card sign-in screen with a responsive startup screen following the reference flow's information architecture (language row, product mark, one primary action, outlined secondary action, guest escape hatch, legal footer) in MindSpool's own palette. No Meta branding is used anywhere.
+- Added `auth/SignupWizard.tsx`: name → birthday → gender + audience → credentials → consent, one decision per screen, with a progress bar, per-field validation and an explicit "Log in" escape hatch.
+- The wizard hands off to the existing `OnboardingFlow`; it does not duplicate interests, personality or experts.
+- Birthday, gender audience and an optional phone number are persisted into the existing `personal_details` jsonb through `PATCH /api/me/profile` — no migration, no schema drift. `ProfilePatchSchema` now accepts `genderVisibility` (`public | only_me`) and `phone`.
+- Added `lib/signup-validation.ts` (email/password/name/birthday/minimum-age/phone rules) and `lib/pending-signup.ts`, which carries wizard answers across Supabase email confirmation and only re-applies them for the matching address.
+- Sign-in errors are now inline and field-scoped instead of toast-only.
+- Development host allowlist: `*.e2b.app` preview hosts are accepted through `server.allowedHosts` (with `ALLOWED_DEV_HOSTS` for extras). `allowedHosts: true` is still rejected — the security test continues to assert hostname validation stays on.
+
 ### Supabase Auth-only consolidation — 2026-12-07
 - Supabase Auth is the sole active authentication provider for signup, sign-in, OAuth, session refresh and recovery. API bearer tokens are verified against Supabase Auth; verified Supabase UUIDs are the canonical application identities.
 - Removed Firebase Auth, Firestore and Firebase Storage runtime modules and Firebase project configuration from the active branch. Historical migration files and audit reports remain for traceability and must not be treated as live provider dependencies.

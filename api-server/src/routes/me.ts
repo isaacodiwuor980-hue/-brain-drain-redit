@@ -32,7 +32,7 @@ const categories = [
   "Developer", "Student", "Researcher", "Public Figure", "Personal", "Other",
 ] as const;
 
-const ProfilePatchSchema = z.object({
+export const ProfilePatchSchema = z.object({
   username: z.string().trim().min(3).max(32).regex(/^[A-Za-z0-9_]+$/).optional(),
   displayName: z.string().trim().min(1).max(80).optional(),
   bio: z.string().max(1000).optional(),
@@ -45,6 +45,12 @@ const ProfilePatchSchema = z.object({
     location: z.string().max(160).optional(),
     birthday: z.string().max(40).optional(),
     gender: z.string().max(40).optional(),
+    // Audience for the gender field only: MindSpool has no friends graph, so
+    // "public" and "only_me" are the only honest values.
+    genderVisibility: z.enum(["public", "only_me"]).optional(),
+    // Optional contact number collected at sign-up. Stored unverified; there is
+    // no SMS verification channel in this product yet.
+    phone: z.string().trim().min(7).max(32).optional(),
     languages: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
     websiteLinks: z.array(z.string().url().max(2000)).max(10).optional(),
     socialLinks: z.array(z.string().url().max(2000)).max(20).optional(),

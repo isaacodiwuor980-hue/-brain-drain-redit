@@ -743,6 +743,17 @@ export interface UserProfile {
     location?: string;
     birthday?: string;
     gender?: string;
+    /**
+     * Audience for the gender field only. Facebook offers Public / Friends /
+     * Only me; MindSpool has no friends graph, so the honest options are
+     * public or only-me. Stored inside `personal_details` jsonb (no DDL).
+     */
+    genderVisibility?: "public" | "only_me";
+    /**
+     * Optional contact number collected at sign-up. Stored unverified and
+     * never shown to other users; there is no SMS channel in this product.
+     */
+    phone?: string;
     languages?: string[];
     websiteLinks?: string[];
     socialLinks?: string[];
