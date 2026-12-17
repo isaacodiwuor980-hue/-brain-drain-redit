@@ -99,6 +99,7 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY=fixture-service-role-key-not-valid
           SUPABASE_PUBLISHABLE_KEY=sb_publishable_worker_smoke_placeholder
           RATE_LIMIT_HASH_SECRET=worker-smoke-test-only-secret-with-more-than-thirty-two-characters
+          RATE_LIMIT_MAX=1
           CORS_ORIGIN=https://mindspool-smoke.example
           EOF
           NODE_ENV=production npx --yes wrangler@4.175.0 dev --local --ip 127.0.0.1 --port 8787 --log-level info >/tmp/mindspool-wrangler.log 2>&1 &
@@ -168,6 +169,22 @@ jobs:
           curl --silent --show-error -H 'CF-Connecting-IP: 127.0.0.1' -D /tmp/mindspool-worker-api.headers http://127.0.0.1:8787/api/route-that-does-not-exist -o /tmp/mindspool-worker-api.json
           jq -e '.code == "API_ROUTE_NOT_FOUND"' /tmp/mindspool-worker-api.json
           grep -qi '^content-security-policy:' /tmp/mindspool-worker-api.headers
+          # Exercise the actual SQLite-backed Durable Object counter, not only a mocked store.
+          for attempt in $(seq 1 6); do
+            status=$(curl --silent --show-error \\
+              -H 'CF-Connecting-IP: 198.51.100.222' \\
+              -D /tmp/mindspool-worker-rate-limit.headers \\
+              -o /tmp/mindspool-worker-rate-limit.json \\
+              -w '%{http_code}' http://127.0.0.1:8787/api/__worker-smoke__/rate-limit)
+            if [ "$attempt" -le 5 ]; then
+              test "$status" = "404"
+              jq -e '.code == "API_ROUTE_NOT_FOUND"' /tmp/mindspool-worker-rate-limit.json
+            else
+              test "$status" = "429"
+              jq -e '.error == "Too many requests, please try again later."' /tmp/mindspool-worker-rate-limit.json
+              grep -qi '^x-ratelimit-limit: 5' /tmp/mindspool-worker-rate-limit.headers
+            fi
+          done
           for asset in server.cjs server.cjs.map; do
             status=$(curl --silent --show-error -o /tmp/mindspool-worker-private-asset.body -w '%{http_code}' "http://127.0.0.1:8787/$asset")
             if [ "$status" -ne 200 ] && [ "$status" -ne 404 ]; then
