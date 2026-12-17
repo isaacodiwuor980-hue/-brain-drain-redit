@@ -6,6 +6,7 @@ import { env } from "@/lib/env";
 import { getAuthSession } from "@/lib/auth-token";
 import { isGuestUser } from "@/lib/user-data";
 import type { Community } from "@/lib/types";
+import { normaliseCircleTags, validateCircleDetails } from "@/lib/circle-admin";
 import {
   approveSharedCommunityMember, createSharedCommunity, isSharedCommunitiesFeatureDisabled,
   joinSharedCommunity, leaveSharedCommunity, listSharedCommunities, listSharedCommunityMembers,
@@ -200,6 +201,47 @@ export function useCommunities() {
     onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
   });
 
+  /**
+   * Phase 4: rename / re-describe a local Circle. Shared Circles need the server
+   * Circle admin API, which does not exist yet, so this refuses instead of
+   * pretending to save (see supabase/proposals/circle_admin_v1.sql).
+   */
+  const { mutateAsync: updateCircleDetails } = useMutation<void, Error, {
+    communityId: string; name: string; description: string;
+  }>({
+    mutationFn: async ({ communityId, name, description }) => {
+      if (sharedMode) throw new Error("Shared Circle details can't be edited yet: the server has no Circle admin endpoint.");
+      if (!ownerId) throw new Error("Sign in before changing a local Circle.");
+      const circle = await idb.getStrict<Community>(STORE, communityId);
+      if (!circle || circle.localOwnerId !== ownerId) throw new Error("Circle not found for the active account.");
+      if (circle.createdBy !== ownerId) throw new Error("Only the Circle steward can change these details.");
+      const issues = validateCircleDetails({ name, description });
+      if (issues.length > 0) throw new Error(issues[0]);
+      await idb.putStrict(STORE, {
+        ...circle,
+        name: name.trim(),
+        description: description.trim(),
+      });
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
+  });
+
+  /** Curated tags (max 2). Local-only for the same reason as details. */
+  const { mutateAsync: updateCircleTags } = useMutation<void, Error, {
+    communityId: string; tags: string[];
+  }>({
+    mutationFn: async ({ communityId, tags }) => {
+      if (sharedMode) throw new Error("Shared Circle tags can't be edited yet: the server has no tag update endpoint.");
+      if (!ownerId) throw new Error("Sign in before changing local Circle tags.");
+      const circle = await idb.getStrict<Community>(STORE, communityId);
+      if (!circle || circle.localOwnerId !== ownerId) throw new Error("Circle not found for the active account.");
+      if (circle.createdBy !== ownerId) throw new Error("Only the Circle steward can change tags.");
+      const next = normaliseCircleTags(tags);
+      await idb.putStrict(STORE, { ...circle, tags: next.length > 0 ? next : undefined });
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
+  });
+
   useEffect(() => {
     if (!import.meta.env.DEV || !ownerId || sharedMode) return;
     let cancelled = false;
@@ -241,6 +283,8 @@ export function useCommunities() {
     makeObserver,
     transferStewardship,
     updateCharter,
+    updateCircleDetails,
+    updateCircleTags,
     isSettingRole,
   };
 }

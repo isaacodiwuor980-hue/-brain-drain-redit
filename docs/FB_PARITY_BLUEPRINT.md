@@ -1,7 +1,7 @@
 # Facebook-Parity Blueprint — Auth, Saved, Edit Profile, Circles
 
-**Status:** Phases 1–3 implemented (auth/startup, Saved, Edit profile). Phase 4
-(Circles) planned below.
+**Status:** Phases 1–4 implemented (auth/startup, Saved, Edit profile, Circles).
+Phase 5 (verification) in progress.
 **Author:** engineering review, 2026-12-17
 **Scope source:** 25 phone screenshots supplied by the product owner (11 account-creation, 14 group/profile/saved).
 **Explicitly out of scope:** the "Google Play services isn't allowed to use mobile data" device-permission toast (owner instruction: ignore device-info screenshots).
@@ -271,15 +271,19 @@ enforced on our surfaces and is *not* a server-side visibility engine. Files:
 `profile/EditProfileModal.tsx`, `lib/profile-patch.ts`, `pages/ProfilePage.tsx`,
 `lib/types.ts`, `auth/AuthContext.tsx`, `api-server/src/routes/me.ts`, tests.
 
-**Phase 4 — Circles.** Restructure `CircleRootAdmin` into FB IA: Group info (public/
-visible explanations, description, members, settings row, rules), Group settings
-(basic info, membership, manage discussion), Roles, Badges (`authority: false`), Tags
-(curated taxonomy, max 2), Review queue (counts live, actions disabled with reasons),
-Add features (inert cards), overflow actions (unfollow/unpin/share/pause/leave) mapped
-to the existing membership hook. All local-first, gate-aware. Files:
-`community/CircleRootAdmin.tsx`, `community/CircleSettings*.tsx`,
-`community/CreateCircleDialog.tsx`, `lib/circle-tags.ts`, `hooks/use-communities.ts`,
-`lib/types.ts`, tests.
+**Phase 4 — Circles (implemented).** `CircleRootAdmin` now follows the group IA:
+**Circle info** (privacy explained in words, description, charter, tags, member row,
+copy-link, and named-unavailable rows for activity log / cover photo / Circle status),
+**Circle settings** (basic info, charter, membership, manage discussion), **Roles**,
+**Review queue**, **Tags**, **Badges** and **Add features**. Tab availability is derived
+once in `lib/circle-admin.ts` from the viewer's role and the shared-Circles gate, so a
+member never sees a settings panel they cannot use and a curator sees a written reason
+instead of dead controls. New local mutations `updateCircleDetails` / `updateCircleTags`
+refuse on shared Circles because the server has no endpoint — recorded, not faked, in
+`supabase/proposals/circle_admin_v1.sql` (proposal only, never applied). Badges are
+labelled `authority: false`: stewards cannot mint, grant or revoke them. Files:
+`community/CircleRootAdmin.tsx`, `lib/circle-admin.ts`,
+`hooks/use-communities.ts`, `supabase/proposals/circle_admin_v1.sql`, tests.
 
 **Phase 5 — Verification.** `npm run typecheck`, `npm run lint`, `npm test`, then a
 live preview pass at mobile width with a signed-out, guest, and signed-in session.

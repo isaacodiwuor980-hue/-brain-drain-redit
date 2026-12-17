@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Circles admin restructure + gated backend prep — 2026-12-17
+- Rebuilt the Circle admin sheet around the reference group IA: **Circle info** (privacy explained in plain language, description, charter, tags, members row, copy-link, plus explicitly unavailable activity log / cover photo / Circle status rows), **Circle settings** (basic info, charter, membership, manage discussion), **Roles**, **Review queue**, **Tags**, **Badges** and **Add features**.
+- Added `lib/circle-admin.ts` so tab availability lives in one tested place: stewards get every tab, curators get the ones they can act on and a written reason where they cannot, plain members never see settings or tags, and non-members see info only. Tabs are locked with a reason rather than shown as dead controls.
+- New local mutations `updateCircleDetails` (name + description) and `updateCircleTags` (curated taxonomy, max 2) in `hooks/use-communities.ts`. Both refuse on shared Circles instead of pretending to persist, because no server endpoint exists.
+- Recorded the three missing server capabilities — details update, tags update, and a properly authored `community_rules` table — in `supabase/proposals/circle_admin_v1.sql`, marked PROPOSAL ONLY and never applied.
+- Badges stay `authority: false`: the panel states that badges come from missions and contributions, that stewards cannot mint, grant or revoke them, and that no member badge count is fabricated.
+- Add features lists Events, Files, Learning units and Polls as named gaps with reasons instead of inert switches; the review queue shows real pending requests when the member directory is reachable and says why it is empty otherwise.
+- Tests: `lib/circle-admin.test.ts` (tabs per role, privacy copy, tag cap, review split), render and interaction tests for the sheet, and source guards that the server-gap copy cannot silently disappear. Suite green.
+
 ### Edit-profile accordion + profile write hardening — 2026-12-17
 - Rebuilt the Edit profile dialog as a single upload-style accordion (Intro, Category, Personal details, Contact info, Work, Education, Hobbies, Interests, Travel, Communities, Badges) matching the reference flow's information architecture in MindSpool's own styling.
 - Added `lib/profile-patch.ts`, the one sanitiser between any caller and `PATCH /api/me/profile`: it strips local-only fields (`id`, follower counts, `bookmarkedPostIds`), drops empty strings and non-HTTPS URLs, clamps list lengths and empties, and refuses to send an empty patch. `AuthContext.updateProfileData` now routes every write through it, so the strict server schema can no longer 400 a save.

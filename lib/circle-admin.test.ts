@@ -1,0 +1,152 @@
+import { describe, expect, it } from "vitest";
+import {
+  CURATED_CIRCLE_TAGS,
+  MAX_CIRCLE_TAGS,
+  canManageCircle,
+  circleAdminTabs,
+  circleRole,
+  normaliseCircleTags,
+  privacyExplanation,
+  reviewQueue,
+  toggleCircleTag,
+  validateCircleDetails,
+} from "./circle-admin";
+import type { SharedCircleMember } from "./api/communities";
+
+const member = (overrides: Partial<SharedCircleMember>): SharedCircleMember => ({
+  username: "m",
+  displayName: "Member",
+  role: "contributor",
+  membershipStatus: "active",
+  joinedAt: 0,
+  ...overrides,
+});
+
+describe("Circle privacy copy", () => {
+  it("describes only what the product enforces", () => {
+    expect(privacyExplanation("public").label).toBe("Public");
+    expect(privacyExplanation("public").joinNote).toContain("immediate");
+    expect(privacyExplanation("restricted").label).toBe("Approval required");
+    expect(privacyExplanation("restricted").joinNote).toContain("steward or curators");
+    expect(privacyExplanation("private").label).toBe("Invite-only");
+    expect(privacyExplanation("private").joinNote).toContain("not accepted");
+  });
+
+  it("defaults unknown privacy to the public explanation", () => {
+    expect(privacyExplanation(undefined).label).toBe("Public");
+  });
+});
+
+describe("Circle roles", () => {
+  it("derives the viewer role the same way the Community page does", () => {
+    expect(circleRole({ role: "curator", joinStatus: "member" })).toBe("curator");
+    expect(circleRole({ joinStatus: "member" })).toBe("contributor");
+    expect(circleRole({ joinStatus: "pending" })).toBeNull();
+  });
+
+  it("treats stewards and curators as managers", () => {
+    expect(canManageCircle("steward")).toBe(true);
+    expect(canManageCircle("curator")).toBe(true);
+    expect(canManageCircle("contributor")).toBe(false);
+    expect(canManageCircle(null)).toBe(false);
+  });
+});
+
+describe("Circle admin tabs", () => {
+  const ids = (role: "steward" | "curator" | "contributor" | "observer" | null, isShared = false) =>
+    circleAdminTabs({ role, isShared }).map((tab) => tab.id);
+
+  it("gives a steward every tab", () => {
+    expect(ids("steward")).toEqual(["info", "settings", "roles", "review", "tags", "badges", "features"]);
+  });
+
+  it("never shows settings or tags to a plain member", () => {
+    const memberTabs = ids("contributor");
+    expect(memberTabs).toEqual(["info", "roles", "badges", "features"]);
+    expect(memberTabs).not.toContain("settings");
+    expect(memberTabs).not.toContain("tags");
+    expect(memberTabs).not.toContain("review");
+  });
+
+  it("hides admin tools from non-members", () => {
+    expect(ids(null)).toEqual(["info", "badges", "features"]);
+  });
+
+  it("locks instead of hiding when a manager lacks the specific permission", () => {
+    const curator = circleAdminTabs({ role: "curator", isShared: true });
+    expect(curator.find((tab) => tab.id === "settings")?.lockedReason).toContain("steward");
+    expect(curator.find((tab) => tab.id === "tags")?.lockedReason).toContain("steward");
+    expect(curator.find((tab) => tab.id === "review")?.lockedReason).toBeUndefined();
+  });
+
+  it("explains why tags can't be edited on a shared Circle", () => {
+    const steward = circleAdminTabs({ role: "steward", isShared: true });
+    expect(steward.find((tab) => tab.id === "tags")?.lockedReason).toContain("no tag update endpoint");
+    expect(steward.find((tab) => tab.id === "settings")?.lockedReason).toBeUndefined();
+  });
+
+  it("says the review queue is empty-by-default locally rather than inventing requests", () => {
+    const steward = circleAdminTabs({ role: "steward", isShared: false });
+    expect(steward.find((tab) => tab.id === "review")?.lockedReason).toContain(
+      "Shared Circles are disabled in this build",
+    );
+  });
+});
+
+describe("curated Circle tags", () => {
+  it("rejects tags outside the taxonomy", () => {
+    const result = toggleCircleTag([], "not-a-real-tag");
+    expect(result.tags).toEqual([]);
+    expect(result.error).toContain("curated list");
+  });
+
+  it("adds and removes a curated tag", () => {
+    expect(toggleCircleTag([], "coding").tags).toEqual(["coding"]);
+    expect(toggleCircleTag(["coding"], "coding").tags).toEqual([]);
+  });
+
+  it(`caps a Circle at ${MAX_CIRCLE_TAGS} tags`, () => {
+    const result = toggleCircleTag(["coding", "research"], "art");
+    expect(result.tags).toEqual(["coding", "research"]);
+    expect(result.error).toContain(String(MAX_CIRCLE_TAGS));
+  });
+
+  it("sanitises stored values: curated only, deduped, capped", () => {
+    expect(normaliseCircleTags(["  Coding ", "coding", "not-real", "art", "music"])).toEqual([
+      "coding",
+      "art",
+    ]);
+    expect(normaliseCircleTags(undefined)).toEqual([]);
+    expect(normaliseCircleTags(["ai"])).toEqual(["ai"]);
+  });
+
+  it("ships a curated list without duplicates", () => {
+    expect(new Set(CURATED_CIRCLE_TAGS).size).toBe(CURATED_CIRCLE_TAGS.length);
+    expect(CURATED_CIRCLE_TAGS.length).toBeGreaterThan(10);
+  });
+});
+
+describe("Circle details validation", () => {
+  it("requires a real name and a bounded description", () => {
+    expect(validateCircleDetails({ name: "ab", description: "" })).toContain(
+      "Circle name must be at least 3 characters.",
+    );
+    expect(validateCircleDetails({ name: "Circle", description: "x".repeat(601) })).toContain(
+      "Description must be 600 characters or fewer.",
+    );
+    expect(validateCircleDetails({ name: "Circle", description: "Fine" })).toEqual([]);
+  });
+});
+
+describe("review queue", () => {
+  it("splits pending requests from active members", () => {
+    const queue = reviewQueue([
+      member({ username: "a", membershipStatus: "pending" }),
+      member({ username: "b" }),
+      member({ username: "c", membershipStatus: "pending" }),
+    ]);
+    expect(queue.pending.map((entry) => entry.username)).toEqual(["a", "c"]);
+    expect(queue.active.map((entry) => entry.username)).toEqual(["b"]);
+    expect(reviewQueue([]).pending).toEqual([]);
+  });
+});
