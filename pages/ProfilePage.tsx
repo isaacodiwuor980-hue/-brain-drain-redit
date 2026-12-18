@@ -421,7 +421,7 @@ export function ProfilePage() {
             <p>Verified activity is unavailable.</p>
             <p className="mt-2 text-sm">Historical device-only points and activity values are retained but are not shown as verified contributions.</p>
           </div>
-
+        </TabsContent>
 
         <TabsContent value="mentions" className="p-8 m-0">
           <div className="text-center text-muted-foreground" role="status">
@@ -429,7 +429,7 @@ export function ProfilePage() {
             <h3 className="text-lg font-medium text-foreground mb-2">Mentions unavailable</h3>
             <p>Mentions will appear when the server-backed mention index is available. No sample mentions are displayed.</p>
           </div>
-
+        </TabsContent>
 
         <TabsContent value="brains" className="p-0 m-0">
           <div className="p-12 text-center text-muted-foreground border-b">
@@ -447,7 +447,7 @@ export function ProfilePage() {
             <h3 className="text-lg font-medium text-foreground mb-2">Saved items unavailable</h3>
             <p>Favorites will appear when account-scoped saved-item storage is available. No sample favorites are displayed.</p>
           </div>
-
+        </TabsContent>
       </Tabs>
     </div>
   );
