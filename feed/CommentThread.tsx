@@ -224,13 +224,17 @@ export function CommentThread({
   };
   const cancelEdit = () => { setEditingId(null); setEditDraft(""); };
   const saveEdit = async (node: CommentWithChildren) => {
+    if (isSubmitting) return;
     if (!editDraft.trim()) { toast({ title: "Reply can't be empty", variant: "destructive" }); return; }
+    setIsSubmitting(true);
     try {
       await editComment({ id: node.id, postId, content: editDraft.trim() });
       setEditingId(null); setEditDraft("");
       toast({ title: "Reply updated" });
     } catch (error) {
       toast({ title: "Couldn't save edit", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -340,7 +344,7 @@ export function CommentThread({
                 <Textarea value={editDraft} onChange={(e) => setEditDraft(e.target.value)} className="min-h-[50px] text-[14px] resize-none py-2 px-3 bg-transparent border border-border/50 rounded-xl" autoFocus />
                 <div className="flex justify-end gap-2">
                   <Button variant="ghost" size="sm" className="rounded-full text-xs" onClick={cancelEdit}>Cancel</Button>
-                  <Button size="sm" className="rounded-full px-4 font-semibold" onClick={() => void saveEdit(node)} disabled={!editDraft.trim()}>Save</Button>
+                  <Button size="sm" className="rounded-full px-4 font-semibold" onClick={() => void saveEdit(node)} disabled={!editDraft.trim() || isSubmitting} aria-busy={isSubmitting}>{isSubmitting ? "Saving…" : "Save"}</Button>
                 </div>
               </div>
             ) : (
@@ -409,7 +413,7 @@ export function CommentThread({
                       </button>
                       <div className="flex gap-2">
                         <Button type="button" variant="ghost" size="sm" className="rounded-full text-xs" onClick={() => { setReplyToId(null); setIsConfidentialReply(false); setInlineContent(""); }}>Cancel</Button>
-                        <Button type="submit" size="sm" className="rounded-full px-4 font-semibold" disabled={!inlineContent.trim()}>Post</Button>
+                        <Button type="submit" size="sm" className="rounded-full px-4 font-semibold" disabled={!inlineContent.trim() || isSubmitting} aria-busy={isSubmitting}>{isSubmitting ? "Posting…" : "Post"}</Button>
                       </div>
                     </div>
                   </div>
@@ -469,7 +473,7 @@ export function CommentThread({
               <button type="button" disabled title="Confidential replies are unavailable" className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all active:scale-95 ${isConfidentialReply ? "bg-amber-500/15 text-amber-600 border border-amber-500/40" : "text-muted-foreground hover:text-foreground hover:bg-muted/50 border border-transparent"}`}>
                 {isConfidentialReply ? <Lock className="w-3 h-3" /> : <Shield className="w-3 h-3" />} {isConfidentialReply ? "Confidential" : "Public"}
               </button>
-              <Button type="submit" size="sm" className="rounded-full px-4 font-semibold" disabled={!content.trim()}>Post</Button>
+              <Button type="submit" size="sm" className="rounded-full px-4 font-semibold" disabled={!content.trim() || isSubmitting} aria-busy={isSubmitting}>{isSubmitting ? "Posting…" : "Post"}</Button>
             </div>
           </div>
         </div>
