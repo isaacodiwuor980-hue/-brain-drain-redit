@@ -340,3 +340,11 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [x] Gates this branch: `npm run lint` (eslint + tsc) green; `npm test` 340 files / 1653 tests green; `npm run security:audit` green — 0 vulnerabilities; `npm run build` green.
 - [ ] `npm run test:e2e` NOT RUN in this sandbox: Playwright browser binaries cannot download (browser CDN unreachable) and the `agent-browser`-based deep-click/frontend-stress harnesses are unavailable; CI's Chromium/Firefox/WebKit run remains the authority for that gate.
 - [ ] `scripts/test/*postgres*` suites NOT RUN: no PostgreSQL endpoint (`PG_TEST_URL`) in this sandbox. PGlite-backed migration tests ran inside `npm test`.
+
+## 2026-12-18 — P1 AUDIT FIXES (M-1, M-3, L-1, L-2) — commits e307331, 655f989, cfde2c8, ebcc69c
+Scope: the four P1 findings from docs/PRINCIPAL_ENGINEERING_AUDIT_2026-12-18.md, per owner go-ahead. P0 (upload/ cleanup) still awaiting explicit confirmation; P2/P3/P4 untouched.
+- **M-1** (e307331) CircleRootAdmin: pendingAction + runAdminAction serialize the 5 role mutations and Charter Save (disabled + aria-busy while in flight); success toast precedes best-effort fetchMembers, whose failure now says "Member list is out of date — close and reopen to refresh." instead of mis-signalling a failed mutation. circle-admin-safety.test.ts extended to 4 tests pinning the pattern.
+- **M-3** (655f989) CommentThread: Post (inline + top-level) and edit-Save carry isSubmitting disabled + aria-busy + Posting…/Saving… labels; saveEdit re-entry guard with try/finally release. feed/comment-busy-affordance.test.ts (3 tests).
+- **L-1** (cfde2c8) api-server/src/lib/request-logging.ts pino-http hooks: deliberate fail-closed 503s log warn "request fail-closed (deliberate unavailability contract)" with no synthetic stack and a stable `outcome: "fail_closed"` field; real thrown errors and other 5xx stay error-level; 4xx unchanged. request-logging.test.ts (4 tests).
+- **L-2** (ebcc69c) lib/build-version.ts + vite transformIndexHtml plugin: build-version meta stamped as `<date>-<sha>` (RENDER_GIT_COMMIT → COMMIT_REF → SOURCE_COMMIT → git rev-parse → unknown). Built dist/index.html verified stamped `2026-12-18-8817c69` (stale literal gone). tests/build-version.test.ts (3 tests).
+- Gates: 343 files / 1,664 tests green; lint clean; security:audit 0 vulns; build green.
