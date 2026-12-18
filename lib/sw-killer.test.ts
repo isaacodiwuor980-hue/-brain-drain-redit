@@ -8,12 +8,15 @@ function runCleanup(input: {
   href?: string;
   controllerPath?: string | null;
   registrationPaths?: string[];
+  registrationScopes?: string[];
 }) {
   const replacements: string[] = [];
   const unregistered: string[] = [];
   const cacheDeletes = vi.fn();
   const registrations = (input.registrationPaths ?? []).map((path, index) => ({
     active: { scriptURL: `https://mindspool.example${path}` },
+    scope: input.registrationScopes?.[index] ??
+      (path === "/sw.js" ? "https://mindspool.example/" : `https://mindspool.example${path.slice(0, path.lastIndexOf("/") + 1)}`),
     unregister: vi.fn(async () => {
       unregistered.push(path);
       return true;
@@ -77,6 +80,19 @@ describe("legacy service-worker cleanup", () => {
     const result = runCleanup({
       controllerPath: "/other-app/sw.js",
       registrationPaths: ["/other-app/sw.js"],
+    });
+    await flushMicrotasks();
+
+    expect(result.unregistered).toEqual([]);
+    expect(result.replacements).toEqual([]);
+    expect(result.cacheDeletes).not.toHaveBeenCalled();
+  });
+
+  it("does not unregister another app's narrower registration even when it uses /sw.js", async () => {
+    const result = runCleanup({
+      controllerPath: "/sw.js",
+      registrationPaths: ["/sw.js"],
+      registrationScopes: ["https://mindspool.example/other-app/"],
     });
     await flushMicrotasks();
 
