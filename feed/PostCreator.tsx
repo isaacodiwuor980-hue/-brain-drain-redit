@@ -32,7 +32,7 @@ import {
   FileText,
 } from "lucide-react";
 import { BrainData, Post, PostEvent, PostType, NoteAttachment } from "@/lib/types";
-import { describePostPublicationOutcome, getPostSubmissionIdentity, type PostPublicationOutcome, type PostSubmissionIdentity } from "@/lib/post-publication";
+import { describePostPublicationOutcome, getPostSubmissionIdentity, type PostPublicationNotice, type PostPublicationOutcome, type PostSubmissionIdentity } from "@/lib/post-publication";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { idb } from "@/lib/db";
 import { useToast } from "@/hooks/use-toast";
@@ -180,6 +180,7 @@ export function PostCreator({
   // this guard, a double-click creates two identical posts.
   const [isPublishing, setIsPublishing] = useState(false);
   const submissionIdentityRef = useRef<PostSubmissionIdentity | null>(null);
+  const [publicationNotice, setPublicationNotice] = useState<PostPublicationNotice | null>(null);
   const [postTitle, setPostTitle] = useState("");
   const [postTags, setPostTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState("");
@@ -268,6 +269,7 @@ export function PostCreator({
 
   const reset = () => {
     submissionIdentityRef.current = null;
+    setPublicationNotice(null);
     setContent("");
     setPostTitle("");
     setPostTags([]);
@@ -370,6 +372,7 @@ export function PostCreator({
       submissionIdentityRef.current = submissionIdentity;
       const outcome = await onPostCreated({ ...post, id: submissionIdentity.id });
       const notice = describePostPublicationOutcome(outcome);
+      setPublicationNotice(notice);
       toast({ ...notice });
 
       // Only a server-confirmed response is allowed to clear the composer.
@@ -378,6 +381,7 @@ export function PostCreator({
       if (outcome.status !== "published") return;
 
       submissionIdentityRef.current = null;
+      setPublicationNotice(null);
       setIsWizardOpen(false);
       reset();
       onClose();
@@ -736,6 +740,17 @@ export function PostCreator({
               </SelectContent>
             </Select>
           </div>
+          )}
+
+          {publicationNotice && (
+            <div
+              role="status"
+              aria-live="polite"
+              className={`mx-6 mt-3 rounded-xl border px-4 py-3 text-sm ${publicationNotice.variant === "destructive" ? "border-destructive/40 bg-destructive/5 text-foreground" : "border-primary/30 bg-primary/5 text-foreground"}`}
+            >
+              <p className="font-semibold">{publicationNotice.title}</p>
+              <p className="mt-1 text-muted-foreground">{publicationNotice.description}</p>
+            </div>
           )}
 
           {/* Main Scrollable Body */}
