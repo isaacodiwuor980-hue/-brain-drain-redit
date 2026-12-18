@@ -17,10 +17,9 @@ import { useToast } from "@/hooks/use-toast";
 // Messages can embed a brain reference using the compact markup
 //   [brain:ID|title]
 // The renderer (renderMessageContent below) detects this and renders
-// an inline brain card instead of the raw markup. This keeps the
-// storage format simple (plain string in IDB) while giving the UI
-// a rich preview. The same pattern will be reused for file/html
-// attachments in UI-9.
+// an inline brain card instead of the raw markup. Messages remain plain
+// text; media attachments require a separate storage/rendering contract
+// and are intentionally disabled until that contract exists.
 const BRAIN_MARKUP_RE = /\[brain:([a-f0-9-]{36})\|([^\]]+)\]/g;
 const LEGACY_IMAGE_DATA_URL_RE = /data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=]+/gi;
 
