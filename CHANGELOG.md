@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Mutual matching — Phase 1: Offers & Needs profile fields — 2026-12-18
+
+- Added the source-only migration `20261218120000_mutual_match_profile_fields_v1.sql`: three additive `text[]` columns on `profiles` (`offers_tags`, `needs_tags`, `accessibility_tags`, all defaulting to `'{}'`) with GIN indexes for index-backed overlap prefiltering. No column grants are added for browser roles — the tags stay readable/writable only through the authenticated API server, and the migration remains unapplied pending the owner's reviewed migration window (AGENTS.md §2).
+- New `lib/match-tags.ts` holds the single normalization both sides compare against: NFKC → trim → lowercase → whitespace to `_` → drop non letter/digit/`_`/`-` → cap at 40 chars, list capped at 30 with dedupe. The client normalizes in `buildProfilePatch` and the API normalizes again before the row write, so a hand-crafted PATCH can never store a form the matcher would read differently from the editor.
+- `PATCH /api/me/profile` accepts `offersTags`, `needsTags` and `accessibilityTags` (bounded arrays; clearing to `[]` is a legitimate save), selects and returns them on `GET /api/me/profile`, and initializes them for new profiles.
+- Edit Profile gained an **Offers & Needs** accordion section with three chip inputs (What I can offer, What I need, Accessibility & trust preferences): Enter/comma adds a custom normalized chip, backspace on an empty input removes the last chip, curated suggestions autocomplete without constraining custom tags, and a 30-tag cap disables the input at the limit.
+- Tests: `lib/match-tags.test.ts` (normalization, dedupe, caps, untrusted payloads, suggestion vocabulary already normalized), `lib/mutual-match-profile-fields.migration.test.ts` (additive defaults, API write path, GIN indexes, zero browser-role column privileges, idempotent re-run), extended `profile-patch` contract + `ProfilePatchSchema` bounds tests, and Edit Profile render/interaction coverage for the new section (normalized chip on save, suggestion pick, duplicate refusal, list independence).
+
 ### Group-style Circle page + labelled member directory — 2026-12-17
 
 - The Circle sheet now opens on a group-style header: a cover strip, a large Circle avatar, the name, and one line of privacy · member count · your membership state. Member presence is drawn from the Circle's own `memberNames` (with a real `+N` for the remainder of `memberCount`) — no placeholder faces.

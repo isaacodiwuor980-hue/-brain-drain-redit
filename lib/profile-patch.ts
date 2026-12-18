@@ -14,6 +14,7 @@
  * agree key-for-key.
  */
 import type { UserProfile } from "./types";
+import { normalizeMatchTags } from "./match-tags";
 
 export type ProfileAudience = "public" | "only_me";
 
@@ -54,6 +55,9 @@ export const PROFILE_PATCH_KEYS = [
   "personalDetails",
   "family",
   "tags",
+  "offersTags",
+  "needsTags",
+  "accessibilityTags",
 ] as const;
 
 export const PERSONAL_DETAILS_KEYS = [
@@ -183,6 +187,11 @@ export function buildProfilePatch(input: Partial<UserProfile>): Partial<UserProf
     const tags = pick(patch.tags, TAGS_KEYS);
     patch.tags = tags;
     if (tags === undefined) delete patch.tags;
+  }
+  // Mutual-match tags are compared as normalized sets by the matcher, so the
+  // browser must store exactly the form the server will compare against.
+  for (const key of ["offersTags", "needsTags", "accessibilityTags"] as const) {
+    if (patch[key] !== undefined) patch[key] = normalizeMatchTags(patch[key]);
   }
 
   return patch as Partial<UserProfile>;

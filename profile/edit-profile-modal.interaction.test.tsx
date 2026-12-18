@@ -129,3 +129,110 @@ describe("Edit profile accordion", () => {
     expect(onClose).toHaveBeenCalled();
   });
 });
+
+describe("Offers & Needs section", () => {
+  function setDraft(input: HTMLInputElement, value: string) {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+    setter?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  function pressEnter(input: HTMLInputElement) {
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
+  }
+
+  it("adds a custom tag as a normalized chip and saves it through onSave", async () => {
+    const onSave = mount();
+    act(() => toggleButton("Offers & Needs").click());
+    const offersInput = container.querySelector(
+      "#edit-profile-offers",
+    ) as HTMLInputElement;
+    expect(offersInput).toBeTruthy();
+
+    act(() => {
+      setDraft(offersInput, "Math Tutoring");
+      pressEnter(offersInput);
+    });
+    // The chip shows exactly the normalized form the matcher will compare.
+    expect(container.textContent).toContain("math_tutoring");
+    expect(offersInput.value).toBe("");
+
+    await act(async () => {
+      toggleButton("Save changes").click();
+    });
+    expect(onSave).toHaveBeenCalledTimes(1);
+    const saved = onSave.mock.calls[0][0] as UserProfile;
+    expect(saved.offersTags).toEqual(["math_tutoring"]);
+    // Untouched lists are absent (not empty arrays), so the PATCH only
+    // carries fields the user actually changed.
+    expect(saved.needsTags).toBeUndefined();
+    expect(saved.accessibilityTags).toBeUndefined();
+  });
+
+  it("picks a curated suggestion and refuses duplicates", () => {
+    mount();
+    act(() => toggleButton("Offers & Needs").click());
+    const offersInput = container.querySelector("#edit-profile-offers") as HTMLInputElement;
+
+    // Typing opens the suggestion list (React onFocus needs focusin, which
+    // happy-dom does not deliver reliably — the onChange path is the real UX).
+    act(() => {
+      setDraft(offersInput, "farm");
+    });
+    const suggestion = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('ul[role="listbox"] button'),
+    ).find((button) => button.textContent === "farming");
+    expect(suggestion, "curated offer suggestion should be listed").toBeTruthy();
+
+    act(() => {
+      suggestion!.dispatchEvent(
+        new MouseEvent("mousedown", { bubbles: true, cancelable: true }),
+      );
+    });
+    expect(container.textContent).toContain("farming");
+
+    // Re-adding the same tag (case/spacing variant) must not duplicate the chip.
+    act(() => {
+      setDraft(offersInput, "  FARMING ");
+      pressEnter(offersInput);
+    });
+    const chips = Array.from(container.querySelectorAll("li")).filter((li) =>
+      li.textContent?.includes("farming"),
+    );
+    expect(chips).toHaveLength(1);
+  });
+
+  it("keeps the three tag lists independent", () => {
+    mount();
+    act(() => toggleButton("Offers & Needs").click());
+    const offersInput = container.querySelector("#edit-profile-offers") as HTMLInputElement;
+    const needsInput = container.querySelector("#edit-profile-needs") as HTMLInputElement;
+    const accessInput = container.querySelector(
+      "#edit-profile-accessibility",
+    ) as HTMLInputElement;
+
+    act(() => {
+      setDraft(offersInput, "web_dev");
+      pressEnter(offersInput);
+    });
+    act(() => {
+      setDraft(needsInput, "math_help");
+      pressEnter(needsInput);
+    });
+    act(() => {
+      setDraft(accessInput, "local_meetup");
+      pressEnter(accessInput);
+    });
+
+    expect(container.textContent).toContain("web_dev");
+    expect(container.textContent).toContain("math_help");
+    expect(container.textContent).toContain("local_meetup");
+    expect(container.querySelectorAll('[aria-label="What I can offer / Skills selected"] li')).toHaveLength(1);
+    expect(container.querySelectorAll('[aria-label="What I need / Looking for selected"] li')).toHaveLength(1);
+    expect(
+      container.querySelectorAll('[aria-label="Accessibility & trust preferences selected"] li'),
+    ).toHaveLength(1);
+  });
+});

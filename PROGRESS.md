@@ -319,3 +319,13 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [x] Correct the current P0 and production-readiness roadmap statements to distinguish Supabase-only runtime from older identity snapshots.
 - [x] Extend the Supabase-only provider boundary test to check active API/client fixtures for reintroduced legacy provider labels.
 - [ ] Preserve old migration files and dated audit snapshots; retirement of historical identity tables/functions still requires catalog, external-writer and backup/restore review.
+
+## 18 December 2026 — mutual matching Phase 1 (Offers & Needs profile fields)
+
+- [x] Audit existing codebase before writing code: profiles/personality_results/reputation schema, Edit Profile strict patch path, onboarding state machine, feed/discovery routes, feature-flag and migration conventions documented in the integration plan presented to the owner.
+- [x] Add source-only migration 20261218120000_mutual_match_profile_fields_v1.sql: additive offers_tags/needs_tags/accessibility_tags text[] columns with defaults and GIN indexes; no browser-role column grants; PGlite test covers defaults, API write path, indexes, privilege refusal and idempotent re-run.
+- [x] Add lib/match-tags.ts single normalization (client in buildProfilePatch, server before row write) with unit tests; extend ProfilePatchSchema, PROFILE_SELECT, serializeProfile and PATCH handler for the three tag lists; contract tests extended key-for-key.
+- [x] Add Edit Profile "Offers & Needs" section with three chip inputs (profile/TagInput.tsx): normalized chips, curated autocomplete that does not constrain custom tags, 30-tag cap; render + interaction tests cover the section, save shape, suggestion pick and duplicate refusal.
+- [x] Gates: npm run lint (eslint + typecheck) passed; npm test 351 files / 1746 tests passed.
+- [ ] Keep migration unapplied until the owner's reviewed migration window per AGENTS.md §2 (primary/staging reconciliation, backup restore, two-account acceptance).
+- [ ] Phases 2–3 (matching engine + API routes, daily-matches module + handshake/trust) not started.
