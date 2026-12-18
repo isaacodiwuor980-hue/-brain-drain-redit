@@ -31,9 +31,11 @@ test.describe("Local messaging reliability", () => {
     await composer.fill("idempotent local message");
 
     const sendButton = page.getByRole("button", { name: "Send message" });
-    await sendButton.evaluate((element) => {
-      element.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      element.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await expect(sendButton).toBeEnabled();
+    const messageForm = page.locator("form").last();
+    await messageForm.evaluate((form) => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     });
     await expect(page.getByTestId("message-bubble")).toHaveCount(1);
 
