@@ -30,6 +30,8 @@ describe("TSRG weighted agreement arithmetic", () => {
     expect(result.evidenceMass).toBeCloseTo(expectedTotal, 10);
     expect(result.lowerBound).toBeGreaterThanOrEqual(0);
     expect(result.lowerBound).toBeLessThanOrEqual(result.weightedShare);
+    expect(result.wilsonAdjustedShare).toBeGreaterThanOrEqual(0);
+    expect(result.wilsonAdjustedShare).toBeLessThanOrEqual(1);
   });
 
   it("treats Mouth as zero-weight participation, not agreement evidence", () => {
@@ -46,6 +48,30 @@ describe("TSRG weighted agreement arithmetic", () => {
     expect(lifeWithMouth.evidenceMass).toBeCloseTo(lifeOnly.evidenceMass);
     expect(lifeWithMouth.lowerBound).toBeCloseTo(lifeOnly.lowerBound);
     expect(lifeWithMouth.voteCount).toBe(5);
+  });
+
+  it("uses a symmetric Wilson-adjusted center with a neutral cold-start baseline", () => {
+    const positive = estimateWeightedAgreement([vote("agree", "life")])!;
+    const negative = estimateWeightedAgreement([vote("disagree", "life")])!;
+    const balanced = estimateWeightedAgreement([
+      vote("agree", "life"),
+      vote("disagree", "life"),
+    ])!;
+
+    expect(positive.wilsonAdjustedShare).toBeCloseTo(0.6032716457369465, 12);
+    expect(negative.wilsonAdjustedShare).toBeCloseTo(0.39672835426305353, 12);
+    expect(positive.wilsonAdjustedShare).toBeGreaterThan(0.5);
+    expect(negative.wilsonAdjustedShare).toBeLessThan(0.5);
+    expect(positive.wilsonAdjustedShare + negative.wilsonAdjustedShare).toBeCloseTo(1, 12);
+    expect(balanced.wilsonAdjustedShare).toBeCloseTo(0.5, 12);
+    expect(estimateWeightedAgreement([])).toBeNull();
+  });
+
+  it("moves the Wilson-adjusted center toward neutral when evidence is dampened", () => {
+    const normal = estimateWeightedAgreement([vote("agree", "life")])!;
+    const damped = estimateWeightedAgreement([vote("agree", "life")], 0.2)!;
+    expect(damped.wilsonAdjustedShare).toBeGreaterThan(0.5);
+    expect(damped.wilsonAdjustedShare).toBeLessThan(normal.wilsonAdjustedShare);
   });
 
   it("shrinks weighted evidence mass without inflating the share when dampened", () => {
@@ -144,6 +170,8 @@ describe("TSRG weighted agreement arithmetic", () => {
 
       expect(afterAgreement.lowerBound).toBeGreaterThanOrEqual(before.lowerBound - 1e-12);
       expect(afterDisagreement.lowerBound).toBeLessThanOrEqual(before.lowerBound + 1e-12);
+      expect(afterAgreement.wilsonAdjustedShare).toBeGreaterThanOrEqual(before.wilsonAdjustedShare - 1e-12);
+      expect(afterDisagreement.wilsonAdjustedShare).toBeLessThanOrEqual(before.wilsonAdjustedShare + 1e-12);
     }
   });
 
