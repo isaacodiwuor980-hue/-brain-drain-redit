@@ -237,6 +237,32 @@ describe("guest bootstrap and Supabase identity isolation", () => {
     }
   });
 
+  it("keeps a validated stored Supabase session when the user does not choose guest", async () => {
+    const alice = makeSession(aliceId, "Alice", "alice-token");
+    f.currentSession = alice;
+    f.initialize.mockImplementationOnce(() => new Promise((resolve) => {
+      // Simulate the Auth library finishing its stored-session validation.
+      setTimeout(() => resolve(alice), 0);
+    }));
+
+    const { element, root } = await mount();
+    try {
+      expect(element.textContent).toContain("Checking your saved session");
+      await act(async () => {
+        emit("SIGNED_IN", alice);
+        await Promise.resolve();
+      });
+      await vi.waitFor(() =>
+        expect(element.querySelector('[data-testid="active-user"]')?.textContent).toBe(aliceId),
+      );
+      expect(f.clearLocalSession).not.toHaveBeenCalled();
+      expect(localStorage.getItem("brain-builder-guest")).toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+      element.remove();
+    }
+  });
+
   it("does not offer guest continuation while an OAuth callback is being processed", async () => {
     window.history.replaceState({}, "", "/?code=oauth-callback-code");
     let finishInitialization!: () => void;
