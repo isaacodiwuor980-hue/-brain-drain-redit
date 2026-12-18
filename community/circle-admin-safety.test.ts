@@ -24,4 +24,16 @@ describe("Circle steward workspace", () => {
     expect(source).toContain("Save Charter");
     expect(source).toContain("fetchMembers(communityId)");
   });
+
+  it("serializes admin mutations with in-flight guards (M-1)", () => {
+    // Re-entrancy guard inside the shared runner.
+    expect(source).toContain("if (pendingAction) return;");
+    // Every admin write button disables while a mutation is pending and
+    // exposes aria-busy (approve, 3 role changes, transfer, charter).
+    expect(source.match(/aria-busy=\{pendingAction ===/g)?.length ?? 0).toBeGreaterThanOrEqual(6);
+    expect(source.match(/pendingAction !== null/g)?.length ?? 0).toBeGreaterThanOrEqual(6);
+    // Member-list refresh failures are isolated from mutation success: the
+    // refresh must never convert a committed mutation into a failure toast.
+    expect(source).toContain("Member list is out of date");
+  });
 });
