@@ -4,7 +4,12 @@ import { idb, resetDBConnection } from "./db";
 import { getRelatedBrains, getRelatedPosts } from "./related";
 import type { Brain, Post } from "./types";
 
-const aliceBrain = (id: string, tags: string[], owner = "alice", extra: Record<string, unknown> = {}) => ({
+const aliceBrain = (
+  id: string,
+  tags: string[],
+  owner: string | undefined = "alice",
+  extra: Record<string, unknown> = {},
+) => ({
   id,
   title: id,
   category: "",
@@ -12,7 +17,7 @@ const aliceBrain = (id: string, tags: string[], owner = "alice", extra: Record<s
   created_at: 1,
   root_node_id: null,
   tags,
-  localOwnerId: owner,
+  ...(owner ? { localOwnerId: owner } : {}),
   ...extra,
 }) as Brain & { __cloudMetadataOnly?: boolean };
 
