@@ -9,6 +9,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { useToast } from "@/hooks/use-toast";
 import { trackEvent } from "@/lib/analytics";
 import { triggerHaptic } from "@/lib/device";
+import { useTimeout } from "@/hooks/use-timeout";
 
 interface BrainChatRuntimeProps {
   brain: Brain | null;
@@ -21,6 +22,7 @@ export function BrainChatRuntime({ brain, isOpen, onClose }: BrainChatRuntimePro
   const [currentNodeId, setCurrentNodeId] = useState<string | null>(null);
   const [path, setPath] = useState<{ node: Node; decision?: boolean }[]>([]);
   const [isCopied, setIsCopied] = useState(false);
+  const { schedule: scheduleCopiedReset } = useTimeout();
   const { toast } = useToast();
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -197,8 +199,8 @@ export function BrainChatRuntime({ brain, isOpen, onClose }: BrainChatRuntimePro
           </div>
           {path.length > 0 && (
             <div className="flex gap-1 overflow-x-auto pb-1 mt-1 scrollbar-hide">
-              {path.map((step, idx) => (
-                <div key={idx} className="shrink-0 text-[10px] font-medium px-2 py-0.5 rounded bg-muted/50 text-foreground border border-border/50">
+              {path.map((step) => (
+                <div key={`breadcrumb-${step.node.id}`} className="shrink-0 text-[10px] font-medium px-2 py-0.5 rounded bg-muted/50 text-foreground border border-border/50">
                   {step.node.question_text?.substring(0, 20)}... <span className={step.decision ? "text-primary" : "text-destructive"}>{step.decision ? "YES" : "NO"}</span>
                 </div>
               ))}
@@ -210,8 +212,8 @@ export function BrainChatRuntime({ brain, isOpen, onClose }: BrainChatRuntimePro
         <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-6 scroll-smooth bg-muted/20">
           <AnimatePresence initial={false}>
             {/* History */}
-            {path.map((step, idx) => (
-              <div key={idx} className="space-y-6">
+            {path.map((step) => (
+              <div key={`path-${step.node.id}`} className="space-y-6">
                 {/* Expert Question Bubble */}
                 <motion.div
                   initial={{ opacity: 0, y: 10 }}
@@ -227,7 +229,7 @@ export function BrainChatRuntime({ brain, isOpen, onClose }: BrainChatRuntimePro
                     <div>{step.node.question_text}</div>
                     {step.node.attachments && step.node.attachments.length > 0 && (
                       <div className="flex flex-col gap-2 mt-2">
-                        {step.node.attachments.map((att, i) => <AttachmentPreview key={i} attachment={att} />)}
+                        {step.node.attachments.map((att) => <AttachmentPreview key={`attachment-${att.type}-${att.name}-${att.size}`} attachment={att} />)}
                       </div>
                     )}
                   </div>
@@ -282,7 +284,7 @@ export function BrainChatRuntime({ brain, isOpen, onClose }: BrainChatRuntimePro
                     <div>{currentNode.question_text}</div>
                     {currentNode.attachments && currentNode.attachments.length > 0 && (
                       <div className="flex flex-col gap-2 mt-2">
-                        {currentNode.attachments.map((att, i) => <AttachmentPreview key={i} attachment={att} />)}
+                        {currentNode.attachments.map((att) => <AttachmentPreview key={`attachment-${att.type}-${att.name}-${att.size}`} attachment={att} />)}
                       </div>
                     )}
                   </motion.div>
@@ -300,7 +302,7 @@ export function BrainChatRuntime({ brain, isOpen, onClose }: BrainChatRuntimePro
                     )}
                     {currentNode.attachments && currentNode.attachments.length > 0 && (
                       <div className="flex flex-col gap-2 mt-2">
-                        {currentNode.attachments.map((att, i) => <AttachmentPreview key={i} attachment={att} />)}
+                        {currentNode.attachments.map((att) => <AttachmentPreview key={`attachment-${att.type}-${att.name}-${att.size}`} attachment={att} />)}
                       </div>
                     )}
                   </div>
@@ -356,7 +358,7 @@ export function BrainChatRuntime({ brain, isOpen, onClose }: BrainChatRuntimePro
                       await navigator.clipboard.writeText(shareText);
                     }
                     setIsCopied(true);
-                    setTimeout(() => setIsCopied(false), 2500);
+                    scheduleCopiedReset(() => setIsCopied(false), 2500);
                     toast({
                       title: "Result Copied to Clipboard! 📋",
                       description: "Your diagnostic conclusion and next steps are copied.",
@@ -388,7 +390,7 @@ export function BrainChatRuntime({ brain, isOpen, onClose }: BrainChatRuntimePro
                       return;
                     } catch {}
                   }
-                  window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(window.location.origin)}`, "_blank");
+                  window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(window.location.origin)}`, "_blank", "noopener,noreferrer");
                 }}
               >
                 <Share2 className="w-3.5 h-3.5" />

@@ -27,6 +27,11 @@ interface SavedStoreState {
 
 let state: SavedStoreState = { ownerId: null, items: [], isLoading: false };
 let activeLoadKey: string | null = null;
+// Bumped by every mutation (save/remove) and by the start of each load. A load
+// captures the value before awaiting IndexedDB and discards its result if a
+// toggle happened meanwhile: otherwise a save made while the initial read was
+// in flight vanished from the UI until the next remount.
+let storeRevision = 0;
 const listeners = new Set<() => void>();
 
 function emit(next: SavedStoreState): void {
@@ -116,6 +121,7 @@ export async function loadSavedPosts(
   const key = `${ownerId}|${[...legacyIds].sort().join(",")}`;
   if (!options.force && activeLoadKey === key) return;
   activeLoadKey = key;
+  const revision = ++storeRevision;
 
   const currentItems = state.ownerId === ownerId ? state.items : [];
   emit({ ownerId, items: currentItems, isLoading: true });
@@ -123,10 +129,12 @@ export async function loadSavedPosts(
   try {
     await migrateLegacyBookmarks(ownerId, legacyIds);
     const items = await loadOwned(ownerId);
-    if (activeLoadKey !== key) return;
+    // A newer load supersedes this one; a toggle during the read also wins,
+    // because the user's action is newer than the snapshot being read.
+    if (activeLoadKey !== key || storeRevision !== revision) return;
     emit({ ownerId, items, isLoading: false });
   } catch (error) {
-    if (activeLoadKey !== key) return;
+    if (activeLoadKey !== key || storeRevision !== revision) return;
     console.error("Saved posts could not be loaded:", error);
     emit({ ownerId, items: [], isLoading: false });
   }
@@ -134,6 +142,8 @@ export async function loadSavedPosts(
 
 /** Saves or unsaves a post. Returns the new saved state. */
 export async function toggleSavedPost(ownerId: string, post: Post): Promise<boolean> {
+  // Invalidate any in-flight load: the user's action is newer than its read.
+  storeRevision += 1;
   const currentItems = state.ownerId === ownerId ? state.items : await loadOwned(ownerId);
   const existing = currentItems.find((item) => item.postId === post.id);
 
@@ -165,6 +175,7 @@ export async function toggleSavedPost(ownerId: string, post: Post): Promise<bool
 
 /** Removes a saved post by id (Saved screen row action). */
 export async function removeSavedPost(ownerId: string, postId: string): Promise<void> {
+  storeRevision += 1;
   const currentItems = state.ownerId === ownerId ? state.items : [];
   const existing = currentItems.find((item) => item.postId === postId);
   if (!existing) return;
@@ -185,6 +196,7 @@ export async function removeSavedPost(ownerId: string, postId: string): Promise<
 export function resetSavedPostsStoreForTests(): void {
   state = { ownerId: null, items: [], isLoading: false };
   activeLoadKey = null;
+  storeRevision = 0;
   listeners.clear();
 }
 

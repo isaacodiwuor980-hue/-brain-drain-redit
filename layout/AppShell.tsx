@@ -28,6 +28,8 @@ import { SyncAttentionNotice } from "./SyncAttentionNotice";
 import { triggerHaptic } from "@/lib/device";
 import { CreateMenu } from "@/components/CreateMenu";
 import { isNavActive } from "@/lib/navigation";
+import { useCommunities } from "@/hooks/use-communities";
+import { useFollowingUsers } from "@/hooks/use-discover";
 import { Loader2 } from "lucide-react";
 
 // The mobile bottom-sheet uses framer-motion; lazy-load it so the ~130kB
@@ -55,6 +57,16 @@ export function AppShell({ children }: AppShellProps) {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const isOffline = useOnlineStatus() === "offline";
   const { pendingCount, deadLetterCount, isSyncing, storageUnavailable } = useOfflineSync();
+
+  // Real, owner-scoped data for the Discover rail (replaces hard-coded
+  // example Circles/people that were previously rendered as live data).
+  const { communities: myCircles, isLoading: circlesLoading } = useCommunities();
+  const {
+    data: followedPeople = [],
+    isLoading: followingLoading,
+    error: followingError,
+    isFeatureEnabled: followingEnabled,
+  } = useFollowingUsers();
 
   // SAFETY NET: clear __isAppDirty on every route change. The dirty flag
   // is set by WizardModal/SettingsPage when the user has unsaved changes.
@@ -460,56 +472,92 @@ export function AppShell({ children }: AppShellProps) {
             </Button>
           </div>
 
+          {/* Real data only. These two cards previously rendered hard-coded
+              sample Brains and people with fake availability dots, presented
+              as live data. They now read the signed-in account's own Circles
+              and Following list, and say so when there is nothing to show. */}
           <div className="bg-card/40 border border-border/40 p-4 rounded-[16px] space-y-4 hover:border-border/60 transition-colors">
-            <h3 className="text-sm font-bold text-foreground tracking-tight">Suggested Networks</h3>
-            <div className="space-y-3">
-              {[
-                { title: "Advanced TypeScript", author: "@alice_dev", color: "text-blue-500", bg: "bg-blue-500/10" },
-                { title: "Node.js Microservices", author: "@bob_builder", color: "text-emerald-500", bg: "bg-emerald-500/10" },
-                { title: "Quantum Computing", author: "@physics_fan", color: "text-purple-500", bg: "bg-purple-500/10" },
-              ].map((brain, i) => (
-                <button
-                  key={i}
-                  onClick={() => navigate("/library")}
-                  className="w-full text-left flex items-center gap-3 cursor-pointer group hover:bg-muted/40 focus-visible:bg-muted/40 p-2 -mx-2 rounded-xl transition-all outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98]"
-                >
-                  <div className={cn("w-9 h-9 rounded-xl flex items-center justify-center transition-colors shrink-0", brain.bg, brain.color)}>
-                    <BrainCircuit className="w-5 h-5" aria-hidden />
-                  </div>
-                  <div className="flex-1 overflow-hidden">
-                    <div className="text-sm font-semibold truncate group-hover:text-primary text-foreground">{brain.title}</div>
-                    <div className="text-xs text-muted-foreground truncate">{brain.author}</div>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
-          
-          <div className="bg-card/40 border border-border/40 p-4 rounded-[16px] space-y-4 hover:border-border/60 transition-colors">
-            <h3 className="text-sm font-bold text-foreground tracking-tight">Active Contributors</h3>
-            <div className="space-y-3">
-              {[
-                { name: "Sarah Connor", status: "online", role: "AI Researcher" },
-                { name: "John Smith", status: "offline", role: "Frontend Lead" },
-                { name: "Emma Watson", status: "online", role: "Data Scientist" },
-              ].map((user, i) => (
-                <button
-                  key={i}
-                  onClick={() => navigate(`/search?q=${encodeURIComponent(user.name)}`)}
-                  className="w-full text-left flex items-center gap-3 cursor-pointer group hover:bg-muted/40 focus-visible:bg-muted/40 p-2 -mx-2 rounded-xl transition-all outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98]"
-                >
-                  <div className="relative shrink-0">
-                    <div className="w-9 h-9 rounded-full bg-muted flex items-center justify-center">
-                      <User className="w-5 h-5 text-muted-foreground" aria-hidden />
+            <h3 className="text-sm font-bold text-foreground tracking-tight">Your Circles</h3>
+            {myCircles.length === 0 ? (
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {circlesLoading
+                  ? "Loading your Circles…"
+                  : "You have not joined a Circle on this account yet."}
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {myCircles.slice(0, 3).map((circle) => (
+                  <button
+                    key={`sidebar-circle-${circle.id}`}
+                    onClick={() => navigate(`/community?q=${encodeURIComponent(circle.name)}`)}
+                    className="w-full text-left flex items-center gap-3 cursor-pointer group hover:bg-muted/40 focus-visible:bg-muted/40 p-2 -mx-2 rounded-xl transition-all outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98]"
+                  >
+                    <div className="w-9 h-9 rounded-xl flex items-center justify-center transition-colors shrink-0 bg-primary/10 text-primary">
+                      <Users className="w-5 h-5" aria-hidden />
                     </div>
-                  </div>
-                  <div className="flex-1 overflow-hidden">
-                    <div className="text-sm font-semibold truncate group-hover:text-primary text-foreground">{user.name}</div>
-                    <div className="text-xs text-muted-foreground truncate">{user.role}</div>
-                  </div>
-                </button>
-              ))}
-            </div>
+                    <div className="flex-1 overflow-hidden">
+                      <div className="text-sm font-semibold truncate group-hover:text-primary text-foreground">{circle.name}</div>
+                      <div className="text-xs text-muted-foreground truncate">
+                        {circle.joinStatus === "member" ? "Joined" : "Open Circle"}
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+            <Button
+              className="w-full justify-center gap-2"
+              variant="outline"
+              onClick={() => navigate("/community")}
+            >
+              View all Circles
+            </Button>
+          </div>
+
+          <div className="bg-card/40 border border-border/40 p-4 rounded-[16px] space-y-4 hover:border-border/60 transition-colors">
+            <h3 className="text-sm font-bold text-foreground tracking-tight">People you follow</h3>
+            {!followingEnabled ? (
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                Following is paused on this deployment. Public people search is available from Discover.
+              </p>
+            ) : followingError ? (
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                Your Following list could not be loaded. Try again from Discover.
+              </p>
+            ) : followingLoading ? (
+              <p className="text-xs leading-relaxed text-muted-foreground">Loading your Following list…</p>
+            ) : followedPeople.length === 0 ? (
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                You are not following anyone yet. Search people from Discover.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {followedPeople.slice(0, 3).map((person) => (
+                  <button
+                    key={`sidebar-following-${person.id}`}
+                    onClick={() => navigate(`/search?tab=people&q=${encodeURIComponent(person.username)}`)}
+                    className="w-full text-left flex items-center gap-3 cursor-pointer group hover:bg-muted/40 focus-visible:bg-muted/40 p-2 -mx-2 rounded-xl transition-all outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98]"
+                  >
+                    <div className="relative shrink-0">
+                      <div className="w-9 h-9 rounded-full bg-muted flex items-center justify-center">
+                        <User className="w-5 h-5 text-muted-foreground" aria-hidden />
+                      </div>
+                    </div>
+                    <div className="flex-1 overflow-hidden">
+                      <div className="text-sm font-semibold truncate group-hover:text-primary text-foreground">{person.displayName}</div>
+                      <div className="text-xs text-muted-foreground truncate">@{person.username}</div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+            <Button
+              className="w-full justify-center gap-2"
+              variant="outline"
+              onClick={() => navigate("/search?tab=people")}
+            >
+              <Search className="w-4 h-4" /> Find people
+            </Button>
           </div>
         </div>
       </aside>

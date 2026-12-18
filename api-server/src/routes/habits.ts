@@ -141,7 +141,11 @@ router.get("/v1/habits/search", requireSharedHabits, optionalAuth, async (req, r
   try {
     const rows = await supabase.get<HabitRow>("habits", {
       select: "id,new_routine,anchor_habit,timing,reward,topic,target_streak,author_name,status,created_at",
-      filters: { status: "eq.published", new_routine: "fts." + query },
+      // F4 (same class): plain-text FTS so user input is parsed as plain
+      // terms rather than to_tsquery syntax. The operand is passed verbatim —
+      // PostgREST does not unquote simple-operator operands (issue #1943), so
+      // wrapping it in quotes would search for literal `"` characters.
+      filters: { status: "eq.published", new_routine: "plfts." + query },
       order: { column: "published_at", ascending: false },
       limit,
     });

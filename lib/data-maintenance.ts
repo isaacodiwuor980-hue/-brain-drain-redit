@@ -1,39 +1,17 @@
 import { idb } from "./db";
 
 /**
- * Object stores that hold user-generated content. "Refresh local data" clears
- * these so the app re-seeds fresh starter content on next load.
+ * Refreshes local content for one account.
  *
- * We deliberately exclude "profile" and "settings" so a refresh does not wipe
- * the signed-in/guest profile or the user's appearance and privacy choices.
+ * F6: this used to clear 18 object stores device-wide, which wiped *every*
+ * account's local data on a shared browser behind nothing but the
+ * `im admin` phrase. It now routes through the owner-scoped primitive:
+ * only rows explicitly owned by `ownerId` (plus nodes/branches of that
+ * account's Brains) are removed, so other accounts on this browser and
+ * unowned legacy rows are preserved. Profile and settings stores were never
+ * in scope and stay untouched.
  */
-const REFRESHABLE_STORES = [
-  "brains",
-  "nodes",
-  "posts",
-  "topics",
-  "brain_dna",
-  "messages",
-  "conversations",
-  "notifications",
-  "comments",
-  "communities",
-  "missions",
-  "milestones",
-  "reputation",
-  "xp_events",
-  "checkins",
-  "pathways",
-  "books",
-  "analytics_events",
-] as const;
-
-/**
- * Clears refreshable local data and reloads the app so seeding hooks run
- * again. Guarded by <AdminGateDialog /> which requires the phrase "im admin".
- */
-export async function refreshLocalData(): Promise<void> {
-  const existing = await idb.storeNames();
-  const stores = REFRESHABLE_STORES.filter((name) => existing.includes(name));
-  await idb.clearAll(stores);
+export async function refreshLocalData(ownerId: string): Promise<Record<string, number>> {
+  if (!ownerId) throw new Error("An active account owner is required to refresh local data.");
+  return idb.clearOwnedLocalData(ownerId);
 }

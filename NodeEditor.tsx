@@ -498,7 +498,7 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
             ) : (
               issues.map((issue, i) => (
                 <button
-                  key={i}
+                  key={`issue-${issue.code}-${issue.nodeId ?? "brain"}-${i}`}
                   onClick={() => issue.nodeId && setActiveNodeId(issue.nodeId)}
                   className={`w-full text-left text-xs flex items-start gap-2 px-2 py-1 rounded ${
                     issue.nodeId ? "hover:bg-muted cursor-pointer" : ""
@@ -790,7 +790,7 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
                   {activeNode.attachments && activeNode.attachments.length > 0 && (
                     <div className="grid grid-cols-2 gap-2 mt-4">
                       {activeNode.attachments.map((att, idx) => (
-                        <div key={idx} className="relative border border-border/50 bg-card rounded p-2 flex items-center gap-2 group">
+                        <div key={`attachment-${att.type}-${att.name}-${att.size}`} className="relative border border-border/50 bg-card rounded p-2 flex items-center gap-2 group">
                           {att.type === "image" && (
                             <div className="w-8 h-8 shrink-0 bg-muted rounded overflow-hidden">
                               <img src={att.data} alt={att.name} loading="lazy" decoding="async" className="w-full h-full object-cover" />

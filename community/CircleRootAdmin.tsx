@@ -27,6 +27,10 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { useCommunities } from "@/hooks/use-communities";
 import type { SharedCircleMember } from "@/lib/api/communities";
+import {
+  BADGE_NOT_ASSIGNABLE_LABEL,
+  CIRCLE_BADGE_AUTHORITY_NOTE,
+} from "@/lib/badge-authority";
 import { CircleMemberList } from "./CircleMemberList";
 import {
   CURATED_CIRCLE_TAGS,
@@ -842,13 +846,14 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                     <div
                       role="status"
                       className="rounded-[16px] border border-dashed p-5 space-y-1"
+                      data-badge-authority={
+                        activeTabMeta.badgeAuthority?.authority === false ? "false" : "missing"
+                      }
                     >
                       <Badge variant="outline" className="text-muted-foreground">
-                        Not assignable
+                        {BADGE_NOT_ASSIGNABLE_LABEL}
                       </Badge>
-                      <p className="text-sm font-medium">
-                        Badges come from MindSpool, not from Circle admins.
-                      </p>
+                      <p className="text-sm font-medium">{CIRCLE_BADGE_AUTHORITY_NOTE}</p>
                       <p className="text-sm text-muted-foreground">
                         Badges are earned automatically from missions and contributions, so stewards
                         cannot mint, grant or revoke them here. No badge catalogue or member badge

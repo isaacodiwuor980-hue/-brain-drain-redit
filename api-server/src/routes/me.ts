@@ -3,6 +3,7 @@ import { z } from "zod";
 import { supabase, SupabaseError } from "../lib/supabase";
 import { requireAuth } from "../middleware/auth";
 import { mappedIdentity } from "../middleware/identity-map";
+import { PROFILE_BIO_MAX } from "../../../lib/profile-patch";
 
 const router: IRouter = Router();
 
@@ -37,11 +38,24 @@ const interestList = z.array(z.string().trim().min(1).max(40)).max(30).optional(
 /** Audience vocabulary MindSpool can actually enforce. */
 const audience = z.enum(["public", "only_me"]).optional();
 
+/**
+ * F8: a profile link is rendered into an `href`, so only HTTP(S) is allowed.
+ * Zod's `z.string().url()` alone accepts `javascript:`, `data:` and `ftp:` —
+ * a stored `javascript:` link is a live XSS on any viewer's profile.
+ * Mirrors `isValidHttpUrl` in lib/profile-patch.ts so a link the editor
+ * accepts can never fail this schema and reject the whole profile save.
+ */
+const profileLink = z
+  .string()
+  .trim()
+  .max(2000)
+  .refine((value) => /^https?:\/\/[^\s]+$/i.test(value), "Profile links must use HTTP or HTTPS");
+
 /** Exported so tests can pin the exact contract `buildProfilePatch` must mirror. */
 export const ProfilePatchSchema = z.object({
   username: z.string().trim().min(3).max(32).regex(/^[A-Za-z0-9_]+$/).optional(),
   displayName: z.string().trim().min(1).max(80).optional(),
-  bio: z.string().max(1000).optional(),
+  bio: z.string().max(PROFILE_BIO_MAX).optional(),
   isDiscoverable: z.boolean().optional(),
   avatarUrl: z.string().url().max(2000).refine(value => value.startsWith("https://"), "Avatar URL must use HTTPS").nullable().optional(),
   coverUrl: z.string().url().max(2000).refine(value => value.startsWith("https://"), "Cover URL must use HTTPS").nullable().optional(),
@@ -51,15 +65,16 @@ export const ProfilePatchSchema = z.object({
     location: z.string().max(160).optional(),
     birthday: z.string().max(40).optional(),
     gender: z.string().max(40).optional(),
-    // Audience for the gender field only: MindSpool has no friends graph, so
-    // "public" and "only_me" are the only honest values.
+    // Legacy sign-up audience for the gender field. The canonical key is
+    // `visibility.gender`; this stays accepted so an older client's request
+    // keeps working, and the client migrates the value on the next save.
     genderVisibility: z.enum(["public", "only_me"]).optional(),
     // Optional contact number collected at sign-up. Stored unverified; there is
     // no SMS verification channel in this product yet.
     phone: z.string().trim().min(7).max(32).optional(),
     languages: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
-    websiteLinks: z.array(z.string().url().max(2000)).max(10).optional(),
-    socialLinks: z.array(z.string().url().max(2000)).max(20).optional(),
+    websiteLinks: z.array(profileLink).max(10).optional(),
+    socialLinks: z.array(profileLink).max(20).optional(),
     // Edit-profile sections added in Phase 3. All live in the existing
     // personal_details jsonb — no DDL, no migration.
     hobbies: z.array(z.string().trim().min(1).max(40)).max(20).optional(),

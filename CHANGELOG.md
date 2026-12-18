@@ -2,6 +2,80 @@
 
 ## [Unreleased]
 
+### Zero-trust audit remediation: P2 truthfulness + hygiene — 2026-12-18
+
+Closes F10–F13 from `docs/ZERO_TRUST_AUDIT_2026-12-18.md` §0.1. Still no release gate flipped,
+no shared surface enabled, no migration or deployment change.
+
+- **F10 — message identity and attachments.** New `lib/message-identity.ts` owns the identity and
+  size rules (`MAX_MESSAGE_CONTENT_LENGTH` 5000, `exceedsMessageContentLimit`, `selfSenderId`,
+  `localParticipantIds`, `otherParticipantId`, `participantInitials`, `isOwnMessage`).
+  `pages/MessagesPage.tsx` now takes the owner id from `useAuth` — no hardcoded `"me"` sender or
+  participant remains — caps the body at the shared server limit (with a toast and `maxLength`), and
+  the photo button refuses with a toast instead of stuffing a base64 data URL into `content`.
+- **F11 — bug report honesty.** `ReportBugModal.tsx` labels the action **Save on this device** and
+  says the report **has not been sent to support** (there is no upload endpoint). Comment in
+  `api-server/src/routes/client-errors.ts` matches the 403 stub.
+- **F12 — hygiene ledger.** `window.open` passes `"noopener,noreferrer"` (`RuntimeEngine.tsx`,
+  `runtime/BrainChatRuntime.tsx`); 8 icon-only `Button`s gained aria-labels (`PostCard.tsx` ×3,
+  `ProfilePage.tsx` ×4, `StoriesBar.tsx` ×1); the 4 uncleaned post-success timers now use a new
+  `hooks/use-timeout.ts` (`useTimeout`, cancels on unmount); **every index React key is gone**
+  (51 sites — `MissionsPage.tsx` milestone drafts and `EditProfileModal.tsx` repeatable rows carry
+  stable editor ids instead of array positions); `scripts/supabase-probe.ts` has no `any`; both
+  consent pages (`public/privacy-policy.html`, `public/terms-of-service.html`) are real HTML
+  documents (dark/light, TOC, retention table, honest "not legal advice" footer) at the URLs the
+  readiness checks expect.
+- **F13 — dead code removed.** Deleted `lib/recommendations.ts` (+test),
+  `hooks/use-recommendations.ts`, `lib/hive-mind.ts` (+its disabled-maintenance test). The one live
+  helper, `countSourceLinks`, moved to a pure `lib/source-links.ts` with `hooks/use-comments.ts` as
+  its only importer; `FeedMode` moved to `lib/types.ts`; `lib/cold-start-content.ts` is now just the
+  banner helpers. `lib/confetti.ts` is unreferenced and kept. The Phase 0 writer guard was
+  re-registered accordingly (hive-mind writers dropped, `reputation` moved to never-written; now
+  **28 written / 22 never-written / 9 multi-writer** stores) and pins the retirement.
+  Stale smoke-test assertions in `scripts/feature-smoke-test.ts` were rewritten, and the two
+  unreferenced duplicate scripts `scripts/feature-smoke-test.outer.ts` and
+  `scripts/backend-stress.outer.mjs` (tracked, referenced by no workflow, package script or doc)
+  were deleted so they cannot drift from the real ones.
+- Tests: new `lib/message-identity.test.ts` and `lib/hygiene.test.ts` (noopener, no index keys,
+  icon-button names, timer hook, consent HTML, bug-report copy); updated writer guard,
+  `hooks/use-comments-owner-scope.test.tsx` mock, `lib/related.test.ts` callers. Full suite:
+  **363 files / 1827 tests**, eslint/typecheck/build clean, `security:audit` 0 vulnerabilities.
+
+### Zero-trust audit remediation: P0 hardening + P1 local search/posts — 2026-12-18
+
+All items from `docs/ZERO_TRUST_AUDIT_2026-12-18.md` §0.1, implemented after the user
+confirmed the §10 questions. No release gate was flipped and no shared surface was enabled.
+
+- **F3/F4 — PostgREST filter injection.** New `quotePostgRESTFilterValue()` in `api-server/src/lib/validators.ts` quotes a user-supplied operand per the PostgREST URL grammar (per the docs, reserved characters must be wrapped in double quotes; embedded `"`/`\` are backslash-escaped). Applied to `expertise` on `/api/experts`, to the `q` term (now **`plfts`** plain-text FTS, not `fts` `to_tsquery`, so operators are not parsed) and the `domain`/`make`/`model`/`part` rule filters on `/api/v1/search/skills`, and to the same-class `q` on `/api/v1/habits/search`.
+- **F8 — stored-URL scheme injection.** `ProfilePatchSchema` now requires `^https?://` for `websiteLinks`/`socialLinks` (zod `.url()` alone accepted `javascript:`/`data:`/`ftp:`), and `pages/ProfilePage.tsx` renders both lists via the new `lib/safe-href.ts` `safeHref()` so a pre-existing bad row is plain text, never a live `href`. Also aligned the client `cleanUrls` cap with the schema (website 10 / social 20) so a valid edit cannot 400 the whole profile save.
+- **F7 — query cache on account change.** `auth/AuthContext.tsx` reads the client via `useContext(QueryClientContext)` (no throw when mounted without a provider) and calls `queryClient.clear()` on sign-out and on any listener-reported account change.
+- **F6 — owner-scoped reset.** `refreshLocalData(ownerId)` now delegates to `idb.clearOwnedLocalData(ownerId)`; `pages/SettingsPage.tsx` passes the active owner, refuses without one, reports the count, and the dialog copy states that other accounts/unowned legacy rows are preserved. The Phase 0 writer guard is updated to pin the stronger rule (no app module may call device-wide `idb.clearAll`).
+- **F5 — fail-closed visibility.** `warnIfRateLimitStoreMissing()` logs one structured warning at boot in production when neither an injected store nor `REDIS_URL` is present (naming `REDIS_URL` and the 503 behaviour). Warn-only, never throws — dev and the Cloudflare Worker boot unchanged. Called from `server.ts` and the Netlify adapter.
+- **F1/F9 — local search.** New read-only, owner-filtered `lib/local-search.ts` populates the active account's own Brains and posts in `pages/SearchPage.tsx` (the shared-search banner stays; the dead `useState` is removed). `hooks/use-database.ts` shares the visibility filter via `lib/local-brain-visibility.ts`.
+- **F2 — your on-device posts.** New `hooks/use-my-posts.ts` module store + owner-verified delete, surfaced as a **Posts** tab on `pages/ProfilePage.tsx`. Registered in the Phase 0 writer guard (`posts` += `hooks/use-my-posts.ts`, with a written reason).
+- **F14 — cross-account Brain exposure (found during the pass).** `BrainDrawer.tsx` `ConnectionsTab` and `lib/related.ts` listed/suggested every Brain and post on the browser with no owner filter. Both now filter through the shared `localOwnerId === ownerId` rule and take the active owner.
+- Tests added: `validators.test.ts`, `postgrest-filter-escaping.http.test.ts`, `safe-href.test.ts`, `AuthContext.query-cache.test.tsx`, `data-maintenance.test.ts`, `settings-refresh-owner-scope.test.tsx`, `rate-limit.startup-warning.test.ts`, `local-search.test.ts`, `use-my-posts.test.tsx`, `related.test.ts`; new cases in `me.patch-schema.test.ts`, `habits.identity.http.test.ts`, `profile-patch.test.ts`, `netlify-function.test.ts`; updated `search-cache-privacy.test.ts` and the writer guard. Full suite: **363 files / 1823 tests**, lint/typecheck/build clean, `security:audit` 0 vulnerabilities.
+
+### Deep revision: audience parity, sanitizer, owner-scoped clear, saved-posts race — 2026-12-18
+
+- Fixed a user-visible parity defect: the sign-up wizard stored the gender audience under `personalDetails.genderVisibility`, the one key the Edit-profile accordion and Profile page never read (`audienceFor` reads `personalDetails.visibility.gender`). A new account that chose **Only me** therefore saw **Public** immediately afterwards. Sign-up now writes `visibility.gender`, `audienceFor` falls back to the legacy key so existing accounts keep their choice, and the next profile save migrates the value and drops the duplicate (blueprint §4.1's defect class, again).
+- Hardened `buildProfilePatch` against the strict API schema. It previously promised nested filtering but let an extra key inside a `work`/`education` row, an audience outside `public|only_me`, or a 45-character gender reach `PATCH /api/me/profile` — rejecting the *whole* profile save. Rows now carry exact schema keys, `visibility` is a closed vocabulary, scalars are capped to the schema limits, and a test asserts the editor-shaped input always produces a schema-valid patch.
+- One bio limit everywhere: `PROFILE_BIO_MAX` (250) is now shared by the editor field, `validateProfileDraft` and `ProfilePatchSchema` (was 250 / 250 / 1000), and an over-long bio is capped rather than 400-ing the patch.
+- "Clear local browser data" now also removes the active account's `branches` (only with their owned parent Brain), `skills` (new `localOwnerId`, stamped from the source Brain; legacy ownerless rows kept), `realtime_sessions` (`hostUserId`) and `library_entries` (`curatedBy`). Other accounts' rows, orphan branches and legacy rows are preserved and pinned by tests.
+- Fixed the saved-posts module store race: a load in flight (started by the mount effect) could overwrite an optimistic save or removal made while its IndexedDB read was pending, making the bookmark vanish until remount. A store revision now invalidates stale reads; both race cases fail without the fix.
+- The deferred sign-up stash is now cleared only after the profile PATCH is confirmed (it used to be dropped before the request, losing the wizard's birthday/gender/phone on a network failure). A retry fills missing fields only, so it can never revert a name or value the user has since edited.
+- The Edit-profile Family field now renders the parents and children inputs it advertised (it only rendered spouse and siblings).
+- Corrected the Phase 0 store counts in this file, `PROGRESS.md` and the blueprint to the guard's actual registry: 29 written, 21 never written, 11 multi-writer.
+- Tests: `lib/pending-signup.test.ts` (+6), `lib/profile-patch.test.ts` (+6), `lib/db.brain-transaction.test.ts` (+1), `hooks/use-saved-posts.test.ts` (+2), `auth/AuthContext.race.test.tsx` (+1), `api-server/src/routes/me.patch-schema.test.ts` (+1). Full suite: 353 files / 1776 tests, eslint/typecheck/build clean, `security:audit` 0 vulnerabilities. Audit recorded in `docs/DEEP_REVISION_2026-12-18.md`.
+
+### Phase 0 safety rails: IndexedDB writer guard + typed badge authority — 2026-12-18
+
+- Added `lib/idb-single-writer.guard.test.ts`, the blueprint §0/§8 Phase 0 source rail. It derives the entire IndexedDB write surface from `lib/db.ts` — 25 readwrite methods with their kind (store argument, composite helper, bulk clear) and all 50 declared stores — then AST-parses every application module, resolves store arguments through local constants, imported constants and object literals, and requires the result to equal a reviewed registry: 29 written stores, 21 declared-but-never-written stores, no unresolved call, and a written reason for each of the 11 stores that legitimately have several writer modules. Composite helpers (`saveBrainWithNodes`, `deleteLocalBrainBranch`, `saveMissionWithMilestones`, …) and the raw `readwrite` transactions in `lib/local-analytics-control.ts` are folded into the same writer map, so the rail covers more than `idb.*`. The file also pins that only the unwired `lib/brain-sync-local-experiment.ts` opens a second database, that bulk clears are reachable only from `lib/data-maintenance.ts` (AdminGateDialog; `profile`/`settings` excluded) and `pages/SettingsPage.tsx`, and that `lib/hive-mind.ts`'s legacy writers stay hard-disabled with `countSourceLinks` as its only live import. A throwaway second writer was confirmed to fail the rail before removal.
+- Root-cause fix found while inventorying: `idb.clearOwnedLocalData` promised to delete "records explicitly owned by this account" but predated the parity-owned stores and skipped `saved_posts`, `boards`, `pins`, `pathways`, `daily_challenges` and `user_challenge_attempts` — so "Clear local browser data" silently left saved posts and collections behind. It now clears those rows by their explicit owner field, keeps other accounts' rows and unowned legacy rows, and is covered by a new case in `lib/db.brain-transaction.test.ts`.
+- Blueprint §4.4 badge authority is now a type-level constraint, not prose. New `lib/badge-authority.ts` declares `BadgeAuthority` (`readonly authority: false`, `readonly adminAssignable: false`), the frozen `BADGE_AUTHORITY` value, and the shared copy constants the Circle surfaces render; `VerificationBadge` and `AchievementBadge` gained the literal `authority: false`. Compile-time anchors (`StaysFalse<T>`) make a widened `boolean` a `tsc` error (verified with `TS2344` when temporarily widened). `circleAdminTabs` attaches `badgeAuthority` to the Badges tab only, the panel renders from that derivation (`data-badge-authority="false"`), and `lib/badge-authority.test.ts` pins the values, the tab scoping, the role schema's closed enum, the member-list role options and that `lib/room-logic.ts` and the Circle role API never read a badge. Forged role strings (`"top voice"`, `"admin"`) grant nothing.
+- `docs/FB_PARITY_BLUEPRINT.md`: §4.4 marked RESOLVED, §8 Phase 0 and Phase 1 marked implemented, header status updated to Phases 0–7.
+- Tests: `lib/idb-single-writer.guard.test.ts` (10 tests), `lib/badge-authority.test.ts` (10 tests), `lib/db.brain-transaction.test.ts` (+1 case) and one new assertion in `community/circle-admin.interaction.test.tsx`. Full suite: 353 files / 1758 tests, `npx eslint .` clean, `npm run typecheck` clean, `npm run build` clean, `npm run security:audit` 0 vulnerabilities.
+
 ### Group-style Circle page + labelled member directory — 2026-12-17
 
 - The Circle sheet now opens on a group-style header: a cover strip, a large Circle avatar, the name, and one line of privacy · member count · your membership state. Member presence is drawn from the Circle's own `memberNames` (with a real `+N` for the remainder of `memberCount`) — no placeholder faces.

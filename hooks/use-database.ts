@@ -10,20 +10,13 @@ import { loadBrainData } from "@/lib/load-brain-data";
 import { deleteBrainData } from "@/lib/delete-brain";
 import { useToast } from "@/hooks/use-toast";
 import { collectLocalBrainExport } from "@/lib/brain-local-export";
+import { isVisibleLocalBrain } from "@/lib/local-brain-visibility";
 
 const generateId = () => crypto.randomUUID();
 
 // Module-level guard so concurrent `useDatabase` mounts in the same JS
 // context don't both try to seed IDB at once.
 const seedInProgress = new Set<string>();
-const LEGACY_DEVELOPMENT_BRAIN_TITLES = new Set([
-  "Solar Panel Installation Expert",
-  "Medical Triage - Fever Pathway",
-]);
-function isVisibleLocalBrain(brain: Brain): boolean {
-  return import.meta.env.DEV ||
-    (brain.isDevelopmentSample !== true && !LEGACY_DEVELOPMENT_BRAIN_TITLES.has(brain.title));
-}
 
 export function useDatabase() {
   const queryClient = useQueryClient();

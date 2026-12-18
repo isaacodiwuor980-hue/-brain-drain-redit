@@ -111,22 +111,52 @@ export function clearPendingSignup(): void {
  * `personal_details` is replaced wholesale by the server, so callers MUST pass
  * whatever the profile already holds. Sign-up writes into an empty document,
  * while the deferred email-confirmation path merges into the row it loaded.
+ *
+ * `fillMissingOnly` keeps any field the profile already has. The deferred path
+ * uses it: a stashed draft may be retried on a later sign-in, and it must
+ * never overwrite a birthday, gender, phone or audience the user has set in
+ * the meantime.
  */
+export interface SignupProfilePatchOptions {
+  fillMissingOnly?: boolean;
+  /** Profile display name, so a retry never reverts a name the user edited. */
+  existingDisplayName?: string;
+}
+
 export function buildSignupProfilePatch(
   input: { displayName: string; fields: SignupPersonalFields },
   existingPersonalDetails: UserProfile["personalDetails"] = {},
+  options: SignupProfilePatchOptions = {},
 ): Partial<UserProfile> {
+  const fillMissingOnly = options.fillMissingOnly === true;
   const personalDetails: NonNullable<UserProfile["personalDetails"]> = {
     ...(existingPersonalDetails ?? {}),
-    birthday: input.fields.birthday,
   };
-  if (input.fields.gender) personalDetails.gender = input.fields.gender;
-  if (input.fields.genderVisibility) {
-    personalDetails.genderVisibility = input.fields.genderVisibility;
+  if (!fillMissingOnly || !personalDetails.birthday) {
+    personalDetails.birthday = input.fields.birthday;
   }
-  if (input.fields.phone) personalDetails.phone = input.fields.phone;
+  if (input.fields.gender && (!fillMissingOnly || !personalDetails.gender)) {
+    personalDetails.gender = input.fields.gender;
+  }
+  if (
+    input.fields.genderVisibility &&
+    (!fillMissingOnly || !personalDetails.visibility?.gender)
+  ) {
+    // Canonical key: the editor and the profile page read their audience from
+    // `visibility[key]`. Writing the old standalone `genderVisibility` key here
+    // is what made an "Only me" sign-up choice display as "Public" in Edit
+    // profile — two keys for one decision (blueprint §4.1).
+    personalDetails.visibility = {
+      ...(personalDetails.visibility ?? {}),
+      gender: input.fields.genderVisibility,
+    };
+  }
+  if (input.fields.phone && (!fillMissingOnly || !personalDetails.phone)) {
+    personalDetails.phone = input.fields.phone;
+  }
+  const existingName = options.existingDisplayName?.trim();
   return {
-    displayName: input.displayName.trim(),
+    displayName: fillMissingOnly && existingName ? existingName : input.displayName.trim(),
     personalDetails,
   };
 }

@@ -137,4 +137,60 @@ describe("saved posts store", () => {
     await loadSavedPosts(OWNER, [], { force: true });
     expect(fakeDb.store("saved_posts").size).toBe(1);
   });
+
+  it("a toggle made while the first load is in flight is not erased by that load", async () => {
+    // Regression: loadSavedPosts starts from the mount effect. If the user taps
+    // the bookmark before its IndexedDB read resolves, the older read's emit
+    // overwrote the optimistic save and the post vanished from Saved until the
+    // next remount. Observable through the store: after the race, toggling the
+    // same post must UNSAVE it (return false), not save it again (true).
+    const dbModule = await import("@/lib/db");
+    let releaseRead!: (rows: unknown[]) => void;
+    vi.mocked(dbModule.idb.getAllStrict).mockImplementationOnce(
+      () => new Promise<unknown[]>((resolve) => { releaseRead = resolve; }) as never,
+    );
+
+    const inFlightLoad = loadSavedPosts(OWNER);
+    await vi.waitFor(() => expect(dbModule.idb.getAllStrict).toHaveBeenCalled());
+
+    expect(await toggleSavedPost(OWNER, post("p1"))).toBe(true);
+
+    // The stale read resolves with the pre-save (empty) store.
+    releaseRead([]);
+    await inFlightLoad;
+
+    // The in-memory list must still contain the save the user just made.
+    expect(await toggleSavedPost(OWNER, post("p1"))).toBe(false);
+    expect(fakeDb.store("saved_posts").has(`${OWNER}:p1`)).toBe(false);
+  });
+
+  it("a remove made while a reload is in flight is not resurrected by that reload", async () => {
+    await loadSavedPosts(OWNER);
+    await toggleSavedPost(OWNER, post("p1"));
+    const dbModule = await import("@/lib/db");
+    let releaseRead!: (rows: unknown[]) => void;
+    vi.mocked(dbModule.idb.getAllStrict).mockImplementationOnce(
+      () => new Promise<unknown[]>((resolve) => { releaseRead = resolve; }) as never,
+    );
+
+    const inFlightReload = loadSavedPosts(OWNER, [], { force: true });
+    await vi.waitFor(() => expect(dbModule.idb.getAllStrict).toHaveBeenCalled());
+    await removeSavedPost(OWNER, "p1");
+    // The stale reload still sees the row that existed before the removal.
+    releaseRead([
+      {
+        id: `${OWNER}:p1`,
+        ownerId: OWNER,
+        postId: "p1",
+        savedAt: 1,
+        snapshot: { content: "content p1", createdAt: 1 },
+      },
+    ]);
+    await inFlightReload;
+
+    expect(fakeDb.store("saved_posts").has(`${OWNER}:p1`)).toBe(false);
+    // Removing again is a no-op, and saving is a fresh save — proving the
+    // stale row never re-entered the in-memory list.
+    expect(await toggleSavedPost(OWNER, post("p1"))).toBe(true);
+  });
 });
