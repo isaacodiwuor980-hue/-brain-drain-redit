@@ -32,6 +32,7 @@ import {
   FileText,
 } from "lucide-react";
 import { BrainData, Post, PostEvent, PostType, NoteAttachment } from "@/lib/types";
+import { describePostPublicationOutcome, getPostSubmissionIdentity, type PostPublicationNotice, type PostPublicationOutcome, type PostSubmissionIdentity } from "@/lib/post-publication";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { idb } from "@/lib/db";
 import { useToast } from "@/hooks/use-toast";
@@ -96,7 +97,7 @@ export interface QuestionTarget {
 interface PostCreatorProps {
   isOpen: boolean;
   onClose: () => void;
-  onPostCreated: (post: Post) => Promise<void>;
+  onPostCreated: (post: Post) => Promise<PostPublicationOutcome>;
   communities?: CommunityOption[];
   postType?: PostType;
   existingQuestions?: QuestionTarget[];
@@ -178,6 +179,8 @@ export function PostCreator({
   // (creates the post, calls onPostCreated, then handleClose); without
   // this guard, a double-click creates two identical posts.
   const [isPublishing, setIsPublishing] = useState(false);
+  const submissionIdentityRef = useRef<PostSubmissionIdentity | null>(null);
+  const [publicationNotice, setPublicationNotice] = useState<PostPublicationNotice | null>(null);
   const [postTitle, setPostTitle] = useState("");
   const [postTags, setPostTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState("");
@@ -265,6 +268,8 @@ export function PostCreator({
   }, [allAvailableQuestions, questionSearchQuery, filterCommunity]);
 
   const reset = () => {
+    submissionIdentityRef.current = null;
+    setPublicationNotice(null);
     setContent("");
     setPostTitle("");
     setPostTags([]);
@@ -360,13 +365,29 @@ export function PostCreator({
     if (!window.confirm(`Audience: ${audienceLabel}. New posts remain pending moderation until approved. Continue?`)) return;
     setIsPublishing(true);
     try {
-      await onPostCreated(post);
+      // Retries of an unchanged draft reuse the same idempotency key. If
+      // the first response was lost after a server commit, an exact retry
+      // cannot create a second post.
+      const submissionIdentity = getPostSubmissionIdentity(post, submissionIdentityRef.current);
+      submissionIdentityRef.current = submissionIdentity;
+      const outcome = await onPostCreated({ ...post, id: submissionIdentity.id });
+      const notice = describePostPublicationOutcome(outcome);
+      setPublicationNotice(notice);
+      toast({ ...notice });
+
+      // Only a server-confirmed response is allowed to clear the composer.
+      // Locally saved, rejected, queued or uncertain posts remain in the
+      // editor so the user can inspect the content and does not lose context.
+      if (outcome.status !== "published") return;
+
+      submissionIdentityRef.current = null;
+      setPublicationNotice(null);
       setIsWizardOpen(false);
       reset();
       onClose();
-      toast({ title: "Saved on this device", description: "Publishing status may need review. Do not repost until it is confirmed." });
     } catch {
-      toast({ title: "Could not save", description: "Keep this editor open and try again; storage may be unavailable.", variant: "destructive" });
+      // Keep the editor open on local-storage or unexpected mutation errors.
+      toast({ title: "Could not save", description: "Keep this editor open and try again; local storage may be unavailable.", variant: "destructive" });
     } finally {
       setIsPublishing(false);
     }
@@ -719,6 +740,17 @@ export function PostCreator({
               </SelectContent>
             </Select>
           </div>
+          )}
+
+          {publicationNotice && (
+            <div
+              role="status"
+              aria-live="polite"
+              className={`mx-6 mt-3 rounded-xl border px-4 py-3 text-sm ${publicationNotice.variant === "destructive" ? "border-destructive/40 bg-destructive/5 text-foreground" : "border-primary/30 bg-primary/5 text-foreground"}`}
+            >
+              <p className="font-semibold">{publicationNotice.title}</p>
+              <p className="mt-1 text-muted-foreground">{publicationNotice.description}</p>
+            </div>
           )}
 
           {/* Main Scrollable Body */}
