@@ -33,3 +33,6 @@ coverage/
 screenshots/
 backups/
 tool-results/
+
+# User-pasted artifacts must never be committed (H-1).
+upload/
