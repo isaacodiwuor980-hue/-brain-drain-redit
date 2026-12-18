@@ -1,0 +1,202 @@
+/** @vitest-environment happy-dom */
+import { act, useEffect } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const f = vi.hoisted(() => ({
+  listener: null as null | ((event: string, session: unknown) => void),
+  currentSession: null as {
+    access_token: string;
+    refresh_token: string;
+    token_type: string;
+    expires_in: number;
+    expires_at: number;
+    user: { id: string; email: string; user_metadata: Record<string, string> };
+  } | null,
+  subscribe: vi.fn(),
+  initialize: vi.fn(),
+  getCurrentSession: vi.fn(),
+  clearLocalSession: vi.fn(),
+  getLocalProfile: vi.fn(),
+  putLocalProfile: vi.fn(),
+  toast: vi.fn(),
+}));
+
+vi.mock("@/lib/supabase-auth", () => ({
+  supabaseAuth: {
+    subscribe: f.subscribe,
+    initialize: f.initialize,
+    getCurrentSession: f.getCurrentSession,
+    clearLocalSession: f.clearLocalSession,
+    isConfigured: () => true,
+    signOut: vi.fn(),
+  },
+}));
+vi.mock("@/lib/db", () => ({
+  idb: {
+    get: f.getLocalProfile,
+    put: f.putLocalProfile,
+    putStrict: vi.fn(),
+  },
+}));
+vi.mock("@/lib/api-client", () => ({ api: { get: vi.fn(), request: vi.fn() } }));
+vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: f.toast }) }));
+vi.mock("@/components/onboarding/OnboardingTour", () => ({ OnboardingTour: () => null }));
+
+import { AuthProvider, useAuth } from "./AuthContext";
+
+function makeSession(id: string, displayName: string, token: string) {
+  return {
+    access_token: token,
+    refresh_token: "refresh-" + token,
+    token_type: "bearer",
+    expires_in: 3600,
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+    user: {
+      id,
+      email: displayName.toLowerCase() + "@example.test",
+      user_metadata: { display_name: displayName },
+    },
+  };
+}
+
+const aliceId = "00000000-0000-4000-8000-000000000001";
+function Probe() {
+  const { user } = useAuth();
+  return <div data-testid="active-user">{user?.uid ?? "signed-out"}</div>;
+}
+
+async function mount() {
+  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+  await act(async () => root.render(<AuthProvider><Probe /></AuthProvider>));
+  await vi.waitFor(() => expect(f.listener).not.toBeNull());
+  return { element, root };
+}
+
+function emit(event: string, value: ReturnType<typeof makeSession> | null) {
+  f.currentSession = value;
+  f.listener?.(event, value);
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+  window.history.replaceState({}, "", "/");
+  localStorage.setItem("brain-drain-onboarded", "1");
+  f.listener = null;
+  f.currentSession = null;
+  f.subscribe.mockImplementation((listener: (event: string, session: unknown) => void) => {
+    f.listener = listener;
+    return vi.fn();
+  });
+  f.initialize.mockResolvedValue(null);
+  f.getCurrentSession.mockImplementation(() => f.currentSession);
+  f.getLocalProfile.mockResolvedValue(null);
+  f.putLocalProfile.mockResolvedValue(undefined);
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+  f.listener = null;
+  f.currentSession = null;
+});
+
+describe("guest bootstrap and Supabase identity isolation", () => {
+  it("lets a new visitor continue as guest while Supabase initialization is pending", async () => {
+    let finishInitialization!: () => void;
+    f.initialize.mockImplementationOnce(() => new Promise((resolve) => {
+      finishInitialization = () => resolve(null);
+    }));
+
+    const { element, root } = await mount();
+    try {
+      expect(element.textContent).toContain("Checking your saved session");
+      const guestButton = [...element.querySelectorAll("button")]
+        .find((button) => button.textContent?.includes("Continue as Guest"));
+      expect(guestButton).toBeTruthy();
+
+      await act(async () => {
+        guestButton!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        await Promise.resolve();
+      });
+      await vi.waitFor(() => expect(element.querySelector('[data-testid="active-user"]')?.textContent).toMatch(/^guest-/));
+      const selectedGuest = element.querySelector('[data-testid="active-user"]')?.textContent;
+
+      expect(localStorage.getItem("brain-builder-guest")).toBe(selectedGuest);
+      expect(f.clearLocalSession).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        emit("SIGNED_IN", makeSession(aliceId, "Alice", "alice-token"));
+        finishInitialization();
+        await Promise.resolve();
+      });
+
+      expect(element.querySelector('[data-testid="active-user"]')?.textContent).toBe(selectedGuest);
+      expect(element.textContent).not.toContain(aliceId);
+    } finally {
+      await act(async () => root.unmount());
+      element.remove();
+    }
+  });
+
+  it("restores an existing guest immediately while a slow Auth check is still pending", async () => {
+    let finishInitialization!: () => void;
+    f.initialize.mockImplementationOnce(() => new Promise((resolve) => {
+      finishInitialization = () => resolve(null);
+    }));
+    localStorage.setItem("brain-builder-guest", "guest-returning");
+
+    const { element, root } = await mount();
+    try {
+      await vi.waitFor(() =>
+        expect(element.querySelector('[data-testid="active-user"]')?.textContent).toBe("guest-returning"),
+      );
+
+      await act(async () => {
+        emit("SIGNED_IN", makeSession(aliceId, "Alice", "alice-token"));
+        finishInitialization();
+        await Promise.resolve();
+      });
+
+      expect(element.querySelector('[data-testid="active-user"]')?.textContent).toBe("guest-returning");
+      expect(f.clearLocalSession).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => root.unmount());
+      element.remove();
+    }
+  });
+
+  it("does not offer guest override while a stored Supabase session is waiting for validation", async () => {
+    let finishInitialization!: () => void;
+    const alice = makeSession(aliceId, "Alice", "alice-token");
+    f.currentSession = alice;
+    f.getCurrentSession.mockImplementation(() => alice);
+    f.initialize.mockImplementationOnce(() => new Promise((resolve) => {
+      finishInitialization = () => resolve(alice);
+    }));
+
+    const { element, root } = await mount();
+    try {
+      expect(element.textContent).toContain("Checking your saved session");
+      expect([...element.querySelectorAll("button")].some((button) =>
+        button.textContent?.includes("Continue as Guest"),
+      )).toBe(false);
+
+      await act(async () => {
+        emit("SIGNED_IN", alice);
+        finishInitialization();
+        await Promise.resolve();
+      });
+      await vi.waitFor(() =>
+        expect(element.querySelector('[data-testid="active-user"]')?.textContent).toBe(aliceId),
+      );
+      expect(f.clearLocalSession).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => root.unmount());
+      element.remove();
+    }
+  });
+});
