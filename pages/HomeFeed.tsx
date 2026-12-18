@@ -219,7 +219,7 @@ export function HomeFeed() {
   };
 
   const handleCreatePost = useCallback(async (post: Post) => {
-    await addPost(post);
+    return addPost(post);
   }, [addPost]);
 
   // This is ordering only, not a proof of visibility or topic authorization.
