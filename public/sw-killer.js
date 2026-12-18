@@ -24,7 +24,16 @@
   }
 
   function isLegacyRegistration(registration) {
-    if (!registration) return false;
+    if (!registration || typeof registration.scope !== "string") return false;
+    try {
+      var scope = new URL(registration.scope, window.location.href);
+      // The retired application worker was registered at the site root.
+      // A same-origin app may legitimately own a narrower /sw.js scope.
+      if (scope.origin !== window.location.origin || scope.pathname !== "/" ||
+          scope.search || scope.hash) return false;
+    } catch {
+      return false;
+    }
     var worker = registration.active || registration.waiting || registration.installing;
     return workerPath(worker) === LEGACY_WORKER_PATH;
   }
@@ -39,12 +48,15 @@
 
     var currentUrl = new URL(window.location.href);
     var alreadyReloaded = currentUrl.searchParams.get("swcleanup") === "2";
-    var controlledByLegacyWorker = isLegacyController(serviceWorkers.controller);
-
-    // Do not unregister workers owned by another app or another scope.
+    // Do not infer registration ownership from scriptURL alone. The active
+    // controller must be the exact worker in the known root-scope registration.
     serviceWorkers.getRegistrations()
       .then(function (registrations) {
         var legacyRegistrations = registrations.filter(isLegacyRegistration);
+        var controlledByLegacyWorker = legacyRegistrations.some(function (registration) {
+          return registration.active === serviceWorkers.controller &&
+            isLegacyController(serviceWorkers.controller);
+        });
         if (legacyRegistrations.length === 0) return Promise.resolve([]);
 
         return Promise.all(legacyRegistrations.map(function (registration) {
