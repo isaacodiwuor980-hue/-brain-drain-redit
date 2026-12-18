@@ -169,11 +169,11 @@ describe("guest bootstrap and Supabase identity isolation", () => {
     }
   });
 
-  it("does not offer guest override while a stored Supabase session is waiting for validation", async () => {
+  it("lets a returning user explicitly choose local guest while session validation is pending", async () => {
     let finishInitialization!: () => void;
     const alice = makeSession(aliceId, "Alice", "alice-token");
     f.currentSession = alice;
-    f.getCurrentSession.mockImplementation(() => alice);
+    f.getCurrentSession.mockImplementation(() => f.currentSession);
     f.initialize.mockImplementationOnce(() => new Promise((resolve) => {
       finishInitialization = () => resolve(alice);
     }));
@@ -181,19 +181,28 @@ describe("guest bootstrap and Supabase identity isolation", () => {
     const { element, root } = await mount();
     try {
       expect(element.textContent).toContain("Checking your saved session");
-      expect([...element.querySelectorAll("button")].some((button) =>
-        button.textContent?.includes("Continue as Guest"),
-      )).toBe(false);
+      const guestButton = [...element.querySelectorAll("button")]
+        .find((button) => button.textContent?.includes("Continue as Guest"));
+      expect(guestButton).toBeTruthy();
 
+      await act(async () => {
+        guestButton!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        await Promise.resolve();
+      });
+      await vi.waitFor(() =>
+        expect(element.querySelector('[data-testid="active-user"]')?.textContent).toMatch(/^guest-/),
+      );
+      const selectedGuest = element.querySelector('[data-testid="active-user"]')?.textContent;
+      expect(f.clearLocalSession).toHaveBeenCalledTimes(1);
+      expect(f.currentSession).toBeNull();
+
+      // A stale Auth response/event cannot replace the explicit local guest.
       await act(async () => {
         emit("SIGNED_IN", alice);
         finishInitialization();
         await Promise.resolve();
       });
-      await vi.waitFor(() =>
-        expect(element.querySelector('[data-testid="active-user"]')?.textContent).toBe(aliceId),
-      );
-      expect(f.clearLocalSession).not.toHaveBeenCalled();
+      expect(element.querySelector('[data-testid="active-user"]')?.textContent).toBe(selectedGuest);
     } finally {
       await act(async () => root.unmount());
       element.remove();
