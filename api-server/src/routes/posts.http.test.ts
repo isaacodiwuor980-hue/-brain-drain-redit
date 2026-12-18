@@ -6,9 +6,11 @@ const state = vi.hoisted(() => ({
   enabled: true,
   dbFlag: true,
   configured: true,
+  mutualMatch: false,
   mappedId: "00000000-0000-4000-8000-000000000001",
   getOne: vi.fn(),
   rpc: vi.fn(),
+  update: vi.fn(),
 }));
 vi.mock("../lib/content-release-gates", () => ({
   CONTENT_RELEASE_GATES: {
@@ -18,16 +20,23 @@ vi.mock("../lib/content-release-gates", () => ({
     sharedCircles: true,
     following: true,
     weightedVotes: true,
+    get mutualMatch() { return state.mutualMatch; },
   },
 }));
 vi.mock("../lib/config", () => ({
-  config: { features: { get sharedPostsEnabled() { return state.enabled; } } },
+  config: {
+    features: {
+      get sharedPostsEnabled() { return state.enabled; },
+      get mutualMatchEnabled() { return state.mutualMatch; },
+    },
+  },
 }));
 vi.mock("../lib/supabase", () => ({
   supabase: {
     isConfigured: () => state.configured,
     getOne: state.getOne,
     rpc: state.rpc,
+    update: state.update,
   },
   SupabaseError: class MockSupabaseError extends Error {
     constructor(message: string, public status: number) { super(message); }
@@ -66,8 +75,13 @@ beforeEach(() => {
   state.enabled = true;
   state.dbFlag = true;
   state.configured = true;
-  state.getOne.mockImplementation(async (table: string) =>
-    table === "server_feature_flags" ? { enabled: state.dbFlag } : null);
+  state.mutualMatch = false;
+  state.update.mockResolvedValue(undefined);
+  state.getOne.mockImplementation(async (table: string) => {
+    if (table === "server_feature_flags") return { enabled: state.dbFlag };
+    if (table === "profiles") return { comm_vector: null };
+    return null;
+  });
 });
 
 const post = {
@@ -190,6 +204,62 @@ describe("shared post creation", () => {
     });
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ replayed: true, post: { id: "post-1" } });
+  });
+
+  it("records a stylometry EMA sample on fresh post writes when mutual match is released", async () => {
+    state.mutualMatch = true;
+    // Stylometry needs ≥ MIN_WORDS words in the body text.
+    const longPost = { ...post, content: "Sharing a useful engineering guide for the whole community today" };
+    state.rpc.mockResolvedValue({
+      id: "post-1", user_id: state.mappedId, topic_id: "technology",
+      content: longPost.content, tags: ["engineering"], post_type: "post",
+      event: null, comment_count: 0, repost_count: 0,
+      created_at: "2026-12-05T08:00:00.000Z",
+    });
+    const response = await fetch(`${baseUrl}/api/posts`, {
+      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer supabase-test-token" },
+      body: JSON.stringify(longPost),
+    });
+    expect(response.status).toBe(201);
+    await vi.waitFor(() => expect(state.update).toHaveBeenCalled());
+    const [, match, changes] = state.update.mock.calls[0];
+    expect(match).toEqual({ id: state.mappedId });
+    const vector = (changes as { comm_vector: number[] }).comm_vector;
+    expect(vector).toHaveLength(4);
+    expect(vector.every((v) => v >= 0 && v <= 1)).toBe(true);
+  });
+
+  it("skips stylometry on idempotent replays and while gated off", async () => {
+    // Gated off: fresh write records nothing.
+    state.rpc.mockResolvedValue({
+      id: "post-1", user_id: state.mappedId, topic_id: "technology",
+      content: post.content, tags: ["engineering"], post_type: "post",
+      event: null, comment_count: 0, repost_count: 0,
+      created_at: "2026-12-05T08:00:00.000Z",
+    });
+    let response = await fetch(`${baseUrl}/api/posts`, {
+      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer supabase-test-token" },
+      body: JSON.stringify(post),
+    });
+    expect(response.status).toBe(201);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(state.update).not.toHaveBeenCalled();
+
+    // Released: a replay of the same post must not double-blend the EMA.
+    state.mutualMatch = true;
+    state.rpc.mockResolvedValue({
+      id: "post-1", user_id: state.mappedId, topic_id: "technology",
+      content: post.content, tags: ["engineering"], post_type: "post",
+      event: null, comment_count: 0, repost_count: 0,
+      created_at: "2026-12-05T08:00:00.000Z", replayed: true,
+    });
+    response = await fetch(`${baseUrl}/api/posts`, {
+      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer supabase-test-token" },
+      body: JSON.stringify(post),
+    });
+    expect(response.status).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(state.update).not.toHaveBeenCalled();
   });
 
   it("rejects unreviewed media and brain attachments rather than publishing them", async () => {

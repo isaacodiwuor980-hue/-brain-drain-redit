@@ -4,6 +4,7 @@ import type { Server } from "node:http";
 
 const mock = vi.hoisted(() => ({
   authUid: "00000000-0000-4000-8000-000000000001",
+  mutualMatch: false,
   getOne: vi.fn(),
   insert: vi.fn(),
   update: vi.fn(),
@@ -12,6 +13,14 @@ const mock = vi.hoisted(() => ({
 vi.mock("../lib/supabase", () => ({
   supabase: mock,
   SupabaseError: class extends Error { status = 409; },
+}));
+vi.mock("../lib/content-release-gates", () => ({
+  CONTENT_RELEASE_GATES: {
+    get mutualMatch() { return mock.mutualMatch; },
+  },
+}));
+vi.mock("../lib/config", () => ({
+  config: { features: { get mutualMatchEnabled() { return mock.mutualMatch; } } },
 }));
 vi.mock("../middleware/auth", () => ({
   requireAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
@@ -59,12 +68,16 @@ afterAll(async () => {
 beforeEach(() => {
   vi.clearAllMocks();
   mock.authUid = uid;
+  mock.mutualMatch = false;
   mock.isConfigured.mockReturnValue(true);
   mock.insert.mockResolvedValue(undefined);
   mock.update.mockResolvedValue(undefined);
   mock.getOne.mockResolvedValue(profileRow);
 });
 const auth = { authorization: "Bearer supabase-token" };
+
+const isStylometryWrite = (changes: unknown): boolean =>
+  typeof changes === "object" && changes !== null && "comm_vector" in changes;
 
 describe("GET /api/me in Supabase Auth-only mode", () => {
   it("returns the verified Supabase UUID directly without an identity-map lookup", async () => {
@@ -122,6 +135,52 @@ describe("Supabase-backed profile endpoints", () => {
       is_discoverable: false,
     }));
     expect(JSON.stringify(mock.update.mock.calls)).not.toContain("follower_count");
+  });
+
+  it("blends the bio into the stylometry EMA only when released and the bio changed", async () => {
+    const newBio = "Building calmer mornings with steady habits and good coffee";
+    // Gated off (default): profile updates but records no stylometry.
+    let response = await fetch(`${base}/api/me/profile`, {
+      method: "PATCH",
+      headers: { ...auth, "content-type": "application/json" },
+      body: JSON.stringify({ bio: newBio }),
+    });
+    expect(response.status).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mock.update.mock.calls.some(([, , changes]: unknown[]) =>
+      isStylometryWrite(changes))).toBe(false);
+
+    // Released: bio change blends the EMA (getOne returns the pre-update row).
+    mock.mutualMatch = true;
+    mock.getOne.mockResolvedValue({ ...profileRow, bio: "old bio" });
+    response = await fetch(`${base}/api/me/profile`, {
+      method: "PATCH",
+      headers: { ...auth, "content-type": "application/json" },
+      body: JSON.stringify({ bio: newBio }),
+    });
+    expect(response.status).toBe(200);
+    await vi.waitFor(() => {
+      expect(mock.update.mock.calls.some(([, , changes]: unknown[]) =>
+        isStylometryWrite(changes))).toBe(true);
+    });
+    const stylometryWrite = mock.update.mock.calls.find(([, , changes]: unknown[]) =>
+      isStylometryWrite(changes))!;
+    const vector = (stylometryWrite[2] as { comm_vector: number[] }).comm_vector;
+    expect(vector).toHaveLength(4);
+    expect(vector.every((value) => value >= 0 && value <= 1)).toBe(true);
+
+    // Released but unchanged bio: no redundant blend.
+    mock.update.mockClear();
+    mock.getOne.mockResolvedValue({ ...profileRow, bio: newBio });
+    response = await fetch(`${base}/api/me/profile`, {
+      method: "PATCH",
+      headers: { ...auth, "content-type": "application/json" },
+      body: JSON.stringify({ bio: newBio }),
+    });
+    expect(response.status).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mock.update.mock.calls.some(([, , changes]: unknown[]) =>
+      isStylometryWrite(changes))).toBe(false);
   });
 
   it("rejects malformed or privileged fields before writing", async () => {

@@ -35,3 +35,5 @@ coverage/
 screenshots/
 backups/
 tool-results/
+test-results/
+playwright-report/

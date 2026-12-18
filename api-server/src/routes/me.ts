@@ -4,6 +4,7 @@ import { supabase, SupabaseError } from "../lib/supabase";
 import { requireAuth } from "../middleware/auth";
 import { mappedIdentity } from "../middleware/identity-map";
 import { normalizeMatchTags } from "../../../lib/match-tags";
+import { recordStylometry } from "../lib/stylometry";
 
 const router: IRouter = Router();
 
@@ -250,7 +251,7 @@ router.patch("/me/profile", (_req, res, next) => {
 
   try {
     // Initialize the row first so a first profile edit is not silently lost.
-    await getOrCreateProfile(req);
+    const before = await getOrCreateProfile(req);
     await supabase.update("profiles", { id: req.mappedUserId! }, changes);
     const saved = await supabase.getOne<ProfileRow>("profiles", {
       select: PROFILE_SELECT,
@@ -259,6 +260,11 @@ router.patch("/me/profile", (_req, res, next) => {
     if (!saved) {
       res.status(502).json({ error: "Profile update could not be confirmed" });
       return;
+    }
+    // Stylometry EMA: only when the bio actually changed (gated off unless
+    // mutual match is fully released; never fails the profile write).
+    if (input.bio !== undefined && before?.bio !== input.bio) {
+      void recordStylometry(req.mappedUserId!, input.bio);
     }
     res.json({ profile: serializeProfile(saved), source: "supabase" });
   } catch (error) {

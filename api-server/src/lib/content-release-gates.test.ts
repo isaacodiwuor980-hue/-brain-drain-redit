@@ -20,6 +20,7 @@ describe("source-owned release interlocks", () => {
       brainCollaboration: false,
       mentorship: false,
       feedInterestTracking: false,
+      mutualMatch: false,
     });
   });
 });
