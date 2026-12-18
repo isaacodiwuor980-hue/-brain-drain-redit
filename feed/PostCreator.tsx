@@ -181,6 +181,9 @@ export function PostCreator({
   const [isPublishing, setIsPublishing] = useState(false);
   const submissionIdentityRef = useRef<PostSubmissionIdentity | null>(null);
   const [publicationNotice, setPublicationNotice] = useState<PostPublicationNotice | null>(null);
+  // The last submitted version is persisted locally for every non-published
+  // outcome. Closing must preserve that copy and warn only about later edits.
+  const [hasDeviceSavedDraft, setHasDeviceSavedDraft] = useState(false);
   const [postTitle, setPostTitle] = useState("");
   const [postTags, setPostTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState("");
@@ -270,6 +273,7 @@ export function PostCreator({
   const reset = () => {
     submissionIdentityRef.current = null;
     setPublicationNotice(null);
+    setHasDeviceSavedDraft(false);
     setContent("");
     setPostTitle("");
     setPostTags([]);
@@ -301,9 +305,10 @@ export function PostCreator({
       pendingTag: tagInput, communityId: selectedCommunityId,
       questionId: selectedQuestion?.id, editPolicy, audience,
     });
-    if (hasUnsavedContent && !isPublishing && !window.confirm(
-      "Discard this unsaved post? Automatic draft saving is paused; this editor's changes will be lost.",
-    )) return;
+    const closeWarning = hasDeviceSavedDraft
+      ? "Your last submitted version is saved on this device. Closing keeps that saved version and discards any later edits. Continue?"
+      : "Discard this unsaved post? Automatic draft saving is paused; this editor's changes will be lost.";
+    if (hasUnsavedContent && !isPublishing && !window.confirm(closeWarning)) return;
     setIsWizardOpen(false);
     setIsPublishing(false); // reset the submit guard for the next open
     reset();
@@ -375,10 +380,13 @@ export function PostCreator({
       setPublicationNotice(notice);
       toast({ ...notice });
 
-      // Only a server-confirmed response is allowed to clear the composer.
-      // Locally saved, rejected, queued or uncertain posts remain in the
-      // editor so the user can inspect the content and does not lose context.
-      if (outcome.status !== "published") return;
+      // Every returned non-published outcome has a durable device-local copy.
+      // Keep the editor open for review, but let Close explain that the last
+      // submitted version remains saved instead of calling it unsaved.
+      if (outcome.status !== "published") {
+        setHasDeviceSavedDraft(true);
+        return;
+      }
 
       submissionIdentityRef.current = null;
       setPublicationNotice(null);

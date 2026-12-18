@@ -6,6 +6,10 @@ it("keeps duplicate-post and local-only direct sharing paused while link sharing
   for (const handler of ["handleShareAsPost", "handleShareToCircle", "handleShareToFollower"]) {
     expect(source).toMatch(new RegExp(`const ${handler} = async [\\s\\S]*?if \\(!UNSAFE_POST_SHARING_ENABLED\\) return;`));
   }
-  expect(source).toContain('disabled={!UNSAFE_POST_SHARING_ENABLED} onClick={() => void handleShareAsPost()}');
+  // Sharing is exposed through menu items, not standalone buttons. Keep the
+  // menu controls disabled while the server-side sharing transaction is paused,
+  // and additionally block device-only records even if the global gate changes.
+  expect(source).toContain('disabled={!UNSAFE_POST_SHARING_ENABLED || post.localOnly === true} onClick={() => void handleShareAsPost()}');
+  expect(source).toContain('disabled={!UNSAFE_POST_SHARING_ENABLED || post.localOnly === true} onClick={() => { triggerHaptic("selection"); setIsShareToOpen(true); }}');
   expect(source).toContain("handleCopyPostLink");
 });
