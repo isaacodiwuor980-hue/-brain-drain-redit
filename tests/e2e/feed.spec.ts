@@ -85,7 +85,7 @@ test.describe("Create experience", () => {
       localStorage.setItem("brain-drain-onboarded", "1");
     });
     await page.goto(BASE, { waitUntil: "domcontentloaded" });
-    await continueAsGuestWhenNeeded();
+    await continueAsGuestWhenNeeded(page);
 
     await page.getByRole("button", { name: "Create new post" }).click();
     await expect(page.getByRole("heading", { name: "Create Experience" })).toBeVisible();
