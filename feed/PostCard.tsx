@@ -120,6 +120,10 @@ export function PostCard({
   };
 
   const handleCopyPostLink = async (description = "Post link copied to clipboard.") => {
+    if (post.localOnly) {
+      toast({ title: "Device-only post", description: "This post is stored only on this device and has no shareable link.", variant: "destructive" });
+      return false;
+    }
     const copied = await copyText(postShareUrl);
     toast({
       title: copied ? "Link copied" : "Copy unavailable",
@@ -132,6 +136,10 @@ export function PostCard({
   };
 
   const handleSharePost = async () => {
+    if (post.localOnly) {
+      toast({ title: "Device-only post", description: "This post is stored only on this device and cannot be shared with other people.", variant: "destructive" });
+      return;
+    }
     const shareData = {
       title: `Check out this post from ${authorName}`,
       text: (post.content || "").substring(0, 100),
@@ -365,6 +373,11 @@ export function PostCard({
                 <span className="text-muted-foreground text-[13px] sm:text-[14px] whitespace-nowrap hover:underline cursor-pointer">
                   {formatDistanceToNow(post.createdAt, { addSuffix: true })}
                 </span>
+                {post.localOnly && (
+                  <Badge variant="outline" className="shrink-0 text-[10px] h-5 px-1.5 rounded-full border-border/60 text-muted-foreground">
+                    Device only
+                  </Badge>
+                )}
               </div>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
