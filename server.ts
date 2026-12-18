@@ -241,12 +241,11 @@ ${urls.map((u) => `  <url>\n    <loc>${origin}${u.loc}</loc>\n    <lastmod>${u.l
   // Graceful shutdown
   const server = app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
-    // PERF: pre-warm the in-memory feed cache. The feed route's SWR cache
-    // lives in module memory, so it is wiped on every restart — and the
-    // container recycles (restarting the server) constantly. Without warmup,
-    // the first visitor after every recycle paid the full cold-cache cost
-    // (~2.4s: two sequential Supabase round trips for posts + reactions).
-    // Warming both feed modes here means that visitor gets a HIT (~1ms).
+    // Boot-time feed self-check. The feed route's earlier in-memory SWR cache
+    // was removed with the privacy redesign (responses are personalized and
+    // "not stored in a shared cache"), so this no longer warms a cache — it
+    // exercises both feed modes at startup (surfacing early route/backend
+    // failures in the log) and pre-warms the upstream HTTP connection.
     // Fire-and-forget: must NEVER block startup or crash the server if
     // Supabase is briefly unavailable. Verified 2026-11-14.
     for (const mode of ["foryou", "following"] as const) {
