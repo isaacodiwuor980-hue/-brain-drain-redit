@@ -84,6 +84,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [signingIn, setSigningIn] = useState(false);
   const [passwordRecoveryRequired, setPasswordRecoveryRequired] = useState(false);
   const guestSessionActiveRef = useRef(false);
+  // An explicit or persisted guest choice wins over a late bootstrap event.
+  const guestOverrideRef = useRef(false);
   const authGenerationRef = useRef(0);
   const providerMountedRef = useRef(false);
   const currentUserIdRef = useRef<string | null>(null);
@@ -104,6 +106,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let guestId: string | null = null;
     try { guestId = localStorage.getItem(GUEST_STORAGE_KEY); } catch { guestId = null; }
     guestSessionActiveRef.current = Boolean(guestId);
+    guestOverrideRef.current = Boolean(guestId);
 
     const restoreGuestSession = async (uid: string) => {
       const guestUser: AppUser = { id: uid, uid, displayName: "Guest Builder", email: null, photoURL: null };
@@ -117,8 +120,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false);
     };
 
+    // Restore a previously selected guest immediately. A stored Supabase
+    // session is not allowed to silently replace this explicit local choice.
+    if (guestId) void restoreGuestSession(guestId);
+
     const applySession = async (session: SupabaseAuthSession | null) => {
-      if (!mounted) return;
+      if (!mounted || guestOverrideRef.current) return;
       const generation = ++authGenerationRef.current;
       if (!session) {
         currentUserIdRef.current = null;
@@ -158,6 +165,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
 
     const unsubscribe = supabaseAuth.subscribe((event, session) => {
+      if (guestOverrideRef.current) return;
       if (event === "PASSWORD_RECOVERY") {
         setPasswordRecoveryRequired(true);
         void applySession(session);
@@ -185,7 +193,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
 
     void supabaseAuth.initialize().catch((error: unknown) => {
-      if (!mounted) return;
+      if (!mounted || guestOverrideRef.current) return;
       console.error("Supabase Auth initialization failed:", error);
       if (guestId && guestSessionActiveRef.current) void restoreGuestSession(guestId);
       else {
@@ -214,6 +222,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
     setSigningIn(true);
+    guestOverrideRef.current = false;
     guestSessionActiveRef.current = false;
     try {
       await supabaseAuth.signInWithGoogle();
@@ -226,6 +235,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signInWithEmail = async (email: string, password: string) => {
     setSigningIn(true);
+    guestOverrideRef.current = false;
     guestSessionActiveRef.current = false;
     try {
       await supabaseAuth.signInWithPassword(email, password);
@@ -241,6 +251,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signUpWithEmail = async (email: string, password: string, displayName: string) => {
     setSigningIn(true);
+    guestOverrideRef.current = false;
     guestSessionActiveRef.current = false;
     try {
       const session = await supabaseAuth.signUpWithPassword(email, password, displayName);
@@ -260,10 +271,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const continueAsGuest = async () => {
+    guestOverrideRef.current = true;
+    guestSessionActiveRef.current = true;
     const generation = ++authGenerationRef.current;
     const guestId = `guest-${crypto.randomUUID().substring(0, 8)}`;
     try { localStorage.setItem(GUEST_STORAGE_KEY, guestId); } catch { /* best-effort */ }
-    guestSessionActiveRef.current = true;
     const guestUser: AppUser = { id: guestId, uid: guestId, displayName: "Guest Builder", email: null, photoURL: null };
     const guestProfile = makeGuestProfile(guestId);
     try { await idb.put("profile", { ...guestProfile, id: GUEST_PROFILE_ID }); } catch { /* local profile is optional */ }
@@ -275,6 +287,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logOut = async () => {
     authGenerationRef.current += 1;
+    guestOverrideRef.current = false;
     guestSessionActiveRef.current = false;
     try { localStorage.removeItem(GUEST_STORAGE_KEY); } catch { /* best-effort */ }
     if (user && isGuestUser(user)) {
@@ -336,12 +349,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   if (loading) {
     return (
-      <div className="h-screen w-full flex flex-col items-center justify-center bg-background gap-4">
+      <div className="h-screen w-full flex flex-col items-center justify-center bg-background gap-4 p-6">
         <BrainCircuit className="w-12 h-12 text-primary animate-pulse" />
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+        <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status" aria-live="polite">
           <Loader2 className="w-3 h-3 animate-spin" />
-          <span>Warming up your brain…</span>
+          <span>Checking your saved session…</span>
         </div>
+        <p className="max-w-sm text-center text-xs text-muted-foreground">
+          Supabase is taking longer than usual. You can continue locally without waiting for sign-in.
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => void continueAsGuest()}
+        >
+          Continue as Guest
+        </Button>
       </div>
     );
   }
