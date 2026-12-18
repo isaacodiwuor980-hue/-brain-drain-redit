@@ -26,7 +26,6 @@ import { NodeEditor } from "./NodeEditor";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator, DropdownMenuLabel } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 
-import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
@@ -1192,11 +1191,12 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
                 <h3 className="font-semibold text-lg border-b pb-2">General</h3>
                 <div className="space-y-2">
                   <Label>Repository Name</Label>
-                  <Input defaultValue={brain.title} />
+                  <p className="text-sm">{brain.title}</p>
+                  <p className="text-xs text-muted-foreground">Renaming is not connected yet — the name shown here is the stored title.</p>
                 </div>
                 <div className="space-y-2">
                   <Label>Description</Label>
-                  <Input defaultValue={brain.description} />
+                  <p className="text-sm">{brain.description}</p>
                 </div>
                 <div className="space-y-2">
                   <Label>Default Branch</Label>
@@ -1217,82 +1217,7 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
                   </Select>
                   <p className="text-xs text-muted-foreground">Sets the default branch in this browser. It does not enable shared commits or merges.</p>
                 </div>
-                <div className="flex items-center justify-between pt-2">
-                  <div className="space-y-0.5">
-                    <Label>Template Brain</Label>
-                    <p className="text-xs text-muted-foreground">Allows users to generate new Brains using the same directory structure, files, prompts and configuration.</p>
-                  </div>
-                  <Switch disabled aria-label="Setting not connected" />
-                </div>
-                <div className="flex items-center justify-between pt-2">
-                  <div className="space-y-0.5">
-                    <Label>Release Immutability</Label>
-                    <p className="text-xs text-muted-foreground">Prevent releases, assets and tags from being modified after publishing.</p>
-                  </div>
-                  <Switch defaultChecked disabled aria-label="Setting not connected" />
-                </div>
               </div>
-
-              <div className="space-y-4">
-                <h3 className="font-semibold text-lg border-b pb-2">Features</h3>
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <Label className="font-semibold">Wikis</Label>
-                    <Switch defaultChecked disabled aria-label="Setting not connected" />
-                  </div>
-                  <div className="pl-4 border-l-2 space-y-2">
-                    <Label className="text-sm font-normal flex items-center gap-2">
-                      <input type="checkbox" defaultChecked disabled className="rounded" /> Restrict editing to collaborators only
-                    </Label>
-                  </div>
-                </div>
-                
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <Label className="font-semibold">Issues</Label>
-                    <Switch defaultChecked disabled aria-label="Setting not connected" />
-                  </div>
-                  <div className="pl-4 border-l-2 space-y-2 text-sm text-muted-foreground">
-                    <p>Includes issue permissions, templates, milestones, and labels.</p>
-                  </div>
-                </div>
-
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <Label className="font-semibold">Discussions</Label>
-                    <Switch disabled aria-label="Setting not connected" />
-                  </div>
-                  <Button variant="outline" size="sm" disabled>Discussions not connected</Button>
-                </div>
-              </div>
-
-              <div className="space-y-4">
-                <h3 className="font-semibold text-lg border-b pb-2">Pull Requests</h3>
-                <div className="space-y-3">
-                  <Label className="flex items-start gap-2 font-normal">
-                    <input type="checkbox" defaultChecked disabled className="mt-1" />
-                    <div>
-                      <div className="font-medium">Allow merge commits</div>
-                      <div className="text-xs text-muted-foreground">Add all commits from the head branch to the base branch with a merge commit.</div>
-                    </div>
-                  </Label>
-                  <Label className="flex items-start gap-2 font-normal">
-                    <input type="checkbox" defaultChecked disabled className="mt-1" />
-                    <div>
-                      <div className="font-medium">Allow squash merging</div>
-                      <div className="text-xs text-muted-foreground">Combine all commits from the head branch into a single commit in the base branch.</div>
-                    </div>
-                  </Label>
-                  <Label className="flex items-start gap-2 font-normal">
-                    <input type="checkbox" disabled className="mt-1" />
-                    <div>
-                      <div className="font-medium">Allow rebase merging</div>
-                      <div className="text-xs text-muted-foreground">Add all commits from the head branch onto the base branch individually.</div>
-                    </div>
-                  </Label>
-                </div>
-              </div>
-
               <div className="space-y-4 pt-4">
                 <h3 className="font-semibold text-lg border-b border-destructive/20 pb-2 text-destructive">Danger Zone</h3>
                 <div className="border border-destructive/20 rounded-[16px] p-4 space-y-4 bg-destructive/5">
