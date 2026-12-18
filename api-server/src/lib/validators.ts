@@ -43,6 +43,6 @@ export const INVALID_ID_BODY = { error: "Invalid id" } as const;
  * when the Supabase client serializes the filter.
  */
 export function quotePostgRESTFilterValue(value: string): string {
-  return `"${value.replace(/\\\\/g, "\\\\\\\\").replace(/"/g, '\\\\"')}"`;
+  return \`"\${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"\`;
 }
 
