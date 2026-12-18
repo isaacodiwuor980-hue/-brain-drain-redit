@@ -1,7 +1,29 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
+import { execSync } from "node:child_process";
+import { resolveBuildVersion, stampBuildVersion } from "./lib/build-version";
+
+// L-2: stamp the `build-version` meta at build time instead of maintaining a
+// hand-edited literal that goes stale. Commit identity: RENDER_GIT_COMMIT →
+// COMMIT_REF → SOURCE_COMMIT → `git rev-parse --short HEAD` → "unknown".
+function buildVersionPlugin(): Plugin {
+  return {
+    name: "mindspool-build-version",
+    transformIndexHtml(html) {
+      let gitSha: string | null;
+      try {
+        gitSha = execSync("git rev-parse --short HEAD", { stdio: ["ignore", "pipe", "ignore"] })
+          .toString()
+          .trim();
+      } catch {
+        gitSha = null;
+      }
+      return stampBuildVersion(html, resolveBuildVersion(process.env, gitSha));
+    },
+  };
+}
 
 const rawPort = process.env.PORT;
 
@@ -18,6 +40,7 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
+    buildVersionPlugin(),
   ],
   resolve: {
     alias: {
