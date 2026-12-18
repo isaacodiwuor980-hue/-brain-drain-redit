@@ -10,6 +10,7 @@ import { config } from "./api-server/src/lib/config";
 import { renderDataQualityPage } from "./lib/data-quality-page";
 import { buildCsp, buildCspReportOnly, createCspNonce, injectStyleNonces } from "./lib/csp";
 import { isPrivateBuildArtifact } from "./lib/static-artifact-policy";
+import { isMissingAssetRequest } from "./lib/static-fallback-policy";
 import { initSentry, captureException, sentryRequestHandler, sentryErrorHandler } from "./api-server/src/lib/sentry";
 
 async function startServer() {
@@ -241,6 +242,18 @@ ${urls.map((u) => `  <url>\n    <loc>${origin}${u.loc}</loc>\n    <lastmod>${u.l
     // catch-all. Non-/api paths still get the SPA (client-side routing).
     app.use("/api", (_req, res) => {
       res.status(404).json({ error: "Not found" });
+    });
+    // Deep-debug 2026-12-18: missing STATIC ASSETS must 404, never the HTML
+    // shell. A stale client requesting a deleted hashed chunk after a deploy
+    // gets a clean 404 it can recover from (reload) instead of a 200 HTML
+    // body that fails as "Unexpected token '<'". Routes still get the SPA.
+    // Real files never reach here — express.static served them already.
+    app.use((req, res, next) => {
+      if ((req.method === "GET" || req.method === "HEAD") && isMissingAssetRequest(req.path)) {
+        res.setHeader("Cache-Control", "no-store");
+        return res.status(404).type("text/plain").send("Not found");
+      }
+      return next();
     });
     // SPA catch-all (Express 5 needs named wildcard)
     app.use(sendIndexHtml);

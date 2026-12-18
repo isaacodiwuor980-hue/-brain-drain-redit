@@ -413,3 +413,32 @@ what is correctable inside this system's authority:
 - **Gates**: 1,716 tests green, tsc clean, eslint 0 errors, budgets
   respected, full `npm run build` green, server smoke green (fresh stamp,
   CSP enforce+RO+reporting headers, fail-closed API by design).
+
+## 2026-12-18 — DEEP DEBUG / PRODUCTION READINESS — commit see below
+
+Adversarial + operator-style debugging pass. Probed the live server
+(path traversal, method/body edge cases, missing assets, header set) and
+swept the tree for real bug patterns (storage access, JSON.parse, unhandled
+rejections, timer leaks, XSS sinks). Findings fixed:
+
+- **Missing static assets returned 200 HTML** (stale-chunk MIME trap after
+  deploys): `lib/static-fallback-policy.ts` + server wiring — missing
+  /assets/* and root-level asset files now 404 cleanly; SPA routes and
+  /.well-known/* stay shell-eligible. 3 tests + live-verified.
+- **CSP violation telemetry was silently fail-closed in prod-without-Redis**
+  (the global unavailable limiter 503'd every valid report — E7 evidence
+  loop blind exactly when degraded): /api/csp-report now has its own
+  bounded in-memory budget (60/min window) and skips the fail-closed
+  limiter; every other /api route stays fail-closed. 3 HTTP tests
+  (204/503/405) + live-verified.
+- **4 unhandled-promise-rejection sites fixed** (BrainDrawer related-brains
+  link picker, theme accent ×2, RealtimeSessionView brain load, analytics
+  page-hide flush now runs even when the terminal event rejects).
+- **Verified sound, recorded**: path traversal safe (SPA fallback, no file
+  leaks), private build artifacts blocked (server.cjs/maps), XSS sanitizer
+  is allowlist + comment-stripped with tests, all storage access
+  try-guarded (incl. ReportBugModal), error boundary present, security
+  headers complete (nosniff/HSTS/XFO/Referrer-Policy), no timer leaks,
+  JSON.parse guarded outside non-shipped scripts.
+- **Gates**: 1,722 tests green, tsc clean, eslint 0 errors, budgets
+  respected, live smoke re-verified after rebuild.

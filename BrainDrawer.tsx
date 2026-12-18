@@ -1611,12 +1611,16 @@ function ConnectionsTab({ brain, onUpdated }: { brain: Brain; onUpdated?: () => 
   useEffect(() => {
     idb.getAll<Brain>("brains").then((all) => {
       setAllBrains(all.filter((b) => b.id !== brain.id));
+    }).catch(() => {
+      // Local DB unavailable — link picker shows an empty list rather than
+      // an unhandled rejection (deep-debug 2026-12-18).
+      setAllBrains([]);
     });
     // Related by tag intersection
     if (brain.tags && brain.tags.length > 0) {
-      import("@/lib/related").then(({ getRelatedBrains }) => {
-        getRelatedBrains(brain.tags, brain.id).then(setRelatedByTags);
-      });
+      import("@/lib/related").then(({ getRelatedBrains }) =>
+        getRelatedBrains(brain.tags ?? [], brain.id).then(setRelatedByTags),
+      ).catch(() => setRelatedByTags([]));
     }
   }, [brain.id, brain.tags]);
 
