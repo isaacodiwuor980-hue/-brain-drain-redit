@@ -216,5 +216,6 @@ describe("post sending on account change",()=>{
     await act(async()=>{outcome=await api.addPost(post);});
     expect(outcome).toEqual({status:"published",postId:"p"});
     expect(m.create).toHaveBeenCalledWith({id:"p"},"token-a");
+    expect(m.putStrict).toHaveBeenCalledWith("posts",expect.objectContaining({id:"p",localOwnerId:"a",localOnly:false}));
   });
 });
