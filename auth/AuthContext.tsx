@@ -220,9 +220,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!mounted || guestOverrideRef.current) return;
       console.error("Supabase Auth initialization failed:", error);
       if (guestId) {
-        supabaseAuth.clearLocalSession();
         guestSessionActiveRef.current = true;
         guestOverrideRef.current = true;
+        supabaseAuth.clearLocalSession();
         restoreGuestSession(guestId);
       } else {
         setUser(null);
