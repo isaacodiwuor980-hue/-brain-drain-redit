@@ -78,7 +78,7 @@ test.describe("Profile truthfulness", () => {
     await expect(page.getByText("Cognitive Architecture Base", { exact: true })).toHaveCount(0);
     await expect(page.getByText("User 1", { exact: true })).toHaveCount(0);
     await expect(page.getByText("User 2", { exact: true })).toHaveCount(0);
-    for (const label of ["Set Status", "Share Profile", "Unstar", "Open Brain"]) {
+    for (const label of ["Set Status", "Share Profile", "Unstar", "Open Brain", "Change profile picture", "Change cover photo"]) {
       await expect(page.getByRole("button", { name: new RegExp(label, "i") })).toHaveCount(0);
     }
 
