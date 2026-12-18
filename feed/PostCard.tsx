@@ -693,10 +693,10 @@ export function PostCard({
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="rounded-xl border-border/50">
-                  <DropdownMenuItem disabled={!UNSAFE_POST_SHARING_ENABLED} onClick={() => void handleShareAsPost()}>
+                  <DropdownMenuItem disabled={!UNSAFE_POST_SHARING_ENABLED || post.localOnly === true} onClick={() => void handleShareAsPost()}>
                     <Share className="w-4 h-4 mr-2" /> Share as post
                   </DropdownMenuItem>
-                  <DropdownMenuItem disabled={!UNSAFE_POST_SHARING_ENABLED} onClick={() => { triggerHaptic("selection"); setIsShareToOpen(true); }}>
+                  <DropdownMenuItem disabled={!UNSAFE_POST_SHARING_ENABLED || post.localOnly === true} onClick={() => { triggerHaptic("selection"); setIsShareToOpen(true); }}>
                     <Send className="w-4 h-4 mr-2" /> Share to…
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => setIsSaveModalOpen(true)}>
