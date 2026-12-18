@@ -4,13 +4,14 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Post } from "../lib/types";
+import { ApiError } from "../lib/api-client";
 const m=vi.hoisted(()=>({session:vi.fn(),putStrict:vi.fn(),getAll:vi.fn(),create:vi.fn(),queue:vi.fn(),toast:vi.fn(),track:vi.fn(),online:true,apiEnabled:true,sharedPosts:true}));
 vi.mock("../lib/db",()=>({idb:{getAll:m.getAll,putStrict:m.putStrict}}));
 vi.mock("../lib/auth-token",()=>({getAuthSession:m.session,getAuthToken:vi.fn()}));
 vi.mock("../lib/api/feed",()=>({fetchFeed:vi.fn().mockResolvedValue({posts:[],hasMore:false}),createPost:m.create,toCreatePostInput:(post:Post)=>({id:post.id}),reactToPost:vi.fn(),isApiError:()=>false}));
 vi.mock("../lib/offline-sync",()=>({queueOfflineAction:m.queue}));
 vi.mock("../lib/analytics",()=>({trackEvent:m.track}));
-vi.mock("../lib/env",()=>({env:{apiEnabled:m.apiEnabled,features:{sharedPosts:m.sharedPosts,tsrgLive:false}}}));
+vi.mock("../lib/env",()=>({env:{get apiEnabled(){return m.apiEnabled;},features:{get sharedPosts(){return m.sharedPosts;},tsrgLive:false}}}));
 vi.mock("./use-online-status",()=>({useOnlineStatus:()=>m.online ? "online" : "offline"}));
 vi.mock("../auth/AuthContext",()=>({useAuth:()=>({user:{uid:"a"}})}));
 vi.mock("./use-toast",()=>({useToast:()=>({toast:m.toast})}));
@@ -86,6 +87,39 @@ describe("post sending on account change",()=>{
     await act(async()=>{outcome=await api.addPost(post);});
     expect(outcome).toEqual({status:"needs-review",postId:"p",reason:"publication-unconfirmed",reviewQueued:true});
     expect(m.create).toHaveBeenCalledTimes(1);
+    expect(m.queue).toHaveBeenCalledWith("create_post",{postId:"p"},"a");
+  });
+  it("reports the disabled shared-post gate as a local-only save",async()=>{
+    m.sharedPosts=false;
+    m.session.mockResolvedValue({uid:"a",token:"token-a"});
+    let outcome: Awaited<ReturnType<typeof api.addPost>> | undefined;
+    await act(async()=>{outcome=await api.addPost(post);});
+    expect(outcome).toEqual({status:"saved-locally",postId:"p",reason:"shared-posts-disabled",reviewQueued:true});
+    expect(m.create).not.toHaveBeenCalled();
+    expect(m.queue).toHaveBeenCalledWith("create_post",{postId:"p"},"a");
+  });
+  it("reports an explicitly local-only build without querying auth or the API",async()=>{
+    m.apiEnabled=false;
+    let outcome: Awaited<ReturnType<typeof api.addPost>> | undefined;
+    await act(async()=>{outcome=await api.addPost(post);});
+    expect(outcome).toEqual({status:"saved-locally",postId:"p",reason:"local-only-build",reviewQueued:false});
+    expect(m.session).not.toHaveBeenCalled();
+    expect(m.create).not.toHaveBeenCalled();
+  });
+  it("treats an API feature-gate rejection as not submitted",async()=>{
+    m.session.mockResolvedValue({uid:"a",token:"token-a"});
+    m.create.mockRejectedValueOnce(new ApiError("Shared posts are disabled",404,{code:"FEATURE_DISABLED"}));
+    let outcome: Awaited<ReturnType<typeof api.addPost>> | undefined;
+    await act(async()=>{outcome=await api.addPost(post);});
+    expect(outcome).toEqual({status:"saved-locally",postId:"p",reason:"server-rejected",reviewQueued:true});
+    expect(m.create).toHaveBeenCalledTimes(1);
+  });
+  it("treats a server error as an unknown outcome that must be checked",async()=>{
+    m.session.mockResolvedValue({uid:"a",token:"token-a"});
+    m.create.mockRejectedValueOnce(new ApiError("Upstream unavailable",503));
+    let outcome: Awaited<ReturnType<typeof api.addPost>> | undefined;
+    await act(async()=>{outcome=await api.addPost(post);});
+    expect(outcome).toEqual({status:"needs-review",postId:"p",reason:"publication-unconfirmed",reviewQueued:true});
     expect(m.queue).toHaveBeenCalledWith("create_post",{postId:"p"},"a");
   });
   it("does not send if local storage fails",async()=>{
