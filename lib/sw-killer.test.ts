@@ -65,7 +65,7 @@ describe("legacy service-worker cleanup", () => {
 
     expect(result.unregistered).toEqual(["/sw.js"]);
     expect(result.replacements).toHaveLength(1);
-    const refreshed = new URL(result.replacements[0]);
+    const refreshed = new URL(result.replacements[0], "https://mindspool.example");
     expect(refreshed.pathname).toBe("/feed");
     expect(refreshed.searchParams.get("sort")).toBe("recent");
     expect(refreshed.searchParams.get("swcleanup")).toBe("2");
