@@ -50,10 +50,11 @@
     var alreadyReloaded = currentUrl.searchParams.get("swcleanup") === "2";
     // Do not infer registration ownership from scriptURL alone. The active
     // controller must be the exact worker in the known root-scope registration.
+    var controlledByLegacyWorker = false;
     serviceWorkers.getRegistrations()
       .then(function (registrations) {
         var legacyRegistrations = registrations.filter(isLegacyRegistration);
-        var controlledByLegacyWorker = legacyRegistrations.some(function (registration) {
+        controlledByLegacyWorker = legacyRegistrations.some(function (registration) {
           return registration.active === serviceWorkers.controller &&
             isLegacyController(serviceWorkers.controller);
         });
