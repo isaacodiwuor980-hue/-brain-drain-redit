@@ -1,3 +1,5 @@
+import type { Post } from "./types";
+
 export type PostPublicationOutcome =
   | { status: "published"; postId: string }
   | {
@@ -112,9 +114,6 @@ export function describePostPublicationOutcome(
       };
   }
 }
-
-import type { Post } from "./types";
-
 export interface PostSubmissionIdentity {
   fingerprint: string;
   id: string;
