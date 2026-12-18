@@ -30,7 +30,7 @@ test.describe("Home feed", () => {
     });
 
     await page.addInitScript(() => {
-      localStorage.setItem("brain-builder-guest", "e2e-browser-guest");
+      localStorage.setItem("brain-builder-guest", "guest-e2e-browser");
       localStorage.setItem("brain-drain-onboarded", "1");
     });
     await page.goto(BASE, { waitUntil: "domcontentloaded" });
@@ -60,7 +60,7 @@ test.describe("Home feed", () => {
       });
       try {
         await context.addInitScript(() => {
-          localStorage.setItem("brain-builder-guest", "e2e-mobile-guest");
+          localStorage.setItem("brain-builder-guest", "guest-e2e-mobile");
           localStorage.setItem("brain-drain-onboarded", "1");
         });
         const page = await context.newPage();
@@ -81,7 +81,7 @@ test.describe("Home feed", () => {
 test.describe("Create experience", () => {
   test("keeps the working post flow enabled and disables unfinished board creation", async ({ page }) => {
     await page.addInitScript(() => {
-      localStorage.setItem("brain-builder-guest", "e2e-create-guest");
+      localStorage.setItem("brain-builder-guest", "guest-e2e-create");
       localStorage.setItem("brain-drain-onboarded", "1");
     });
     await page.goto(BASE, { waitUntil: "domcontentloaded" });
