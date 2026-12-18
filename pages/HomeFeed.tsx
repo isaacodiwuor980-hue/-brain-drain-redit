@@ -91,8 +91,7 @@ export function HomeFeed() {
   // under Following). Keyed on feed EMPTINESS, not auth: guests may carry a
   // local guest session (user non-null), and signed-in users with no follows
   // need the same message.
-  const isFollowingEmpty = activeFeed === "following" && !isLoading && posts.length === 0;
-  
+
   const featuredBrainConfidence = useMemo(
     () => computeConfidence(FEATURED_BRAIN.brain, FEATURED_BRAIN.nodes),
     [],
