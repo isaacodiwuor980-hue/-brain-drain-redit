@@ -35,3 +35,14 @@ export function validateSlug(raw: unknown, maxLen = 120): string | null {
 
 /** Standard 400 response body for invalid params. */
 export const INVALID_ID_BODY = { error: "Invalid id" } as const;
+ 
+/**
+ * Quote a user-supplied value for embedding inside a PostgREST filter operand.
+ * Reserved filter characters must remain part of one literal value rather
+ * than changing the filter expression. URLSearchParams encodes the quotes
+ * when the Supabase client serializes the filter.
+ */
+export function quotePostgRESTFilterValue(value: string): string {
+  return '"' + value.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
+}
+
