@@ -1416,7 +1416,9 @@ function ConnectionsTab({ brain, onUpdated }: { brain: Brain; onUpdated?: () => 
   const { user } = useAuth();
   const ownerId = user?.uid ?? user?.id ?? null;
   const activeOwnerRef = useRef(ownerId);
-  activeOwnerRef.current = ownerId;
+  useEffect(() => {
+    activeOwnerRef.current = ownerId;
+  }, [ownerId]);
 
   const canEditConnections = isOwnedLocalBrain(brain, ownerId);
   const scopeKey = ownerId && canEditConnections ? `${ownerId}:${brain.id}` : "";
