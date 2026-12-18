@@ -281,15 +281,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const signUpWithEmail = async (email: string, password: string, displayName: string) => {
+    const hadGuestSession = Boolean(user && isGuestUser(user));
     setSigningIn(true);
     guestOverrideRef.current = false;
     guestSessionActiveRef.current = false;
     try {
       const session = await supabaseAuth.signUpWithPassword(email, password, displayName);
-      try { localStorage.removeItem(GUEST_STORAGE_KEY); } catch { /* best-effort */ }
       if (session) {
+        // The local guest identity is retired only after Supabase returns a
+        // real session. Email-confirmation-only sign-ups remain recoverable.
+        try { localStorage.removeItem(GUEST_STORAGE_KEY); } catch { /* best-effort */ }
         toast({ title: "Account created", description: `Welcome, ${displayName.trim()}! Your account is ready.` });
       } else {
+        if (hadGuestSession) {
+          guestSessionActiveRef.current = true;
+          guestOverrideRef.current = true;
+        }
         toast({ title: "Check your email", description: "Supabase sent a confirmation link. Confirm your email, then return here to sign in." });
       }
     } catch (error) {
