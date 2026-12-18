@@ -102,6 +102,7 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
           .filter((post) =>
             post.localOwnerId === ownerId &&
             post.localOnly === true &&
+            (!topicId || post.topicId === topicId) &&
             typeof post.id === "string" &&
             /^[A-Za-z0-9_-]{1,120}$/.test(post.id) &&
             typeof post.content === "string" &&
