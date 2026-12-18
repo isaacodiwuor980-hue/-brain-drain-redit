@@ -48,6 +48,7 @@ test.describe("Local messaging reliability", () => {
     });
     await page.reload({ waitUntil: "domcontentloaded" });
     await continueAsGuestWhenNeeded(page);
-    await expect(page.getByText("No conversations yet.", { exact: true })).toBeVisible();
+    await expect(page.getByText("Conversations are saved on this device only.", { exact: false })).toBeVisible();
+    await expect(page.getByText("QA local conversation", { exact: true })).toHaveCount(0);
   });
 });
