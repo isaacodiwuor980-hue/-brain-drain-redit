@@ -11,6 +11,12 @@ import { useCommunities } from "@/hooks/use-communities";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/auth/AuthContext";
 import { userIdOr } from "@/lib/user-data";
+import {
+  CURATED_CIRCLE_TAGS,
+  MAX_CIRCLE_TAGS,
+  normaliseCircleTags,
+  toggleCircleTag,
+} from "@/lib/circle-admin";
 
 const MAX_IMAGE_BYTES = 1024 * 1024; // 1MB cap for circle images
 
@@ -27,7 +33,10 @@ export function CreateCircleDialog() {
   const [mission, setMission] = useState("");
   const [scope, setScope] = useState("");
   const [category, setCategory] = useState("");
-  const [tags, setTags] = useState("");
+  // Curated tags, max two — the same taxonomy and cap the Circle admin sheet
+  // enforces, so a newly created Circle is editable straight away.
+  const [tags, setTags] = useState<string[]>([]);
+  const [tagError, setTagError] = useState<string | null>(null);
   const [language, setLanguage] = useState("English");
   const [location, setLocation] = useState("");
   const [privacy, setPrivacy] = useState<"public" | "restricted" | "private">("public");
@@ -82,7 +91,7 @@ export function CreateCircleDialog() {
     try {
       // Persist ALL collected fields — previously privacy, category,
       // tags, language, location, allowMature were silently dropped.
-      const tagsArray = tags.split(",").map(t => t.trim()).filter(Boolean);
+      const tagsArray = normaliseCircleTags(tags);
       const currentUserId = userIdOr(user);
       await addCommunity({
         id: crypto.randomUUID(),
@@ -116,7 +125,8 @@ export function CreateCircleDialog() {
       setMission("");
       setScope("");
       setCategory("");
-      setTags("");
+      setTags([]);
+      setTagError(null);
       setLanguage("English");
       setLocation("");
       setPrivacy("public");
@@ -226,8 +236,35 @@ export function CreateCircleDialog() {
                 <Input value={category} onChange={e => setCategory(e.target.value)} placeholder="e.g. Technology" />
               </div>
               <div className="space-y-2">
-                <Label>Tags (comma separated)</Label>
-                <Input value={tags} onChange={e => setTags(e.target.value)} placeholder="coding, accountability" />
+                <Label>Tags ({tags.length} of {MAX_CIRCLE_TAGS} selected)</Label>
+                <div className="flex flex-wrap gap-2">
+                  {CURATED_CIRCLE_TAGS.map((tag) => {
+                    const selected = tags.includes(tag);
+                    return (
+                      <button
+                        key={tag}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => {
+                          const result = toggleCircleTag(tags, tag);
+                          setTags(result.tags);
+                          setTagError(result.error ?? null);
+                        }}
+                        className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                          selected
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-background text-muted-foreground hover:bg-muted"
+                        }`}
+                      >
+                        #{tag}
+                      </button>
+                    );
+                  })}
+                </div>
+                {tagError && <p role="alert" className="text-xs text-destructive">{tagError}</p>}
+                <p className="text-[11px] text-muted-foreground">
+                  Curated tags keep Circles comparable. You can change them later in Circle settings.
+                </p>
               </div>
               <div className="space-y-2">
                 <Label>Language</Label>

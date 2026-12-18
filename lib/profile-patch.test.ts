@@ -5,7 +5,6 @@ import {
   audienceFor,
   buildProfilePatch,
   isEmptyProfilePatch,
-  isVisibleToViewers,
   parseList,
   validateProfileDraft,
 } from "./profile-patch";
@@ -143,9 +142,19 @@ describe("audiences", () => {
   it("defaults to public and honours only-me", () => {
     expect(audienceFor(profile, "phone")).toBe("only_me");
     expect(audienceFor(profile, "location")).toBe("public");
-    expect(isVisibleToViewers(profile, "phone", false)).toBe(false);
-    expect(isVisibleToViewers(profile, "phone", true)).toBe(true);
-    expect(isVisibleToViewers(profile, "location", false)).toBe(true);
+    expect(audienceFor(null, "phone")).toBe("public");
+  });
+
+  it("only knows the two values this product can enforce", () => {
+    // No friends graph exists, so a "friends" audience would be a promise the
+    // app cannot keep. Storage plus the API accept exactly these two values.
+    const patch = buildProfilePatch({
+      personalDetails: { visibility: { phone: "public", work: "only_me" } },
+    });
+    expect(Object.values(patch.personalDetails?.visibility ?? {})).toEqual(
+      expect.arrayContaining(["public", "only_me"]),
+    );
+    expect(ProfilePatchSchema.safeParse({ personalDetails: { visibility: { phone: "friends" } } }).success).toBe(false);
   });
 });
 

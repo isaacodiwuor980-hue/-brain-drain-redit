@@ -222,16 +222,6 @@ export function audienceFor(profile: UserProfile | null | undefined, key: Profil
   return profile?.personalDetails?.visibility?.[key] ?? "public";
 }
 
-/** True when a field may be rendered on this app's profile surfaces. */
-export function isVisibleToViewers(
-  profile: UserProfile | null | undefined,
-  key: ProfileAudienceKey,
-  viewerIsOwner: boolean,
-): boolean {
-  if (viewerIsOwner) return true;
-  return audienceFor(profile, key) === "public";
-}
-
 /** Splits a comma-separated input into a clean, bounded list. */
 export function parseList(value: string, max = 20, maxLength = 80): string[] {
   return value

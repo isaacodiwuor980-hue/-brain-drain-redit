@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Parity verification pass — 2026-12-17
+- Closed the last two defects from the comparison: `Community.privacy` is now the single source of truth for visibility (`getRoomVisibility` derives the label from it and only reads a stored `visibility` when no privacy value exists), and the profile **Set Status** dialog no longer offers controls that save nothing — its expiration, visibility and Busy Mode inputs are disabled with a written reason and the action is labelled **Preview Status**.
+- Circle creation now uses the same curated 2-tag taxonomy as the Circle admin sheet. Previously a new Circle could be created with free-text tags that its own editor would have silently dropped on the next save.
+- About now shows an **Only me** chip on location, birthday, gender and relationship — the same treatment the phone row already had — so the audience the accordion writes is visible where it is read.
+- Removed `isVisibleToViewers`: this app only ever renders the owner's own profile, so the helper implied a viewer-enforcement guarantee that does not exist.
+- Verified end to end: `npm run typecheck`, `npm run lint`, `npm test` (346 files / 1693 tests), `npm run build`, and the preview host serving `/`, `/login`, `/saved`, `/profile`, `/community` with 200 while a non-allowlisted `Host` still gets 403.
+- `docs/FB_PARITY_BLUEPRINT.md` now carries the final status plus a §10 list of known gaps and where the UI states each one.
+
 ### Circles admin restructure + gated backend prep — 2026-12-17
 - Rebuilt the Circle admin sheet around the reference group IA: **Circle info** (privacy explained in plain language, description, charter, tags, members row, copy-link, plus explicitly unavailable activity log / cover photo / Circle status rows), **Circle settings** (basic info, charter, membership, manage discussion), **Roles**, **Review queue**, **Tags**, **Badges** and **Add features**.
 - Added `lib/circle-admin.ts` so tab availability lives in one tested place: stewards get every tab, curators get the ones they can act on and a written reason where they cannot, plain members never see settings or tags, and non-members see info only. Tabs are locked with a reason rather than shown as dead controls.

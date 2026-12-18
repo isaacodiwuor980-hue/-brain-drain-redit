@@ -39,6 +39,18 @@ describe("Circle steward workspace", () => {
     expect(hooks).toContain("Only the Circle steward can change tags.");
   });
 
+  it("uses the same curated tag taxonomy when creating a Circle", () => {
+    const createDialog = readFileSync(
+      new URL("./CreateCircleDialog.tsx", import.meta.url),
+      "utf8",
+    );
+    // The free-text field let a new Circle carry tags the editor would drop.
+    expect(createDialog).not.toContain("Tags (comma separated)");
+    expect(createDialog).toContain("CURATED_CIRCLE_TAGS");
+    expect(createDialog).toContain("normaliseCircleTags");
+    expect(createDialog).toContain("toggleCircleTag");
+  });
+
   it("keeps the missing server endpoints documented as a proposal, not applied", () => {
     const proposal = readFileSync(
       new URL("../supabase/proposals/circle_admin_v1.sql", import.meta.url),

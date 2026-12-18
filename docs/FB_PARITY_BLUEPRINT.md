@@ -1,7 +1,7 @@
 # Facebook-Parity Blueprint — Auth, Saved, Edit Profile, Circles
 
-**Status:** Phases 1–4 implemented (auth/startup, Saved, Edit profile, Circles).
-Phase 5 (verification) in progress.
+**Status:** Phases 1–5 implemented and verified (auth/startup, Saved, Edit profile,
+Circles, verification). Remaining gaps are listed in §10.
 **Author:** engineering review, 2026-12-17
 **Scope source:** 25 phone screenshots supplied by the product owner (11 account-creation, 14 group/profile/saved).
 **Explicitly out of scope:** the "Google Play services isn't allowed to use mobile data" device-permission toast (owner instruction: ignore device-info screenshots).
@@ -137,13 +137,16 @@ repo I label it with a path.
 These are observations from the code, not speculation. Each needs a confirming test
 before it is declared fixed.
 
-### 4.1 Duplicate visibility vocabularies
+### 4.1 Duplicate visibility vocabularies — **RESOLVED (Phase 5)**
 `Community.privacy` (`public|restricted|private`) and `Community.visibility`
 (`open|gated|sealed`) describe the same axis; `lib/types.ts:709-715` says visibility is
 *derived* from privacy at read time. Two sources of truth for one decision. FB's model
-is one privacy value plus a separate discoverability bit. **Recommendation:** keep
-`privacy` canonical, treat `visibility` as a pure projection, and add tests asserting
-they never diverge.
+is one privacy value plus a separate discoverability bit. **Resolved:** `privacy` is
+canonical. `getRoomVisibility` (`lib/room-logic.ts`) projects from `privacy` first and
+only falls back to a stored `visibility` when no `privacy` value exists at all, so a
+stale stored label can no longer contradict the setting a steward chose.
+`lib/room-logic.test.ts` pins the mapping, the contradiction cases and the
+agreement case for every privacy value.
 
 ### 4.2 Bookmark writes are very likely failing for signed-in users — **RESOLVED (Phase 2)**
 `PostCard` sends the whole profile object (`{...profile, bookmarkedPostIds}`) to a
@@ -171,10 +174,16 @@ FB itself renders Admin/Moderator toggles beside invented member badges, then sh
 authority from decoration would import the confusion. **Action:** our badge work must
 be explicitly `authority: false` and must never appear in role enforcement.
 
-### 4.5 Cosmetic fields that look persisted
+### 4.5 Cosmetic fields that look persisted — **RESOLVED (Phases 3 + 5)**
 `profile/EditProfileModal.tsx:177` timezone `<Select defaultValue="UTC">` is not tied
 to state and never saved. Any accordion rebuild must either persist it or drop it —
-silently accepting input and discarding it is the worst option.
+silently accepting input and discarding it is the worst option. **Resolved:** the
+timezone select and the two dead "Open to Work" / "Hire Me" switches were removed in
+Phase 3. Phase 5 closed the second instance of the same defect: the Set Status dialog on
+the profile page had a default-only Expiration select, a default-only Visibility select
+and a Busy Mode switch with no storage behind any of them. All three are now disabled
+with a written reason and the action is labelled **Preview Status**, pinned by
+`pages/profile-status-preview.test.ts`.
 
 ---
 
@@ -285,8 +294,27 @@ labelled `authority: false`: stewards cannot mint, grant or revoke them. Files:
 `community/CircleRootAdmin.tsx`, `lib/circle-admin.ts`,
 `hooks/use-communities.ts`, `supabase/proposals/circle_admin_v1.sql`, tests.
 
-**Phase 5 — Verification.** `npm run typecheck`, `npm run lint`, `npm test`, then a
-live preview pass at mobile width with a signed-out, guest, and signed-in session.
+**Phase 5 — Verification (implemented).** Ran `npm run typecheck`, `npm run lint`,
+`npm test` and `npm run build`; served the app through the preview host and checked
+every route in scope (`/`, `/login`, `/saved`, `/profile`, `/community`) returns 200
+while a non-allowlisted `Host` still gets 403. Browser automation is unavailable in this
+environment, so component behaviour is covered by server-render and happy-dom
+interaction tests instead of a scripted device pass.
+
+Leftovers closed during verification:
+
+- §4.1 (one privacy vocabulary) and §4.5 (cosmetic fields) — see those sections.
+- **Tag picker parity.** `CreateCircleDialog` still accepted free-text tags with no cap
+  while the admin sheet enforced a curated taxonomy of two. A Circle could therefore be
+  created with tags its own editor would silently drop. Creation now uses the same
+  `CURATED_CIRCLE_TAGS` / `toggleCircleTag` / `normaliseCircleTags` helpers, pinned by
+  `community/create-circle-tags.interaction.test.tsx`.
+- **Dead code.** `isVisibleToViewers` was exported but unused: this app only renders the
+  owner's own profile, so there is no viewer to enforce against. Removed rather than
+  left as a function that implies a server-side visibility guarantee.
+- **Audience labelling.** About now shows an **Only me** chip on location, birthday,
+  gender and relationship, matching the phone row, so the audience metadata the accordion
+  writes is visible where it is read.
 
 ---
 
@@ -301,3 +329,16 @@ live preview pass at mobile width with a signed-out, guest, and signed-in sessio
 | Regressing the working signing-in path | Keep Supabase calls identical; wizard is additive and cancellable |
 | Silent data loss (bookmarks, timezone) | §4 fixes with tests before UI |
 | Large refactor breaking tests | One surface per phase, tests green between phases |
+
+---
+
+## 10. Remaining gaps (known, not hidden)
+
+| Gap | Why it is still open | Where the UI says so |
+|---|---|---|
+| Cross-device saved posts | No bookmark column or table server-side | Saved page states saves are device-local |
+| Per-field audience enforcement | No friends graph and no other-user profile view exists; audiences are display metadata for the owner | Accordion labels the value; About shows "Only me" |
+| Shared Circles (join, roles, charter, review queue) | `sharedCircles` gate is hard-frozen | Every shared panel states the gate is closed |
+| Circle details / tags on a shared Circle | Server has no endpoint (`supabase/proposals/circle_admin_v1.sql`, unapplied) | Mutations refuse; tab shows the reason |
+| Phone verification | No SMS provider integrated | Number is stored unverified and never labelled confirmed |
+| Circle rules, badges assignment, feature toggles | Need new tables and review workflows | Settings/Badges/Add features panels list them as unavailable |

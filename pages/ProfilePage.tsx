@@ -19,6 +19,7 @@ import { useToast } from "@/hooks/use-toast";
 import { EditProfileModal } from "@/profile/EditProfileModal";
 import { ProfileNote } from "@/profile/ProfileNote";
 import { UserProfile } from "@/lib/types";
+import { audienceFor } from "@/lib/profile-patch";
 
 export function ProfilePage() {
   const { profile, isLoading: profileLoading, updateProfile } = useProfile();
@@ -301,8 +302,8 @@ export function ProfilePage() {
                       </div>
                       <div className="space-y-2">
                         <Label>Expiration</Label>
-                        <Select defaultValue="today">
-                          <SelectTrigger><SelectValue placeholder="Clear status after..." /></SelectTrigger>
+                        <Select defaultValue="today" disabled>
+                          <SelectTrigger aria-label="Expiration not saved yet"><SelectValue placeholder="Clear status after..." /></SelectTrigger>
                           <SelectContent>
                             <SelectItem value="30m">30 minutes</SelectItem>
                             <SelectItem value="1h">1 hour</SelectItem>
@@ -314,8 +315,8 @@ export function ProfilePage() {
                       </div>
                       <div className="space-y-2">
                         <Label>Visibility</Label>
-                        <Select defaultValue="everyone">
-                          <SelectTrigger><SelectValue placeholder="Who can see this?" /></SelectTrigger>
+                        <Select defaultValue="everyone" disabled>
+                          <SelectTrigger aria-label="Visibility not saved yet"><SelectValue placeholder="Who can see this?" /></SelectTrigger>
                           <SelectContent>
                             <SelectItem value="everyone">Everyone</SelectItem>
                             <SelectItem value="experts">Brain Experts</SelectItem>
@@ -328,9 +329,13 @@ export function ProfilePage() {
                           <Label className="flex items-center gap-2"><BellOff className="w-4 h-4" /> Busy Mode</Label>
                           <p className="text-xs text-muted-foreground">When others mention you or request review, they will be informed of limited availability.</p>
                         </div>
-                        <Switch checked={isBusy} onCheckedChange={setIsBusy} />
+                        <Switch checked={isBusy} onCheckedChange={setIsBusy} disabled aria-label="Busy Mode not saved yet" />
                       </div>
-                      <Button className="w-full" onClick={() => toast({ title: "Status preview only", description: "This status has not been published or synchronized." })}>Save Status</Button>
+                      <p className="text-xs text-muted-foreground">
+                        Expiration, visibility and Busy Mode have no storage yet, so they are disabled rather than
+                        silently discarded. Only the preview below is produced.
+                      </p>
+                      <Button className="w-full" onClick={() => toast({ title: "Status preview only", description: "This status has not been published or synchronized." })}>Preview Status</Button>
                     </div>
                   </DialogContent>
                 </Dialog>
@@ -445,22 +450,32 @@ export function ProfilePage() {
               <h3 className="font-semibold text-lg border-b pb-2">Personal Details</h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
                 {currentProfile.personalDetails?.location && (
-                  <div><span className="text-muted-foreground block text-xs uppercase mb-1">Location</span>{currentProfile.personalDetails.location}</div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-muted-foreground block text-xs uppercase mb-1">Location</span>
+                    {currentProfile.personalDetails.location}
+                    <AudienceBadge audience={audienceFor(currentProfile, "location")} />
+                  </div>
                 )}
                 {currentProfile.personalDetails?.birthday && (
-                  <div><span className="text-muted-foreground block text-xs uppercase mb-1">Birthday</span>{currentProfile.personalDetails.birthday}</div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-muted-foreground block text-xs uppercase mb-1">Birthday</span>
+                    {currentProfile.personalDetails.birthday}
+                    <AudienceBadge audience={audienceFor(currentProfile, "birthday")} />
+                  </div>
                 )}
                 {currentProfile.personalDetails?.gender && (
                   <div className="flex items-center gap-2">
                     <span className="text-muted-foreground block text-xs uppercase mb-1">Gender</span>
                     {currentProfile.personalDetails.gender}
-                    {currentProfile.personalDetails.visibility?.gender === "only_me" && (
-                      <Badge variant="outline" className="text-[10px] uppercase">Only me</Badge>
-                    )}
+                    <AudienceBadge audience={audienceFor(currentProfile, "gender")} />
                   </div>
                 )}
                 {currentProfile.family?.relationship && (
-                  <div><span className="text-muted-foreground block text-xs uppercase mb-1">Relationship</span>{currentProfile.family.relationship}</div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-muted-foreground block text-xs uppercase mb-1">Relationship</span>
+                    {currentProfile.family.relationship}
+                    <AudienceBadge audience={audienceFor(currentProfile, "relationship")} />
+                  </div>
                 )}
                 {currentProfile.personalDetails?.languages && currentProfile.personalDetails.languages.length > 0 && (
                   <div><span className="text-muted-foreground block text-xs uppercase mb-1">Languages</span>{currentProfile.personalDetails.languages.join(", ")}</div>
@@ -796,6 +811,16 @@ export function ProfilePage() {
 }
 
 /** Section wrapper shared by the About tab's profile fields. */
+/**
+ * Audience chip for an About field. "Only me" is the only non-public value this
+ * product stores (there is no friends graph), so this is a label for the owner's
+ * own view — it is not a server-side visibility guarantee.
+ */
+function AudienceBadge({ audience }: { audience: "public" | "only_me" }) {
+  if (audience !== "only_me") return null;
+  return <Badge variant="outline" className="text-[10px] uppercase">Only me</Badge>;
+}
+
 function AboutSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="space-y-4">
