@@ -8,6 +8,7 @@ import compression from "compression";
 import apiApp from "./api-server/src/app";
 import { config } from "./api-server/src/lib/config";
 import { renderDataQualityPage } from "./lib/data-quality-page";
+import { buildCsp, buildCspReportOnly, createCspNonce, injectStyleNonces } from "./lib/csp";
 import { isPrivateBuildArtifact } from "./lib/static-artifact-policy";
 import { initSentry, captureException, sentryRequestHandler, sentryErrorHandler } from "./api-server/src/lib/sentry";
 
@@ -59,10 +60,19 @@ async function startServer() {
     }
     res.setHeader("Referrer-Policy", "no-referrer");
     const frameAncestors = config.frameAncestors.join(" ");
+    // M-2/E7 style-CSP migration: enforcement is byte-for-byte unchanged
+    // (`buildCsp`, pinned by tests) while the hardened nonce-based style
+    // policy ships as Report-Only and reports to /api/csp-report. Enforce
+    // after a clean release by swapping the two headers' contents
+    // (style-src-elem nonce + documented style-src-attr residual).
+    const nonce = createCspNonce();
+    res.locals.cspNonce = nonce;
+    res.setHeader("Content-Security-Policy", buildCsp({ supabaseAuthOrigin, frameAncestors }));
     res.setHeader(
-      "Content-Security-Policy",
-      `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; media-src 'self' blob: data: https:; connect-src 'self' ${supabaseAuthOrigin}; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors ${frameAncestors};`,
+      "Content-Security-Policy-Report-Only",
+      buildCspReportOnly({ nonce, supabaseAuthOrigin, frameAncestors }),
     );
+    res.setHeader("Reporting-Endpoints", 'csp-endpoint="/api/csp-report"');
     res.removeHeader("X-Powered-By");
     next();
   });
@@ -176,6 +186,14 @@ ${urls.map((u) => `  <url>\n    <loc>${origin}${u.loc}</loc>\n    <lastmod>${u.l
           'Run "npm run build" before "npm start", or use "npm run dev" for live development.',
       );
     }
+    // Cached at boot (the build never changes while this process runs).
+    // Served through injectStyleNonces so inline <style> blocks always carry
+    // the per-request CSP nonce (M-2/E7).
+    const indexHtmlContent = fs.readFileSync(indexHtml, "utf8");
+    const sendIndexHtml: express.RequestHandler = (_req, res) => {
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+      res.send(injectStyleNonces(indexHtmlContent, String(res.locals.cspNonce ?? "")));
+    };
     // dotfiles: "allow" — required so /.well-known/assetlinks.json is served
     // (Express defaults to "ignore" for dotfiles, which would 404 and fall
     // through to the SPA catch-all, breaking TWA verification).
@@ -216,10 +234,7 @@ ${urls.map((u) => `  <url>\n    <loc>${origin}${u.loc}</loc>\n    <lastmod>${u.l
       }),
     );
     // HTML must never be cached (fresh preview)
-    app.get("/", (_req, res) => {
-      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-      res.sendFile(path.join(distPath, "index.html"));
-    });
+    app.get("/", sendIndexHtml);
     // B-7 fix: unmatched /api/* paths used to fall through to the SPA
     // catch-all below and return index.html (200 HTML), which broke API
     // clients expecting JSON. Now we 404 with a JSON body BEFORE the SPA
@@ -228,10 +243,7 @@ ${urls.map((u) => `  <url>\n    <loc>${origin}${u.loc}</loc>\n    <lastmod>${u.l
       res.status(404).json({ error: "Not found" });
     });
     // SPA catch-all (Express 5 needs named wildcard)
-    app.use((_req, res) => {
-      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-      res.sendFile(path.join(distPath, "index.html"));
-    });
+    app.use(sendIndexHtml);
   }
 
   // Sentry error capture — registered LAST (express error-middleware
