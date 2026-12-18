@@ -4,10 +4,15 @@ import { IDBFactory } from "fake-indexeddb";
 import { idb, resetDBConnection } from "./db";
 import { clearLocalAnalytics, getVisibleAnalyticsEvents, setLocalAnalyticsEnabled } from "./local-analytics-control";
 import { flushAnalyticsEvents, trackEvent } from "./analytics";
+import * as analyticsApi from "./analytics";
 
 beforeEach(() => { vi.stubGlobal("indexedDB", new IDBFactory()); vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}", {status:200, headers:{"content-type":"application/json"}}))); });
 afterEach(async () => { await clearLocalAnalytics().catch(() => undefined); resetDBConnection(); vi.unstubAllGlobals(); });
 describe("local activity privacy integration", () => {
+  it("does not expose an unscoped activity reader or obsolete query-cache bridge", () => {
+    expect("getAnalyticsEvents" in analyticsApi).toBe(false);
+    expect("setQueryClientRef" in analyticsApi).toBe(false);
+  });
   it("does not collect vote or classification events locally or send them", async () => {
     for (const type of ["post_reaction", "comment_reaction", "comment_classified", "vote_reward"] as const) {
       await trackEvent(type, {postId:"synthetic-post", userId:"synthetic-voter", direction:"upvote"});
