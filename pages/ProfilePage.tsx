@@ -242,10 +242,12 @@ export function ProfilePage() {
             Follower and following counts are unavailable until the server profile directory is enabled.
           </p>
           <div className="flex flex-wrap gap-2 pt-1 items-center">
-            <Link href="/settings">
-              <Button variant="outline" size="icon" aria-label="Open profile settings" className="rounded-full shrink-0 w-8 h-8 cursor-pointer">
-                <Settings className="w-4 h-4" />
-              </Button>
+            <Link
+              href="/settings"
+              aria-label="Open profile settings"
+              className="inline-flex items-center justify-center rounded-full shrink-0 w-8 h-8 border border-border hover:bg-muted/50 transition-colors"
+            >
+              <Settings className="w-4 h-4" aria-hidden="true" />
             </Link>
           </div>
         </div>  </div>
