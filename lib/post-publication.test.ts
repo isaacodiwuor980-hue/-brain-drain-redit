@@ -19,7 +19,7 @@ describe("post publication outcomes", () => {
       reviewQueued: true,
     });
     expect(notice.title).toBe("Shared posting is unavailable");
-    expect(notice.description).toContain("not sent to other people");
+    expect(notice.description).toContain("nothing was sent to other people");
     expect(notice.variant).toBe("destructive");
   });
 
