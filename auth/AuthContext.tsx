@@ -154,6 +154,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (guestId) {
           guestSessionActiveRef.current = true;
           guestOverrideRef.current = true;
+          supabaseAuth.clearLocalSession();
           restoreGuestSession(guestId);
         } else {
           setUser(null);
