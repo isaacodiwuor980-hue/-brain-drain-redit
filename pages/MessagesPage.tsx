@@ -22,23 +22,27 @@ import { useToast } from "@/hooks/use-toast";
 // a rich preview. The same pattern will be reused for file/html
 // attachments in UI-9.
 const BRAIN_MARKUP_RE = /\[brain:([a-f0-9-]{36})\|([^\]]+)\]/g;
+const LEGACY_IMAGE_DATA_URL_RE = /data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=]+/gi;
 
 function renderMessageContent(content: string, onOpenBrain?: (brainId: string) => void) {
+  // Older local versions serialized photo data URIs into the text body.
+  // Preserve the message while avoiding enormous, non-renderable base64 text.
+  const displayContent = content.replace(LEGACY_IMAGE_DATA_URL_RE, "[legacy image attachment unavailable]");
   const parts: Array<{ type: "text" | "brain"; text: string; brainId?: string }> = [];
   let lastIndex = 0;
   BRAIN_MARKUP_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
-  while ((match = BRAIN_MARKUP_RE.exec(content)) !== null) {
+  while ((match = BRAIN_MARKUP_RE.exec(displayContent)) !== null) {
     if (match.index > lastIndex) {
-      parts.push({ type: "text", text: content.slice(lastIndex, match.index) });
+      parts.push({ type: "text", text: displayContent.slice(lastIndex, match.index) });
     }
     parts.push({ type: "brain", text: match[2], brainId: match[1] });
     lastIndex = match.index + match[0].length;
   }
-  if (lastIndex < content.length) {
-    parts.push({ type: "text", text: content.slice(lastIndex) });
+  if (lastIndex < displayContent.length) {
+    parts.push({ type: "text", text: displayContent.slice(lastIndex) });
   }
-  if (parts.length === 0) return content;
+  if (parts.length === 0) return displayContent;
   return parts.map((p, i) => {
     if (p.type === "brain") {
       return (
