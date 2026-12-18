@@ -1431,13 +1431,15 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
     : [];
 
   useEffect(() => {
+    setLinkTarget("");
+    setSourceUrl("");
+    setSourceLabel("");
+  }, [ownerId, brain.id]);
+
+  useEffect(() => {
     let active = true;
     setAllBrainsState({ ownerId, items: [] });
     setRelatedByTagsState({ ownerId, items: [] });
-    setSourceUrl("");
-    setSourceLabel("");
-    setLinkTarget("");
-
     if (!ownerId || !canEditConnections) {
       return () => { active = false; };
     }
