@@ -20,6 +20,7 @@
     "test:postgres:comment-votes": "tsx scripts/test/comment-binary-votes-postgres.ts",
     "test:postgres:tsrg-snapshots": "tsx scripts/test/tsrg-snapshot-concurrency-postgres.ts",
     "security:audit": "npm audit --audit-level=low",
+    "budget": "node scripts/bundle-budget.mjs",
     "build:netlify": "npm run build && node scripts/prepare-netlify-site.mjs"
   },
   "dependencies": {

@@ -61,6 +61,9 @@ jobs:
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
           VITE_LOCAL_ONLY: "false"
         run: npm run build
+      - name: Bundle budget
+        if: steps.build.outcome == 'success'
+        run: node scripts/bundle-budget.mjs
       - name: Prepare Netlify-safe static publish artifact
         if: steps.build.outcome == 'success'
         env:
