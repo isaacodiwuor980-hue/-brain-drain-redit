@@ -28,6 +28,15 @@ const GUEST_STORAGE_KEY = "brain-builder-guest";
 const GUEST_PROFILE_ID = "guest-profile";
 const ONBOARDED_KEY = "brain-drain-onboarded";
 
+function hasAuthCallbackInUrl(): boolean {
+  try {
+    const url = new URL(window.location.href);
+    return ["code", "token_hash", "error", "error_description"].some((key) => url.searchParams.has(key));
+  } catch {
+    return false;
+  }
+}
+
 function makeGuestProfile(uid: string): UserProfile {
   return {
     id: uid,
@@ -105,32 +114,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     providerMountedRef.current = true;
     let guestId: string | null = null;
     try { guestId = localStorage.getItem(GUEST_STORAGE_KEY); } catch { guestId = null; }
-    guestSessionActiveRef.current = Boolean(guestId);
-    guestOverrideRef.current = Boolean(guestId);
+    const storedSupabaseSession = supabaseAuth.getCurrentSession();
+    guestSessionActiveRef.current = Boolean(guestId && !storedSupabaseSession);
+    guestOverrideRef.current = Boolean(guestId && !storedSupabaseSession);
 
-    const restoreGuestSession = async (uid: string) => {
+    const restoreGuestSession = (uid: string) => {
+      const generation = authGenerationRef.current;
       const guestUser: AppUser = { id: uid, uid, displayName: "Guest Builder", email: null, photoURL: null };
-      let guestProfile = makeGuestProfile(uid);
-      try {
-        guestProfile = (await idb.get<UserProfile>("profile", GUEST_PROFILE_ID)) || guestProfile;
-      } catch { /* local profile is best-effort */ }
-      if (!mounted || !guestSessionActiveRef.current) return;
+      const defaultProfile = makeGuestProfile(uid);
+      if (!mounted || !guestSessionActiveRef.current || authGenerationRef.current !== generation) return;
+
+      // Render the local guest immediately. Loading an optional saved profile
+      // must never hold the entire application behind an IndexedDB request.
       setUser(guestUser);
-      setProfile(guestProfile);
+      setProfile(defaultProfile);
       setLoading(false);
+
+      void idb.get<UserProfile>("profile", GUEST_PROFILE_ID)
+        .then((savedProfile) => {
+          if (
+            mounted &&
+            guestSessionActiveRef.current &&
+            authGenerationRef.current === generation &&
+            savedProfile
+          ) setProfile(savedProfile);
+        })
+        .catch(() => undefined);
     };
 
-    // Restore a previously selected guest immediately. A stored Supabase
-    // session is not allowed to silently replace this explicit local choice.
-    if (guestId) void restoreGuestSession(guestId);
+    // Restore a persisted guest only when there is no stored Supabase session.
+    // If one exists, let Supabase validate it before deciding which account is active.
+    if (guestId && guestOverrideRef.current) restoreGuestSession(guestId);
 
     const applySession = async (session: SupabaseAuthSession | null) => {
       if (!mounted || guestOverrideRef.current) return;
       const generation = ++authGenerationRef.current;
       if (!session) {
         currentUserIdRef.current = null;
-        if (guestId && guestSessionActiveRef.current) {
-          await restoreGuestSession(guestId);
+        if (guestId) {
+          guestSessionActiveRef.current = true;
+          guestOverrideRef.current = true;
+          restoreGuestSession(guestId);
         } else {
           setUser(null);
           setProfile(null);
@@ -195,17 +219,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void supabaseAuth.initialize().catch((error: unknown) => {
       if (!mounted || guestOverrideRef.current) return;
       console.error("Supabase Auth initialization failed:", error);
-      if (guestId && guestSessionActiveRef.current) void restoreGuestSession(guestId);
-      else {
+      if (guestId) {
+        guestSessionActiveRef.current = true;
+        guestOverrideRef.current = true;
+        restoreGuestSession(guestId);
+      } else {
         setUser(null);
         setProfile(null);
         setLoading(false);
+        toast({
+          title: "Authentication unavailable",
+          description: "Supabase Auth could not be reached. Continue as a guest or retry sign-in when your connection is available.",
+          variant: "destructive",
+        });
       }
-      toast({
-        title: "Authentication unavailable",
-        description: "Supabase Auth could not be reached. Check your connection and try again.",
-        variant: "destructive",
-      });
     });
 
     return () => {
@@ -224,6 +251,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSigningIn(true);
     guestOverrideRef.current = false;
     guestSessionActiveRef.current = false;
+    try { localStorage.removeItem(GUEST_STORAGE_KEY); } catch { /* best-effort */ }
     try {
       await supabaseAuth.signInWithGoogle();
     } catch (error) {
@@ -270,7 +298,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const continueAsGuest = async () => {
+  const continueAsGuest = async (duringBootstrap = false) => {
+    // During bootstrap, only allow guest mode when no Supabase session or
+    // auth callback is waiting to be validated. This prevents a guest choice
+    // from masking a valid account or OAuth callback.
+    if (duringBootstrap && (supabaseAuth.getCurrentSession() || hasAuthCallbackInUrl())) return;
+
     guestOverrideRef.current = true;
     guestSessionActiveRef.current = true;
     const generation = ++authGenerationRef.current;
@@ -278,8 +311,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try { localStorage.setItem(GUEST_STORAGE_KEY, guestId); } catch { /* best-effort */ }
     const guestUser: AppUser = { id: guestId, uid: guestId, displayName: "Guest Builder", email: null, photoURL: null };
     const guestProfile = makeGuestProfile(guestId);
-    try { await idb.put("profile", { ...guestProfile, id: GUEST_PROFILE_ID }); } catch { /* local profile is optional */ }
+
     if (!providerMountedRef.current || authGenerationRef.current !== generation) return;
+    // Do not wait on optional local profile persistence before opening the app.
+    try { void idb.put("profile", { ...guestProfile, id: GUEST_PROFILE_ID }).catch(() => undefined); }
+    catch { /* local profile is optional */ }
     setUser(guestUser);
     setProfile(guestProfile);
     setLoading(false);
@@ -358,13 +394,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         <p className="max-w-sm text-center text-xs text-muted-foreground">
           Supabase is taking longer than usual. You can continue locally without waiting for sign-in.
         </p>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => void continueAsGuest()}
-        >
-          Continue as Guest
-        </Button>
+        {!supabaseAuth.getCurrentSession() && !hasAuthCallbackInUrl() && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void continueAsGuest(true)}
+          >
+            Continue as Guest
+          </Button>
+        )}
       </div>
     );
   }
