@@ -220,6 +220,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!mounted || guestOverrideRef.current) return;
       console.error("Supabase Auth initialization failed:", error);
       if (guestId) {
+        supabaseAuth.clearLocalSession();
         guestSessionActiveRef.current = true;
         guestOverrideRef.current = true;
         restoreGuestSession(guestId);
@@ -306,6 +307,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     guestOverrideRef.current = true;
     guestSessionActiveRef.current = true;
+    // Switching to guest clears only this browser's cached Supabase session;
+    // it does not call the global logout endpoint or revoke other devices.
+    supabaseAuth.clearLocalSession();
     const generation = ++authGenerationRef.current;
     const guestId = `guest-${crypto.randomUUID().substring(0, 8)}`;
     try { localStorage.setItem(GUEST_STORAGE_KEY, guestId); } catch { /* best-effort */ }
