@@ -40,9 +40,7 @@ function runCleanup(input: {
 }
 
 async function flushMicrotasks() {
-  await Promise.resolve();
-  await Promise.resolve();
-  await Promise.resolve();
+  for (let i = 0; i < 12; i += 1) await Promise.resolve();
 }
 
 describe("legacy service-worker cleanup", () => {
