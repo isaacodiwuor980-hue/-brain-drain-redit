@@ -279,6 +279,8 @@ export function MessagesPage() {
               <div className="space-y-4 pt-4">
                 <Input 
                   placeholder={isShared ? "Username (you must follow each other)" : "Conversation label (not delivered to a user)"} 
+                  maxLength={80}
+                  disabled={isSending}
                   value={newChatUser}
                   onChange={(e) => setNewChatUser(e.target.value)}
                 />
@@ -450,7 +452,8 @@ export function MessagesPage() {
                   </Button>
                   <Input 
                     placeholder={isShared ? "Write a message..." : "Type a local note..."}
-                    maxLength={5000} 
+                    maxLength={5000}
+                    disabled={isSending}
                     value={newMessage}
                     onChange={(e) => {
                       pendingMessageRef.current = null;
