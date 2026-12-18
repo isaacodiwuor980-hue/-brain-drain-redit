@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 describe("post composer save notice", () => {
   it("awaits storage and avoids claiming publication before confirmation", () => {
     const s=readFileSync(new URL("./PostCreator.tsx",import.meta.url),"utf8");
-    expect(s).toContain("const outcome = await onPostCreated(post)");
+    expect(s).toContain("const outcome = await onPostCreated({ ...post, id: submissionIdentity.id });");
     expect(s).toContain("New posts start private. Public and Circle posts wait for moderation.");
     expect(s).toContain("New posts remain pending moderation until approved.");
     expect(s).not.toContain("If published, this post will be public");
