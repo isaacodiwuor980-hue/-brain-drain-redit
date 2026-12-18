@@ -23,10 +23,18 @@ import { useToast } from "@/hooks/use-toast";
 const BRAIN_MARKUP_RE = /\[brain:([a-f0-9-]{36})\|([^\]]+)\]/g;
 const LEGACY_IMAGE_DATA_URL_RE = /data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=]+/gi;
 
+function sanitizeLegacyImageDataUrls(content: string): string {
+  return content.replace(LEGACY_IMAGE_DATA_URL_RE, "[legacy image attachment unavailable]");
+}
+
+function sanitizeMessagePreview(content: string): string {
+  return sanitizeLegacyImageDataUrls(content).replace(BRAIN_MARKUP_RE, "[Brain card]");
+}
+
 function renderMessageContent(content: string, onOpenBrain?: (brainId: string) => void) {
   // Older local versions serialized photo data URIs into the text body.
   // Preserve the message while avoiding enormous, non-renderable base64 text.
-  const displayContent = content.replace(LEGACY_IMAGE_DATA_URL_RE, "[legacy image attachment unavailable]");
+  const displayContent = sanitizeLegacyImageDataUrls(content);
   const parts: Array<{ type: "text" | "brain"; text: string; brainId?: string }> = [];
   let lastIndex = 0;
   BRAIN_MARKUP_RE.lastIndex = 0;
@@ -326,7 +334,7 @@ export function MessagesPage() {
                         {formatDistanceToNow(conv.lastMessageAt, { addSuffix: true })}
                       </span>
                     </div>
-                    <p className={`text-sm truncate ${isBrain ? "text-primary/70 font-mono" : "text-muted-foreground"}`}>{conv.lastMessage}</p>
+                    <p className={`text-sm truncate ${isBrain ? "text-primary/70 font-mono" : "text-muted-foreground"}`}>{sanitizeMessagePreview(conv.lastMessage)}</p>
                   </div>
                   {conv.unreadCount > 0 && (
                     <div className="bg-primary text-primary-foreground text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">
