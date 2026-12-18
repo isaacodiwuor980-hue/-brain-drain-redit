@@ -108,7 +108,12 @@ test.describe("Create experience", () => {
 
     await page.getByRole("button", { name: "Create new post" }).click();
     await expect(page.getByRole("heading", { name: "Create Experience" })).toBeVisible();
-    await page.getByPlaceholder("What are you thinking about, learning, working on, or trying to solve?").fill(content);
+    // The first dialog is a creation chooser. Enter the Pin composer before
+    // looking for its content field.
+    await page.getByRole("button", { name: /Create Pin/ }).click();
+    const composer = page.getByPlaceholder("What are you thinking about, learning, working on, or trying to solve?");
+    await expect(composer).toBeVisible();
+    await composer.fill(content);
     await page.getByRole("button", { name: "Post", exact: true }).last().click();
 
     await expect(page.getByText(content, { exact: true })).toBeVisible({ timeout: 15_000 });
