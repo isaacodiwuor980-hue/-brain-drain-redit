@@ -6,8 +6,10 @@
 export function safeHref(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
-  if (!trimmed || trimmed.length > 2048 || trimmed.startsWith("//") || /[\u0000-\u001f\u007f]/.test(trimmed)) {
-    return null;
+  if (!trimmed || trimmed.length > 2048 || trimmed.startsWith("//")) return null;
+  for (const character of trimmed) {
+    const code = character.charCodeAt(0);
+    if (code <= 0x1f || code === 0x7f) return null;
   }
   const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(trimmed);
   const candidate = hasScheme ? trimmed : "https://" + trimmed;
