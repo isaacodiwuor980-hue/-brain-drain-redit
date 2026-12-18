@@ -1,6 +1,7 @@
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { z } from "zod";
 import { supabase } from "../lib/supabase";
+import { quotePostgRESTFilterValue } from "../lib/validators";
 import { config } from "../lib/config";
 import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { requireServerFeature } from "../middleware/server-feature-flag";
@@ -141,7 +142,9 @@ router.get("/v1/habits/search", requireSharedHabits, optionalAuth, async (req, r
   try {
     const rows = await supabase.get<HabitRow>("habits", {
       select: "id,new_routine,anchor_habit,timing,reward,topic,target_streak,author_name,status,created_at",
-      filters: { status: "eq.published", new_routine: "fts." + query },
+      // F4 (same class): plain-text FTS with a quoted operand so user input
+      // cannot alter the PostgREST filter tree or to_tsquery syntax.
+      filters: { status: "eq.published", new_routine: "plfts." + quotePostgRESTFilterValue(query) },
       order: { column: "published_at", ascending: false },
       limit,
     });

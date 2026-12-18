@@ -280,6 +280,9 @@ export interface BrainData {
 
 export type PostType = "post" | "question" | "answer" | "note";
 
+/** Home-feed tab mode (server query `mode` parameter). */
+export type FeedMode = "foryou" | "following";
+
 /**
  * Task 1 (Part 2): Note attachments — inline-visible content in a feed card.
  * Photo (data URL), text, or HTML snippet. Rendered as a RECTANGULAR card
@@ -744,9 +747,10 @@ export interface UserProfile {
     birthday?: string;
     gender?: string;
     /**
-     * Audience for the gender field only. Facebook offers Public / Friends /
-     * Only me; MindSpool has no friends graph, so the honest options are
-     * public or only-me. Stored inside `personal_details` jsonb (no DDL).
+     * @deprecated Legacy sign-up audience for the gender field. The canonical
+     * key is `visibility.gender`; `audienceFor` still reads this value for
+     * accounts created before the two keys were unified, and the next profile
+     * save migrates it. Never write it from new code.
      */
     genderVisibility?: "public" | "only_me";
     /**
@@ -1225,6 +1229,12 @@ export interface VerificationBadge {
   color: string;
   /** Tooltip shown on hover. */
   explanation: string;
+  /**
+   * Recognition only (blueprint §4.4): a verification badge is derived from
+   * evidence tier and never grants a Circle role or admin capability. The
+   * literal `false` is pinned by `lib/badge-authority.ts` and its test.
+   */
+  authority: false;
 }
 
 // ── Phase 1.5: Brain Drain Core ──────────────────────────────────
@@ -1369,6 +1379,12 @@ export interface SkillEntry {
   status: "private" | "in_review" | "published";
   /** Reviewer who approved (Task 8 — PR-style review). */
   reviewerId?: string;
+  /**
+   * Device-local owner, stamped by `createSkill`. Lets "Clear local browser
+   * data" remove the active account's skills; legacy rows without it are
+   * retained like every other unowned record.
+   */
+  localOwnerId?: string;
   /** When published. */
   publishedAt?: number;
   /** When created. */

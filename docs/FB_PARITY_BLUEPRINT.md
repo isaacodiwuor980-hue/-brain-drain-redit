@@ -1,8 +1,8 @@
 # Facebook-Parity Blueprint — Auth, Saved, Edit Profile, Circles
 
-**Status:** Phases 1–5 implemented and verified (auth/startup, Saved, Edit profile,
-Circles, verification), plus the gated Circle settings write path (§8, Phase 6).
-Remaining gaps are listed in §10.
+**Status:** Phases 0–7 implemented and verified (safety rails, auth/startup, Saved,
+Edit profile, Circles, verification, the gated Circle settings write path, and the
+group-style Circle page). Remaining gaps are listed in §10.
 **Author:** engineering review, 2026-12-17
 **Scope source:** 25 phone screenshots supplied by the product owner (11 account-creation, 14 group/profile/saved).
 **Explicitly out of scope:** the "Google Play services isn't allowed to use mobile data" device-permission toast (owner instruction: ignore device-info screenshots).
@@ -172,12 +172,26 @@ types (`lib/types.ts:909-930`) are unused. Two competing collection models (`Boa
 source; they are not deleted because removing an IndexedDB store forces a
 destructive upgrade.
 
-### 4.4 Role/badge ambiguity we would inherit
+### 4.4 Role/badge ambiguity we would inherit — **RESOLVED (Phase 0, 2026-12-18)**
 
 FB itself renders Admin/Moderator toggles beside invented member badges, then shows a
 "Standard roles" screen that omits the badges. Copying the layout without separating
 authority from decoration would import the confusion. **Action:** our badge work must
 be explicitly `authority: false` and must never appear in role enforcement.
+
+**Resolved:** the constraint is now in the type system, not just in copy.
+`lib/badge-authority.ts` exports `BadgeAuthority` (`readonly authority: false`,
+`readonly adminAssignable: false`), the frozen `BADGE_AUTHORITY` value, and the three
+shared copy constants the Circle surfaces render. Both badge models carry the literal
+`VerificationBadge.authority: false` (`lib/types.ts`) and
+`AchievementBadge.authority: false` (`lib/extension-types.ts`), and compile-time
+anchors (`StaysFalse<T>`) turn a widened `boolean` into a `tsc` error — verified by
+temporarily widening the type and observing `TS2344`. `circleAdminTabs` attaches
+`badgeAuthority` to the Badges tab only, the panel renders from that derivation, and
+`lib/badge-authority.test.ts` pins the values, the tab scoping, and that
+`lib/room-logic.ts`, the Circle role route schema and the member-list role controls
+never read a badge. A forged role string (`"top voice"`, `"admin"`) yields no admin
+access.
 
 ### 4.5 Cosmetic fields that look persisted — **RESOLVED (Phases 3 + 5)**
 
@@ -253,9 +267,37 @@ personality → experts`. The signup wizard must collect only what onboarding do
 
 ## 8. Phased plan (after decisions)
 
-**Phase 0 — Safety rails (½ day).** Confirm the §4 defects with tests; add a
-source-level guard test asserting a single writer per store (the repo already uses this
-pattern, e.g. `scripts/feature-smoke-test.ts`). No UI change.
+**Phase 0 — Safety rails (implemented, 2026-12-18).** Confirm the §4 defects with
+tests; add a source-level guard test asserting a single writer per store (the repo
+already uses this pattern, e.g. `scripts/feature-smoke-test.ts`). No UI change.
+
+**Implemented:** `lib/idb-single-writer.guard.test.ts` derives the whole IndexedDB
+write surface from `lib/db.ts` — the 25 readwrite methods, their kind (store argument /
+composite helper / bulk clear), and the 50 declared stores — then AST-parses every
+application module (`*.ts`/`*.tsx`, excluding tests, server, SQL and tooling trees),
+resolves store arguments through module constants, imported constants and object
+literals (e.g. `lib/saved-posts.ts`'s `SAVED_POST_STORE`, `STORES.CONVERSATIONS`), and requires
+the result to equal a reviewed registry: 29 written stores, 21 declared-but-never-written
+stores, zero unresolved calls, and a written reason for every store with more than one
+writer. Composite helpers (`saveBrainWithNodes`, `deleteLocalBrainBranch`,
+`saveMissionWithMilestones`, …) and raw `readwrite` transactions
+(`lib/local-analytics-control.ts`) are folded into the same map, so the rail covers the
+wider surface, not only `idb.*`. Deliberately **not** a blanket single-writer assertion:
+11 stores legitimately have several writer modules, and inventing a rule the code does
+not follow would have meant either a fake test or a large unrelated refactor. The rail
+was proved to fail: a throwaway `idb.put("saved_posts", …)` immediately fails two tests.
+The same file pins that only `lib/brain-sync-local-experiment.ts` opens its own database
+(`brainBuilderSyncExperiment`, unwired), that bulk clears are reachable only from
+`lib/data-maintenance.ts` (behind `AdminGateDialog`, `profile`/`settings` excluded) and
+`pages/SettingsPage.tsx` (owner-scoped), and that `lib/hive-mind.ts`'s legacy writers
+stay hard-disabled with only `countSourceLinks` imported by `hooks/use-comments.ts`.
+Related root-cause fix while inventorying: `idb.clearOwnedLocalData` — which promises to
+delete "records explicitly owned by this account" — predated the parity-owned stores and
+skipped `saved_posts`, `boards`, `pins`, `pathways`, `daily_challenges` and
+`user_challenge_attempts`. It now clears those rows by their explicit owner field
+(`ownerId`, `authorId`, `userId`, `localOwnerId`), retains other accounts' rows and
+unowned legacy rows, and is pinned by a new case in `lib/db.brain-transaction.test.ts`.
+§4.4 was closed in the same phase (see above).
 
 **Phase 1 — Auth/startup.** Rebuild `SignInScreen` as the FB-style entry (logo block,
 language row, mobile-or-email + password, primary button, forgot, create-account,
@@ -286,7 +328,13 @@ enforced on our surfaces and is _not_ a server-side visibility engine. Files:
 `profile/EditProfileModal.tsx`, `lib/profile-patch.ts`, `pages/ProfilePage.tsx`,
 `lib/types.ts`, `auth/AuthContext.tsx`, `api-server/src/routes/me.ts`, tests.
 
-**Phase 4 — Circles (implemented).** `CircleRootAdmin` now follows the group IA:
+**Phase 4 — Circles (implemented).** The tab list below was the original sketch; the
+shipped tabs are the ones `circleAdminTabs` derives — **Circle info** for everyone,
+**Admin tools**, **Members**, **Circle settings** and **Tags** for managers
+(settings and tags locked for a non-steward), read-only **Members** for other members,
+then **Badges** and **Add features**. Role changes live on the labelled member rows
+(steward only, shared Circles), not in a separate Roles tab. `CircleRootAdmin`
+follows the group IA:
 **Circle info** (privacy explained in words, description, charter, tags, member row,
 copy-link, and named-unavailable rows for activity log / cover photo / Circle status),
 **Circle settings** (basic info, charter, membership, manage discussion), **Roles**,
@@ -373,7 +421,7 @@ empty directory.
 | Gap                                                 | Why it is still open                                                                                 | Where the UI says so                                                                              |
 | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | Cross-device saved posts                            | No bookmark column or table server-side                                                              | Saved page states saves are device-local                                                          |
-| Per-field audience enforcement                      | No friends graph and no other-user profile view exists; audiences are display metadata for the owner | Accordion labels the value; About shows "Only me"                                                 |
+| Per-field audience enforcement                      | No friends graph and no other-user profile view exists; audiences are display metadata for the owner | Accordion labels the value; About shows "Only me" — the storage key is now one (`visibility[key]`, legacy `genderVisibility` read as a fallback; see `docs/DEEP_REVISION_2026-12-18.md`) |
 | Shared Circles (join, roles, charter, review queue) | `sharedCircles` gate is hard-frozen                                                                  | Every shared panel states the gate is closed                                                      |
 | Circle settings on a shared Circle                  | Endpoint and client are implemented and tested, but the shared Circles gate is hard-frozen           | UI writes locally and says so; the gated path is exercised by `communities.settings.http.test.ts` |
 | Phone verification                                  | No SMS provider integrated                                                                           | Number is stored unverified and never labelled confirmed                                          |

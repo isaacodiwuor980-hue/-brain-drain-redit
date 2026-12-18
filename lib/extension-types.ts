@@ -108,6 +108,12 @@ export interface AchievementBadge {
     type: "create_brain" | "solve_challenges" | "give_answers" | "streak_milestone";
     threshold: number;
   };
+  /**
+   * Recognition only (blueprint §4.4): an achievement badge is awarded by
+   * MindSpool for milestones and never grants a role or admin capability.
+   * The literal `false` is pinned by `lib/badge-authority.ts` and its test.
+   */
+  authority: false;
 }
 
 export interface UserAchievement {

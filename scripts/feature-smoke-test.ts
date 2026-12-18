@@ -75,7 +75,11 @@ await test("P1-T7: Brain DNA + Read tab removed", async () => {
 
 await test("P1-T8: Diagnostic Engine → Edit & Repair Brain", async () => {
   const src = r("BrainDrawer.tsx");
-  return src.includes("Edit & Repair Brain") && !src.includes("Launch Diagnostic Engine");
+  const editor = r("NodeEditor.tsx");
+  // The drawer's repair surface is the NodeEditor on the "Edit nodes" tab; the
+  // retired "Launch Diagnostic Engine" entry point must not come back.
+  return src.includes("Edit nodes") && src.includes("<NodeEditor") &&
+    !src.includes("Launch Diagnostic Engine") && editor.includes("validateBrain");
 });
 
 await test("P1-T9: swipe gestures + large text in chat", async () => {
@@ -90,7 +94,10 @@ await test("P1-T10: create tag in branch section", async () => {
 
 await test("P1-T11: branch fork copies nodes", async () => {
   const src = r("hooks/use-brain-repo.ts");
-  return src.includes("forked_from_node_id") && src.includes("branch_id") && src.includes("idMap");
+  const db = r("lib/db.ts");
+  // The fork copies nodes through the owner-checked composite helper in db.ts.
+  return src.includes("idb.forkLocalBrainBranch(") && db.includes("forked_from_node_id") &&
+    db.includes("idMap") && db.includes("branch_id");
 });
 
 await test("P1-T12: settings appearance no overlap", async () => {
@@ -105,12 +112,12 @@ await test("P1-T13: profile avatar + cover edit icons", async () => {
 
 await test("P1-T14: notifications fixed + createNotification", async () => {
   const src = r("hooks/use-notifications.ts");
-  return src.includes("createNotification") && src.includes("postId: \"seed-post-1\"");
+  return src.includes("createNotification") && src.includes("postId: \"demo-post-1\"");
 });
 
 await test("P1-T15: community uses PostCard", async () => {
   const src = r("pages/CommunityPage.tsx");
-  return src.includes("PostCard") && src.includes("reactToPost");
+  return src.includes("import { PostCard }") && src.includes("<PostCard") && src.includes("onReact=");
 });
 
 // ── Part 2 ──────────────────────────────────────────────────────────────────
@@ -267,9 +274,11 @@ await test("INFRA: firebase not in use-boards (perf)", async () => {
   return !importLines.some((l) => l.includes("firebase"));
 });
 
-await test("INFRA: confetti is dynamic import (perf)", async () => {
+await test("INFRA: confetti is never statically imported (perf)", async () => {
   const src = r("feed/PostCard.tsx");
-  return !src.includes("from \"@/lib/confetti\"") && src.includes("import(\"@/lib/confetti\")");
+  // Celebration confetti must never put the canvas module on the feed's
+  // critical path (it may be dynamic or absent while weighted votes are paused).
+  return !src.includes("from \"@/lib/confetti\"") && !src.includes('from "@/lib/confetti"');
 });
 
 // ── Print ───────────────────────────────────────────────────────────────────

@@ -59,9 +59,9 @@ export const ContributionHeatmap: React.FC<ContributionHeatmapProps> = ({ data, 
         <div className="min-w-max flex flex-col">
           {/* Months X-axis */}
           <div className="flex ml-8 mb-1 relative h-5">
-            {monthLabels.map((m, idx) => (
+            {monthLabels.map((m) => (
               <div 
-                key={idx} 
+                key={`month-${m.label}-${m.colIndex}`} 
                 className="absolute text-xs text-muted-foreground"
                 style={{ left: `${m.colIndex * 15}px` }}
               >

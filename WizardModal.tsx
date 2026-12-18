@@ -93,7 +93,9 @@ export function WizardModal({ isOpen, onClose, onSave }: WizardModalProps) {
   const addTrait = () => {
     const v = traitInput.trim();
     if (!v) return;
-    setTraits(prev => [...prev, v]);
+    // Traits are a set of factors, and the list renders keyed by the trait
+    // text (F12: no index keys) — an exact duplicate would collide.
+    setTraits(prev => (prev.includes(v) ? prev : [...prev, v]));
     setTraitInput("");
     traitInputRef.current?.focus();
   };
@@ -283,7 +285,7 @@ export function WizardModal({ isOpen, onClose, onSave }: WizardModalProps) {
                 )}
                 {traits.map((t, i) => (
                   <span
-                    key={i}
+                    key={`trait-${t}`}
                     className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm bg-primary/10 border border-primary/20 text-primary"
                     data-testid={`tag-trait-${i}`}
                   >

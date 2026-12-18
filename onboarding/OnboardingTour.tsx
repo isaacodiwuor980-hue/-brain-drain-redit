@@ -59,9 +59,9 @@ export function OnboardingTour({ onFinish, onTrySample }: OnboardingTourProps) {
 
         {/* Progress dots */}
         <div className="flex gap-2 mb-8" role="tablist" aria-label="Onboarding progress">
-          {SLIDES.map((_, i) => (
+          {SLIDES.map((slide, i) => (
             <button
-              key={i}
+              key={`slide-${slide.title}`}
               role="tab"
               aria-selected={i === index}
               aria-label={`Go to slide ${i + 1}`}

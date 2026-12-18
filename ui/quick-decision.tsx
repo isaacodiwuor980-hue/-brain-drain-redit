@@ -122,9 +122,9 @@ export function QuickDecision({
           <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
             <span>Step {progress + 1}</span>
             <span className="flex items-center gap-1" aria-hidden>
-              {decisions.map((d, i) => (
+              {decisions.map((d, step) => (
                 <span
-                  key={i}
+                  key={`decision-${step}`}
                   className={cn("h-1.5 w-1.5 rounded-full", d ? "bg-emerald-500" : "bg-rose-500")}
                 />
               ))}

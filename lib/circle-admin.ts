@@ -20,6 +20,7 @@
 import type { RoomRole } from "./room-logic";
 import { getRoomRole } from "./room-logic";
 import type { SharedCircleMember } from "./api/communities";
+import { BADGE_AUTHORITY, CIRCLE_BADGE_TAB_DESCRIPTION } from "./badge-authority";
 
 export const MAX_CIRCLE_TAGS = 2;
 
@@ -66,6 +67,11 @@ export interface CircleAdminTab {
    * is shown instead of disabled controls that look functional.
    */
   lockedReason?: string;
+  /**
+   * Present only on the Badges tab (blueprint §4.4): badges are recognition,
+   * never authority. Typed as the literal policy so no other tab can claim it.
+   */
+  badgeAuthority?: typeof BADGE_AUTHORITY;
 }
 
 export interface PrivacyExplanation {
@@ -214,7 +220,8 @@ export function circleAdminTabs({
   tabs.push({
     id: "badges",
     label: "Badges",
-    description: "Badges are awarded by MindSpool, not assigned by admins.",
+    description: CIRCLE_BADGE_TAB_DESCRIPTION,
+    badgeAuthority: BADGE_AUTHORITY,
   });
   tabs.push({
     id: "features",

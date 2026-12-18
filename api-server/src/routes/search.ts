@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import { z } from "zod";
 import { supabase } from "../lib/supabase";
 import { logger } from "../lib/logger";
+import { quotePostgRESTFilterValue } from "../lib/validators";
 import type { SkillRow } from "./skills";
 
 const router: IRouter = Router();
@@ -57,12 +58,15 @@ router.get("/v1/search/skills", async (req, res) => {
     // These narrow the candidate set before the ranked layers run.
     // This route is public and the service-role client bypasses RLS.
     // Never request unpublished skills from the database.
+    // F4: every user-supplied value is quoted per the PostgREST URL grammar
+    // (reserved characters must be wrapped in double quotes). Unquoted input
+    // could splice `,`, `.`, `:`, `*`, `(` or `)` into the filter tree.
     const filters: Record<string, string> = { status: "eq.published" };
-    if (domain) filters.domain = `eq.${domain.toUpperCase()}`;
-    if (make) filters.make = `eq.${make.toUpperCase()}`;
-    if (model) filters.model = `eq.${model.toUpperCase()}`;
+    if (domain) filters.domain = `eq.${quotePostgRESTFilterValue(domain.toUpperCase())}`;
+    if (make) filters.make = `eq.${quotePostgRESTFilterValue(make.toUpperCase())}`;
+    if (model) filters.model = `eq.${quotePostgRESTFilterValue(model.toUpperCase())}`;
     if (year) filters.year = `eq.${year}`;
-    if (part) filters.part = `eq.${part.toUpperCase()}`;
+    if (part) filters.part = `eq.${quotePostgRESTFilterValue(part.toUpperCase())}`;
 
     // ── Layer 2: Keyword search (Postgres FTS / ts_rank) ──────────────
     // B-5 fix: previously this block built a `supabase.get(...)` Promise and
@@ -75,8 +79,11 @@ router.get("/v1/search/skills", async (req, res) => {
     const queryFilters: Record<string, string> = { ...filters };
     if (q && layers !== "rule_only") {
       // FTS on title — this is the BM25-style keyword layer.
-      // PostgREST maps `fts` to `to_tsvector @@ plainto_tsquery`.
-      queryFilters.title = `fts.${q}`;
+      // F4: `plfts` (plainto_tsquery) treats raw user text as plain terms
+      // rather than to_tsquery syntax (`&`, `|`, `!`, `(`, `)`, `:` would
+      // otherwise be interpreted and a stray operator is a 502), and the
+      // operand is quoted for the PostgREST grammar.
+      queryFilters.title = `plfts.${quotePostgRESTFilterValue(q)}`;
     }
     const queryOptions: {
       select: string;

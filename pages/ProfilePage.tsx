@@ -20,10 +20,17 @@ import { EditProfileModal } from "@/profile/EditProfileModal";
 import { ProfileNote } from "@/profile/ProfileNote";
 import { UserProfile } from "@/lib/types";
 import { audienceFor } from "@/lib/profile-patch";
+import { useMyPosts } from "@/hooks/use-my-posts";
+import { safeHref } from "@/lib/safe-href";
 
 export function ProfilePage() {
   const { profile, isLoading: profileLoading, updateProfile } = useProfile();
   const { user } = useAuth();
+  // F2: a composed post saved locally (shared posting is gated) is only
+  // reachable through this owner-scoped IndexedDB reader.
+  // Match the owner id `addPost` stamps on a local post exactly.
+  const localOwnerId = user?.uid ?? user?.id ?? null;
+  const myPosts = useMyPosts(localOwnerId);
   const { missions, isLoading: missionsLoading } = useMissions();
   const { toast } = useToast();
   const [, setLocation] = useLocation();
@@ -340,8 +347,8 @@ export function ProfilePage() {
                   </DialogContent>
                 </Dialog>
                 <Link href="/settings">
-                  <Button variant="outline" size="icon" className="rounded-full shrink-0 w-8 h-8 cursor-pointer">
-                    <Settings className="w-4 h-4" />
+                  <Button variant="outline" size="icon" aria-label="Profile settings" className="rounded-full shrink-0 w-8 h-8 cursor-pointer">
+                    <Settings className="w-4 h-4" aria-hidden="true" />
                   </Button>
                 </Link>
               </>
@@ -359,8 +366,8 @@ export function ProfilePage() {
             <Button className="font-semibold rounded-full gap-2 text-xs h-8 cursor-pointer" variant="outline" onClick={() => setIsShareModalOpen(true)}>
               <Share2 className="w-3.5 h-3.5" /> Share Profile
             </Button>
-            <Button variant="outline" size="icon" className="rounded-full shrink-0 w-8 h-8 cursor-pointer" onClick={() => handleAction("Invite Others")}>
-              <UserPlus className="w-4 h-4" />
+            <Button variant="outline" size="icon" aria-label="Invite others" className="rounded-full shrink-0 w-8 h-8 cursor-pointer" onClick={() => handleAction("Invite Others")}>
+              <UserPlus className="w-4 h-4" aria-hidden="true" />
             </Button>
           </div>
         </div>  </div>
@@ -393,11 +400,11 @@ export function ProfilePage() {
               </div>
 
               <div className="flex gap-4 justify-center w-full">
-                <Button variant="outline" size="icon" className="rounded-full w-12 h-12" onClick={() => void handleShare()}>
-                  <LinkIcon className="w-5 h-5" />
+                <Button variant="outline" size="icon" aria-label="Copy profile link" className="rounded-full w-12 h-12" onClick={() => void handleShare()}>
+                  <LinkIcon className="w-5 h-5" aria-hidden="true" />
                 </Button>
-                <Button variant="outline" size="icon" className="rounded-full w-12 h-12" onClick={() => void handleExternalShare()}>
-                  <ExternalLink className="w-5 h-5" />
+                <Button variant="outline" size="icon" aria-label="Share profile" className="rounded-full w-12 h-12" onClick={() => void handleExternalShare()}>
+                  <ExternalLink className="w-5 h-5" aria-hidden="true" />
                 </Button>
               </div>
             </div>
@@ -431,6 +438,9 @@ export function ProfilePage() {
           </TabsTrigger>
           <TabsTrigger value="brains" className="h-full rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-extrabold data-[state=active]:border-b-[3px] data-[state=active]:border-primary px-5 text-[14px] sm:text-[15px] font-semibold text-muted-foreground hover:bg-muted/10 transition-all cursor-pointer">
             Brains
+          </TabsTrigger>
+          <TabsTrigger value="posts" className="h-full rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-extrabold data-[state=active]:border-b-[3px] data-[state=active]:border-primary px-5 text-[14px] sm:text-[15px] font-semibold text-muted-foreground hover:bg-muted/10 transition-all cursor-pointer">
+            Posts
           </TabsTrigger>
           <TabsTrigger value="activity" className="h-full rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-extrabold data-[state=active]:border-b-[3px] data-[state=active]:border-primary px-5 text-[14px] sm:text-[15px] font-semibold text-muted-foreground hover:bg-muted/10 transition-all cursor-pointer">
             Activity
@@ -564,11 +574,22 @@ export function ProfilePage() {
                     <Badge variant="outline" className="text-[10px] uppercase">Only me</Badge>
                   </div>
                 )}
-                {currentProfile.personalDetails?.socialLinks?.map((link, index) => (
-                  <a key={index} href={link} target="_blank" rel="noopener noreferrer" className="block text-primary hover:underline">
-                    {link}
-                  </a>
-                ))}
+                {currentProfile.personalDetails?.socialLinks?.map((link) => {
+                  // F8: never render a stored link as a live href unless it
+                  // resolves to http(s). A pre-existing `javascript:` row is
+                  // shown as plain text instead of becoming a clickable script.
+                  const href = safeHref(link);
+                  const linkKey = `social-${link}`;
+                  return href ? (
+                    <a key={linkKey} href={href} target="_blank" rel="noopener noreferrer" className="block text-primary hover:underline">
+                      {link}
+                    </a>
+                  ) : (
+                    <span key={linkKey} className="block text-muted-foreground break-all">
+                      {link}
+                    </span>
+                  );
+                })}
               </div>
             </AboutSection>
           )}
@@ -578,9 +599,15 @@ export function ProfilePage() {
             <div className="space-y-4">
               <h3 className="font-semibold text-lg border-b pb-2">Links</h3>
               <div className="flex flex-wrap gap-2 text-sm">
-                {currentProfile.personalDetails?.websiteLinks?.map((link, i) => (
-                  <a key={i} href={link.startsWith('http') ? link : `https://${link}`} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">{link}</a>
-                ))}
+                {currentProfile.personalDetails?.websiteLinks?.map((link) => {
+                  const href = safeHref(link);
+                  const linkKey = `website-${link}`;
+                  return href ? (
+                    <a key={linkKey} href={href} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">{link}</a>
+                  ) : (
+                    <span key={linkKey} className="text-muted-foreground break-all">{link}</span>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -763,6 +790,61 @@ export function ProfilePage() {
               <Button variant="outline">Go to Library</Button>
             </Link>
           </div>
+        </TabsContent>
+
+        <TabsContent value="posts" className="p-6 m-0 space-y-4">
+          {/* F2: your own posts saved on this device. Shared posting is gated,
+              so this is where a composed post stays reachable. */}
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h3 className="text-lg font-semibold">Posts on this device</h3>
+              <p className="text-sm text-muted-foreground">
+                Posts you created in this browser for the active account. They stay local until shared posting is available.
+              </p>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => void myPosts.refresh()} disabled={myPosts.isLoading}>
+              Refresh
+            </Button>
+          </div>
+          {myPosts.isLoading ? (
+            <p role="status" className="text-sm text-muted-foreground">Loading your on-device posts…</p>
+          ) : myPosts.posts.length === 0 ? (
+            <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground" role="status">
+              No posts on this device yet. Anything you compose while shared posting is paused will appear here.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {myPosts.posts.map((post) => (
+                <div key={post.id} className="rounded-[16px] border bg-card p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <span>{new Date(post.createdAt).toLocaleDateString()}</span>
+                    {post.communityName ? <span>c/{post.communityName}</span> : null}
+                  </div>
+                  {post.title ? <h4 className="text-sm font-semibold">{post.title}</h4> : null}
+                  <p className="text-sm text-foreground/90 whitespace-pre-wrap">{post.content}</p>
+                  <div className="flex items-center gap-2 pt-1">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-destructive hover:text-destructive"
+                      onClick={() => {
+                        if (!window.confirm("Delete this post from this device? This cannot be undone.")) return;
+                        void myPosts.remove(post.id).catch((error) => {
+                        toast({
+                          title: "Post not deleted",
+                          description: error instanceof Error ? error.message : "Could not delete this post.",
+                          variant: "destructive",
+                        });
+                        });
+                      }}
+                    >
+                      Delete
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </TabsContent>
 
         <TabsContent value="favorites" className="p-0 m-0 bg-background/50">

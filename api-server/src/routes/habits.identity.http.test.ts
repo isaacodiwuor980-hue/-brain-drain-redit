@@ -158,6 +158,18 @@ describe("habits identity, privacy and availability", () => {
     expect(db.get).not.toHaveBeenCalled();
   });
 
+  it("quotes the habit search term as a plain-text FTS operand", async () => {
+    db.get.mockResolvedValueOnce([]);
+    const response = await get("/api/v1/habits/search?q=" + encodeURIComponent("read,status.eq.private"));
+    expect(response.status).toBe(200);
+    expect(db.get).toHaveBeenCalledWith("habits", expect.objectContaining({
+      filters: {
+        status: "eq.published",
+        new_routine: 'plfts."read,status.eq.private"',
+      },
+    }));
+  });
+
   it("distinguishes an unavailable store from an empty catalogue", async () => {
     db.isConfigured.mockReturnValue(false);
     const response = await get("/api/v1/habits");

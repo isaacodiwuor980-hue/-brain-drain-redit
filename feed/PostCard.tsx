@@ -376,8 +376,8 @@ export function PostCard({
               </div>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon" className="w-7 h-7 rounded-full shrink-0 text-muted-foreground hover:text-foreground hover:bg-muted/50">
-                    <MoreHorizontal className="w-4 h-4" />
+                  <Button variant="ghost" size="icon" aria-label="More post options" className="w-7 h-7 rounded-full shrink-0 text-muted-foreground hover:text-foreground hover:bg-muted/50">
+                    <MoreHorizontal className="w-4 h-4" aria-hidden="true" />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="rounded-xl border-border/50">
@@ -482,8 +482,8 @@ export function PostCard({
                       {post.content}
                     </p>
                   )}
-                  {post.noteAttachments?.map((att, i) => (
-                    <div key={i} className="border border-border/50 rounded-[16px] overflow-hidden bg-card">
+                  {post.noteAttachments?.map((att) => (
+                    <div key={`note-${att.type}-${att.data.length}-${att.data.slice(0, 24)}`} className="border border-border/50 rounded-[16px] overflow-hidden bg-card">
                       {att.type === "photo" && (
                         // aspect-[4/3]: reserves layout space before the
                         // photo loads — max-h alone let it pop in and shift
@@ -544,9 +544,9 @@ export function PostCard({
 
               {post.mediaUrls && post.mediaUrls.length > 0 && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2.5">
-                  {post.mediaUrls.map((url, i) => (
+                  {post.mediaUrls.map((url) => (
                     <img 
-                      key={i} 
+                      key={`media-${url.slice(0, 64)}-${url.length}`} 
                       src={url}
                       alt="Post attachment"
                       loading="lazy"
@@ -845,8 +845,8 @@ export function PostCard({
             <div className="flex items-center justify-between w-full pr-8">
               <DialogTitle>Share Post</DialogTitle>
               <div className="flex items-center gap-2">
-                <Button variant="ghost" size="icon" className="w-8 h-8 rounded-full" onClick={() => void handleSharePost()}>
-                  <ExternalLink className="w-4 h-4" />
+                <Button variant="ghost" size="icon" aria-label="Share post" className="w-8 h-8 rounded-full" onClick={() => void handleSharePost()}>
+                  <ExternalLink className="w-4 h-4" aria-hidden="true" />
                 </Button>
               </div>
             </div>
@@ -872,8 +872,8 @@ export function PostCard({
             </div>
 
             <div className="flex gap-2 justify-center">
-              <Button variant="outline" size="icon" className="rounded-full w-12 h-12" onClick={() => void handleCopyPostLink()}>
-                <LinkIcon className="w-5 h-5" />
+              <Button variant="outline" size="icon" aria-label="Copy post link" className="rounded-full w-12 h-12" onClick={() => void handleCopyPostLink()}>
+                <LinkIcon className="w-5 h-5" aria-hidden="true" />
               </Button>
             </div>
           </div>

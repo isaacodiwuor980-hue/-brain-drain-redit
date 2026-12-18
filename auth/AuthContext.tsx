@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useRef, useState, ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, ReactNode } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
 import { UserProfile } from "@/lib/types";
 import { AppUser, isGuestUser } from "@/lib/user-data";
 import { idb } from "@/lib/db";
@@ -110,6 +111,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   });
   const { toast } = useToast();
 
+  // F7: read the QueryClient from context WITHOUT throwing when AuthProvider is
+  // mounted bare (auth/AuthContext.race.test.tsx does exactly that). In the app
+  // the provider sits under QueryClientProvider in App.tsx, so cache purge is
+  // active; without one there is no shared cache to clear.
+  const queryClient = useContext(QueryClientContext);
+
+  /**
+   * Drop every cached query result. Owner-scoped keys already isolate most
+   * data, but non-owner-scoped keys (["discover"], ["user-search"], ["topics"])
+   * and any optimistic entries must not survive a sign-out or an account
+   * switch within the same tab (gcTime is 30 minutes).
+   */
+  const purgeQueryCache = useCallback(() => {
+    try {
+      queryClient?.clear();
+    } catch {
+      // Cache teardown is best-effort; it must never block sign-out.
+    }
+  }, [queryClient]);
+
   const finishOnboarding = () => {
     try { localStorage.setItem(ONBOARDED_KEY, "1"); } catch { /* storage is optional */ }
     setShowOnboarding(false);
@@ -137,6 +158,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const applySession = async (session: SupabaseAuthSession | null) => {
       if (!mounted) return;
       const generation = ++authGenerationRef.current;
+      const previousUserId = currentUserIdRef.current;
+      const nextUserId = session?.user.id ?? null;
+      // F7: a different account (including sign-out observed through the auth
+      // listener) must never see the previous account's cached query results.
+      if (previousUserId !== nextUserId) purgeQueryCache();
       if (!session) {
         currentUserIdRef.current = null;
         setShowSignup(false);
@@ -171,14 +197,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setProfile(remoteProfile);
           return;
         }
-        clearPendingSignup();
         try {
           const response = await api.request<{ profile: UserProfile }>("/api/me/profile", {
             method: "PATCH",
             headers: { Authorization: `Bearer ${session.access_token}` },
-            json: buildSignupProfilePatch(pending, remoteProfile.personalDetails),
+            // Fill-only: the stash is never discarded before the write is
+            // confirmed, so a retry on a later sign-in must not overwrite
+            // anything the user has changed in Edit profile meanwhile.
+            json: buildSignupProfilePatch(pending, remoteProfile.personalDetails, {
+              fillMissingOnly: true,
+              existingDisplayName: remoteProfile.displayName,
+            }),
             timeoutMs: 10_000,
           });
+          // The write is confirmed. Only now drop the stash; keeping it on a
+          // failure is what lets the next sign-in retry instead of losing the
+          // wizard's answers for good.
+          clearPendingSignup();
           if (!mounted || authGenerationRef.current !== generation) return;
           setProfile(response.profile);
         } catch (pendingError) {
@@ -187,7 +222,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setProfile(remoteProfile);
           toast({
             title: "Some details were not saved",
-            description: "Add your birthday and contact details in Edit profile.",
+            description: "Your birthday and contact details will be added the next time you sign in, or you can add them in Edit profile.",
             variant: "destructive",
           });
         }
@@ -252,7 +287,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       authGenerationRef.current += 1;
       unsubscribe();
     };
-  }, [toast]);
+  }, [toast, purgeQueryCache]);
 
   const signIn = async () => {
     if (!supabaseAuth.isConfigured()) {
@@ -386,6 +421,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     guestSessionActiveRef.current = false;
     try { localStorage.removeItem(GUEST_STORAGE_KEY); } catch { /* best-effort */ }
     if (user && isGuestUser(user)) {
+      currentUserIdRef.current = null;
+      purgeQueryCache();
       setUser(null);
       setProfile(null);
       setLoading(false);
@@ -393,6 +430,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     try {
       await supabaseAuth.signOut();
+      currentUserIdRef.current = null;
+      purgeQueryCache();
       setUser(null);
       setProfile(null);
       setPasswordRecoveryRequired(false);

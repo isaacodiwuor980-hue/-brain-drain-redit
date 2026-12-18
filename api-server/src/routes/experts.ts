@@ -20,6 +20,7 @@ import { randomUUID } from "node:crypto";
 import { Router, type IRouter } from "express";
 import { z } from "zod";
 import { supabase, SupabaseError } from "../lib/supabase";
+import { quotePostgRESTFilterValue } from "../lib/validators";
 import { requireAuth, optionalAuth } from "../middleware/auth";
 import { requireMappedIdentity } from "../middleware/identity-map";
 import { requireRecentAuthentication } from "../middleware/recent-auth";
@@ -234,8 +235,10 @@ router.get("/experts", optionalAuth, async (req, res) => {
     is_public: "eq.true",
     credential_status: "eq.verified",
   };
+  // F3: quote the user-supplied term so PostgREST reserved characters
+  // (`,`, `.`, `:`, `*`, `(`, `)`) cannot rewrite the filter tree.
   if (typeof req.query.expertise === "string" && req.query.expertise.length <= 100) {
-    filters.expertise = `ilike.${req.query.expertise}`;
+    filters.expertise = `ilike.${quotePostgRESTFilterValue(req.query.expertise)}`;
   }
 
   try {

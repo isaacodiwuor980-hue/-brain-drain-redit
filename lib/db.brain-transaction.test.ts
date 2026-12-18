@@ -154,6 +154,93 @@ describe("owner-checked local brain transactions", () => {
     await expect(idb.clearOwnedLocalData("")).rejects.toThrow(/owner/i);
   });
 
+  it("clears the parity-owned stores only for the active account", async () => {
+    // Regression: Saved (Phase 2) and its neighbouring feature stores carry an
+    // explicit owner field, but the older clearOwnedLocalData list predated
+    // them. "Clear local browser data" promised to remove owned records while
+    // silently keeping saves, collections, pathways and challenge attempts.
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    const other = "local-user-b";
+    await idb.putStrict("saved_posts", { id: `${owner}:p1`, ownerId: owner, postId: "p1", savedAt: 1, snapshot: { content: "mine", createdAt: 1 } });
+    await idb.putStrict("saved_posts", { id: `${other}:p1`, ownerId: other, postId: "p1", savedAt: 1, snapshot: { content: "theirs", createdAt: 1 } });
+    await idb.putStrict("boards", { id: "board-a", ownerId: owner, name: "Mine", createdAt: 1 });
+    await idb.putStrict("boards", { id: "board-b", ownerId: other, name: "Theirs", createdAt: 1 });
+    await idb.putStrict("pins", { id: "pin-a", boardId: "board-a", postId: "p1", ownerId: owner, createdAt: 1 });
+    await idb.putStrict("pins", { id: "pin-b", boardId: "board-b", postId: "p1", ownerId: other, createdAt: 1 });
+    await idb.putStrict("pathways", { id: "path-a", authorId: owner, title: "Mine" });
+    await idb.putStrict("pathways", { id: "path-b", authorId: other, title: "Theirs" });
+    await idb.putStrict("daily_challenges", { id: "challenge-a", localOwnerId: owner, dateString: "2026-12-18" });
+    await idb.putStrict("daily_challenges", { id: "challenge-b", localOwnerId: other, dateString: "2026-12-18" });
+    await idb.putStrict("user_challenge_attempts", { id: `${owner}_c1`, userId: owner, challengeId: "c1" });
+    await idb.putStrict("user_challenge_attempts", { id: `${other}_c1`, userId: other, challengeId: "c1" });
+    // Unowned legacy rows in these stores must survive, as everywhere else.
+    await idb.putStrict("boards", { id: "board-legacy", name: "Legacy" });
+    await idb.putStrict("pathways", { id: "path-legacy", title: "Legacy" });
+
+    const result = await idb.clearOwnedLocalData(owner);
+
+    expect(result.saved_posts).toBe(1);
+    expect(result.boards).toBe(1);
+    expect(result.pins).toBe(1);
+    expect(result.pathways).toBe(1);
+    expect(result.daily_challenges).toBe(1);
+    expect(result.user_challenge_attempts).toBe(1);
+    expect(await idb.get("saved_posts", `${owner}:p1`)).toBeUndefined();
+    expect(await idb.get("boards", "board-a")).toBeUndefined();
+    expect(await idb.get("pins", "pin-a")).toBeUndefined();
+    expect(await idb.get("pathways", "path-a")).toBeUndefined();
+    expect(await idb.get("daily_challenges", "challenge-a")).toBeUndefined();
+    expect(await idb.get("user_challenge_attempts", `${owner}_c1`)).toBeUndefined();
+    // Another account's records and unowned legacy rows are preserved.
+    expect(await idb.get("saved_posts", `${other}:p1`)).toBeDefined();
+    expect(await idb.get("boards", "board-b")).toBeDefined();
+    expect(await idb.get("pins", "pin-b")).toBeDefined();
+    expect(await idb.get("pathways", "path-b")).toBeDefined();
+    expect(await idb.get("daily_challenges", "challenge-b")).toBeDefined();
+    expect(await idb.get("user_challenge_attempts", `${other}_c1`)).toBeDefined();
+    expect(await idb.get("boards", "board-legacy")).toBeDefined();
+    expect(await idb.get("pathways", "path-legacy")).toBeDefined();
+  });
+
+  it("clears owned branches, skills, sessions and library entries by their real owner field", async () => {
+    // These four stores carry an owner under a non-obvious field (or, for
+    // branches, inherit it from the parent Brain). Before this fix, "Clear
+    // local browser data" left them behind for the account that owned them.
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    const other = "local-user-b";
+    await idb.saveBrainWithNodes({ id: "brain-a", title: "Mine", localOwnerId: owner }, [], owner);
+    await idb.saveBrainWithNodes({ id: "brain-b", title: "Theirs", localOwnerId: other }, [], other);
+    await idb.putStrict("branches", { id: "branch-a", brain_id: "brain-a", name: "main", isMain: true, created_at: 1 });
+    await idb.putStrict("branches", { id: "branch-b", brain_id: "brain-b", name: "main", isMain: true, created_at: 1 });
+    // An orphan branch with no owned parent Brain must survive.
+    await idb.putStrict("branches", { id: "branch-orphan", brain_id: "brain-missing", name: "main", isMain: true, created_at: 1 });
+    await idb.putStrict("skills", { id: "skill-a", title: "Mine", localOwnerId: owner, sourceBrainId: "brain-a" });
+    await idb.putStrict("skills", { id: "skill-b", title: "Theirs", localOwnerId: other, sourceBrainId: "brain-b" });
+    await idb.putStrict("skills", { id: "skill-legacy", title: "Legacy" });
+    await idb.putStrict("realtime_sessions", { id: "session-a", title: "Mine", hostUserId: owner } as never);
+    await idb.putStrict("realtime_sessions", { id: "session-b", title: "Theirs", hostUserId: other } as never);
+    await idb.putStrict("library_entries", { id: "entry-a", roomId: "r1", curatedBy: owner } as never);
+    await idb.putStrict("library_entries", { id: "entry-b", roomId: "r1", curatedBy: other } as never);
+
+    const result = await idb.clearOwnedLocalData(owner);
+
+    expect(result.branches).toBe(1);
+    expect(result.skills).toBe(1);
+    expect(result.realtime_sessions).toBe(1);
+    expect(result.library_entries).toBe(1);
+    expect(await idb.get("branches", "branch-a")).toBeUndefined();
+    expect(await idb.get("skills", "skill-a")).toBeUndefined();
+    expect(await idb.get("realtime_sessions", "session-a")).toBeUndefined();
+    expect(await idb.get("library_entries", "entry-a")).toBeUndefined();
+    // The other account's rows, unowned legacy skills and orphan branches stay.
+    expect(await idb.get("branches", "branch-b")).toBeDefined();
+    expect(await idb.get("branches", "branch-orphan")).toBeDefined();
+    expect(await idb.get("skills", "skill-b")).toBeDefined();
+    expect(await idb.get("skills", "skill-legacy")).toBeDefined();
+    expect(await idb.get("realtime_sessions", "session-b")).toBeDefined();
+    expect(await idb.get("library_entries", "entry-b")).toBeDefined();
+  });
+
   it("rejects blocked storage for save and delete", async () => {
     vi.stubGlobal("indexedDB", undefined);
     await expect(idb.saveBrainWithNodes(ownedBrain("b1"), [], owner)).rejects.toMatchObject({ name: "SecurityError" });

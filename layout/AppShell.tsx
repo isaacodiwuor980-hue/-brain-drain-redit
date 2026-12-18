@@ -467,9 +467,9 @@ export function AppShell({ children }: AppShellProps) {
                 { title: "Advanced TypeScript", author: "@alice_dev", color: "text-blue-500", bg: "bg-blue-500/10" },
                 { title: "Node.js Microservices", author: "@bob_builder", color: "text-emerald-500", bg: "bg-emerald-500/10" },
                 { title: "Quantum Computing", author: "@physics_fan", color: "text-purple-500", bg: "bg-purple-500/10" },
-              ].map((brain, i) => (
+              ].map((brain) => (
                 <button
-                  key={i}
+                  key={`suggested-${brain.title}`}
                   onClick={() => navigate("/library")}
                   className="w-full text-left flex items-center gap-3 cursor-pointer group hover:bg-muted/40 focus-visible:bg-muted/40 p-2 -mx-2 rounded-xl transition-all outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98]"
                 >
@@ -492,9 +492,9 @@ export function AppShell({ children }: AppShellProps) {
                 { name: "Sarah Connor", status: "online", role: "AI Researcher" },
                 { name: "John Smith", status: "offline", role: "Frontend Lead" },
                 { name: "Emma Watson", status: "online", role: "Data Scientist" },
-              ].map((user, i) => (
+              ].map((user) => (
                 <button
-                  key={i}
+                  key={`contributor-${user.name}`}
                   onClick={() => navigate(`/search?q=${encodeURIComponent(user.name)}`)}
                   className="w-full text-left flex items-center gap-3 cursor-pointer group hover:bg-muted/40 focus-visible:bg-muted/40 p-2 -mx-2 rounded-xl transition-all outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98]"
                 >

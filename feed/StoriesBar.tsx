@@ -714,9 +714,11 @@ export function StoriesBar() {
                       </div>
                       <Button 
                         size="icon"
+                        aria-label="Run attached brain"
                         className="rounded-full bg-white text-black hover:bg-white/90 pointer-events-none"
+                        tabIndex={-1}
                       >
-                        <Play className="w-4 h-4 ml-0.5" />
+                        <Play className="w-4 h-4 ml-0.5" aria-hidden="true" />
                       </Button>
                     </div>
                   </div>

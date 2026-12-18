@@ -194,6 +194,10 @@ describe("Circle admin tabs", () => {
       "Badges come from MindSpool, not from Circle admins",
     );
     expect(document.body.textContent).toContain("cannot mint, grant or revoke them here");
+    // The rendered panel carries the typed authority policy from the tab
+    // derivation (blueprint §4.4) rather than a second hand-written literal.
+    const panel = document.querySelector("[data-badge-authority]");
+    expect(panel?.getAttribute("data-badge-authority")).toBe("false");
   });
 
   it("enforces the curated 2-tag cap in the tag editor", async () => {

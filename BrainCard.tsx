@@ -68,8 +68,8 @@ export const BrainCard = memo(function BrainCard({ brain, onClick, onFork, onUpd
                 {typeLabel}
               </Badge>
             )}
-            {tags.map((tag, i) => (
-              <Badge key={i} variant="secondary" className="bg-primary/10 text-primary hover:bg-primary/20 font-mono text-[10px] tracking-wider uppercase">
+            {tags.map((tag) => (
+              <Badge key={`tag-${tag}`} variant="secondary" className="bg-primary/10 text-primary hover:bg-primary/20 font-mono text-[10px] tracking-wider uppercase">
                 {tag}
               </Badge>
             ))}
