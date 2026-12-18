@@ -300,11 +300,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const continueAsGuest = async (duringBootstrap = false) => {
+  const continueAsGuest = (duringBootstrap = false): Promise<void> => {
     // During bootstrap, only allow guest mode when no Supabase session or
     // auth callback is waiting to be validated. This prevents a guest choice
     // from masking a valid account or OAuth callback.
-    if (duringBootstrap && (supabaseAuth.getCurrentSession() || hasAuthCallbackInUrl())) return;
+    if (duringBootstrap && (supabaseAuth.getCurrentSession() || hasAuthCallbackInUrl())) return Promise.resolve();
 
     guestOverrideRef.current = true;
     guestSessionActiveRef.current = true;
@@ -324,6 +324,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(guestUser);
     setProfile(guestProfile);
     setLoading(false);
+    return Promise.resolve();
   };
 
   const logOut = async () => {
