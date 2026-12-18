@@ -14,7 +14,11 @@ async function continueAsGuestWhenNeeded(page: import("@playwright/test").Page) 
 test.describe("Local messaging reliability", () => {
   test("prevents duplicate sends, disables unsupported photo attachments, and isolates conversations by owner", async ({ page }) => {
     await page.addInitScript(() => {
-      localStorage.setItem("brain-builder-guest", "guest-e2e-message-a");
+      // addInitScript runs on every navigation, including reloads. Seed the
+      // first owner only once so the test can deliberately switch to owner B.
+      if (!localStorage.getItem("brain-builder-guest")) {
+        localStorage.setItem("brain-builder-guest", "guest-e2e-message-a");
+      }
       localStorage.setItem("brain-drain-onboarded", "1");
     });
     await page.goto(`${BASE}/messages`, { waitUntil: "domcontentloaded" });
