@@ -54,7 +54,7 @@ export const CURATED_CIRCLE_TAGS = [
 ] as const;
 
 export type CircleAdminTabId =
-  "info" | "settings" | "roles" | "review" | "tags" | "badges" | "features";
+  "info" | "dashboard" | "members" | "settings" | "tags" | "badges" | "features";
 
 export interface CircleAdminTab {
   id: CircleAdminTabId;
@@ -172,24 +172,26 @@ export function circleAdminTabs({
   ];
 
   if (manager) {
+    // The reference group layout puts Admin tools above the member list: it is
+    // the page a steward opens first.
+    tabs.push({
+      id: "dashboard",
+      label: "Admin tools",
+      description: "What needs a decision, and the tools to act on it.",
+    });
+    tabs.push({
+      id: "members",
+      label: "Members",
+      description: "Everyone in this Circle, labelled with their role.",
+      lockedReason: isShared
+        ? undefined
+        : "Member names can't be listed on this device. Shared Circles are disabled in this build.",
+    });
     tabs.push({
       id: "settings",
       label: "Circle settings",
       description: "Basic info, charter, membership and discussion settings.",
       lockedReason: steward ? undefined : "Only the Circle steward can change these settings.",
-    });
-    tabs.push({
-      id: "roles",
-      label: "Roles",
-      description: "Who holds which role, and how roles change.",
-    });
-    tabs.push({
-      id: "review",
-      label: "Review queue",
-      description: "Join requests waiting for a decision.",
-      lockedReason: isShared
-        ? undefined
-        : "Join requests can't be listed on this device. Shared Circles are disabled in this build.",
     });
     tabs.push({
       id: "tags",
@@ -198,10 +200,14 @@ export function circleAdminTabs({
       lockedReason: steward ? undefined : "Only the Circle steward can change tags.",
     });
   } else if (role) {
+    // Members see the People tab in the reference layout, read-only.
     tabs.push({
-      id: "roles",
-      label: "Roles",
-      description: "Who holds which role, and how roles change.",
+      id: "members",
+      label: "Members",
+      description: "Everyone in this Circle, labelled with their role.",
+      lockedReason: isShared
+        ? undefined
+        : "Member names can't be listed on this device. Shared Circles are disabled in this build.",
     });
   }
 
@@ -268,6 +274,147 @@ export function validateCircleDetails({
   if (description.trim().length > 600) issues.push("Description must be 600 characters or fewer.");
   return issues;
 }
+
+export interface RolePresentation {
+  label: string;
+  /** What this role can actually do here. Never a promise the app does not keep. */
+  capability: string;
+  /** Tailwind classes for the label chip, matched to the Community page badges. */
+  chipClass: string;
+}
+
+/**
+ * One role vocabulary (blueprint §6.5), presented with the reference layout's
+ * labels. The wording stays ours — "Steward" is this product's admin — and each
+ * label carries the capability that role actually has, so a member is never
+ * labelled with authority they do not hold.
+ */
+export const ROLE_PRESENTATION: Record<RoomRole, RolePresentation> = {
+  steward: {
+    label: "Steward",
+    capability: "Admin: settings, roles, approvals",
+    chipClass: "bg-purple-500/15 text-purple-600 dark:text-purple-400",
+  },
+  curator: {
+    label: "Curator",
+    capability: "Can approve join requests",
+    chipClass: "bg-sky-500/15 text-sky-600 dark:text-sky-400",
+  },
+  contributor: {
+    label: "Contributor",
+    capability: "Can post and check in",
+    chipClass: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
+  },
+  observer: {
+    label: "Observer",
+    capability: "Read-only member",
+    chipClass: "bg-muted text-muted-foreground",
+  },
+};
+
+const ROLE_ORDER: RoomRole[] = ["steward", "curator", "contributor", "observer"];
+
+/** Initials for an avatar placeholder. Shared so every member surface matches. */
+export function memberInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+export function rolePresentation(role: string | null | undefined): RolePresentation {
+  if (role === "steward" || role === "curator" || role === "contributor" || role === "observer") {
+    return ROLE_PRESENTATION[role];
+  }
+  return {
+    label: "Member",
+    capability: "Role not recorded yet",
+    chipClass: "bg-muted text-muted-foreground",
+  };
+}
+
+export interface LabelledMemberGroup {
+  role: RoomRole;
+  presentation: RolePresentation;
+  members: SharedCircleMember[];
+}
+
+function memberRole(member: SharedCircleMember): RoomRole {
+  const role = member.role;
+  return role === "steward" || role === "curator" || role === "contributor" || role === "observer"
+    ? role
+    : "contributor";
+}
+
+/**
+ * Group active members by role, highest authority first, so the member list
+ * reads like the reference "People" page. Pending requests are excluded — they
+ * belong to the review queue, not the member list.
+ */
+export function labelledMemberGroups(
+  members: readonly SharedCircleMember[],
+): LabelledMemberGroup[] {
+  const active = members.filter((member) => member.membershipStatus === "active");
+  return ROLE_ORDER.flatMap((role) => {
+    const belonging = active.filter((member) => memberRole(member) === role);
+    if (belonging.length === 0) return [];
+    return [{ role, presentation: ROLE_PRESENTATION[role], members: belonging }];
+  });
+}
+
+export interface CircleDashboardCounts {
+  members: number;
+  pending: number;
+  stewards: number;
+  curators: number;
+  contributors: number;
+  observers: number;
+}
+
+export function dashboardCounts(members: readonly SharedCircleMember[]): CircleDashboardCounts {
+  const counts: CircleDashboardCounts = {
+    members: 0,
+    pending: 0,
+    stewards: 0,
+    curators: 0,
+    contributors: 0,
+    observers: 0,
+  };
+  for (const member of members) {
+    if (member.membershipStatus === "pending") {
+      counts.pending += 1;
+      continue;
+    }
+    counts.members += 1;
+    const role = memberRole(member);
+    counts[`${role}s` as "stewards" | "curators" | "contributors" | "observers"] += 1;
+  }
+  return counts;
+}
+
+/**
+ * Counters the reference admin dashboard shows that this product cannot know.
+ * Listed once here so every surface gives the same reason, and so nothing can
+ * quietly start rendering an invented number.
+ */
+export const UNAVAILABLE_ADMIN_COUNTERS: Array<{ label: string; reason: string }> = [
+  {
+    label: "Reported content",
+    reason: "Post reporting is gate-frozen, so no reports exist to count.",
+  },
+  {
+    label: "Moderation alerts",
+    reason: "There is no moderation service to raise alerts yet.",
+  },
+  {
+    label: "Potential spam",
+    reason: "Spam detection is not implemented, so this number would be invented.",
+  },
+  {
+    label: "Scheduled posts",
+    reason: "Circles cannot schedule posts yet, so nothing is queued.",
+  },
+];
 
 export interface ReviewQueue {
   pending: SharedCircleMember[];

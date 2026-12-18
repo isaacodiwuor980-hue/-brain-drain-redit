@@ -3,9 +3,13 @@ import {
   CURATED_CIRCLE_TAGS,
   MAX_CIRCLE_TAGS,
   canManageCircle,
+  UNAVAILABLE_ADMIN_COUNTERS,
   circleAdminTabs,
   circleRole,
+  dashboardCounts,
   editableCirclePrivacies,
+  labelledMemberGroups,
+  rolePresentation,
   validateCirclePrivacy,
   normaliseCircleTags,
   privacyExplanation,
@@ -58,27 +62,27 @@ describe("Circle admin tabs", () => {
   const ids = (role: "steward" | "curator" | "contributor" | "observer" | null, isShared = false) =>
     circleAdminTabs({ role, isShared }).map((tab) => tab.id);
 
-  it("gives a steward every tab", () => {
+  it("gives a steward the full group-page tab set, admin tools first", () => {
     expect(ids("steward")).toEqual([
       "info",
+      "dashboard",
+      "members",
       "settings",
-      "roles",
-      "review",
       "tags",
       "badges",
       "features",
     ]);
   });
 
-  it("never shows settings or tags to a plain member", () => {
+  it("never shows settings, tags or admin tools to a plain member", () => {
     const memberTabs = ids("contributor");
-    expect(memberTabs).toEqual(["info", "roles", "badges", "features"]);
+    expect(memberTabs).toEqual(["info", "members", "badges", "features"]);
     expect(memberTabs).not.toContain("settings");
     expect(memberTabs).not.toContain("tags");
-    expect(memberTabs).not.toContain("review");
+    expect(memberTabs).not.toContain("dashboard");
   });
 
-  it("hides admin tools from non-members", () => {
+  it("hides member and admin tools from non-members", () => {
     expect(ids(null)).toEqual(["info", "badges", "features"]);
   });
 
@@ -86,7 +90,8 @@ describe("Circle admin tabs", () => {
     const curator = circleAdminTabs({ role: "curator", isShared: true });
     expect(curator.find((tab) => tab.id === "settings")?.lockedReason).toContain("steward");
     expect(curator.find((tab) => tab.id === "tags")?.lockedReason).toContain("steward");
-    expect(curator.find((tab) => tab.id === "review")?.lockedReason).toBeUndefined();
+    expect(curator.find((tab) => tab.id === "members")?.lockedReason).toBeUndefined();
+    expect(curator.find((tab) => tab.id === "dashboard")?.lockedReason).toBeUndefined();
   });
 
   it("lets a steward edit tags on a shared Circle now that the endpoint exists", () => {
@@ -95,11 +100,13 @@ describe("Circle admin tabs", () => {
     expect(steward.find((tab) => tab.id === "settings")?.lockedReason).toBeUndefined();
   });
 
-  it("says the review queue is empty-by-default locally rather than inventing requests", () => {
+  it("says the member directory is unreachable locally rather than inventing people", () => {
     const steward = circleAdminTabs({ role: "steward", isShared: false });
-    expect(steward.find((tab) => tab.id === "review")?.lockedReason).toContain(
+    expect(steward.find((tab) => tab.id === "members")?.lockedReason).toContain(
       "Shared Circles are disabled in this build",
     );
+    // Admin tools stay open: counts render as unavailable instead of numbers.
+    expect(steward.find((tab) => tab.id === "dashboard")?.lockedReason).toBeUndefined();
   });
 });
 
@@ -133,6 +140,83 @@ describe("curated Circle tags", () => {
   it("ships a curated list without duplicates", () => {
     expect(new Set(CURATED_CIRCLE_TAGS).size).toBe(CURATED_CIRCLE_TAGS.length);
     expect(CURATED_CIRCLE_TAGS.length).toBeGreaterThan(10);
+  });
+});
+
+describe("member labels", () => {
+  it("labels every role with the vocabulary this product uses", () => {
+    expect(rolePresentation("steward").label).toBe("Steward");
+    expect(rolePresentation("curator").label).toBe("Curator");
+    expect(rolePresentation("contributor").label).toBe("Contributor");
+    expect(rolePresentation("observer").label).toBe("Observer");
+    expect(rolePresentation(undefined).label).toBe("Member");
+  });
+
+  it("states the capability behind each label so authority is never implied", () => {
+    expect(rolePresentation("steward").capability).toContain("settings");
+    expect(rolePresentation("curator").capability).toContain("approve");
+    expect(rolePresentation("contributor").capability).toContain("post");
+    expect(rolePresentation("observer").capability).toContain("Read-only");
+    for (const role of ["steward", "curator", "contributor", "observer"] as const) {
+      expect(rolePresentation(role).chipClass.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("groups active members by role, highest authority first", () => {
+    const groups = labelledMemberGroups([
+      member({ username: "o", role: "observer" }),
+      member({ username: "s", role: "steward" }),
+      member({ username: "c", role: "curator" }),
+      member({ username: "p", membershipStatus: "pending", role: "contributor" }),
+      member({ username: "x", role: "contributor" }),
+    ]);
+    expect(groups.map((group) => group.role)).toEqual([
+      "steward",
+      "curator",
+      "contributor",
+      "observer",
+    ]);
+    expect(groups.flatMap((group) => group.members.map((entry) => entry.username))).toEqual([
+      "s",
+      "c",
+      "x",
+      "o",
+    ]);
+    // Pending requests belong to the review queue, not the member list.
+    expect(groups.flatMap((group) => group.members.map((entry) => entry.username))).not.toContain(
+      "p",
+    );
+  });
+
+  it("counts members and pending requests for the dashboard", () => {
+    const counts = dashboardCounts([
+      member({ username: "s", role: "steward" }),
+      member({ username: "c", role: "curator" }),
+      member({ username: "x" }),
+      member({ username: "o", role: "observer" }),
+      member({ username: "p1", membershipStatus: "pending" }),
+      member({ username: "p2", membershipStatus: "pending" }),
+    ]);
+    expect(counts).toEqual({
+      members: 4,
+      pending: 2,
+      stewards: 1,
+      curators: 1,
+      contributors: 1,
+      observers: 1,
+    });
+    expect(dashboardCounts([]).members).toBe(0);
+  });
+
+  it("lists the dashboard counters this product cannot know, with reasons", () => {
+    expect(UNAVAILABLE_ADMIN_COUNTERS.length).toBeGreaterThanOrEqual(3);
+    for (const counter of UNAVAILABLE_ADMIN_COUNTERS) {
+      expect(counter.label.length).toBeGreaterThan(0);
+      expect(counter.reason.length).toBeGreaterThan(15);
+    }
+    const labels = UNAVAILABLE_ADMIN_COUNTERS.map((counter) => counter.label);
+    expect(labels).toContain("Reported content");
+    expect(labels).toContain("Potential spam");
   });
 });
 

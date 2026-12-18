@@ -82,14 +82,14 @@ function asRole(role: Community["role"]) {
 }
 
 describe("Circle admin", () => {
-  it("shows a steward the full reference tab set", () => {
+  it("shows a steward the full group-page tab set", () => {
     asRole("steward");
     const html = render();
     for (const tab of [
       "Circle info",
+      "Admin tools",
+      "Members",
       "Circle settings",
-      "Roles",
-      "Review queue",
       "Tags",
       "Badges",
       "Add features",
@@ -104,7 +104,9 @@ describe("Circle admin", () => {
     expect(html).toContain("Approval required");
     expect(html).toContain("A steward or curator approves each request");
     expect(html).toContain("12 members");
-    expect(html).toContain("Your role: steward");
+    // Group-page header: role is labelled in the product's own vocabulary.
+    expect(html).toContain("You are steward");
+    expect(html).toContain("Steward");
   });
 
   it("shows the Circle's charter, tags and member row on the info panel", () => {
@@ -124,19 +126,20 @@ describe("Circle admin", () => {
     expect(html).toContain("not implemented");
   });
 
-  it("hides admin tabs from a plain member", () => {
+  it("hides admin tools from a plain member but keeps the member list", () => {
     asRole("contributor");
     const html = render();
     expect(html).toContain("Circle info");
+    expect(html).toContain("Members");
+    expect(html).not.toContain("Admin tools");
     expect(html).not.toContain("Circle settings");
-    expect(html).not.toContain("Review queue");
     expect(html).toContain("Members and roles");
   });
 
-  it("makes a non-member's status explicit", () => {
+  it("makes a non-member's status explicit and hides the member list", () => {
     state.communities = [{ ...community, role: undefined, joinStatus: "not_member" }];
     const html = render();
-    expect(html).toContain("Your role: not a member");
-    expect(html).not.toContain("Roles");
+    expect(html).toContain("You are not a member");
+    expect(html).not.toContain("Admin tools");
   });
 });

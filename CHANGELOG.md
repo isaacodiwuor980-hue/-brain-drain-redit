@@ -2,7 +2,19 @@
 
 ## [Unreleased]
 
+### Group-style Circle page + labelled member directory — 2026-12-17
+
+- The Circle sheet now opens on a group-style header: a cover strip, a large Circle avatar, the name, and one line of privacy · member count · your membership state. Member presence is drawn from the Circle's own `memberNames` (with a real `+N` for the remainder of `memberCount`) — no placeholder faces.
+- Role labels moved into one vocabulary, `lib/circle-admin.ts`: **Steward** (Admin: settings, roles, approvals), **Curator** (Can approve join requests), **Contributor** (Can post and check in), **Observer** (Read-only member). The Circle page and the admin sheet both read from it, so the same member is never called two things.
+- The admin sheet's tabs are now `Circle info`, **Admin tools**, **Members**, `Circle settings`, `Tags`, `Badges`, `Add features`. The old Roles and Review-queue tabs were replaced: role management belongs on the member list, review counts belong on the dashboard.
+- **Admin tools** shows real counters only: **Join requests** (pending rows in the member directory) and **Members** with its steward/curator split, both derived from the fetched directory — and shown as `—` with a reason when the shared Circles gate is closed. Reported content, moderation alerts, potential spam and scheduled posts are listed with a plain reason and never a number, because none of them are measured server-side.
+- **Members** lists active members grouped Stewards → Curators → Contributors → Observers, each row labelled with an initials avatar, display name, `@username`, a role chip and its capability line. Pending requests stay in their own section, so an unapproved person never appears as a member.
+- Stewards can change a member's role from the row itself (`role="combobox"` selects with an `aria-label` naming the handle) and can promote a member to steward through the transfer action; curators and members never see those controls. Both actions route through the existing `promoteToCurator` / `makeObserver` / `transferStewardship` hooks rather than writing local state.
+- When the shared-Circles gate is closed, the Members tab says so ("Shared Circles are disabled in this build") instead of rendering an empty list.
+- Tests: `lib/circle-admin.test.ts` covers the label vocabulary, grouping order, pending exclusion, counters and every unavailable reason; `community/circle-member-list.render.test.tsx` (new) pins the rendered labels and conditional controls; `circle-admin.render.test.tsx` and `circle-admin.interaction.test.tsx` cover the new tab set, the labelled list, the dashboard counters and a role change performed through the row's select.
+
 ### Circle settings backend + end-to-end integration — 2026-12-17
+
 - Added the gated `PATCH /api/communities/:id/settings` endpoint (behind `requireSharedCircles`, `requireAuth`, `requireMappedIdentity`). It accepts `name`, `description`, curated `tags` (max 2) and `privacy` (`public | restricted`), rejects unknown or forged fields, and returns the mapped Circle so the client can confirm the change landed.
 - The curated tag taxonomy now lives in one place (`lib/circle-admin.ts`) and is imported by the API, so creation and editing cannot drift apart. `POST /api/communities` enforces the same taxonomy and cap; a Circle can no longer be created with free-text tags its own editor would drop.
 - Invite-only privacy is refused on every path — client helper, hook and endpoint — because there is no verified invitation workflow to back it. The Circle settings panel offers **Public** and **Approval required** with plain-language explanations and saves through `updateCirclePrivacy`, which writes to IndexedDB locally and to the gated endpoint for shared Circles.
@@ -10,6 +22,7 @@
 - Tests: `communities.settings.http.test.ts` (gate refusal, validation, 403, success mapping, 503), `lib/api/communities-settings.test.ts` (PATCH shape + confirmation), plus updated admin, taxonomy and interaction tests.
 
 ### Parity verification pass — 2026-12-17
+
 - Closed the last two defects from the comparison: `Community.privacy` is now the single source of truth for visibility (`getRoomVisibility` derives the label from it and only reads a stored `visibility` when no privacy value exists), and the profile **Set Status** dialog no longer offers controls that save nothing — its expiration, visibility and Busy Mode inputs are disabled with a written reason and the action is labelled **Preview Status**.
 - Circle creation now uses the same curated 2-tag taxonomy as the Circle admin sheet. Previously a new Circle could be created with free-text tags that its own editor would have silently dropped on the next save.
 - About now shows an **Only me** chip on location, birthday, gender and relationship — the same treatment the phone row already had — so the audience the accordion writes is visible where it is read.
@@ -18,6 +31,7 @@
 - `docs/FB_PARITY_BLUEPRINT.md` now carries the final status plus a §10 list of known gaps and where the UI states each one.
 
 ### Circles admin restructure + gated backend prep — 2026-12-17
+
 - Rebuilt the Circle admin sheet around the reference group IA: **Circle info** (privacy explained in plain language, description, charter, tags, members row, copy-link, plus explicitly unavailable activity log / cover photo / Circle status rows), **Circle settings** (basic info, charter, membership, manage discussion), **Roles**, **Review queue**, **Tags**, **Badges** and **Add features**.
 - Added `lib/circle-admin.ts` so tab availability lives in one tested place: stewards get every tab, curators get the ones they can act on and a written reason where they cannot, plain members never see settings or tags, and non-members see info only. Tabs are locked with a reason rather than shown as dead controls.
 - New local mutations `updateCircleDetails` (name + description) and `updateCircleTags` (curated taxonomy, max 2) in `hooks/use-communities.ts`. Both refuse on shared Circles instead of pretending to persist, because no server endpoint exists.
@@ -27,6 +41,7 @@
 - Tests: `lib/circle-admin.test.ts` (tabs per role, privacy copy, tag cap, review split), render and interaction tests for the sheet, and source guards that the server-gap copy cannot silently disappear. Suite green.
 
 ### Edit-profile accordion + profile write hardening — 2026-12-17
+
 - Rebuilt the Edit profile dialog as a single upload-style accordion (Intro, Category, Personal details, Contact info, Work, Education, Hobbies, Interests, Travel, Communities, Badges) matching the reference flow's information architecture in MindSpool's own styling.
 - Added `lib/profile-patch.ts`, the one sanitiser between any caller and `PATCH /api/me/profile`: it strips local-only fields (`id`, follower counts, `bookmarkedPostIds`), drops empty strings and non-HTTPS URLs, clamps list lengths and empties, and refuses to send an empty patch. `AuthContext.updateProfileData` now routes every write through it, so the strict server schema can no longer 400 a save.
 - `ProfilePatchSchema` grew the accordion's fields — `work`, `education`, `hobbies`, `places`, `interests`, per-field `visibility` and `family.relationship` — all inside the existing `personal_details`/`family` jsonb. No migration, no new columns. Unknown keys still fail.
@@ -37,6 +52,7 @@
 - Tests: `lib/profile-patch.test.ts` (key-for-key parity with the server schema), two new `me.patch-schema.test.ts` cases, plus render and interaction tests for the accordion. Suite is 341 files / 1650 tests.
 
 ### Saved screen + bookmark persistence fix — 2026-12-17
+
 - Added `/saved`: **Saved items** and **Collections** tabs, an All-types filter, and Today / Past Week / Past Month / Earlier grouping with per-row overflow (add to collection, copy link, remove). Reachable from the desktop sidebar and the mobile More sheet.
 - Fixed a real defect: the bookmark button used to PATCH the entire profile document, which the strict `/api/me/profile` schema rejects, so signed-in saves always failed and were never returned by the server. Saves now live in a dedicated `saved_posts` IndexedDB store (DB v22) through one store module (`hooks/use-saved-posts.ts`), shared by every `PostCard` and the Saved page.
 - Legacy `profile.bookmarkedPostIds` values are imported exactly once per account, including ids whose post is no longer cached (shown as "Not available on this device" rather than dropped). A per-account marker prevents removed saves from reappearing.
@@ -45,6 +61,7 @@
 - Version-pinned test assertions (`DB_VERSION = 19`, `... toBe(21)`) were made version-agnostic so additive stores stop breaking them.
 
 ### Auth startup rebuild + account-creation wizard — 2026-12-17
+
 - Replaced the single-card sign-in screen with a responsive startup screen following the reference flow's information architecture (language row, product mark, one primary action, outlined secondary action, guest escape hatch, legal footer) in MindSpool's own palette. No Meta branding is used anywhere.
 - Added `auth/SignupWizard.tsx`: name → birthday → gender + audience → credentials → consent, one decision per screen, with a progress bar, per-field validation and an explicit "Log in" escape hatch.
 - The wizard hands off to the existing `OnboardingFlow`; it does not duplicate interests, personality or experts.
@@ -54,6 +71,7 @@
 - Development host allowlist: `*.e2b.app` preview hosts are accepted through `server.allowedHosts` (with `ALLOWED_DEV_HOSTS` for extras). `allowedHosts: true` is still rejected — the security test continues to assert hostname validation stays on.
 
 ### Supabase Auth-only consolidation — 2026-12-07
+
 - Supabase Auth is the sole active authentication provider for signup, sign-in, OAuth, session refresh and recovery. API bearer tokens are verified against Supabase Auth; verified Supabase UUIDs are the canonical application identities.
 - Removed Firebase Auth, Firestore and Firebase Storage runtime modules and Firebase project configuration from the active branch. Historical migration files and audit reports remain for traceability and must not be treated as live provider dependencies.
 - Kept shared posts, comments, voting, Stories, messaging and TSRG behind default-off deployment/database gates pending real two-account staging, recovery and authorization verification.
@@ -62,7 +80,6 @@
 - Corrected weighted agreement evidence-mass arithmetic so an additional independent agreeing position cannot reduce the agreement lower-bound heuristic.
 - Hardened Story media deletion: only unpublished registered uploads may be queued for the durable cleanup worker; published Story attachments cannot be deleted through the upload cleanup endpoint.
 
-
 All notable changes to MindSpool are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
@@ -70,6 +87,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added — Production readiness (this iteration)
+
 - **Graceful shutdown** — SIGTERM/SIGINT handler drains in-flight requests (10s timeout) before exit; uncaughtException/unhandledRejection handlers log + exit for clean restart.
 - **`/api/ready` readiness probe** — checks Supabase connectivity (2s timeout) and returns 503 if not ready. Distinct from `/api/healthz` liveness probe.
 - **Maintenance mode** — `MAINTENANCE_MODE=true` env var returns 503 on all routes except `/api/healthz`.
@@ -86,6 +104,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **`/notifications` empty state** — illustrated CTA (BellOff icon + "Browse the feed" button) replacing bare "No notifications found."
 
 ### Fixed
+
 - **CRITICAL: `server.ts` hardcoded `PORT=3000`** — now reads `process.env.PORT` with 3000 fallback. Previously broke PaaS deploys (Render/Railway/Fly inject PORT).
 - **CRITICAL: Build failed — `recharts` missing from `package.json`** — `ProfileJourneyChart.tsx` dynamic-imports recharts but it wasn't installed. Added `recharts@^2.15.0` to dependencies.
 - **HIGH: IDB write durability** — `idb.put()`/`delete()`/`clear()` resolved on `request.onsuccess` (fires on queue, not commit) instead of `tx.oncomplete`. Caused silent data loss on transaction abort. Fixed all 3 methods.
@@ -98,6 +117,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **MED: BrainChatRuntime session resume** — closing the dialog mid-run discarded progress. Now persists to sessionStorage; reopen resumes where you left off.
 
 ### Security
+
 - **CSP + X-Frame-Options** tuned for preview environments while maintaining clickjacking protection.
 - **npm audit fix** reduced vulnerabilities from 7 to 6 (remaining are firebase-internal @grpc/grpc-js, require firebase major upgrade — documented as known risk).
 - **No secrets in code** — only public Firebase client config (safe by design; security via Firestore Rules). `.gitignore` excludes `.env*`.
@@ -105,6 +125,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [0.1.0] — Pre-release
 
 ### Initial features
+
 - Local-first PWA with IndexedDB (17 stores, DB v17)
 - Decision-brain editor with node graph (question → outcome tree)
 - Social feed with posts, comments, reactions (upvote/downvote/repost)
