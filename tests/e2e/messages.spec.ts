@@ -28,9 +28,12 @@ test.describe("Local messaging reliability", () => {
     const composer = page.getByPlaceholder("Type a local note...");
     await expect(composer).toBeVisible();
     await expect(page.getByRole("button", { name: "Photo attachments unavailable" })).toBeDisabled();
-    await composer.fill("idempotent local message");
-
     const sendButton = page.getByRole("button", { name: "Send message" });
+    await composer.fill("local send path works");
+    await sendButton.click();
+    await expect(page.getByTestId("message-bubble")).toHaveCount(1);
+
+    await composer.fill("idempotent local message");
     await expect(sendButton).toBeEnabled();
     await composer.evaluate((input) => {
       const form = input.closest("form");
@@ -38,7 +41,7 @@ test.describe("Local messaging reliability", () => {
       form.requestSubmit();
       form.requestSubmit();
     });
-    await expect(page.getByTestId("message-bubble")).toHaveCount(1);
+    await expect(page.getByTestId("message-bubble")).toHaveCount(2);
 
     await page.evaluate(() => {
       localStorage.setItem("brain-builder-guest", "guest-e2e-message-b");
