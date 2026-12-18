@@ -34,8 +34,8 @@ describe("TSRG default coordination-state migration", () => {
       "FROM public.post_flag_state ORDER BY post_id",
     );
     expect(initial.rows).toEqual([
-      { post_id: "existing-a", brigade_damping: "1.0000", ring_damping: "1.0000", brigade_until: null, ring_until: null },
-      { post_id: "existing-b", brigade_damping: "1.0000", ring_damping: "1.0000", brigade_until: null, ring_until: null },
+      { post_id: "existing-a", brigade_damping: "1.00", ring_damping: "1.00", brigade_until: null, ring_until: null },
+      { post_id: "existing-b", brigade_damping: "1.00", ring_damping: "1.00", brigade_until: null, ring_until: null },
     ]);
 
     await db.exec("INSERT INTO public.posts (id) VALUES ('new-post')");
@@ -44,7 +44,7 @@ describe("TSRG default coordination-state migration", () => {
       "FROM public.post_flag_state WHERE post_id='new-post'",
     );
     expect(inserted.rows).toEqual([
-      { post_id: "new-post", brigade_damping: "1.0000", ring_damping: "1.0000" },
+      { post_id: "new-post", brigade_damping: "1.00", ring_damping: "1.00" },
     ]);
   });
 
@@ -55,7 +55,7 @@ describe("TSRG default coordination-state migration", () => {
     const result = await db.query(
       "SELECT brigade_damping::text, ring_damping::text FROM public.post_flag_state WHERE post_id='existing-a'",
     );
-    expect(result.rows).toEqual([{ brigade_damping: "0.3500", ring_damping: "0.6000" }]);
+    expect(result.rows).toEqual([{ brigade_damping: "0.35", ring_damping: "0.60" }]);
     const count = await db.query("SELECT count(*)::int AS count FROM public.post_flag_state");
     expect(count.rows).toEqual([{ count: 2 }]);
   });
