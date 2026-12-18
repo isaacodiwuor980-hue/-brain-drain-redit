@@ -1,59 +1,72 @@
 /*!
- * Brain Drain — SW-killer (synchronous, external file).
+ * MindSpool legacy service-worker cleanup.
  *
- * Loaded synchronously from index.html <head> BEFORE the main module script.
- * The CSP `script-src 'self'` allows this file (same-origin) but blocks
- * inline scripts — moving the killer here fixes the CSP violation that
- * previously silently disabled it in strict-CSP browsers.
+ * The app no longer registers a service worker. Older releases did register
+ * /sw.js, so remove only that known legacy worker. Never clear Cache Storage:
+ * it is origin-wide and may belong to other applications on the same origin.
  *
- * Why: the old async SW-killer let the browser start loading JS chunks
- * before the SW was unregistered. The SW served stale cached chunks
- * → version mismatch → blank page.
- *
- * This version is SYNCHRONOUS: if a SW is controlling this page
- * (navigator.serviceWorker.controller is truthy), we IMMEDIATELY redirect
- * with ?swfresh=1 BEFORE the parser reaches the <script type="module"> tag.
- * The redirect cancels all pending resource loads, so no stale chunks
- * can be served. On the redirected load, the SW is gone (unregistered
- * in the background) and the browser fetches fresh HTML + assets directly.
+ * If the legacy worker currently controls this page, wait until its
+ * registration is unregistered, then perform one cache-busting navigation.
+ * The marker prevents a reload loop if the browser keeps the old controller
+ * attached to the current document after unregister().
  */
 (function () {
-  try {
-    // SYNCHRONOUS check: is a SW controlling this page RIGHT NOW?
-    if ("serviceWorker" in navigator && navigator.serviceWorker.controller) {
-      // A SW is active. Redirect immediately with cache-busting param.
-      if (location.search.indexOf("swfresh=1") === -1) {
-        var sep = location.search ? "&" : "?";
-        // Use location.replace so the broken page doesn't stay in history.
-        location.replace(location.pathname + location.search + sep + "swfresh=1" + location.hash);
-        // STOP execution — the page is about to reload.
-        return;
-      }
-      // If we already have ?swfresh=1 but a SW is STILL controlling
-      // (shouldn't happen, but just in case), unregister it NOW.
-      navigator.serviceWorker.getRegistrations().then(function (regs) {
-        return Promise.all(regs.map(function (r) { return r.unregister(); }));
-      }).then(function () {
-        // Clear all caches so no stale assets survive.
-        if ("caches" in window) {
-          return caches.keys().then(function (keys) {
-            return Promise.all(keys.map(function (k) { return caches.delete(k); }));
-          });
-        }
-      }).catch(function () {});
-    } else {
-      // No SW controlling. Clean up any orphaned registrations + caches
-      // in the background (non-blocking).
-      if ("serviceWorker" in navigator) {
-        navigator.serviceWorker.getRegistrations().then(function (regs) {
-          return Promise.all(regs.map(function (r) { return r.unregister(); }));
-        }).catch(function () {});
-      }
-      if ("caches" in window) {
-        caches.keys().then(function (keys) {
-          return Promise.all(keys.map(function (k) { return caches.delete(k); }));
-        }).catch(function () {});
-      }
+  var LEGACY_WORKER_PATH = "/sw.js";
+  var RELOAD_MARKER = "swcleanup=2";
+
+  function workerPath(worker) {
+    if (!worker || typeof worker.scriptURL !== "string") return null;
+    try {
+      var parsed = new URL(worker.scriptURL, window.location.href);
+      if (parsed.origin !== window.location.origin) return null;
+      return parsed.pathname;
+    } catch (_) {
+      return null;
     }
-  } catch { /* never let this script throw */ }
+  }
+
+  function isLegacyRegistration(registration) {
+    if (!registration) return false;
+    var worker = registration.active || registration.waiting || registration.installing;
+    return workerPath(worker) === LEGACY_WORKER_PATH;
+  }
+
+  function isLegacyController(controller) {
+    return workerPath(controller) === LEGACY_WORKER_PATH;
+  }
+
+  try {
+    var serviceWorkers = navigator.serviceWorker;
+    if (!serviceWorkers || typeof serviceWorkers.getRegistrations !== "function") return;
+
+    var currentUrl = new URL(window.location.href);
+    var alreadyReloaded = currentUrl.searchParams.get("swcleanup") === "2";
+    var controlledByLegacyWorker = isLegacyController(serviceWorkers.controller);
+
+    // Do not unregister workers owned by another app or another scope.
+    serviceWorkers.getRegistrations()
+      .then(function (registrations) {
+        var legacyRegistrations = registrations.filter(isLegacyRegistration);
+        if (legacyRegistrations.length === 0) return Promise.resolve([]);
+
+        return Promise.all(legacyRegistrations.map(function (registration) {
+          return Promise.resolve(registration.unregister()).catch(function () {
+            return false;
+          });
+        }));
+      })
+      .catch(function () {
+        // Cleanup is best-effort; the page must still boot.
+      })
+      .then(function () {
+        if (!controlledByLegacyWorker || alreadyReloaded) return;
+
+        currentUrl.searchParams.set("swcleanup", "2");
+        // location.replace avoids leaving the stale-worker document in history.
+        window.location.replace(currentUrl.pathname + currentUrl.search + currentUrl.hash);
+      });
+  } catch (_) {
+    // Sandboxed/opaque origins may block ServiceWorkerContainer access.
+    // Never let cleanup prevent the application module from loading.
+  }
 })();
