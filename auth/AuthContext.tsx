@@ -304,7 +304,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // During bootstrap, only allow guest mode when no Supabase session or
     // auth callback is waiting to be validated. This prevents a guest choice
     // from masking a valid account or OAuth callback.
-    if (duringBootstrap && (supabaseAuth.getCurrentSession() || hasAuthCallbackInUrl())) return Promise.resolve();
+    if (duringBootstrap && hasAuthCallbackInUrl()) return Promise.resolve();
 
     guestOverrideRef.current = true;
     guestSessionActiveRef.current = true;
@@ -398,15 +398,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           <span>Checking your saved session…</span>
         </div>
         <p className="max-w-sm text-center text-xs text-muted-foreground">
-          Supabase is taking longer than usual. You can continue locally without waiting for sign-in.
+          Supabase is taking longer than usual. You can continue locally without waiting. This clears the saved sign-in on this browser only; other devices stay signed in.
         </p>
-        {!supabaseAuth.getCurrentSession() && !hasAuthCallbackInUrl() && (
+        {!hasAuthCallbackInUrl() && (
           <Button
             type="button"
             variant="outline"
             onClick={() => void continueAsGuest(true)}
           >
-            Continue as Guest
+            Continue as Guest — this device only
           </Button>
         )}
       </div>
