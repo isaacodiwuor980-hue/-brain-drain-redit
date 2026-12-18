@@ -7,7 +7,7 @@ import type { Brain, Post } from "./types";
 const aliceBrain = (
   id: string,
   tags: string[],
-  owner: string | undefined = "alice",
+  owner: string | null = "alice",
   extra: Record<string, unknown> = {},
 ) => ({
   id,
@@ -17,7 +17,7 @@ const aliceBrain = (
   created_at: 1,
   root_node_id: null,
   tags,
-  ...(owner ? { localOwnerId: owner } : {}),
+  ...(owner !== null ? { localOwnerId: owner } : {}),
   ...extra,
 }) as Brain & { __cloudMetadataOnly?: boolean };
 
@@ -47,7 +47,7 @@ describe("account-scoped related local content", () => {
     await idb.putStrict("brains", aliceBrain("alice-current", ["reasoning"]));
     await idb.putStrict("brains", aliceBrain("alice-related", ["AI", "reasoning"]));
     await idb.putStrict("brains", aliceBrain("bob-related", ["ai", "reasoning"], "bob"));
-    await idb.putStrict("brains", aliceBrain("legacy-related", ["ai", "reasoning"], undefined));
+    await idb.putStrict("brains", aliceBrain("legacy-related", ["ai", "reasoning"], null));
     await idb.putStrict("brains", aliceBrain("cloud-stub", ["ai", "reasoning"], "alice", { __cloudMetadataOnly: true }));
 
     const result = await getRelatedBrains(["ai"], "alice", "alice-current");
