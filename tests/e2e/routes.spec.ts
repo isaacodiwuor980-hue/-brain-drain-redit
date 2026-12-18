@@ -47,7 +47,7 @@ test.describe("Production security headers", () => {
 test.describe("Core application routes", () => {
   test("each core route renders a usable screen without the route error boundary", async ({ page }) => {
     await page.addInitScript(() => {
-      localStorage.setItem("brain-builder-guest", "e2e-route-guest");
+      localStorage.setItem("brain-builder-guest", "guest-e2e-route");
       localStorage.setItem("brain-drain-onboarded", "1");
     });
 
@@ -69,7 +69,7 @@ test.describe("Core application routes", () => {
 test.describe("Profile truthfulness", () => {
   test("does not expose fabricated activity, favorites, or unavailable social actions", async ({ page }) => {
     await page.addInitScript(() => {
-      localStorage.setItem("brain-builder-guest", "e2e-profile-guest");
+      localStorage.setItem("brain-builder-guest", "guest-e2e-profile");
       localStorage.setItem("brain-drain-onboarded", "1");
     });
     await page.goto(`${BASE}/profile`, { waitUntil: "domcontentloaded" });
