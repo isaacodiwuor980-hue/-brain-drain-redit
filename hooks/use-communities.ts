@@ -6,10 +6,16 @@ import { env } from "@/lib/env";
 import { getAuthSession } from "@/lib/auth-token";
 import { isGuestUser } from "@/lib/user-data";
 import type { Community } from "@/lib/types";
-import { normaliseCircleTags, validateCircleDetails } from "@/lib/circle-admin";
+import {
+  normaliseCircleTags,
+  validateCircleDetails,
+  validateCirclePrivacy,
+  type EditableCirclePrivacy,
+} from "@/lib/circle-admin";
 import {
   approveSharedCommunityMember, createSharedCommunity, isSharedCommunitiesFeatureDisabled,
   joinSharedCommunity, leaveSharedCommunity, listSharedCommunities, listSharedCommunityMembers,
+  updateSharedCommunitySettings,
   setSharedCommunityRole, transferSharedCommunityStewardship, updateSharedCommunityCharter,
   type SharedCircleMember,
 } from "@/lib/api/communities";
@@ -202,21 +208,29 @@ export function useCommunities() {
   });
 
   /**
-   * Phase 4: rename / re-describe a local Circle. Shared Circles need the server
-   * Circle admin API, which does not exist yet, so this refuses instead of
-   * pretending to save (see supabase/proposals/circle_admin_v1.sql).
+   * Rename / re-describe a Circle. Shared Circles go through
+   * `PATCH /api/communities/:id/settings`, which re-checks stewardship server-side
+   * (proposal: supabase/proposals/circle_admin_v1.sql); local Circles are written
+   * to this account's IndexedDB record.
    */
   const { mutateAsync: updateCircleDetails } = useMutation<void, Error, {
     communityId: string; name: string; description: string;
   }>({
     mutationFn: async ({ communityId, name, description }) => {
-      if (sharedMode) throw new Error("Shared Circle details can't be edited yet: the server has no Circle admin endpoint.");
+      const issues = validateCircleDetails({ name, description });
+      if (issues.length > 0) throw new Error(issues[0]);
+      if (sharedMode) {
+        await updateSharedCommunitySettings(
+          communityId,
+          { name: name.trim(), description: description.trim() },
+          await authToken(),
+        );
+        return;
+      }
       if (!ownerId) throw new Error("Sign in before changing a local Circle.");
       const circle = await idb.getStrict<Community>(STORE, communityId);
       if (!circle || circle.localOwnerId !== ownerId) throw new Error("Circle not found for the active account.");
       if (circle.createdBy !== ownerId) throw new Error("Only the Circle steward can change these details.");
-      const issues = validateCircleDetails({ name, description });
-      if (issues.length > 0) throw new Error(issues[0]);
       await idb.putStrict(STORE, {
         ...circle,
         name: name.trim(),
@@ -226,18 +240,47 @@ export function useCommunities() {
     onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
   });
 
-  /** Curated tags (max 2). Local-only for the same reason as details. */
+  /** Curated tags (max 2), same two paths as details. */
   const { mutateAsync: updateCircleTags } = useMutation<void, Error, {
     communityId: string; tags: string[];
   }>({
     mutationFn: async ({ communityId, tags }) => {
-      if (sharedMode) throw new Error("Shared Circle tags can't be edited yet: the server has no tag update endpoint.");
+      const next = normaliseCircleTags(tags);
+      if (next.length !== tags.length) {
+        throw new Error("Choose tags from the curated list — unknown tags are not accepted.");
+      }
+      if (sharedMode) {
+        await updateSharedCommunitySettings(communityId, { tags: next }, await authToken());
+        return;
+      }
       if (!ownerId) throw new Error("Sign in before changing local Circle tags.");
       const circle = await idb.getStrict<Community>(STORE, communityId);
       if (!circle || circle.localOwnerId !== ownerId) throw new Error("Circle not found for the active account.");
       if (circle.createdBy !== ownerId) throw new Error("Only the Circle steward can change tags.");
-      const next = normaliseCircleTags(tags);
       await idb.putStrict(STORE, { ...circle, tags: next.length > 0 ? next : undefined });
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
+  });
+
+  /**
+   * Who can join. `private` stays out of reach: invite-only access needs a
+   * verified invitation workflow, so the option is refused in both modes.
+   */
+  const { mutateAsync: updateCirclePrivacy } = useMutation<void, Error, {
+    communityId: string; privacy: EditableCirclePrivacy;
+  }>({
+    mutationFn: async ({ communityId, privacy }) => {
+      const issues = validateCirclePrivacy(privacy);
+      if (issues.length > 0) throw new Error(issues[0]);
+      if (sharedMode) {
+        await updateSharedCommunitySettings(communityId, { privacy }, await authToken());
+        return;
+      }
+      if (!ownerId) throw new Error("Sign in before changing who can join a local Circle.");
+      const circle = await idb.getStrict<Community>(STORE, communityId);
+      if (!circle || circle.localOwnerId !== ownerId) throw new Error("Circle not found for the active account.");
+      if (circle.createdBy !== ownerId) throw new Error("Only the Circle steward can change who can join.");
+      await idb.putStrict(STORE, { ...circle, privacy, visibility: undefined });
     },
     onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
   });
@@ -285,6 +328,7 @@ export function useCommunities() {
     updateCharter,
     updateCircleDetails,
     updateCircleTags,
+    updateCirclePrivacy,
     isSettingRole,
   };
 }

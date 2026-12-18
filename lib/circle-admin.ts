@@ -54,13 +54,7 @@ export const CURATED_CIRCLE_TAGS = [
 ] as const;
 
 export type CircleAdminTabId =
-  | "info"
-  | "settings"
-  | "roles"
-  | "review"
-  | "tags"
-  | "badges"
-  | "features";
+  "info" | "settings" | "roles" | "review" | "tags" | "badges" | "features";
 
 export interface CircleAdminTab {
   id: CircleAdminTabId;
@@ -87,7 +81,8 @@ export function privacyExplanation(
     case "restricted":
       return {
         label: "Approval required",
-        summary: "Anyone can find this Circle and ask to join. A steward or curator approves each request.",
+        summary:
+          "Anyone can find this Circle and ask to join. A steward or curator approves each request.",
         joinNote: "Join requests are reviewed by the Circle's steward or curators.",
       };
     case "private":
@@ -106,10 +101,45 @@ export function privacyExplanation(
   }
 }
 
-export function circleRole(community: {
-  role?: string;
-  joinStatus?: string;
-}): RoomRole | null {
+/** Privacy values the app can change today. `private` is excluded on purpose. */
+export type EditableCirclePrivacy = "public" | "restricted";
+
+/**
+ * Choices offered by Circle settings. `private` is never offered: invite-only
+ * access needs a verified invitation workflow, and the server rejects it too, so
+ * showing it would be a control that cannot work.
+ */
+export function editableCirclePrivacies(): Array<{
+  value: EditableCirclePrivacy;
+  label: string;
+  detail: string;
+}> {
+  return [
+    {
+      value: "public",
+      label: privacyExplanation("public").label,
+      detail: privacyExplanation("public").summary,
+    },
+    {
+      value: "restricted",
+      label: privacyExplanation("restricted").label,
+      detail: privacyExplanation("restricted").summary,
+    },
+  ];
+}
+
+/**
+ * Non-empty when a privacy value cannot be stored. Both write paths (local
+ * IndexedDB and the gated shared endpoint) accept exactly these two values.
+ */
+export function validateCirclePrivacy(privacy: string): string[] {
+  if (privacy === "public" || privacy === "restricted") return [];
+  return [
+    "Invite-only Circles need a verified invitation workflow, so privacy can only be Public or Approval required.",
+  ];
+}
+
+export function circleRole(community: { role?: string; joinStatus?: string }): RoomRole | null {
   return getRoomRole(community);
 }
 
@@ -165,11 +195,7 @@ export function circleAdminTabs({
       id: "tags",
       label: "Tags",
       description: `Up to ${MAX_CIRCLE_TAGS} curated tags so members can find this Circle.`,
-      lockedReason: !steward
-        ? "Only the Circle steward can change tags."
-        : isShared
-          ? "Tags can't be changed on a shared Circle yet: the server has no tag update endpoint (see supabase/proposals/circle_admin_v1.sql)."
-          : undefined,
+      lockedReason: steward ? undefined : "Only the Circle steward can change tags.",
     });
   } else if (role) {
     tabs.push({
@@ -198,7 +224,10 @@ export interface TagToggleResult {
 }
 
 /** Add or remove one curated tag, enforcing the taxonomy and the 2-tag cap. */
-export function toggleCircleTag(current: readonly string[] | undefined, tag: string): TagToggleResult {
+export function toggleCircleTag(
+  current: readonly string[] | undefined,
+  tag: string,
+): TagToggleResult {
   const tags = [...(current ?? [])];
   if (!(CURATED_CIRCLE_TAGS as readonly string[]).includes(tag)) {
     return { tags, error: "Choose a tag from the curated list." };
@@ -225,7 +254,13 @@ export function normaliseCircleTags(input: readonly string[] | undefined): strin
   return [...seen];
 }
 
-export function validateCircleDetails({ name, description }: { name: string; description: string }): string[] {
+export function validateCircleDetails({
+  name,
+  description,
+}: {
+  name: string;
+  description: string;
+}): string[] {
   const issues: string[] = [];
   const trimmedName = name.trim();
   if (trimmedName.length < 3) issues.push("Circle name must be at least 3 characters.");

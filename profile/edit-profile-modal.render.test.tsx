@@ -67,7 +67,12 @@ const profile: UserProfile = {
 
 function render() {
   return renderToStaticMarkup(
-    <EditProfileModal isOpen onClose={() => undefined} profile={profile} onSave={async () => undefined} />,
+    <EditProfileModal
+      isOpen
+      onClose={() => undefined}
+      profile={profile}
+      onSave={async () => undefined}
+    />,
   );
 }
 

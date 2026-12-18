@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Circle settings backend + end-to-end integration — 2026-12-17
+- Added the gated `PATCH /api/communities/:id/settings` endpoint (behind `requireSharedCircles`, `requireAuth`, `requireMappedIdentity`). It accepts `name`, `description`, curated `tags` (max 2) and `privacy` (`public | restricted`), rejects unknown or forged fields, and returns the mapped Circle so the client can confirm the change landed.
+- The curated tag taxonomy now lives in one place (`lib/circle-admin.ts`) and is imported by the API, so creation and editing cannot drift apart. `POST /api/communities` enforces the same taxonomy and cap; a Circle can no longer be created with free-text tags its own editor would drop.
+- Invite-only privacy is refused on every path — client helper, hook and endpoint — because there is no verified invitation workflow to back it. The Circle settings panel offers **Public** and **Approval required** with plain-language explanations and saves through `updateCirclePrivacy`, which writes to IndexedDB locally and to the gated endpoint for shared Circles.
+- Shared-Circle details, tags and privacy no longer throw "not implemented": `hooks/use-communities.ts` routes them to `updateSharedCommunitySettings`, and the client rejects a 200 that does not echo the requested change. The RPC they call (`update_community_admin_v1`) stays proposal-only in `supabase/proposals/circle_admin_v1.sql` — unapplied, and unreachable while the gate is closed.
+- Tests: `communities.settings.http.test.ts` (gate refusal, validation, 403, success mapping, 503), `lib/api/communities-settings.test.ts` (PATCH shape + confirmation), plus updated admin, taxonomy and interaction tests.
+
 ### Parity verification pass — 2026-12-17
 - Closed the last two defects from the comparison: `Community.privacy` is now the single source of truth for visibility (`getRoomVisibility` derives the label from it and only reads a stored `visibility` when no privacy value exists), and the profile **Set Status** dialog no longer offers controls that save nothing — its expiration, visibility and Busy Mode inputs are disabled with a written reason and the action is labelled **Preview Status**.
 - Circle creation now uses the same curated 2-tag taxonomy as the Circle admin sheet. Previously a new Circle could be created with free-text tags that its own editor would have silently dropped on the next save.

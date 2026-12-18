@@ -112,18 +112,14 @@ describe("Edit profile accordion", () => {
       toggleButton("Save changes").click();
     });
     expect(onSave).not.toHaveBeenCalled();
-    expect(toastSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Check these fields" }),
-    );
+    expect(toastSpy).toHaveBeenCalledWith(expect.objectContaining({ title: "Check these fields" }));
   });
 
   it("saves through onSave and closes the modal", async () => {
     const onClose = vi.fn();
     const onSave = vi.fn(async () => undefined);
     act(() => {
-      root.render(
-        <EditProfileModal isOpen onClose={onClose} profile={profile} onSave={onSave} />,
-      );
+      root.render(<EditProfileModal isOpen onClose={onClose} profile={profile} onSave={onSave} />);
     });
     await act(async () => {
       toggleButton("Save changes").click();

@@ -5,6 +5,8 @@ import {
   canManageCircle,
   circleAdminTabs,
   circleRole,
+  editableCirclePrivacies,
+  validateCirclePrivacy,
   normaliseCircleTags,
   privacyExplanation,
   reviewQueue,
@@ -57,7 +59,15 @@ describe("Circle admin tabs", () => {
     circleAdminTabs({ role, isShared }).map((tab) => tab.id);
 
   it("gives a steward every tab", () => {
-    expect(ids("steward")).toEqual(["info", "settings", "roles", "review", "tags", "badges", "features"]);
+    expect(ids("steward")).toEqual([
+      "info",
+      "settings",
+      "roles",
+      "review",
+      "tags",
+      "badges",
+      "features",
+    ]);
   });
 
   it("never shows settings or tags to a plain member", () => {
@@ -79,9 +89,9 @@ describe("Circle admin tabs", () => {
     expect(curator.find((tab) => tab.id === "review")?.lockedReason).toBeUndefined();
   });
 
-  it("explains why tags can't be edited on a shared Circle", () => {
+  it("lets a steward edit tags on a shared Circle now that the endpoint exists", () => {
     const steward = circleAdminTabs({ role: "steward", isShared: true });
-    expect(steward.find((tab) => tab.id === "tags")?.lockedReason).toContain("no tag update endpoint");
+    expect(steward.find((tab) => tab.id === "tags")?.lockedReason).toBeUndefined();
     expect(steward.find((tab) => tab.id === "settings")?.lockedReason).toBeUndefined();
   });
 
@@ -123,6 +133,27 @@ describe("curated Circle tags", () => {
   it("ships a curated list without duplicates", () => {
     expect(new Set(CURATED_CIRCLE_TAGS).size).toBe(CURATED_CIRCLE_TAGS.length);
     expect(CURATED_CIRCLE_TAGS.length).toBeGreaterThan(10);
+  });
+});
+
+describe("who can join", () => {
+  it("offers only the two values the server can store", () => {
+    expect(editableCirclePrivacies().map((option) => option.value)).toEqual([
+      "public",
+      "restricted",
+    ]);
+    expect(editableCirclePrivacies().map((option) => option.label)).toEqual([
+      "Public",
+      "Approval required",
+    ]);
+    expect(editableCirclePrivacies().every((option) => option.detail.length > 20)).toBe(true);
+  });
+
+  it("refuses invite-only with a reason instead of a dead option", () => {
+    expect(validateCirclePrivacy("public")).toEqual([]);
+    expect(validateCirclePrivacy("restricted")).toEqual([]);
+    expect(validateCirclePrivacy("private")[0]).toContain("invitation workflow");
+    expect(validateCirclePrivacy("friends")[0]).toContain("Public or Approval required");
   });
 });
 

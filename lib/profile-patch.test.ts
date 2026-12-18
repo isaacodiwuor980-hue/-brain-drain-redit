@@ -154,7 +154,10 @@ describe("audiences", () => {
     expect(Object.values(patch.personalDetails?.visibility ?? {})).toEqual(
       expect.arrayContaining(["public", "only_me"]),
     );
-    expect(ProfilePatchSchema.safeParse({ personalDetails: { visibility: { phone: "friends" } } }).success).toBe(false);
+    expect(
+      ProfilePatchSchema.safeParse({ personalDetails: { visibility: { phone: "friends" } } })
+        .success,
+    ).toBe(false);
   });
 });
 

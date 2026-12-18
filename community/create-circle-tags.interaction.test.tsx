@@ -74,7 +74,8 @@ function buttonByText(text: string): HTMLButtonElement {
   return button as HTMLButtonElement;
 }
 
-const tagButtons = () => Array.from(container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]"));
+const tagButtons = () =>
+  Array.from(container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]"));
 
 describe("Create Circle tags", () => {
   it("replaces the free-text tag field with the curated picker", () => {
@@ -88,11 +89,16 @@ describe("Create Circle tags", () => {
     act(() => buttonByText("#art").click());
     act(() => buttonByText("#research").click());
     expect(container.textContent).toContain("Remove a tag first");
-    expect(tagButtons().filter((button) => button.getAttribute("aria-pressed") === "true")).toHaveLength(2);
+    expect(
+      tagButtons().filter((button) => button.getAttribute("aria-pressed") === "true"),
+    ).toHaveLength(2);
   });
 
   it("creates the Circle with curated tags only", async () => {
-    setValue(container.querySelector('input[placeholder="e.g. Daily Hackers"]') as HTMLInputElement, "Nairobi Devs");
+    setValue(
+      container.querySelector('input[placeholder="e.g. Daily Hackers"]') as HTMLInputElement,
+      "Nairobi Devs",
+    );
     setValue(
       container.querySelector('textarea[placeholder^="One sentence"]') as HTMLTextAreaElement,
       "Ship small things together.",
@@ -118,7 +124,10 @@ describe("Create Circle tags", () => {
     });
     expect(addCommunity).not.toHaveBeenCalled();
 
-    setValue(container.querySelector('input[placeholder="e.g. Daily Hackers"]') as HTMLInputElement, "No Mission");
+    setValue(
+      container.querySelector('input[placeholder="e.g. Daily Hackers"]') as HTMLInputElement,
+      "No Mission",
+    );
     expect(submit().disabled).toBe(true);
 
     setValue(

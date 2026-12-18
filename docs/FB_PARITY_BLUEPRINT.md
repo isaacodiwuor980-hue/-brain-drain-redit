@@ -1,7 +1,8 @@
 # Facebook-Parity Blueprint — Auth, Saved, Edit Profile, Circles
 
 **Status:** Phases 1–5 implemented and verified (auth/startup, Saved, Edit profile,
-Circles, verification). Remaining gaps are listed in §10.
+Circles, verification), plus the gated Circle settings write path (§8, Phase 6).
+Remaining gaps are listed in §10.
 **Author:** engineering review, 2026-12-17
 **Scope source:** 25 phone screenshots supplied by the product owner (11 account-creation, 14 group/profile/saved).
 **Explicitly out of scope:** the "Google Play services isn't allowed to use mobile data" device-permission toast (owner instruction: ignore device-info screenshots).
@@ -287,9 +288,9 @@ copy-link, and named-unavailable rows for activity log / cover photo / Circle st
 **Review queue**, **Tags**, **Badges** and **Add features**. Tab availability is derived
 once in `lib/circle-admin.ts` from the viewer's role and the shared-Circles gate, so a
 member never sees a settings panel they cannot use and a curator sees a written reason
-instead of dead controls. New local mutations `updateCircleDetails` / `updateCircleTags`
-refuse on shared Circles because the server has no endpoint — recorded, not faked, in
-`supabase/proposals/circle_admin_v1.sql` (proposal only, never applied). Badges are
+instead of dead controls. Circle settings writes (`updateCircleDetails` / `updateCircleTags` /
+`updateCirclePrivacy`) work on local Circles through IndexedDB and on shared Circles
+through the gated `PATCH /api/communities/:id/settings` endpoint added in Phase 6. Badges are
 labelled `authority: false`: stewards cannot mint, grant or revoke them. Files:
 `community/CircleRootAdmin.tsx`, `lib/circle-admin.ts`,
 `hooks/use-communities.ts`, `supabase/proposals/circle_admin_v1.sql`, tests.
@@ -316,6 +317,18 @@ Leftovers closed during verification:
   gender and relationship, matching the phone row, so the audience metadata the accordion
   writes is visible where it is read.
 
+**Phase 6 — Circle settings write path (implemented).** One endpoint,
+`PATCH /api/communities/:id/settings`, behind `requireSharedCircles` +
+`requireAuth` + `requireMappedIdentity`. Body is `.strict()` and accepts only `name`,
+`description`, `tags` (curated taxonomy from `lib/circle-admin.ts`, max 2) and
+`privacy` (`public | restricted` — invite-only is refused because there is no verified
+invitation workflow). Absent fields are sent as `null` and the RPC leaves them
+untouched. The RPC (`update_community_admin_v1`) re-checks the actor against the row's
+steward and is defined only in `supabase/proposals/circle_admin_v1.sql`, which remains
+unapplied — the endpoint returns `FEATURE_DISABLED` long before reaching it in this
+build. Client side, `updateSharedCommunitySettings` verifies the server echoed the
+change it was asked for instead of trusting a 200.
+
 ---
 
 ## 9. Risks
@@ -339,6 +352,6 @@ Leftovers closed during verification:
 | Cross-device saved posts | No bookmark column or table server-side | Saved page states saves are device-local |
 | Per-field audience enforcement | No friends graph and no other-user profile view exists; audiences are display metadata for the owner | Accordion labels the value; About shows "Only me" |
 | Shared Circles (join, roles, charter, review queue) | `sharedCircles` gate is hard-frozen | Every shared panel states the gate is closed |
-| Circle details / tags on a shared Circle | Server has no endpoint (`supabase/proposals/circle_admin_v1.sql`, unapplied) | Mutations refuse; tab shows the reason |
+| Circle settings on a shared Circle | Endpoint and client are implemented and tested, but the shared Circles gate is hard-frozen | UI writes locally and says so; the gated path is exercised by `communities.settings.http.test.ts` |
 | Phone verification | No SMS provider integrated | Number is stored unverified and never labelled confirmed |
 | Circle rules, badges assignment, feature toggles | Need new tables and review workflows | Settings/Badges/Add features panels list them as unavailable |

@@ -32,18 +32,28 @@ describe("Circle steward workspace", () => {
     expect(source).toContain("mint, grant or revoke them here");
   });
 
-  it("refuses to fake Circle writes the server cannot store", () => {
+  it("routes shared Circle writes through the gated settings endpoint", () => {
     const hooks = readFileSync(new URL("../hooks/use-communities.ts", import.meta.url), "utf8");
-    expect(hooks).toContain("Shared Circle details can't be edited yet");
-    expect(hooks).toContain("Shared Circle tags can't be edited yet");
+    // Shared mode must call the API, not quietly write to IndexedDB.
+    expect(hooks).toContain("updateSharedCommunitySettings");
+    expect(hooks).toContain("await authToken()");
     expect(hooks).toContain("Only the Circle steward can change tags.");
+    expect(hooks).toContain("Only the Circle steward can change who can join.");
+  });
+
+  it("keeps invite-only privacy out of reach on both paths", () => {
+    const hooks = readFileSync(new URL("../hooks/use-communities.ts", import.meta.url), "utf8");
+    const route = readFileSync(
+      new URL("../api-server/src/routes/communities.ts", import.meta.url),
+      "utf8",
+    );
+    expect(hooks).toContain("validateCirclePrivacy");
+    expect(route).toContain('privacy: z.enum(["public", "restricted"]).optional()');
+    expect(route).not.toContain('privacy: z.enum(["public", "restricted", "private"]).optional()');
   });
 
   it("uses the same curated tag taxonomy when creating a Circle", () => {
-    const createDialog = readFileSync(
-      new URL("./CreateCircleDialog.tsx", import.meta.url),
-      "utf8",
-    );
+    const createDialog = readFileSync(new URL("./CreateCircleDialog.tsx", import.meta.url), "utf8");
     // The free-text field let a new Circle carry tags the editor would drop.
     expect(createDialog).not.toContain("Tags (comma separated)");
     expect(createDialog).toContain("CURATED_CIRCLE_TAGS");
@@ -57,7 +67,13 @@ describe("Circle steward workspace", () => {
       "utf8",
     );
     expect(proposal).toContain("PROPOSAL ONLY");
-    expect(proposal).toContain("update_community_details_v1");
-    expect(proposal).toContain("update_community_tags_v1");
+    expect(proposal).toContain("update_community_admin_v1");
+    // The endpoint the app calls must exist in the proposal, and nothing may be applied.
+    const route = readFileSync(
+      new URL("../api-server/src/routes/communities.ts", import.meta.url),
+      "utf8",
+    );
+    expect(route).toContain('"update_community_admin_v1"');
+    expect(proposal).not.toContain("CREATE POLICY");
   });
 });

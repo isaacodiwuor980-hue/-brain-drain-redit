@@ -139,9 +139,11 @@ export function buildProfilePatch(input: Partial<UserProfile>): Partial<UserProf
     if (!details) {
       delete patch.personalDetails;
     } else {
-      if (typeof details.phone === "string" && details.phone.trim().length < 7) delete details.phone;
+      if (typeof details.phone === "string" && details.phone.trim().length < 7)
+        delete details.phone;
       if (details.languages !== undefined) details.languages = cleanStrings(details.languages);
-      if (details.websiteLinks !== undefined) details.websiteLinks = cleanUrls(details.websiteLinks);
+      if (details.websiteLinks !== undefined)
+        details.websiteLinks = cleanUrls(details.websiteLinks);
       if (details.socialLinks !== undefined) details.socialLinks = cleanUrls(details.socialLinks);
       if (details.hobbies !== undefined) details.hobbies = cleanStrings(details.hobbies);
       if (details.places !== undefined) details.places = cleanStrings(details.places);
@@ -167,7 +169,8 @@ export function buildProfilePatch(input: Partial<UserProfile>): Partial<UserProf
         }
       }
       details.visibility = pick(details.visibility, PROFILE_AUDIENCE_KEYS);
-      if (details.visibility && Object.keys(details.visibility).length === 0) delete details.visibility;
+      if (details.visibility && Object.keys(details.visibility).length === 0)
+        delete details.visibility;
       patch.personalDetails = details;
     }
   }
@@ -195,7 +198,8 @@ export function validateProfileDraft(profile: Partial<UserProfile>): string[] {
   if ((profile.bio ?? "").length > 250) issues.push("Your bio must be 250 characters or fewer.");
   for (const key of ["avatarUrl", "coverUrl"] as const) {
     const value = profile[key];
-    if (value && !isValidHttpUrl(value)) issues.push("Image URLs must start with https:// or http://.");
+    if (value && !isValidHttpUrl(value))
+      issues.push("Image URLs must start with https:// or http://.");
   }
   const details = profile.personalDetails;
   const urlFields: Array<[string[], string]> = [
@@ -218,7 +222,10 @@ export function isEmptyProfilePatch(patch: Partial<UserProfile>): boolean {
 }
 
 /** Audience for one field; missing metadata means public. */
-export function audienceFor(profile: UserProfile | null | undefined, key: ProfileAudienceKey): ProfileAudience {
+export function audienceFor(
+  profile: UserProfile | null | undefined,
+  key: ProfileAudienceKey,
+): ProfileAudience {
   return profile?.personalDetails?.visibility?.[key] ?? "public";
 }
 

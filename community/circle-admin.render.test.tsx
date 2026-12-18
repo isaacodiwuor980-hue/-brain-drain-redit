@@ -50,7 +50,10 @@ const community: Community = {
   charter: { mission: "Make alignment legible.", scope: "Papers only." },
 };
 
-const state: { communities: Community[]; shared: boolean } = { communities: [community], shared: false };
+const state: { communities: Community[]; shared: boolean } = {
+  communities: [community],
+  shared: false,
+};
 
 vi.mock("@/hooks/use-communities", () => ({
   useCommunities: () => ({

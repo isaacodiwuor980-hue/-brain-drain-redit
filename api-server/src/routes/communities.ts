@@ -7,6 +7,7 @@ import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { optionalAuth, requireAuth } from "../middleware/auth";
 import { lookupMappedIdentity, requireMappedIdentity } from "../middleware/identity-map";
 import { requireServerFeature } from "../middleware/server-feature-flag";
+import { CURATED_CIRCLE_TAGS, MAX_CIRCLE_TAGS } from "../../../lib/circle-admin";
 
 const router: IRouter = Router();
 const IdSchema = z.string().min(1).max(120).regex(/^[A-Za-z0-9_-]+$/);
@@ -20,11 +21,37 @@ const CreateCircleSchema = z.object({
   weeklyGoal: z.string().max(160).nullable().optional(),
   privacy: z.enum(["public", "restricted"]).default("public"),
   category: z.string().max(80).nullable().optional(),
-  tags: z.array(z.string().trim().min(1).max(40)).max(30).default([]),
+  // Same curated taxonomy and cap the app enforces (lib/circle-admin.ts), so a
+  // Circle can never be created with tags its own editor would drop.
+  tags: z.array(z.string().trim().toLowerCase()).max(MAX_CIRCLE_TAGS)
+    .refine((tags) => new Set(tags).size === tags.length, "Tags must be unique")
+    .refine(
+      (tags) => tags.every((tag) => (CURATED_CIRCLE_TAGS as readonly string[]).includes(tag)),
+      "Unknown Circle tag",
+    )
+    .default([]),
   language: z.string().max(24).nullable().optional(),
   location: z.string().max(160).nullable().optional(),
   allowMature: z.boolean().default(false),
 }).strict();
+
+/**
+ * Circle settings write surface. `private` is deliberately absent: creation
+ * rejects it too, because invite-only access needs a verified invitation
+ * workflow that does not exist yet.
+ */
+const CircleSettingsSchema = z.object({
+  name: z.string().trim().min(3).max(60).optional(),
+  description: z.string().max(2000).optional(),
+  tags: z.array(z.string().trim().toLowerCase()).max(MAX_CIRCLE_TAGS)
+    .refine((tags) => new Set(tags).size === tags.length, "Tags must be unique")
+    .refine(
+      (tags) => tags.every((tag) => (CURATED_CIRCLE_TAGS as readonly string[]).includes(tag)),
+      "Unknown Circle tag",
+    )
+    .optional(),
+  privacy: z.enum(["public", "restricted"]).optional(),
+}).strict().refine((body) => Object.keys(body).length > 0, "No Circle settings supplied");
 
 const CharterSchema = z.object({
   mission: z.string().trim().min(1).max(240),
@@ -459,6 +486,49 @@ router.post("/communities/:id/transfer-stewardship", (_req, res, next) => {
       return;
     }
     res.json({ communityId: id.data, memberUsername: target.username, transferred: true, source: "supabase" });
+  } catch {
+    handleUnavailable(res);
+  }
+});
+
+/**
+ * Rename / re-describe / retag / re-scope a shared Circle. Every field is
+ * optional but at least one is required; the RPC re-checks stewardship itself so
+ * this endpoint cannot be used to write another steward's Circle.
+ */
+router.patch("/communities/:id/settings", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+  const id = IdSchema.safeParse(req.params.id);
+  const body = CircleSettingsSchema.safeParse(req.body);
+  if (!id.success || !body.success) {
+    res.status(400).json({ error: "Invalid Circle settings", details: body.success ? undefined : body.error.flatten() });
+    return;
+  }
+  try {
+    const updated = await supabase.rpc<boolean>("update_community_admin_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_name: body.data.name ?? null,
+      p_description: body.data.description ?? null,
+      p_tags: body.data.tags ?? null,
+      p_privacy: body.data.privacy ?? null,
+    });
+    if (updated !== true) {
+      res.status(403).json({ error: "Only the active steward can change Circle settings" });
+      return;
+    }
+    const community = await supabase.getOne<CircleRow>("communities", {
+      select: "id,name,description,image,icon,member_count,weekly_goal,created_at,created_by,privacy,category,tags,language,location,allow_mature,cover_image,charter_mission,charter_scope,is_active",
+      filters: { id: `eq.${id.data}` },
+    });
+    if (!community) {
+      handleUnavailable(res);
+      return;
+    }
+    const membership = await supabase.getOne<MembershipRow>("community_members", {
+      select: "community_id,user_id,role,membership_status,joined_at",
+      filters: { community_id: `eq.${id.data}`, user_id: `eq.${req.mappedUserId}` },
+    });
+    res.json({ community: mapCircle(community, membership ?? undefined), source: "supabase" });
   } catch {
     handleUnavailable(res);
   }

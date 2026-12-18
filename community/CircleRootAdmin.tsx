@@ -29,6 +29,8 @@ import { useCommunities } from "@/hooks/use-communities";
 import type { SharedCircleMember } from "@/lib/api/communities";
 import {
   CURATED_CIRCLE_TAGS,
+  editableCirclePrivacies,
+  type EditableCirclePrivacy,
   MAX_CIRCLE_TAGS,
   circleAdminTabs,
   circleRole,
@@ -70,6 +72,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
     updateCharter,
     updateCircleDetails,
     updateCircleTags,
+    updateCirclePrivacy,
     transferStewardship,
     promoteToCurator,
     demoteToContributor,
@@ -98,6 +101,9 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
   const [nameDraft, setNameDraft] = useState(community?.name ?? communityName);
   const [descriptionDraft, setDescriptionDraft] = useState(community?.description ?? "");
   const [tagDraft, setTagDraft] = useState<string[]>(community?.tags ?? []);
+  const [privacyDraft, setPrivacyDraft] = useState<EditableCirclePrivacy>(
+    community?.privacy === "restricted" ? "restricted" : "public",
+  );
   const [tagError, setTagError] = useState<string | null>(null);
 
   // Keep drafts in sync when the selected Circle changes or its persisted values
@@ -107,6 +113,8 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
   const savedName = community?.name ?? communityName;
   const savedDescription = community?.description ?? "";
   const savedTagsKey = (community?.tags ?? []).join(",");
+  const savedPrivacy: EditableCirclePrivacy =
+    community?.privacy === "restricted" ? "restricted" : "public";
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- synchronize edit drafts when the selected persisted Circle changes; typing does not mutate the source record.
     setMissionDraft(savedMission);
@@ -115,7 +123,8 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
     setDescriptionDraft(savedDescription);
     setTagDraft(tagsFromKey(savedTagsKey));
     setTagError(null);
-  }, [communityId, savedMission, savedScope, savedName, savedDescription, savedTagsKey]);
+    setPrivacyDraft(savedPrivacy);
+  }, [communityId, savedMission, savedScope, savedName, savedDescription, savedTagsKey, savedPrivacy]);
 
   useEffect(() => {
     if (!open || !isShared) return;
@@ -425,13 +434,54 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                       </Button>
                     </section>
 
-                    <section className="space-y-2 border-t pt-5">
-                      <h4 className="text-sm font-semibold">Membership</h4>
-                      <p className="text-sm text-muted-foreground">{privacy.joinNote}</p>
+                    <section className="space-y-3 border-t pt-5">
+                      <h4 className="text-sm font-semibold">Who can join</h4>
+                      <div className="space-y-2">
+                        {editableCirclePrivacies().map((option) => (
+                          <label
+                            key={option.value}
+                            className={`flex cursor-pointer items-start gap-3 rounded-[16px] border p-3 text-sm ${
+                              privacyDraft === option.value ? "border-primary ring-1 ring-primary" : ""
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="circle-privacy"
+                              className="mt-1"
+                              value={option.value}
+                              checked={privacyDraft === option.value}
+                              onChange={() => setPrivacyDraft(option.value)}
+                            />
+                            <span>
+                              <span className="block font-medium">{option.label}</span>
+                              <span className="block text-xs text-muted-foreground">{option.detail}</span>
+                            </span>
+                          </label>
+                        ))}
+                      </div>
                       <p className="text-xs text-muted-foreground">
-                        Changing who can join is not persisted or enforced yet — it needs a server-side Circle
-                        settings policy.
+                        Invite-only is not offered: it needs a verified invitation workflow, so the server refuses it
+                        too.
+                        {isShared
+                          ? " Saving writes to the shared Circle through the gated Circle settings endpoint."
+                          : " Saving keeps this on this device only."}
                       </p>
+                      <Button
+                        size="sm"
+                        disabled={!community || privacyDraft === savedPrivacy}
+                        onClick={() =>
+                          void updateCirclePrivacy({ communityId, privacy: privacyDraft })
+                            .then(() =>
+                              toast({
+                                title: "Who can join updated",
+                                description: `This Circle is now ${privacyExplanation(privacyDraft).label.toLowerCase()}.`,
+                              }),
+                            )
+                            .catch((error) => showError("Couldn't change who can join", error, "Please try again."))
+                        }
+                      >
+                        Save privacy
+                      </Button>
                     </section>
 
                     <section className="space-y-2 border-t pt-5">

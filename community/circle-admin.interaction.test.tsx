@@ -11,10 +11,11 @@ import type { Community } from "@/lib/types";
  * through the hook, and the badges panel never claims admin authority.
  */
 
-const { toastSpy, updateCircleTags, updateCircleDetails } = vi.hoisted(() => ({
+const { toastSpy, updateCircleTags, updateCircleDetails, updateCirclePrivacy } = vi.hoisted(() => ({
   toastSpy: vi.fn(),
   updateCircleTags: vi.fn(async () => undefined),
   updateCircleDetails: vi.fn(async () => undefined),
+  updateCirclePrivacy: vi.fn(async () => undefined),
 }));
 
 vi.mock("@/components/ui/sheet", () => {
@@ -43,7 +44,10 @@ const community: Community = {
   tags: ["ai"],
 };
 
-const state: { communities: Community[]; shared: boolean } = { communities: [community], shared: false };
+const state: { communities: Community[]; shared: boolean } = {
+  communities: [community],
+  shared: false,
+};
 
 vi.mock("@/hooks/use-communities", () => ({
   useCommunities: () => ({
@@ -52,6 +56,7 @@ vi.mock("@/hooks/use-communities", () => ({
     updateCharter: vi.fn(async () => undefined),
     updateCircleDetails,
     updateCircleTags,
+    updateCirclePrivacy,
     transferStewardship: vi.fn(async () => undefined),
     promoteToCurator: vi.fn(async () => undefined),
     demoteToContributor: vi.fn(async () => undefined),
@@ -72,6 +77,7 @@ beforeEach(() => {
   toastSpy.mockClear();
   updateCircleTags.mockClear();
   updateCircleDetails.mockClear();
+  updateCirclePrivacy.mockClear();
   state.communities = [community];
   state.shared = false;
   container = document.createElement("div");
@@ -121,7 +127,9 @@ describe("Circle admin tabs", () => {
     act(() => buttonByText("#art").click());
     expect(container.textContent).toContain("Remove a tag first");
     const toggles = Array.from(container.querySelectorAll("button[aria-pressed]"));
-    expect(toggles.filter((toggle) => toggle.getAttribute("aria-pressed") === "true")).toHaveLength(2);
+    expect(toggles.filter((toggle) => toggle.getAttribute("aria-pressed") === "true")).toHaveLength(
+      2,
+    );
   });
 
   it("saves the selected tags through the hook", async () => {
@@ -131,16 +139,48 @@ describe("Circle admin tabs", () => {
     await act(async () => {
       buttonByText("Save tags").click();
     });
-    expect(updateCircleTags).toHaveBeenCalledWith({ communityId: "circle-1", tags: ["ai", "research"] });
+    expect(updateCircleTags).toHaveBeenCalledWith({
+      communityId: "circle-1",
+      tags: ["ai", "research"],
+    });
     expect(toastSpy).toHaveBeenCalledWith(expect.objectContaining({ title: "Tags saved" }));
   });
 
-  it("shows the locked reason instead of dead tag controls on a shared Circle", () => {
+  it("lets a steward edit tags on a shared Circle through the same editor", async () => {
     state.shared = true;
     mount();
     clickTab("Tags");
-    expect(container.textContent).toContain("no tag update endpoint");
-    expect(container.querySelectorAll("button[aria-pressed]")).toHaveLength(0);
+    expect(container.querySelectorAll("button[aria-pressed]").length).toBeGreaterThan(0);
+    act(() => buttonByText("#research").click());
+    await act(async () => {
+      buttonByText("Save tags").click();
+    });
+    expect(updateCircleTags).toHaveBeenCalledWith({
+      communityId: "circle-1",
+      tags: ["ai", "research"],
+    });
+  });
+
+  it("changes who can join without offering invite-only", async () => {
+    mount();
+    clickTab("Circle settings");
+    const radios = Array.from(
+      container.querySelectorAll<HTMLInputElement>('input[name="circle-privacy"]'),
+    );
+    expect(radios.map((radio) => radio.value)).toEqual(["public", "restricted"]);
+    expect(container.textContent).toContain("Invite-only is not offered");
+
+    act(() => radios[1].click());
+    await act(async () => {
+      buttonByText("Save privacy").click();
+    });
+    expect(updateCirclePrivacy).toHaveBeenCalledWith({
+      communityId: "circle-1",
+      privacy: "restricted",
+    });
+    expect(toastSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Who can join updated" }),
+    );
   });
 
   it("locks settings for a curator but leaves the review queue usable", () => {

@@ -142,6 +142,48 @@ export async function transferSharedCommunityStewardship(
   if (!isRecord(response) || response.transferred !== true) throw new Error("Stewardship transfer was not confirmed.");
 }
 
+/**
+ * Circle settings (name / description / curated tags / privacy). Only the fields
+ * present are sent; the server treats absent fields as "leave alone".
+ */
+export interface SharedCircleSettings {
+  name?: string;
+  description?: string;
+  tags?: string[];
+  privacy?: "public" | "restricted";
+}
+
+export async function updateSharedCommunitySettings(
+  communityId: string,
+  settings: SharedCircleSettings,
+  token: string,
+): Promise<Community> {
+  const response = await api.request<unknown>(
+    `/api/communities/${encodeURIComponent(communityId)}/settings`,
+    { method: "PATCH", json: settings, headers: auth(token) },
+  );
+  if (!isRecord(response) || !isRecord(response.community) || response.source !== "supabase") {
+    throw new Error("Circle settings update was not confirmed.");
+  }
+  assertCommunity(response.community);
+  const community = response.community as Community;
+  if (community.id !== communityId) {
+    throw new Error("Circle settings update returned a different Circle.");
+  }
+  if (settings.name !== undefined && community.name !== settings.name) {
+    throw new Error("Circle name change was not confirmed.");
+  }
+  if (settings.privacy !== undefined && community.privacy !== settings.privacy) {
+    throw new Error("Circle privacy change was not confirmed.");
+  }
+  if (settings.tags !== undefined) {
+    const expected = [...settings.tags].sort().join(",");
+    const actual = [...(community.tags ?? [])].sort().join(",");
+    if (expected !== actual) throw new Error("Circle tags change was not confirmed.");
+  }
+  return community;
+}
+
 export async function updateSharedCommunityCharter(
   communityId: string, charter: { mission: string; scope: string }, token: string,
 ): Promise<void> {
