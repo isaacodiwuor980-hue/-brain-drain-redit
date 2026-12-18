@@ -494,6 +494,15 @@ export const supabaseAuth = {
     return user;
   },
 
+  /**
+   * Clear this browser's cached Supabase session without calling the global
+   * logout endpoint. Used only after the user explicitly chooses local guest
+   * mode; other devices and server-side sessions are not revoked.
+   */
+  clearLocalSession(): void {
+    persist(null);
+  },
+
   async signOut(): Promise<void> {
     const session = currentSession || readStoredSession();
     if (session?.access_token) {
