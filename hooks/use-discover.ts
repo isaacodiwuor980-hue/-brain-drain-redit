@@ -31,7 +31,14 @@ function useSetFollowState(following: boolean) {
   const mutation = useMutation({
     mutationFn: async (targetUserId: string) => {
       if (guest) throw new Error("Sign in to manage follows");
-      if (!env.apiEnabled || !env.features.followingFeed) {
+      if (!env.apiEnabled) {
+        throw new Error("Following is not enabled on this deployment.");
+      }
+      // Removing a follow edge is privacy/relationship erasure: the server
+      // explicitly allows `following:false` while the positive-follow release
+      // gates are closed, so the client must not block it either. Otherwise a
+      // followed account could never be unfollowed after the flag turns off.
+      if (following && !env.features.followingFeed) {
         throw new Error("Following is not enabled on this deployment.");
       }
       const token = await getVerifiedAuthToken(ownerId);

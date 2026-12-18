@@ -14,6 +14,12 @@
 --   * installs one AFTER INSERT/DELETE trigger on public.user_follows that
 --     recomputes both endpoints from COUNT(*) instead of incrementing, so a
 --     retried or concurrently-deleted edge can never drift the counter;
+--   * serializes recomputation per profile with a transaction-scoped advisory
+--     lock (endpoints locked in ascending id order so the two updates cannot
+--     deadlock). Without it, two concurrent follows into the same target each
+--     count the pre-commit state and both write the lower number, drifting
+--     the counter; waiting on the lock also gives the recompute a snapshot
+--     that includes the winner's committed row;
 --   * grants EXECUTE on the trigger function to service_role only (the
 --     function is SECURITY DEFINER, owned by the runner, and trigger-only —
 --     browser roles must not be able to invoke it directly).
@@ -79,6 +85,8 @@ AS $function$
 DECLARE
   follower uuid;
   following uuid;
+  first_id uuid;
+  second_id uuid;
 BEGIN
   IF TG_OP = 'DELETE' THEN
     follower := OLD.follower_id;
@@ -86,6 +94,35 @@ BEGIN
   ELSE
     follower := NEW.follower_id;
     following := NEW.following_id;
+  END IF;
+
+  -- Lock both endpoint profiles in ascending id order before recomputing.
+  -- Concurrent follows into the same target serialize here instead of both
+  -- counting the pre-commit state and writing the lower number; the wait also
+  -- makes the following UPDATE's snapshot include the winner's committed row.
+  IF follower IS NOT NULL AND following IS NOT NULL THEN
+    IF follower < following THEN
+      first_id := follower;
+      second_id := following;
+    ELSE
+      first_id := following;
+      second_id := follower;
+    END IF;
+  ELSIF follower IS NOT NULL THEN
+    first_id := follower;
+  ELSE
+    first_id := following;
+  END IF;
+
+  IF first_id IS NOT NULL THEN
+    PERFORM pg_advisory_xact_lock(
+      hashtextextended('user_follow_counts:' || first_id::text, 0)
+    );
+  END IF;
+  IF second_id IS NOT NULL AND second_id <> first_id THEN
+    PERFORM pg_advisory_xact_lock(
+      hashtextextended('user_follow_counts:' || second_id::text, 0)
+    );
   END IF;
 
   -- Recompute from COUNT(*) rather than incrementing: idempotent under

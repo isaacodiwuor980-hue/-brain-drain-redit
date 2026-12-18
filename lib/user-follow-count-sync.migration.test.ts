@@ -135,4 +135,29 @@ describe("user_follows count sync migration (synthetic PGlite only)", () => {
     await db.exec(migrationSql);
     expect(await counts(bob)).toEqual({ follower_count: 1, following_count: 0 });
   });
+
+  it("serializes per-profile recount with an advisory lock in deterministic order", async () => {
+    const sql = await readFile(
+      "supabase/migrations/20261217090000_user_follows_count_sync_v1.sql",
+      "utf8",
+    );
+    // Without the per-profile lock two concurrent follows into the same target
+    // can each count the pre-commit state and write the same lower number.
+    expect(sql).toContain("pg_advisory_xact_lock");
+    expect(sql).toContain("hashtextextended('user_follow_counts:' || first_id::text, 0)");
+    expect(sql).toContain("hashtextextended('user_follow_counts:' || second_id::text, 0)");
+    // Locks are taken in ascending id order so the two endpoint updates can
+    // never deadlock against each other.
+    expect(sql).toContain("IF follower < following THEN");
+  });
+
+  it("keeps zero counts for both endpoints after the edge is removed twice", async () => {
+    await db.query("SELECT public.set_user_follow_v1($1::uuid, $2::uuid, true)", [alice, bob]);
+    await db.query("SELECT public.set_user_follow_v1($1::uuid, $2::uuid, false)", [alice, bob]);
+    // Second delete is a no-op on the graph but the trigger still runs on the
+    // legacy-style duplicate attempt through direct SQL; counts must stay 0.
+    await db.query("DELETE FROM public.user_follows WHERE follower_id = $1 AND following_id = $2", [alice, bob]);
+    expect(await counts(alice)).toEqual({ follower_count: 0, following_count: 0 });
+    expect(await counts(bob)).toEqual({ follower_count: 0, following_count: 0 });
+  });
 });

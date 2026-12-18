@@ -12,7 +12,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { RuntimeEngine } from "@/components/RuntimeEngine";
 import { BrainDrawer } from "@/components/BrainDrawer";
-import { useUserSearch } from "@/hooks/use-discover";
+import { useUserSearch, useFollowUser } from "@/hooks/use-discover";
 import { safeStorage } from "@/lib/safe-storage";
 import { deleteBrainData } from "@/lib/delete-brain";
 import { useAuth } from "@/components/auth/AuthContext";
@@ -101,6 +101,22 @@ export function SearchPage() {
 
   // Phase 4 — server-side user search (fires when query is 3+ chars).
   const userSearch = useUserSearch(query);
+  // Follow writes are server-authoritative and stay gated: `isFeatureEnabled`
+  // is true only when the Following release gates are open, otherwise the row
+  // shows an honest "Follow paused" label instead of a dead button.
+  const followUser = useFollowUser();
+  const handleFollow = (userId: string) => {
+    if (!followUser.isFeatureEnabled || followUser.isPending) return;
+    followUser.mutate(userId, {
+      onError: (error) => {
+        toast({
+          title: "Follow not saved",
+          description: error instanceof Error ? error.message : "Could not follow this account.",
+          variant: "destructive",
+        });
+      },
+    });
+  };
 
   // Runtime engine / Drawer modal state
   const [engineBrain, setEngineBrain] = useState<Brain | null>(null);
@@ -635,15 +651,30 @@ export function SearchPage() {
                               </p>
                             </div>
                           </div>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="h-8 text-xs rounded-full border-border/60 ml-2"
-                            disabled
-                            title="Following is paused until its release gates open"
-                          >
-                            Follow paused
-                          </Button>
+                          {followUser.isFeatureEnabled ? (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-8 text-xs rounded-full border-border/60 ml-2"
+                              disabled={followUser.isPending}
+                              aria-label={`Follow ${person.displayName}`}
+                              onClick={() => handleFollow(person.id)}
+                            >
+                              {followUser.isPending && followUser.variables === person.id
+                                ? "Following…"
+                                : "Follow"}
+                            </Button>
+                          ) : (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-8 text-xs rounded-full border-border/60 ml-2"
+                              disabled
+                              title="Following is paused until its release gates open"
+                            >
+                              Follow paused
+                            </Button>
+                          )}
                         </div>
                       ))}
                     </div>

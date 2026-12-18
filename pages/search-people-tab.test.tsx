@@ -5,12 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   useUserSearch: vi.fn(),
+  useFollowUser: vi.fn(),
   loadLocalSearchRecords: vi.fn(),
 }));
 
 vi.mock("@/hooks/use-discover", () => ({
   useUserSearch: (...args: unknown[]) => mocks.useUserSearch(...args),
-  useFollowUser: () => ({}),
+  useFollowUser: () => mocks.useFollowUser(),
 }));
 vi.mock("@/lib/local-search", () => ({
   loadLocalSearchRecords: (...args: unknown[]) => mocks.loadLocalSearchRecords(...args),
@@ -41,6 +42,7 @@ beforeEach(async () => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.clearAllMocks();
   mocks.loadLocalSearchRecords.mockResolvedValue({ brains: [], posts: [] });
+  mocks.useFollowUser.mockReturnValue({ isFeatureEnabled: false, isPending: false, mutate: vi.fn() });
   mocks.useUserSearch.mockReturnValue({
     data: [person],
     isLoading: false,
@@ -120,5 +122,22 @@ describe("Search page People discovery", () => {
 
     clickTab("People");
     expect(document.body.textContent).toContain("Type at least 3 characters to search people.");
+  });
+
+  it("offers a real Follow action only when the Following release gates are open", async () => {
+    const mutate = vi.fn();
+    mocks.useFollowUser.mockReturnValue({ isFeatureEnabled: true, isPending: false, mutate });
+    window.history.replaceState({}, "", "/search?q=discoverable");
+    await act(async () => { root.render(<SearchPage />); });
+    await act(async () => { await Promise.resolve(); });
+
+    clickTab("People");
+    expect(document.body.textContent).not.toContain("Follow paused");
+    const followButton = Array.from(document.querySelectorAll("button")).find(
+      (button) => button.getAttribute("aria-label") === "Follow Discoverable User",
+    );
+    expect(followButton).toBeTruthy();
+    await act(async () => { followButton?.click(); });
+    expect(mutate).toHaveBeenCalledWith(person.id, expect.any(Object));
   });
 });

@@ -11,6 +11,7 @@ vi.mock("./routes/index", async () => {
   router.patch("/me/profile", (_req, res) => res.json({ saved: true }));
   router.post("/me/profile-image/:kind", (_req, res) => res.json({ uploaded: true }));
   router.post("/stories/media", (_req, res) => res.json({ uploaded: true }));
+  router.get("/discover/search-users", (_req, res) => res.json({ results: [] }));
   return { default: router };
 });
 import app from "./app";
@@ -51,6 +52,18 @@ it("counts each search request once against the general read budget", async () =
   }
 });
 
+
+it("puts public people search on the auth-tier budget (it hits PostgREST and is unauthenticated)", async () => {
+  const statuses: number[] = [];
+  for (let index = 0; index < 21; index += 1) {
+    const response = await fetch(`${base}/api/discover/search-users?q=ab`, {
+      headers: { "x-forwarded-for": "203.0.113.20" },
+    });
+    statuses.push(response.status);
+  }
+  expect(statuses.slice(0, 20).every((status) => status === 200)).toBe(true);
+  expect(statuses[20]).toBe(429);
+});
 
 it("applies the stricter auth budget to post writes", async () => {
   const statuses: number[] = [];
