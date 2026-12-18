@@ -1,39 +1,11 @@
 import { idb } from "./db";
 
 /**
- * Object stores that hold user-generated content. "Refresh local data" clears
- * these so the app re-seeds fresh starter content on next load.
- *
- * We deliberately exclude "profile" and "settings" so a refresh does not wipe
- * the signed-in/guest profile or the user's appearance and privacy choices.
+ * Refresh only local records explicitly owned by the active account.
+ * Other accounts, unowned legacy records, profile/settings preferences and
+ * cloud data are retained. The database operation is transactional.
  */
-const REFRESHABLE_STORES = [
-  "brains",
-  "nodes",
-  "posts",
-  "topics",
-  "brain_dna",
-  "messages",
-  "conversations",
-  "notifications",
-  "comments",
-  "communities",
-  "missions",
-  "milestones",
-  "reputation",
-  "xp_events",
-  "checkins",
-  "pathways",
-  "books",
-  "analytics_events",
-] as const;
-
-/**
- * Clears refreshable local data and reloads the app so seeding hooks run
- * again. Guarded by <AdminGateDialog /> which requires the phrase "im admin".
- */
-export async function refreshLocalData(): Promise<void> {
-  const existing = await idb.storeNames();
-  const stores = REFRESHABLE_STORES.filter((name) => existing.includes(name));
-  await idb.clearAll(stores);
+export async function refreshLocalData(ownerId: string): Promise<Record<string, number>> {
+  if (!ownerId) throw new Error("An active account owner is required.");
+  return idb.clearOwnedLocalData(ownerId);
 }

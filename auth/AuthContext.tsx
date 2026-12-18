@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useRef, useState, ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, ReactNode } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
 import { UserProfile } from "@/lib/types";
 import { AppUser, isGuestUser } from "@/lib/user-data";
 import { idb } from "@/lib/db";
@@ -104,6 +105,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   });
   const { toast } = useToast();
 
+  // Purge cached results across account transitions; safe when no QueryClientProvider exists.
+  const queryClient = useContext(QueryClientContext);
+  const purgeQueryCache = useCallback(() => {
+    try { queryClient?.clear(); }
+    catch { /* cache teardown must never block authentication */ }
+  }, [queryClient]);
+
   const finishOnboarding = () => {
     try { localStorage.setItem(ONBOARDED_KEY, "1"); } catch { /* storage is optional */ }
     setShowOnboarding(false);
@@ -149,6 +157,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const applySession = async (session: SupabaseAuthSession | null) => {
       if (!mounted || guestOverrideRef.current) return;
       const generation = ++authGenerationRef.current;
+      const previousUserId = currentUserIdRef.current;
+      const nextUserId = session?.user.id ?? null;
+      if (previousUserId !== nextUserId) purgeQueryCache();
       if (!session) {
         currentUserIdRef.current = null;
         if (guestId) {
@@ -243,7 +254,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       authGenerationRef.current += 1;
       unsubscribe();
     };
-  }, [toast]);
+  }, [toast, purgeQueryCache]);
 
   const signIn = async () => {
     if (!supabaseAuth.isConfigured()) {
@@ -319,6 +330,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Switching to guest clears only this browser's cached Supabase session;
     // it does not call the global logout endpoint or revoke other devices.
     supabaseAuth.clearLocalSession();
+    purgeQueryCache();
     const generation = ++authGenerationRef.current;
     const guestId = `guest-${crypto.randomUUID().substring(0, 8)}`;
     try { localStorage.setItem(GUEST_STORAGE_KEY, guestId); } catch { /* best-effort */ }
@@ -341,6 +353,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     guestSessionActiveRef.current = false;
     try { localStorage.removeItem(GUEST_STORAGE_KEY); } catch { /* best-effort */ }
     if (user && isGuestUser(user)) {
+      purgeQueryCache();
+      currentUserIdRef.current = null;
       setUser(null);
       setProfile(null);
       setLoading(false);
@@ -348,6 +362,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     try {
       await supabaseAuth.signOut();
+      purgeQueryCache();
+      currentUserIdRef.current = null;
       setUser(null);
       setProfile(null);
       setPasswordRecoveryRequired(false);

@@ -120,14 +120,27 @@ export function SettingsPage() {
   }, [profile, user?.displayName, privacySettingsId]);
 
   const handleRefreshData = async () => {
+    // This is an account-scoped refresh, not a device-wide browser wipe.
+    const ownerId = user?.uid ?? user?.id;
+    if (!ownerId) {
+      setIsRefreshOpen(false);
+      toast({
+        title: "Sign in first",
+        description: "Account-scoped clearing requires an active account.",
+        variant: "destructive",
+      });
+      return;
+    }
     setIsRefreshing(true);
     try {
-      await refreshLocalData();
+      const removed = await refreshLocalData(ownerId);
+      const count = Object.values(removed).reduce((sum, value) => sum + value, 0);
       toast({
         title: "Data refreshed",
-        description: "Local content has been reset. Reloading…",
+        description: count
+          ? count + " account-owned local records were cleared. Other accounts were preserved. Reloading…"
+          : "No account-owned local records were found. Other accounts were preserved. Reloading…",
       });
-      // Reload after a brief beat so the toast is visible and seeding re-runs.
       window.setTimeout(() => window.location.reload(), 600);
     } catch (error) {
       console.error("Failed to refresh local data", error);
@@ -603,7 +616,7 @@ export function SettingsPage() {
           if (!isRefreshing) setIsRefreshOpen(open);
         }}
         title="Refresh local data"
-        description="This clears locally stored brains, posts, missions, messages and other content, then reloads the app with fresh starter data. Your profile, appearance and privacy settings are kept. This cannot be undone."
+        description="This clears only local records explicitly owned by the active account. Other accounts on this browser and unowned legacy records are preserved. Cloud data, profile, appearance and privacy settings are not affected."
         confirmLabel="Refresh data & reload"
         busy={isRefreshing}
         onConfirm={handleRefreshData}
