@@ -114,6 +114,11 @@ test.describe("Create experience", () => {
     const composer = page.getByPlaceholder("What are you thinking about, learning, working on, or trying to solve?");
     await expect(composer).toBeVisible();
     await composer.fill(content);
+    // Publishing requires an explicit audience confirmation.
+    page.once("dialog", async (dialog) => {
+      expect(dialog.type()).toBe("confirm");
+      await dialog.accept();
+    });
     await page.getByRole("button", { name: "Post", exact: true }).last().click();
 
     await expect(page.getByText(content, { exact: true })).toBeVisible({ timeout: 15_000 });
