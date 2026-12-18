@@ -29,6 +29,16 @@ export function SearchPage() {
     try { return new URLSearchParams(search).get("q") ?? ""; }
     catch { return ""; }
   }, [search]);
+  // `?tab=people` (used by the Discover rail's "Find people" action) opens the
+  // matching tab on arrival. Unknown values fall back to `all`.
+  const routeTab = useMemo(() => {
+    try {
+      const value = new URLSearchParams(search).get("tab");
+      return value === "people" || value === "brains" || value === "circles" || value === "posts" || value === "skills"
+        ? value
+        : null;
+    } catch { return null; }
+  }, [search]);
   // Draft values are scoped to the current URL. Navigation to a new query
   // becomes authoritative without a synchronous state update in an effect.
   const [queryDraft, setQueryDraft] = useState<{ search: string; value: string } | null>(null);
@@ -45,7 +55,14 @@ export function SearchPage() {
     }
     return [];
   });
-  const [activeTab, setActiveTab] = useState("all");
+  const [activeTab, setActiveTab] = useState(routeTab ?? "all");
+  // A navigation that changes `?tab=` becomes authoritative for the tab.
+  const [tabDraft, setTabDraft] = useState<{ tab: string | null; value: string } | null>(null);
+  const activeSearchTab = tabDraft?.tab === routeTab ? tabDraft.value : (routeTab ?? activeTab);
+  const selectTab = (value: string) => {
+    setTabDraft({ tab: routeTab, value });
+    setActiveTab(value);
+  };
   const inputRef = useRef<HTMLInputElement>(null);
   const [, setLocation] = useLocation();
   const { toast } = useToast();
@@ -184,7 +201,12 @@ export function SearchPage() {
 
 
 
-  const totalResults = matchingCircles.length + matchingBrains.length + matchingPosts.length + (userSearch.data?.length ?? 0);
+  // People results come from the server directory (`/discover/search-users`),
+  // which only returns accounts that opted into discoverability. The hook may
+  // be stubbed to `{}` in tests, so read the array defensively.
+  const matchingPeople = Array.isArray(userSearch.data) ? userSearch.data : [];
+  const peopleQueryReady = query.trim().length >= 3;
+  const totalResults = matchingCircles.length + matchingBrains.length + matchingPosts.length + matchingPeople.length;
   const isLoading = circlesLoading || userSearch.isLoading;
 
   return (
@@ -268,7 +290,7 @@ export function SearchPage() {
           </ScrollArea>
         </div>
       ) : (
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="mt-2">
+        <Tabs value={activeSearchTab} onValueChange={selectTab} className="mt-2">
           <TabsList aria-label="Search result type" className="w-full justify-start border-b border-border/40 rounded-none bg-transparent h-12 p-0 overflow-x-auto flex-nowrap scrollbar-none">
             <TabsTrigger value="all" className="rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold data-[state=active]:border-b-[3px] data-[state=active]:border-primary h-full px-5 text-sm text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
               All ({totalResults})
@@ -282,22 +304,29 @@ export function SearchPage() {
             <TabsTrigger value="posts" className="rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold data-[state=active]:border-b-[3px] data-[state=active]:border-primary h-full px-5 text-sm text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
               Posts ({matchingPosts.length})
             </TabsTrigger>
+            <TabsTrigger value="people" className="rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold data-[state=active]:border-b-[3px] data-[state=active]:border-primary h-full px-5 text-sm text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
+              People ({userSearch.data?.length ?? 0})
+            </TabsTrigger>
             {/* Part 2 Task 6: Skills tab — searches the skill store (local IDB + server API) */}
             <TabsTrigger value="skills" className="rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold data-[state=active]:border-b-[3px] data-[state=active]:border-primary h-full px-5 text-sm text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
               Skills (paused)
             </TabsTrigger>
           </TabsList>
 
-          {totalResults === 0 && !isLoading ? (
-            <div className="py-16 text-center">
-              <SearchIcon className="w-12 h-12 mx-auto text-muted-foreground mb-4 opacity-30" />
-              <h3 className="text-lg font-bold mb-1">No results found for "{query}"</h3>
-              <p className="text-sm text-muted-foreground">Try searching with a different term or keyword.</p>
-            </div>
-          ) : (
-            <div className="py-4 space-y-6">
+          <div className="py-4 space-y-6">
               {/* TOP / ALL VIEW */}
               <TabsContent value="all" className="space-y-6 mt-0">
+                {/* The universal empty state lives INSIDE the All panel so the
+                    other tabs keep their own guidance (e.g. the People tab's
+                    3-character hint and people-search outage notice). Hiding
+                    every panel on zero results made those messages unreachable. */}
+                {totalResults === 0 && !isLoading && (
+                  <div className="py-16 text-center">
+                    <SearchIcon className="w-12 h-12 mx-auto text-muted-foreground mb-4 opacity-30" />
+                    <h3 className="text-lg font-bold mb-1">No results found for "{query}"</h3>
+                    <p className="text-sm text-muted-foreground">Try searching with a different term or keyword.</p>
+                  </div>
+                )}
                 {/* Matching Brains Section */}
                 {matchingBrains.length > 0 && (
                   <div className="space-y-3">
@@ -306,7 +335,7 @@ export function SearchPage() {
                         <BrainCircuit className="w-3.5 h-3.5 text-primary" /> Brains ({matchingBrains.length})
                       </h3>
                       {matchingBrains.length > 3 && (
-                        <Button variant="link" size="sm" onClick={() => setActiveTab("brains")} className="text-xs text-primary p-0 h-auto">
+                        <Button variant="link" size="sm" onClick={() => selectTab("brains")} className="text-xs text-primary p-0 h-auto">
                           View all
                         </Button>
                       )}
@@ -370,7 +399,7 @@ export function SearchPage() {
                       <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
                         <Users className="w-3.5 h-3.5 text-primary" /> Circles ({matchingCircles.length})
                       </h3>
-                      <Button variant="link" size="sm" onClick={() => setActiveTab("circles")} className="text-xs text-primary p-0 h-auto">
+                      <Button variant="link" size="sm" onClick={() => selectTab("circles")} className="text-xs text-primary p-0 h-auto">
                         View all
                       </Button>
                     </div>
@@ -397,7 +426,7 @@ export function SearchPage() {
                         <MessageSquare className="w-3.5 h-3.5 text-primary" /> Posts ({matchingPosts.length})
                       </h3>
                       {matchingPosts.length > 3 && (
-                        <Button variant="link" size="sm" onClick={() => setActiveTab("posts")} className="text-xs text-primary p-0 h-auto">
+                        <Button variant="link" size="sm" onClick={() => selectTab("posts")} className="text-xs text-primary p-0 h-auto">
                           View all
                         </Button>
                       )}
@@ -425,6 +454,38 @@ export function SearchPage() {
                           <div className="flex items-center gap-3 text-xs text-muted-foreground pt-1">
                             <span>💬 {post.commentCount || 0}</span>
                             {post.type && <span className="uppercase text-[10px] bg-muted px-1.5 py-0.5 rounded font-mono">{post.type}</span>}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Matching People Section — only when a search has run */}
+                {matchingPeople.length > 0 && (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+                        <Users className="w-3.5 h-3.5 text-primary" /> People ({matchingPeople.length})
+                      </h3>
+                      {matchingPeople.length > 4 && (
+                        <Button variant="link" size="sm" onClick={() => selectTab("people")} className="text-xs text-primary p-0 h-auto">
+                          View all
+                        </Button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {matchingPeople.slice(0, 4).map((person) => (
+                        <div key={person.id} className="flex items-center gap-3 p-3 rounded-2xl bg-card/40 border border-border/40">
+                          <Avatar className="w-9 h-9">
+                            <AvatarImage src={person.avatarUrl ?? undefined} alt={person.displayName} />
+                            <AvatarFallback className="text-xs bg-primary/10 text-primary font-bold">
+                              {(person.displayName || "?").slice(0, 2).toUpperCase()}
+                            </AvatarFallback>
+                          </Avatar>
+                          <div className="min-w-0 flex-1">
+                            <h4 className="text-sm font-bold text-foreground truncate">{person.displayName}</h4>
+                            <p className="text-xs text-muted-foreground truncate">@{person.username}</p>
                           </div>
                         </div>
                       ))}
@@ -544,43 +605,58 @@ export function SearchPage() {
 
               {/* PEOPLE TAB */}
               <TabsContent value="people" className="space-y-3 mt-0">
-                {/* Phase 4 — server-side user search (3+ chars) */}
-                {query.trim().length >= 3 && userSearch.data && userSearch.data.length > 0 && (
+                {/* Server-side people directory (3+ chars). Only accounts that
+                    opted into discoverability are returned; the Follow action
+                    itself stays paused until the Following release gates open. */}
+                {!peopleQueryReady ? (
+                  <p role="status" className="py-8 text-center text-sm text-muted-foreground">
+                    Type at least 3 characters to search people.
+                  </p>
+                ) : matchingPeople.length > 0 ? (
                   <div className="mb-3">
                     <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">
-                      Users ({userSearch.data.length})
+                      People ({matchingPeople.length})
                     </h4>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {userSearch.data.map((user) => (
-                        <div key={user.id} className="flex items-center justify-between p-4 rounded-2xl bg-card/40 border border-border/40 hover:border-border/80 hover:bg-muted/20 transition-all">
+                      {matchingPeople.map((person) => (
+                        <div key={person.id} className="flex items-center justify-between p-4 rounded-2xl bg-card/40 border border-border/40 hover:border-border/80 hover:bg-muted/20 transition-all">
                           <div className="flex items-center gap-3 min-w-0 flex-1">
                             <Avatar className="w-10 h-10">
-                              <AvatarImage src={user.avatarUrl ?? undefined} alt={user.displayName} />
+                              <AvatarImage src={person.avatarUrl ?? undefined} alt={person.displayName} />
                               <AvatarFallback className="text-sm bg-primary/10 text-primary font-bold">
-                                {(user.displayName || "?").slice(0, 2).toUpperCase()}
+                                {(person.displayName || "?").slice(0, 2).toUpperCase()}
                               </AvatarFallback>
                             </Avatar>
                             <div className="truncate">
-                              <h4 className="text-sm font-bold text-foreground truncate">{user.displayName}</h4>
-                              <p className="text-xs text-muted-foreground truncate">@{user.username}</p>
-                              <p className="text-[11px] text-muted-foreground">Public profile details are not available in this version.</p>
+                              <h4 className="text-sm font-bold text-foreground truncate">{person.displayName}</h4>
+                              <p className="text-xs text-muted-foreground truncate">@{person.username}</p>
+                              <p className="text-[11px] text-muted-foreground">
+                                {person.followerCount === 1 ? "1 follower" : `${person.followerCount} followers`}
+                              </p>
                             </div>
                           </div>
-                          <Button size="sm" variant="outline" className="h-8 text-xs rounded-full border-border/60 ml-2" disabled title="Following is temporarily unavailable">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-8 text-xs rounded-full border-border/60 ml-2"
+                            disabled
+                            title="Following is paused until its release gates open"
+                          >
                             Follow paused
                           </Button>
                         </div>
                       ))}
                     </div>
                   </div>
-                )}
-                {query.trim().length >= 3 && userSearch.data && userSearch.data.length === 0 && !userSearch.isLoading && (
+                ) : userSearch.isError ? (
+                  <p role="status" className="py-8 text-center text-sm text-destructive">
+                    People search is temporarily unavailable. Check your connection and try again.
+                  </p>
+                ) : !userSearch.isLoading ? (
                   <div className="text-center py-8 text-sm text-muted-foreground">
-                    No users found matching "{query}". Try a different search term.
+                    No people found matching "{query}". Only accounts that opted into discoverability appear here.
                   </div>
-                )}
-
-
+                ) : null}
               </TabsContent>
 
               <TabsContent value="skills" className="space-y-3 mt-0">
@@ -589,7 +665,6 @@ export function SearchPage() {
                 </p>
               </TabsContent>
             </div>
-          )}
         </Tabs>
       )}
 

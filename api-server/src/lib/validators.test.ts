@@ -1,33 +1,48 @@
 import { describe, expect, it } from "vitest";
-import { quotePostgRESTFilterValue } from "./validators";
+import { cleanPostgRESTEqualityValue, escapePostgRESTLikePattern } from "./validators";
 
-describe("quotePostgRESTFilterValue", () => {
-  it("wraps a plain value in double quotes", () => {
-    expect(quotePostgRESTFilterValue("React")).toBe('"React"');
+describe("escapePostgRESTLikePattern", () => {
+  it("leaves ordinary text unchanged", () => {
+    expect(escapePostgRESTLikePattern("React")).toBe("React");
+    expect(escapePostgRESTLikePattern("Backend Engineer")).toBe("Backend Engineer");
   });
 
-  it("keeps PostgREST reserved characters inside one quoted operand", () => {
-    // Per the PostgREST URL grammar, `,` `.` `:` `*` `(` `)` must be wrapped
-    // in double quotes or they are interpreted as filter syntax.
-    for (const value of ["a,b", "a.b", "a:b", "a*", "a(b)", "x.eq.1,y.eq.2", "not.and(a.eq.1)"]) {
-      const quoted = quotePostgRESTFilterValue(value);
-      expect(quoted.startsWith('"')).toBe(true);
-      expect(quoted.endsWith('"')).toBe(true);
-      // The only unescaped quotes are the outer pair — nothing can break out.
-      expect(quoted.slice(1, -1).replace(/\\\\/g, "").replace(/\\"/g, "")).not.toContain('"');
+  it("escapes SQL LIKE wildcards so they match literally", () => {
+    // `_` matches any single character and `%` matches any sequence unless
+    // escaped; both are legitimate characters a user may search for.
+    expect(escapePostgRESTLikePattern("u_")).toBe("u\\_");
+    expect(escapePostgRESTLikePattern("100%")).toBe("100\\%");
+    expect(escapePostgRESTLikePattern("a\\b")).toBe("a\\\\b");
+  });
+
+  it("escapes PostgREST's `*` placeholder, which it translates to `%`", () => {
+    // PostgREST maps `*` to `%` before SQL. An escaped `\*` becomes `\%`,
+    // which SQL LIKE treats as a literal percent sign.
+    expect(escapePostgRESTLikePattern("*")).toBe("\\*");
+    expect(escapePostgRESTLikePattern("a*b")).toBe("a\\*b");
+  });
+
+  it("keeps PostgREST filter-tree punctuation inside the value", () => {
+    // Top-level simple-operator operands are sent as one bound parameter by
+    // URLSearchParams; an escape never removes a character, so the user's
+    // text round-trips literally.
+    for (const value of ["a,b", "a.b", "not.and(x.eq.1)", "a:b", "a(b)", "x,y,z"]) {
+      expect(escapePostgRESTLikePattern(value)).toBe(value);
     }
   });
+});
 
-  it("escapes embedded double quotes and backslashes", () => {
-    expect(quotePostgRESTFilterValue('say "hi"')).toBe('"say \\"hi\\""');
-    expect(quotePostgRESTFilterValue("back\\slash")).toBe('"back\\\\slash"');
+describe("cleanPostgRESTEqualityValue", () => {
+  it("trims surrounding whitespace and removes control characters", () => {
+    expect(cleanPostgRESTEqualityValue("  React  ")).toBe("React");
+    expect(cleanPostgRESTEqualityValue("A\u0000B\nC")).toBe("ABC");
   });
 
-  it("never leaves an unescaped closing quote inside the value", () => {
-    const quoted = quotePostgRESTFilterValue('a"b,c');
-    expect(quoted).toBe('"a\\"b,c"');
-    // Removing escaped sequences leaves no stray quote before the final one.
-    const inner = quoted.slice(1, -1);
-    expect(inner.replace(/\\./g, "")).not.toContain('"');
+  it("does not add quoting (top-level eq operands are verbatim)", () => {
+    // Wrapping in `"…"` would make `eq."X"` compare against literal quotes:
+    // PostgREST's parser does not unquote simple-operator operands
+    // (pSingleVal = many anyChar; PostgREST issue #1943 is still open).
+    expect(cleanPostgRESTEqualityValue("AUTOMOTIVE")).toBe("AUTOMOTIVE");
+    expect(cleanPostgRESTEqualityValue("A,B")).toBe("A,B");
   });
 });

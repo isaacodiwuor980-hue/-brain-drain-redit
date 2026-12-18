@@ -86,8 +86,17 @@ export function ProfilePage() {
   const handleAction = (actionName: string) => {
     // Route actions to real behavior where possible.
     if (actionName === "Follow User" || actionName === "Following List" || actionName === "Followers List") {
-      toast({ title: actionName, description: "This feature needs a backend user system to follow real users. For now, explore the Community page to connect." });
-      setLocation("/community");
+      // Following writes are still gated, but people discovery IS available:
+      // the People tab in Discover queries the discoverability-filtered
+      // directory. Send users there instead of a dead-end toast about a
+      // "backend user system" that does not describe the current app.
+      toast({
+        title: "People discovery",
+        description: actionName === "Follow User"
+          ? "Other accounts are not viewable here yet. Find people in Discover; the Follow action stays paused until its release gates open."
+          : "Open Discover → People to search accounts that opted into people search.",
+      });
+      setLocation("/search?tab=people");
       return;
     }
     if (actionName === "Invite Others") {
@@ -276,9 +285,21 @@ export function ProfilePage() {
             </div>
           )}
 
-          <p className="text-xs text-muted-foreground pt-1" role="status">
-            Follower and following counts are unavailable until the server profile directory is enabled.
-          </p>
+          {/* Counts come from profiles.follower_count / following_count, which
+              the user_follows trigger keeps in sync with the UUID-native graph
+              (20261217090000_user_follows_count_sync_v1). A guest profile has no
+              server counts, so say so instead of showing a fabricated 0. */}
+          {isGuestUser(user) ? (
+            <p className="text-xs text-muted-foreground pt-1" role="status">
+              Follower and following counts are only available for a signed-in account.
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground pt-1" role="status">
+              {currentProfile.followerCount === 1 ? "1 follower" : `${currentProfile.followerCount} followers`}
+              {" · "}
+              {currentProfile.followingCount === 1 ? "1 following" : `${currentProfile.followingCount} following`}
+            </p>
+          )}
                     <div className="flex flex-wrap gap-2 pt-1 items-center">
             {isCurrentUser ? (
               <>

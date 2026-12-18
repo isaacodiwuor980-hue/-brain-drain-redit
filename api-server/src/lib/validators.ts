@@ -37,23 +37,39 @@ export function validateSlug(raw: unknown, maxLen = 120): string | null {
 export const INVALID_ID_BODY = { error: "Invalid id" } as const;
 
 /**
- * Quote a user-supplied value for embedding inside a PostgREST filter operand
- * (`eq.`, `ilike.`, `fts.`, …).
+ * Escape a user-supplied term so it matches literally inside a PostgREST
+ * `ilike.`/`like.` operand.
  *
- * PostgREST filter values are structural, not opaque strings: its URL grammar
- * reserves `,` `.` `:` `*` `(` `)` (and `"`/`\` inside quoted values) and
- * documents that a value containing any of them "will have to be surrounded in
- * percent encoded double quotes `%22` for correct processing"
- * (https://docs.postgrest.org/en/latest/references/api/url_grammar.html).
- * `URLSearchParams` percent-encodes the string we pass, so returning literal
- * double quotes here produces the `%22` form the docs require; a `"` or `\` in
- * the value is backslash-escaped inside the quotes as documented.
+ * PostgREST translates every `*` in a `like`/`ilike` operand to the SQL `%`
+ * wildcard and passes the rest through as a bound parameter (its parser reads
+ * simple-operator operands verbatim: `pSingleVal = many anyChar`, and does NOT
+ * strip surrounding double quotes — see PostgREST issue #1943, still open).
+ * Wrapping the value in `"…"` is therefore only correct inside `in.(…)` lists
+ * and `and(...)`/`or(...)` trees; at the top level it changes the value and
+ * makes `eq."x"` / `ilike."x"` match literal quote characters.
  *
- * This keeps the whole value as one literal operand instead of letting a
- * comma, paren or dot from user input alter the filter tree. Values already
- * constrained to UUIDs/slugs do not need it — they cannot contain reserved
- * characters.
+ * SQL `LIKE` treats `%` and `_` as wildcards and uses `\` as the default escape
+ * character, so all three (`\`, `%`, `_`) plus PostgREST's `*` mapping must be
+ * backslash-escaped for a literal match. Without this, searching `u_` matched
+ * `u1x`, `u_a`, … and searching `100%` matched everything starting with `100`.
+ *
+ * Filter-tree injection is prevented by construction: the operator prefix is a
+ * server-owned constant and `URLSearchParams` percent-encodes `&`, `=`, `,`
+ * and `.` in the value, so input can never reach a filter key or another
+ * query parameter.
  */
-export function quotePostgRESTFilterValue(value: string): string {
-  return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+export function escapePostgRESTLikePattern(value: string): string {
+  return value.replace(/[\\%_*]/g, (match) => `\\${match}`);
+}
+
+/**
+ * Strip characters that carry no meaning in an equality operand and could only
+ * confuse logs or operators: control characters (including NUL/newlines) and
+ * leading/trailing whitespace. Top-level `eq.` operands are otherwise passed
+ * verbatim as a bound SQL parameter, so no quoting or grammar escaping is
+ * needed (and quoting would break equality — see escapePostgRESTLikePattern).
+ */
+export function cleanPostgRESTEqualityValue(value: string): string {
+  // eslint-disable-next-line no-control-regex
+  return value.replace(/[\u0000-\u001f\u007f]/g, "").trim();
 }

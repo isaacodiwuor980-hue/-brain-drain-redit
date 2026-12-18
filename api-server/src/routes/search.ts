@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { z } from "zod";
 import { supabase } from "../lib/supabase";
 import { logger } from "../lib/logger";
-import { quotePostgRESTFilterValue } from "../lib/validators";
+import { cleanPostgRESTEqualityValue } from "../lib/validators";
 import type { SkillRow } from "./skills";
 
 const router: IRouter = Router();
@@ -58,15 +58,18 @@ router.get("/v1/search/skills", async (req, res) => {
     // These narrow the candidate set before the ranked layers run.
     // This route is public and the service-role client bypasses RLS.
     // Never request unpublished skills from the database.
-    // F4: every user-supplied value is quoted per the PostgREST URL grammar
-    // (reserved characters must be wrapped in double quotes). Unquoted input
-    // could splice `,`, `.`, `:`, `*`, `(` or `)` into the filter tree.
+    // F4: top-level `eq.` operands are passed verbatim as bound SQL parameters
+    // by PostgREST (its parser does NOT strip surrounding quotes outside
+    // `in.(…)`/`and`/`or` trees — issue #1943), so quoting would match literal
+    // quote characters. Injection is prevented by construction: the operator
+    // prefix is a server constant, values are length-capped by the Zod schema,
+    // and URLSearchParams percent-encodes `&`, `=`, `,` and `.`.
     const filters: Record<string, string> = { status: "eq.published" };
-    if (domain) filters.domain = `eq.${quotePostgRESTFilterValue(domain.toUpperCase())}`;
-    if (make) filters.make = `eq.${quotePostgRESTFilterValue(make.toUpperCase())}`;
-    if (model) filters.model = `eq.${quotePostgRESTFilterValue(model.toUpperCase())}`;
+    if (domain) filters.domain = `eq.${cleanPostgRESTEqualityValue(domain.toUpperCase())}`;
+    if (make) filters.make = `eq.${cleanPostgRESTEqualityValue(make.toUpperCase())}`;
+    if (model) filters.model = `eq.${cleanPostgRESTEqualityValue(model.toUpperCase())}`;
     if (year) filters.year = `eq.${year}`;
-    if (part) filters.part = `eq.${quotePostgRESTFilterValue(part.toUpperCase())}`;
+    if (part) filters.part = `eq.${cleanPostgRESTEqualityValue(part.toUpperCase())}`;
 
     // ── Layer 2: Keyword search (Postgres FTS / ts_rank) ──────────────
     // B-5 fix: previously this block built a `supabase.get(...)` Promise and
@@ -81,9 +84,12 @@ router.get("/v1/search/skills", async (req, res) => {
       // FTS on title — this is the BM25-style keyword layer.
       // F4: `plfts` (plainto_tsquery) treats raw user text as plain terms
       // rather than to_tsquery syntax (`&`, `|`, `!`, `(`, `)`, `:` would
-      // otherwise be interpreted and a stray operator is a 502), and the
-      // operand is quoted for the PostgREST grammar.
-      queryFilters.title = `plfts.${quotePostgRESTFilterValue(q)}`;
+      // otherwise be interpreted and a stray operator is a 502). The operand
+      // is NOT double-quoted: PostgREST passes simple-operator operands
+      // verbatim (issue #1943), so embedded quotes would become literal
+      // search characters; verified against PostgreSQL that plainto_tsquery
+      // parses only `&`/`|`-style syntax, so there is no filter-tree escape.
+      queryFilters.title = `plfts.${q}`;
     }
     const queryOptions: {
       select: string;
