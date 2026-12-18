@@ -344,6 +344,7 @@ export const supabaseAuth = {
 
   async initialize(): Promise<SupabaseAuthSession | null> {
     if (initialization) return initialization;
+    const startingGeneration = sessionGeneration;
     initialization = (async () => {
       if (!configured()) {
         initialized = true;
@@ -353,7 +354,18 @@ export const supabaseAuth = {
       let session = currentSession || readStoredSession();
       try {
         const callback = await handleAuthCallback();
-        if (callback.session) {
+
+        // A local guest choice, sign-out, or newer sign-in can replace the
+        // identity while the callback request is in flight. Never persist the
+        // callback's late response over a newer session generation.
+        if (sessionGeneration !== startingGeneration) {
+          session = currentSession || readStoredSession();
+          if (!session) {
+            initialized = true;
+            emit("INITIAL_SESSION", null);
+            return null;
+          }
+        } else if (callback.session) {
           session = callback.session;
           persist(session);
           if (callback.event === "PASSWORD_RECOVERY") emit("PASSWORD_RECOVERY", session);
@@ -362,8 +374,10 @@ export const supabaseAuth = {
         console.error("Supabase Auth callback failed", error);
         throw error;
       }
+
       if (session) {
         currentSession = session;
+        const validationGeneration = sessionGeneration;
         const now = Math.floor(Date.now() / 1000);
         if (session.expires_at <= now + REFRESH_SKEW_SECONDS) {
           session = await refreshSession();
@@ -371,16 +385,33 @@ export const supabaseAuth = {
           // Validate persisted sessions with Auth before trusting their user data.
           try {
             const user = await request<SupabaseAuthUser>("user", { method: "GET" }, session.access_token);
-            if (user.id !== session.user.id) throw new Error("Supabase session identity changed.");
-            session = { ...session, user };
-            currentSession = session;
-            try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(session)); } catch { /* no storage */ }
+
+            // An explicit local session clear while /user was in flight wins.
+            // Do not re-persist the credential returned by the stale request.
+            if (sessionGeneration !== validationGeneration) {
+              session = currentSession || readStoredSession();
+              if (!session) {
+                initialized = true;
+                emit("INITIAL_SESSION", null);
+                return null;
+              }
+            } else {
+              if (user.id !== session.user.id) throw new Error("Supabase session identity changed.");
+              session = { ...session, user };
+              currentSession = session;
+              try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(session)); } catch { /* no storage */ }
+            }
           } catch (error) {
             const status = (error as { status?: number })?.status;
             if (status === 401 || status === 403) session = await refreshSession();
             else throw error;
           }
         }
+      }
+
+      // A refresh may also have completed after this initialization started.
+      if (sessionGeneration !== startingGeneration && !session) {
+        session = currentSession || readStoredSession();
       }
       initialized = true;
       emit("INITIAL_SESSION", session);
