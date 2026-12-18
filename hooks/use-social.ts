@@ -89,10 +89,43 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
     queryFn: async ({ pageParam, signal }) => {
       const cursor = pageParam as FeedCursor | null;
 
-      // apiEnabled: empty base URL means SAME-ORIGIN (production serves /api
-      // from this host) — see lib/env.ts. Local-only builds set VITE_LOCAL_ONLY=1.
-      if (!env.apiEnabled) {
-        return { posts: [], hasMore: false, ranking: "chronological" as const };
+      // When shared posting is disabled (or this is an explicit local-only
+      // build), show only this owner's posts that were explicitly marked as
+      // device-only. Never surface unowned legacy rows or another account's
+      // cached data, and never pretend a local draft is a shared feed result.
+      if (!env.apiEnabled || !env.features.sharedPosts) {
+        if (mode === "following" || !ownerId) {
+          return { posts: [], hasMore: false, ranking: "chronological" as const };
+        }
+        const stored = await idb.getAll<Post>("posts");
+        const ownedLocalPosts = stored
+          .filter((post) =>
+            post.localOwnerId === ownerId &&
+            post.localOnly === true &&
+            typeof post.id === "string" &&
+            /^[A-Za-z0-9_-]{1,120}$/.test(post.id) &&
+            typeof post.content === "string" &&
+            Number.isFinite(post.createdAt),
+          )
+          .sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id));
+        const cursorIndex = cursor
+          ? ownedLocalPosts.findIndex((post) =>
+              post.id === cursor.id && new Date(post.createdAt).toISOString() === cursor.createdAt,
+            )
+          : -1;
+        const startIndex = cursor ? (cursorIndex >= 0 ? cursorIndex + 1 : ownedLocalPosts.length) : 0;
+        const pagePosts = ownedLocalPosts.slice(startIndex, startIndex + PAGE_SIZE)
+          .map((post) => ({ ...post, localOnly: true }));
+        const lastPost = pagePosts[pagePosts.length - 1];
+        const hasMore = startIndex + pagePosts.length < ownedLocalPosts.length;
+        return {
+          posts: pagePosts,
+          hasMore,
+          nextCursor: hasMore && lastPost
+            ? { createdAt: new Date(lastPost.createdAt).toISOString(), id: lastPost.id }
+            : null,
+          ranking: "chronological" as const,
+        };
       }
 
       // Reset failure flag at the start of each attempt.
@@ -141,7 +174,8 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
   // Flatten fetched pages into a deduped list; offline visibility is unknown.
   const posts = useMemo(() => {
     const data = query.data;
-    if (!data || onlineStatus === "offline") return [];
+    const localFeedOnly = !env.apiEnabled || !env.features.sharedPosts;
+    if (!data || (onlineStatus === "offline" && !localFeedOnly)) return [];
     const seen = new Set<string>();
     const out: Post[] = [];
     for (const page of data.pages) {
@@ -166,7 +200,10 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
     mutationFn: async (post: Post): Promise<PostPublicationOutcome> => {
       if (!ownerId) throw new Error("Sign in or continue as a guest before creating a local post.");
 
-      const ownedPost = { ...post, localOwnerId: ownerId };
+      // Until the API confirms publication, this record is a device-only draft.
+    // A successful server response flips the marker below; uncertain outcomes
+    // remain local and visible only in the owner's local feed.
+    const ownedPost = { ...post, localOwnerId: ownerId, localOnly: true };
       await idb.putStrict("posts", ownedPost);
       void trackEvent("post_created", {
         postId: post.id,
@@ -246,6 +283,18 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
           const reviewQueued = holdPostForReview(session.uid);
           return { status: "needs-review", postId: post.id, reason: "publication-unconfirmed", reviewQueued };
         }
+        // Preserve any local reactions or edits that occurred while the
+        // request was in flight; only change the local publication marker.
+        try {
+          const latest = await idb.get<Post>("posts", post.id);
+          if (latest?.localOwnerId === ownerId) {
+            await idb.putStrict("posts", { ...latest, localOnly: false });
+          }
+        } catch {
+          // The server response is authoritative. A cache-marker failure must
+          // not turn a confirmed publication into an uncertain send.
+          console.warn("[feed] Could not update the local publication marker.");
+        }
         return { status: "published", postId: post.id };
       } catch (error) {
         const reviewQueued = holdPostForReview(session.uid);
@@ -260,9 +309,10 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
       }
     },
     onSuccess: (outcome) => {
-      // A locally held draft must not be inserted into or used to invalidate
-      // the shared feed as if server publication had succeeded.
-      if (outcome.status === "published") {
+      const localFeedOnly = !env.apiEnabled || !env.features.sharedPosts;
+      // Refresh the owner-scoped local feed when a draft is retained locally;
+      // otherwise only server-confirmed publications may refresh shared posts.
+      if (outcome.status === "published" || (localFeedOnly && outcome.status === "saved-locally")) {
         void queryClient.invalidateQueries({ queryKey: ["posts"] });
       }
     },
