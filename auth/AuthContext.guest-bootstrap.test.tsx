@@ -94,6 +94,11 @@ beforeEach(() => {
   });
   f.initialize.mockResolvedValue(null);
   f.getCurrentSession.mockImplementation(() => f.currentSession);
+  // Match the real clearLocalSession contract: remove only this browser's
+  // in-memory cached session. It does not call the remote global logout API.
+  f.clearLocalSession.mockImplementation(() => {
+    f.currentSession = null;
+  });
   f.getLocalProfile.mockResolvedValue(null);
   f.putLocalProfile.mockResolvedValue(undefined);
 });
