@@ -95,8 +95,13 @@ export function ProfilePage() {
     <div className="max-w-4xl mx-auto border-x border-border/40 min-h-screen bg-background">
       {/* Sticky Profile Back Navigation */}
       <div className="sticky top-0 z-20 bg-background/80 backdrop-blur-xl border-b border-border/40 h-14 px-4 flex items-center gap-6">
-        <button 
-          onClick={() => window.history.back()}
+        <button
+          type="button"
+          aria-label="Go back"
+          onClick={() => {
+            if (window.history.length > 1) window.history.back();
+            else setLocation("/");
+          }}
           className="p-2 rounded-full hover:bg-muted/70 text-foreground transition-all shrink-0 cursor-pointer"
         >
           <ArrowLeft className="w-5 h-5" />
