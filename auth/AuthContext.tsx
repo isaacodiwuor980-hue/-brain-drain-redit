@@ -253,7 +253,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSigningIn(true);
     guestOverrideRef.current = false;
     guestSessionActiveRef.current = false;
-    try { localStorage.removeItem(GUEST_STORAGE_KEY); } catch { /* best-effort */ }
+    // Keep a guest identity recoverable until Supabase confirms sign-in.
+    // applySession() removes the guest key only after a valid session arrives.
     try {
       await supabaseAuth.signInWithGoogle();
     } catch (error) {
