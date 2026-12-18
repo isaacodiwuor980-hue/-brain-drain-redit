@@ -121,7 +121,7 @@ test.describe("Create experience", () => {
     });
     await page.getByRole("button", { name: "Post", exact: true }).last().click();
 
-    await expect(page.getByText("Saved on this device only", { exact: true })).toBeVisible();
+    await expect(page.getByRole("dialog").getByText("Saved on this device only", { exact: true })).toBeVisible();
     // Closing the composer must keep the persisted local post and clearly
     // distinguish it from edits that were never submitted.
     page.once("dialog", async (dialog) => {
