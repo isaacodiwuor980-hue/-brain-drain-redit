@@ -174,6 +174,33 @@ describe("guest bootstrap and Supabase identity isolation", () => {
     }
   });
 
+  it("does not offer guest continuation while an OAuth callback is being processed", async () => {
+    window.history.replaceState({}, "", "/?code=oauth-callback-code");
+    let finishInitialization!: () => void;
+    f.initialize.mockImplementationOnce(() => new Promise((resolve) => {
+      finishInitialization = () => resolve(null);
+    }));
+
+    const { element, root } = await mount();
+    try {
+      expect(element.textContent).toContain("Checking your saved session");
+      const guestButton = [...element.querySelectorAll("button")]
+        .find((button) => button.textContent?.includes("Continue as Guest"));
+      expect(guestButton).toBeUndefined();
+
+      await act(async () => {
+        emit("SIGNED_IN", makeSession(aliceId, "Alice", "alice-token"));
+        finishInitialization();
+        await Promise.resolve();
+      });
+      expect(element.querySelector('[data-testid="active-user"]')?.textContent).toBe(aliceId);
+      expect(f.clearLocalSession).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => root.unmount());
+      element.remove();
+    }
+  });
+
   it("lets a returning user explicitly choose local guest while session validation is pending", async () => {
     let finishInitialization!: () => void;
     const alice = makeSession(aliceId, "Alice", "alice-token");
