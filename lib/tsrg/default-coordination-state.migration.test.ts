@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { readFile } from "node:fs/promises";
 
@@ -8,13 +8,18 @@ const migrationPath = "supabase/migrations/20261216150000_tsrg_default_coordinat
 beforeAll(async () => {
   db = new PGlite();
   await db.exec(
-    "CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;" +
+    "CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;" +
     "CREATE TABLE public.posts (id text PRIMARY KEY);" +
     "INSERT INTO public.posts (id) VALUES ('existing-a'), ('existing-b');",
   );
 }, 30000);
 
 afterAll(async () => { await db?.close(); });
+
+beforeEach(async () => {
+  await db.exec("DROP TABLE IF EXISTS public.post_flag_state CASCADE; DROP TABLE IF EXISTS public.posts CASCADE;");
+  await db.exec("CREATE TABLE public.posts (id text PRIMARY KEY); INSERT INTO public.posts (id) VALUES ($existing-a$), ($existing-b$);");
+});
 
 async function applyMigration() {
   await db.exec(await readFile(migrationPath, "utf8"));
