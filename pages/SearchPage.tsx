@@ -1,4 +1,4 @@
-import { useState, useRef, useMemo } from "react";
+import { useState, useRef, useMemo, useEffect } from "react";
 import { Search as SearchIcon, Clock, X, BrainCircuit, Users, MessageSquare, ArrowRight, Play, Eye } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -6,7 +6,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { trackEvent } from "@/lib/analytics";
 import { collectLocalBrainExport } from "@/lib/brain-local-export";
-import { Brain, Post } from "@/lib/types";
+import { Brain } from "@/lib/types";
 import { useLocation, useSearch } from "wouter";
 import { useToast } from "@/hooks/use-toast";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -17,6 +17,11 @@ import { safeStorage } from "@/lib/safe-storage";
 import { deleteBrainData } from "@/lib/delete-brain";
 import { useAuth } from "@/components/auth/AuthContext";
 import { useCommunities } from "@/hooks/use-communities";
+import { loadLocalSearchRecords, type LocalSearchRecords } from "@/lib/local-search";
+
+const EMPTY_LOCAL_RECORDS: LocalSearchRecords = { brains: [], posts: [] };
+const EMPTY_LOCAL_BRAINS: Brain[] = [];
+const EMPTY_LOCAL_POSTS: LocalSearchRecords["posts"] = [];
 
 export function SearchPage() {
   const search = useSearch();
@@ -48,9 +53,29 @@ export function SearchPage() {
   const ownerId = user?.uid ?? user?.id ?? null;
   const { communities, isLoading: circlesLoading } = useCommunities();
 
-  // Search Results State
-  const [brains, setBrains] = useState<Brain[]>([]);
-  const [posts] = useState<Post[]>([]);
+  // Search only device-local records owned by the active account. Results are
+  // tagged with their owner so a late IndexedDB read cannot leak across users.
+  const [localSearch, setLocalSearch] = useState<{
+    ownerId: string | null;
+    records: LocalSearchRecords;
+    failed: boolean;
+  }>({ ownerId: null, records: EMPTY_LOCAL_RECORDS, failed: false });
+  useEffect(() => {
+    if (!ownerId) return;
+    let cancelled = false;
+    loadLocalSearchRecords(ownerId)
+      .then((records) => {
+        if (!cancelled) setLocalSearch({ ownerId, records, failed: false });
+      })
+      .catch(() => {
+        if (!cancelled) setLocalSearch({ ownerId, records: EMPTY_LOCAL_RECORDS, failed: true });
+      });
+    return () => { cancelled = true; };
+  }, [ownerId]);
+  const localSearchReady = Boolean(ownerId) && localSearch.ownerId === ownerId;
+  const brains = localSearchReady ? localSearch.records.brains : EMPTY_LOCAL_BRAINS;
+  const posts = localSearchReady ? localSearch.records.posts : EMPTY_LOCAL_POSTS;
+  const localSearchFailed = localSearchReady && localSearch.failed;
 
   // Phase 4 — server-side user search (fires when query is 3+ chars).
   const userSearch = useUserSearch(query);
@@ -116,7 +141,9 @@ export function SearchPage() {
   const deleteBrain = async (brainId: string) => {
     if (!ownerId) throw new Error("Sign in or continue as a guest before deleting a Brain.");
     const result = await deleteBrainData(brainId, ownerId);
-    setBrains(prev => prev.filter(b => b.id !== brainId));
+    setLocalSearch(prev => prev.ownerId === ownerId
+      ? { ...prev, records: { ...prev.records, brains: prev.records.brains.filter(b => b.id !== brainId) } }
+      : prev);
     return result;
   };
 
@@ -153,7 +180,7 @@ export function SearchPage() {
 
 
   const totalResults = matchingCircles.length + matchingBrains.length + matchingPosts.length + (userSearch.data?.length ?? 0);
-  const isLoading = circlesLoading || userSearch.isLoading;
+  const isLoading = circlesLoading || userSearch.isLoading || (Boolean(ownerId) && !localSearchReady);
 
   return (
     <div className="max-w-3xl mx-auto p-4 sm:p-6 min-h-screen">
@@ -180,7 +207,10 @@ export function SearchPage() {
         </form>
       </div>
 
-      <p role="status" className="mt-2 text-sm text-muted-foreground">Brain and post search is temporarily unavailable while privacy is reviewed. Skill search is also paused. Existing data is retained.</p>
+      <p role="status" className="mt-2 text-sm text-muted-foreground">Brain and post search is temporarily unavailable for shared content while privacy is reviewed. Your own on-device Brains and posts are searchable below. Skill search is also paused. Existing data is retained.</p>
+      {localSearchFailed && (
+        <p role="status" className="mt-2 text-sm text-destructive">Your on-device Brains and posts could not be read. No search results were hidden or deleted.</p>
+      )}
 
       {!query ? (
         <div className="mt-4">
@@ -253,7 +283,7 @@ export function SearchPage() {
             </TabsTrigger>
           </TabsList>
 
-          {totalResults === 0 && !isLoading ? (
+          {totalResults === 0 && !isLoading && !localSearchFailed ? (
             <div className="py-16 text-center">
               <SearchIcon className="w-12 h-12 mx-auto text-muted-foreground mb-4 opacity-30" />
               <h3 className="text-lg font-bold mb-1">No results found for "{query}"</h3>
