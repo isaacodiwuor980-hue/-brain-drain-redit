@@ -203,9 +203,9 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
       if (!ownerId) throw new Error("Sign in or continue as a guest before creating a local post.");
 
       // Until the API confirms publication, this record is a device-only draft.
-    // A successful server response flips the marker below; uncertain outcomes
-    // remain local and visible only in the owner's local feed.
-    const ownedPost = { ...post, localOwnerId: ownerId, localOnly: true };
+      // A successful server response flips the marker below; uncertain outcomes
+      // remain local and visible only in the owner's local feed.
+      const ownedPost = { ...post, localOwnerId: ownerId, localOnly: true };
       await idb.putStrict("posts", ownedPost);
       void trackEvent("post_created", {
         postId: post.id,
