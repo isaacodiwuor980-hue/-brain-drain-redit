@@ -218,14 +218,21 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
         return { status: "saved-locally", postId: post.id, reason: "unsupported-content", reviewQueued };
       }
 
-      if (!session.token || onlineStatus === "offline" ||
-          (typeof navigator !== "undefined" && navigator.onLine === false)) {
+      if (!session.token) {
+        const reviewQueued = holdPostForReview(session.uid);
+        return { status: "needs-review", postId: post.id, reason: "identity-unavailable", reviewQueued };
+      }
+      if (onlineStatus === "offline" || (typeof navigator !== "undefined" && navigator.onLine === false)) {
         const reviewQueued = holdPostForReview(session.uid);
         return { status: "saved-locally", postId: post.id, reason: "offline", reviewQueued };
       }
 
       const active = await getAuthSession().catch(() => null);
-      if (!maySendPostAs(post.userId, active) || active?.uid !== session.uid) {
+      if (!active) {
+        const reviewQueued = holdPostForReview(session.uid);
+        return { status: "needs-review", postId: post.id, reason: "identity-unavailable", reviewQueued };
+      }
+      if (!maySendPostAs(post.userId, active) || active.uid !== session.uid) {
         return { status: "needs-review", postId: post.id, reason: "identity-changed", reviewQueued: false };
       }
       if (typeof navigator !== "undefined" && navigator.onLine === false) {
