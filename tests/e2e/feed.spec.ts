@@ -92,4 +92,33 @@ test.describe("Create experience", () => {
     await expect(page.getByRole("button", { name: "Create Pin" })).toBeEnabled();
     await expect(page.getByRole("button", { name: "Create Board" })).toBeDisabled();
   });
+
+  test("shows a device-only post to its owner and hides it after an account switch", async ({ page }) => {
+    const content = "Owner-scoped local post regression " + "A7C9";
+    await page.addInitScript(() => {
+      // Seed only once: addInitScript also runs on reload, and this test
+      // deliberately switches to a second guest identity before reloading.
+      if (!localStorage.getItem("brain-builder-guest")) {
+        localStorage.setItem("brain-builder-guest", "guest-e2e-local-post-a");
+      }
+      localStorage.setItem("brain-drain-onboarded", "1");
+    });
+    await page.goto(BASE, { waitUntil: "domcontentloaded" });
+    await continueAsGuestWhenNeeded(page);
+
+    await page.getByRole("button", { name: "Create new post" }).click();
+    await expect(page.getByRole("heading", { name: "Create Experience" })).toBeVisible();
+    await page.getByPlaceholder("What are you thinking about, learning, working on, or trying to solve?").fill(content);
+    await page.getByRole("button", { name: "Post", exact: true }).last().click();
+
+    await expect(page.getByText(content, { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("Device only", { exact: true })).toBeVisible();
+
+    await page.evaluate(() => localStorage.setItem("brain-builder-guest", "guest-e2e-local-post-b"));
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await continueAsGuestWhenNeeded(page);
+
+    await expect(page.getByText(content, { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Device only", { exact: true })).toHaveCount(0);
+  });
 });
