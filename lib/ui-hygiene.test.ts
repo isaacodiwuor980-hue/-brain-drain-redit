@@ -10,7 +10,7 @@ describe("UI safety and accessibility hygiene", () => {
   it("opens external share windows with noopener and noreferrer", () => {
     for (const file of ["RuntimeEngine.tsx", "runtime/BrainChatRuntime.tsx"]) {
       const source = read(file);
-      const calls = [...source.matchAll(/window\.open\\(([^;]*?)\\);/g)].map((match) => match[0]);
+      const calls = source.split("window.open(").slice(1).map((call) => call.slice(0, call.indexOf(");") + 2));
       expect(calls.length, file).toBeGreaterThan(0);
       expect(calls.every((call) => call.includes("noopener,noreferrer")), file).toBe(true);
     }
