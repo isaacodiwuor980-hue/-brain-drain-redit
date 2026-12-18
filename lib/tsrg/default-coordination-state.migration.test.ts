@@ -7,18 +7,15 @@ const migrationPath = "supabase/migrations/20261216150000_tsrg_default_coordinat
 
 beforeAll(async () => {
   db = new PGlite();
-  await db.exec(
-    "CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;" +
-    "CREATE TABLE public.posts (id text PRIMARY KEY);" +
-    "INSERT INTO public.posts (id) VALUES ('existing-a'), ('existing-b');",
-  );
+  await db.exec("CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;");
 }, 30000);
 
 afterAll(async () => { await db?.close(); });
 
 beforeEach(async () => {
   await db.exec("DROP TABLE IF EXISTS public.post_flag_state CASCADE; DROP TABLE IF EXISTS public.posts CASCADE;");
-  await db.exec("CREATE TABLE public.posts (id text PRIMARY KEY); INSERT INTO public.posts (id) VALUES ($existing-a$), ($existing-b$);");
+  await db.exec("CREATE TABLE public.posts (id text PRIMARY KEY);");
+  await db.query("INSERT INTO public.posts (id) VALUES ($1), ($2)", ["existing-a", "existing-b"]);
 });
 
 async function applyMigration() {
