@@ -10,6 +10,8 @@ describe("post composer save notice", () => {
     expect(s).toContain("Keep this editor open");
     expect(s).toContain('outcome.status !== "published"');
     expect(s).toContain("Only a server-confirmed response is allowed to clear the composer.");
+    expect(s).toContain('role="status"');
+    expect(s).toContain("publicationNotice.description");
     expect(s).not.toContain("Your post is now live.");
     expect(s).not.toContain("Your answer has been published.");
     expect(s).not.toContain("Your question has been posted to the community.");
