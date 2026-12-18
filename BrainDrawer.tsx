@@ -1408,7 +1408,10 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
 }
 
 /**
- * Connections tab — explicit brain-to-brain links, source refunction ConnectionsTab({ brain, onUpdated }: { brain: Brain; onUpdated?: () => void }) {
+ * Connections tab — explicit brain-to-brain links, source references and
+ * tag-based suggestions. Every local read and write is account-scoped.
+ */
+function ConnectionsTab({ brain, onUpdated }: { brain: Brain; onUpdated?: () => void }) {
   const { toast } = useToast();
   const { user } = useAuth();
   const ownerId = user?.uid ?? user?.id ?? null;
@@ -1416,59 +1419,62 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
   activeOwnerRef.current = ownerId;
 
   const canEditConnections = isOwnedLocalBrain(brain, ownerId);
-  const [allBrainsState, setAllBrainsState] = useState<{ ownerId: string | null; items: Brain[] }>({ ownerId: null, items: [] });
-  const [linkTarget, setLinkTarget] = useState("");
-  const [sourceUrl, setSourceUrl] = useState("");
-  const [sourceLabel, setSourceLabel] = useState("");
-  const [relatedByTagsState, setRelatedByTagsState] = useState<{ ownerId: string | null; items: Brain[] }>({ ownerId: null, items: [] });
-  // A previous account's asynchronous results must be hidden immediately on
-  // the render where AuthContext changes owners, before effects run.
-  const allBrains = canEditConnections && allBrainsState.ownerId === ownerId
-    ? allBrainsState.items.filter((item) => isOwnedLocalBrain(item, ownerId))
+  const scopeKey = ownerId && canEditConnections ? `${ownerId}:${brain.id}` : "";
+
+  const [allBrainsState, setAllBrainsState] = useState<{ scopeKey: string; items: Brain[] }>({ scopeKey: "", items: [] });
+  const [relatedByTagsState, setRelatedByTagsState] = useState<{ scopeKey: string; items: Brain[] }>({ scopeKey: "", items: [] });
+  const [linkTargetState, setLinkTargetState] = useState<{ scopeKey: string; value: string }>({ scopeKey: "", value: "" });
+  const [sourceUrlState, setSourceUrlState] = useState<{ scopeKey: string; value: string }>({ scopeKey: "", value: "" });
+  const [sourceLabelState, setSourceLabelState] = useState<{ scopeKey: string; value: string }>({ scopeKey: "", value: "" });
+
+  // Scope all visible local state by both owner and source Brain. A switch to
+  // another account or Brain hides stale results in the same render, before
+  // any asynchronous effect or storage request completes.
+  const allBrains = canEditConnections && allBrainsState.scopeKey === scopeKey
+    ? allBrainsState.items.filter((item) => isOwnedLocalBrain(item, ownerId) && item.id !== brain.id)
     : [];
-  const relatedByTags = canEditConnections && relatedByTagsState.ownerId === ownerId
+  const relatedByTags = canEditConnections && relatedByTagsState.scopeKey === scopeKey
     ? relatedByTagsState.items.filter((item) => isOwnedLocalBrain(item, ownerId))
     : [];
-
-  useEffect(() => {
-    setLinkTarget("");
-    setSourceUrl("");
-    setSourceLabel("");
-  }, [ownerId, brain.id]);
+  const linkTarget = linkTargetState.scopeKey === scopeKey ? linkTargetState.value : "";
+  const sourceUrl = sourceUrlState.scopeKey === scopeKey ? sourceUrlState.value : "";
+  const sourceLabel = sourceLabelState.scopeKey === scopeKey ? sourceLabelState.value : "";
+  const setLinkTarget = (value: string) => setLinkTargetState({ scopeKey, value });
+  const setSourceUrl = (value: string) => setSourceUrlState({ scopeKey, value });
+  const setSourceLabel = (value: string) => setSourceLabelState({ scopeKey, value });
 
   useEffect(() => {
     let active = true;
-    setAllBrainsState({ ownerId, items: [] });
-    setRelatedByTagsState({ ownerId, items: [] });
-    if (!ownerId || !canEditConnections) {
-      return () => { active = false; };
-    }
+    if (!ownerId || !canEditConnections || !scopeKey) return () => { active = false; };
 
     void (async () => {
       const all = await idb.getAllStrict<Brain>("brains");
       if (!active || activeOwnerRef.current !== ownerId) return;
 
       setAllBrainsState({
-        ownerId,
+        scopeKey,
         items: all.filter((item) => isOwnedLocalBrain(item, ownerId) && item.id !== brain.id),
       });
 
-      if (!brain.tags?.length) return;
+      if (!brain.tags?.length) {
+        setRelatedByTagsState({ scopeKey, items: [] });
+        return;
+      }
       const { getRelatedBrains } = await import("@/lib/related");
       const related = await getRelatedBrains(brain.tags, ownerId, brain.id);
       if (active && activeOwnerRef.current === ownerId) {
-        setRelatedByTagsState({ ownerId, items: related });
+        setRelatedByTagsState({ scopeKey, items: related });
       }
     })().catch(() => {
       // Storage failure must not fall back to an unscoped read.
       if (active && activeOwnerRef.current === ownerId) {
-        setAllBrainsState({ ownerId, items: [] });
-        setRelatedByTagsState({ ownerId, items: [] });
+        setAllBrainsState({ scopeKey, items: [] });
+        setRelatedByTagsState({ scopeKey, items: [] });
       }
     });
 
     return () => { active = false; };
-  }, [brain.id, brain.tags, ownerId, canEditConnections]);
+  }, [brain.id, brain.tags, ownerId, canEditConnections, scopeKey]);
 
   const getOwnedSourceBrain = async (): Promise<Brain> => {
     if (!ownerId || activeOwnerRef.current !== ownerId || !isOwnedLocalBrain(brain, ownerId)) {
