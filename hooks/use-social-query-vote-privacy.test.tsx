@@ -8,7 +8,6 @@ vi.mock("../lib/db",()=>({idb:{getAll:m.getAll,putAll:m.putAll}}));
 vi.mock("../lib/api/feed",()=>({fetchFeed:m.fetchFeed,createPost:vi.fn(),toCreatePostInput:vi.fn(),reactToPost:vi.fn(),isApiError:()=>false}));
 vi.mock("./use-online-status",()=>({useOnlineStatus:()=>"online"}));
 vi.mock("../lib/env",()=>({env:{apiEnabled:true,features:{sharedPosts:true,tsrgLive:false}}}));
-vi.mock("../lib/env",()=>({env:{apiEnabled:true,features:{sharedPosts:true,tsrgLive:false}}}));
 vi.mock("@/components/auth/AuthContext",()=>({useAuth:()=>({user:{uid:"viewer-a"}})}));
 vi.mock("./use-toast",()=>({useToast:()=>({toast:vi.fn()})}));
 import { useSocial } from "./use-social";
