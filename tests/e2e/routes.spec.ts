@@ -92,5 +92,11 @@ test.describe("Profile truthfulness", () => {
       await favoritesTab.click();
       await expect(page.getByRole("heading", { name: "Saved items unavailable" })).toBeVisible();
     }
+
+    const settingsLink = page.getByRole("link", { name: "Open profile settings" });
+    if (await settingsLink.isVisible().catch(() => false)) {
+      await settingsLink.click();
+      await expect(page).toHaveURL(/\/settings(?:\?|$)/);
+    }
   });
 });
