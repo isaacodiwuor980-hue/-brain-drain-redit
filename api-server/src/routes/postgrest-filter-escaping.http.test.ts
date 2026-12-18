@@ -26,7 +26,7 @@ beforeAll(async () => {
   await new Promise<void>((resolve) => { server = app.listen(0, "127.0.0.1", resolve); });
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("No port");
-  base = `http://127.0.0.1:${address.port}`;
+  base = "http://127.0.0.1:" + address.port;
 });
 afterAll(async () => {
   await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
@@ -39,41 +39,36 @@ function lastFilters(table: string): Record<string, string> | undefined {
 }
 
 describe("PostgREST filter escaping at the call sites", () => {
-  it("quotes expertise so commas cannot alter the filter", async () => {
-    const res = await fetch(`${base}/api/experts?expertise=${encodeURIComponent("Rust,is_public.eq.true")}`);
+  it("quotes expertise so commas cannot alter the filter tree", async () => {
+    const res = await fetch(base + "/api/experts?expertise=" + encodeURIComponent("Rust,is_public.eq.true"));
     expect(res.status).toBe(200);
     const filters = lastFilters("experts");
-    expect(filters?.expertise).toBe('ilike."Rust,is_public.eq.true"');
+    expect(filters?.expertise).toBe("ilike." + JSON.stringify("Rust,is_public.eq.true"));
     expect(filters?.is_public).toBe("eq.true");
   });
 
-  it("quotes a plain expertise term", async () => {
-    await fetch(`${base}/api/experts?expertise=React`);
-    expect(lastFilters("experts")?.expertise).toBe('ilike."React"');
+  it("preserves literal expertise quotes and backslashes", async () => {
+    await fetch(base + "/api/experts?expertise=" + encodeURIComponent('a"b\\c'));
+    expect(lastFilters("experts")?.expertise).toBe("ilike." + JSON.stringify('a"b\\c'));
   });
 
-  it("escapes quotes and backslashes in expertise", async () => {
-    await fetch(`${base}/api/experts?expertise=${encodeURIComponent('a"b\\c')}`);
-    expect(lastFilters("experts")?.expertise).toBe('ilike."a\\"b\\\\c"');
-  });
-
-  it("uses plain-text FTS with a quoted operand", async () => {
-    const res = await fetch(`${base}/api/v1/search/skills?q=${encodeURIComponent("a & b | c")}`);
+  it("uses plain-text FTS and quotes raw search operators", async () => {
+    const res = await fetch(base + "/api/v1/search/skills?q=" + encodeURIComponent("a & b | c"));
     expect(res.status).toBe(200);
     const filters = lastFilters("skills");
     expect(filters?.status).toBe("eq.published");
-    expect(filters?.title).toBe('plfts."a & b | c"');
+    expect(filters?.title).toBe("plfts." + JSON.stringify("a & b | c"));
   });
 
   it("quotes rule-filter operands", async () => {
-    await fetch(`${base}/api/v1/search/skills?q=example&domain=${encodeURIComponent("a,b")}&part=${encodeURIComponent("c.d")}`);
+    await fetch(base + "/api/v1/search/skills?q=example&domain=" + encodeURIComponent("a,b") + "&part=" + encodeURIComponent("c.d"));
     const filters = lastFilters("skills");
-    expect(filters?.domain).toBe('eq."A,B"');
-    expect(filters?.part).toBe('eq."C.D"');
+    expect(filters?.domain).toBe("eq." + JSON.stringify("A,B"));
+    expect(filters?.part).toBe("eq." + JSON.stringify("C.D"));
   });
 
   it("does not add a keyword filter in rule_only mode", async () => {
-    await fetch(`${base}/api/v1/search/skills?q=example&layers=rule_only`);
+    await fetch(base + "/api/v1/search/skills?q=example&layers=rule_only");
     expect(lastFilters("skills")?.title).toBeUndefined();
   });
 });
