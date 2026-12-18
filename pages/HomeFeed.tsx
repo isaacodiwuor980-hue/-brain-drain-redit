@@ -31,7 +31,7 @@ import {
   shouldShowColdStartBanner,
   dismissColdStartBanner,
 } from "@/lib/cold-start-content";
-import { resolveHomeFeedEmptyState, type HomeHomeFeedMode } from "@/lib/home-feed-state";
+import { resolveHomeFeedEmptyState, type HomeFeedMode } from "@/lib/home-feed-state";
 
 // PERF: StoriesBar imports framer-motion (~125 KB / ~40 KB gzip). Lazy-load
 // it so framer-motion stays off the critical path — it loads after first
