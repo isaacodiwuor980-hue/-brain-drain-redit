@@ -1,0 +1,47 @@
+import { expect, test } from "@playwright/test";
+
+const BASE = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3000";
+
+async function continueAsGuestWhenNeeded(page: import("@playwright/test").Page) {
+  const skip = page.getByRole("button", { name: /skip intro/i });
+  if (await skip.isVisible().catch(() => false)) {
+    await skip.click();
+    const guest = page.getByRole("button", { name: /continue as guest/i });
+    if (await guest.isVisible().catch(() => false)) await guest.click();
+  }
+}
+
+test.describe("Local messaging reliability", () => {
+  test("prevents duplicate sends, disables unsupported photo attachments, and isolates conversations by owner", async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem("brain-builder-guest", "guest-e2e-message-a");
+      localStorage.setItem("brain-drain-onboarded", "1");
+    });
+    await page.goto(`${BASE}/messages`, { waitUntil: "domcontentloaded" });
+    await continueAsGuestWhenNeeded(page);
+
+    await page.getByRole("button", { name: "Start local conversation" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByPlaceholder("Conversation label (not delivered to a user)").fill("QA local conversation");
+    await dialog.getByRole("button", { name: "Start Conversation" }).click();
+
+    const composer = page.getByPlaceholder("Type a local note...");
+    await expect(composer).toBeVisible();
+    await expect(page.getByRole("button", { name: "Photo attachments unavailable" })).toBeDisabled();
+    await composer.fill("idempotent local message");
+
+    const sendButton = page.getByRole("button", { name: "Send message" });
+    await sendButton.evaluate((element) => {
+      element.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      element.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await expect(page.getByTestId("message-bubble")).toHaveCount(1);
+
+    await page.evaluate(() => {
+      localStorage.setItem("brain-builder-guest", "guest-e2e-message-b");
+    });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await continueAsGuestWhenNeeded(page);
+    await expect(page.getByText("No conversations yet.", { exact: true })).toBeVisible();
+  });
+});
