@@ -13,7 +13,6 @@ import { useLocation } from "wouter";
 import { trackEvent } from "@/lib/analytics";
 import { useAuth } from "@/components/auth/AuthContext";
 import { userIdOr, displayNameOr } from "@/lib/user-data";
-import type { FeedMode } from "@/lib/recommendations";
 import { selectChronologicalHomePosts } from "@/lib/home-feed-chronological";
 import { selectRankedHomePosts } from "@/lib/home-feed-ranked";
 import { triggerHaptic } from "@/lib/device";
@@ -32,7 +31,7 @@ import {
   shouldShowColdStartBanner,
   dismissColdStartBanner,
 } from "@/lib/cold-start-content";
-import { resolveHomeFeedEmptyState } from "@/lib/home-feed-state";
+import { resolveHomeFeedEmptyState, type HomeHomeFeedMode } from "@/lib/home-feed-state";
 
 // PERF: StoriesBar imports framer-motion (~125 KB / ~40 KB gzip). Lazy-load
 // it so framer-motion stays off the critical path — it loads after first
@@ -49,7 +48,7 @@ const FEATURED_BRAIN =
 export function HomeFeed() {
   // B3: activeFeed must live ABOVE useSocial — the Following tab now drives
   // a real server query (mode=following) instead of only re-ranking locally.
-  const [activeFeed, setActiveFeed] = useState<FeedMode>("foryou");
+  const [activeFeed, setActiveFeed] = useState<HomeFeedMode>("foryou");
   const { posts, isLoading, addPost, reactToPost, feedFailed, refetchFeed, fetchNextPage, hasNextPage, isFetchingNextPage, ranking: serverRanking } = useSocial(activeFeed, null);
   const { communities } = useCommunities();
   const [location, setLocation] = useLocation();
@@ -171,7 +170,7 @@ export function HomeFeed() {
 
   const handleFeedChange = (value: string) => {
     triggerHaptic("selection");
-    const nextFeed = value as FeedMode;
+    const nextFeed = value as HomeFeedMode;
     setActiveFeed(nextFeed);
     void trackEvent("feed_mode_selected", { mode: nextFeed });
   };
