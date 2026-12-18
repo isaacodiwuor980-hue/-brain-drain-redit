@@ -356,3 +356,34 @@ Owner directive "finish all task" authorized the remaining audit roadmap (P1 shi
 - **P3 (H-2)**: scripts/acceptance-two-account.ts (fail-loud: exit 2 "GATE NOT RUN" without real credentials — unit-tested) + docs/RELEASE_GATE_STATUS_2026-12-18.md gate matrix. **NO interlock flipped** — shared schema absent, connected migrations unauthorized, PG17/backup gates env-blocked here; AGENTS.md forbids flipping without those gates. CONTENT_RELEASE_GATES stays frozen.
 - **P4**: L-3 dead Settings controls REMOVED from BrainDrawer (no-fake-features; honest read-only text + labelled Not-available rows kept). E2 latency metrics (bounded identity-free p50/p95/p99, GET /api/metrics/latency — live-verified). E3 composer draft autosave LABELLED LOCAL (text-only, attachments excluded + honestly reported; Resume/Discard banner; unsaved-work guard preserved). E6 time-to-first-brain LOCAL measurement + server aggregate counters (telemetry sink stays paused). P4-12 bundle budgets in CI (react-vendor ≤ 220 KB, radix-shell ≤ 113 KB; budget green on real build).
 - Gates: **350 files / 1,688 tests green**; lint + typecheck clean; security:audit 0 vulns; build green; `npm run budget` respected. Production server restarted on :3000 with all changes; live probes green (headers, stamp `2026-12-18-5f303df6`, csp-report, metrics).
+
+## 2026-12-18 — FEATURE RESTORATION + CAREFUL HISTORY SWEEP — commits 6459ad28, 67605daf
+
+User directive: "dont remove features unless you ask me" — the removed
+settings/features are restored and every control drives real behavior —
+plus the careful branch sweep, on `arena/b631532c-brain-drain-redit`.
+
+- **Settings restored + real**: editable Name/Description (guarded save),
+  Template Brain ("Use template" instantiation copies nodes via the idMap
+  clone), Release Immutability (frozen save gate in `lib/brain-freeze.ts`;
+  explicit Confirm-unfreeze action), Wikis/Issues/Discussions tab toggles,
+  PR merge policy (merge ✓ squash ✓ rebase ✗ defaults preserved).
+- **Workspace tabs restored**: Wiki/Issues/Discussions panels backed by
+  `lib/brain-workspace.ts` (bounded, owner-keyed, "Saved on this device").
+- **Local merge engine**: `lib/branch-merge.ts` plans squash (replace),
+  merge-commits (combined + merged PR record), rebase (combined, no record)
+  from `forked_from_node_id` provenance — no invented commit history;
+  `hooks/use-brain-repo.ts` previewBranchMerge + mergeBranch (atomic save
+  first, branch deleted last). BranchManagerSidebar Merge = owner-review
+  dialog with live preview + strategy gated by policy.
+- **Sweep (verified)**: 122 stale branch refs deleted via `gh api` ref
+  deletion (0 failures; 137→15 refs = 10 arena/* + 4 open-PR heads + main);
+  recovery map `docs/ref-sha-map-20261218.txt`; residue measured honestly in
+  `docs/HISTORY_SWEEP_RESULT_2026-12-18.md` (14 of 15 remaining refs still
+  carry upload/ history; full purge = `scripts/history-sweep-owner.sh`,
+  owner-coordinated; credential rotation MANDATORY and outstanding).
+- **Gates**: 1,709 tests green (1,688 + 21 new), tsc clean, eslint 0 errors,
+  bundle budgets respected, production server smoke green (CSP enforce+RO
+  headers, /api/feed 503 fail-closed by design).
+- **P3 doctrine unchanged**: all `CONTENT_RELEASE_GATES` + binary-comment
+  interlocks remain false; flips need real acceptance gates + owner approval.
