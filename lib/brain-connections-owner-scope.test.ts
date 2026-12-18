@@ -9,11 +9,12 @@ describe("Brain Connections account isolation", () => {
     const connections = source.slice(start);
 
     expect(connections).toContain('idb.getAllStrict<Brain>("brains")');
-    expect(connections).toContain("allBrainsState.ownerId === ownerId");
-    expect(connections).toContain("relatedByTagsState.ownerId === ownerId");
+    expect(connections).toContain("allBrainsState.scopeKey === scopeKey");
+    expect(connections).toContain("relatedByTagsState.scopeKey === scopeKey");
     expect(connections).toContain("isOwnedLocalBrain(item, ownerId)");
     expect(connections).toContain("getRelatedBrains(brain.tags, ownerId, brain.id)");
     expect(connections).toContain("activeOwnerRef.current === ownerId");
+    expect(connections).toContain("activeOwnerRef.current = ownerId");
     expect(connections).not.toContain('idb.getAll<Brain>("brains")');
     expect(connections).not.toContain("getRelatedBrains(brain.tags, brain.id)");
   });
