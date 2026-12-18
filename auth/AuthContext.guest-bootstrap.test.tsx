@@ -39,7 +39,7 @@ vi.mock("@/lib/db", () => ({
     putStrict: vi.fn(),
   },
 }));
-vi.mock("@/lib/api-client", () => ({ api: { get: vi.fn(), request: vi.fn() } }));
+vi.mock("@/lib/api-client", () => ({ api: { get: vi.fn().mockResolvedValue({ profile: null }), request: vi.fn() } }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: f.toast }) }));
 vi.mock("@/components/onboarding/OnboardingTour", () => ({ OnboardingTour: () => null }));
 
