@@ -32,10 +32,11 @@ test.describe("Local messaging reliability", () => {
 
     const sendButton = page.getByRole("button", { name: "Send message" });
     await expect(sendButton).toBeEnabled();
-    const messageForm = page.locator("form").last();
-    await messageForm.evaluate((form) => {
-      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await composer.evaluate((input) => {
+      const form = input.closest("form");
+      if (!form) throw new Error("Message composer is not inside a form.");
+      form.requestSubmit();
+      form.requestSubmit();
     });
     await expect(page.getByTestId("message-bubble")).toHaveCount(1);
 
