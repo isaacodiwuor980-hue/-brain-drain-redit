@@ -81,5 +81,16 @@ test.describe("Profile truthfulness", () => {
     for (const label of ["Set Status", "Share Profile", "Unstar", "Open Brain"]) {
       await expect(page.getByRole("button", { name: new RegExp(label, "i") })).toHaveCount(0);
     }
+
+    const mentionsTab = page.getByRole("tab", { name: "Mentions" });
+    if (await mentionsTab.isVisible().catch(() => false)) {
+      await mentionsTab.click();
+      await expect(page.getByRole("heading", { name: "Mentions unavailable" })).toBeVisible();
+    }
+    const favoritesTab = page.getByRole("tab", { name: "Favorites" });
+    if (await favoritesTab.isVisible().catch(() => false)) {
+      await favoritesTab.click();
+      await expect(page.getByRole("heading", { name: "Saved items unavailable" })).toBeVisible();
+    }
   });
 });
