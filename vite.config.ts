@@ -137,8 +137,11 @@ export default defineConfig({
     port,
     strictPort: true,
     host: "0.0.0.0",
-    // Keep Vite's default hostname allowlist. Do not set allowedHosts:true:
-    // DNS rebinding can otherwise expose source files to arbitrary websites.
+    // Sandbox/preview environments serve the dev server under a
+    // <port>-<sandbox>.e2b.app hostname; allow that suffix explicitly.
+    // Do NOT set allowedHosts:true — DNS rebinding can otherwise expose
+    // source files to arbitrary websites (see lib/vite-security-config.test.ts).
+    allowedHosts: [".e2b.app"],
     hmr: process.env.DISABLE_HMR !== "true",
     watch: process.env.DISABLE_HMR === "true" ? null : {},
     fs: {
@@ -148,6 +151,7 @@ export default defineConfig({
   preview: {
     port,
     host: "0.0.0.0",
-    // preview.allowedHosts inherits the secure server default.
+    // Same scoped preview-host allowlist as `server` above.
+    allowedHosts: [".e2b.app"],
   },
 });

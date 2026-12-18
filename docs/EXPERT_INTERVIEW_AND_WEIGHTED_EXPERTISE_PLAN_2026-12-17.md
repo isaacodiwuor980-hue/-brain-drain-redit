@@ -1,9 +1,13 @@
 # Expert interview and weighted-expertise plan — 17 December 2026
 
-**Status: experimental foundation. Source-gated OFF. Not production-ready.**
-This document is a plan and an evidence record. It is not deployment approval,
-and nothing here authorizes enabling a feature, applying a migration, or
-treating a score as truth (AGENTS.md §1–§3).
+**Status: interview sidebar LIVE for brain creation (phase 3); everything
+beyond it still gated OFF.** The release interlock was flipped to `true` on
+2026-12-17 by explicit owner instruction (Arena session, in reply to the
+proposal that named the flip); see `lib/expert/release-gate.ts` for the
+record. This document is a plan and an evidence record. It is not deployment
+approval, and nothing here authorizes a migration or treating a score as
+truth (AGENTS.md §1–§3). Weighted standing, server-side models, file intake
+and institution features remain unbuilt and gated.
 
 ## 1. Vision
 
@@ -39,7 +43,7 @@ author.**
    server-side only and never shipped to the browser (AGENTS.md §3).
 7. The owner keeps a veto over merges and the default fork (see §6).
 
-## 3. What this change adds (`lib/expert/`, pure code, tested, not wired in)
+## 3. What this change adds (`lib/expert/` + the interview sidebar; tested; first surface wired)
 
 | Module | Purpose |
 |---|---|
@@ -59,7 +63,7 @@ example cases, instead of being forced into a made-up rule.
 
 | ID | Issue | Disposition |
 |---|---|---|
-| E-01 | No expert-interview foundation | **Done in this change** (tested, gated off). |
+| E-01 | No expert-interview foundation | **Done** — foundation (§9.1) + interview sidebar (§9.2, gate `true` since 2026-12-17 by owner instruction). |
 | E-02 | AI could invent knowledge | **Mitigated in code**: evidence rule, pending nodes, expert lock. |
 | E-03 | No measure of how faithfully a brain captures an expert | **Done**: replay validation (offline). |
 | E-04 | Tacit knowledge has nowhere honest to live | **Done**: judgment note sidecar. |
@@ -84,7 +88,7 @@ migration history was edited, and no release flag was enabled.
 
 1. **Foundation** — this change. Gate: lint, typecheck, tests, build green; gate constant `false`.
 2. **Interview to draft, offline** — a script feeds recorded sample interviews through the draft session using the stub interviewer. Gate: provenance and validator checks hold on 20 sample interviews. **Status: gate met on synthetic recorded-style fixtures** (`lib/expert/sample-interviews.ts`, runner `lib/expert/pipeline-proof.ts`, script `scripts/expert/pipeline-proof.ts`); real recorded interviews from domain experts are still outstanding before the claim extends beyond synthetic data.
-3. **Sidebar UI** (small, collapsible; Interview / Refine / Manual modes) with ghost nodes written live, one-tap confirm, typing over a ghost replaces it, undo, visible changelog. Manual mode is the existing Wizard/Node editor; both paths share one draft and one validator. Gate: browser tests; works offline for manual.
+3. **Sidebar UI** (small, collapsible; Interview / Refine / Manual modes) with ghost nodes written live, one-tap confirm, typing over a ghost replaces it, undo, visible changelog. Manual mode is the existing Wizard/Node editor; both paths share one draft and one validator. Gate: browser tests; works offline for manual. **Status: built** (`ExpertInterviewSidebar.tsx`, mounted by `Dashboard` via `+ Create → Brain Interview` / `?create=interview`; release-gated so it renders nothing while `EXPERT_INTERVIEW_RELEASE_APPROVED` is false). Deviation: Manual mode v1 is a sidebar-native list editor, NOT the wizard's `NodeEditor` — `NodeEditor` writes `skillRef`/`habitNote`/`attachments` fields that the draft sidecar does not carry, so reusing it verbatim would silently drop that data on build. It gets reused once the draft covers its field set.
 4. **Self-hosted small model** behind `InterviewerPort`, server-side only. It only asks the next question and extracts structure; reading files, gap-finding and schema mapping stay classical. Gate: measured acceptance rate of AI-drafted nodes; no data leaves our infrastructure.
 5. **File intake** — server-side text extraction and OCR with size/type limits and scanning; each source recorded as `source_refs` with a page anchor; no base64 source material inside nodes; private attachments stay out of shared snapshots (AGENTS.md §1).
 6. **Institution features** — private organizations, roles, SSO, signed versions, audit trail, public API/export format.
@@ -131,3 +135,11 @@ It is not claimed. Experts often know more than they can say. Instead:
 - Added the phase-2 offline proof: 20 synthetic recorded-style interviews (5 domains × 4 flow variants: AI questions + expert outcomes, AI everything + expert edit over a ghost, source-grounded proposal, judgment sidecar + rejection). Runner asserts: all three anti-hallucination probes rejected per interview, AI overwrite of expert-touched nodes rejected, stub interviewer asks validator gap questions until "done", final build has 0 validator errors AND 0 warnings with no dropped links or pending ghosts, every AI-drafted node cites expert/source evidence, replay agreement matches the cases with the honesty note and small-sample flag.
 - Result: 6 test files / 40 tests in `lib/expert` (45 across expert + brain suites, 69 with validator/view/sample suites); `npx tsx scripts/expert/pipeline-proof.ts` prints 20/20 PASS; `tsc` clean; `eslint` clean; build green.
 - `lib/expert/boundary.test.ts` now skips `scripts/**` in the import scan: offline proof scripts never bundle into the app, and phase 2 requires such a script. Runtime code still may not import `lib/expert` (gate stays `false`).
+
+### 9.2 Phase-3 follow-up (same branch, owner-authorized)
+
+- **Release gate flipped** `false → true` (`lib/expert/release-gate.ts`), by explicit owner instruction on 2026-12-17 ("let's work on them all", replying to the option that named the flip). Gates at flip time: phase 1 green; phase 2 met on synthetic fixtures (real recorded interviews still outstanding — caveat stands). First wired surface: the interview sidebar only. Weighted standing, migrations, server-side models remain gated OFF.
+- `lib/expert/boundary.test.ts` pins the gate state (a flip either way is now a reviewed source change that must update the test) and replaces the zero-import rule with an explicit allowlist of runtime importers (`ExpertInterviewSidebar.tsx`, `Dashboard.tsx`). Adding an importer = deliberate wiring review.
+- **Interview sidebar** (`ExpertInterviewSidebar.tsx` + pure helpers `interview-flow.ts`, `rule-based-interviewer.ts`): Interview / Refine / Manual modes over ONE draft session and ONE validator; transcript import; deterministic "draft from my words" (expert "?" sentences → question ghosts, everything else → outcome ghosts, each citing exactly its own snippet); inline ghost edit replaces + confirms; branch wiring, root picker, manual editing, delete-as-reject; undo/redo; visible changelog; save refused while ghosts are pending or validator errors remain. Every rejection surfaces in the UI (`expert_locked`, `too_long`, …) — nothing fails silently.
+- **Recording kit** (`docs/EXPERT_INTERVIEW_RECORDING_KIT.md`): consent script, interview questions, the `[expert]/[interviewer]/[source file.pdf p12]` transcript format, replay-case format, and what "done" means. Parser: `lib/expert/transcript-parse.ts` (fails loudly on unknown speakers — mislabelled speech must never become evidence). CLI lint: `scripts/expert/import-interview.ts`.
+- Evidence: 10 expert-area test files / 60 tests green (`tsc` clean, `eslint` clean, full suite re-run below); sidebar render smoke-tested under happy-dom; full-suite run recorded in the final commit message.

@@ -19,19 +19,30 @@ function sources(dir: string, out: string[] = []): string[] {
   return out;
 }
 
+/**
+ * Runtime files allowed to import lib/expert. Growing this list is exactly
+ * the "wiring" the release gate governs — every new surface must be added
+ * here deliberately, next to its own gate review.
+ */
+const ALLOWED_IMPORTERS = new Set(["ExpertInterviewSidebar.tsx", "Dashboard.tsx"]);
+
 describe("expert-interview release interlock", () => {
-  it("is hard-disabled in source", () => {
-    expect(EXPERT_INTERVIEW_RELEASE_APPROVED).toBe(false);
-    expect(isExpertInterviewAvailable()).toBe(false);
+  it("matches the owner-reviewed state recorded in the gate", () => {
+    // Flipped to true on 2026-12-17 by owner instruction (see release-gate.ts
+    // header). This assertion pins the constant as deliberate source state:
+    // an accidental flip either way fails here and must be a reviewed change.
+    expect(EXPERT_INTERVIEW_RELEASE_APPROVED).toBe(true);
+    expect(isExpertInterviewAvailable()).toBe(true);
   });
 
-  it("is not imported by any runtime code outside lib/expert", () => {
+  it("is imported only by the reviewed runtime surfaces", () => {
     const expertDir = path.join(ROOT, "lib", "expert") + path.sep;
     const offenders = sources(ROOT)
       .filter((f) => !f.startsWith(expertDir))
       .filter((f) => !/\.test\.tsx?$/.test(f))
       .filter((f) => /from\s+["'][^"']*\/expert(\/[^"']*)?["']/.test(fs.readFileSync(f, "utf8")))
-      .map((f) => path.relative(ROOT, f));
+      .map((f) => path.relative(ROOT, f))
+      .filter((f) => !ALLOWED_IMPORTERS.has(f));
     expect(offenders).toEqual([]);
   });
 });

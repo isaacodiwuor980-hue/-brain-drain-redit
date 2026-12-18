@@ -1,0 +1,67 @@
+import { describe, expect, it } from "vitest";
+import { parseTranscript, summarizeTranscript } from "./transcript-parse";
+
+describe("parseTranscript", () => {
+  it("parses expert, interviewer and source lines with stable ids", () => {
+    const r = parseTranscript(
+      [
+        "[interviewer] Walk me through the first thing you check.",
+        "[expert] If the patient is not breathing, I start the emergency protocol.",
+        "[source triage-protocol.pdf p12] Breathing but unresponsive requires escalation.",
+      ].join("\n"),
+    );
+    expect(r.errors).toEqual([]);
+    expect(r.snippets.map((s) => s.id)).toEqual(["t1", "t2", "t3"]);
+    expect(r.snippets.map((s) => s.speaker)).toEqual(["interviewer", "expert", "source"]);
+    expect(r.snippets[2].sourceRef).toEqual({ kind: "file", id: "triage-protocol.pdf", page: 12 });
+  });
+
+  it("treats http sources as urls and allows a missing page", () => {
+    const r = parseTranscript("[source https://example.gov/protocol] Always check the airway.");
+    expect(r.errors).toEqual([]);
+    expect(r.snippets[0].sourceRef).toEqual({ kind: "url", id: "https://example.gov/protocol" });
+  });
+
+  it("ignores comments and blank lines and records the case heading", () => {
+    const r = parseTranscript(
+      ["# recorded 2026-12-17", "", "## case: case-2019-04", "[expert] I just know this one.", ""].join("\n"),
+    );
+    expect(r.errors).toEqual([]);
+    expect(r.snippets).toHaveLength(1);
+    expect(r.caseId).toBe("case-2019-04");
+  });
+
+  it("reports unknown speakers, empty text and oversized lines without guessing", () => {
+    const r = parseTranscript(
+      [
+        "[nurse] Mislabelled speech must not become evidence.",
+        "[expert]   ",
+        `[expert] ${"x".repeat(4001)}`,
+        "[expert] Valid line.",
+      ].join("\n"),
+    );
+    expect(r.errors.map((e) => e.reason)).toEqual(["unknown_speaker", "empty_text", "too_long"]);
+    // Ids stay stable per accepted line, not per raw line number.
+    expect(r.snippets.map((s) => s.id)).toEqual(["t1"]);
+    expect(r.snippets[0].text).toBe("Valid line.");
+  });
+
+  it("is case-insensitive on the speaker tag", () => {
+    const r = parseTranscript("[EXPERT] Loud typing still counts.");
+    expect(r.errors).toEqual([]);
+    expect(r.snippets[0].speaker).toBe("expert");
+  });
+});
+
+describe("summarizeTranscript", () => {
+  it("counts contributions per speaker", () => {
+    const r = parseTranscript(
+      ["[expert] one", "[expert] two", "[interviewer] q", "[source doc.pdf p1] ref"].join("\n"),
+    );
+    expect(summarizeTranscript(r.snippets)).toEqual({
+      total: 4,
+      bySpeaker: { expert: 2, interviewer: 1, source: 1 },
+      withSourceRefs: 1,
+    });
+  });
+});
