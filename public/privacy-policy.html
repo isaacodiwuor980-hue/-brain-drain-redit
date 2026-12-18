@@ -1,0 +1,54 @@
+# Privacy Policy — Product Behavior Notice
+
+_Last updated: December 8, 2026_
+
+MindSpool is a local-first application. This notice describes the current implementation and its limitations. Some features are still being tested or are disabled by server-side feature gates. It is not a statement that every feature is available or that every item saved in the browser is synchronized to the cloud.
+
+## Information and storage
+
+### Authentication
+Supabase Auth is the sole application authentication provider. Supported sign-in methods include email/password and Google OAuth when enabled for the project. The browser uses a Supabase Auth session and the API verifies its access token through Supabase Auth. The verified Supabase user UUID is the application identity. Phone and Gmail contact matching are currently paused. Any future contact-based discovery will require a separate permission and privacy-reviewed matching protocol; it will not replace or switch the MindSpool account.
+
+### Application data
+Supabase Postgres and Supabase Storage are the application's cloud data services for supported features. Profile reads and updates use the authenticated API and a server-resolved Supabase identity. Profile avatar and cover images are uploaded through the API to the Supabase `profile-media` bucket. This bucket is public so profile image URLs can be retrieved without a signed-in session. Do not upload confidential, identity-document or otherwise private images as a profile photo.
+
+Legacy Firebase integration code is no longer part of the active authentication or application-data request path. Historical migration records remain for audit until the production schema and data inventory are verified.
+
+### Browser-local data
+IndexedDB stores guest data, drafts, cached records and other supported device-local data. Local records are not necessarily synchronized to Supabase. Clearing browser-local data does not delete cloud records, close a Supabase Auth account or affect another device.
+
+### Feature availability
+Posts, comments, weighted voting, Stories, messaging, Circles, Following and other collaborative features have independent server-side release gates. A visible screen or a local draft does not prove that a cloud write has been enabled or completed.
+
+## Activity and technical information
+
+The Settings activity control applies to activity stored and used by this browser. Clearing saved browser activity does not erase data already transmitted to a service, control other devices, or disable every operational or third-party log. Do not interpret it as a complete account-wide analytics opt-out.
+
+Requests to the application API necessarily process technical request information. The exact retention and access periods for logs, diagnostics, backups and provider-level records must be confirmed by the operator before public launch. Do not assume that all event payloads are anonymous.
+
+## Data access, export and deletion
+
+Settings currently offers **Export selected local data**. That export includes only supported records explicitly marked as belonging to the active account on this browser. It excludes cloud data, unowned legacy records, other accounts, posts, private settings and unlisted stores. It is not a complete account export or backup.
+
+Settings also offers **Clear local browser data**. This only clears qualifying records from the current browser. It does not delete the cloud account or cloud records.
+
+A complete authenticated cloud-account export and account-deletion workflow is not currently available in Settings. No universal 30-day deletion guarantee is made by this notice. Before public release, the operator must publish a verified request channel, define the data and services covered, and document applicable retention, legal-hold, backup and deletion procedures.
+
+## Service providers
+
+- **Supabase Auth** — user sign-in, OAuth and session management.
+- **Supabase** — Postgres application data, API access and supported object storage.
+- **Google People API** — only for a separately authorized Contacts discovery feature, when enabled.
+- **Google Fonts** — font delivery where enabled.
+
+Each provider processes information under its own service terms and privacy documentation. The application operator must confirm actual project settings, retention, access controls and any additional processors before launch.
+
+## Children
+
+The current Terms of Service state a minimum age of 13. Age-verification and child-safety requirements have not been independently validated here. The app should not be made available to children in any jurisdiction without the required policy and legal review.
+
+## Contact and review status
+
+The contact address previously listed in this document has not been verified in this release review. The operator must confirm a monitored privacy contact before publishing this notice.
+
+This document describes implementation limits; it is not a legal opinion, certification, or claim of compliance with GDPR, CCPA, the Kenya Data Protection Act or any other law. Obtain qualified privacy/legal review before public release.

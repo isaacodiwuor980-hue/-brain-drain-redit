@@ -1,0 +1,587 @@
+import { useState, useRef, useMemo } from "react";
+import { Search as SearchIcon, Clock, X, BrainCircuit, Users, MessageSquare, ArrowRight, Play, Eye } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { trackEvent } from "@/lib/analytics";
+import { collectLocalBrainExport } from "@/lib/brain-local-export";
+import { Brain, Post } from "@/lib/types";
+import { useLocation, useSearch } from "wouter";
+import { useToast } from "@/hooks/use-toast";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { RuntimeEngine } from "@/components/RuntimeEngine";
+import { BrainDrawer } from "@/components/BrainDrawer";
+import { useUserSearch } from "@/hooks/use-discover";
+import { safeStorage } from "@/lib/safe-storage";
+import { deleteBrainData } from "@/lib/delete-brain";
+import { useAuth } from "@/components/auth/AuthContext";
+import { useCommunities } from "@/hooks/use-communities";
+
+export function SearchPage() {
+  const search = useSearch();
+  const routeQuery = useMemo(() => {
+    try { return new URLSearchParams(search).get("q") ?? ""; }
+    catch { return ""; }
+  }, [search]);
+  // Draft values are scoped to the current URL. Navigation to a new query
+  // becomes authoritative without a synchronous state update in an effect.
+  const [queryDraft, setQueryDraft] = useState<{ search: string; value: string } | null>(null);
+  const query = queryDraft?.search === search ? queryDraft.value : routeQuery;
+  const setQuery = (value: string) => setQueryDraft({ search, value });
+  const [recentSearches, setRecentSearches] = useState<string[]>(() => {
+    const saved = safeStorage.getItem("brain-builder-recent-searches");
+    if (saved) {
+      try {
+        return JSON.parse(saved) as string[];
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  });
+  const [activeTab, setActiveTab] = useState("all");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [, setLocation] = useLocation();
+  const { toast } = useToast();
+  const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
+  const { communities, isLoading: circlesLoading } = useCommunities();
+
+  // Search Results State
+  const [brains, setBrains] = useState<Brain[]>([]);
+  const [posts] = useState<Post[]>([]);
+
+  // Phase 4 — server-side user search (fires when query is 3+ chars).
+  const userSearch = useUserSearch(query);
+
+  // Runtime engine / Drawer modal state
+  const [engineBrain, setEngineBrain] = useState<Brain | null>(null);
+  const [isEngineOpen, setIsEngineOpen] = useState(false);
+  const [drawerBrain, setDrawerBrain] = useState<Brain | null>(null);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  
+  const handleSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedQuery = query.trim();
+    if (!trimmedQuery) return;
+    
+    const updated = [trimmedQuery, ...recentSearches.filter(s => s !== trimmedQuery)].slice(0, 10);
+    setRecentSearches(updated);
+    safeStorage.setItem("brain-builder-recent-searches", JSON.stringify(updated));
+    void trackEvent("search_submitted", {
+      query: trimmedQuery,
+      queryLength: trimmedQuery.length,
+    });
+  };
+
+  const removeRecent = (search: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const updated = recentSearches.filter(s => s !== search);
+    setRecentSearches(updated);
+    safeStorage.setItem("brain-builder-recent-searches", JSON.stringify(updated));
+  };
+
+  const handleRecentClick = (search: string) => {
+    setQuery(search);
+    const updated = [search, ...recentSearches.filter(s => s !== search)].slice(0, 10);
+    setRecentSearches(updated);
+    safeStorage.setItem("brain-builder-recent-searches", JSON.stringify(updated));
+    void trackEvent("search_recent_selected", {
+      query: search,
+      queryLength: search.length,
+    });
+    inputRef.current?.focus();
+  };
+
+  const exportBrain = (b: Brain) => {
+    if (!ownerId) {
+      toast({ title: "Sign in first", description: "A local Brain export requires an account owner.", variant: "destructive" });
+      return;
+    }
+    if (!window.confirm("Export this account's local Brain? Cloud data and unowned legacy records are excluded.")) return;
+    collectLocalBrainExport(b.id, ownerId).then(exportObj => {
+      const blob = new Blob([JSON.stringify(exportObj, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${(b.title || "brain").replace(/\s+/g, '-').toLowerCase()}-export.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }).catch(() => {
+      toast({ title: "Export failed", description: "Could not read brain data.", variant: "destructive" });
+    });
+  };
+
+  const deleteBrain = async (brainId: string) => {
+    if (!ownerId) throw new Error("Sign in or continue as a guest before deleting a Brain.");
+    const result = await deleteBrainData(brainId, ownerId);
+    setBrains(prev => prev.filter(b => b.id !== brainId));
+    return result;
+  };
+
+  // Filtered collections
+  const q = query.trim().toLowerCase();
+
+  const matchingCircles = useMemo(() => {
+    if (!q) return [];
+    return communities.filter(circle =>
+      circle.name.toLowerCase().includes(q) ||
+      circle.description.toLowerCase().includes(q)
+    );
+  }, [communities, q]);
+
+  const matchingBrains = useMemo(() => {
+    if (!q) return [];
+    return brains.filter(b => 
+      b.title.toLowerCase().includes(q) || 
+      b.description.toLowerCase().includes(q) || 
+      b.category.toLowerCase().includes(q) ||
+      (b.tags && b.tags.some(t => t.toLowerCase().includes(q)))
+    );
+  }, [brains, q]);
+
+  const matchingPosts = useMemo(() => {
+    if (!q) return [];
+    return posts.filter(p => 
+      p.content.toLowerCase().includes(q) || 
+      (p.authorName && p.authorName.toLowerCase().includes(q)) ||
+      (p.tags && p.tags.some(t => t.toLowerCase().includes(q)))
+    );
+  }, [posts, q]);
+
+
+
+  const totalResults = matchingCircles.length + matchingBrains.length + matchingPosts.length + (userSearch.data?.length ?? 0);
+  const isLoading = circlesLoading || userSearch.isLoading;
+
+  return (
+    <div className="max-w-3xl mx-auto p-4 sm:p-6 min-h-screen">
+      <div className="sticky top-0 z-10 pt-2 pb-4 bg-background/90 backdrop-blur-xl">
+        <form onSubmit={handleSearch} className="relative">
+          <SearchIcon className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
+          <Input 
+            ref={inputRef}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search brains, Circles, people, and posts..." 
+            className="w-full pl-12 pr-12 py-6 text-base rounded-full bg-muted/30 border border-border/40 focus-visible:ring-1 focus-visible:ring-primary/50 focus-visible:border-primary focus-visible:bg-background transition-all"
+          />
+          {query && (
+            <button
+              type="button"
+              onClick={() => { setQuery(""); inputRef.current?.focus(); }}
+              className="absolute right-4 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-muted-foreground/20 hover:bg-muted-foreground/30 flex items-center justify-center transition-colors cursor-pointer"
+              aria-label="Clear search"
+            >
+              <X className="w-3.5 h-3.5 text-muted-foreground" />
+            </button>
+          )}
+        </form>
+      </div>
+
+      <p role="status" className="mt-2 text-sm text-muted-foreground">Brain and post search is temporarily unavailable while privacy is reviewed. Skill search is also paused. Existing data is retained.</p>
+
+      {!query ? (
+        <div className="mt-4">
+          <div className="flex justify-between items-center mb-4">
+            <h2 className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Recent Searches</h2>
+            {recentSearches.length > 0 && (
+              <Button 
+                variant="ghost" 
+                size="sm" 
+                className="text-xs text-muted-foreground hover:text-foreground h-7"
+                onClick={() => {
+                  setRecentSearches([]);
+                  safeStorage.removeItem("brain-builder-recent-searches");
+                }}
+              >
+                Clear all
+              </Button>
+            )}
+          </div>
+          
+          <ScrollArea className="h-[calc(100vh-220px)]">
+            {recentSearches.length === 0 ? (
+              <p className="text-center text-muted-foreground py-8 text-sm">No recent searches</p>
+            ) : (
+              <ul className="space-y-1">
+                {recentSearches.map(search => (
+                  <li key={search} className="flex items-center gap-1">
+                    <Button
+                      variant="ghost"
+                      className="flex-1 justify-start h-12 px-4 text-sm font-normal group rounded-xl"
+                      onClick={() => handleRecentClick(search)}
+                      aria-label={`Search again for ${search}`}
+                    >
+                      <Clock className="w-4 h-4 mr-3 text-muted-foreground group-hover:text-primary transition-colors" aria-hidden />
+                      <span className="flex-1 text-left truncate">{search}</span>
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+                      onClick={(e) => removeRecent(search, e)}
+                      aria-label={`Remove ${search} from recent searches`}
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden />
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </ScrollArea>
+        </div>
+      ) : (
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="mt-2">
+          <TabsList aria-label="Search result type" className="w-full justify-start border-b border-border/40 rounded-none bg-transparent h-12 p-0 overflow-x-auto flex-nowrap scrollbar-none">
+            <TabsTrigger value="all" className="rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold data-[state=active]:border-b-[3px] data-[state=active]:border-primary h-full px-5 text-sm text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
+              All ({totalResults})
+            </TabsTrigger>
+            <TabsTrigger value="brains" className="rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold data-[state=active]:border-b-[3px] data-[state=active]:border-primary h-full px-5 text-sm text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
+              Brains ({matchingBrains.length})
+            </TabsTrigger>
+            <TabsTrigger value="circles" className="rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold data-[state=active]:border-b-[3px] data-[state=active]:border-primary h-full px-5 text-sm text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
+              Circles ({matchingCircles.length})
+            </TabsTrigger>
+            <TabsTrigger value="posts" className="rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold data-[state=active]:border-b-[3px] data-[state=active]:border-primary h-full px-5 text-sm text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
+              Posts ({matchingPosts.length})
+            </TabsTrigger>
+            {/* Part 2 Task 6: Skills tab — searches the skill store (local IDB + server API) */}
+            <TabsTrigger value="skills" className="rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold data-[state=active]:border-b-[3px] data-[state=active]:border-primary h-full px-5 text-sm text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
+              Skills (paused)
+            </TabsTrigger>
+          </TabsList>
+
+          {totalResults === 0 && !isLoading ? (
+            <div className="py-16 text-center">
+              <SearchIcon className="w-12 h-12 mx-auto text-muted-foreground mb-4 opacity-30" />
+              <h3 className="text-lg font-bold mb-1">No results found for "{query}"</h3>
+              <p className="text-sm text-muted-foreground">Try searching with a different term or keyword.</p>
+            </div>
+          ) : (
+            <div className="py-4 space-y-6">
+              {/* TOP / ALL VIEW */}
+              <TabsContent value="all" className="space-y-6 mt-0">
+                {/* Matching Brains Section */}
+                {matchingBrains.length > 0 && (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+                        <BrainCircuit className="w-3.5 h-3.5 text-primary" /> Brains ({matchingBrains.length})
+                      </h3>
+                      {matchingBrains.length > 3 && (
+                        <Button variant="link" size="sm" onClick={() => setActiveTab("brains")} className="text-xs text-primary p-0 h-auto">
+                          View all
+                        </Button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {matchingBrains.slice(0, 4).map(brain => (
+                        <div 
+                          key={brain.id}
+                          className="bg-card/40 border border-border/40 hover:border-border/80 rounded-2xl p-4 transition-all hover:bg-muted/20 flex flex-col justify-between group"
+                        >
+                          <div>
+                            <div className="flex items-start justify-between gap-2 mb-2">
+                              <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
+                                {brain.category}
+                              </span>
+                              <span className="text-[11px] text-muted-foreground font-mono">
+                                v{brain.version}
+                              </span>
+                            </div>
+                            <h4 className="text-base font-bold text-foreground group-hover:text-primary transition-colors line-clamp-1">
+                              {brain.title}
+                            </h4>
+                            <p className="text-xs text-muted-foreground line-clamp-2 mt-1">
+                              {brain.description}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2 mt-4 pt-3 border-t border-border/40">
+                            <Button 
+                              size="sm" 
+                              variant="default"
+                              className="flex-1 h-7 text-xs font-semibold rounded-full gap-1"
+                              onClick={() => {
+                                setEngineBrain(brain);
+                                setIsEngineOpen(true);
+                              }}
+                            >
+                              <Play className="w-3 h-3 fill-current" /> Run Brain
+                            </Button>
+                            <Button 
+                              size="sm" 
+                              variant="outline"
+                              className="h-7 text-xs font-semibold rounded-full gap-1 border-border/60"
+                              onClick={() => {
+                                setDrawerBrain(brain);
+                                setIsDrawerOpen(true);
+                              }}
+                            >
+                              <Eye className="w-3 h-3" /> Inspect
+                            </Button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Matching Circles Section */}
+                {matchingCircles.length > 0 && (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+                        <Users className="w-3.5 h-3.5 text-primary" /> Circles ({matchingCircles.length})
+                      </h3>
+                      <Button variant="link" size="sm" onClick={() => setActiveTab("circles")} className="text-xs text-primary p-0 h-auto">
+                        View all
+                      </Button>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {matchingCircles.slice(0, 6).map(circle => (
+                        <button
+                          key={circle.id}
+                          onClick={() => setLocation(`/community?q=${encodeURIComponent(circle.name)}`)}
+                          className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-muted/30 border border-border/40 hover:border-primary/40 hover:bg-muted/60 transition-all text-sm font-semibold cursor-pointer group active:scale-95"
+                        >
+                          <Users className="w-4 h-4 text-primary group-hover:scale-110 transition-transform" />
+                          <span>{circle.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Matching Posts Section */}
+                {matchingPosts.length > 0 && (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+                        <MessageSquare className="w-3.5 h-3.5 text-primary" /> Posts ({matchingPosts.length})
+                      </h3>
+                      {matchingPosts.length > 3 && (
+                        <Button variant="link" size="sm" onClick={() => setActiveTab("posts")} className="text-xs text-primary p-0 h-auto">
+                          View all
+                        </Button>
+                      )}
+                    </div>
+                    <div className="space-y-2.5">
+                      {matchingPosts.slice(0, 3).map(post => (
+                        <div 
+                          key={post.id}
+                          onClick={() => setLocation(`/?postId=${post.id}`)}
+                          className="p-4 rounded-2xl bg-card/40 border border-border/40 hover:border-border/80 hover:bg-muted/20 transition-all cursor-pointer space-y-2"
+                        >
+                          <div className="flex items-center gap-2">
+                            <Avatar className="w-6 h-6">
+                              <AvatarFallback className="text-[10px] bg-muted font-bold">
+                                {post.authorName?.slice(0, 2).toUpperCase() || "U"}
+                              </AvatarFallback>
+                            </Avatar>
+                            <span className="text-xs font-bold text-foreground">{post.authorName || "Anonymous"}</span>
+                            <span className="text-xs text-muted-foreground">·</span>
+                            <span className="text-xs text-muted-foreground">{new Date(post.createdAt).toLocaleDateString()}</span>
+                          </div>
+                          <p className="text-sm text-foreground/90 line-clamp-2">
+                            {post.content}
+                          </p>
+                          <div className="flex items-center gap-3 text-xs text-muted-foreground pt-1">
+                            <span>💬 {post.commentCount || 0}</span>
+                            {post.type && <span className="uppercase text-[10px] bg-muted px-1.5 py-0.5 rounded font-mono">{post.type}</span>}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+              </TabsContent>
+
+              {/* BRAINS TAB */}
+              <TabsContent value="brains" className="space-y-4 mt-0">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {matchingBrains.map(brain => (
+                    <div 
+                      key={brain.id}
+                      className="bg-card/40 border border-border/40 hover:border-border/80 rounded-2xl p-4 transition-all hover:bg-muted/20 flex flex-col justify-between group"
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2 mb-2">
+                          <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
+                            {brain.category}
+                          </span>
+                          <span className="text-[11px] text-muted-foreground font-mono">
+                            v{brain.version}
+                          </span>
+                        </div>
+                        <h4 className="text-base font-bold text-foreground group-hover:text-primary transition-colors">
+                          {brain.title}
+                        </h4>
+                        <p className="text-xs text-muted-foreground line-clamp-3 mt-1.5">
+                          {brain.description}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 mt-4 pt-3 border-t border-border/40">
+                        <Button 
+                          size="sm" 
+                          variant="default"
+                          className="flex-1 h-8 text-xs font-semibold rounded-full gap-1"
+                          onClick={() => {
+                            setEngineBrain(brain);
+                            setIsEngineOpen(true);
+                          }}
+                        >
+                          <Play className="w-3 h-3 fill-current" /> Run Brain
+                        </Button>
+                        <Button 
+                          size="sm" 
+                          variant="outline"
+                          className="h-8 text-xs font-semibold rounded-full gap-1 border-border/60"
+                          onClick={() => {
+                            setDrawerBrain(brain);
+                            setIsDrawerOpen(true);
+                          }}
+                        >
+                          <Eye className="w-3 h-3" /> Inspect
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </TabsContent>
+
+              {/* CIRCLES TAB */}
+              <TabsContent value="circles" className="space-y-3 mt-0">
+                {matchingCircles.length === 0 ? (
+                  <p className="py-10 text-center text-sm text-muted-foreground">No matching Circles found.</p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {matchingCircles.map(circle => (
+                      <button
+                        type="button"
+                        key={circle.id}
+                        onClick={() => setLocation(`/community?q=${encodeURIComponent(circle.name)}`)}
+                        className="text-left p-4 rounded-2xl bg-card/40 border border-border/40 hover:border-primary/40 hover:bg-muted/20 transition-all cursor-pointer space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between">
+                          <h4 className="text-base font-bold text-foreground flex items-center gap-1.5">
+                            <Users className="w-4 h-4 text-primary" /> {circle.name}
+                          </h4>
+                          <ArrowRight className="w-4 h-4 text-muted-foreground" />
+                        </div>
+                        <p className="text-xs text-muted-foreground line-clamp-2">{circle.description}</p>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </TabsContent>
+
+              {/* POSTS TAB */}
+              <TabsContent value="posts" className="space-y-3 mt-0">
+                {matchingPosts.map(post => (
+                  <div 
+                    key={post.id}
+                    onClick={() => setLocation(`/?postId=${post.id}`)}
+                    className="p-4 rounded-2xl bg-card/40 border border-border/40 hover:border-border/80 hover:bg-muted/20 transition-all cursor-pointer space-y-2.5"
+                  >
+                    <div className="flex items-center gap-2">
+                      <Avatar className="w-7 h-7">
+                        <AvatarFallback className="text-xs bg-muted font-bold">
+                          {post.authorName?.slice(0, 2).toUpperCase() || "U"}
+                        </AvatarFallback>
+                      </Avatar>
+                      <span className="text-sm font-bold text-foreground">{post.authorName || "Anonymous"}</span>
+                      <span className="text-xs text-muted-foreground">·</span>
+                      <span className="text-xs text-muted-foreground">{new Date(post.createdAt).toLocaleDateString()}</span>
+                    </div>
+                    <p className="text-sm text-foreground/90 whitespace-pre-wrap">
+                      {post.content}
+                    </p>
+                    <div className="flex items-center gap-4 text-xs text-muted-foreground pt-1">
+                      <span>💬 {post.commentCount || 0} Comments</span>
+                      {post.type && <span className="uppercase text-[10px] bg-muted px-2 py-0.5 rounded font-mono">{post.type}</span>}
+                    </div>
+                  </div>
+                ))}
+              </TabsContent>
+
+              {/* PEOPLE TAB */}
+              <TabsContent value="people" className="space-y-3 mt-0">
+                {/* Phase 4 — server-side user search (3+ chars) */}
+                {query.trim().length >= 3 && userSearch.data && userSearch.data.length > 0 && (
+                  <div className="mb-3">
+                    <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">
+                      Users ({userSearch.data.length})
+                    </h4>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {userSearch.data.map((user) => (
+                        <div key={user.id} className="flex items-center justify-between p-4 rounded-2xl bg-card/40 border border-border/40 hover:border-border/80 hover:bg-muted/20 transition-all">
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                            <Avatar className="w-10 h-10">
+                              <AvatarImage src={user.avatarUrl ?? undefined} alt={user.displayName} />
+                              <AvatarFallback className="text-sm bg-primary/10 text-primary font-bold">
+                                {(user.displayName || "?").slice(0, 2).toUpperCase()}
+                              </AvatarFallback>
+                            </Avatar>
+                            <div className="truncate">
+                              <h4 className="text-sm font-bold text-foreground truncate">{user.displayName}</h4>
+                              <p className="text-xs text-muted-foreground truncate">@{user.username}</p>
+                              <p className="text-[11px] text-muted-foreground">Public profile details are not available in this version.</p>
+                            </div>
+                          </div>
+                          <Button size="sm" variant="outline" className="h-8 text-xs rounded-full border-border/60 ml-2" disabled title="Following is temporarily unavailable">
+                            Follow paused
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {query.trim().length >= 3 && userSearch.data && userSearch.data.length === 0 && !userSearch.isLoading && (
+                  <div className="text-center py-8 text-sm text-muted-foreground">
+                    No users found matching "{query}". Try a different search term.
+                  </div>
+                )}
+
+
+              </TabsContent>
+
+              <TabsContent value="skills" className="space-y-3 mt-0">
+                <p role="status" className="py-8 text-center text-sm text-muted-foreground">
+                  Skill search is paused until account ownership and public visibility can be verified.
+                </p>
+              </TabsContent>
+            </div>
+          )}
+        </Tabs>
+      )}
+
+      {/* Runtime Engine Modal for running matching brains directly from search */}
+      {engineBrain && (
+        <RuntimeEngine 
+          brain={engineBrain}
+          isOpen={isEngineOpen}
+          onClose={() => setIsEngineOpen(false)}
+        />
+      )}
+
+      {/* Brain Drawer for inspecting nodes/structure */}
+      {drawerBrain && (
+        <BrainDrawer 
+          brain={drawerBrain}
+          isOpen={isDrawerOpen}
+          onClose={() => setIsDrawerOpen(false)}
+          onLaunch={(b) => {
+            setIsDrawerOpen(false);
+            setEngineBrain(b);
+            setIsEngineOpen(true);
+          }}
+          onDelete={deleteBrain}
+          onExport={exportBrain}
+        />
+      )}
+    </div>
+  );
+}

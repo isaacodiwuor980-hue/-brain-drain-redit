@@ -1,0 +1,35 @@
+skills/
+
+# Keep the mirrored agent skill libraries in version control.
+!/.agents/
+!/.agents/skills/
+!/.claude/
+!/.claude/skills/
+node_modules/
+
+# Build output
+build/
+dist/
+*.tsbuildinfo
+.vite/
+
+# Runtime data
+data/analytics-events*.jsonl
+
+# Environment & secrets
+.env*
+!.env.example
+
+# Logs & OS junk
+*.log
+.DS_Store
+Thumbs.db
+*.swp
+
+# Tooling output
+.netlify/
+.cache/
+coverage/
+screenshots/
+backups/
+tool-results/

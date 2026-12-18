@@ -1,0 +1,246 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "../auth/AuthContext";
+import { idb } from "@/lib/db";
+import { env } from "@/lib/env";
+import { getAuthSession } from "@/lib/auth-token";
+import { isGuestUser } from "@/lib/user-data";
+import type { Community } from "@/lib/types";
+import {
+  approveSharedCommunityMember, createSharedCommunity, isSharedCommunitiesFeatureDisabled,
+  joinSharedCommunity, leaveSharedCommunity, listSharedCommunities, listSharedCommunityMembers,
+  setSharedCommunityRole, transferSharedCommunityStewardship, updateSharedCommunityCharter,
+  type SharedCircleMember,
+} from "@/lib/api/communities";
+
+const STORE = "communities";
+export type JoinStatus = "not_member" | "member" | "pending" | "restricted";
+
+export function useCommunities() {
+  const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
+  const guest = isGuestUser(user);
+  const wantsShared = Boolean(env.apiEnabled && env.features.sharedCommunities && user && !guest);
+  const queryKey = useMemo(() => [STORE, ownerId ?? "public"], [ownerId]);
+  const [disabledForAccount, setDisabledForAccount] = useState<string | null>(null);
+  const sharedDisabled = Boolean(ownerId && disabledForAccount === ownerId);
+  const sharedMode = wantsShared && !sharedDisabled;
+
+  const authToken = useCallback(async () => {
+    if (!ownerId || guest) throw new Error("Sign in with a full account before changing a shared Circle.");
+    const session = await getAuthSession();
+    if (!session?.token || session.uid !== ownerId) throw new Error("Your sign-in changed. Sign in again.");
+    return session.token;
+  }, [ownerId, guest]);
+
+  const fetchMembers = useCallback(async (communityId: string): Promise<SharedCircleMember[]> => {
+    if (!sharedMode) throw new Error("Circle member directory is temporarily unavailable.");
+    return listSharedCommunityMembers(communityId, await authToken());
+  }, [sharedMode, authToken]);
+
+  async function loadLocal(): Promise<Community[]> {
+    if (!ownerId) return [];
+    const stored = await idb.getAllStrict<Community>(STORE);
+    return stored.filter((community) =>
+      community.localOwnerId === ownerId &&
+      (import.meta.env.DEV || (
+        community.isDevelopmentSample !== true &&
+        !["c1", "c2", "c3", "c4", "c5"].includes(community.id)
+      ))
+    );
+  }
+
+  const { data: communities = [], isLoading, error } = useQuery<Community[]>({
+    queryKey,
+    queryFn: async ({ signal }) => {
+      if (sharedMode) {
+        try {
+          const session = await getAuthSession();
+          if (!session?.token || session.uid !== ownerId) throw new Error("Your sign-in changed. Sign in again.");
+          return await listSharedCommunities(session.token, signal);
+        } catch (caught) {
+          if (!isSharedCommunitiesFeatureDisabled(caught)) throw caught;
+          setDisabledForAccount(ownerId!);
+        }
+      }
+      return loadLocal();
+    },
+    enabled: Boolean(ownerId),
+    staleTime: 15_000,
+    refetchInterval: sharedMode ? 30_000 : false,
+  });
+
+  const { mutateAsync: addCommunity } = useMutation<Community, Error, Community>({
+    mutationFn: async (community) => {
+      if (!ownerId) throw new Error("Sign in or continue as a guest before creating a Circle.");
+      if (sharedMode) {
+        if (community.privacy === "private") throw new Error("Private Circles require a verified invitation workflow and are not available yet.");
+        return createSharedCommunity(community, await authToken());
+      }
+      const existing = await idb.getStrict<Community>(STORE, community.id);
+      if (existing && existing.localOwnerId !== ownerId) throw new Error("Circle ID is already in use.");
+      const local = { ...community, localOwnerId: ownerId, createdBy: ownerId };
+      await idb.putStrict(STORE, local);
+      return local;
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
+  });
+
+  const { mutateAsync: joinCommunity, isPending: isJoining } = useMutation<void, Error, string>({
+    mutationFn: async (communityId) => {
+      if (!ownerId) throw new Error("Sign in or continue as a guest before joining a Circle.");
+      if (sharedMode) {
+        await joinSharedCommunity(communityId, await authToken());
+        return;
+      }
+      const community = await idb.getStrict<Community>(STORE, communityId);
+      if (!community || community.localOwnerId !== ownerId) throw new Error("Circle not found for the active account.");
+      if (community.joinStatus === "member" || community.joinStatus === "pending") return;
+      const privacy = community.privacy ?? "public";
+      if (privacy === "private") throw new Error("This Circle is invite-only.");
+      const updated: Community = privacy === "restricted"
+        ? { ...community, joinStatus: "pending", joinRequestedAt: Date.now() }
+        : { ...community, isJoined: true, joinStatus: "member" };
+      await idb.putStrict(STORE, updated);
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
+  });
+
+  const { mutateAsync: cancelJoinRequest, isPending: isCancelling } = useMutation<void, Error, string>({
+    mutationFn: async (communityId) => {
+      if (!ownerId) throw new Error("Sign in or continue as a guest before changing a Circle request.");
+      if (sharedMode) {
+        await leaveSharedCommunity(communityId, await authToken());
+        return;
+      }
+      const community = await idb.getStrict<Community>(STORE, communityId);
+      if (!community || community.localOwnerId !== ownerId || community.joinStatus !== "pending") return;
+      await idb.putStrict(STORE, { ...community, joinStatus: "not_member", joinRequestedAt: undefined });
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
+  });
+
+  const { mutateAsync: leaveCommunity, isPending: isLeaving } = useMutation<void, Error, string>({
+    mutationFn: async (communityId) => {
+      if (!ownerId) throw new Error("Sign in or continue as a guest before leaving a Circle.");
+      if (sharedMode) {
+        await leaveSharedCommunity(communityId, await authToken());
+        return;
+      }
+      const community = await idb.getStrict<Community>(STORE, communityId);
+      if (!community || community.localOwnerId !== ownerId || community.joinStatus !== "member") return;
+      await idb.putStrict(STORE, { ...community, isJoined: false, joinStatus: "not_member" });
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
+  });
+
+  const { mutateAsync: approveMember } = useMutation<void, Error, { communityId: string; memberId: string }>({
+    mutationFn: async ({ communityId, memberId }) => {
+      if (!sharedMode) throw new Error("Circle membership approval is temporarily unavailable.");
+      await approveSharedCommunityMember(communityId, memberId, await authToken());
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
+  });
+  const approveJoinRequest = (communityId: string, memberUsername?: string) => {
+    if (!memberUsername) return Promise.reject(new Error("Choose a pending member before approving the request."));
+    return approveMember({ communityId, memberId: memberUsername });
+  };
+
+  const { mutateAsync: changeMemberRole, isPending: isSettingRole } = useMutation<void, Error, {
+    communityId: string; memberId: string; role: "curator" | "contributor" | "observer";
+  }>({
+    mutationFn: async ({ communityId, memberId, role }) => {
+      if (!sharedMode) throw new Error("Circle role changes are temporarily unavailable.");
+      await setSharedCommunityRole(communityId, memberId, role, await authToken());
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
+  });
+  const setRole = (args: { communityId: string; role: "curator" | "contributor" | "observer"; memberId?: string }) => {
+    if (!args.memberId) return Promise.reject(new Error("Select a Circle member before changing their role."));
+    return changeMemberRole({ communityId: args.communityId, memberId: args.memberId, role: args.role });
+  };
+
+  const promoteToCurator = (communityId: string, memberUsername?: string) =>
+    setRole({ communityId, memberId: memberUsername, role: "curator" });
+  const demoteToContributor = (communityId: string, memberUsername?: string) =>
+    setRole({ communityId, memberId: memberUsername, role: "contributor" });
+  const makeObserver = (communityId: string, memberUsername?: string) =>
+    setRole({ communityId, memberId: memberUsername, role: "observer" });
+
+  const { mutateAsync: transferMemberStewardship } = useMutation<void, Error, { communityId: string; memberId: string }>({
+    mutationFn: async ({ communityId, memberId }) => {
+      if (!sharedMode) throw new Error("Stewardship transfer is temporarily unavailable.");
+      await transferSharedCommunityStewardship(communityId, memberId, await authToken());
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
+  });
+  const transferStewardship = (communityId: string, memberUsername?: string) => {
+    if (!sharedMode) return Promise.reject(new Error("Stewardship transfer is temporarily unavailable."));
+    if (!memberUsername) return Promise.reject(new Error("Select an active member to receive stewardship."));
+    return transferMemberStewardship({ communityId, memberId: memberUsername });
+  };
+
+  const { mutateAsync: updateCharter } = useMutation<void, Error, { communityId: string; mission: string; scope: string }>({
+    mutationFn: async ({ communityId, mission, scope }) => {
+      if (sharedMode) {
+        await updateSharedCommunityCharter(communityId, { mission, scope }, await authToken());
+        return;
+      }
+      if (!ownerId) throw new Error("Sign in before changing a local Circle charter.");
+      const circle = await idb.getStrict<Community>(STORE, communityId);
+      if (!circle || circle.localOwnerId !== ownerId || circle.createdBy !== ownerId) {
+        throw new Error("Circle not found or charter update temporarily unavailable for this account.");
+      }
+      await idb.putStrict(STORE, {
+        ...circle,
+        charter: { mission, scope },
+      });
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
+  });
+
+  useEffect(() => {
+    if (!import.meta.env.DEV || !ownerId || sharedMode) return;
+    let cancelled = false;
+    const seed = async () => {
+      const existing = await idb.getAllStrict<Community>(STORE);
+      if (existing.some((community) => community.localOwnerId === ownerId)) return;
+      const seedData: Community[] = [
+        { id: crypto.randomUUID(), isDevelopmentSample: true, name: "AI Safety", description: "Development sample: AI safety and alignment.", memberCount: 0, active: true, icon: "shield", privacy: "public", joinStatus: "not_member", tags: ["ai", "safety", "alignment"] },
+        { id: crypto.randomUUID(), isDevelopmentSample: true, name: "Medical Diagnosis", description: "Development sample: diagnostic reasoning.", memberCount: 0, active: true, icon: "stethoscope", privacy: "restricted", joinStatus: "not_member", tags: ["medical", "health", "diagnosis"] },
+        { id: crypto.randomUUID(), isDevelopmentSample: true, name: "Game Dev", description: "Development sample: game logic.", memberCount: 0, active: false, icon: "gamepad", privacy: "public", joinStatus: "not_member", tags: ["gamedev", "logic", "design"] },
+        { id: crypto.randomUUID(), isDevelopmentSample: true, name: "Philosophy", description: "Development sample: epistemology and ontology.", memberCount: 0, active: true, icon: "book", privacy: "public", joinStatus: "not_member", tags: ["philosophy", "epistemology"] },
+        { id: crypto.randomUUID(), isDevelopmentSample: true, name: "Founders Circle", description: "Development sample: private founder discussion.", memberCount: 0, active: true, icon: "shield", privacy: "private", joinStatus: "not_member", tags: ["startups", "founders"] },
+      ];
+      if (cancelled) return;
+      await idb.putAllStrict(STORE, seedData.map((community) => ({ ...community, localOwnerId: ownerId, createdBy: ownerId })));
+      if (!cancelled) void queryClient.invalidateQueries({ queryKey });
+    };
+    void seed().catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [queryClient, ownerId, sharedMode, queryKey]);
+
+  return {
+    communities,
+    isLoading,
+    error,
+    fetchMembers,
+    isShared: sharedMode,
+    addCommunity,
+    joinCommunity,
+    leaveCommunity,
+    cancelJoinRequest,
+    approveJoinRequest,
+    isJoining,
+    isLeaving,
+    isCancelling,
+    setRole,
+    promoteToCurator,
+    demoteToContributor,
+    makeObserver,
+    transferStewardship,
+    updateCharter,
+    isSettingRole,
+  };
+}

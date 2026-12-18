@@ -1,0 +1,6 @@
+{
+  "name": "MindSpool",
+  "description": "A social knowledge network for building, organizing and improving personal brains.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

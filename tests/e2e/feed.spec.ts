@@ -1,0 +1,79 @@
+/**
+ * Browser regression coverage for the production-built application.
+ *
+ * Run: npm run build && npm start, then npm run test:e2e
+ * Playwright projects select Chromium, Firefox and WebKit. Mobile checks
+ * exercise touch/viewport behavior in each engine.
+ */
+import { expect, test } from "@playwright/test";
+
+const BASE = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3000";
+
+async function continueAsGuestWhenNeeded(page: import("@playwright/test").Page) {
+  const skip = page.getByRole("button", { name: /skip intro/i });
+  if (await skip.isVisible().catch(() => false)) {
+    await skip.click();
+    const guest = page.getByRole("button", { name: /continue as guest/i });
+    if (await guest.isVisible().catch(() => false)) await guest.click();
+  }
+}
+
+test.describe("Home feed", () => {
+  test("loads on desktop without application console errors or failed requests", async ({ page, browserName }) => {
+    const consoleErrors: string[] = [];
+    const failedRequests: string[] = [];
+    page.on("console", (message) => {
+      if (message.type() === "error") consoleErrors.push(message.text());
+    });
+    page.on("requestfailed", (request) => {
+      failedRequests.push(`${request.url()} ${request.failure()?.errorText ?? ""}`);
+    });
+
+    await page.addInitScript(() => {
+      localStorage.setItem("brain-builder-guest", "e2e-browser-guest");
+      localStorage.setItem("brain-drain-onboarded", "1");
+    });
+    await page.goto(BASE, { waitUntil: "domcontentloaded" });
+    await continueAsGuestWhenNeeded(page);
+
+    await expect(page.getByRole("tab", { name: "For You" })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("tab", { name: "Following" })).toBeVisible();
+    await expect(page.locator("body")).toContainText(/.+/);
+    await expect(page.getByRole("alert").filter({ hasText: /latest posts/i })).toHaveCount(0);
+
+    expect(failedRequests, `no failed requests in ${browserName}`).toEqual([]);
+    expect(consoleErrors, `no console errors in ${browserName}`).toEqual([]);
+  });
+
+  test("fits a 360px mobile viewport and keeps the feed usable", async ({ browser, browserName }) => {
+    for (const deviceName of ["Pixel 7", "iPhone 14"]) {
+      const context = await browser.newContext({
+        viewport: { width: 360, height: 800 },
+        // Firefox does not implement Playwright's mobile device emulation.
+        // Keep the narrow viewport and touch input there; Chromium/WebKit
+        // additionally exercise mobile viewport semantics.
+        ...(browserName === "firefox" ? {} : { isMobile: true }),
+        hasTouch: true,
+        userAgent: deviceName === "Pixel 7"
+          ? "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36"
+          : "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+      });
+      try {
+        await context.addInitScript(() => {
+          localStorage.setItem("brain-builder-guest", "e2e-mobile-guest");
+          localStorage.setItem("brain-drain-onboarded", "1");
+        });
+        const page = await context.newPage();
+        await page.goto(BASE, { waitUntil: "domcontentloaded" });
+        await continueAsGuestWhenNeeded(page);
+        await expect(page.getByRole("tab", { name: "For You" })).toBeVisible({ timeout: 20_000 });
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        expect(overflow, `horizontal overflow on ${deviceName} in ${browserName}`).toBeLessThanOrEqual(1);
+      } finally {
+        await context.close();
+      }
+    }
+  });
+});
