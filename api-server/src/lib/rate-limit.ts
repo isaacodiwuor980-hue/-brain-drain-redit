@@ -39,6 +39,24 @@ export function hasConfiguredRateLimitStore(): boolean {
   return sharedRateLimitStore !== null || Boolean(config.redis.url);
 }
 
+let warnedMissingRateLimitStore = false;
+
+/**
+ * Production fails closed when no fleet-wide rate-limit store is configured.
+ * Announce the missing dependency once at Node-server startup; never throw.
+ */
+export function warnIfRateLimitStoreMissing(): boolean {
+  if (!config.isProduction || hasConfiguredRateLimitStore()) return false;
+  if (warnedMissingRateLimitStore) return true;
+  warnedMissingRateLimitStore = true;
+  console.warn(
+    "[rate-limit] REDIS_URL is not set and no shared rate-limit store was configured. " +
+      "Production rate limiting is failing closed: API requests will return 503 until REDIS_URL is provided " +
+      "(health endpoints /api/healthz and /api/ready are exempt; /api/ready reports checks.redis=fail).",
+  );
+  return true;
+}
+
 export interface RedisLike {
   incr(key: string): Promise<number>;
   expire(key: string, seconds: number): Promise<number>;
