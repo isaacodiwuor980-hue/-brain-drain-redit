@@ -4,7 +4,6 @@ import { Plus, X, Search, Pin, Layout, Lightbulb, Activity, Sparkles, Bookmark }
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogHeader } from "@/components/ui/dialog";
-import { useToast } from "@/hooks/use-toast";
 
 interface CreateExperienceModalProps {
   isOpen: boolean;
@@ -15,7 +14,6 @@ interface CreateExperienceModalProps {
 export function CreateExperienceModal({ isOpen, onClose, onCreatePost }: CreateExperienceModalProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [, setLocation] = useLocation();
-  const { toast } = useToast();
 
   const popularIdeas = [
     { title: "Neuroscience Hacks", icon: Sparkles },
@@ -56,20 +54,17 @@ export function CreateExperienceModal({ isOpen, onClose, onCreatePost }: CreateE
             </button>
 
             <button
-              onClick={() => {
-                onClose();
-                toast({
-                  title: "Product decision needed",
-                  description: "Board creation needs an approved data model before it is wired deeper.",
-                });
-              }}
-              className="flex flex-col items-center justify-center p-6 bg-background rounded-[16px] border shadow-sm hover:border-primary/50 hover:shadow-md transition-all group"
+              type="button"
+              disabled
+              aria-disabled="true"
+              title="Board creation is paused until its data model is approved."
+              className="flex flex-col items-center justify-center p-6 bg-background rounded-[16px] border shadow-sm opacity-55 cursor-not-allowed"
             >
-              <div className="w-12 h-12 flex items-center justify-center mb-3 text-foreground group-hover:text-secondary-foreground transition-colors">
+              <div className="w-12 h-12 flex items-center justify-center mb-3 text-muted-foreground">
                 <Layout className="w-6 h-6" />
               </div>
               <span className="font-semibold">Create Board</span>
-              <span className="text-xs text-muted-foreground mt-1">Organize ideas</span>
+              <span className="text-xs text-muted-foreground mt-1">Temporarily unavailable</span>
             </button>
           </div>
 
