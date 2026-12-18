@@ -65,3 +65,21 @@ test.describe("Core application routes", () => {
     }
   });
 });
+
+test.describe("Profile truthfulness", () => {
+  test("does not expose fabricated activity, favorites, or unavailable social actions", async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem("brain-builder-guest", "e2e-profile-guest");
+      localStorage.setItem("brain-drain-onboarded", "1");
+    });
+    await page.goto(`${BASE}/profile`, { waitUntil: "domcontentloaded" });
+    await expect(page.getByRole("heading").first()).toBeVisible({ timeout: 20_000 });
+
+    await expect(page.getByText("Cognitive Architecture Base", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("User 1", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("User 2", { exact: true })).toHaveCount(0);
+    for (const label of ["Set Status", "Share Profile", "Unstar", "Open Brain"]) {
+      await expect(page.getByRole("button", { name: new RegExp(label, "i") })).toHaveCount(0);
+    }
+  });
+});
