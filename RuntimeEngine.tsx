@@ -17,6 +17,7 @@ import { useToast } from "@/hooks/use-toast";
 import { trackEvent } from "@/lib/analytics";
 import { triggerHaptic } from "@/lib/device";
 import { useAuth } from "@/components/auth/AuthContext";
+import { useTimeout } from "@/hooks/use-timeout";
 
 interface RuntimeEngineProps {
   brain: Brain | null;
@@ -36,6 +37,7 @@ export function RuntimeEngine({ brain, isOpen, snapshot, onClose }: RuntimeEngin
   const [runtimeRootNodeId, setRuntimeRootNodeId] = useState<string | null>(null);
   const [path, setPath] = useState<{ node: Node; decision?: boolean }[]>([]);
   const [isCopied, setIsCopied] = useState(false);
+  const { schedule: scheduleCopiedReset } = useTimeout();
   /**
    * PHASE 3: three presentations of the SAME reasoning.
    *   focus       — one question at a time (the interactive runtime)
@@ -399,7 +401,7 @@ export function RuntimeEngine({ brain, isOpen, snapshot, onClose }: RuntimeEngin
                               }
                               await navigator.clipboard.writeText(shareText);
                               setIsCopied(true);
-                              setTimeout(() => setIsCopied(false), 2500);
+                              scheduleCopiedReset(() => setIsCopied(false), 2500);
                               toast({
                                 title: "Result Copied to Clipboard! 📋",
                                 description: "Your diagnostic conclusion and next steps are copied.",
@@ -435,7 +437,7 @@ export function RuntimeEngine({ brain, isOpen, snapshot, onClose }: RuntimeEngin
                                 return;
                               } catch {}
                             }
-                            window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(window.location.origin)}`, "_blank");
+                            window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(window.location.origin)}`, "_blank", "noopener,noreferrer");
                           }}
                         >
                           <Share2 className="w-4 h-4" />
