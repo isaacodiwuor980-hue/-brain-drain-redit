@@ -105,7 +105,8 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
             typeof post.id === "string" &&
             /^[A-Za-z0-9_-]{1,120}$/.test(post.id) &&
             typeof post.content === "string" &&
-            Number.isFinite(post.createdAt),
+            Number.isFinite(post.createdAt) &&
+            Number.isFinite(new Date(post.createdAt).getTime()),
           )
           .sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id));
         const cursorIndex = cursor
@@ -312,7 +313,7 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
       const localFeedOnly = !env.apiEnabled || !env.features.sharedPosts;
       // Refresh the owner-scoped local feed when a draft is retained locally;
       // otherwise only server-confirmed publications may refresh shared posts.
-      if (outcome.status === "published" || (localFeedOnly && outcome.status === "saved-locally")) {
+      if (outcome.status === "published" || localFeedOnly) {
         void queryClient.invalidateQueries({ queryKey: ["posts"] });
       }
     },
