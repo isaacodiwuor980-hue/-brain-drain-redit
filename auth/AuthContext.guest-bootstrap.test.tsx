@@ -18,6 +18,7 @@ const f = vi.hoisted(() => ({
   getCurrentSession: vi.fn(),
   clearLocalSession: vi.fn(),
   signInGoogle: vi.fn(),
+  signUpPassword: vi.fn(),
   getLocalProfile: vi.fn(),
   putLocalProfile: vi.fn(),
   toast: vi.fn(),
@@ -30,6 +31,7 @@ vi.mock("@/lib/supabase-auth", () => ({
     getCurrentSession: f.getCurrentSession,
     clearLocalSession: f.clearLocalSession,
     signInWithGoogle: f.signInGoogle,
+    signUpWithPassword: f.signUpPassword,
     isConfigured: () => true,
     signOut: vi.fn(),
   },
@@ -69,6 +71,7 @@ function Probe() {
     <div>
       <div data-testid="active-user">{user?.uid ?? "signed-out"}</div>
       <button type="button" onClick={() => void signIn()}>Sign in with Google</button>
+      <button type="button" onClick={() => void value.signUpWithEmail("alice@example.test", "Password1!", "Alice")}>Sign up with email</button>
     </div>
   );
 }
@@ -107,6 +110,7 @@ beforeEach(() => {
     f.currentSession = null;
   });
   f.signInGoogle.mockResolvedValue(undefined);
+  f.signUpPassword.mockResolvedValue(makeSession(aliceId, "Alice", "alice-token"));
   f.getLocalProfile.mockResolvedValue(null);
   f.putLocalProfile.mockResolvedValue(undefined);
 });
@@ -201,6 +205,32 @@ describe("guest bootstrap and Supabase identity isolation", () => {
 
       expect(element.querySelector('[data-testid="active-user"]')?.textContent).toBe("guest-recoverable");
       expect(localStorage.getItem("brain-builder-guest")).toBe("guest-recoverable");
+    } finally {
+      await act(async () => root.unmount());
+      element.remove();
+    }
+  });
+
+  it("preserves guest data when email sign-up requires confirmation and returns no session", async () => {
+    localStorage.setItem("brain-builder-guest", "guest-pending-signup");
+    f.signUpPassword.mockResolvedValueOnce(null);
+
+    const { element, root } = await mount();
+    try {
+      expect(element.querySelector('[data-testid="active-user"]')?.textContent).toBe("guest-pending-signup");
+      const signUpButton = [...element.querySelectorAll("button")]
+        .find((button) => button.textContent?.includes("Sign up with email"));
+      expect(signUpButton).toBeTruthy();
+
+      await act(async () => {
+        signUpButton!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        await Promise.resolve();
+      });
+      await vi.waitFor(() => expect(f.signUpPassword).toHaveBeenCalledTimes(1));
+
+      expect(element.querySelector('[data-testid="active-user"]')?.textContent).toBe("guest-pending-signup");
+      expect(localStorage.getItem("brain-builder-guest")).toBe("guest-pending-signup");
+      expect(f.clearLocalSession).not.toHaveBeenCalled();
     } finally {
       await act(async () => root.unmount());
       element.remove();
