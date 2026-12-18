@@ -4,13 +4,13 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Post } from "../lib/types";
-const m=vi.hoisted(()=>({session:vi.fn(),putStrict:vi.fn(),getAll:vi.fn(),create:vi.fn(),queue:vi.fn(),toast:vi.fn(),track:vi.fn(),online:true}));
+const m=vi.hoisted(()=>({session:vi.fn(),putStrict:vi.fn(),getAll:vi.fn(),create:vi.fn(),queue:vi.fn(),toast:vi.fn(),track:vi.fn(),online:true,apiEnabled:true,sharedPosts:true}));
 vi.mock("../lib/db",()=>({idb:{getAll:m.getAll,putStrict:m.putStrict}}));
 vi.mock("../lib/auth-token",()=>({getAuthSession:m.session,getAuthToken:vi.fn()}));
 vi.mock("../lib/api/feed",()=>({fetchFeed:vi.fn().mockResolvedValue({posts:[],hasMore:false}),createPost:m.create,toCreatePostInput:(post:Post)=>({id:post.id}),reactToPost:vi.fn(),isApiError:()=>false}));
 vi.mock("../lib/offline-sync",()=>({queueOfflineAction:m.queue}));
 vi.mock("../lib/analytics",()=>({trackEvent:m.track}));
-vi.mock("../lib/env",()=>({env:{apiEnabled:true,features:{sharedPosts:true,tsrgLive:false}}}));
+vi.mock("../lib/env",()=>({env:{apiEnabled:m.apiEnabled,features:{sharedPosts:m.sharedPosts,tsrgLive:false}}}));
 vi.mock("./use-online-status",()=>({useOnlineStatus:()=>m.online ? "online" : "offline"}));
 vi.mock("../auth/AuthContext",()=>({useAuth:()=>({user:{uid:"a"}})}));
 vi.mock("./use-toast",()=>({useToast:()=>({toast:m.toast})}));
@@ -20,7 +20,7 @@ function Probe(){const value=useSocial();useEffect(()=>{api=value;});return null
 const post={id:"p",userId:"a",content:"synthetic",topicId:"t",createdAt:1,reactions:{}} as Post;
 beforeEach(async()=>{
   (globalThis as typeof globalThis & {IS_REACT_ACT_ENVIRONMENT:boolean}).IS_REACT_ACT_ENVIRONMENT=true;
-  vi.clearAllMocks();m.online=true;m.queue.mockReturnValue(true);m.getAll.mockResolvedValue([]);m.putStrict.mockResolvedValue(undefined);m.track.mockResolvedValue(undefined);m.create.mockResolvedValue({});
+  vi.clearAllMocks();m.online=true;m.apiEnabled=true;m.sharedPosts=true;m.queue.mockReturnValue(true);m.getAll.mockResolvedValue([]);m.putStrict.mockResolvedValue(undefined);m.track.mockResolvedValue(undefined);m.create.mockResolvedValue({post});
   client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});el=document.createElement("div");document.body.append(el);root=createRoot(el);
   await act(async()=>root.render(<QueryClientProvider client={client}><Probe/></QueryClientProvider>));
 });
@@ -37,7 +37,9 @@ describe("post sending on account change",()=>{
     m.online=false;
     await act(async()=>root.render(<QueryClientProvider client={client}><Probe/></QueryClientProvider>));
     m.session.mockResolvedValue({uid:"a",token:"token-a"});
-    await act(async()=>{await api.addPost(post);});
+    let outcome: Awaited<ReturnType<typeof api.addPost>> | undefined;
+    await act(async()=>{outcome=await api.addPost(post);});
+    expect(outcome).toEqual({status:"saved-locally",postId:"p",reason:"offline",reviewQueued:true});
     expect(m.putStrict).toHaveBeenCalled();expect(m.create).not.toHaveBeenCalled();
     expect(m.queue).toHaveBeenCalledWith("create_post",{postId:"p"},"a");
   });
@@ -45,9 +47,10 @@ describe("post sending on account change",()=>{
     m.online=false; m.queue.mockReturnValue(false);
     await act(async()=>root.render(<QueryClientProvider client={client}><Probe/></QueryClientProvider>));
     m.session.mockResolvedValue({uid:"a",token:"token-a"});
-    await act(async()=>{await api.addPost(post);});
+    let outcome: Awaited<ReturnType<typeof api.addPost>> | undefined;
+    await act(async()=>{outcome=await api.addPost(post);});
+    expect(outcome).toEqual({status:"saved-locally",postId:"p",reason:"offline",reviewQueued:false});
     expect(m.create).not.toHaveBeenCalled();
-    expect(m.toast).toHaveBeenCalledWith(expect.objectContaining({title:"Review storage unavailable"}));
   });
   it("holds the post if connectivity drops while the session is rechecked",async()=>{
     const status=vi.spyOn(navigator,"onLine","get").mockReturnValue(true);
@@ -55,25 +58,33 @@ describe("post sending on account change",()=>{
       m.session.mockResolvedValueOnce({uid:"a",token:"token-a"}).mockImplementationOnce(async()=>{
         status.mockReturnValue(false); return {uid:"a",token:"token-a"};
       });
-      await act(async()=>{await api.addPost(post);});
+      let outcome: Awaited<ReturnType<typeof api.addPost>> | undefined;
+      await act(async()=>{outcome=await api.addPost(post);});
+      expect(outcome).toEqual({status:"saved-locally",postId:"p",reason:"offline",reviewQueued:true});
       expect(m.create).not.toHaveBeenCalled();expect(m.queue).toHaveBeenCalledWith("create_post",{postId:"p"},"a");
     } finally {status.mockRestore();}
   });
   it("retains locally but does not send or transfer to an account that differs from the post owner",async()=>{
     m.session.mockResolvedValue({uid:"b",token:"token-b"});
-    await act(async()=>{await api.addPost(post);});
+    let outcome: Awaited<ReturnType<typeof api.addPost>> | undefined;
+    await act(async()=>{outcome=await api.addPost(post);});
+    expect(outcome).toEqual({status:"needs-review",postId:"p",reason:"identity-changed",reviewQueued:false});
     expect(m.putStrict).toHaveBeenCalled();expect(m.create).not.toHaveBeenCalled();expect(m.queue).not.toHaveBeenCalled();
     expect(JSON.stringify(client.getQueryData(["posts","a","foryou",null,"cursor-v1"]))).not.toContain("synthetic");
   });
   it("does not send if the account switches between session checks",async()=>{
     m.session.mockResolvedValueOnce({uid:"a",token:"token-a"}).mockResolvedValueOnce({uid:"b",token:"token-b"});
-    await act(async()=>{await api.addPost(post);});
+    let outcome: Awaited<ReturnType<typeof api.addPost>> | undefined;
+    await act(async()=>{outcome=await api.addPost(post);});
+    expect(outcome).toEqual({status:"needs-review",postId:"p",reason:"identity-changed",reviewQueued:false});
     expect(m.create).not.toHaveBeenCalled();expect(m.queue).not.toHaveBeenCalled();
   });
   it("retains an uncertain failed send under the original owner, without replay",async()=>{
     m.session.mockResolvedValue({uid:"a",token:"token-a"});
     m.create.mockRejectedValueOnce(new Error("lost response"));
-    await act(async()=>{await api.addPost(post);});
+    let outcome: Awaited<ReturnType<typeof api.addPost>> | undefined;
+    await act(async()=>{outcome=await api.addPost(post);});
+    expect(outcome).toEqual({status:"needs-review",postId:"p",reason:"publication-unconfirmed",reviewQueued:true});
     expect(m.create).toHaveBeenCalledTimes(1);
     expect(m.queue).toHaveBeenCalledWith("create_post",{postId:"p"},"a");
   });
@@ -85,16 +96,19 @@ describe("post sending on account change",()=>{
   it("preserves an image post for review without sending unverified media",async()=>{
     m.session.mockResolvedValue({uid:"a",token:"token-a"});
     const withImage={...post,mediaUrls:["data:image/png;base64,c3ludGhldGlj"]};
-    await act(async()=>{await api.addPost(withImage);});
+    let outcome: Awaited<ReturnType<typeof api.addPost>> | undefined;
+    await act(async()=>{outcome=await api.addPost(withImage);});
+    expect(outcome).toEqual({status:"saved-locally",postId:"p",reason:"unsupported-content",reviewQueued:true});
     expect(m.putStrict).toHaveBeenCalledWith("posts",{...withImage,localOwnerId:"a"});
     expect(m.create).not.toHaveBeenCalled();
     expect(m.queue).toHaveBeenCalledWith("create_post",{postId:"p"},"a");
-    expect(m.toast).toHaveBeenCalledWith(expect.objectContaining({title:"Post not published"}));
   });
   it("does not silently omit unsupported note attachments",async()=>{
     m.session.mockResolvedValue({uid:"a",token:"token-a"});
     const note={...post,postType:"note" as const,noteAttachments:[{type:"text" as const,data:"synthetic"}]};
-    await act(async()=>{await api.addPost(note);});
+    let outcome: Awaited<ReturnType<typeof api.addPost>> | undefined;
+    await act(async()=>{outcome=await api.addPost(note);});
+    expect(outcome).toEqual({status:"saved-locally",postId:"p",reason:"unsupported-content",reviewQueued:true});
     expect(m.putStrict).toHaveBeenCalledWith("posts",{...note,localOwnerId:"a"});
     expect(m.create).not.toHaveBeenCalled();
     expect(m.queue).toHaveBeenCalledWith("create_post",{postId:"p"},"a");
@@ -102,7 +116,9 @@ describe("post sending on account change",()=>{
   it("retains a structured Room deposit without dropping fields on cloud send",async()=>{
     m.session.mockResolvedValue({uid:"a",token:"token-a"});
     const deposit={...post,depositType:"procedure" as const,depositFields:{steps:"synthetic steps"}};
-    await act(async()=>{await api.addPost(deposit);});
+    let outcome: Awaited<ReturnType<typeof api.addPost>> | undefined;
+    await act(async()=>{outcome=await api.addPost(deposit);});
+    expect(outcome).toEqual({status:"saved-locally",postId:"p",reason:"unsupported-content",reviewQueued:true});
     expect(m.putStrict).toHaveBeenCalledWith("posts",{...deposit,localOwnerId:"a"});
     expect(m.create).not.toHaveBeenCalled();
     expect(m.queue).toHaveBeenCalledWith("create_post",{postId:"p"},"a");
@@ -118,14 +134,18 @@ describe("post sending on account change",()=>{
   ])("does not publish a partial or potentially mis-scoped post: %o",async(fields)=>{
     m.session.mockResolvedValue({uid:"a",token:"token-a"});
     const full={...post,...fields};
-    await act(async()=>{await api.addPost(full);});
+    let outcome: Awaited<ReturnType<typeof api.addPost>> | undefined;
+    await act(async()=>{outcome=await api.addPost(full);});
+    expect(outcome).toEqual({status:"saved-locally",postId:"p",reason:"unsupported-content",reviewQueued:true});
     expect(m.putStrict).toHaveBeenCalledWith("posts",{...full,localOwnerId:"a"});
     expect(m.create).not.toHaveBeenCalled();
     expect(m.queue).toHaveBeenCalledWith("create_post",{postId:"p"},"a");
   });
   it("sends only when both checks match the post owner",async()=>{
     m.session.mockResolvedValue({uid:"a",token:"token-a"});
-    await act(async()=>{await api.addPost(post);});
+    let outcome: Awaited<ReturnType<typeof api.addPost>> | undefined;
+    await act(async()=>{outcome=await api.addPost(post);});
+    expect(outcome).toEqual({status:"published",postId:"p"});
     expect(m.create).toHaveBeenCalledWith({id:"p"},"token-a");
   });
 });
