@@ -32,6 +32,7 @@ import {
   FileText,
 } from "lucide-react";
 import { BrainData, Post, PostEvent, PostType, NoteAttachment } from "@/lib/types";
+import { describePostPublicationOutcome, type PostPublicationOutcome } from "@/lib/post-publication";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { idb } from "@/lib/db";
 import { useToast } from "@/hooks/use-toast";
@@ -96,7 +97,7 @@ export interface QuestionTarget {
 interface PostCreatorProps {
   isOpen: boolean;
   onClose: () => void;
-  onPostCreated: (post: Post) => Promise<void>;
+  onPostCreated: (post: Post) => Promise<PostPublicationOutcome>;
   communities?: CommunityOption[];
   postType?: PostType;
   existingQuestions?: QuestionTarget[];
@@ -360,13 +361,21 @@ export function PostCreator({
     if (!window.confirm(`Audience: ${audienceLabel}. New posts remain pending moderation until approved. Continue?`)) return;
     setIsPublishing(true);
     try {
-      await onPostCreated(post);
+      const outcome = await onPostCreated(post);
+      const notice = describePostPublicationOutcome(outcome);
+      toast({ ...notice });
+
+      // Only a server-confirmed response is allowed to clear the composer.
+      // Locally saved, rejected, queued or uncertain posts remain in the
+      // editor so the user can inspect the content and does not lose context.
+      if (outcome.status !== "published") return;
+
       setIsWizardOpen(false);
       reset();
       onClose();
-      toast({ title: "Saved on this device", description: "Publishing status may need review. Do not repost until it is confirmed." });
     } catch {
-      toast({ title: "Could not save", description: "Keep this editor open and try again; storage may be unavailable.", variant: "destructive" });
+      // Keep the editor open on local-storage or unexpected mutation errors.
+      toast({ title: "Could not save", description: "Keep this editor open and try again; local storage may be unavailable.", variant: "destructive" });
     } finally {
       setIsPublishing(false);
     }
