@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { z } from "zod";
 import { supabase } from "../lib/supabase";
 import { logger } from "../lib/logger";
-import { quotePostgRESTFilterValue } from "../lib/validators";
+import { cleanPostgRESTEqualityValue } from "../lib/validators";
 import type { SkillRow } from "./skills";
 
 const router: IRouter = Router();
@@ -59,11 +59,11 @@ router.get("/v1/search/skills", async (req, res) => {
     // This route is public and the service-role client bypasses RLS.
     // Never request unpublished skills from the database.
     const filters: Record<string, string> = { status: "eq.published" };
-    if (domain) filters.domain = `eq.${quotePostgRESTFilterValue(domain.toUpperCase())}`;
-    if (make) filters.make = `eq.${quotePostgRESTFilterValue(make.toUpperCase())}`;
-    if (model) filters.model = `eq.${quotePostgRESTFilterValue(model.toUpperCase())}`;
+    if (domain) filters.domain = `eq.${cleanPostgRESTEqualityValue(domain.toUpperCase())}`;
+    if (make) filters.make = `eq.${cleanPostgRESTEqualityValue(make.toUpperCase())}`;
+    if (model) filters.model = `eq.${cleanPostgRESTEqualityValue(model.toUpperCase())}`;
     if (year) filters.year = `eq.${year}`;
-    if (part) filters.part = `eq.${quotePostgRESTFilterValue(part.toUpperCase())}`;
+    if (part) filters.part = `eq.${cleanPostgRESTEqualityValue(part.toUpperCase())}`;
 
     // ── Layer 2: Keyword search (Postgres FTS / ts_rank) ──────────────
     // B-5 fix: previously this block built a `supabase.get(...)` Promise and
@@ -77,7 +77,7 @@ router.get("/v1/search/skills", async (req, res) => {
     if (q && layers !== "rule_only") {
       // FTS on title — this is the BM25-style keyword layer.
       // PostgREST maps `fts` to `to_tsvector @@ plainto_tsquery`.
-      queryFilters.title = `plfts.${quotePostgRESTFilterValue(q)}`;
+      queryFilters.title = `plfts.${q}`;
     }
     const queryOptions: {
       select: string;
