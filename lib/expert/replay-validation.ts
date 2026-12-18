@@ -7,7 +7,6 @@
  * truth, not a calibrated accuracy, and not proof of expertise (AGENTS.md §1).
  */
 import type { Brain, Node } from "../types";
-import { resolveRootId } from "../reasoning-view";
 
 export const MAX_CASES = 500;
 /** Below this many cases the summary is flagged as too small to rely on. */
@@ -64,7 +63,11 @@ export function replayCases(
   }
 
   const byId = new Map(nodes.map((n) => [n.id, n]));
-  const rootId = resolveRootId(brain, nodes);
+  // Strict root: replay measures THE brain the expert validated. A missing or
+  // broken declared root invalidates every case instead of silently
+  // substituting another starting point (reasoning-view's fallback is a UI
+  // convenience, not an honest measurement default).
+  const rootId = brain.root_node_id && byId.has(brain.root_node_id) ? brain.root_node_id : null;
   const results: ReplayCaseResult[] = cases.map((c) => walk(c, byId, rootId, nodes.length));
 
   const count = (s: ReplayStatus) => results.filter((r) => r.status === s).length;

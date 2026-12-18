@@ -48,12 +48,15 @@ const SPEAKERS: Record<string, Speaker> = {
 const SOURCE_TAG = /^\[source\s+(.+?)(?:\s+p(\d+))?\]\s*/i;
 const PLAIN_TAG = /^\[(expert|interviewer|source)\]\s*/i;
 
-export function parseTranscript(raw: string): ParseResult {
+export function parseTranscript(rawInput: string): ParseResult {
   const snippets: TranscriptSnippet[] = [];
   const errors: TranscriptParseError[] = [];
   let caseId: string | null = null;
   const seenIds = new Set<string>();
 
+  // Editors and exports prepend a byte-order mark; it must not turn the
+  // first speaker tag into a parse error.
+  const raw = rawInput.replace(/^\uFEFF/, "");
   const lines = raw.split(/\r?\n/);
   let index = 0;
   for (let i = 0; i < lines.length; i++) {

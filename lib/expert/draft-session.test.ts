@@ -224,3 +224,78 @@ describe("undo / redo and audit log", () => {
     expect(JSON.stringify(before)).toBe(frozen);
   });
 });
+
+describe("deep edge cases", () => {
+  it("caps the undo stack at MAX_HISTORY and keeps the most recent steps", () => {
+    let s = createDraftSession("b", "o");
+    for (let i = 0; i < 105; i++) {
+      const r = expertUpsertNode(s, q(`n${i}`), NOW + i);
+      if (!r.ok) throw new Error(r.reason);
+      s = r.session;
+    }
+    expect(s.undoStack.length).toBe(100);
+    // The stack holds the last 100 snapshots (before n5..n104): undoing all
+    // of them leaves the first five nodes; n5..n104 are gone.
+    for (let i = 0; i < 100; i++) {
+      const r = undo(s, NOW + 200 + i);
+      if (!r.ok) throw new Error(r.reason);
+      s = r.session;
+    }
+    expect(undo(s, NOW + 999)).toMatchObject({ ok: false, reason: "nothing_to_undo" });
+    expect(s.nodes["n0"]).toBeDefined();
+    expect(s.nodes["n4"]).toBeDefined();
+    expect(s.nodes["n5"]).toBeUndefined();
+    expect(s.nodes["n104"]).toBeUndefined();
+  });
+
+  it("caps the transcript at MAX_SNIPPETS", () => {
+    let s = createDraftSession("b", "o");
+    for (let i = 0; i < 2000; i++) {
+      const r = addSnippet(s, { id: `t${i}`, speaker: "expert", text: `line ${i}` });
+      if (!r.ok) throw new Error(r.reason);
+      s = r.session;
+    }
+    expect(addSnippet(s, { id: "overflow", speaker: "expert", text: "one more" })).toMatchObject({
+      ok: false,
+      reason: "too_many_snippets",
+    });
+  });
+
+  it("does not accept junk speaker values as evidence even via untyped callers", () => {
+    let s = createDraftSession("b", "o");
+    // Runtime data can arrive untyped (imports, transcripts); a bogus speaker
+    // must never satisfy the evidence rule.
+    const r = addSnippet(s, {
+      id: "junk",
+      speaker: "banana" as never,
+      text: "sounds authoritative",
+    });
+    if (!r.ok) throw new Error(r.reason);
+    s = r.session;
+    expect(proposeNode(s, q("n1"), ["junk"], NOW)).toMatchObject({
+      ok: false,
+      reason: "evidence_not_from_expert_or_source",
+    });
+  });
+
+  it("lets the expert clear a branch with an explicit null without wiping siblings", () => {
+    let s = must(
+      expertUpsertNode(
+        createDraftSession("b", "o"),
+        q("n1", "Is it urgent?", { if_true_node_id: "o1", if_false_node_id: "o2" }),
+        NOW,
+      ),
+    );
+    s = must(
+      expertUpsertNode(s, { id: "n1", node_type: "question", if_true_node_id: null }, NOW + 1),
+    );
+    expect(s.nodes.n1).toMatchObject({ if_true_node_id: null, if_false_node_id: "o2" });
+  });
+
+  it("ignores duplicate ids inside one evidence list", () => {
+    const s = withSnippets();
+    const r = proposeNode(s, q("n1"), ["e1", "e1", "e1"], NOW);
+    expect(r.ok).toBe(true);
+    expect(r.ok && r.session.nodes.n1?.evidenceSnippetIds).toEqual(["e1", "e1", "e1"]);
+  });
+});

@@ -137,3 +137,46 @@ describe("undo passthrough", () => {
     expect(back.session.nodes["sug-t2"]?.status).toBe("pending");
   });
 });
+
+describe("saveDraft vs broken topology (deep debugging)", () => {
+  it("refuses to save a two-question loop the expert wired by accident", () => {
+    const { session, proposed } = interviewedSession();
+    let s = session;
+    for (const id of proposed) {
+      const r = resolveGhost(s, { kind: "confirm", nodeId: id }, 2);
+      if (!r.ok) throw new Error(r.errors.join("; "));
+      s = r.session;
+    }
+    // Wire q1.yes -> q2 and q2.yes -> q1: a loop that the old validator passed.
+    const first = expertUpsertNode(
+      s,
+      {
+        id: "sug-t2",
+        node_type: "question",
+        question_text: "Is the patient breathing on their own?",
+        if_true_node_id: "sug-t3",
+        if_false_node_id: "sug-t3",
+      },
+      3,
+    );
+    if (!first.ok) throw new Error(first.reason);
+    const looped = expertUpsertNode(
+      first.session,
+      {
+        id: "sug-t3",
+        node_type: "question",
+        question_text: "Are the vitals stable?",
+        if_true_node_id: "sug-t2",
+        if_false_node_id: "sug-t2",
+      },
+      4,
+    );
+    if (!looped.ok) throw new Error(looped.reason);
+    const rooted = setRoot(looped.session, "sug-t2", 5);
+    if (!rooted.ok) throw new Error(rooted.reason);
+    const r = saveDraft(rooted.session, { title: "Looped", category: "", description: "" }, "brain-loop");
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.blockers.some((b) => b.toLowerCase().includes("loop"))).toBe(true);
+  });
+});

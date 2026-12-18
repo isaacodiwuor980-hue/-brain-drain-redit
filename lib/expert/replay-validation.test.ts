@@ -99,6 +99,17 @@ describe("replayCases", () => {
     ).toMatchObject({ status: "invalid", reason: "no root" });
   });
 
+  it("never substitutes a fallback root — a broken declared root invalidates every case", () => {
+    // resolveRootId's UI fallback would start from the first question; honest
+    // replay refuses to measure a brain that is not the one it claims to be.
+    const cases: ReplayCase[] = [{ id: "c1", answers: { q1: true }, expectedOutcomeId: "o1" }];
+    const broken = replayCases({ root_node_id: "gone" }, NODES, cases);
+    expect(broken.results[0]).toMatchObject({ status: "invalid", reason: "no root" });
+    const undeclared = replayCases({ root_node_id: null }, NODES, cases);
+    expect(undeclared.results[0]).toMatchObject({ status: "invalid", reason: "no root" });
+    expect(undeclared.agreement).toBe(0);
+  });
+
   it("rejects duplicate case ids and oversized batches", () => {
     const dup: ReplayCase[] = [
       { id: "c", answers: {}, expectedOutcomeId: "o1" },

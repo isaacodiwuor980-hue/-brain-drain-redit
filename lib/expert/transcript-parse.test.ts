@@ -51,6 +51,31 @@ describe("parseTranscript", () => {
     expect(r.errors).toEqual([]);
     expect(r.snippets[0].speaker).toBe("expert");
   });
+
+  it("strips a byte-order mark instead of failing the first tag", () => {
+    const r = parseTranscript("\uFEFF[expert] First line after the BOM.");
+    expect(r.errors).toEqual([]);
+    expect(r.snippets[0]).toMatchObject({ id: "t1", speaker: "expert" });
+  });
+
+  it("handles Windows line endings and keeps text intact", () => {
+    const r = parseTranscript("[expert] one\r\n[interviewer] two\r\n");
+    expect(r.errors).toEqual([]);
+    expect(r.snippets.map((s) => s.text)).toEqual(["one", "two"]);
+  });
+
+  it("keeps filenames containing 'p' + digits whole and pages need a space", () => {
+    const r = parseTranscript("[source safety-report-p12-final.pdf] Wear gloves.");
+    expect(r.errors).toEqual([]);
+    // "-p12" has no space before it, so it is part of the name, not a page.
+    expect(r.snippets[0].sourceRef).toEqual({ kind: "file", id: "safety-report-p12-final.pdf" });
+    const withPage = parseTranscript("[source safety report p12] Wear gloves.");
+    expect(withPage.snippets[0].sourceRef).toEqual({
+      kind: "file",
+      id: "safety report",
+      page: 12,
+    });
+  });
 });
 
 describe("summarizeTranscript", () => {

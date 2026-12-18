@@ -54,6 +54,9 @@ export function gapQuestionsFor(brain: Brain, nodes: Node[]): GapQuestion[] {
       case "self-reference":
         question = `${quoted} points back to itself. Where should it lead instead?`;
         break;
+      case "cycle":
+        question = `${quoted} is part of a loop. Which answer should break out of the loop and lead to an outcome?`;
+        break;
     }
     return { code: issue.code, level: issue.level, nodeId: issue.nodeId, question };
   });

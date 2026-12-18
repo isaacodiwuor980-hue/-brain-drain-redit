@@ -17,9 +17,19 @@
  * refused while ghost proposals are unresolved or validator errors remain.
  * Release-gated: only mounted when isExpertInterviewAvailable() is true.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { BrainData } from "@/lib/types";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -69,12 +79,15 @@ export function InterviewSidebarBody({
   ownerId,
   onSave,
   onDiscard,
+  onUnsavedChange,
   initialSession,
 }: {
   ownerId: string | null;
   onSave: (data: BrainData) => Promise<void>;
   /** Called when the expert closes with nothing worth keeping. */
   onDiscard: () => void;
+  /** Reports whether closing would discard real work (drives the confirm dialog). */
+  onUnsavedChange?: (hasUnsaved: boolean) => void;
   initialSession?: DraftSession;
 }) {
   const [session, setSession] = useState<DraftSession>(
@@ -241,6 +254,12 @@ export function InterviewSidebarBody({
   const dirty =
     title.trim() !== "" || category.trim() !== "" || description.trim() !== "" || session.transcript.length > 0 || session.order.length > 0;
   const canSave = build.summary.errors === 0 && build.pendingCount === 0 && session.order.length > 0 && !saved;
+
+  // Mount-sync of the derived dirty flag to the parent's close-guard (parent
+  // state from a child effect — same pattern as Dashboard's flag sync).
+  useEffect(() => {
+    onUnsavedChange?.(dirty && !saved);
+  }, [dirty, saved, onUnsavedChange]);
 
   const modeButton = (value: SidebarMode, label: string, icon: typeof MessagesSquare) => {
     const Icon = icon;
@@ -557,34 +576,68 @@ function ManualAddRow({ onAdd }: { onAdd: (kind: "question" | "outcome", text: s
 
 export function ExpertInterviewSidebar({ isOpen, onClose, ownerId, onSave }: SidebarProps) {
   const [sessionKey, setSessionKey] = useState(0);
+  const [hasUnsaved, setHasUnsaved] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
+
   if (!isExpertInterviewAvailable()) {
     // Hard interlock: the sidebar must not exist as a reachable surface while
     // the release gate is off. This is a source-level guard, not a flag.
     return null;
   }
+
+  const closeForGood = () => {
+    setSessionKey((k) => k + 1); // reset the draft on close
+    setHasUnsaved(false);
+    setConfirmClose(false);
+    onClose();
+  };
+  /** Every close path (button, ESC, outside click) funnels through here. */
+  const requestClose = () => {
+    if (hasUnsaved) {
+      setConfirmClose(true);
+    } else {
+      closeForGood();
+    }
+  };
+
   return (
-    <Dialog
-      open={isOpen}
-      onOpenChange={(open) => {
-        if (!open) {
-          setSessionKey((k) => k + 1); // reset the draft on close
-          onClose();
-        }
-      }}
-    >
-      <DialogContent className="max-w-3xl max-h-[90vh] bg-card border-border/50 flex flex-col p-6 overflow-y-auto gap-4" data-testid="expert-interview-sidebar">
-        <div className="flex items-center gap-2">
-          <Bot className="w-5 h-5 text-primary" />
-          <h2 className="text-base font-semibold">Brain interview</h2>
-          <span className="text-[10px] text-muted-foreground ml-auto">You are the author — AI only proposes</span>
-        </div>
-        <InterviewSidebarBody
-          key={sessionKey}
-          ownerId={ownerId}
-          onSave={onSave}
-          onDiscard={onClose}
-        />
-      </DialogContent>
-    </Dialog>
+    <>
+      <Dialog open={isOpen} onOpenChange={(open) => { if (!open) requestClose(); }}>
+        <DialogContent className="max-w-3xl max-h-[90vh] bg-card border-border/50 flex flex-col p-6 overflow-y-auto gap-4" data-testid="expert-interview-sidebar">
+          <div className="flex items-center gap-2">
+            <Bot className="w-5 h-5 text-primary" />
+            <h2 className="text-base font-semibold">Brain interview</h2>
+            <span className="text-[10px] text-muted-foreground ml-auto">You are the author — AI only proposes</span>
+          </div>
+          <InterviewSidebarBody
+            key={sessionKey}
+            ownerId={ownerId}
+            onSave={onSave}
+            onDiscard={requestClose}
+            onUnsavedChange={setHasUnsaved}
+          />
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={confirmClose} onOpenChange={setConfirmClose}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Discard this interview draft?</AlertDialogTitle>
+            <AlertDialogDescription>
+              You have transcript or node work that has not been saved as a brain. Closing now permanently discards it.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setConfirmClose(false)}>Keep editing</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={closeForGood}
+            >
+              Discard draft
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
