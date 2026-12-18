@@ -77,3 +77,19 @@ test.describe("Home feed", () => {
     }
   });
 });
+
+test.describe("Create experience", () => {
+  test("keeps the working post flow enabled and disables unfinished board creation", async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem("brain-builder-guest", "e2e-create-guest");
+      localStorage.setItem("brain-drain-onboarded", "1");
+    });
+    await page.goto(BASE, { waitUntil: "domcontentloaded" });
+    await continueAsGuestWhenNeeded();
+
+    await page.getByRole("button", { name: "Create new post" }).click();
+    await expect(page.getByRole("heading", { name: "Create Experience" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Create Pin" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Create Board" })).toBeDisabled();
+  });
+});
