@@ -112,3 +112,25 @@ export function describePostPublicationOutcome(
       };
   }
 }
+
+import type { Post } from "./types";
+
+export interface PostSubmissionIdentity {
+  fingerprint: string;
+  id: string;
+}
+
+/**
+ * Reuse the same server idempotency key when the user retries an unchanged
+ * draft. A different payload receives a fresh ID; createdAt is deliberately
+ * excluded because the composer rebuilds it on every submit attempt.
+ */
+export function getPostSubmissionIdentity(
+  post: Post,
+  previous: PostSubmissionIdentity | null,
+): PostSubmissionIdentity {
+  const { id, createdAt: _createdAt, localOwnerId: _localOwnerId, ...payload } = post;
+  const fingerprint = JSON.stringify(payload);
+  if (previous?.fingerprint === fingerprint) return previous;
+  return { id, fingerprint };
+}
