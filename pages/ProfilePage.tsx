@@ -177,23 +177,13 @@ export function ProfilePage() {
           </div>
 
           <div className="flex gap-2 shrink-0">
-            {isCurrentUser ? (
-              <Button 
-                variant="outline" 
-                className="font-bold rounded-full h-9 px-4 text-sm border-border hover:bg-muted/50 cursor-pointer"
-                onClick={() => setIsEditModalOpen(true)}
-              >
-                Edit Profile
-              </Button>
-            ) : (
-              <Button 
-                variant="default" 
-                className="font-bold rounded-full h-9 px-5 text-sm cursor-pointer"
-                onClick={() => handleAction("Follow User")}
-              >
-                Follow
-              </Button>
-            )}
+            <Button
+              variant="outline"
+              className="font-bold rounded-full h-9 px-4 text-sm border-border hover:bg-muted/50 cursor-pointer"
+              onClick={() => setIsEditModalOpen(true)}
+            >
+              Edit Profile
+            </Button>
           </div>
         </div>
 
