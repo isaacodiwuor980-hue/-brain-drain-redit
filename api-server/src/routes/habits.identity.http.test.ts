@@ -157,7 +157,7 @@ describe("habits identity, privacy and availability", () => {
     const response = await get("/api/v1/habits/search?q=" + encodeURIComponent(query));
     expect(response.status).toBe(200);
     expect(db.get).toHaveBeenCalledWith("habits", expect.objectContaining({
-      filters: { status: "eq.published", new_routine: "plfts." + JSON.stringify(query) },
+      filters: { status: "eq.published", new_routine: "plfts." + query },
     }));
   });
 
