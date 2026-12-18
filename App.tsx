@@ -15,7 +15,6 @@ import { useToast } from "@/hooks/use-toast";
 import NotFound from "@/pages/not-found";
 import { reportError } from "@/lib/error-monitor";
 import { safeStorage } from "@/lib/safe-storage";
-import { setQueryClientRef } from "@/lib/analytics";
 
 const QUERY_RETRY_ATTEMPTS = 1;
 
@@ -342,14 +341,6 @@ function Router() {
 }
 
 function App() {
-  useEffect(() => {
-    // PERF: register the global QueryClient ref so trackEvent() can
-    // invalidate the analytics_events query without the old 30s polling
-    // refetch. This keeps the feed fresh after user actions without
-    // burning CPU on a timer.
-    setQueryClientRef(queryClient);
-    return () => setQueryClientRef(null);
-  }, []);
 
   // PREVIEW FIX: Do NOT register a service worker when running inside an
   // Legacy /sw.js cleanup runs once from the external head script.
