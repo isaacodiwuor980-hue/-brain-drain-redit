@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { Link, useLocation } from "wouter";
-import { ArrowLeft, Settings, Network, Target, Activity, Calendar, AtSign, Camera } from "lucide-react";
+import { ArrowLeft, Settings, Network, Target, Activity, Calendar, AtSign, Camera, Loader2 } from "lucide-react";
 import { useProfile } from "@/hooks/use-profile";
 import { useMissions } from "@/hooks/use-missions";
 import { useAuth } from "@/components/auth/AuthContext";
@@ -27,6 +27,8 @@ export function ProfilePage() {
   // Task 13: refs for the hidden file inputs (avatar + cover upload).
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
+  const uploadInFlightRef = useRef(false);
+  const [uploadingKind, setUploadingKind] = useState<"avatar" | "cover" | null>(null);
   const latestUserIdRef = useRef(user?.uid ?? null);
   useEffect(() => {
     latestUserIdRef.current = user?.uid ?? null;
@@ -35,6 +37,9 @@ export function ProfilePage() {
   // Profile images are uploaded through the authenticated API to Supabase
   // Storage. The Supabase profile record stores the resulting HTTPS URL.
   const handleImageUpload = async (file: File, kind: "avatar" | "cover") => {
+    if (uploadInFlightRef.current) return;
+    uploadInFlightRef.current = true;
+    setUploadingKind(kind);
     try {
       if (!profile || !user || isGuestUser(user)) {
         throw new Error("Sign in with a permanent account before uploading profile images.");
@@ -53,6 +58,9 @@ export function ProfilePage() {
         description: error instanceof Error ? error.message : "Could not upload your profile image. Please try again.",
         variant: "destructive",
       });
+    } finally {
+      uploadInFlightRef.current = false;
+      setUploadingKind(null);
     }
   };
 
@@ -60,6 +68,8 @@ export function ProfilePage() {
   const searchParams = new URLSearchParams(window.location.search);
   const targetUserId = searchParams.get("userId");
   const isCurrentUser = !targetUserId || targetUserId === "me" || Boolean(profile && targetUserId === profile.id);
+  const canUploadProfileImages = Boolean(profile && user && !isGuestUser(user));
+  const isUploadingProfileImage = uploadingKind !== null;
 
   // The profile route only has an authenticated self profile. A different
   // query-string user ID is not evidence that a public profile was fetched.
@@ -120,24 +130,34 @@ export function ProfilePage() {
         )}
         <div className="absolute inset-0 opacity-10 bg-[radial-gradient(#000_1px,transparent_1px)] dark:bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:16px_16px]" />
         {/* Task 13: edit-cover camera icon (current user only) */}
-        {isCurrentUser && (
+        {isCurrentUser && canUploadProfileImages && (
           <button
             type="button"
-            aria-label="Change cover photo"
+            aria-label={uploadingKind === "cover" ? "Uploading cover photo" : "Change cover photo"}
+            aria-busy={uploadingKind === "cover"}
+            disabled={isUploadingProfileImage}
             onClick={() => coverInputRef.current?.click()}
-            className="absolute bottom-3 right-3 z-10 w-9 h-9 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80 active:scale-95 transition-all cursor-pointer backdrop-blur-sm"
+            className="absolute bottom-3 right-3 z-10 w-9 h-9 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80 active:scale-95 transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 backdrop-blur-sm"
           >
-            <Camera className="w-4 h-4" />
+            {uploadingKind === "cover" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />}
           </button>
         )}
         {/* Hidden file input for cover upload */}
-        <input
-          ref={coverInputRef}
-          type="file"
-          accept="image/*"
-          className="hidden"
-          onChange={(e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) void handleImageUpload(f, "cover"); }}
-        />
+        {canUploadProfileImages && (
+          <input
+            ref={coverInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            className="hidden"
+            disabled={isUploadingProfileImage}
+            onChange={(e) => {
+              const input = e.currentTarget;
+              const selectedFile = input.files?.[0];
+              input.value = "";
+              if (selectedFile) void handleImageUpload(selectedFile, "cover");
+            }}
+          />
+        )}
       </div>
 
       {/* Header Info */}
@@ -155,24 +175,34 @@ export function ProfilePage() {
               )}
             </Avatar>
             {/* Task 13: edit-avatar camera icon (current user only) */}
-            {isCurrentUser && (
+            {isCurrentUser && canUploadProfileImages && (
               <button
                 type="button"
-                aria-label="Change profile picture"
+                aria-label={uploadingKind === "avatar" ? "Uploading profile picture" : "Change profile picture"}
+                aria-busy={uploadingKind === "avatar"}
+                disabled={isUploadingProfileImage}
                 onClick={() => avatarInputRef.current?.click()}
-                className="absolute bottom-1 right-1 z-10 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-primary text-primary-foreground flex items-center justify-center hover:bg-primary/90 active:scale-95 transition-all cursor-pointer shadow-md ring-2 ring-background"
+                className="absolute bottom-1 right-1 z-10 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-primary text-primary-foreground flex items-center justify-center hover:bg-primary/90 active:scale-95 transition-all cursor-pointer shadow-md ring-2 ring-background disabled:cursor-not-allowed disabled:opacity-60"
               >
-                <Camera className="w-4 h-4" />
+                {uploadingKind === "avatar" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />}
               </button>
             )}
             {/* Hidden file input for avatar upload */}
-            <input
-              ref={avatarInputRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) void handleImageUpload(f, "avatar"); }}
-            />
+            {canUploadProfileImages && (
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="hidden"
+                disabled={isUploadingProfileImage}
+                onChange={(e) => {
+                  const input = e.currentTarget;
+                  const selectedFile = input.files?.[0];
+                  input.value = "";
+                  if (selectedFile) void handleImageUpload(selectedFile, "avatar");
+                }}
+              />
+            )}
             <ProfileNote />
           </div>
 
