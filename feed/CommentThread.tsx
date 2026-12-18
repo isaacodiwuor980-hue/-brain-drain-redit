@@ -119,6 +119,8 @@ export function CommentThread({
   const [inlineContent, setInlineContent] = useState(""); // inline reply (A.7 fix — separate state)
   // Submit guard — prevents duplicate comments on rapid Enter pressing.
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // Re-entrancy guard for destructive comment actions (delete/restore).
+  const [mutatingId, setMutatingId] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [isConfidentialReply, setIsConfidentialReply] = useState(false);
   const [sortMode, setSortMode] = useState<SortMode>("newest");
@@ -239,19 +241,27 @@ export function CommentThread({
   };
 
   const handleDelete = async (node: CommentWithChildren) => {
+    if (mutatingId) return;
+    setMutatingId(node.id);
     try {
       await deleteComment({ id: node.id, postId, restore: false });
       toast({ title: "Reply hidden", description: "The reply and its thread are hidden here. Recovery is not yet available." });
     } catch (error) {
       toast({ title: "Couldn't delete reply", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+    } finally {
+      setMutatingId(null);
     }
   };
   const handleRestore = async (node: CommentWithChildren) => {
+    if (mutatingId) return;
+    setMutatingId(node.id);
     try {
       await deleteComment({ id: node.id, postId, restore: true });
       toast({ title: "Reply restored" });
     } catch (error) {
       toast({ title: "Couldn't restore", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+    } finally {
+      setMutatingId(null);
     }
   };
 
@@ -283,8 +293,8 @@ export function CommentThread({
           <Avatar className="w-7 h-7 grayscale opacity-50 shrink-0"><AvatarFallback className="text-[10px] bg-muted">··</AvatarFallback></Avatar>
           <span className="flex-1">Reply deleted by author.</span>
           {canEditOrDelete(node) && (
-            <Button variant="ghost" size="sm" className="h-7 px-2 text-[12px] rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/50" onClick={() => void handleRestore(node)}>
-              <RotateCcw className="w-3 h-3 mr-1" /> Restore
+            <Button variant="ghost" size="sm" className="h-7 px-2 text-[12px] rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/50" disabled={mutatingId !== null} aria-busy={mutatingId === node.id} onClick={() => void handleRestore(node)}>
+              <RotateCcw className="w-3 h-3 mr-1" /> {mutatingId === node.id ? "Working…" : "Restore"}
             </Button>
           )}
         </div>
@@ -391,11 +401,11 @@ export function CommentThread({
                     <>
                       <DropdownMenuSeparator />
                       <DropdownMenuItem onClick={() => startEdit(node)}><Pencil className="w-3.5 h-3.5 mr-2" /> Edit</DropdownMenuItem>
-                      <DropdownMenuItem className="text-destructive focus:text-destructive" onClick={() => void handleDelete(node)}><Trash2 className="w-3.5 h-3.5 mr-2" /> Delete</DropdownMenuItem>
+                      <DropdownMenuItem disabled={mutatingId !== null} className="text-destructive focus:text-destructive" onClick={() => void handleDelete(node)}><Trash2 className="w-3.5 h-3.5 mr-2" /> Delete</DropdownMenuItem>
                     </>
                   )}
                   {canEditOrDelete(node) && node.isDeleted && (
-                    <DropdownMenuItem onClick={() => void handleRestore(node)}><RotateCcw className="w-3.5 h-3.5 mr-2" /> Restore</DropdownMenuItem>
+                    <DropdownMenuItem disabled={mutatingId !== null} onClick={() => void handleRestore(node)}><RotateCcw className="w-3.5 h-3.5 mr-2" /> Restore</DropdownMenuItem>
                   )}
                 </DropdownMenuContent>
               </DropdownMenu>

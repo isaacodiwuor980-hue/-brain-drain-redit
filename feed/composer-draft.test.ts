@@ -34,6 +34,7 @@ const emptyFields: ComposerDraftFields = {
   audience: "private",
   communityId: "",
   brainId: null,
+  question: null,
   editPolicy: "me-only",
   depositType: "none",
   depositFields: {},

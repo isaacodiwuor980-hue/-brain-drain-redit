@@ -5,6 +5,7 @@ import { Brain, Node, BrainData } from "@/lib/types";
 import { env } from "@/lib/env";
 import { listBrains, isBrainsError } from "@/lib/api/brains";
 import { markFirstBrainCreated } from "@/lib/onboarding-metrics";
+import { applyReleasedFingerprint, FROZEN_MESSAGE, isFrozenEdit } from "@/lib/brain-freeze";
 import { getVerifiedAuthToken } from "@/lib/verified-auth-token";
 import { mergeCloudWithLocal } from "@/lib/brain-merge";
 import { loadBrainData } from "@/lib/load-brain-data";
@@ -94,8 +95,17 @@ export function useDatabase() {
       // Local-first data must be committed together; cache-style no-op writes
       // would otherwise report success even when IndexedDB is unavailable.
       if (!ownerId) throw new Error("Sign in or continue as a guest before saving a brain.");
+      const existing = await idb.getStrict<Brain>("brains", data.brain.id);
+      // Release Immutability: reject content edits against a frozen Brain.
+      // The unfreeze save (releaseImmutability: false) is always allowed.
+      if (existing && isFrozenEdit(existing, data.brain, data.brain, data.nodes)) {
+        throw new Error(FROZEN_MESSAGE);
+      }
       const isNewBrain = !brains.some((b) => b.id === data.brain.id);
-      const ownedBrain = { ...data.brain, localOwnerId: ownerId };
+      const ownedBrain = {
+        ...applyReleasedFingerprint(existing ?? null, data.brain, data.nodes),
+        localOwnerId: ownerId,
+      };
       await idb.saveBrainWithNodes(ownedBrain, data.nodes, ownerId);
       // E6: local-only value-moment measurement (once-only, never sent).
       if (isNewBrain) markFirstBrainCreated();

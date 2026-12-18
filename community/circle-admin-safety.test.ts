@@ -37,3 +37,21 @@ describe("Circle steward workspace", () => {
     expect(source).toContain("Member list is out of date");
   });
 });
+
+describe("stewardship transfer typed confirmation (E5)", () => {
+  const source = readFileSync(new URL("./CircleRootAdmin.tsx", import.meta.url), "utf8")
+    .replace(/\/\/.*$/gm, "")
+    .replace(/\/\*[\s\S]*?\*\//g, "");
+
+  it("never transfers on one click — the typed username must match first", () => {
+    expect(source).toContain("transferConfirmName");
+    expect(source).toContain("transferConfirmInput.trim() !== selectedMember.username");
+    expect(source).toContain("Confirm transfer");
+    expect(source).toContain("Type the member's username to confirm transfer");
+  });
+
+  it("keeps the transfer path serialized with the admin action runner", () => {
+    expect(source).toContain('aria-busy={pendingAction === "transfer"}');
+    expect(source).toContain("transferStewardship(communityId, selectedMember.username)");
+  });
+});

@@ -257,6 +257,7 @@ export function PostCreator({
       audience,
       communityId: selectedCommunityId,
       brainId: attachedBrainId,
+      question: selectedQuestion,
       editPolicy,
       depositType,
       depositFields,
@@ -266,7 +267,7 @@ export function PostCreator({
       eventTime,
       eventLocation,
     }),
-    [postType, content, postTitle, postTags, tagInput, questionDetails, audience, selectedCommunityId, attachedBrainId, editPolicy, depositType, depositFields, isEventMode, eventTitle, eventDate, eventTime, eventLocation],
+    [postType, content, postTitle, postTags, tagInput, questionDetails, audience, selectedCommunityId, attachedBrainId, selectedQuestion, editPolicy, depositType, depositFields, isEventMode, eventTitle, eventDate, eventTime, eventLocation],
   );
 
   useEffect(() => {
@@ -311,6 +312,7 @@ export function PostCreator({
     setAudience(f.audience as "private" | "public" | "circle");
     setSelectedCommunityId(f.communityId);
     setAttachedBrainId(f.brainId);
+    setSelectedQuestion((f.question as QuestionTarget | null) ?? null);
     setEditPolicy(f.editPolicy as "public" | "verified-experts" | "me-only");
     setDepositType(f.depositType as typeof depositType);
     setDepositFields(f.depositFields);
@@ -395,9 +397,9 @@ export function PostCreator({
     const attachmentsAtRisk = mediaUrls.length > 0 || noteAttachments.length > 0;
     const closeMessage = textDraftKept
       ? attachmentsAtRisk
-        ? "Your text draft is saved locally on this device. Attachments and the selected question are not kept in the local draft and will be lost. Close anyway?"
+        ? "Your text draft is saved locally on this device. Attachments are not kept in the local draft and will be lost. Close anyway?"
         : "Your draft is saved locally on this device and can be resumed next time you open the composer. Close anyway?"
-      : "Discard this unsaved post? Attachments and selections are not kept in the local draft and will be lost.";
+      : "Discard this unsaved post? Attachments are not kept in the local draft and will be lost.";
     if (hasUnsavedContent && !isPublishing && !window.confirm(closeMessage)) return;
     setIsWizardOpen(false);
     setIsPublishing(false); // reset the submit guard for the next open
@@ -701,7 +703,7 @@ export function PostCreator({
               <span className="text-foreground">
                 Draft saved on this device {new Date(localDraft.savedAt).toLocaleString()}.
                 {(localDraft.omitted.media > 0 || localDraft.omitted.noteAttachments > 0) &&
-                  " Attachments and the selected question are not kept in the local draft."}
+                  " Attachments aren't kept in the local draft."}
               </span>
               <span className="ml-auto flex gap-2">
                 <Button size="sm" variant="outline" onClick={resumeLocalDraft}>Resume</Button>

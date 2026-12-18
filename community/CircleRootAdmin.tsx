@@ -67,6 +67,10 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
   const [pendingAction, setPendingAction] = useState<
     "approve" | "promote" | "demote" | "observer" | "transfer" | "charter" | null
   >(null);
+  // E5: stewardship transfer is destructive and one-directional in effect —
+  // require the admin to type the member's username before the transfer runs.
+  const [transferConfirmName, setTransferConfirmName] = useState<string | null>(null);
+  const [transferConfirmInput, setTransferConfirmInput] = useState("");
   const runAdminAction = async (
     action: NonNullable<typeof pendingAction>,
     work: () => Promise<unknown>,
@@ -280,13 +284,48 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                             "Role update failed",
                             true,
                           )}>Make Observer</Button>
-                          <Button variant="outline" size="sm" disabled={pendingAction !== null} aria-busy={pendingAction === "transfer"} onClick={() => void runAdminAction(
-                            "transfer",
-                            () => transferStewardship(communityId, selectedMember.username),
-                            { title: "Stewardship transferred", description: `@${selectedMember.username} is now the Circle steward.` },
-                            "Transfer failed",
-                            true,
-                          )}>Transfer Stewardship</Button>
+                          {transferConfirmName === selectedMember.username ? (
+                            <div className="flex flex-col gap-2 border border-destructive/30 rounded-[12px] p-3 bg-destructive/5">
+                              <p className="text-xs text-muted-foreground">
+                                Type <span className="font-semibold text-foreground">{selectedMember.username}</span> to confirm.
+                                They become the steward immediately and can manage everything in this Circle, including transferring it back.
+                              </p>
+                              <input
+                                className="h-8 rounded-[8px] border border-border/60 bg-background px-2 text-sm"
+                                placeholder={selectedMember.username}
+                                value={transferConfirmInput}
+                                onChange={(e) => setTransferConfirmInput(e.target.value)}
+                                aria-label="Type the member's username to confirm transfer"
+                              />
+                              <div className="flex gap-2">
+                                <Button
+                                  variant="destructive"
+                                  size="sm"
+                                  disabled={pendingAction !== null || transferConfirmInput.trim() !== selectedMember.username}
+                                  aria-busy={pendingAction === "transfer"}
+                                  onClick={() => {
+                                    setTransferConfirmName(null);
+                                    setTransferConfirmInput("");
+                                    void runAdminAction(
+                                      "transfer",
+                                      () => transferStewardship(communityId, selectedMember.username),
+                                      { title: "Stewardship transferred", description: `@${selectedMember.username} is now the Circle steward.` },
+                                      "Transfer failed",
+                                      true,
+                                    );
+                                  }}
+                                >Confirm transfer</Button>
+                                <Button variant="outline" size="sm" onClick={() => { setTransferConfirmName(null); setTransferConfirmInput(""); }}>Cancel</Button>
+                              </div>
+                            </div>
+                          ) : (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={pendingAction !== null}
+                              onClick={() => { setTransferConfirmName(selectedMember.username); setTransferConfirmInput(""); }}
+                            >Transfer Stewardship</Button>
+                          )}
                         </>
                       )}
                     </div>

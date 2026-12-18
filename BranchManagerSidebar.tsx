@@ -24,7 +24,19 @@ interface BranchManagerSidebarProps {
   onRenameBranch: (branchId: string, name: string) => Promise<void> | void;
   /** Task 10: create a tag on a branch. */
   onCreateTag?: (branchId: string, tag: string) => Promise<void> | void;
+  /** Local merge engine (Pull Requests settings): preview + owner-reviewed merge. */
+  onPreviewMerge?: (branchId: string) => Promise<MergePreviewCounts>;
+  onMerge?: (branchId: string, strategy: MergeStrategyChoice) => Promise<MergePreviewCounts>;
+  mergePolicy?: { mergeCommits: boolean; squash: boolean; rebase: boolean };
 }
+
+export interface MergePreviewCounts {
+  added: number;
+  updated: number;
+  kept: number;
+  matched: number;
+}
+export type MergeStrategyChoice = "merge-commits" | "squash" | "rebase";
 
 export function BranchManagerSidebar({
   isOpen,
@@ -34,6 +46,9 @@ export function BranchManagerSidebar({
   onSwitchBranch,
   onCreateBranch,
   onDeleteBranch,
+  onPreviewMerge,
+  onMerge,
+  mergePolicy,
   onRenameBranch,
   onCreateTag,
 }: BranchManagerSidebarProps) {
@@ -42,6 +57,11 @@ export function BranchManagerSidebar({
   const [isCreating, setIsCreating] = useState(false);
   // Task 10: tag dialog state
   const [tagBranch, setTagBranch] = useState<Branch | null>(null);
+  const [mergeTarget, setMergeTarget] = useState<Branch | null>(null);
+  const [mergePreview, setMergePreview] = useState<MergePreviewCounts | null>(null);
+  const [mergeStrategy, setMergeStrategy] = useState<MergeStrategyChoice>("merge-commits");
+  const [mergeBusy, setMergeBusy] = useState(false);
+  const [mergeError, setMergeError] = useState<string | null>(null);
   const [tagValue, setTagValue] = useState("");
   const { toast } = useToast();
 
@@ -231,9 +251,31 @@ export function BranchManagerSidebar({
                             <DropdownMenuItem disabled>
                               <GitCompare className="w-4 h-4 mr-2" /> Compare (shared review unavailable)
                             </DropdownMenuItem>
-                            <DropdownMenuItem disabled>
-                              <GitMerge className="w-4 h-4 mr-2" /> Merge (owner review required)
-                            </DropdownMenuItem>
+                            {onMerge && !branch.isMain && (
+                              <DropdownMenuItem
+                                data-testid="merge-branch-action"
+                                onClick={() => {
+                                  const allowed: MergeStrategyChoice[] = [
+                                    ...(mergePolicy?.mergeCommits !== false ? (["merge-commits"] as const) : []),
+                                    ...(mergePolicy?.squash !== false ? (["squash"] as const) : []),
+                                    ...(mergePolicy?.rebase === true ? (["rebase"] as const) : []),
+                                  ];
+                                  if (allowed.length === 0) {
+                                    toast({ title: "Merge disabled", description: "All merge strategies are turned off in Pull Requests settings.", variant: "destructive" });
+                                    return;
+                                  }
+                                  setMergeTarget(branch);
+                                  setMergeStrategy(allowed[0]);
+                                  setMergePreview(null);
+                                  setMergeError(null);
+                                  void onPreviewMerge?.(branch.id)
+                                    .then((counts) => setMergePreview(counts))
+                                    .catch((error: unknown) => setMergeError(error instanceof Error ? error.message : "Preview unavailable."));
+                                }}
+                              >
+                                <GitMerge className="w-4 h-4 mr-2" /> Merge (owner review)
+                              </DropdownMenuItem>
+                            )}
                             <DropdownMenuSeparator />
                             <DropdownMenuItem disabled>
                               <Shield className="w-4 h-4 mr-2" /> Server protection not connected
@@ -292,6 +334,83 @@ export function BranchManagerSidebar({
 
         </div>
       </SheetContent>
+
+      {/* Local merge — owner review + confirm (Pull Requests settings) */}
+      <Dialog open={!!mergeTarget} onOpenChange={(open) => { if (!open) { setMergeTarget(null); setMergePreview(null); setMergeError(null); } }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Merge {mergeTarget?.name} into the default branch</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 text-sm">
+            <p className="text-xs text-muted-foreground">
+              Owner review. The merged result replaces the default branch's content atomically, then the branch is
+              deleted (its merged nodes keep provenance tags). Branches are full snapshots — there is no invented
+              commit history. This cannot be undone.
+            </p>
+            {mergePreview && (
+              <div className="rounded-[10px] border border-[#E5DED2] bg-[#F5F1E8] px-3 py-2 text-xs" data-testid="merge-preview">
+                <p><strong>{mergePreview.updated}</strong> node(s) updated from the branch</p>
+                <p><strong>{mergePreview.added}</strong> new node(s) added</p>
+                <p><strong>{mergePreview.kept}</strong> main-only node(s) {mergeStrategy === "squash" ? "removed (squash replaces main)" : "kept"}</p>
+              </div>
+            )}
+            {mergeError && <p className="text-xs text-destructive">{mergeError}</p>}
+            <fieldset className="space-y-1">
+              <legend className="text-xs font-medium">Merge strategy</legend>
+              {([
+                { key: "merge-commits" as const, allowed: mergePolicy?.mergeCommits !== false, label: "Merge commit", note: "Combines both sides and records a merged Pull Request." },
+                { key: "squash" as const, allowed: mergePolicy?.squash !== false, label: "Squash and merge", note: "The branch's nodes replace main wholesale; recorded as squashed." },
+                { key: "rebase" as const, allowed: mergePolicy?.rebase === true, label: "Rebase and merge", note: "Combined content with no merge record (linear outcome)." },
+              ]).filter((option) => option.allowed).map((option) => (
+                <label key={option.key} className="flex items-start gap-2 rounded-[10px] border border-[#E5DED2] px-3 py-2">
+                  <input
+                    type="radio"
+                    name="merge-strategy"
+                    className="mt-1"
+                    checked={mergeStrategy === option.key}
+                    onChange={() => setMergeStrategy(option.key)}
+                  />
+                  <span>
+                    <strong className="text-sm">{option.label}</strong>
+                    <span className="block text-xs text-muted-foreground">{option.note}</span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => { setMergeTarget(null); setMergePreview(null); }}>Cancel</Button>
+              <Button
+                data-testid="confirm-merge"
+                disabled={mergeBusy || !mergeTarget}
+                aria-busy={mergeBusy}
+                onClick={() => {
+                  if (!mergeTarget || !onMerge) return;
+                  setMergeBusy(true);
+                  void onMerge(mergeTarget.id, mergeStrategy)
+                    .then((plan) => {
+                      toast({
+                        title: `Merged ${mergeTarget.name}`,
+                        description: `${plan.updated} updated, ${plan.added} added, ${plan.kept} main-only kept/dropped.`,
+                      });
+                      setMergeTarget(null);
+                      setMergePreview(null);
+                    })
+                    .catch((error: unknown) => {
+                      toast({
+                        title: "Merge failed",
+                        description: error instanceof Error ? error.message : "The branch is unchanged — please try again.",
+                        variant: "destructive",
+                      });
+                    })
+                    .finally(() => setMergeBusy(false));
+                }}
+              >
+                {mergeBusy ? "Merging…" : "Confirm merge"}
+              </Button>
+            </DialogFooter>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Task 10: Create tag dialog */}
       <Dialog open={!!tagBranch} onOpenChange={(open) => { if (!open) { setTagBranch(null); setTagValue(""); } }}>

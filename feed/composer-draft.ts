@@ -8,6 +8,17 @@
  * are NEVER stored: only bounded text fields, with omitted-attachment counts
  * recorded so the resume UI can say so honestly.
  */
+export interface SavedQuestionTarget {
+  id: string;
+  title: string;
+  details?: string;
+  authorName?: string;
+  communityId?: string;
+  communityName?: string;
+  createdAt?: number;
+  answerCount?: number;
+}
+
 export interface ComposerDraftFields {
   postType: string;
   content: string;
@@ -18,6 +29,7 @@ export interface ComposerDraftFields {
   audience: string;
   communityId: string;
   brainId: string | null;
+  question: SavedQuestionTarget | null;
   editPolicy: string;
   depositType: string;
   depositFields: Record<string, string>;
@@ -57,7 +69,8 @@ export function draftHasTextContent(fields: ComposerDraftFields): boolean {
     fields.eventLocation.trim() !== "" ||
     Object.values(fields.depositFields).some((v) => v.trim() !== "") ||
     fields.communityId !== "" ||
-    fields.brainId !== null
+    fields.brainId !== null ||
+    fields.question !== null
   );
 }
 
@@ -82,6 +95,13 @@ export function saveComposerDraft(
       eventTitle: bounded(fields.eventTitle),
       eventLocation: bounded(fields.eventLocation),
       tags: fields.tags.slice(0, 20),
+      question: fields.question
+        ? {
+            ...fields.question,
+            id: fields.question.id.slice(0, 64),
+            title: bounded(fields.question.title ?? ""),
+          }
+        : null,
       depositFields: Object.fromEntries(
         Object.entries(fields.depositFields).map(([k, v]) => [k.slice(0, 64), bounded(v)]),
       ),

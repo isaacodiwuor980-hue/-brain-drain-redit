@@ -157,7 +157,7 @@ export function Dashboard() {
 
   const openForkDialog = (brain: Brain) => {
     setBrainToFork(brain);
-    setForkTitle(`Fork of ${brain.title}`);
+    setForkTitle(brain.isTemplate ? `${brain.title} copy` : `Fork of ${brain.title}`);
     setIsForkOpen(true);
   };
 
@@ -403,9 +403,11 @@ export function Dashboard() {
       <Dialog open={isForkOpen && Boolean(visibleBrainToFork)} onOpenChange={setIsForkOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Fork Brain</DialogTitle>
+            <DialogTitle>{brainToFork?.isTemplate ? "Use template" : "Fork Brain"}</DialogTitle>
             <DialogDescription>
-              Create a copy of this brain in your library to modify.
+              {brainToFork?.isTemplate
+                ? "Creates a new Brain you own with this template's nodes and structure."
+                : "Create a copy of this brain in your library to modify."}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-4">
@@ -417,7 +419,7 @@ export function Dashboard() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setIsForkOpen(false)}>Cancel</Button>
             <Button onClick={executeFork} disabled={isForking || !forkTitle}>
-              {isForking ? "Forking…" : "Fork Brain"}
+              {isForking ? "Working…" : brainToFork?.isTemplate ? "Create from template" : "Fork Brain"}
             </Button>
           </DialogFooter>
         </DialogContent>
