@@ -32,7 +32,7 @@ import {
   FileText,
 } from "lucide-react";
 import { BrainData, Post, PostEvent, PostType, NoteAttachment } from "@/lib/types";
-import { describePostPublicationOutcome, type PostPublicationOutcome } from "@/lib/post-publication";
+import { describePostPublicationOutcome, getPostSubmissionIdentity, type PostPublicationOutcome, type PostSubmissionIdentity } from "@/lib/post-publication";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { idb } from "@/lib/db";
 import { useToast } from "@/hooks/use-toast";
@@ -179,6 +179,7 @@ export function PostCreator({
   // (creates the post, calls onPostCreated, then handleClose); without
   // this guard, a double-click creates two identical posts.
   const [isPublishing, setIsPublishing] = useState(false);
+  const submissionIdentityRef = useRef<PostSubmissionIdentity | null>(null);
   const [postTitle, setPostTitle] = useState("");
   const [postTags, setPostTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState("");
@@ -266,6 +267,7 @@ export function PostCreator({
   }, [allAvailableQuestions, questionSearchQuery, filterCommunity]);
 
   const reset = () => {
+    submissionIdentityRef.current = null;
     setContent("");
     setPostTitle("");
     setPostTags([]);
@@ -361,7 +363,12 @@ export function PostCreator({
     if (!window.confirm(`Audience: ${audienceLabel}. New posts remain pending moderation until approved. Continue?`)) return;
     setIsPublishing(true);
     try {
-      const outcome = await onPostCreated(post);
+      // Retries of an unchanged draft reuse the same idempotency key. If
+      // the first response was lost after a server commit, an exact retry
+      // cannot create a second post.
+      const submissionIdentity = getPostSubmissionIdentity(post, submissionIdentityRef.current);
+      submissionIdentityRef.current = submissionIdentity;
+      const outcome = await onPostCreated({ ...post, id: submissionIdentity.id });
       const notice = describePostPublicationOutcome(outcome);
       toast({ ...notice });
 
@@ -370,6 +377,7 @@ export function PostCreator({
       // editor so the user can inspect the content and does not lose context.
       if (outcome.status !== "published") return;
 
+      submissionIdentityRef.current = null;
       setIsWizardOpen(false);
       reset();
       onClose();
