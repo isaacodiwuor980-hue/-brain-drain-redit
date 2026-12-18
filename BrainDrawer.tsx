@@ -1416,16 +1416,26 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
   activeOwnerRef.current = ownerId;
 
   const canEditConnections = isOwnedLocalBrain(brain, ownerId);
-  const [allBrains, setAllBrains] = useState<Brain[]>([]);
+  const [allBrainsState, setAllBrainsState] = useState<{ ownerId: string | null; items: Brain[] }>({ ownerId: null, items: [] });
   const [linkTarget, setLinkTarget] = useState("");
   const [sourceUrl, setSourceUrl] = useState("");
   const [sourceLabel, setSourceLabel] = useState("");
-  const [relatedByTags, setRelatedByTags] = useState<Brain[]>([]);
+  const [relatedByTagsState, setRelatedByTagsState] = useState<{ ownerId: string | null; items: Brain[] }>({ ownerId: null, items: [] });
+  // A previous account's asynchronous results must be hidden immediately on
+  // the render where AuthContext changes owners, before effects run.
+  const allBrains = canEditConnections && allBrainsState.ownerId === ownerId
+    ? allBrainsState.items.filter((item) => isOwnedLocalBrain(item, ownerId))
+    : [];
+  const relatedByTags = canEditConnections && relatedByTagsState.ownerId === ownerId
+    ? relatedByTagsState.items.filter((item) => isOwnedLocalBrain(item, ownerId))
+    : [];
 
   useEffect(() => {
     let active = true;
-    setAllBrains([]);
-    setRelatedByTags([]);
+    setAllBrainsState({ ownerId, items: [] });
+    setRelatedByTagsState({ ownerId, items: [] });
+    setSourceUrl("");
+    setSourceLabel("");
     setLinkTarget("");
 
     if (!ownerId || !canEditConnections) {
@@ -1436,21 +1446,22 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
       const all = await idb.getAllStrict<Brain>("brains");
       if (!active || activeOwnerRef.current !== ownerId) return;
 
-      setAllBrains(all.filter((item) =>
-        isOwnedLocalBrain(item, ownerId) && item.id !== brain.id
-      ));
+      setAllBrainsState({
+        ownerId,
+        items: all.filter((item) => isOwnedLocalBrain(item, ownerId) && item.id !== brain.id),
+      });
 
       if (!brain.tags?.length) return;
       const { getRelatedBrains } = await import("@/lib/related");
       const related = await getRelatedBrains(brain.tags, ownerId, brain.id);
       if (active && activeOwnerRef.current === ownerId) {
-        setRelatedByTags(related);
+        setRelatedByTagsState({ ownerId, items: related });
       }
     })().catch(() => {
       // Storage failure must not fall back to an unscoped read.
       if (active && activeOwnerRef.current === ownerId) {
-        setAllBrains([]);
-        setRelatedByTags([]);
+        setAllBrainsState({ ownerId, items: [] });
+        setRelatedByTagsState({ ownerId, items: [] });
       }
     });
 
