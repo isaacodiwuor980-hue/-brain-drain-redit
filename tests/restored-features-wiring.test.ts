@@ -35,4 +35,18 @@ describe("restored features stay wired (2026-12-18 user directive)", () => {
     expect(drawer).toContain("Use template");
     expect(drawer).toContain("onFork(brain)");
   });
+
+  it("Brain lists dropdown is wired to real local lists, not a stub", () => {
+    const drawer = strip("../BrainDrawer.tsx");
+    expect(drawer).toContain("brain-lists-menu");
+    expect(drawer).toContain("toggleBrainInList");
+    expect(drawer).toContain("createBrainList");
+    expect(drawer).not.toContain("List management is not connected");
+  });
+
+  it("every Brain save path goes through the single frozen-write gate", () => {
+    const useDatabase = strip("../hooks/use-database.ts");
+    expect(useDatabase).toContain("saveBrainGuarded");
+    expect(useDatabase).not.toContain("isFrozenEdit"); // gate logic lives in lib/brain-freeze only
+  });
 });

@@ -141,10 +141,10 @@ export async function saveBrainGuarded(
   nodes: Node[],
   ownerId: string | null,
 ): Promise<void> {
-  const existing = await idb.getStrict("brains", brain.id);
-  if (isFrozenEdit(existing, brain, brain, nodes)) {
+  const existing = await idb.getStrict<Brain>("brains", brain.id);
+  if (existing && isFrozenEdit(existing, brain, brain, nodes)) {
     throw new Error(FROZEN_MESSAGE);
   }
-  const nextBrain = applyReleasedFingerprint(existing, brain, nodes);
+  const nextBrain = applyReleasedFingerprint(existing ?? null, brain, nodes);
   await idb.saveBrainWithNodes(nextBrain, nodes, ownerId);
 }

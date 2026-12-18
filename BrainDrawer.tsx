@@ -27,6 +27,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { WikiPanel, IssuesPanel, DiscussionsPanel } from "./BrainWorkspacePanels";
+import { BrainList, loadBrainLists, createBrainList, toggleBrainInList } from "@/lib/brain-lists";
+import { DropdownMenuCheckboxItem } from "@/components/ui/dropdown-menu";
 import { saveBrainGuarded } from "@/lib/brain-freeze";
 
 import { Label } from "@/components/ui/label";
@@ -678,6 +680,11 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
   const [descDraft, setDescDraft] = useState(brain?.description ?? "");
   const [settingsBusy, setSettingsBusy] = useState(false);
   const [unfreezeConfirm, setUnfreezeConfirm] = useState(false);
+  const [brainLists, setBrainLists] = useState<BrainList[]>([]);
+  const [newListName, setNewListName] = useState("");
+  useEffect(() => {
+    if (ownerId) setBrainLists(loadBrainLists(ownerId));
+  }, [ownerId, brain?.id]);
   const canEditBrain = !!ownerId && (!brain?.localOwnerId || brain.localOwnerId === ownerId);
   const activeOwnerId = ownerId;
   useEffect(() => {
@@ -900,10 +907,58 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
                     <ChevronDown className="w-3.5 h-3.5" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-48">
-                  <DropdownMenuLabel>Brain lists</DropdownMenuLabel>
+                <DropdownMenuContent align="end" className="w-72" data-testid="brain-lists-menu">
+                  <DropdownMenuLabel>
+                    Brain lists
+                    <span className="block text-[10px] font-normal normal-case text-muted-foreground">Saved on this device.</span>
+                  </DropdownMenuLabel>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem disabled>List management is not connected.</DropdownMenuItem>
+                  {brainLists.length === 0 && (
+                    <div className="px-2 py-1.5 text-xs text-muted-foreground">No lists yet — create one below.</div>
+                  )}
+                  {brainLists.map((list) => (
+                    <DropdownMenuCheckboxItem
+                      key={list.id}
+                      checked={list.brainIds.includes(brain.id)}
+                      onCheckedChange={() => {
+                        if (!ownerId) return;
+                        try {
+                          setBrainLists(toggleBrainInList(ownerId, list.id, brain.id));
+                        } catch (error) {
+                          toast({ title: "List not updated", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+                        }
+                      }}
+                    >
+                      <span className="flex-1 truncate">{list.name}</span>
+                      <span className="text-[10px] text-muted-foreground">{list.brainIds.length}</span>
+                    </DropdownMenuCheckboxItem>
+                  ))}
+                  <DropdownMenuSeparator />
+                  <div className="flex items-center gap-1 p-2">
+                    <Input
+                      value={newListName}
+                      placeholder="New list name"
+                      maxLength={80}
+                      className="h-8"
+                      onChange={(e) => setNewListName(e.target.value)}
+                    />
+                    <Button
+                      size="sm"
+                      className="h-8"
+                      disabled={!newListName.trim() || !ownerId}
+                      onClick={() => {
+                        if (!ownerId) return;
+                        try {
+                          setBrainLists(createBrainList(ownerId, newListName));
+                          setNewListName("");
+                        } catch (error) {
+                          toast({ title: "List not created", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+                        }
+                      }}
+                    >
+                      Create
+                    </Button>
+                  </div>
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
@@ -1222,7 +1277,7 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
                       <Badge variant="outline" className="text-[10px] uppercase">{pr.status}</Badge>
                     </div>
                     <p className="text-xs text-muted-foreground">{pr.source_branch} → {pr.target_branch}</p>
-                    <p className="mt-2 text-xs text-muted-foreground">Local record only. Server-backed diffs, comments and owner review are not connected yet.</p>
+                    <p className="mt-2 text-xs text-muted-foreground">Merged locally after your owner review in the branch manager. Server-backed diffs, comments and shared review remain unavailable.</p>
                   </div>
                 ))}
                 {pullRequests.length === 0 && (

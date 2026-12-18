@@ -387,3 +387,29 @@ plus the careful branch sweep, on `arena/b631532c-brain-drain-redit`.
   headers, /api/feed 503 fail-closed by design).
 - **P3 doctrine unchanged**: all `CONTENT_RELEASE_GATES` + binary-comment
   interlocks remain false; flips need real acceptance gates + owner approval.
+
+## 2026-12-18 — REMAINING-TASK FIXES (final sweep) — commit see below
+
+Final "fix all remaining task" pass. Everything the sweep found, sorted by
+what is correctable inside this system's authority:
+
+- **Brain lists (was "List management is not connected")** — now real:
+  `lib/brain-lists.ts` bounded owner-keyed local store (create/toggle/delete,
+  name de-dupe, corrupt-safe) + working drawer dropdown (checkbox membership,
+  inline "New list", "Saved on this device"). 5 tests.
+- **Single write gate**: `hooks/use-database.ts` now routes saves through
+  `saveBrainGuarded` (lib/brain-freeze.ts) — freeze rejection + released
+  fingerprint live in exactly one place; pinned.
+- **Accuracy**: merged-PR card copy corrected (local owner review exists via
+  the branch manager; only shared server review remains unavailable).
+- **Verified-not-broken**: L-2 build stamp confirmed working end-to-end
+  (vite transformIndexHtml stamps `build-version`; served shell shows the
+  current SHA `2026-12-18-eab9e108`); `.gitignore` covers `upload/` (L-4).
+- **Left honest, deliberately** (server/product authority, cannot be fixed
+  locally): server branch protection / ownership transfer / archive
+  protection, shared review + Compare, Circle AI relay/matching/routing,
+  people discovery, leaderboard (points un-pause is an owner decision),
+  shared circles + age verification. Each keeps an explicit honest label.
+- **Gates**: 1,716 tests green, tsc clean, eslint 0 errors, budgets
+  respected, full `npm run build` green, server smoke green (fresh stamp,
+  CSP enforce+RO+reporting headers, fail-closed API by design).

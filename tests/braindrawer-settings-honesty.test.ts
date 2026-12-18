@@ -46,5 +46,6 @@ describe("BrainDrawer settings — restored and wired (user directive 2026-12-18
     expect(source).not.toContain("Discussions not connected");
     expect(source).not.toContain("Renaming is not connected yet");
     expect(source).not.toContain("These settings are coming soon");
+    expect(source).not.toContain("List management is not connected");
   });
 });
