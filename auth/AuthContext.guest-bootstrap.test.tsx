@@ -240,9 +240,9 @@ describe("guest bootstrap and Supabase identity isolation", () => {
   it("keeps a validated stored Supabase session when the user does not choose guest", async () => {
     const alice = makeSession(aliceId, "Alice", "alice-token");
     f.currentSession = alice;
+    let finishInitialization!: () => void;
     f.initialize.mockImplementationOnce(() => new Promise((resolve) => {
-      // Simulate the Auth library finishing its stored-session validation.
-      setTimeout(() => resolve(alice), 0);
+      finishInitialization = () => resolve(alice);
     }));
 
     const { element, root } = await mount();
@@ -250,11 +250,10 @@ describe("guest bootstrap and Supabase identity isolation", () => {
       expect(element.textContent).toContain("Checking your saved session");
       await act(async () => {
         emit("SIGNED_IN", alice);
+        finishInitialization();
         await Promise.resolve();
       });
-      await vi.waitFor(() =>
-        expect(element.querySelector('[data-testid="active-user"]')?.textContent).toBe(aliceId),
-      );
+      expect(element.querySelector('[data-testid="active-user"]')?.textContent).toBe(aliceId);
       expect(f.clearLocalSession).not.toHaveBeenCalled();
       expect(localStorage.getItem("brain-builder-guest")).toBeNull();
     } finally {
