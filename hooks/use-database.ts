@@ -4,6 +4,7 @@ import { idb } from "@/lib/db";
 import { Brain, Node, BrainData } from "@/lib/types";
 import { env } from "@/lib/env";
 import { listBrains, isBrainsError } from "@/lib/api/brains";
+import { markFirstBrainCreated } from "@/lib/onboarding-metrics";
 import { getVerifiedAuthToken } from "@/lib/verified-auth-token";
 import { mergeCloudWithLocal } from "@/lib/brain-merge";
 import { loadBrainData } from "@/lib/load-brain-data";
@@ -93,8 +94,11 @@ export function useDatabase() {
       // Local-first data must be committed together; cache-style no-op writes
       // would otherwise report success even when IndexedDB is unavailable.
       if (!ownerId) throw new Error("Sign in or continue as a guest before saving a brain.");
+      const isNewBrain = !brains.some((b) => b.id === data.brain.id);
       const ownedBrain = { ...data.brain, localOwnerId: ownerId };
       await idb.saveBrainWithNodes(ownedBrain, data.nodes, ownerId);
+      // E6: local-only value-moment measurement (once-only, never sent).
+      if (isNewBrain) markFirstBrainCreated();
       toast({ title: "Saved on this device", description: "This brain is private to the active account on this browser. Cloud saving and backup are paused." });
     },
     onSuccess: () => {

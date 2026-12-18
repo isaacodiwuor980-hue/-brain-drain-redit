@@ -1,4 +1,12 @@
 import { hasComposerUnsavedWork } from "./composer-unsaved-work";
+import {
+  clearComposerDraft,
+  draftHasTextContent,
+  loadComposerDraft,
+  saveComposerDraft,
+  type ComposerDraftFields,
+  type StoredComposerDraft,
+} from "./composer-draft";
 import { lazy, Suspense, useEffect, useRef, useState, useMemo } from "react";
 import { Dialog, DialogContent, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -178,6 +186,8 @@ export function PostCreator({
   // (creates the post, calls onPostCreated, then handleClose); without
   // this guard, a double-click creates two identical posts.
   const [isPublishing, setIsPublishing] = useState(false);
+  // E3: resume banner for the local-only draft (labelled local in the UI).
+  const [localDraft, setLocalDraft] = useState<StoredComposerDraft | null>(null);
   const [postTitle, setPostTitle] = useState("");
   const [postTags, setPostTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState("");
@@ -231,6 +241,91 @@ export function PostCreator({
 
     }
   }, [initialPostType, initialSelectedQuestion, isOpen]);
+
+  // E3: local-only draft autosave (debounced). Text fields only — media blobs
+  // and note attachments are never persisted (composer-draft.ts). Only runs
+  // while the composer is open, so closing after reset() never deletes the
+  // saved draft; manually emptying the composer clears it.
+  const draftFields: ComposerDraftFields = useMemo(
+    () => ({
+      postType,
+      content,
+      title: postTitle,
+      tags: postTags,
+      tagInput,
+      details: questionDetails,
+      audience,
+      communityId: selectedCommunityId,
+      brainId: attachedBrainId,
+      editPolicy,
+      depositType,
+      depositFields,
+      isEventMode,
+      eventTitle,
+      eventDate,
+      eventTime,
+      eventLocation,
+    }),
+    [postType, content, postTitle, postTags, tagInput, questionDetails, audience, selectedCommunityId, attachedBrainId, editPolicy, depositType, depositFields, isEventMode, eventTitle, eventDate, eventTime, eventLocation],
+  );
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const timer = window.setTimeout(() => {
+      if (hasComposerUnsavedWork({
+        content, title: postTitle, tags: postTags, details: questionDetails,
+        media: mediaUrls, noteAttachments, brainId: attachedBrainId, isEventMode,
+        eventTitle, eventDate, eventTime, eventLocation, depositType, depositFields,
+        pendingTag: tagInput, communityId: selectedCommunityId,
+        questionId: selectedQuestion?.id, editPolicy, audience,
+      })) {
+        if (draftHasTextContent(draftFields)) {
+          saveComposerDraft(draftFields, { media: mediaUrls.length, noteAttachments: noteAttachments.length });
+        }
+      } else {
+        clearComposerDraft();
+      }
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [isOpen, draftFields, mediaUrls, noteAttachments, content, postTitle, postTags, questionDetails, attachedBrainId, isEventMode, eventTitle, eventDate, eventTime, eventLocation, depositType, depositFields, tagInput, selectedCommunityId, selectedQuestion, editPolicy, audience]);
+
+  // Load the resume banner whenever the composer opens.
+  useEffect(() => {
+    if (isOpen) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- legitimate modal-open sync of labelled-local draft storage into banner state.
+      setLocalDraft(loadComposerDraft());
+    } else {
+      setLocalDraft(null);
+    }
+  }, [isOpen]);
+
+  const resumeLocalDraft = () => {
+    if (!localDraft) return;
+    const f = localDraft.fields;
+    setPostType(f.postType as PostType);
+    setContent(f.content);
+    setPostTitle(f.title);
+    setPostTags(f.tags);
+    setTagInput(f.tagInput);
+    setQuestionDetails(f.details);
+    setAudience(f.audience as "private" | "public" | "circle");
+    setSelectedCommunityId(f.communityId);
+    setAttachedBrainId(f.brainId);
+    setEditPolicy(f.editPolicy as "public" | "verified-experts" | "me-only");
+    setDepositType(f.depositType as typeof depositType);
+    setDepositFields(f.depositFields);
+    setIsEventMode(f.isEventMode);
+    setEventTitle(f.eventTitle);
+    setEventDate(f.eventDate);
+    setEventTime(f.eventTime);
+    setEventLocation(f.eventLocation);
+    setLocalDraft(null);
+  };
+
+  const discardLocalDraft = () => {
+    clearComposerDraft();
+    setLocalDraft(null);
+  };
 
   // Combine provided existing questions with curated community questions
   const allAvailableQuestions = useMemo(() => {
@@ -296,9 +391,14 @@ export function PostCreator({
       pendingTag: tagInput, communityId: selectedCommunityId,
       questionId: selectedQuestion?.id, editPolicy, audience,
     });
-    if (hasUnsavedContent && !isPublishing && !window.confirm(
-      "Discard this unsaved post? Automatic draft saving is paused; this editor's changes will be lost.",
-    )) return;
+    const textDraftKept = hasUnsavedContent && draftHasTextContent(draftFields);
+    const attachmentsAtRisk = mediaUrls.length > 0 || noteAttachments.length > 0;
+    const closeMessage = textDraftKept
+      ? attachmentsAtRisk
+        ? "Your text draft is saved locally on this device. Attachments and the selected question are not kept in the local draft and will be lost. Close anyway?"
+        : "Your draft is saved locally on this device and can be resumed next time you open the composer. Close anyway?"
+      : "Discard this unsaved post? Attachments and selections are not kept in the local draft and will be lost.";
+    if (hasUnsavedContent && !isPublishing && !window.confirm(closeMessage)) return;
     setIsWizardOpen(false);
     setIsPublishing(false); // reset the submit guard for the next open
     reset();
@@ -361,6 +461,7 @@ export function PostCreator({
     setIsPublishing(true);
     try {
       await onPostCreated(post);
+      clearComposerDraft();
       setIsWizardOpen(false);
       reset();
       onClose();
@@ -594,6 +695,20 @@ export function PostCreator({
           id="q-and-a-post-creator-dialog"
           className="max-w-2xl max-h-[92vh] flex flex-col bg-card border-border/50 sm:rounded-[20px] p-0 overflow-hidden shadow-2xl"
         >
+          {/* E3: labelled-local draft resume banner. */}
+          {localDraft && (
+            <div className="border-b border-border/50 bg-sky-500/10 px-6 py-2.5 text-xs flex flex-wrap items-center gap-2">
+              <span className="text-foreground">
+                Draft saved on this device {new Date(localDraft.savedAt).toLocaleString()}.
+                {(localDraft.omitted.media > 0 || localDraft.omitted.noteAttachments > 0) &&
+                  " Attachments and the selected question are not kept in the local draft."}
+              </span>
+              <span className="ml-auto flex gap-2">
+                <Button size="sm" variant="outline" onClick={resumeLocalDraft}>Resume</Button>
+                <Button size="sm" variant="ghost" onClick={discardLocalDraft}>Discard</Button>
+              </span>
+            </div>
+          )}
           {/* Top Quora/Reddit Segmented Navigation Bar */}
           <div className="border-b border-border/50 bg-muted/20 px-6 pt-4 pb-3">
             <div className="flex items-center justify-between gap-2 mb-3">

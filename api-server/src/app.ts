@@ -6,6 +6,7 @@ import { logger } from "./lib/logger";
 import { config } from "./lib/config";
 import { createRateLimiter } from "./lib/rate-limit";
 import { requestLogHooks } from "./lib/request-logging";
+import { metrics, routeLabel } from "./lib/latency-metrics";
 
 const app: Express = express();
 
@@ -81,6 +82,18 @@ app.use(
     },
   }),
 );
+
+// E2: per-route latency/outcome aggregation (p50/p95/p99, bounded rings,
+// identity-free — see lib/latency-metrics.ts). This instrumentation adds no
+// cache to the feed path and no per-user history (E2 guardrails).
+app.use((req, res, next) => {
+  const start = process.hrtime.bigint();
+  res.on("finish", () => {
+    const ms = Number(process.hrtime.bigint() - start) / 1e6;
+    metrics.recordRoute(routeLabel(req.method, req.originalUrl || req.url || ""), ms, res.statusCode < 500);
+  });
+  next();
+});
 
 const allowedOrigins = config.corsOrigins;
 
