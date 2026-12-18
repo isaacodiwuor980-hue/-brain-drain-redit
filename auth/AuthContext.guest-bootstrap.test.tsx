@@ -66,12 +66,12 @@ function makeSession(id: string, displayName: string, token: string) {
 
 const aliceId = "00000000-0000-4000-8000-000000000001";
 function Probe() {
-  const { user, signIn } = useAuth();
+  const { user, signIn, signUpWithEmail } = useAuth();
   return (
     <div>
       <div data-testid="active-user">{user?.uid ?? "signed-out"}</div>
       <button type="button" onClick={() => void signIn()}>Sign in with Google</button>
-      <button type="button" onClick={() => void value.signUpWithEmail("alice@example.test", "Password1!", "Alice")}>Sign up with email</button>
+      <button type="button" onClick={() => void signUpWithEmail("alice@example.test", "Password1!", "Alice")}>Sign up with email</button>
     </div>
   );
 }
