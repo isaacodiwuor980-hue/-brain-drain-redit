@@ -73,6 +73,6 @@ describe("local activity privacy integration", () => {
     await flushAnalyticsEvents(); expect(fetch).not.toHaveBeenCalled();
   });
   it("fails closed when browser preference storage is unavailable", async () => {
-    resetDBConnection(); vi.stubGlobal("indexedDB", undefined); await trackEvent("topic_selected", {topicId:"example"}); await flushAnalyticsEvents(); expect(fetch).not.toHaveBeenCalled(); expect(await getVisibleAnalyticsEvents()).toEqual([]);
+    resetDBConnection(); vi.stubGlobal("indexedDB", undefined); await trackEvent("topic_selected", {topicId:"example"}); await flushAnalyticsEvents(); expect(fetch).not.toHaveBeenCalled(); await expect(getVisibleAnalyticsEvents()).rejects.toThrow("indexedDB unavailable");
   });
 });
