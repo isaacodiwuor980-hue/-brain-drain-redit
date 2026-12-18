@@ -15,6 +15,7 @@ import { EditProfileModal } from "@/profile/EditProfileModal";
 import { ProfileNote } from "@/profile/ProfileNote";
 import { UserProfile } from "@/lib/types";
 import { useMyPosts } from "@/hooks/use-my-posts";
+import { safeHref } from "@/lib/safe-href";
 
 export function ProfilePage() {
   const { profile, isLoading: profileLoading, updateProfile } = useProfile();
@@ -332,9 +333,24 @@ export function ProfilePage() {
             <div className="space-y-4">
               <h3 className="font-semibold text-lg border-b pb-2">Links</h3>
               <div className="flex flex-wrap gap-2 text-sm">
-                {currentProfile.personalDetails?.websiteLinks?.map((link, i) => (
-                  <a key={i} href={link.startsWith('http') ? link : `https://${link}`} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">{link}</a>
-                ))}
+                {currentProfile.personalDetails?.websiteLinks?.map((link) => {
+                  const href = safeHref(link);
+                  const key = "website-" + link;
+                  return href ? (
+                    <a key={key} href={href} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">{link}</a>
+                  ) : (
+                    <span key={key} className="text-muted-foreground break-all">{link}</span>
+                  );
+                })}
+                {currentProfile.personalDetails?.socialLinks?.map((link) => {
+                  const href = safeHref(link);
+                  const key = "social-" + link;
+                  return href ? (
+                    <a key={key} href={href} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">{link}</a>
+                  ) : (
+                    <span key={key} className="text-muted-foreground break-all">{link}</span>
+                  );
+                })}
               </div>
             </div>
           )}
