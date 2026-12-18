@@ -13,4 +13,7 @@ it("keeps profile content truthful when social data sources are unavailable", ()
   expect(source).not.toContain("Save Status");
   expect(source).toContain("Mentions unavailable");
   expect(source).toContain("Saved items unavailable");
+  expect(source).toContain("uploadInFlightRef.current");
+  expect(source).toContain("disabled={isUploadingProfileImage}");
+  expect(source).toContain("input.value = \"\"");
 });
