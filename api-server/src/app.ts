@@ -5,6 +5,7 @@ import router from "./routes/index";
 import { logger } from "./lib/logger";
 import { config } from "./lib/config";
 import { createRateLimiter } from "./lib/rate-limit";
+import { requestLogHooks } from "./lib/request-logging";
 
 const app: Express = express();
 
@@ -52,6 +53,9 @@ app.use((_req, res, next) => {
 app.use(
   pinoHttp({
     logger,
+    // L-1: deliberate fail-closed 503 contracts log at warn without a
+    // synthetic stack; genuine 5xx and thrown errors stay error-level.
+    ...requestLogHooks,
     // PERF (20k-user scale): health probes are executed every few seconds by
     // the load balancer, and a 200 on /api/healthz carries no diagnostic
     // value. Logging them flooded stdout — and synchronous log writes are a
