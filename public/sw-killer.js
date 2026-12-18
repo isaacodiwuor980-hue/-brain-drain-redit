@@ -12,8 +12,6 @@
  */
 (function () {
   var LEGACY_WORKER_PATH = "/sw.js";
-  var RELOAD_MARKER = "swcleanup=2";
-
   function workerPath(worker) {
     if (!worker || typeof worker.scriptURL !== "string") return null;
     try {
