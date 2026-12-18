@@ -152,6 +152,15 @@ describe("habits identity, privacy and availability", () => {
     expect(db.delete).not.toHaveBeenCalled();
   });
 
+  it("uses a quoted plain-text PostgREST operand for habit search", async () => {
+    const query = "read & reflect | improve";
+    const response = await get("/api/v1/habits/search?q=" + encodeURIComponent(query));
+    expect(response.status).toBe(200);
+    expect(db.get).toHaveBeenCalledWith("habits", expect.objectContaining({
+      filters: { status: "eq.published", new_routine: "plfts." + JSON.stringify(query) },
+    }));
+  });
+
   it("rejects invalid list and search limits", async () => {
     expect((await get("/api/v1/habits?limit=500")).status).toBe(400);
     expect((await get("/api/v1/habits/search?q=read&limit=500")).status).toBe(400);
