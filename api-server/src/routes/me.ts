@@ -1,6 +1,7 @@
 import { Router, type IRouter, type Request } from "express";
 import { z } from "zod";
 import { supabase, SupabaseError } from "../lib/supabase";
+import { ProfileLinkSchema } from "../lib/profile-links";
 import { requireAuth } from "../middleware/auth";
 import { mappedIdentity } from "../middleware/identity-map";
 
@@ -46,8 +47,8 @@ const ProfilePatchSchema = z.object({
     birthday: z.string().max(40).optional(),
     gender: z.string().max(40).optional(),
     languages: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
-    websiteLinks: z.array(z.string().url().max(2000)).max(10).optional(),
-    socialLinks: z.array(z.string().url().max(2000)).max(20).optional(),
+    websiteLinks: z.array(ProfileLinkSchema).max(10).optional(),
+    socialLinks: z.array(ProfileLinkSchema).max(20).optional(),
   }).strict().optional(),
   family: z.object({
     spouse: z.string().max(120).optional(),
