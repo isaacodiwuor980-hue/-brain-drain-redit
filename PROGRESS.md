@@ -9,7 +9,7 @@ This section supersedes earlier dated status statements below where branch, data
 - [x] GitHub default branch and integration target are both `main`; current merge commit is `9aa260fa16d0592a36c4b699f664b4681df82337`.
 - [x] Merge PR #117, `fix: make local messaging reliable`, into `main`. It refreshes local IndexedDB-backed message history after writes, preserves stable IDs for uncertain retries, prevents duplicate in-flight sends/conversation creation, enforces the message length contract, disables unsupported base64 photo attachments, and safely renders legacy data-URI messages.
 - [x] Exact PR-head CI run [50280261178](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/50280261178) passed quality/lint/typecheck/tests/audit/build, PostgreSQL 17 TSRG snapshot concurrency, PostgreSQL 17 binary comment-vote concurrency, encrypted disposable PostgreSQL backup/restore, Docker runtime smoke and Chromium/Firefox/WebKit E2E.
-- [ ] Verify the separate post-merge `main` CI run [50281292375](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/50281292375) before marking the merge fully verified.
+- [x] Post-merge `main` CI run [50281292375](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/50281292375) passed all six jobs: quality/build, browser E2E, Docker runtime, PostgreSQL 17 TSRG snapshot concurrency, PostgreSQL 17 comment-vote concurrency and encrypted disposable backup/restore.
 - [ ] Protect `main` with required status checks; the branch is currently not protected.
 
 ### Connected Supabase state — read-only verification
