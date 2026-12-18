@@ -32,6 +32,7 @@ import {
   shouldShowColdStartBanner,
   dismissColdStartBanner,
 } from "@/lib/cold-start-content";
+import { resolveHomeFeedEmptyState } from "@/lib/home-feed-state";
 
 // PERF: StoriesBar imports framer-motion (~125 KB / ~40 KB gzip). Lazy-load
 // it so framer-motion stays off the critical path — it loads after first
@@ -238,6 +239,11 @@ export function HomeFeed() {
       ? selectRankedHomePosts(visiblePosts, null, postId, displayLimit)
       : selectChronologicalHomePosts(visiblePosts, null, postId, displayLimit);
   }, [posts, displayLimit, location, serverRanking]);
+  const homeFeedEmptyState = resolveHomeFeedEmptyState({
+    mode: activeFeed,
+    postCount: displayedPosts.length,
+    feedFailed,
+  });
 
   if (isLoading) {
     // PHASE 1/3 — the old loading state was a wall of skeletons: on Slow 3G
@@ -324,7 +330,7 @@ export function HomeFeed() {
       )}
 
       {/* Phase 5 — Cold-start banner (dismissible) */}
-      {showColdStartBanner && (
+      {showColdStartBanner && !feedFailed && (
         <div className="mx-3 mt-3 rounded-xl border border-primary/30 bg-primary/5 p-3">
           <div className="flex items-start gap-3">
             <div className="flex-1">
@@ -488,7 +494,20 @@ export function HomeFeed() {
               </div>
             )}
           </>
-        ) : isFollowingEmpty ? (
+        ) : homeFeedEmptyState === "server-unavailable" ? (
+          <div className="p-8 text-center" role="status">
+            <div className="max-w-md mx-auto space-y-3">
+              <div className="w-16 h-16 rounded-full bg-muted text-muted-foreground flex items-center justify-center mx-auto">
+                <BrainCircuit className="w-8 h-8" />
+              </div>
+              <h3 className="font-bold text-lg text-foreground">Shared feed unavailable</h3>
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                MindSpool could not verify the shared feed. This does not mean your feed is empty.
+                Shared posts stay hidden until the server can confirm their visibility. Use Retry above to check again.
+              </p>
+            </div>
+          </div>
+        ) : homeFeedEmptyState === "following-unavailable" ? (
           <div className="p-8 text-center">
             {/* Do not present the paused feed as an empty follow graph. */}
             <div className="max-w-md mx-auto space-y-4">
