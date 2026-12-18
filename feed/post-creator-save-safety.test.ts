@@ -9,7 +9,10 @@ describe("post composer save notice", () => {
     expect(s).not.toContain("If published, this post will be public");
     expect(s).toContain("Keep this editor open");
     expect(s).toContain('outcome.status !== "published"');
-    expect(s).toContain("Only a server-confirmed response is allowed to clear the composer.");
+    expect(s).toContain('if (outcome.status !== "published") {');
+    expect(s).toContain("setHasDeviceSavedDraft(true);");
+    expect(s).toContain("const closeWarning = hasDeviceSavedDraft");
+    expect(s).toContain("Your last submitted version is saved on this device.");
     expect(s).toContain('role="status"');
     expect(s).toContain("publicationNotice.description");
     expect(s).not.toContain("Your post is now live.");
