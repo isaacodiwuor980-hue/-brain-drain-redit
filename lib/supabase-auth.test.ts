@@ -267,6 +267,20 @@ describe("Supabase Auth PKCE lifecycle", () => {
     expect(localStorage.getItem("brain-drain.supabase.auth.v1")).toBeNull();
   });
 
+  it("clears only the browser's cached session without calling global logout", async () => {
+    localStorage.setItem("brain-drain.supabase.auth.v1", JSON.stringify(session()));
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const { supabaseAuth } = await import("./supabase-auth");
+
+    expect(supabaseAuth.getCurrentSession()?.user.id).toBe(alice);
+    supabaseAuth.clearLocalSession();
+
+    expect(supabaseAuth.getCurrentSession()).toBeNull();
+    expect(localStorage.getItem("brain-drain.supabase.auth.v1")).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("does not accept a missing or mismatched local PKCE verifier", async () => {
     sessionStorage.removeItem("brain-drain.supabase.pkce.v1");
     window.history.replaceState({}, "", "/?code=callback-code");
