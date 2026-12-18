@@ -128,7 +128,7 @@ test.describe("Create experience", () => {
       expect(dialog.message()).toContain("last submitted version is saved on this device");
       await dialog.accept();
     });
-    await page.getByRole("dialog").getByRole("button", { name: "Close create dialog" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
     await expect(page.getByText(content, { exact: true })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText("Device only", { exact: true })).toBeVisible();
 
