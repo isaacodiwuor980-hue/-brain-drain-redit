@@ -18,7 +18,7 @@
       var parsed = new URL(worker.scriptURL, window.location.href);
       if (parsed.origin !== window.location.origin) return null;
       return parsed.pathname;
-    } catch (_) {
+    } catch {
       return null;
     }
   }
@@ -63,7 +63,7 @@
         // location.replace avoids leaving the stale-worker document in history.
         window.location.replace(currentUrl.pathname + currentUrl.search + currentUrl.hash);
       });
-  } catch (_) {
+  } catch {
     // Sandboxed/opaque origins may block ServiceWorkerContainer access.
     // Never let cleanup prevent the application module from loading.
   }
