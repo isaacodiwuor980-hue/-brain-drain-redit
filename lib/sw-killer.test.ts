@@ -23,10 +23,13 @@ function runCleanup(input: {
     }),
     id: index,
   }));
+  const controller = input.controllerPath
+    ? registrations.find((registration) =>
+        registration.active.scriptURL === `https://mindspool.example${input.controllerPath}`
+      )?.active ?? { scriptURL: `https://mindspool.example${input.controllerPath}` }
+    : null;
   const serviceWorker = {
-    controller: input.controllerPath
-      ? { scriptURL: `https://mindspool.example${input.controllerPath}` }
-      : null,
+    controller,
     getRegistrations: vi.fn(async () => registrations),
   };
   const window = {
