@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Gated work taken as far as the rules allow — 2026-12-17
+
+- **Owner content removal is implemented server-side, and stays off.** `POST /api/posts/:id/remove` plus proposal `0029_owner_post_removal_v1.sql`: an author can remove their own post, ownership failures are a flat 403 (no ownership probing), repeats are idempotent per request id, an already-removed post is a 409, and every removal writes its own audit row. It sits behind the frozen release gate, so the surface still answers `FEATURE_DISABLED`. 17 tests.
+- **Cross-device saved posts are implemented server-side.** Proposal `0031_saved_posts_v1.sql` (owner-scoped table, all grants revoked, SECURITY DEFINER reads/writes) and `GET/POST /api/saved-posts` behind the `saved_posts_v1` server flag. The device keeps its local list until the flag and the table exist. 15 tests.
+- **The Topics → Circles storage migration is written and replayed.** Proposal `0030_topics_to_circles_storage_v1.sql` adds `posts.community_id`, backfills only reviewed mappings that point at a Circle that exists, reports every still-unattributed topic instead of dropping it, and ships a phase-1 rollback that refuses to run after phase 2. 7 tests on a disposable PGlite database, including the rollback.
+- No gate was flipped, no DDL was applied to any real database, and `supabase/proposals/*` remains proposal-only — the proposals and routes are inert until the owner approves them.
+
 ### Remaining work completed — display preferences, note surfaces, scenario editor — 2026-12-17
 
 - **Settings → Appearance now has real accessibility controls.** Reduce motion, larger text (112.5% root) and higher contrast are stored on this device (`lib/display-preferences.ts`), applied to `<html>` before the first paint, and each one changes rendering through the rules added to `index.css`. Storage failures are reported instead of pretending the choice was saved. Seven unit tests plus four render tests drive the actual controls.

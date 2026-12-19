@@ -1,6 +1,6 @@
 # Blocked work — proposals, not changes
 
-These items cannot be completed inside the current project rules:
+These items cannot be _enabled_ inside the current project rules:
 
 - `content-release-gates.ts` is frozen — no feature gate may be flipped.
 - No DDL is applied to the primary database; `supabase/proposals/*` stays proposal-only.
@@ -11,20 +11,34 @@ Until then the UI keeps saying the surface is unavailable, with the reason.
 
 Companion document: `docs/REMAINING_WORK_PLAN.md` (inventory and decisions).
 
+## Status summary (2026-12-17, second pass)
+
+| Item                           | Proposal SQL                                               | Server code                             | Tests                                                                                 | Still blocked by                                                                                             |
+| ------------------------------ | ---------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| F. Topics → Circles in storage | `supabase/proposals/0030_topics_to_circles_storage_v1.sql` | — (data only)                           | `topics-to-circles.migration.test.ts` (7, PGlite replay incl. rollback)               | applying the migration: phase 2 (dropping `topic_id`) needs a rehearsed restore                              |
+| L. Cross-device saved posts    | `supabase/proposals/0031_saved_posts_v1.sql`               | `api-server/src/routes/saved-posts.ts`  | `saved-posts.http.test.ts` (8) + `saved-posts.migration.test.ts` (7, PGlite replay)   | applying the table + enabling the `saved_posts_v1` server flag; the client still shows the device-local list |
+| P. Moderation self-service     | `supabase/proposals/0029_owner_post_removal_v1.sql`        | `api-server/src/routes/post-removal.ts` | `post-removal.http.test.ts` (9) + `post-removal.migration.test.ts` (8, PGlite replay) | the frozen `postModerationOperations` gate (route returns `FEATURE_DISABLED`)                                |
+| G, H, I, J, K, M, N, O         | not yet written                                            | —                                       | —                                                                                     | as described below                                                                                           |
+
+Everything in the table is written, reviewed by tests, and inert until the owner approves: no gate was
+flipped, no DDL was applied and `supabase/proposals/*` remains proposal-only.
+
 ## F. Topics → Circles in storage
 
 **Why blocked:** dropping `posts.topicId` / `topics` rows is a primary-database migration with a
 rollback path that has not been rehearsed.
 
-**Proposal:** a `supabase/proposals/` migration that (1) backfills `community_id` for every post
-whose `topic_id` maps to a Circle, (2) keeps `topic_id` as a generated/internal column for one
-release, (3) drops it only after a read-only audit shows no consumer. Client-side today: navigation,
-search, composer and post attribution already use Circles; `topicId: "general"` remains internal
-metadata only.
+**Proposal (written):** `supabase/proposals/0030_topics_to_circles_storage_v1.sql` adds
+`posts.community_id` (nullable, FK to `communities`, `ON DELETE SET NULL`), backfills only rows whose
+reviewed `topic_circle_map_v1` entry points at a Circle that exists, writes every still-unattributed
+topic with its post count into `topic_circle_unmapped_v1` (nothing is silently dropped), and ships
+`restore_topic_storage_v1()` for phase 1. It deliberately does not drop `topic_id`; phase 2 must wait
+for a rehearsed restore.
 
-**Acceptance test:** a PGlite replay of the proposal over a fixture set (posts with legacy topic ids,
-nulls and orphan ids) asserting every post ends with a valid Circle or an explicit "no Circle", and a
-boolean `restore()` that returns the pre-migration snapshot byte-for-byte.
+**Acceptance test (written):** `api-server/src/routes/topics-to-circles.migration.test.ts` replays it
+on PGlite and asserts mapped-only attribution, the unmapped report, idempotent re-runs, refusal to use
+a Circle that does not exist, a complete rollback that keeps the data, and that the rollback refuses
+to run once `topic_id` is gone.
 
 ## G. Shared Circles: join, roles, charter, review queue
 
@@ -83,11 +97,17 @@ with A's stored level, and none for a muted Circle.
 
 **Why blocked:** saves are device-local; no bookmark table or column exists on the primary.
 
-**Proposal:** `saved_posts(owner, post_id, saved_at)` with RLS, plus a merge rule (server wins on
-conflict, device list uploads once).
+**Proposal (written):** `supabase/proposals/0031_saved_posts_v1.sql` — `saved_posts_v1(owner_id,
+post_id, saved_at)` with RLS and all grants revoked, plus `set_saved_post_v1` / `list_saved_posts_v1`
+as SECURITY DEFINER functions so the REST surface cannot reach the table even with a service key.
 
-**Acceptance test:** save on device A, sign in on device B, item appears; unsave on B removes it on A
-after sync; another account never sees the row.
+**Server code (written):** `api-server/src/routes/saved-posts.ts` — `GET /api/saved-posts` and
+`POST /api/saved-posts/:postId`, owner taken only from the verified session, behind the
+`saved_posts_v1` server feature flag.
+
+**Acceptance test (written):** `saved-posts.http.test.ts` (flag closed, client-supplied owner ignored,
+malformed rows dropped, unconfirmed write refused) and `saved-posts.migration.test.ts` (owner
+isolation, idempotent save/unsave, ordering, hard limit, cascade on post delete, no client grants).
 
 ## M. Server-authoritative points, streaks, badges, leaderboards
 
@@ -126,7 +146,15 @@ from a non-author is rejected; the resulting graph has no orphan or duplicated r
 
 **Why blocked:** removal/hide operations are gate-frozen moderation actions.
 
-**Proposal:** an owner-scoped delete/hide endpoint with an audit entry, separate from moderator powers.
+**Proposal (written):** `supabase/proposals/0029_owner_post_removal_v1.sql` — `post_self_removals`
+audit table (separate from moderator decisions) and `remove_own_post_v1`, which locks the post, checks
+`posts.user_id = author`, refuses to act on an already-removed post, and is idempotent per
+(author, request id).
 
-**Acceptance test:** an author can remove their own post and its comments disappear from every read
-path; attempting the same on another account's post returns 403 and writes an audit row.
+**Server code (written):** `api-server/src/routes/post-removal.ts` — `POST /api/posts/:id/remove`,
+behind the frozen `postModerationOperations` gate (currently `FEATURE_DISABLED`), mapping ownership
+failures to a flat 403 so ownership cannot be probed.
+
+**Acceptance test (written):** `post-removal.http.test.ts` (closed by default, validation, replay →
+200, unconfirmed write → 503) and `post-removal.migration.test.ts` (author-only, deleted accounts
+refused, idempotent replay, already-removed → 23514, cascade, no client grants).

@@ -119,6 +119,19 @@ declared unavailable in the UI with a plain reason.
 - smoke suite: **38/38** on the dev server and **38/38** against `node dist/server.cjs`
 - no edits to `content-release-gates.ts`, no DDL, `supabase/proposals/*` untouched
 
+## 4c. Second pass — the blocked items, done as far as the rules allow (2026-12-17)
+
+Three of the blocked items were taken as far as they can go without flipping a gate or applying DDL:
+
+| Item                           | Delivered                                                                                                    | Evidence                                                               |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| F. Topics → Circles in storage | `supabase/proposals/0030_topics_to_circles_storage_v1.sql` (additive phase 1 + `restore_topic_storage_v1()`) | `topics-to-circles.migration.test.ts`, 7 tests on a PGlite replay      |
+| L. Cross-device saved posts    | proposal `0031_saved_posts_v1.sql`, route `api-server/src/routes/saved-posts.ts`                             | `saved-posts.http.test.ts` (8) + `saved-posts.migration.test.ts` (7)   |
+| P. Owner content removal       | proposal `0029_owner_post_removal_v1.sql`, route `api-server/src/routes/post-removal.ts`                     | `post-removal.http.test.ts` (9) + `post-removal.migration.test.ts` (8) |
+
+Still open and unchanged: G, H, I, J, K, M, N, O. Each needs a gate flip, a provider, or a service
+that does not exist in this deployment; they remain declared unavailable in the UI.
+
 ## 5. Definition of done
 
 - Every LOCAL item implemented, reachable in the UI, and covered by a test that fails if the

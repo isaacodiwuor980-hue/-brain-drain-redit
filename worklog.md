@@ -3966,3 +3966,37 @@ Stage Summary:
 Everything that could be finished without a frozen gate or a schema migration is now shipped and
 tested: accessibility controls, note surfaces, a real multi-question scenario editor, persistence
 proof, and export honesty. The rest is written down as proposals instead of being faked in the UI.
+
+---
+
+Task: Work the gated items as far as the project rules allow.
+
+Work Log:
+
+- The remaining items each need either a frozen gate or a schema change. Rather than leaving them
+  as prose, three were taken as far as possible: proposal SQL + server code + tests, with the gates
+  untouched, so approval is a flag flip and an apply — not a new build.
+- **Owner content removal (P).** `supabase/proposals/0029_owner_post_removal_v1.sql` adds
+  `post_self_removals` and `remove_own_post_v1`: locks the post, checks `posts.user_id` against the
+  author, refuses already-removed posts, and is idempotent per (author, request id).
+  `api-server/src/routes/post-removal.ts` exposes `POST /api/posts/:id/remove` behind the existing
+  frozen `postModerationOperations` gate, mapping ownership failures to a flat 403 so ownership
+  cannot be probed. 9 HTTP tests + 8 PGlite replay tests.
+- **Cross-device saved posts (L).** `supabase/proposals/0031_saved_posts_v1.sql` adds
+  `saved_posts_v1` with RLS and all grants revoked, plus SECURITY DEFINER save/list functions so the
+  table is unreachable through REST even with a service key.
+  `api-server/src/routes/saved-posts.ts` exposes `GET /api/saved-posts` and
+  `POST /api/saved-posts/:postId`, owner taken only from the verified session, behind the
+  `saved_posts_v1` server flag. 8 HTTP tests + 7 PGlite replay tests.
+- **Topics → Circles storage (F).** `supabase/proposals/0030_topics_to_circles_storage_v1.sql` adds
+  `posts.community_id`, backfills only reviewed mappings that point at an existing Circle, writes
+  every still-unattributed topic with its post count to a review table, and ships a phase-1 rollback
+  that refuses to run once `topic_id` is gone. 7 PGlite replay tests including the rollback.
+- Verified: `npm run lint` clean, `npm test` 373 files / 1864 tests, `npm run build` clean,
+  `npm audit` 0 vulnerabilities, smoke 38/38 dev and 38/38 against `node dist/server.cjs`. The two new
+  endpoints answer 503 in this sandbox because the Redis rate limiter is unavailable, which is the
+  same environment limit every API route reports here.
+
+Stage Summary:
+The three most valuable blocked items are now code plus proposal plus tests instead of description.
+Nothing was enabled: no gate edited, no DDL applied, proposals still proposal-only.
