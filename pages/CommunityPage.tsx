@@ -161,7 +161,10 @@ export function CommunityPage() {
         Circles, membership changes, check-ins and requests are stored on this device only. Other
         members cannot see them until server-side Circle services are enabled.
       </div>
-      <Tabs defaultValue="connections" className="w-full">
+      {/* Opening the Circles destination must land on the Circles themselves.
+          The old default was "connections", so every visitor arrived on the
+          "People discovery is not connected" panel. */}
+      <Tabs defaultValue="civilization" className="w-full">
         <TabsList
           aria-label="Circle sections"
           className="mb-6 grid w-full grid-cols-2 md:grid-cols-3 max-w-2xl mx-auto"

@@ -23,9 +23,12 @@ const community: Community = {
   role: "contributor",
 };
 
+// Mutable route id so a test can move between two Circles in one root.
+const route = vi.hoisted(() => ({ id: "circle-1" }));
+
 vi.mock("wouter", () => ({
-  useParams: () => ({ id: "circle-1" }),
-  useLocation: () => ["/circles/circle-1", vi.fn()],
+  useParams: () => ({ id: route.id }),
+  useLocation: () => [`/circles/${route.id}`, vi.fn()],
   Link: ({ href, children }: { href: string; children?: React.ReactNode }) => (
     <a href={href}>{children}</a>
   ),
@@ -33,7 +36,17 @@ vi.mock("wouter", () => ({
 
 vi.mock("@/hooks/use-communities", () => ({
   useCommunities: () => ({
-    communities: [community],
+    communities: [
+      community,
+      {
+        id: "circle-2",
+        name: "Second Circle",
+        description: "Another Circle.",
+        memberCount: 1,
+        privacy: "public",
+        joinStatus: "not_member",
+      },
+    ],
     isLoading: false,
     joinCommunity: vi.fn(),
     leaveCommunity: vi.fn(async () => undefined),
@@ -94,6 +107,7 @@ function clickTab(label: string) {
 }
 
 beforeEach(() => {
+  route.id = "circle-1";
   localStorage.clear();
   if (root) act(() => root.unmount());
   document.body.innerHTML = "";
@@ -152,6 +166,48 @@ describe("Circle page", () => {
     expect(text).toContain("Health");
     expect(text).toContain("Not connected yet");
     expect(text).toContain("Activity log");
+  });
+
+  it("exposes the tab strip as a WAI-ARIA tablist with a matching tabpanel", () => {
+    render();
+    expect(document.querySelector('[role="tablist"]')).not.toBeNull();
+    const panel = document.querySelector('[role="tabpanel"]');
+    expect(panel?.getAttribute("aria-labelledby")).toBe("circle-tab-discussion");
+    expect(document.getElementById("circle-tab-discussion")?.getAttribute("aria-controls")).toBe(
+      "circle-panel-discussion",
+    );
+    // Only the selected tab is in the tab order.
+    expect(document.getElementById("circle-tab-discussion")?.getAttribute("tabindex")).toBe("0");
+    expect(document.getElementById("circle-tab-people")?.getAttribute("tabindex")).toBe("-1");
+  });
+
+  it("moves between tabs with the arrow keys", () => {
+    render();
+    const discussion = document.getElementById("circle-tab-discussion");
+    if (!discussion) throw new Error("No discussion tab");
+    act(() => {
+      discussion.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    });
+    expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain(
+      "People",
+    );
+    expect(document.activeElement?.id).toBe("circle-tab-people");
+  });
+
+  it("resets per-Circle state when the reader moves to another Circle", () => {
+    render();
+    clickTab("People");
+    expect(document.body.textContent).toContain("HIV functional cure");
+
+    route.id = "circle-2";
+    render();
+
+    expect(document.body.textContent).toContain("Second Circle");
+    expect(document.body.textContent).not.toContain("HIV functional cure");
+    // A fresh Circle starts on Discussion, not on the previous Circle's tab.
+    expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain(
+      "Discussion",
+    );
   });
 
   it("keeps the Circle menu in the right rail", () => {

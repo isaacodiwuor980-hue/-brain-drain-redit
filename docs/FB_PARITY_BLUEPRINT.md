@@ -1,6 +1,6 @@
 # Facebook-Parity Blueprint — Auth, Saved, Edit Profile, Circles
 
-**Status:** Phases 1–9 implemented and verified (auth/startup, Saved, Edit profile,
+**Status:** Phases 1–9 implemented, then a deep debugging pass (Phase 10) (auth/startup, Saved, Edit profile,
 Circles, verification, the gated Circle settings write path, the labelled member
 directory, the group overflow menu, and the Circle page itself). Remaining gaps are
 listed in §10.
@@ -404,6 +404,47 @@ has an address, a back link and a place for its own tabs:
   it, and the admin sheet's "copy link" writes the same address, so every path agrees.
 - Shared pieces moved out of the two pages rather than being duplicated:
   `community/MembershipButton.tsx` and `hooks/use-circle-data.ts` (check-ins + Library).
+
+**Phase 10 — deep debugging and production hardening (implemented).** Every surface
+added in Phases 1–9 was re-read against its own claims, the full suite was run, and the
+project's own smoke suite was repaired so it tests the code that exists.
+
+Defects found and fixed:
+
+1. **Per-Circle state leaked between Circles.** `/circles/a` → `/circles/b` kept the same
+   component instance, so a tab, draft, member list or error from `a` could be shown
+   against `b` — including another Circle's member rows. The route now keys the view on
+   the id, and a regression test moves between two Circles in one root.
+2. **The Circle tab strip was not a tablist.** Four `role="tab"` buttons inside a bare
+   `<nav>`, no `tabpanel`, no keyboard movement. It is now a proper `tablist` with
+   `aria-controls`, a roving `tabindex`, `tabpanel` labelling and Arrow/Home/End keys.
+3. **Check-ins could be written twice** by a double tap before the first mutation
+   resolved. The button now guards and reports `aria-busy`.
+4. **The Circle menu kept the previous Circle's notification level** when a parent reused
+   the instance. It re-reads the stored level when the `circleId` prop changes.
+5. **The Circles destination opened on the wrong panel.** `/community` defaulted to the
+   "connections" tab, which renders "People discovery is not connected" — so every visitor
+   landing on Circles saw an unavailable screen instead of their Circles. The default is
+   now the Circles tab, pinned by the first behavioural test of that page.
+6. **A new Circle said "1 member" while its People tab said no names were recorded.** The
+   creator's display name is now part of the record at creation (`lib/circle-membership.ts`),
+   with the count kept honest when a display name is missing.
+7. **Profile carried fabricated content.** The Mentions tab rendered two invented mentions
+   with invented timestamps, and Favourites rendered an invented brain with a fabricated
+   star count, node count, "1 Favorite" counter and an Unstar button that only raised a
+   toast. Both panels now state what is missing, Favourites points at the one real save
+   model (Saved), and the Activity tab's decorative search box and type filter — which
+   filtered nothing — were removed. Guarded by `pages/profile-activity-privacy.test.ts`.
+8. **The smoke suite was testing code that had moved or never existed.** Five of its
+   thirty-eight checks were red against both dev and production for the wrong reasons;
+   each was re-pointed at the code that owns the behaviour (branch fork → `lib/db.ts`,
+   PostCard → the Circle page, renamed dev seed ids, `/ready`'s honest 503 contract, a
+   scoped `frame-ancestors` instead of the retired preview host) and `BASE_URL` support was
+   added so the same script runs against a production build. Result: **38/38 in dev and
+   38/38 against `node dist/server.cjs`**, with environment-dependent checks reported as
+   explicit skips instead of silent passes.
+9. **Dead weight removed:** `lib/confetti.ts` (no references anywhere) and the duplicate
+   `scripts/feature-smoke-test.outer.ts`.
 
 ---
 

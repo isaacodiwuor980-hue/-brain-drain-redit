@@ -78,6 +78,13 @@ function circleIcon(iconName?: string) {
 export default function CirclePage() {
   const params = useParams<{ id: string }>();
   const circleId = params?.id ?? "";
+  // Keying the view on the id remounts it when the reader moves between Circles,
+  // so a tab, draft, member list or error from the previous Circle can never be
+  // shown against the new one.
+  return <CircleView key={circleId || "none"} circleId={circleId} />;
+}
+
+function CircleView({ circleId }: { circleId: string }) {
   const {
     communities,
     isLoading,
@@ -105,6 +112,7 @@ export default function CirclePage() {
   const [moodScore, setMoodScore] = useState(0);
   const [checkinMessage, setCheckinMessage] = useState("");
   const [circleMembers, setCircleMembers] = useState<SharedCircleMember[]>([]);
+  const [isPosting, setIsPosting] = useState(false);
   const [memberDirectoryError, setMemberDirectoryError] = useState<string | null>(null);
   const [libraryTitle, setLibraryTitle] = useState("");
   const [librarySummary, setLibrarySummary] = useState("");
@@ -120,8 +128,9 @@ export default function CirclePage() {
 
   // Member directory. Only shared Circles have one; a device-only Circle keeps
   // a name list, which is rendered without role labels.
+  const communityExists = Boolean(community);
   useEffect(() => {
-    if (!isShared || !circleId) return;
+    if (!isShared || !circleId || !communityExists) return;
     let active = true;
     void fetchMembers(circleId)
       .then((members) => {
@@ -138,14 +147,16 @@ export default function CirclePage() {
     return () => {
       active = false;
     };
-  }, [circleId, isShared, fetchMembers]);
+  }, [circleId, isShared, communityExists, fetchMembers]);
 
   const circleCheckins = checkins
     .filter((checkin) => checkin.circleId === circleId)
     .sort((a, b) => b.createdAt - a.createdAt);
 
   const postCheckin = async () => {
-    if (!community) return;
+    // The guard stops a double tap from writing two check-ins while the first
+    // write is still in flight.
+    if (!community || isPosting) return;
     if (!moodScore) {
       toast({
         title: "Pick a mood first",
@@ -154,6 +165,7 @@ export default function CirclePage() {
       });
       return;
     }
+    setIsPosting(true);
     try {
       await addCheckin({
         id: crypto.randomUUID(),
@@ -173,6 +185,8 @@ export default function CirclePage() {
         description: error instanceof Error ? error.message : "Please try again.",
         variant: "destructive",
       });
+    } finally {
+      setIsPosting(false);
     }
   };
 
@@ -373,18 +387,40 @@ export default function CirclePage() {
       </div>
 
       {/* Tab strip. */}
-      <nav
+      {/* WAI-ARIA tabs: a tablist, roving tabindex and arrow-key movement. Without
+          the tablist role a screen reader announces four unrelated buttons. */}
+      <div
+        role="tablist"
         aria-label="Circle sections"
         className="mt-6 flex gap-1 overflow-x-auto border-b px-6 md:px-10"
+        onKeyDown={(event) => {
+          const tabs = CIRCLE_PAGE_TABS;
+          const currentIndex = tabs.findIndex((tab) => tab.id === activeTab);
+          let nextIndex: number;
+          if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % tabs.length;
+          else if (event.key === "ArrowLeft")
+            nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
+          else if (event.key === "Home") nextIndex = 0;
+          else if (event.key === "End") nextIndex = tabs.length - 1;
+          else return;
+          event.preventDefault();
+          const nextTab = tabs[nextIndex];
+          setActiveTab(nextTab.id);
+          const trigger = document.getElementById(`circle-tab-${nextTab.id}`);
+          trigger?.focus();
+        }}
       >
         {CIRCLE_PAGE_TABS.map((tab) => {
           const selected = activeTab === tab.id;
           return (
             <button
               key={tab.id}
+              id={`circle-tab-${tab.id}`}
               type="button"
               role="tab"
               aria-selected={selected}
+              aria-controls={`circle-panel-${tab.id}`}
+              tabIndex={selected ? 0 : -1}
               onClick={() => setActiveTab(tab.id)}
               className={`whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
                 selected
@@ -401,10 +437,16 @@ export default function CirclePage() {
             </button>
           );
         })}
-      </nav>
+      </div>
 
       <div className="grid gap-6 px-6 py-6 md:grid-cols-[minmax(0,1fr)_280px] md:px-10">
-        <div className="space-y-6">
+        <div
+          className="space-y-6"
+          role="tabpanel"
+          id={`circle-panel-${activeTab}`}
+          aria-labelledby={`circle-tab-${activeTab}`}
+          tabIndex={0}
+        >
           {activeTab === "discussion" && (
             <div className="space-y-6">
               {canParticipate ? (
@@ -433,8 +475,13 @@ export default function CirclePage() {
                     value={checkinMessage}
                     onChange={(e) => setCheckinMessage(e.target.value)}
                   />
-                  <Button className="w-full" onClick={() => void postCheckin()}>
-                    Post Check-In
+                  <Button
+                    className="w-full"
+                    disabled={isPosting}
+                    aria-busy={isPosting}
+                    onClick={() => void postCheckin()}
+                  >
+                    {isPosting ? "Posting…" : "Post Check-In"}
                   </Button>
                   <p className="text-[11px] text-muted-foreground">
                     Check-ins are stored on this device only. Posting to other members needs shared

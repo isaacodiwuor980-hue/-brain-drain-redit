@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Deep debugging pass — 2026-12-17
+
+- **Circles destination opened on the wrong panel.** `/community` defaulted to the "People discovery is not connected" tab, so tapping Circles in the nav showed an unavailable screen instead of the Circles. It now opens on the Circles tab, and `pages/community-page.render.test.tsx` covers the page behaviourally for the first time.
+- **Circle state no longer leaks between Circles.** The Circle page keys its view on the id: moving from one Circle to another resets the tab, drafts, member list and error state (previously Circle A's member rows could appear on Circle B).
+- **The Circle tab strip is a real tablist:** `role="tablist"`, `aria-controls`, roving `tabindex`, a labelled `tabpanel`, and Arrow/Home/End keyboard movement. A check-in can no longer be written twice by a double tap (`aria-busy`, guarded handler), and the Circle menu re-reads its stored notification level when the Circle changes.
+- **A new Circle no longer contradicts itself:** the creator's display name is recorded at creation through `lib/circle-membership.ts`, so "1 member" and the People list agree; the count stays honest when no display name is known.
+- **Removed fabricated profile content:** the Mentions tab rendered invented mentions and the Favourites tab rendered an invented brain with a fabricated star count, node count, "1 Favorite" counter and a toast-only Unstar button. Both now state what is missing, Favourites points to the one real save model (Saved), and the Activity tab's decorative search/filter (which filtered nothing) is gone.
+- **Repaired the project smoke suite** (`scripts/feature-smoke-test.ts`): five stale checks re-pointed at the code that owns each behaviour, `BASE_URL` support added, production-only header checks reported as explicit skips on a dev server, and the duplicate `.outer.ts` variant deleted. It now reports **38/38 against the dev server and 38/38 against a production build**.
+- Removed the unreferenced `lib/confetti.ts`.
+- Verified: `npm run lint` + typecheck clean, `npm test` 358 files / 1782 tests, `npm run build` clean, `npm audit` 0 vulnerabilities, preview and production servers serving every route with scoped security headers.
+
 ### The Circle is now a group page, not a modal — 2026-12-17
 
 - `/circles/:id` is a real route with the reference group layout: cover banner, overlapping Circle avatar, name, and `privacy · members · you are <role>`, then a tab strip of **Discussion · People · About · Files**.

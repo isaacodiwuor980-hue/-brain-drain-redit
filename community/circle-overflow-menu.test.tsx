@@ -107,6 +107,32 @@ describe("Circle overflow menu", () => {
     expect(onCopyLink).toHaveBeenCalledTimes(1);
   });
 
+  it("follows the Circle it is rendered for when the parent reuses the instance", async () => {
+    localStorage.setItem("mindspool:circle-notifications", JSON.stringify({ "circle-2": "muted" }));
+
+    act(() => {
+      root.render(<CircleOverflowMenu {...baseProps} circleId="circle-1" />);
+    });
+    const trigger = document.querySelector("button[aria-controls='circle-menu-panel']");
+    if (!trigger) throw new Error("No Circle menu trigger");
+    await act(async () => {
+      (trigger as HTMLButtonElement).click();
+      await Promise.resolve();
+    });
+    expect(
+      (document.querySelector('input[type="radio"][value="all"]') as HTMLInputElement).checked,
+    ).toBe(true);
+
+    // Same instance, different Circle: the stored level must come from circle-2.
+    await act(async () => {
+      root.render(<CircleOverflowMenu {...baseProps} circleId="circle-2" />);
+      await Promise.resolve();
+    });
+    expect(
+      (document.querySelector('input[type="radio"][value="muted"]') as HTMLInputElement).checked,
+    ).toBe(true);
+  });
+
   it("reports a refused write instead of pretending it saved", async () => {
     // happy-dom's localStorage is an instance, so the instance method is the
     // one the module actually calls.

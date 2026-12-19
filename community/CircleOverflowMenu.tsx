@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ChevronDown, Link2, LogOut, MoreHorizontal } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -39,6 +39,13 @@ export function CircleOverflowMenu({
   const [level, setLevel] = useState<CircleNotificationLevel>(() =>
     readCircleNotificationLevel(circleId),
   );
+
+  // If a parent reuses this instance for another Circle (rather than keying it),
+  // the stored level must follow the Circle, not the previous render.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- re-read the stored level when the Circle prop changes.
+    setLevel(readCircleNotificationLevel(circleId));
+  }, [circleId]);
 
   const chooseLevel = (next: CircleNotificationLevel) => {
     setLevel(next);
