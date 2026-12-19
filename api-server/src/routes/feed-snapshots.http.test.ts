@@ -15,17 +15,23 @@ const state = vi.hoisted(() => ({
 
 vi.mock("../lib/content-release-gates", () => ({
   CONTENT_RELEASE_GATES: {
-    get tsrgCandidateSnapshots() { return state.sourceGate; },
+    get tsrgCandidateSnapshots() {
+      return state.sourceGate;
+    },
   },
 }));
 
 vi.mock("../lib/config", () => ({
   config: {
     features: {
-      get tsrgSnapshotCandidatesEnabled() { return state.runtimeGate; },
+      get tsrgSnapshotCandidatesEnabled() {
+        return state.runtimeGate;
+      },
     },
     tsrg: {
-      get cursorSecret() { return state.cursorSecret; },
+      get cursorSecret() {
+        return state.cursorSecret;
+      },
     },
   },
 }));
@@ -69,20 +75,38 @@ function page(overrides: Record<string, unknown> = {}) {
         bucket: "top",
         id: "post-1",
         userId: "30000000-0000-4000-8000-000000000001",
-        topicId: "topic-1",
+        topicId: "40000000-0000-4000-8000-000000000001",
         content: "Synthetic post one",
         tags: ["test"],
         postType: "post",
+        event: null,
+        mediaUrls: null,
+        brainId: null,
+        repostCount: 0,
+        createdAt: new Date().toISOString(),
+        commentCount: 0,
+        topicName: "Test topic",
+        authorDisplayName: "Synthetic author",
+        authorAvatarUrl: null,
       },
       {
         position: 1,
         bucket: "top",
         id: "post-2",
         userId: "30000000-0000-4000-8000-000000000002",
-        topicId: "topic-1",
+        topicId: "40000000-0000-4000-8000-000000000001",
         content: "Synthetic post two",
         tags: ["test"],
         postType: "post",
+        event: null,
+        mediaUrls: null,
+        brainId: null,
+        repostCount: 0,
+        createdAt: new Date().toISOString(),
+        commentCount: 0,
+        topicName: "Test topic",
+        authorDisplayName: "Synthetic author",
+        authorAvatarUrl: null,
       },
     ],
     nextPosition: 1,
@@ -135,7 +159,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await new Promise<void>((resolve, reject) => {
-    server.close((error) => error ? reject(error) : resolve());
+    server.close((error) => (error ? reject(error) : resolve()));
   });
 });
 
@@ -257,23 +281,44 @@ describe("persisted TSRG candidate snapshot transport", () => {
       p_after_id: null,
       p_limit: 200,
     });
-    expect(state.rpc).toHaveBeenNthCalledWith(3, "create_tsrg_feed_snapshot_v1", expect.objectContaining({
-      p_viewer_id: VIEWER,
-      p_request_id: IDEMPOTENCY_KEY,
-      p_scorer_version: "chronological_candidate_snapshot_v1",
-      p_allocator_version: "single_bucket_top_transport_v1",
-      p_seed: 0,
-      p_items: [
-        { position: 0, post_id: "post-1", bucket: "top" },
-        { position: 1, post_id: "post-2", bucket: "top" },
-      ],
-    }));
+    expect(state.rpc).toHaveBeenNthCalledWith(
+      3,
+      "create_tsrg_feed_snapshot_v1",
+      expect.objectContaining({
+        p_viewer_id: VIEWER,
+        p_request_id: IDEMPOTENCY_KEY,
+        p_scorer_version: "chronological_candidate_snapshot_v1",
+        p_allocator_version: "single_bucket_top_transport_v1",
+        p_seed: 0,
+        p_items: [
+          { position: 0, post_id: "post-1", bucket: "top" },
+          { position: 1, post_id: "post-2", bucket: "top" },
+        ],
+      }),
+    );
     expect(state.rpc).toHaveBeenNthCalledWith(4, "read_tsrg_feed_snapshot_page_v1", {
       p_viewer_id: VIEWER,
       p_snapshot_id: SNAPSHOT,
       p_after_position: -1,
       p_limit: 2,
     });
+  });
+
+  it("fails closed rather than forwarding unexpected database fields", async () => {
+    enableFeature();
+    state.rpc.mockImplementation(async (name: string) => {
+      if (name === "find_tsrg_feed_snapshot_v1") return SNAPSHOT;
+      if (name === "read_tsrg_feed_snapshot_page_v1") {
+        const result = page();
+        (result.items[0] as Record<string, unknown>).internalModerationNotes = "must not leak";
+        return result;
+      }
+      throw new Error(`Unexpected RPC: ${name}`);
+    });
+
+    const response = await request({}, { "idempotency-key": IDEMPOTENCY_KEY });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: "SNAPSHOT_PAGE_UNCONFIRMED" });
   });
 
   it("replays an existing snapshot before querying current candidates", async () => {
@@ -316,7 +361,9 @@ describe("persisted TSRG candidate snapshot transport", () => {
     const response = await request({}, { "Idempotency-Key": IDEMPOTENCY_KEY });
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ snapshotId: SNAPSHOT });
-    expect(state.rpc.mock.calls.filter(([name]) => name === "find_tsrg_feed_snapshot_v1")).toHaveLength(2);
+    expect(
+      state.rpc.mock.calls.filter(([name]) => name === "find_tsrg_feed_snapshot_v1"),
+    ).toHaveLength(2);
     expect(state.rpc).toHaveBeenLastCalledWith("read_tsrg_feed_snapshot_page_v1", {
       p_viewer_id: VIEWER,
       p_snapshot_id: SNAPSHOT,
@@ -327,11 +374,15 @@ describe("persisted TSRG candidate snapshot transport", () => {
 
   it("uses only the page RPC for a continuation cursor", async () => {
     enableFeature();
-    const cursor = signTsrgSnapshotCursor({
-      snapshotId: SNAPSHOT,
-      afterPosition: 1,
-      expiresAt: Math.floor(Date.now() / 1000) + 480,
-    }, state.cursorSecret, VIEWER);
+    const cursor = signTsrgSnapshotCursor(
+      {
+        snapshotId: SNAPSHOT,
+        afterPosition: 1,
+        expiresAt: Math.floor(Date.now() / 1000) + 480,
+      },
+      state.cursorSecret,
+      VIEWER,
+    );
     state.rpc.mockResolvedValue(page({ items: [], nextPosition: 1, hasMore: false }));
 
     const response = await request({ limit: 10, cursor });
@@ -350,11 +401,15 @@ describe("persisted TSRG candidate snapshot transport", () => {
 
   it("rejects a cursor bound to a different authenticated account before database access", async () => {
     enableFeature();
-    const cursor = signTsrgSnapshotCursor({
-      snapshotId: SNAPSHOT,
-      afterPosition: 1,
-      expiresAt: Math.floor(Date.now() / 1000) + 480,
-    }, state.cursorSecret, VIEWER);
+    const cursor = signTsrgSnapshotCursor(
+      {
+        snapshotId: SNAPSHOT,
+        afterPosition: 1,
+        expiresAt: Math.floor(Date.now() / 1000) + 480,
+      },
+      state.cursorSecret,
+      VIEWER,
+    );
     state.auth = { uid: OTHER_VIEWER };
 
     const response = await request({ cursor });
