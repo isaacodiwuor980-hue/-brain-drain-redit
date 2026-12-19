@@ -258,7 +258,7 @@ export function MessagesPage() {
   const handleAttachBrain = (brainId: string, brainTitle: string) => {
     const markup = `[brain:${brainId}|${brainTitle}]`;
     const nextMessage = newMessage.trim() ? `${newMessage} ${markup}` : markup;
-    if (nextMessage.length > 5000) {
+    if (nextMessage.length > MAX_MESSAGE_CONTENT_LENGTH) {
       toast({ title: "Message too long", description: "Remove some text before attaching this Brain.", variant: "destructive" });
       return;
     }
@@ -366,9 +366,9 @@ export function MessagesPage() {
                  <ArrowLeft className="w-5 h-5" />
               </Button>
               <Avatar className={`w-8 h-8 ${isBrainChat ? 'bg-primary/20 text-primary' : ''}`}>
-                 {isBrainChat ? <BrainCircuit className="w-4 h-4 m-auto" /> : <AvatarFallback>{activeConversation ? otherParticipantId(activeConversation.participantIds, ownerId) : null?.substring(0, 2).toUpperCase() || "??"}</AvatarFallback>}
+                 {isBrainChat ? <BrainCircuit className="w-4 h-4 m-auto" /> : <AvatarFallback>{(activeConversation ? otherParticipantId(activeConversation.participantIds, ownerId) : null)?.substring(0, 2).toUpperCase() || "??"}</AvatarFallback>}
               </Avatar>
-              <span className="font-semibold">{activeConversation?.participantIds.find((id: string) => id !== "me") || (activeId.startsWith('new-conv') ? "New User" : "User")}</span>
+              <span className="font-semibold">{(activeConversation ? otherParticipantId(activeConversation.participantIds, ownerId) : null) || (activeId.startsWith('new-conv') ? "New User" : "User")}</span>
               {isBrainChat && <span className="text-[10px] bg-primary/10 text-primary px-2 py-1 rounded-md font-mono uppercase tracking-widest ml-2">Brain Push Channel</span>}
             </div>
 
@@ -472,7 +472,7 @@ export function MessagesPage() {
                   </Button>
                   <Input 
                     placeholder={isShared ? "Write a message..." : "Type a local note..."}
-                    maxLength={5000}
+                    maxLength={MAX_MESSAGE_CONTENT_LENGTH}
                     disabled={isSending}
                     value={newMessage}
                     onChange={(e) => {
