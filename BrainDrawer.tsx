@@ -681,17 +681,23 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
   const [descDraft, setDescDraft] = useState(brain?.description ?? "");
   const [settingsBusy, setSettingsBusy] = useState(false);
   const [unfreezeConfirm, setUnfreezeConfirm] = useState(false);
-  const [brainLists, setBrainLists] = useState<BrainList[]>([]);
+  const [brainLists, setBrainLists] = useState<BrainList[]>(() => (ownerId ? loadBrainLists(ownerId) : []));
   const [newListName, setNewListName] = useState("");
-  useEffect(() => {
-    if (ownerId) setBrainLists(loadBrainLists(ownerId));
-  }, [ownerId, brain?.id]);
+  const listScopeKey = `${ownerId ?? ""}:${brain?.id ?? ""}`;
+  const [prevListScopeKey, setPrevListScopeKey] = useState(listScopeKey);
+  if (prevListScopeKey !== listScopeKey) {
+    setPrevListScopeKey(listScopeKey);
+    setBrainLists(ownerId ? loadBrainLists(ownerId) : []);
+  }
   const canEditBrain = !!ownerId && (!brain?.localOwnerId || brain.localOwnerId === ownerId);
   const activeOwnerId = ownerId;
-  useEffect(() => {
+  const brainMetaKey = `${brain?.title ?? ""}\0${brain?.description ?? ""}`;
+  const [prevBrainMetaKey, setPrevBrainMetaKey] = useState(brainMetaKey);
+  if (prevBrainMetaKey !== brainMetaKey) {
+    setPrevBrainMetaKey(brainMetaKey);
     setNameDraft(brain?.title ?? "");
     setDescDraft(brain?.description ?? "");
-  }, [brain?.title, brain?.description]);
+  }
   const saveSettings = async (updates: Partial<Brain>) => {
     if (!brain || !ownerId) return;
     setSettingsBusy(true);

@@ -93,4 +93,12 @@ describe("sanitizeHtml (B2 XSS fix)", () => {
     const slashOut = sanitizeHtml('<img src="https://evil.com\\@good.com" alt="x">');
     expect(slashOut).not.toContain("evil.com");
   });
+
+  it("handles deeply nested HTML iteratively without stack overflow", () => {
+    const depth = 2500;
+    const dirty = "<div>".repeat(depth) + '<script>alert(1)</script>deep-ok' + "</div>".repeat(depth);
+    const out = sanitizeHtml(dirty);
+    expect(out).toContain("deep-ok");
+    expect(out).not.toContain("script");
+  });
 });
