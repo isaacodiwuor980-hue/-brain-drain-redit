@@ -39,17 +39,20 @@ export function computeCompletionRate(milestones: MilestoneLike[]): number {
  * stable rendering. Categories with zero missions are omitted.
  */
 export function computeCategoryStats(missions: MissionLike[]): CategoryStat[] {
-  const grouped = new Map<string, { total: number; count: number }>();
+  const grouped = new Map<string, { total: number; count: number; validCount: number }>();
   for (const m of missions) {
-    const entry = grouped.get(m.category) ?? { total: 0, count: 0 };
-    entry.total += m.progress;
+    const entry = grouped.get(m.category) ?? { total: 0, count: 0, validCount: 0 };
     entry.count += 1;
+    if (Number.isFinite(m.progress)) {
+      entry.total += m.progress;
+      entry.validCount += 1;
+    }
     grouped.set(m.category, entry);
   }
   return Array.from(grouped.entries())
-    .map(([category, { total, count }]) => ({
+    .map(([category, { total, count, validCount }]) => ({
       category,
-      avg: Math.round(total / count),
+      avg: validCount === 0 ? 0 : Math.round(total / validCount),
       count,
     }))
     .sort((a, b) => a.category.localeCompare(b.category));

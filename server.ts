@@ -124,6 +124,8 @@ async function startServer() {
   // always exempt so load balancers still see liveness.
   app.use((req, res, next) => {
     if (process.env.MAINTENANCE_MODE === "true" && req.path !== "/api/healthz") {
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("Retry-After", "60");
       res.status(503).json({ error: "Maintenance in progress." });
       return;
     }
@@ -136,7 +138,12 @@ async function startServer() {
   app.get("/sitemap.xml", (_req, res) => {
     // Host-header hardening (deep-debug 2026-12-18): never interpolate a raw
     // Host into XML — poisoned hosts fall back to empty origin.
-    const origin = safeRequestOrigin(_req.protocol, _req.get("host"), "", CANONICAL_ORIGIN);
+    const origin = safeRequestOrigin(_req.protocol, _req.get("host"), "", CANONICAL_ORIGIN)
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&apos;");
     const now = new Date().toISOString().slice(0, 10);
     const urls = [
       { loc: "/", priority: "1.0", changefreq: "hourly", lastmod: now },

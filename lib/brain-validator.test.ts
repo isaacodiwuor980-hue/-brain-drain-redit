@@ -133,4 +133,14 @@ describe("validateBrain", () => {
     expect(issues.filter((i) => i.code === "self-reference")).toHaveLength(1);
     expect(issues.some((i) => i.code === "cycle")).toBe(false);
   });
+
+  it("validates deep linear graphs iteratively without stack overflow", () => {
+    const depth = 12_000;
+    const nodes: Node[] = Array.from({ length: depth }, (_, i) =>
+      i === depth - 1
+        ? outcome(`n-${i}`)
+        : question(`n-${i}`, { if_true_node_id: `n-${i + 1}`, if_false_node_id: `n-${i + 1}` }),
+    );
+    expect(validateBrain(brain({ root_node_id: "n-0" }), nodes)).toHaveLength(0);
+  });
 });

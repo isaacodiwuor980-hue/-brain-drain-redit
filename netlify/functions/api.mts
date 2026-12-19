@@ -45,7 +45,9 @@ const RUNTIME_ENV_KEYS = [
   "SUPABASE_SERVICE_ROLE_KEY",
   "REDIS_URL",
   "CORS_ORIGIN",
+  "CANONICAL_ORIGIN",
   "CSP_FRAME_ANCESTORS",
+  "MAINTENANCE_MODE",
   "LOG_LEVEL",
   "BODY_LIMIT",
   "RATE_LIMIT_WINDOW_MS",
@@ -132,7 +134,7 @@ function toWebResponse(result: GatewayV2Response): Response {
   for (const cookie of result.cookies ?? []) headers.append("set-cookie", cookie);
   const status = result.statusCode ?? 502;
   const body = result.isBase64Encoded ? Buffer.from(result.body ?? "", "base64") : (result.body ?? "");
-  return new Response(status === 204 || status === 304 ? null : body, {status, headers});
+  return new Response(status === 204 || status === 205 || status === 304 ? null : body, {status, headers});
 }
 
 let expressHandlerPromise: Promise<ReturnType<typeof serverless>> | undefined;
@@ -148,18 +150,53 @@ async function getExpressHandler(): Promise<ReturnType<typeof serverless>> {
 
 export async function handler(request: Request, context: NetlifyApiContext): Promise<Response> {
   loadFunctionEnvironment();
+  const pathname = new URL(request.url).pathname;
+  if (process.env.MAINTENANCE_MODE === "true" && pathname !== "/api/healthz") {
+    return Response.json(
+      {error: "Maintenance in progress."},
+      {
+        status: 503,
+        headers: {
+          "Cache-Control": "no-store",
+          "Retry-After": "60",
+          "X-Content-Type-Options": "nosniff",
+        },
+      },
+    );
+  }
   let event: GatewayV2Event;
   try {
     event = await toGatewayV2Event(request, context);
   } catch {
     return Response.json(
       {error: "Trusted request context is unavailable."},
-      {status: 503, headers: {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}},
+      {
+        status: 503,
+        headers: {
+          "Cache-Control": "no-store",
+          "Retry-After": "5",
+          "X-Content-Type-Options": "nosniff",
+        },
+      },
     );
   }
-  const expressHandler = await getExpressHandler();
-  const result = await expressHandler(event, {}) as GatewayV2Response;
-  return toWebResponse(result);
+  try {
+    const expressHandler = await getExpressHandler();
+    const result = await expressHandler(event, {}) as GatewayV2Response;
+    return toWebResponse(result);
+  } catch {
+    return Response.json(
+      {error: "API runtime temporarily unavailable."},
+      {
+        status: 503,
+        headers: {
+          "Cache-Control": "no-store",
+          "Retry-After": "5",
+          "X-Content-Type-Options": "nosniff",
+        },
+      },
+    );
+  }
 }
 
 export const config = {path: ["/api", "/api/*"]};

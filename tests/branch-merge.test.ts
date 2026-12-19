@@ -52,4 +52,35 @@ describe("local branch merge planning (Pull Requests settings)", () => {
     );
     expect(plan.nodes.every((n) => n.branch_id === undefined)).toBe(true);
   });
+
+  it("never produces negative kept counts when multiple branch nodes share an origin in squash", () => {
+    const plan = computeMergePlan(
+      main,
+      [node("x1", "split A", "m1"), node("x2", "split B", "m1"), node("x3", "split C", "m1")],
+      "squash",
+    );
+    expect(plan.matched).toBe(1);
+    expect(plan.updated).toBe(1);
+    expect(plan.added).toBe(2);
+    expect(plan.kept).toBe(1);
+  });
+
+  it("avoids duplicate node IDs and self-referencing provenance in combined merges", () => {
+    const colliding = computeMergePlan(
+      main,
+      [node("m1", "same id edit")],
+      "merge-commits",
+    );
+    expect(colliding.nodes.map((n) => n.id)).toEqual(["m1", "m2"]);
+    expect(colliding.nodes.find((n) => n.id === "m1")?.question_text).toBe("same id edit");
+    expect(colliding.updated).toBe(1);
+    expect(colliding.added).toBe(0);
+
+    const selfProv = computeMergePlan(
+      main,
+      [node("x1", "edited", "m1")],
+      "merge-commits",
+    );
+    expect(selfProv.nodes.find((n) => n.id === "m1")?.forked_from_node_id).toBeUndefined();
+  });
 });

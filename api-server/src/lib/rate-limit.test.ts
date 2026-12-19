@@ -206,3 +206,23 @@ describe("createRateLimiter production policy", () => {
     }
   });
 });
+
+describe("createInMemoryLimiter bucket bound", () => {
+  it("evicts the oldest IP bucket once capacity (50,000) is exceeded", () => {
+    const limiter = createInMemoryLimiter({ windowMs: 60_000, max: 10 });
+    const firstIp = "10.0.0.0";
+    const firstRes = makeRes();
+    limiter(makeReq(firstIp), firstRes as never, vi.fn() as never);
+    expect(firstRes.headers["X-RateLimit-Remaining"]).toBe("9");
+
+    // Fill through index 50,000 (50,001 unique IPs total) so firstIp is evicted.
+    for (let i = 1; i <= 50_000; i += 1) {
+      const ip = `10.${(i >> 16) & 255}.${(i >> 8) & 255}.${i & 255}`;
+      limiter(makeReq(ip), makeRes() as never, vi.fn() as never);
+    }
+
+    const replayRes = makeRes();
+    limiter(makeReq(firstIp), replayRes as never, vi.fn() as never);
+    expect(replayRes.headers["X-RateLimit-Remaining"]).toBe("9");
+  });
+});

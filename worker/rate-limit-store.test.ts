@@ -46,7 +46,7 @@ describe("Cloudflare sharded shared rate-limit store", () => {
     expect(fetch).toHaveBeenCalledWith("https://rate-limit.internal/healthz");
   });
 
-  it("rejects a missing or weak hashing secret", () => {
+  it("rejects a missing, weak, or whitespace-only hashing secret", () => {
     const namespace = {
       idFromName: (name: string) => name,
       get: () => ({ fetch: async () => new Response("ok") }),
@@ -54,5 +54,42 @@ describe("Cloudflare sharded shared rate-limit store", () => {
     expect(() => createWorkerRateLimitStore(namespace, "short")).toThrow(
       "RATE_LIMIT_HASH_SECRET must contain at least 32 characters.",
     );
+    expect(() => createWorkerRateLimitStore(namespace, " ".repeat(40))).toThrow(
+      "RATE_LIMIT_HASH_SECRET must contain at least 32 characters.",
+    );
+  });
+
+  it("recovers from a transient HMAC key-import rejection without poisoning the isolate", async () => {
+    const importSpy = vi.spyOn(crypto.subtle, "importKey");
+    importSpy.mockRejectedValueOnce(new Error("transient crypto failure"));
+    const namespace = {
+      idFromName: vi.fn((name: string) => name),
+      get: vi.fn(() => ({
+        fetch: vi.fn(async () => Response.json({ count: 1, resetAtEpochSec: 1_800_000_000 })),
+      })),
+    };
+    const secret = "recovery-test-secret-with-more-than-thirty-two-chars";
+    const store = createWorkerRateLimitStore(namespace, secret);
+
+    await expect(
+      store.consume({ key: "203.0.113.18", namespace: "read", windowMs: 60_000, max: 10 }),
+    ).rejects.toThrow("transient crypto failure");
+
+    await expect(
+      store.consume({ key: "203.0.113.18", namespace: "read", windowMs: 60_000, max: 10 }),
+    ).resolves.toEqual({ count: 1, resetAtEpochSec: 1_800_000_000 });
+    importSpy.mockRestore();
+  });
+
+  it("rejects invalid rate-limit parameters before calling a Durable Object", async () => {
+    const get = vi.fn();
+    const store = createWorkerRateLimitStore({ idFromName: (n) => n, get }, HASH_SECRET);
+    await expect(
+      store.consume({ key: "", namespace: "read", windowMs: 60_000, max: 10 }),
+    ).rejects.toThrow("Invalid rate-limit parameters");
+    await expect(
+      store.consume({ key: "203.0.113.18", namespace: "read", windowMs: 100, max: 10 }),
+    ).rejects.toThrow("Invalid rate-limit parameters");
+    expect(get).not.toHaveBeenCalled();
   });
 });

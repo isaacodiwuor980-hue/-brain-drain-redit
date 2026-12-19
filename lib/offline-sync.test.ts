@@ -35,6 +35,14 @@ describe("actionKey", () => {
       actionKey({ type: "update_brain", payload: { brain: { id: "b1" } } }),
     ).toBe(actionKey({ type: "update_brain", payload: { brain: { id: "b1" }, nodes: [] } }));
   });
+
+  it("handles circular payloads and BigInt values without throwing", () => {
+    const circular: Record<string, unknown> = { count: BigInt(42) };
+    circular.self = circular;
+    expect(() => actionKey({ type: "add_comment", payload: circular })).not.toThrow();
+    expect(actionKey({ type: "add_comment", payload: circular })).toContain("[Circular]");
+    expect(actionKey({ type: "add_comment", payload: circular })).toContain("42");
+  });
 });
 
 describe("enqueueAction", () => {

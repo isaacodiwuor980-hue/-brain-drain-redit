@@ -20,4 +20,16 @@ describe("Cloudflare Durable Object fixed-window counter", () => {
       nextFixedWindowCounter({ count: 99, resetAtMs: 20_000 }, 20_000, 60_000),
     ).toEqual({ count: 1, resetAtMs: 80_000 });
   });
+
+  it("resets cleanly if stored counter state is corrupted or non-finite", () => {
+    expect(
+      nextFixedWindowCounter({ count: 0, resetAtMs: 70_000 }, 20_000, 60_000),
+    ).toEqual({ count: 1, resetAtMs: 80_000 });
+    expect(
+      nextFixedWindowCounter({ count: Number.NaN, resetAtMs: 70_000 }, 20_000, 60_000),
+    ).toEqual({ count: 1, resetAtMs: 80_000 });
+    expect(
+      nextFixedWindowCounter({ count: 5, resetAtMs: Number.NaN }, 20_000, 60_000),
+    ).toEqual({ count: 1, resetAtMs: 80_000 });
+  });
 });

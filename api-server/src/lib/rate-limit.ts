@@ -92,6 +92,8 @@ export function createUnavailableLimiter(): RateLimiter {
   };
 }
 
+const MAX_IN_MEMORY_BUCKETS = 50_000;
+
 /**
  * Per-instance in-memory fixed-window counter. Development-only fallback.
  * Production uses a shared Redis budget and fails closed if Redis is absent
@@ -116,6 +118,17 @@ export function createInMemoryLimiter({ windowMs, max }: RateLimitOptions): Rate
     const now = Date.now();
     let bucket = buckets.get(key);
     if (!bucket || bucket.resetAt <= now) {
+      if (!bucket && buckets.size >= MAX_IN_MEMORY_BUCKETS) {
+        // Bound memory under unique-IP floods: prune expired entries first,
+        // then evict the oldest entry if the map is still at capacity.
+        for (const [k, b] of buckets) {
+          if (b.resetAt <= now) buckets.delete(k);
+        }
+        if (buckets.size >= MAX_IN_MEMORY_BUCKETS) {
+          const oldestKey = buckets.keys().next().value;
+          if (oldestKey !== undefined) buckets.delete(oldestKey);
+        }
+      }
       bucket = { count: 0, resetAt: now + windowMs };
       buckets.set(key, bucket);
     }

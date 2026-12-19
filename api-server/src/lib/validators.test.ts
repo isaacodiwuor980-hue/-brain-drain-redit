@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { cleanPostgRESTEqualityValue, escapePostgRESTLikePattern } from "./validators";
+import {
+  cleanPostgRESTEqualityValue,
+  escapePostgRESTLikePattern,
+  validateUuid,
+} from "./validators";
 
 describe("escapePostgRESTLikePattern", () => {
   it("leaves ordinary text unchanged", () => {
@@ -44,5 +48,23 @@ describe("cleanPostgRESTEqualityValue", () => {
     // (pSingleVal = many anyChar; PostgREST issue #1943 is still open).
     expect(cleanPostgRESTEqualityValue("AUTOMOTIVE")).toBe("AUTOMOTIVE");
     expect(cleanPostgRESTEqualityValue("A,B")).toBe("A,B");
+  });
+});
+
+describe("validateUuid", () => {
+  it("accepts canonical 8-4-4-4-12 UUID strings", () => {
+    expect(validateUuid("550e8400-e29b-41d4-a716-446655440000")).toBe(
+      "550e8400-e29b-41d4-a716-446655440000",
+    );
+    expect(validateUuid(" 550E8400-E29B-41D4-A716-446655440000 ")).toBe(
+      "550E8400-E29B-41D4-A716-446655440000",
+    );
+  });
+
+  it("rejects arbitrary 36-char combinations of hex digits and hyphens", () => {
+    expect(validateUuid("------------------------------------")).toBeNull();
+    expect(validateUuid("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")).toBeNull();
+    expect(validateUuid("1234-5678-9012-3456-7890-12345678901")).toBeNull();
+    expect(validateUuid("550e8400e29b41d4a716446655440000----")).toBeNull();
   });
 });

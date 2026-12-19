@@ -151,4 +151,20 @@ describe("TSRG server feed-page adapter (synthetic database contract)", () => {
       limit: 501,
     }));
   });
+
+  it("normalizes null, negative, or non-integer legacy counters instead of crashing the ranker", async () => {
+    installDatabase({
+      postRows: [
+        { ...posts[0], comment_count: null, repost_count: -3 },
+        { ...posts[1], comment_count: 1.5, repost_count: Number.NaN },
+      ],
+      reactionRows: [],
+      coordinationRows: signals.slice(0, 2),
+      topicRows: [],
+    });
+
+    const page = await fetchTsrgFeedPage({} as Request, undefined, 20, 0, null);
+    expect(page.posts).toHaveLength(2);
+    expect(page.posts.map(p => p.id).sort()).toEqual([posts[0].id, posts[1].id].sort());
+  });
 });

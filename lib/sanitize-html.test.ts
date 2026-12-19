@@ -81,4 +81,24 @@ describe("sanitizeHtml (B2 XSS fix)", () => {
     expect(out).not.toContain("fetch");
     expect(out).not.toContain("document.cookie");
   });
+
+  it("sanitizes cite attributes and rejects backslash-obfuscated URLs", () => {
+    const citeOut = sanitizeHtml('<blockquote cite="javascript:alert(1)">quoted</blockquote>');
+    expect(citeOut).not.toContain("javascript:");
+    expect(citeOut).toContain("quoted");
+
+    const okCite = sanitizeHtml('<blockquote cite="https://example.com/source">ok</blockquote>');
+    expect(okCite).toContain('cite="https://example.com/source"');
+
+    const slashOut = sanitizeHtml('<img src="https://evil.com\\@good.com" alt="x">');
+    expect(slashOut).not.toContain("evil.com");
+  });
+
+  it("handles deeply nested HTML iteratively without stack overflow", () => {
+    const depth = 2500;
+    const dirty = "<div>".repeat(depth) + '<script>alert(1)</script>deep-ok' + "</div>".repeat(depth);
+    const out = sanitizeHtml(dirty);
+    expect(out).toContain("deep-ok");
+    expect(out).not.toContain("script");
+  });
 });

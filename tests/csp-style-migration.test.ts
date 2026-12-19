@@ -34,6 +34,15 @@ describe("style-CSP migration behind report-only (M-2/E7)", () => {
     expect(ro).toContain("script-src 'self'");
     // The old combined directive must be gone from the target policy.
     expect(ro).not.toContain("style-src 'self' 'unsafe-inline'");
+    // CSP3 forbids frame-ancestors in report-only headers (causes WebKit errors).
+    expect(ro).not.toContain("frame-ancestors");
+  });
+
+  it("moves the ConnectionLoader keyframe animation out of inline <style> into bundled CSS", () => {
+    const loaderSource = readFileSync(new URL("../ui/connection-loader.tsx", import.meta.url), "utf8");
+    const cssSource = readFileSync(new URL("../index.css", import.meta.url), "utf8");
+    expect(loaderSource).not.toContain("<style");
+    expect(cssSource).toContain("@keyframes bd-loader");
   });
 
   it("injects the per-request nonce into every inline style element", () => {

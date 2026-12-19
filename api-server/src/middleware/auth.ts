@@ -26,6 +26,7 @@ function classifyAuthError(error: unknown): "auth" | "upstream" | "config" {
 export async function requireAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
   const token = extractBearerToken(req.headers.authorization);
   if (!token) {
+    res.setHeader("Cache-Control", "no-store");
     res.status(401).json({ error: "Authentication required" });
     return;
   }
@@ -33,6 +34,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     req.auth = await verifySupabaseToken(token);
     next();
   } catch (error) {
+    res.setHeader("Cache-Control", "no-store");
     const kind = classifyAuthError(error);
     if (kind === "upstream") {
       logger.warn({ kind }, "Supabase Auth verification unavailable");

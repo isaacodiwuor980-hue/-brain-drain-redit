@@ -14,4 +14,9 @@ describe("countSourceLinks", () => {
     expect(countSourceLinks("")).toBe(0);
     expect(countSourceLinks("No citations included.")).toBe(0);
   });
+
+  it("ignores malformed URL fragments and handles trailing punctuation cleanly", () => {
+    expect(countSourceLinks("See https://example.com, https://example.org).")).toBe(2);
+    expect(countSourceLinks("Not a link: https://. or http://!")).toBe(0);
+  });
 });

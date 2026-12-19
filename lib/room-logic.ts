@@ -9,9 +9,12 @@
 export type RoomRole = "steward" | "curator" | "contributor" | "observer";
 export type RoomVisibility = "open" | "gated" | "sealed";
 
+const VALID_ROOM_ROLES = new Set<RoomRole>(["steward", "curator", "contributor", "observer"]);
+const VALID_ROOM_VISIBILITIES = new Set<RoomVisibility>(["open", "gated", "sealed"]);
+
 /**
  * Derive the viewer's Room role for display and gating.
- * - A stored `role` always wins.
+ * - A valid stored `role` always wins.
  * - Otherwise a member defaults to "contributor".
  * - Non-members (not_member / pending) return null — no badge, read-only.
  *
@@ -20,14 +23,16 @@ export type RoomVisibility = "open" | "gated" | "sealed";
  * Cross-user role assignment requires the cloud-sync phase.
  */
 export function getRoomRole(community: { role?: string; joinStatus?: string }): RoomRole | null {
-  if (community.role) return community.role as RoomRole;
+  if (community.role && VALID_ROOM_ROLES.has(community.role as RoomRole)) {
+    return community.role as RoomRole;
+  }
   if (community.joinStatus === "member") return "contributor";
   return null;
 }
 
 /**
- * Derive Room visibility from the stored `visibility` when present, else from
- * the legacy `privacy` field:
+ * Derive Room visibility from a valid stored `visibility` when present, else
+ * from the legacy `privacy` field:
  *   public     → open
  *   restricted → gated
  *   private    → sealed (label only — no crypto in Phases 1–7)
@@ -36,7 +41,9 @@ export function getRoomRole(community: { role?: string; joinStatus?: string }): 
 export function getRoomVisibility(
   community: { visibility?: string; privacy?: string },
 ): RoomVisibility {
-  if (community.visibility) return community.visibility as RoomVisibility;
+  if (community.visibility && VALID_ROOM_VISIBILITIES.has(community.visibility as RoomVisibility)) {
+    return community.visibility as RoomVisibility;
+  }
   if (community.privacy === "restricted") return "gated";
   if (community.privacy === "private") return "sealed";
   return "open";

@@ -22,13 +22,19 @@ let cachedHmacKey: Promise<CryptoKey> | null = null;
 function getHmacKey(secret: string): Promise<CryptoKey> {
   if (cachedSecret !== secret || !cachedHmacKey) {
     cachedSecret = secret;
-    cachedHmacKey = crypto.subtle.importKey(
-      "raw",
-      new TextEncoder().encode(secret),
-      { name: "HMAC", hash: "SHA-256" },
-      false,
-      ["sign"],
-    );
+    cachedHmacKey = crypto.subtle
+      .importKey(
+        "raw",
+        new TextEncoder().encode(secret),
+        { name: "HMAC", hash: "SHA-256" },
+        false,
+        ["sign"],
+      )
+      .catch((error) => {
+        // Never poison the isolate with a permanently rejected CryptoKey promise.
+        if (cachedSecret === secret) cachedHmacKey = null;
+        throw error;
+      });
   }
   return cachedHmacKey;
 }
@@ -64,12 +70,26 @@ export function createWorkerRateLimitStore(
   namespaceBinding: DurableObjectNamespace,
   hashSecret: string,
 ): SharedRateLimitStore {
-  if (typeof hashSecret !== "string" || hashSecret.length < 32) {
+  if (typeof hashSecret !== "string" || hashSecret.trim().length < 32) {
     throw new Error("RATE_LIMIT_HASH_SECRET must contain at least 32 characters.");
   }
 
   return {
     async consume({ key, namespace, windowMs, max }) {
+      if (
+        typeof key !== "string" ||
+        !key ||
+        typeof namespace !== "string" ||
+        !namespace ||
+        !Number.isSafeInteger(windowMs) ||
+        windowMs < 1_000 ||
+        windowMs > 86_400_000 ||
+        !Number.isSafeInteger(max) ||
+        max < 1 ||
+        max > 1_000_000
+      ) {
+        throw new Error("Invalid rate-limit parameters");
+      }
       const digest = await hmacSha256Hex(hashSecret, `${namespace}:${key}`);
       const shard = digest.slice(0, 2);
       const id = namespaceBinding.idFromName(`mindspool-rate-limiter:${shard}`);

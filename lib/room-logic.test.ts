@@ -18,6 +18,11 @@ describe("getRoomRole", () => {
     expect(getRoomRole({ joinStatus: "pending" })).toBeNull();
     expect(getRoomRole({})).toBeNull();
   });
+
+  it("ignores unrecognized or spoofed stored role strings", () => {
+    expect(getRoomRole({ role: "superadmin", joinStatus: "member" })).toBe("contributor");
+    expect(getRoomRole({ role: "superadmin", joinStatus: "not_member" })).toBeNull();
+  });
 });
 
 describe("getRoomVisibility", () => {
@@ -36,5 +41,10 @@ describe("getRoomVisibility", () => {
   it("defaults to open when neither is set", () => {
     expect(getRoomVisibility({})).toBe("open");
     expect(getRoomVisibility({ privacy: undefined, visibility: undefined })).toBe("open");
+  });
+
+  it("ignores unrecognized stored visibility values and falls back to legacy privacy", () => {
+    expect(getRoomVisibility({ visibility: "unknown_vis", privacy: "private" })).toBe("sealed");
+    expect(getRoomVisibility({ visibility: "unknown_vis" })).toBe("open");
   });
 });

@@ -57,13 +57,26 @@ export class MetricsRegistry {
   private values = new Map<string, Ring>();
   private counters = new Map<string, number>();
 
-  constructor(private readonly capacity = 500) {}
+  constructor(
+    private readonly capacity = 500,
+    private readonly maxBuckets = 250,
+  ) {}
 
   recordRoute(label: string, ms: number, ok: boolean): void {
     let ring = this.routes.get(label);
     if (!ring) {
-      ring = new Ring(this.capacity);
-      this.routes.set(label, ring);
+      if (this.routes.size >= this.maxBuckets) {
+        const method = label.split(" ", 1)[0] || "REQ";
+        const overflowLabel = `${method} OTHER`;
+        ring = this.routes.get(overflowLabel);
+        if (!ring) {
+          ring = new Ring(this.capacity);
+          this.routes.set(overflowLabel, ring);
+        }
+      } else {
+        ring = new Ring(this.capacity);
+        this.routes.set(label, ring);
+      }
     }
     ring.push(ms, ok);
   }
@@ -71,13 +84,21 @@ export class MetricsRegistry {
   recordValue(name: string, ms: number): void {
     let ring = this.values.get(name);
     if (!ring) {
-      ring = new Ring(this.capacity);
-      this.values.set(name, ring);
+      const target = this.values.size >= this.maxBuckets ? "OTHER" : name;
+      ring = this.values.get(target);
+      if (!ring) {
+        ring = new Ring(this.capacity);
+        this.values.set(target, ring);
+      }
     }
     ring.push(ms, true);
   }
 
   increment(name: string, by = 1): void {
+    if (!this.counters.has(name) && this.counters.size >= this.maxBuckets) {
+      this.counters.set("OTHER", (this.counters.get("OTHER") ?? 0) + by);
+      return;
+    }
     this.counters.set(name, (this.counters.get(name) ?? 0) + by);
   }
 
@@ -97,8 +118,18 @@ export class MetricsRegistry {
 /** Process-wide registry. Aggregates are read via GET /api/metrics/latency. */
 export const metrics = new MetricsRegistry();
 
+const UUID_SEGMENT_RE =
+  /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+const LONG_HEX_SEGMENT_RE = /(?<=\/)[0-9a-f]{16,}(?=\/|$)/gi;
+const NUMERIC_SEGMENT_RE = /(?<=\/)\d+(?=\/|$)/g;
+
 /** Normalize a request path to a bounded, identity-free route label. */
 export function routeLabel(method: string, url: string): string {
-  const path = url.split("?")[0].replace(/\/\d+/g, "/:id").slice(0, 120);
+  const path = url
+    .split("?")[0]
+    .replace(UUID_SEGMENT_RE, ":id")
+    .replace(LONG_HEX_SEGMENT_RE, ":id")
+    .replace(NUMERIC_SEGMENT_RE, ":id")
+    .slice(0, 120);
   return `${method} ${path}`;
 }

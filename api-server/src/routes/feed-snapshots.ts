@@ -227,16 +227,42 @@ router.post(
       }
 
       const page = pageResult.data;
+      const seenItemIds = new Set<string>();
+      for (let i = 0; i < page.items.length; i += 1) {
+        const item = page.items[i];
+        if (
+          seenItemIds.has(item.id) ||
+          item.position <= afterPosition ||
+          item.position > page.nextPosition ||
+          (i > 0 && page.items[i - 1].position >= item.position)
+        ) {
+          res.status(503).json({ error: "Snapshot page ordering is invalid", code: "SNAPSHOT_PAGE_UNCONFIRMED" });
+          return;
+        }
+        seenItemIds.add(item.id);
+      }
+      if (page.items.length > limit) {
+        res.status(503).json({ error: "Snapshot page exceeded requested limit", code: "SNAPSHOT_PAGE_UNCONFIRMED" });
+        return;
+      }
+
       let nextCursor: string | null = null;
       if (page.hasMore) {
-        if (page.nextPosition < 0) {
+        if (page.nextPosition < 0 || page.nextPosition <= afterPosition) {
           res.status(503).json({ error: "Snapshot cursor position is invalid", code: "SNAPSHOT_PAGE_UNCONFIRMED" });
+          return;
+        }
+        const expiresAtSec = Math.floor(Date.parse(page.expiresAt) / 1000);
+        const nowSec = Math.floor(Date.now() / 1000);
+        if (!Number.isSafeInteger(expiresAtSec) || expiresAtSec <= nowSec) {
+          // Snapshot expired mid-flight; do not misreport as a client cursor error.
+          res.status(404).json({ error: "Snapshot not found", code: "SNAPSHOT_NOT_FOUND" });
           return;
         }
         nextCursor = signTsrgSnapshotCursor({
           snapshotId: page.snapshotId,
           afterPosition: page.nextPosition,
-          expiresAt: Math.floor(Date.parse(page.expiresAt) / 1000),
+          expiresAt: expiresAtSec,
         }, secret, viewerId);
       }
 

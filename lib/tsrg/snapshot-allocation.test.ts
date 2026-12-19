@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allocateSnapshot, calculateSnapshotQuotas, type TsrgBucket } from "./snapshot-allocation";
+import { allocateSnapshot, calculateSnapshotQuotas, interleaveSnapshot, type TsrgBucket } from "./snapshot-allocation";
 
 const emptyPools = () => ({ top: [], rising: [], fairness: [], discovery: [] });
 
@@ -56,5 +56,31 @@ describe("TSRG snapshot allocation", () => {
     const b = allocateSnapshot(pools, 17);
     expect(a).toEqual(b);
     expect(a.map(row => row.position)).toEqual(Array.from({ length: 17 }, (_, i) => i));
+  });
+
+  it("interleaves snapshot buckets smoothly so page 1 includes non-top pools", () => {
+    const pools = {
+      top: Array.from({ length: 70 }, (_, i) => ({ id: `t-${i}` })),
+      rising: Array.from({ length: 15 }, (_, i) => ({ id: `r-${i}` })),
+      fairness: Array.from({ length: 10 }, (_, i) => ({ id: `f-${i}` })),
+      discovery: Array.from({ length: 5 }, (_, i) => ({ id: `d-${i}` })),
+    };
+    const grouped = allocateSnapshot(pools, 100);
+    const mixed = interleaveSnapshot(grouped);
+    expect(mixed).toHaveLength(100);
+    expect(mixed.map(r => r.position)).toEqual(Array.from({ length: 100 }, (_, i) => i));
+    expect(new Set(mixed.map(r => r.candidate.id)).size).toBe(100);
+    // Intra-bucket order is preserved
+    const topOrder = mixed.filter(r => r.bucket === "top").map(r => r.candidate.id);
+    expect(topOrder).toEqual(pools.top.map(r => r.id));
+    // Page 1 (first 20 slots) has proportional representation across all 4 buckets
+    const page1 = mixed.slice(0, 20).reduce<Record<string, number>>((acc, r) => {
+      acc[r.bucket] = (acc[r.bucket] ?? 0) + 1;
+      return acc;
+    }, {});
+    expect(page1.top).toBe(14);
+    expect(page1.rising).toBe(3);
+    expect(page1.fairness).toBe(2);
+    expect(page1.discovery).toBe(1);
   });
 });

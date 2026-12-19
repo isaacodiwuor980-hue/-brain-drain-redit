@@ -181,18 +181,35 @@ export function rankLiveTsrgWindow(
     (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   );
 
-  // Soft rolling caps limit a single author/topic dominating a page. The
-  // highest-ranked eligible candidate is selected first; when all remaining
+  // Soft rolling caps limit a single author/topic dominating a page. Track
+  // rolling-window counts incrementally instead of slicing/filtering per step.
+  // The highest-ranked eligible candidate is selected first; when all remaining
   // items exceed a cap, keep the best remaining candidate rather than lose it.
   const remaining = [...ranked];
   const result: LiveTsrgRankedCandidate[] = [];
+  const authorCounts = new Map<string, number>();
+  const topicCounts = new Map<string, number>();
+  const inc = (map: Map<string, number>, key: string) => map.set(key, (map.get(key) ?? 0) + 1);
+  const dec = (map: Map<string, number>, key: string) => {
+    const next = (map.get(key) ?? 0) - 1;
+    if (next <= 0) map.delete(key);
+    else map.set(key, next);
+  };
   while (remaining.length) {
-    const recent = result.slice(-WINDOW_SIZE);
-    const eligibleIndex = remaining.findIndex((candidate) =>
-      recent.filter((item) => item.authorId === candidate.authorId).length < AUTHOR_CAP &&
-      recent.filter((item) => item.topicId === candidate.topicId).length < TOPIC_CAP,
+    const eligibleIndex = remaining.findIndex(
+      (candidate) =>
+        (authorCounts.get(candidate.authorId) ?? 0) < AUTHOR_CAP &&
+        (topicCounts.get(candidate.topicId) ?? 0) < TOPIC_CAP,
     );
-    result.push(remaining.splice(eligibleIndex < 0 ? 0 : eligibleIndex, 1)[0]);
+    const chosen = remaining.splice(eligibleIndex < 0 ? 0 : eligibleIndex, 1)[0];
+    result.push(chosen);
+    inc(authorCounts, chosen.authorId);
+    inc(topicCounts, chosen.topicId);
+    if (result.length > WINDOW_SIZE) {
+      const evicted = result[result.length - WINDOW_SIZE - 1];
+      dec(authorCounts, evicted.authorId);
+      dec(topicCounts, evicted.topicId);
+    }
   }
 
   return result;

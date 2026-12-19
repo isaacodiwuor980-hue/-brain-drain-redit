@@ -199,6 +199,19 @@ jobs:
               exit 1
             fi
           done
+          sitemap_status=$(curl --silent --show-error -D /tmp/mindspool-worker-sitemap.headers -o /tmp/mindspool-worker-sitemap.xml -w '%{http_code}' http://127.0.0.1:8787/sitemap.xml)
+          test "$sitemap_status" = "200"
+          grep -qi '^content-type: application/xml' /tmp/mindspool-worker-sitemap.headers
+          grep -q '<urlset' /tmp/mindspool-worker-sitemap.xml
+          sitemap_head_status=$(curl --silent --show-error -I -D /tmp/mindspool-worker-sitemap-head.headers -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/sitemap.xml)
+          test "$sitemap_head_status" = "200"
+          grep -qi '^content-type: application/xml' /tmp/mindspool-worker-sitemap-head.headers
+          llms_status=$(curl --silent --show-error -D /tmp/mindspool-worker-llms.headers -o /tmp/mindspool-worker-llms.txt -w '%{http_code}' http://127.0.0.1:8787/llms.txt)
+          test "$llms_status" = "200"
+          grep -qi '^content-type: text/plain' /tmp/mindspool-worker-llms.headers
+          dq_status=$(curl --silent --show-error -D /tmp/mindspool-worker-dq.headers -o /tmp/mindspool-worker-dq.html -w '%{http_code}' http://127.0.0.1:8787/data-quality)
+          test "$dq_status" = "200"
+          grep -qi '^content-security-policy:' /tmp/mindspool-worker-dq.headers
           echo "Cloudflare Worker local runtime smoke test passed. No deployment occurred."
       - name: Upload Netlify publish artifact
         if: steps.netlify_function.outcome == 'success'

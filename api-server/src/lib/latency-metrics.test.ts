@@ -34,5 +34,23 @@ describe("latency metrics (E2)", () => {
   it("normalizes route labels without identities or query strings", () => {
     expect(routeLabel("GET", "/api/posts/12345?user=abc")).toBe("GET /api/posts/:id");
     expect(routeLabel("POST", "/api/onboarding/start")).toBe("POST /api/onboarding/start");
+    expect(routeLabel("GET", "/api/brains/550e8400-e29b-41d4-a716-446655440000")).toBe(
+      "GET /api/brains/:id",
+    );
+    expect(routeLabel("GET", "/api/v1/skills/abcdef0123456789abcdef")).toBe(
+      "GET /api/v1/skills/:id",
+    );
+  });
+
+  it("bounds route cardinality by collapsing overflow into an OTHER bucket", () => {
+    const registry = new MetricsRegistry(10, 3);
+    registry.recordRoute("GET /api/a", 1, true);
+    registry.recordRoute("GET /api/b", 2, true);
+    registry.recordRoute("GET /api/c", 3, true);
+    registry.recordRoute("GET /api/d", 4, false);
+    registry.recordRoute("GET /api/e", 5, true);
+    const routes = registry.snapshot().routes;
+    expect(Object.keys(routes).length).toBeLessThanOrEqual(4);
+    expect(routes["GET OTHER"]).toMatchObject({ count: 2, errors: 1 });
   });
 });

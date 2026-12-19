@@ -25,7 +25,9 @@ const headers = (user: string) => ({ authorization: `Bearer ${user}`, "content-t
 const responses = { e1: 3, e2r: 3, a1: 3, a2r: 3, c1: 3, c2r: 3, n1: 3, n2r: 3, o1: 3, o2r: 3 };
 describe("personality mapped identity (mocked auth and storage)", () => {
   it("stores results for the mapped user", async () => {
-    expect((await fetch(`${base}/api/personality/submit`, { method: "POST", headers: headers("alice"), body: JSON.stringify({ responses, userId: b }) })).status).toBe(200);
+    const res = await fetch(`${base}/api/personality/submit`, { method: "POST", headers: headers("alice"), body: JSON.stringify({ responses, userId: b }) });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
     expect(db.insert).toHaveBeenCalledWith("personality_results", expect.objectContaining({ user_id: a }));
   });
   it("rejects unmapped users without reading or writing results", async () => {
@@ -36,7 +38,9 @@ describe("personality mapped identity (mocked auth and storage)", () => {
     expect(db.insert).not.toHaveBeenCalled(); expect(db.getOne).not.toHaveBeenCalled();
   });
   it("scopes each result read to the caller and does not expose another user", async () => {
-    const own = await fetch(`${base}/api/personality`, { headers: headers("alice") }); const ownBody = await own.json(); expect(ownBody.id).toBe("a-result"); expect(ownBody.responses).toEqual(responses);
+    const own = await fetch(`${base}/api/personality`, { headers: headers("alice") });
+    expect(own.headers.get("cache-control")).toBe("no-store");
+    const ownBody = await own.json(); expect(ownBody.id).toBe("a-result"); expect(ownBody.responses).toEqual(responses);
     const other = await fetch(`${base}/api/personality?userId=${a}`, { headers: headers("bob") }); expect(await other.json()).toBeNull();
     expect(db.getOne).toHaveBeenCalledWith("personality_results", expect.objectContaining({ filters: { user_id: `eq.${b}` } }));
   });

@@ -78,7 +78,26 @@ describe("Netlify Express API Function adapter", () => {
       { ip: "" },
     );
     expect(response.status).toBe(503);
+    expect(response.headers.get("retry-after")).toBe("5");
+    expect(response.headers.get("cache-control")).toBe("no-store");
     expect(await response.json()).toMatchObject({ error: "Trusted request context is unavailable." });
+  });
+
+  it("gates non-health API calls during maintenance mode with no-store and Retry-After", async () => {
+    runtimeValues.MAINTENANCE_MODE = "true";
+    try {
+      const blocked = await handler(new Request("https://mindspool.example/api/does-not-exist"), context);
+      expect(blocked.status).toBe(503);
+      expect(blocked.headers.get("cache-control")).toBe("no-store");
+      expect(blocked.headers.get("retry-after")).toBe("60");
+      expect(await blocked.json()).toEqual({ error: "Maintenance in progress." });
+
+      const health = await handler(new Request("https://mindspool.example/api/healthz"), context);
+      expect(health.status).toBe(200);
+    } finally {
+      delete runtimeValues.MAINTENANCE_MODE;
+      delete process.env.MAINTENANCE_MODE;
+    }
   });
 
   it("returns JSON 404 for unknown API paths, never the SPA index", async () => {
