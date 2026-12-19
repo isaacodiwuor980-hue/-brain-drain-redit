@@ -333,6 +333,8 @@ export interface Post {
   id: string;
   /** Device-local owner; legacy unowned drafts remain stored but hidden. */
   localOwnerId?: string;
+  /** True only while publication is explicitly device-only or unconfirmed. */
+  localOnly?: boolean;
   userId: string;
   topicId: string;
   title?: string; // Add title for Reddit-style posts
@@ -1310,6 +1312,8 @@ export interface SkillEntry {
   status: "private" | "in_review" | "published";
   /** Reviewer who approved (Task 8 — PR-style review). */
   reviewerId?: string;
+  /** Account owner for this device-local skill; legacy unowned rows are retained and hidden. */
+  localOwnerId?: string;
   /** When published. */
   publishedAt?: number;
   /** When created. */

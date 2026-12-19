@@ -42,11 +42,11 @@ describe("brain lists (restored, real local behavior)", () => {
 
   it("deletes lists and reports membership", () => {
     const s = mem();
-    let lists = createBrainList("u1", "A", s);
-    lists = createBrainList("u1", "B", s);
-    lists = toggleBrainInList("u1", lists[0].id, "brain-9", s);
-    expect(listsContaining(lists, "brain-9")).toEqual([lists[0].id]);
-    lists = deleteBrainList("u1", lists[0].id, s);
+    const listsA = createBrainList("u1", "A", s);
+    createBrainList("u1", "B", s);
+    let lists = toggleBrainInList("u1", listsA[0].id, "brain-9", s);
+    expect(listsContaining(lists, "brain-9")).toEqual([listsA[0].id]);
+    lists = deleteBrainList("u1", listsA[0].id, s);
     expect(lists).toHaveLength(1);
     expect(listsContaining(lists, "brain-9")).toEqual([]);
   });

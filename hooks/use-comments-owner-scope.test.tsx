@@ -18,13 +18,13 @@ const mock = vi.hoisted(() => ({
 vi.mock("@/lib/db", () => ({ idb: mock }));
 vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ user: mock.user }) }));
 vi.mock("@/lib/analytics", () => ({ trackEvent: mock.trackEvent }));
-vi.mock("@/lib/hive-mind", () => ({ countSourceLinks: () => 0 }));
+vi.mock("@/lib/source-links", () => ({ countSourceLinks: () => 0 }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: mock.toast }) }));
 
 import { useComments } from "./use-comments";
 import { useAuth } from "../auth/AuthContext";
 
-const ownComment = { id: "a1", postId: "post-1", parentId: null, content: "own", authorName: "Alice", authorId: "me", localOwnerId: "alice", reactions: {}, createdAt: 1 };
+const ownComment = { id: "a1", postId: "post-1", parentId: null, content: "own", authorName: "Alice", authorId: "alice", localOwnerId: "alice", reactions: {}, createdAt: 1 };
 const otherComment = { ...ownComment, id: "b1", content: "other", localOwnerId: "bob" };
 const legacyComment = { ...ownComment, id: "legacy", content: "legacy", localOwnerId: undefined };
 

@@ -1,43 +1,56 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useLocation } from "wouter";
 import { useMessages } from "@/hooks/use-messages";
+import { useAuth } from "@/components/auth/AuthContext";
 import { useDatabase } from "@/hooks/use-database";
 import { formatDistanceToNow } from "date-fns";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Send, MessageSquare, MessageSquarePlus, ArrowLeft, BrainCircuit } from "lucide-react";
+import { Send, MessageSquare, MessageSquarePlus, ArrowLeft, BrainCircuit, ImageOff } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Conversation, Message } from "@/lib/types";
 import { useToast } from "@/hooks/use-toast";
+import { isOwnMessage, localParticipantIds, MAX_MESSAGE_CONTENT_LENGTH, otherParticipantId, selfSenderId } from "@/lib/message-identity";
 
 // ── Brain-attachment markup ─────────────────────────────────────
 // Messages can embed a brain reference using the compact markup
 //   [brain:ID|title]
 // The renderer (renderMessageContent below) detects this and renders
-// an inline brain card instead of the raw markup. This keeps the
-// storage format simple (plain string in IDB) while giving the UI
-// a rich preview. The same pattern will be reused for file/html
-// attachments in UI-9.
+// an inline brain card instead of the raw markup. Messages remain plain
+// text; media attachments require a separate storage/rendering contract
+// and are intentionally disabled until that contract exists.
 const BRAIN_MARKUP_RE = /\[brain:([a-f0-9-]{36})\|([^\]]+)\]/g;
+const LEGACY_IMAGE_DATA_URL_RE = /data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=]+/gi;
+
+function sanitizeLegacyImageDataUrls(content: string): string {
+  return content.replace(LEGACY_IMAGE_DATA_URL_RE, "[legacy image attachment unavailable]");
+}
+
+function sanitizeMessagePreview(content: string): string {
+  return sanitizeLegacyImageDataUrls(content).replace(BRAIN_MARKUP_RE, "[Brain card]");
+}
 
 function renderMessageContent(content: string, onOpenBrain?: (brainId: string) => void) {
+  // Older local versions serialized photo data URIs into the text body.
+  // Preserve the message while avoiding enormous, non-renderable base64 text.
+  const displayContent = sanitizeLegacyImageDataUrls(content);
   const parts: Array<{ type: "text" | "brain"; text: string; brainId?: string }> = [];
   let lastIndex = 0;
   BRAIN_MARKUP_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
-  while ((match = BRAIN_MARKUP_RE.exec(content)) !== null) {
+  while ((match = BRAIN_MARKUP_RE.exec(displayContent)) !== null) {
     if (match.index > lastIndex) {
-      parts.push({ type: "text", text: content.slice(lastIndex, match.index) });
+      parts.push({ type: "text", text: displayContent.slice(lastIndex, match.index) });
     }
     parts.push({ type: "brain", text: match[2], brainId: match[1] });
     lastIndex = match.index + match[0].length;
   }
-  if (lastIndex < content.length) {
-    parts.push({ type: "text", text: content.slice(lastIndex) });
+  if (lastIndex < displayContent.length) {
+    parts.push({ type: "text", text: displayContent.slice(lastIndex) });
   }
-  if (parts.length === 0) return content;
+  if (parts.length === 0) return displayContent;
   return parts.map((p, i) => {
     if (p.type === "brain") {
       return (
@@ -78,9 +91,22 @@ export function MessagesPage() {
   const [isNewChatOpen, setIsNewChatOpen] = useState(false);
   const [newChatUser, setNewChatUser] = useState("");
   const [isBrainPickerOpen, setIsBrainPickerOpen] = useState(false);
-  // Send guard — prevents duplicate messages on rapid Enter pressing.
-  // The send button is disabled while isSending is true.
   const [isSending, setIsSending] = useState(false);
+  const sendInFlightRef = useRef(false);
+  const pendingMessageRef = useRef<{
+    ownerId: string | null;
+    conversationId: string;
+    content: string;
+    id: string;
+    createdAt: number;
+  } | null>(null);
+  const pendingConversationRef = useRef<{
+    ownerId: string | null;
+    participantId: string;
+    id: string;
+  } | null>(null);
+  const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
   const { toast } = useToast();
   const [, setLocation] = useLocation();
 
@@ -109,80 +135,105 @@ export function MessagesPage() {
   const isBrainChat = false;
   const messages: Message[] = storedMessages;
 
-  const handleAction = (action: string) => {
-    if (isShared && (action === "Attach Brain/Library" || action === "Attach Photo")) {
-      toast({ title: "Attachment not available yet", description: "Shared messages currently support text only. Attachments will be enabled after secure media delivery is added.", variant: "destructive" });
+  const handleOpenBrainPicker = () => {
+    if (isShared) {
+      toast({
+        title: "Brain attachments unavailable",
+        description: "Shared conversations support text only until secure media delivery is enabled.",
+        variant: "destructive",
+      });
       return;
     }
-    if (action === "Attach Brain/Library") {
-      // Open the brain picker instead of routing away. The user stays in
-      // the chat context and picks a brain to embed as a card.
-      if (brains.length === 0) {
-        toast({ title: "No brains yet", description: "Create a brain in the Library first, then attach it here.", duration: 4000 });
-        return;
-      }
-      setIsBrainPickerOpen(true);
+    if (brains.length === 0) {
+      toast({ title: "No brains yet", description: "Create a brain in the Library first, then attach it here.", duration: 4000 });
       return;
     }
-    if (action === "Attach Photo") {
-      // Trigger a hidden file input for image attachments in DMs.
-      const input = document.createElement("input");
-      input.type = "file";
-      input.accept = "image/*";
-      input.onchange = (e) => {
-        const file = (e.target as HTMLInputElement).files?.[0];
-        if (!file) return;
-        if (file.size > 1024 * 1024) {
-          toast({ title: "Image too large", description: "Please choose an image under 1MB.", variant: "destructive" });
-          return;
-        }
-        const reader = new FileReader();
-        reader.onload = () => {
-          const dataUrl = reader.result as string;
-          setNewMessage(prev => prev + (prev ? " " : "") + dataUrl);
-          toast({ title: "Image attached", description: "The image will be sent as a link in your message." });
-        };
-        reader.readAsDataURL(file);
-      };
-      input.click();
-    } else {
-      toast({ title: action, description: "This action is available on mobile." });
-    }
+    setIsBrainPickerOpen(true);
   };
 
   const handleSend = async () => {
-    if (!newMessage.trim() || !activeId) return;
-    if (isBrainChat) return; // Cannot send to brain chats
-    // Send guard — prevents duplicate messages on rapid Enter pressing.
-    if (isSending) return;
+    const content = newMessage.trim();
+    if (!content || !activeId || isBrainChat) return;
+    if (content.length > MAX_MESSAGE_CONTENT_LENGTH) {
+      toast({ title: "Message too long", description: "Messages are limited to 5,000 characters.", variant: "destructive" });
+      return;
+    }
+    if (!ownerId) {
+      toast({ title: "Account unavailable", description: "Select an account before sending a message.", variant: "destructive" });
+      return;
+    }
+    if (sendInFlightRef.current) return;
+
+    const existing = pendingMessageRef.current;
+    if (
+      !existing ||
+      existing.ownerId !== ownerId ||
+      existing.conversationId !== activeId ||
+      existing.content !== content
+    ) {
+      pendingMessageRef.current = {
+        ownerId,
+        conversationId: activeId,
+        content,
+        id: crypto.randomUUID(),
+        createdAt: Date.now(),
+      };
+    }
+    const pending = pendingMessageRef.current;
+    if (!pending) return;
+
+    sendInFlightRef.current = true;
     setIsSending(true);
     try {
       await addMessage({
-        id: crypto.randomUUID(),
+        id: pending.id,
         conversationId: activeId,
-        senderId: "me", // Assuming current user is "me"
-        content: newMessage.trim(),
-        createdAt: Date.now(),
+        senderId: selfSenderId(ownerId),
+        content: pending.content,
+        createdAt: pending.createdAt,
       });
       setNewMessage("");
+      pendingMessageRef.current = null;
     } catch (error) {
+      // Retain the stable message ID so retrying an uncertain write is idempotent.
       toast({ title: "Couldn't send message", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
     } finally {
+      sendInFlightRef.current = false;
       setIsSending(false);
     }
   };
 
   const handleStartConversation = async () => {
     const participantId = newChatUser.trim().replace(/^@/, "");
-    if (!participantId) return;
-    if (isSending) return; // reuse the send guard — prevents duplicate conversations on rapid Enter
+    if (!participantId || sendInFlightRef.current) return;
+    if (!ownerId) {
+      toast({ title: "Account unavailable", description: "Select an account before starting a conversation.", variant: "destructive" });
+      return;
+    }
+
+    if (
+      !isShared &&
+      (
+        !pendingConversationRef.current ||
+        pendingConversationRef.current.ownerId !== ownerId ||
+        pendingConversationRef.current.participantId !== participantId
+      )
+    ) {
+      pendingConversationRef.current = {
+        ownerId,
+        participantId,
+        id: `new-conv-${crypto.randomUUID()}`,
+      };
+    }
+
+    sendInFlightRef.current = true;
     setIsSending(true);
     try {
       const conversation = isShared
         ? await addConversation({ recipientUsername: participantId })
         : await addConversation({
-            id: `new-conv-${crypto.randomUUID()}`,
-            participantIds: ["me", participantId],
+            id: pendingConversationRef.current!.id,
+            participantIds: localParticipantIds(ownerId, participantId),
             lastMessage: "",
             lastMessageAt: Date.now(),
             unreadCount: 0,
@@ -190,9 +241,13 @@ export function MessagesPage() {
       setActiveId(conversation.id);
       setIsNewChatOpen(false);
       setNewChatUser("");
+      pendingConversationRef.current = null;
+      pendingMessageRef.current = null;
     } catch (error) {
+      // Keep the local conversation ID so an uncertain retry cannot create a duplicate.
       toast({ title: "Couldn't start conversation", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
     } finally {
+      sendInFlightRef.current = false;
       setIsSending(false);
     }
   };
@@ -202,7 +257,12 @@ export function MessagesPage() {
   // inline card. The user can keep typing around it.
   const handleAttachBrain = (brainId: string, brainTitle: string) => {
     const markup = `[brain:${brainId}|${brainTitle}]`;
-    setNewMessage((prev) => (prev ? `${prev} ${markup}` : markup));
+    const nextMessage = newMessage.trim() ? `${newMessage} ${markup}` : markup;
+    if (nextMessage.length > MAX_MESSAGE_CONTENT_LENGTH) {
+      toast({ title: "Message too long", description: "Remove some text before attaching this Brain.", variant: "destructive" });
+      return;
+    }
+    setNewMessage(nextMessage);
     setIsBrainPickerOpen(false);
     toast({ title: "Brain attached", description: `"${brainTitle}" added to your message. Press send when ready.`, duration: 3000 });
   };
@@ -239,6 +299,8 @@ export function MessagesPage() {
               <div className="space-y-4 pt-4">
                 <Input 
                   placeholder={isShared ? "Username (you must follow each other)" : "Conversation label (not delivered to a user)"} 
+                  maxLength={80}
+                  disabled={isSending}
                   value={newChatUser}
                   onChange={(e) => setNewChatUser(e.target.value)}
                 />
@@ -269,19 +331,19 @@ export function MessagesPage() {
                   }`}
                 >
                   <Avatar className={isBrain ? "bg-primary/20 text-primary" : ""}>
-                    {isBrain ? <BrainCircuit className="w-5 h-5 m-auto" /> : <AvatarFallback>{conv.participantIds.find(id => id !== "me")?.substring(0, 2).toUpperCase() || "??"}</AvatarFallback>}
+                    {isBrain ? <BrainCircuit className="w-5 h-5 m-auto" /> : <AvatarFallback>{otherParticipantId(conv.participantIds, ownerId)?.substring(0, 2).toUpperCase() || "??"}</AvatarFallback>}
                   </Avatar>
                   <div className="flex-1 overflow-hidden">
                     <div className="flex justify-between items-baseline mb-1">
                       <span className="font-semibold text-sm truncate flex items-center gap-1">
-                        {conv.participantIds.find((id: string) => id !== "me") || "User"}
+                        {otherParticipantId(conv.participantIds, ownerId) || "User"}
                         {isBrain && <span className="text-[10px] text-primary uppercase font-mono tracking-tighter">System Push</span>}
                       </span>
                       <span className="text-[10px] text-muted-foreground whitespace-nowrap ml-2">
                         {formatDistanceToNow(conv.lastMessageAt, { addSuffix: true })}
                       </span>
                     </div>
-                    <p className={`text-sm truncate ${isBrain ? "text-primary/70 font-mono" : "text-muted-foreground"}`}>{conv.lastMessage}</p>
+                    <p className={`text-sm truncate ${isBrain ? "text-primary/70 font-mono" : "text-muted-foreground"}`}>{sanitizeMessagePreview(conv.lastMessage)}</p>
                   </div>
                   {conv.unreadCount > 0 && (
                     <div className="bg-primary text-primary-foreground text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">
@@ -304,9 +366,9 @@ export function MessagesPage() {
                  <ArrowLeft className="w-5 h-5" />
               </Button>
               <Avatar className={`w-8 h-8 ${isBrainChat ? 'bg-primary/20 text-primary' : ''}`}>
-                 {isBrainChat ? <BrainCircuit className="w-4 h-4 m-auto" /> : <AvatarFallback>{activeConversation?.participantIds.find((id: string) => id !== "me")?.substring(0, 2).toUpperCase() || "??"}</AvatarFallback>}
+                 {isBrainChat ? <BrainCircuit className="w-4 h-4 m-auto" /> : <AvatarFallback>{(activeConversation ? otherParticipantId(activeConversation.participantIds, ownerId) : null)?.substring(0, 2).toUpperCase() || "??"}</AvatarFallback>}
               </Avatar>
-              <span className="font-semibold">{activeConversation?.participantIds.find((id: string) => id !== "me") || (activeId.startsWith('new-conv') ? "New User" : "User")}</span>
+              <span className="font-semibold">{(activeConversation ? otherParticipantId(activeConversation.participantIds, ownerId) : null) || (activeId.startsWith('new-conv') ? "New User" : "User")}</span>
               {isBrainChat && <span className="text-[10px] bg-primary/10 text-primary px-2 py-1 rounded-md font-mono uppercase tracking-widest ml-2">Brain Push Channel</span>}
             </div>
 
@@ -355,9 +417,9 @@ export function MessagesPage() {
                   </div>
                 )}
                 {messages.map((msg) => {
-                  const isMe = msg.isOwn ?? msg.senderId === "me";
+                  const isMe = isOwnMessage(msg, ownerId);
                   return (
-                    <div key={msg.id} className={`flex ${isMe ? "justify-end" : "justify-start"}`}>
+                    <div key={msg.id} data-testid="message-bubble" data-message-id={msg.id} className={`flex ${isMe ? "justify-end" : "justify-start"}`}>
                       <div
                         className={`max-w-[80%] rounded-[16px] px-4 py-2 text-sm ${
                           isBrainChat
@@ -382,20 +444,41 @@ export function MessagesPage() {
                 </div>
               ) : (
                 <form 
-                  onSubmit={(e) => { e.preventDefault(); handleSend(); }}
+                  onSubmit={(e) => { e.preventDefault(); void handleSend(); }}
                   className="flex gap-2"
                 >
-                  <Button type="button" variant="ghost" size="icon" aria-label="Attach brain" className="shrink-0" onClick={() => handleAction("Attach Brain/Library")}>
-                     <BrainCircuit className="w-5 h-5" />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Attach brain"
+                    title={isShared ? "Brain attachments are unavailable in shared conversations." : "Attach a Brain card"}
+                    className="shrink-0"
+                    disabled={isShared || isSending}
+                    onClick={handleOpenBrainPicker}
+                  >
+                    <BrainCircuit className="w-5 h-5" />
                   </Button>
-                  <Button type="button" variant="ghost" size="icon" aria-label="Attach photo" className="shrink-0" onClick={() => handleAction("Attach Photo")}>
-                     <MessageSquare className="w-5 h-5" />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Photo attachments unavailable"
+                    title="Photo attachments are unavailable until secure media storage and image rendering are implemented."
+                    className="shrink-0"
+                    disabled
+                  >
+                    <ImageOff className="w-5 h-5" />
                   </Button>
                   <Input 
                     placeholder={isShared ? "Write a message..." : "Type a local note..."}
-                    maxLength={5000} 
+                    maxLength={MAX_MESSAGE_CONTENT_LENGTH}
+                    disabled={isSending}
                     value={newMessage}
-                    onChange={(e) => setNewMessage(e.target.value)}
+                    onChange={(e) => {
+                      pendingMessageRef.current = null;
+                      setNewMessage(e.target.value);
+                    }}
                     className="flex-1"
                   />
                   <Button type="submit" size="icon" aria-label="Send message" disabled={isSending || !newMessage.trim()}>

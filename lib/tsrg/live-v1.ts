@@ -28,7 +28,7 @@ export interface LiveTsrgCandidate {
 export interface LiveTsrgRankedCandidate extends LiveTsrgCandidate {
   /** Internal ranking value; callers must not return it as factual confidence. */
   rankingScore: number;
-  /** Weighted agreement support heuristic; never quality, expertise or truth confidence. */
+  /** Wilson-adjusted support center; never quality, expertise or truth confidence. */
   supportSignal: number;
   /** Distinct reaction rows after per-post voter deduplication, not trusted experts. */
   explicitVoteCount: number;
@@ -131,10 +131,11 @@ export function rankLiveTsrgWindow(
     }
 
     const agreement = estimateWeightedAgreement(distinctVoterRows);
-    // No votes means unknown support, not low quality. This v1 ranker has no
-    // verified content-quality or domain-expertise input; keep support explicit
-    // and separately named so it cannot be mistaken for evidence quality.
-    const supportSignal = agreement?.lowerBound ?? 0.5;
+    // No votes means unknown support, not low quality. Use the symmetric
+    // Wilson-adjusted center rather than its one-sided lower bound: balanced
+    // evidence stays at 0.5, positive/negative evidence moves symmetrically,
+    // and low evidence mass shrinks toward neutral. This is not truth confidence.
+    const supportSignal = agreement?.wilsonAdjustedShare ?? 0.5;
     const age = Math.max(0, now - candidate.createdAt);
     const recency = Math.pow(2, -age / HALF_LIFE_MS);
     const topicInterest = followedTopicIds.size === 0

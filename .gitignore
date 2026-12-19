@@ -18,6 +18,7 @@ data/analytics-events*.jsonl
 
 # Environment & secrets
 .env*
+.dev.vars*
 !.env.example
 
 # Logs & OS junk
@@ -28,6 +29,7 @@ Thumbs.db
 
 # Tooling output
 .netlify/
+.wrangler/
 .cache/
 coverage/
 screenshots/

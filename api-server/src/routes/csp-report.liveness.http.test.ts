@@ -18,12 +18,9 @@ vi.mock("../lib/config", () => ({
     isProduction: true,
   },
 }));
-vi.mock("../lib/logger", () => ({
-  logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() },
-}));
-vi.mock("pino-http", () => ({
-  default: () => (_req: unknown, _res: unknown, next: () => void) => next(),
-}));
+// The app's pino-http middleware is loaded via a real CJS require (Cloudflare
+// runtime support), so logger mocking cannot intercept it — use the real
+// pino-backed logger module, as the other api-server tests do.
 vi.mock("../lib/sentry", () => ({
   initSentry: vi.fn(),
   captureException: vi.fn(),

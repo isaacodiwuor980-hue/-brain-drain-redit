@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { Link, useLocation } from "wouter";
-import { ArrowLeft, Settings, MessageSquare, Network, Target, Activity, Brain, Star, Smile, BellOff, Calendar, Filter, Search, AtSign, QrCode, Link as LinkIcon, ExternalLink, UserPlus, Share2, Camera } from "lucide-react";
+import { ArrowLeft, Settings, Network, Target, Activity, Calendar, AtSign, Camera, Loader2 } from "lucide-react";
 import { useProfile } from "@/hooks/use-profile";
 import { useMissions } from "@/hooks/use-missions";
 import { useAuth } from "@/components/auth/AuthContext";
@@ -10,19 +10,18 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
-import { Label } from "@/components/ui/label";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { EditProfileModal } from "@/profile/EditProfileModal";
 import { ProfileNote } from "@/profile/ProfileNote";
 import { UserProfile } from "@/lib/types";
+import { useMyPosts } from "@/hooks/use-my-posts";
+import { safeHref } from "@/lib/safe-href";
 
 export function ProfilePage() {
   const { profile, isLoading: profileLoading, updateProfile } = useProfile();
   const { user } = useAuth();
+  const localOwnerId = user?.uid ?? user?.id ?? null;
+  const myPosts = useMyPosts(localOwnerId);
   const { missions, isLoading: missionsLoading } = useMissions();
   const { toast } = useToast();
   const [, setLocation] = useLocation();
@@ -32,6 +31,8 @@ export function ProfilePage() {
   // Task 13: refs for the hidden file inputs (avatar + cover upload).
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
+  const uploadInFlightRef = useRef(false);
+  const [uploadingKind, setUploadingKind] = useState<"avatar" | "cover" | null>(null);
   const latestUserIdRef = useRef(user?.uid ?? null);
   useEffect(() => {
     latestUserIdRef.current = user?.uid ?? null;
@@ -40,6 +41,9 @@ export function ProfilePage() {
   // Profile images are uploaded through the authenticated API to Supabase
   // Storage. The Supabase profile record stores the resulting HTTPS URL.
   const handleImageUpload = async (file: File, kind: "avatar" | "cover") => {
+    if (uploadInFlightRef.current) return;
+    uploadInFlightRef.current = true;
+    setUploadingKind(kind);
     try {
       if (!profile || !user || isGuestUser(user)) {
         throw new Error("Sign in with a permanent account before uploading profile images.");
@@ -58,55 +62,23 @@ export function ProfilePage() {
         description: error instanceof Error ? error.message : "Could not upload your profile image. Please try again.",
         variant: "destructive",
       });
+    } finally {
+      uploadInFlightRef.current = false;
+      setUploadingKind(null);
     }
   };
 
-  const [isShareModalOpen, setIsShareModalOpen] = useState(false);
-  const [isBusy, setIsBusy] = useState(false);
-  const [statusEmoji, setStatusEmoji] = useState("😎");
-  const [statusMessage, setStatusMessage] = useState("Building things");
-  const [activitySearch, setActivitySearch] = useState("");
 
   const searchParams = new URLSearchParams(window.location.search);
   const targetUserId = searchParams.get("userId");
   const isCurrentUser = !targetUserId || targetUserId === "me" || Boolean(profile && targetUserId === profile.id);
+  const canUploadProfileImages = Boolean(profile && user && !isGuestUser(user));
+  const isUploadingProfileImage = uploadingKind !== null;
 
   // The profile route only has an authenticated self profile. A different
   // query-string user ID is not evidence that a public profile was fetched.
 
 
-  const handleAction = (actionName: string) => {
-    // Route actions to real behavior where possible.
-    if (actionName === "Follow User" || actionName === "Following List" || actionName === "Followers List") {
-      toast({ title: actionName, description: "This feature needs a backend user system to follow real users. For now, explore the Community page to connect." });
-      setLocation("/community");
-      return;
-    }
-    if (actionName === "Invite Others") {
-      toast({
-        title: "Public profile sharing unavailable",
-        description: "Profile lookup is not enabled for other accounts yet, so this profile cannot be shared as a public page.",
-      });
-      return;
-    }
-    if (actionName === "View Activity Details") {
-      toast({ title: "Activity details", description: "Full activity timeline is shown below." });
-      return;
-    }
-    if (actionName === "View Mention Post") {
-      setLocation("/");
-      return;
-    }
-    // Default: route to the relevant page
-    if (actionName === "Edit Profile") {
-      setIsEditModalOpen(true);
-      return;
-    }
-    toast({
-      title: actionName,
-      description: `Opening ${actionName.toLowerCase()}…`,
-    });
-  };
 
 
 
@@ -132,21 +104,18 @@ export function ProfilePage() {
   const currentProfile = profile;
   const activeMissions = missions.filter((mission) => mission.status === "active");
 
-  const handleShare = async () => {
-    toast({
-      title: "Public profile sharing unavailable",
-      description: "This app build does not yet provide public profile lookup for other users.",
-    });
-  };
-
-  const handleExternalShare = handleShare;
 
   return (
     <div className="max-w-4xl mx-auto border-x border-border/40 min-h-screen bg-background">
       {/* Sticky Profile Back Navigation */}
       <div className="sticky top-0 z-20 bg-background/80 backdrop-blur-xl border-b border-border/40 h-14 px-4 flex items-center gap-6">
-        <button 
-          onClick={() => window.history.back()}
+        <button
+          type="button"
+          aria-label="Go back"
+          onClick={() => {
+            if (window.history.length > 1) window.history.back();
+            else setLocation("/");
+          }}
           className="p-2 rounded-full hover:bg-muted/70 text-foreground transition-all shrink-0 cursor-pointer"
         >
           <ArrowLeft className="w-5 h-5" />
@@ -165,24 +134,34 @@ export function ProfilePage() {
         )}
         <div className="absolute inset-0 opacity-10 bg-[radial-gradient(#000_1px,transparent_1px)] dark:bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:16px_16px]" />
         {/* Task 13: edit-cover camera icon (current user only) */}
-        {isCurrentUser && (
+        {isCurrentUser && canUploadProfileImages && (
           <button
             type="button"
-            aria-label="Change cover photo"
+            aria-label={uploadingKind === "cover" ? "Uploading cover photo" : "Change cover photo"}
+            aria-busy={uploadingKind === "cover"}
+            disabled={isUploadingProfileImage}
             onClick={() => coverInputRef.current?.click()}
-            className="absolute bottom-3 right-3 z-10 w-9 h-9 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80 active:scale-95 transition-all cursor-pointer backdrop-blur-sm"
+            className="absolute bottom-3 right-3 z-10 w-9 h-9 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80 active:scale-95 transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 backdrop-blur-sm"
           >
-            <Camera className="w-4 h-4" />
+            {uploadingKind === "cover" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />}
           </button>
         )}
         {/* Hidden file input for cover upload */}
-        <input
-          ref={coverInputRef}
-          type="file"
-          accept="image/*"
-          className="hidden"
-          onChange={(e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) void handleImageUpload(f, "cover"); }}
-        />
+        {canUploadProfileImages && (
+          <input
+            ref={coverInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            className="hidden"
+            disabled={isUploadingProfileImage}
+            onChange={(e) => {
+              const input = e.currentTarget;
+              const selectedFile = input.files?.[0];
+              input.value = "";
+              if (selectedFile) void handleImageUpload(selectedFile, "cover");
+            }}
+          />
+        )}
       </div>
 
       {/* Header Info */}
@@ -200,45 +179,45 @@ export function ProfilePage() {
               )}
             </Avatar>
             {/* Task 13: edit-avatar camera icon (current user only) */}
-            {isCurrentUser && (
+            {isCurrentUser && canUploadProfileImages && (
               <button
                 type="button"
-                aria-label="Change profile picture"
+                aria-label={uploadingKind === "avatar" ? "Uploading profile picture" : "Change profile picture"}
+                aria-busy={uploadingKind === "avatar"}
+                disabled={isUploadingProfileImage}
                 onClick={() => avatarInputRef.current?.click()}
-                className="absolute bottom-1 right-1 z-10 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-primary text-primary-foreground flex items-center justify-center hover:bg-primary/90 active:scale-95 transition-all cursor-pointer shadow-md ring-2 ring-background"
+                className="absolute bottom-1 right-1 z-10 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-primary text-primary-foreground flex items-center justify-center hover:bg-primary/90 active:scale-95 transition-all cursor-pointer shadow-md ring-2 ring-background disabled:cursor-not-allowed disabled:opacity-60"
               >
-                <Camera className="w-4 h-4" />
+                {uploadingKind === "avatar" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />}
               </button>
             )}
             {/* Hidden file input for avatar upload */}
-            <input
-              ref={avatarInputRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) void handleImageUpload(f, "avatar"); }}
-            />
+            {canUploadProfileImages && (
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="hidden"
+                disabled={isUploadingProfileImage}
+                onChange={(e) => {
+                  const input = e.currentTarget;
+                  const selectedFile = input.files?.[0];
+                  input.value = "";
+                  if (selectedFile) void handleImageUpload(selectedFile, "avatar");
+                }}
+              />
+            )}
             <ProfileNote />
           </div>
 
           <div className="flex gap-2 shrink-0">
-            {isCurrentUser ? (
-              <Button 
-                variant="outline" 
-                className="font-bold rounded-full h-9 px-4 text-sm border-border hover:bg-muted/50 cursor-pointer"
-                onClick={() => setIsEditModalOpen(true)}
-              >
-                Edit Profile
-              </Button>
-            ) : (
-              <Button 
-                variant="default" 
-                className="font-bold rounded-full h-9 px-5 text-sm cursor-pointer"
-                onClick={() => handleAction("Follow User")}
-              >
-                Follow
-              </Button>
-            )}
+            <Button
+              variant="outline"
+              className="font-bold rounded-full h-9 px-4 text-sm border-border hover:bg-muted/50 cursor-pointer"
+              onClick={() => setIsEditModalOpen(true)}
+            >
+              Edit Profile
+            </Button>
           </div>
         </div>
 
@@ -247,11 +226,6 @@ export function ProfilePage() {
           <div>
             <h1 className="text-2xl font-extrabold flex items-center gap-2 text-foreground tracking-tight leading-tight">
               {currentProfile.displayName}
-              {statusMessage && (
-                <Badge variant="secondary" className="font-semibold text-xs gap-1 py-0.5 px-2 bg-muted/60 text-muted-foreground border-transparent rounded-full">
-                  <span>{statusEmoji}</span> {statusMessage}
-                </Badge>
-              )}
             </h1>
             <p className="text-sm sm:text-base text-muted-foreground font-medium">{currentProfile.username}</p>
             {currentProfile.category && (
@@ -271,92 +245,14 @@ export function ProfilePage() {
           <p className="text-xs text-muted-foreground pt-1" role="status">
             Follower and following counts are unavailable until the server profile directory is enabled.
           </p>
-                    <div className="flex flex-wrap gap-2 pt-1 items-center">
-            {isCurrentUser ? (
-              <>
-                <Dialog>
-                  <DialogTrigger asChild>
-                    <Button variant="outline" size="sm" className="font-bold rounded-full gap-2 text-xs h-8 border-border hover:bg-muted/50 cursor-pointer">
-                      <Smile className="w-3.5 h-3.5" /> Set Status
-                    </Button>
-                  </DialogTrigger>
-                  <DialogContent>
-                    <DialogHeader>
-                      <DialogTitle>Set Status</DialogTitle>
-                    </DialogHeader>
-                    <div className="space-y-4 pt-4">
-                      <div className="flex gap-2">
-                        <Input 
-                          className="w-16 text-center text-xl" 
-                          value={statusEmoji}
-                          onChange={e => setStatusEmoji(e.target.value)}
-                          maxLength={2}
-                        />
-                        <Input 
-                          className="flex-1" 
-                          placeholder="What's happening?" 
-                          value={statusMessage}
-                          onChange={e => setStatusMessage(e.target.value)}
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <Label>Expiration</Label>
-                        <Select defaultValue="today">
-                          <SelectTrigger><SelectValue placeholder="Clear status after..." /></SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="30m">30 minutes</SelectItem>
-                            <SelectItem value="1h">1 hour</SelectItem>
-                            <SelectItem value="today">Today</SelectItem>
-                            <SelectItem value="week">This Week</SelectItem>
-                            <SelectItem value="never">Don't Clear</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <div className="space-y-2">
-                        <Label>Visibility</Label>
-                        <Select defaultValue="everyone">
-                          <SelectTrigger><SelectValue placeholder="Who can see this?" /></SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="everyone">Everyone</SelectItem>
-                            <SelectItem value="experts">Brain Experts</SelectItem>
-                            <SelectItem value="private">Private</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <div className="flex items-center justify-between pt-4 border-t">
-                        <div className="space-y-0.5">
-                          <Label className="flex items-center gap-2"><BellOff className="w-4 h-4" /> Busy Mode</Label>
-                          <p className="text-xs text-muted-foreground">When others mention you or request review, they will be informed of limited availability.</p>
-                        </div>
-                        <Switch checked={isBusy} onCheckedChange={setIsBusy} />
-                      </div>
-                      <Button className="w-full" onClick={() => toast({ title: "Status preview only", description: "This status has not been published or synchronized." })}>Save Status</Button>
-                    </div>
-                  </DialogContent>
-                </Dialog>
-                <Link href="/settings">
-                  <Button variant="outline" size="icon" className="rounded-full shrink-0 w-8 h-8 cursor-pointer">
-                    <Settings className="w-4 h-4" />
-                  </Button>
-                </Link>
-              </>
-            ) : (
-              <>
-                <Button className="font-semibold rounded-full gap-2 text-xs h-8 cursor-pointer" variant="default" onClick={() => setLocation("/messages")}>
-                  <MessageSquare className="w-3.5 h-3.5" /> DM
-                </Button>
-                <Button className="font-semibold rounded-full gap-2 text-xs h-8 cursor-pointer" variant="outline" onClick={() => handleAction("Follow User")}>
-                  <UserPlus className="w-3.5 h-3.5" /> Follow
-                </Button>
-              </>
-            )}
-
-            <Button className="font-semibold rounded-full gap-2 text-xs h-8 cursor-pointer" variant="outline" onClick={() => setIsShareModalOpen(true)}>
-              <Share2 className="w-3.5 h-3.5" /> Share Profile
-            </Button>
-            <Button variant="outline" size="icon" className="rounded-full shrink-0 w-8 h-8 cursor-pointer" onClick={() => handleAction("Invite Others")}>
-              <UserPlus className="w-4 h-4" />
-            </Button>
+          <div className="flex flex-wrap gap-2 pt-1 items-center">
+            <Link
+              href="/settings"
+              aria-label="Open profile settings"
+              className="inline-flex items-center justify-center rounded-full shrink-0 w-8 h-8 border border-border hover:bg-muted/50 transition-colors"
+            >
+              <Settings className="w-4 h-4" aria-hidden="true" />
+            </Link>
           </div>
         </div>  </div>
 
@@ -367,37 +263,6 @@ export function ProfilePage() {
           onSave={updateProfile}
         />
 
-        <Dialog open={isShareModalOpen} onOpenChange={setIsShareModalOpen}>
-          <DialogContent className="sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle>Share Profile</DialogTitle>
-            </DialogHeader>
-            <div className="flex flex-col items-center justify-center space-y-6 pt-4">
-              <div className="bg-white p-4 rounded-[16px] border-4 border-muted">
-                <QrCode className="w-48 h-48 text-black" />
-              </div>
-              <p className="text-sm text-muted-foreground text-center">Scan QR code to view profile</p>
-              
-              <div className="w-full relative py-2">
-                <div className="absolute inset-0 flex items-center">
-                  <span className="w-full border-t" />
-                </div>
-                <div className="relative flex justify-center text-xs uppercase">
-                  <span className="bg-background px-2 text-muted-foreground">Or share via</span>
-                </div>
-              </div>
-
-              <div className="flex gap-4 justify-center w-full">
-                <Button variant="outline" size="icon" className="rounded-full w-12 h-12" onClick={() => void handleShare()}>
-                  <LinkIcon className="w-5 h-5" />
-                </Button>
-                <Button variant="outline" size="icon" className="rounded-full w-12 h-12" onClick={() => void handleExternalShare()}>
-                  <ExternalLink className="w-5 h-5" />
-                </Button>
-              </div>
-            </div>
-          </DialogContent>
-        </Dialog>
 
         {/* Shared browser records have no verified account ownership. */}
         <div className="bg-card border rounded-[16px] p-6 mb-8 shadow-sm">
@@ -426,6 +291,9 @@ export function ProfilePage() {
           </TabsTrigger>
           <TabsTrigger value="brains" className="h-full rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-extrabold data-[state=active]:border-b-[3px] data-[state=active]:border-primary px-5 text-[14px] sm:text-[15px] font-semibold text-muted-foreground hover:bg-muted/10 transition-all cursor-pointer">
             Brains
+          </TabsTrigger>
+          <TabsTrigger value="posts" className="h-full rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-extrabold data-[state=active]:border-b-[3px] data-[state=active]:border-primary px-5 text-[14px] sm:text-[15px] font-semibold text-muted-foreground hover:bg-muted/10 transition-all cursor-pointer">
+            Posts
           </TabsTrigger>
           <TabsTrigger value="activity" className="h-full rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-extrabold data-[state=active]:border-b-[3px] data-[state=active]:border-primary px-5 text-[14px] sm:text-[15px] font-semibold text-muted-foreground hover:bg-muted/10 transition-all cursor-pointer">
             Activity
@@ -465,9 +333,24 @@ export function ProfilePage() {
             <div className="space-y-4">
               <h3 className="font-semibold text-lg border-b pb-2">Links</h3>
               <div className="flex flex-wrap gap-2 text-sm">
-                {currentProfile.personalDetails?.websiteLinks?.map((link, i) => (
-                  <a key={i} href={link.startsWith('http') ? link : `https://${link}`} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">{link}</a>
-                ))}
+                {currentProfile.personalDetails?.websiteLinks?.map((link) => {
+                  const href = safeHref(link);
+                  const key = "website-" + link;
+                  return href ? (
+                    <a key={key} href={href} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">{link}</a>
+                  ) : (
+                    <span key={key} className="text-muted-foreground break-all">{link}</span>
+                  );
+                })}
+                {currentProfile.personalDetails?.socialLinks?.map((link) => {
+                  const href = safeHref(link);
+                  const key = "social-" + link;
+                  return href ? (
+                    <a key={key} href={href} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">{link}</a>
+                  ) : (
+                    <span key={key} className="text-muted-foreground break-all">{link}</span>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -581,63 +464,72 @@ export function ProfilePage() {
           )}
         </TabsContent>
         
-        <TabsContent value="activity" className="p-0 m-0">
-          <div className="p-4 border-b bg-muted/20 flex flex-col sm:flex-row gap-4 items-center justify-between sticky top-0 z-10 backdrop-blur-md">
-            <div className="relative w-full sm:w-64">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-              <Input 
-                placeholder="Search activity..." 
-                className="pl-9 w-full bg-background"
-                value={activitySearch}
-                onChange={e => setActivitySearch(e.target.value)}
-              />
+        <TabsContent value="posts" className="p-6 m-0 space-y-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h3 className="text-lg font-semibold">Posts on this device</h3>
+              <p className="text-sm text-muted-foreground">
+                Posts created in this browser for the active account. They remain local until shared posting is enabled.
+              </p>
             </div>
-            <div className="flex gap-2 w-full sm:w-auto overflow-x-auto pb-1 sm:pb-0">
-              <Select defaultValue="all">
-                <SelectTrigger className="w-[140px] bg-background">
-                  <Filter className="w-4 h-4 mr-2" />
-                  <SelectValue placeholder="Filter by" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Activity</SelectItem>
-                  <SelectItem value="commits">Commits</SelectItem>
-                  <SelectItem value="branches">Branches</SelectItem>
-                  <SelectItem value="tags">Tags</SelectItem>
-                  <SelectItem value="issues">Issues</SelectItem>
-                  <SelectItem value="stars">Stars</SelectItem>
-                  <SelectItem value="discussions">Discussions</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+            <Button variant="outline" size="sm" onClick={() => void myPosts.refresh()} disabled={myPosts.isLoading}>
+              Refresh
+            </Button>
           </div>
-          
-          <div className="p-10 text-center text-muted-foreground border-b" role="status">
+          {myPosts.isLoading ? (
+            <p role="status" className="text-sm text-muted-foreground">Loading your on-device posts…</p>
+          ) : myPosts.posts.length === 0 ? (
+            <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground" role="status">
+              No posts on this device yet. Posts you compose while shared posting is paused will appear here.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {myPosts.posts.map((post) => (
+                <article key={post.id} className="rounded-[16px] border bg-card p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <time dateTime={new Date(post.createdAt).toISOString()}>{new Date(post.createdAt).toLocaleDateString()}</time>
+                    {post.communityName ? <span>c/{post.communityName}</span> : null}
+                  </div>
+                  {post.title ? <h4 className="text-sm font-semibold">{post.title}</h4> : null}
+                  <p className="text-sm text-foreground/90 whitespace-pre-wrap">{post.content}</p>
+                  <div className="flex items-center gap-2 pt-1">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-destructive hover:text-destructive"
+                      onClick={() => {
+                        if (!window.confirm("Delete this post from this device? This cannot be undone.")) return;
+                        void myPosts.remove(post.id).catch((error) => {
+                          toast({
+                            title: "Post not deleted",
+                            description: error instanceof Error ? error.message : "Could not delete this post.",
+                            variant: "destructive",
+                          });
+                        });
+                      }}
+                    >
+                      Delete
+                    </Button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </TabsContent>
+
+        <TabsContent value="activity" className="p-8 m-0">
+          <div className="text-center text-muted-foreground" role="status">
             <Activity className="w-12 h-12 mx-auto mb-4 opacity-50" />
             <p>Verified activity is unavailable.</p>
             <p className="mt-2 text-sm">Historical device-only points and activity values are retained but are not shown as verified contributions.</p>
           </div>
         </TabsContent>
 
-        <TabsContent value="mentions" className="p-0 m-0">
-          <div className="p-12 text-center text-muted-foreground border-b">
+        <TabsContent value="mentions" className="p-8 m-0">
+          <div className="text-center text-muted-foreground" role="status">
             <AtSign className="w-12 h-12 mx-auto mb-4 opacity-50 text-primary" />
-            <h3 className="text-lg font-medium text-foreground mb-2">Mentions Timeline</h3>
-            <p className="mb-4">Posts and comments where {currentProfile.displayName} was mentioned.</p>
-            
-            <div className="max-w-xl mx-auto mt-8 space-y-4">
-              {[1, 2].map((m) => (
-                <div key={m} className="border rounded-[16px] p-4 bg-card text-left flex gap-4 cursor-pointer hover:border-primary/50 transition-colors" onClick={() => handleAction("View Mention Post")}>
-                  <Avatar className="w-10 h-10">
-                    <AvatarFallback>U{m}</AvatarFallback>
-                  </Avatar>
-                  <div className="flex-1">
-                    <p className="text-sm"><span className="font-semibold">User {m}</span> mentioned {isCurrentUser ? 'you' : currentProfile.displayName} in a post</p>
-                    <p className="text-sm text-muted-foreground mt-1">"Hey <span className="text-primary">@{currentProfile.username.substring(1)}</span> what are your thoughts on cognitive structures?"</p>
-                    <p className="text-xs text-muted-foreground mt-2">{m * 2} hours ago</p>
-                  </div>
-                </div>
-              ))}
-            </div>
+            <h3 className="text-lg font-medium text-foreground mb-2">Mentions unavailable</h3>
+            <p>Mentions will appear when the server-backed mention index is available. No sample mentions are displayed.</p>
           </div>
         </TabsContent>
 
@@ -652,44 +544,10 @@ export function ProfilePage() {
           </div>
         </TabsContent>
 
-        <TabsContent value="favorites" className="p-0 m-0 bg-background/50">
-          <div className="p-4 border-b flex flex-col sm:flex-row gap-4 items-center justify-between sticky top-0 z-10 backdrop-blur-md">
-            <div className="relative w-full sm:w-64">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-              <Input placeholder="Find a favorite..." className="pl-9 w-full bg-background" />
-            </div>
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <span className="font-semibold text-foreground">1</span> Favorite
-            </div>
-          </div>
-          
-          <div className="p-6 space-y-4">
-            <div className="border rounded-[16px] p-5 bg-card hover:border-primary/50 transition-colors flex flex-col sm:flex-row gap-4 justify-between items-start">
-              <div className="flex gap-4 items-start">
-                <div className="w-12 h-12 rounded-[16px] bg-primary/10 flex items-center justify-center shrink-0 border border-primary/20">
-                  <Brain className="w-6 h-6 text-primary" />
-                </div>
-                <div>
-                  <h4 className="font-semibold text-lg flex items-center gap-2 hover:text-primary cursor-pointer transition-colors">
-                    Cognitive Architecture Base
-                  </h4>
-                  <p className="text-sm text-muted-foreground mt-1 max-w-lg">
-                    A foundational logic graph for modeling human cognitive biases and decision trees.
-                  </p>
-                  <div className="flex gap-3 mt-3 text-xs text-muted-foreground">
-                    <span className="flex items-center gap-1"><Star className="w-3 h-3 text-yellow-500 fill-yellow-500" /> 128</span>
-                    <span className="flex items-center gap-1"><Network className="w-3 h-3" /> 45 Nodes</span>
-                    <span>Updated 2 days ago</span>
-                  </div>
-                </div>
-              </div>
-              <div className="flex gap-2 w-full sm:w-auto">
-                <Button variant="outline" size="sm" onClick={() => toast({ title: "Removed from favorites" })}>
-                  <Star className="w-4 h-4 mr-2 text-yellow-500 fill-yellow-500" /> Unstar
-                </Button>
-                <Button size="sm">Open Brain</Button>
-              </div>
-            </div>
+        <TabsContent value="favorites" className="p-8 m-0">
+          <div className="text-center text-muted-foreground" role="status">
+            <h3 className="text-lg font-medium text-foreground mb-2">Saved items unavailable</h3>
+            <p>Favorites will appear when account-scoped saved-item storage is available. No sample favorites are displayed.</p>
           </div>
         </TabsContent>
       </Tabs>

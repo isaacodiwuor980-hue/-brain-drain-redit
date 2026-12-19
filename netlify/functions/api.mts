@@ -137,7 +137,12 @@ function toWebResponse(result: GatewayV2Response): Response {
 
 let expressHandlerPromise: Promise<ReturnType<typeof serverless>> | undefined;
 async function getExpressHandler(): Promise<ReturnType<typeof serverless>> {
-  expressHandlerPromise ??= import("../../api-server/src/app").then(({default: apiApp}) => serverless(apiApp));
+  expressHandlerPromise ??= import("../../api-server/src/app").then(async ({default: apiApp}) => {
+    // Warn once when this production runtime has no shared rate-limit store.
+    const { warnIfRateLimitStoreMissing } = await import("../../api-server/src/lib/rate-limit");
+    warnIfRateLimitStoreMissing();
+    return serverless(apiApp);
+  });
   return expressHandlerPromise;
 }
 

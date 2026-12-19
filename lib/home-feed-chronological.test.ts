@@ -21,6 +21,7 @@ describe("home feed chronological integration gate", () => {
     expect(source).toContain("selectChronologicalHomePosts(");
     expect(source).not.toContain("rankHomeFeedPosts(");
     expect(source).not.toContain("rankRelatedTopics(");
+    expect(source).not.toContain("@/lib/recommendations");
   });
 });
 

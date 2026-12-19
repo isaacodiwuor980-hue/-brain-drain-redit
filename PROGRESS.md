@@ -1,10 +1,62 @@
 # MindSpool Engineering Progress
 
+## Latest verified checkpoint — 18 December 2026
+
+This section supersedes earlier dated status statements below where branch, database, or hosting state has since changed. Historical entries remain for traceability.
+
+### Repository and CI
+
+- [x] GitHub default branch and integration target are both `main`; current merge commit is `9aa260fa16d0592a36c4b699f664b4681df82337`.
+- [x] Merge PR #117, `fix: make local messaging reliable`, into `main`. It refreshes local IndexedDB-backed message history after writes, preserves stable IDs for uncertain retries, prevents duplicate in-flight sends/conversation creation, enforces the message length contract, disables unsupported base64 photo attachments, and safely renders legacy data-URI messages.
+- [x] Exact PR-head CI run [50280261178](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/50280261178) passed quality/lint/typecheck/tests/audit/build, PostgreSQL 17 TSRG snapshot concurrency, PostgreSQL 17 binary comment-vote concurrency, encrypted disposable PostgreSQL backup/restore, Docker runtime smoke and Chromium/Firefox/WebKit E2E.
+- [x] Post-merge `main` CI run [50281292375](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/actions/runs/50281292375) passed all six jobs: quality/build, browser E2E, Docker runtime, PostgreSQL 17 TSRG snapshot concurrency, PostgreSQL 17 comment-vote concurrency and encrypted disposable backup/restore.
+- [ ] Protect `main` with required status checks; the branch is currently not protected.
+
+### Connected Supabase state — read-only verification
+
+- [x] Primary `BRAIN DRAIN REDIT` (`reemwkxwtchqsjjmtjuh`) and staging `BRAIN-DRAIN-STAGING` (`gscuwaoyipuujkbvdefr`) both report `ACTIVE_HEALTHY`.
+- [x] Primary and staging Supabase projects both report `ACTIVE_HEALTHY`. The primary project's separate Supabase development branch `main` still reports `MIGRATIONS_FAILED`; a non-destructive rebase attempt did not clear the status. No reset was attempted because Supabase warns it can discard untracked schema/data.
+- [x] Primary has 37 recorded migrations; staging has 83. They remain materially divergent and staging must not be copied wholesale into primary.
+- [x] Compare repository migration filenames with both live ledgers. Several logical migrations are recorded under different versions: for example, the source Brain snapshot/collaboration migration is `20261213130000`, while primary records `20261215123049` and staging `20261215122521`; the API-only access reassertion source is `20261214080000`, while primary records `20261215121903` and staging `20261215121625`; the private TSRG snapshot source is `20261213170000`, while staging records `20261215134827`; and the post-only weighted-vote source `20261215120000` is recorded on staging as `20261215135240` but is absent from primary. Matching migration names do not prove byte-for-byte SQL equivalence. Do not replay, rename, mark applied or repair migration history by guessing.
+- [x] Primary lacks `posts.visibility`, `posts.community_id`, `reactions.tier`, `reactions.reaction_tier_source`, `post_flag_state`, `post_moderation_state`, `user_blocks`, TSRG snapshot/evidence tables, `tiered_post_votes`, and `community_members.membership_status`. Staging contains these newer structures, but this does not establish migration safety or feature readiness.
+- [x] Both projects have 27 server feature-flag rows and zero enabled values. Source-owned release gates for shared posts, comments, messaging, Stories, Circles, Following, weighted votes, Brain snapshot/collaboration and TSRG remain false.
+- [x] Read-only privilege check: zero direct `anon`/`authenticated` public table-grant rows and zero public tables without RLS on either project.
+- [ ] Resolve `supabase_admin` default-ACL ownership: its public-table defaults still grant `anon` and `authenticated`. The current SQL session is non-superuser `postgres` and is not a member of `supabase_admin`; an authorized owner/operator must remove and verify these defaults.
+- [ ] Enable leaked-password protection in the primary Supabase Auth settings and re-run the security advisor. The connected toolset has no Auth configuration setter.
+- [ ] Complete a primary-derived encrypted recovery rehearsal covering database, Auth configuration/users and Storage bytes. The CI backup/restore job is disposable PostgreSQL only.
+- [ ] Complete real signed-JWT two-account authorization tests. Staging currently has zero Auth users; do not use the two existing primary Auth accounts as test fixtures.
+
+### Stories, Circles and Real Human Coordination
+
+- [x] Both projects have a private `stories-media` bucket capped at 10 MiB with the reviewed media MIME allowlist; both have a public `profile-media` bucket capped at 2 MiB.
+- [x] Aggregate-only verification found zero Story rows, zero Story media objects, zero upload-registry entries, zero cleanup jobs and zero Brain collaboration grants on both projects.
+- [ ] Exercise a real Storage upload, signed read, owner-only delete, expiry cleanup and two-account object-isolation path in staging after test identities and API runtime are available.
+- [ ] Verify real owner/expert Supabase Auth sessions for Brain library grants, scoped reads, commit/review/merge, revocation and stale-head conflict recovery before enabling collaboration.
+- [ ] Reconcile Circle membership and visibility schemas before discovery, joining or Circle feed reads are enabled.
+
+### TSRG and voting
+
+- [x] Preserve the source-level fail-closed shared-feed and live-TSRG interlocks; no server flag can override them.
+- [x] Keep post commitment tiers distinct from binary comment votes; the same-side/cross-side comment-cohort prototype remains offline-only.
+- [ ] Resolve the weighted-agreement cold-start discontinuity only through a controlled, consistently parameterized offline comparison and independently reviewed outcome labels. Do not choose an uncalibrated prior or alter live weights by guesswork.
+- [ ] Complete provenance-backed domain outcomes, exposure-qualified fairness, measured velocity, eligibility, cursor/page adapter and privacy/opt-out inputs before wiring the 70/15/10/5 allocator to HomeFeed.
+- [ ] Reconcile primary schema and run real viewer-bound snapshot authorization/revocation tests before any TSRG source gate or flag is enabled.
+
+### Netlify and production operations
+
+- [x] The existing Netlify `mindspool` site is present; the latest inspection found zero deploys, zero site variables and zero team variables. SSO is required for all deploy contexts.
+- [x] CI validates the Netlify static artifact and bundles the Express API Function, but this is not a live deploy or live readiness test.
+- [ ] Configure reviewed browser variables and server-only `SUPABASE_SERVICE_ROLE_KEY`, `REDIS_URL`, and other required Function secrets in Netlify. Do not put privileged secrets in `VITE_` variables or GitHub source.
+- [ ] Verify the shared Redis endpoint, Function `/api/healthz` and `/api/ready`, authentication, rate limiting, same-origin routing, SSO preview access, monitoring and rollback on a deploy preview. Production deployment remains deferred.
+
+**Release decision:** repository CI and the local messaging repair are verified; MindSpool is not production-ready. Keep shared feed, live TSRG, weighted voting, shared Stories, Circles and Brain collaboration disabled until their individual schema, authorization, storage, recovery and real-browser acceptance gates pass.
+
+
 This checklist records verified repository work and remaining acceptance gates. A checked item means the change is present and its stated verification was completed; it does not imply that a separate connected-service or deployment gate has passed.
 
 ## Repository and workflow baseline
 
-- [x] GitHub currently reports `arena/7af7488e-brain-drain-redit` as the repository default branch. The user has designated `main` as the integration target and intended future default. PR #52 targets `main`; after it merges, the repository default-branch setting still needs to be switched from `arena/7af7488e-brain-drain-redit` to `main` in GitHub Settings. The available GitHub connection can merge code but cannot edit repository settings. Do not merge the legacy Firebase/Mind runtime back into the active product.
+- [x] Historical early-audit baseline: GitHub initially used an Arena branch as the repository default. This was superseded on 18 December 2026; the current GitHub default and integration branch is `main`. See the latest verified checkpoint above.
 - [x] Identify and exclude the divergent legacy Firebase/Mind/Topics runtime from the active Supabase/MindSpool branch.
 - [x] Import the mirrored engineering skill libraries from the legacy tooling branch without importing legacy runtime code.
 - [x] Add current MindSpool-specific engineering rules and this release checklist.
@@ -471,3 +523,14 @@ Resolved the remaining conflicts and ran a second deep-debugging pass.
 - **Test hygiene**: act() warning in use-social-cursor eliminated.
 - **Gates**: 1,735 tests green, tsc clean, eslint 0 errors, zero build
   deprecation warnings, budgets respected, full live smoke re-verified.
+
+## 2026-12-18 — TASK 8: FULL RECONCILIATION MERGE OF origin/main (unrelated histories resolved), DEEP TESTING, MERGE TO MAIN
+
+- [x] **Conflict resolution (the histories were unrelated):** filter-repo had rewritten our line, so `git merge-base HEAD origin/main` was empty (ours 24 commits vs main 1,933; 244-file tree diff). True three-way base recovered as `38f88fb7` (merge-base of main and the pre-rewrite `arena/d1e3e0d4` line). Classification of the 99 content conflicts against that base: 59 take-main (genuine main-side work since the fork), 27 take-ours, 13 manual three-way merges (identical results under both candidate bases). 64 main-only files came in (54 real work, incl. message-identity binding, owner-scoped search, post-publication outcomes, Cloudflare worker runtime); the 10 `upload/` paste/screenshot artifacts were explicitly kept OUT of the tree (sweep achievement preserved).
+- [x] **Manual merges:** `api-server/src/app.ts` (main's Cloudflare-safe pino loader + our L-1 `requestLogHooks`), `feed/PostCreator.tsx` (our E3 local-draft flow + main's idempotent submission/outcome flow: `closeWarning` copy union, `clearComposerDraft` only on `published`), `package.json`/`.gitignore`/`ci.yml` (union), `PROGRESS.md` (ours ⊇ main's checkpoint), `BrainDrawer.tsx` (main's owner-scoped link/relation effect). `hooks/use-recommendations.ts` deleted (zero callers; main retired the behavioral recommendation engine; its `getAnalyticsEvents` import is pinned absent by `lib/analytics.privacy.test.ts`).
+- [x] **Post-merge test fixes (deep testing):** `feed/post-creator-save-safety.test.ts` (main's source pins) conformed via `closeWarning` rename; `api-server/src/routes/csp-report.liveness.http.test.ts` moved to the real pino-backed logger (the app's pino-http loads via CJS `createRequire`, so `vi.mock("pino-http")` cannot intercept it — same pattern as main's own app tests); `tests/brain-lists.test.ts` `no-useless-assignment` error fixed (was masked earlier by `| tail`).
+- [x] **NEW hardening found by live deep testing — host-header poisoning of valid-format hosts:** `Host: evil.com` (syntactically valid) previously reflected into sitemap/llms/data-quality canonical URLs. `safeRequestOrigin` now takes an operator-configured `CANONICAL_ORIGIN` that wins outright over ANY request Host; wired in `server.ts` (3 SSR routes), set for Netlify production (`netlify.toml`) and documented in `.env.example`. Live-proven with `CANONICAL_ORIGIN=https://mindspool.app`: evil.com leaks 0/0/0, `<loc>` = `https://mindspool.app/`, poisoned-format 0. New pins in `tests/request-origin.test.ts`.
+- [x] **Deep testing gates:** full suite **392 files / 1,876 tests green** (`/tmp/merge-final.log`, exit 0); `npm run lint` exit 0 (5 pre-existing non-blocking `react-hooks/set-state-in-effect` warnings in BrainDrawer/BrainWorkspacePanels sync-load/draft-sync patterns, CI runs plain `npx eslint .`); tsc clean; `npm run build` green; budgets respected; production smoke: shell 200 / missing-asset 404 ("Not found") / csp-report 204 / fail-closed 503 / traversal 404 / canonical SSR 200.
+- [x] Merge commit created on `arena/b631532c-brain-drain-redit` with `origin/main` (`b0d9ba48`) as second parent; PR → `main` merged via `gh pr merge --merge`.
+- [ ] Credential rotation remains MANDATORY and outstanding (public repo history). Owner: run `scripts/history-sweep-owner.sh` (14/15 residue refs carry `upload/`).
+- [ ] `npm run test:e2e` and `scripts/test/*postgres*` still not runnable in this sandbox (no browser binaries / no `PG_TEST_URL`) — CI + a DB-equipped environment remain the authorities.

@@ -19,6 +19,7 @@ import { SHARE_URL_WARN_LENGTH } from "@/lib/share-link";
 import { preparePortableBrainShare } from "@/lib/prepare-brain-share";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/auth/AuthContext";
+import { canLinkLocalBrains, isOwnedLocalBrain } from "@/lib/brain-connections-access";
 import { useBrainRepo } from "@/hooks/use-brain-repo";
 import { BrainChatRuntime } from "./runtime/BrainChatRuntime";
 import { BranchManagerSidebar } from "./BranchManagerSidebar";
@@ -1597,92 +1598,208 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
 }
 
 /**
- * Connections tab — explicit brain-to-brain links, source references, and
- * tag-based related brain suggestions. All manual (no auto-linking).
+ * Connections tab — explicit brain-to-brain links, source references and
+ * tag-based suggestions. Every local read and write is account-scoped.
  */
 function ConnectionsTab({ brain, onUpdated }: { brain: Brain; onUpdated?: () => void }) {
   const { toast } = useToast();
-  const [allBrains, setAllBrains] = useState<Brain[]>([]);
-  const [linkTarget, setLinkTarget] = useState("");
-  const [sourceUrl, setSourceUrl] = useState("");
-  const [sourceLabel, setSourceLabel] = useState("");
-  const [relatedByTags, setRelatedByTags] = useState<Brain[]>([]);
+  const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
+  const activeOwnerRef = useRef(ownerId);
+  useEffect(() => {
+    activeOwnerRef.current = ownerId;
+  }, [ownerId]);
+
+  const canEditConnections = isOwnedLocalBrain(brain, ownerId);
+  const scopeKey = ownerId && canEditConnections ? `${ownerId}:${brain.id}` : "";
+
+  const [allBrainsState, setAllBrainsState] = useState<{ scopeKey: string; items: Brain[] }>({ scopeKey: "", items: [] });
+  const [relatedByTagsState, setRelatedByTagsState] = useState<{ scopeKey: string; items: Brain[] }>({ scopeKey: "", items: [] });
+  const [linkTargetState, setLinkTargetState] = useState<{ scopeKey: string; value: string }>({ scopeKey: "", value: "" });
+  const [sourceUrlState, setSourceUrlState] = useState<{ scopeKey: string; value: string }>({ scopeKey: "", value: "" });
+  const [sourceLabelState, setSourceLabelState] = useState<{ scopeKey: string; value: string }>({ scopeKey: "", value: "" });
+
+  // Scope all visible local state by both owner and source Brain. A switch to
+  // another account or Brain hides stale results in the same render, before
+  // any asynchronous effect or storage request completes.
+  const allBrains = canEditConnections && allBrainsState.scopeKey === scopeKey
+    ? allBrainsState.items.filter((item) => isOwnedLocalBrain(item, ownerId) && item.id !== brain.id)
+    : [];
+  const relatedByTags = canEditConnections && relatedByTagsState.scopeKey === scopeKey
+    ? relatedByTagsState.items.filter((item) => isOwnedLocalBrain(item, ownerId))
+    : [];
+  const linkTarget = linkTargetState.scopeKey === scopeKey ? linkTargetState.value : "";
+  const sourceUrl = sourceUrlState.scopeKey === scopeKey ? sourceUrlState.value : "";
+  const sourceLabel = sourceLabelState.scopeKey === scopeKey ? sourceLabelState.value : "";
+  const setLinkTarget = (value: string) => setLinkTargetState({ scopeKey, value });
+  const setSourceUrl = (value: string) => setSourceUrlState({ scopeKey, value });
+  const setSourceLabel = (value: string) => setSourceLabelState({ scopeKey, value });
 
   useEffect(() => {
-    idb.getAll<Brain>("brains").then((all) => {
-      setAllBrains(all.filter((b) => b.id !== brain.id));
-    }).catch(() => {
-      // Local DB unavailable — link picker shows an empty list rather than
-      // an unhandled rejection (deep-debug 2026-12-18).
-      setAllBrains([]);
+    let active = true;
+    if (!ownerId || !canEditConnections || !scopeKey) return () => { active = false; };
+
+    void (async () => {
+      const all = await idb.getAllStrict<Brain>("brains");
+      if (!active || activeOwnerRef.current !== ownerId) return;
+
+      setAllBrainsState({
+        scopeKey,
+        items: all.filter((item) => isOwnedLocalBrain(item, ownerId) && item.id !== brain.id),
+      });
+
+      if (!brain.tags?.length) {
+        setRelatedByTagsState({ scopeKey, items: [] });
+        return;
+      }
+      const { getRelatedBrains } = await import("@/lib/related");
+      const related = await getRelatedBrains(brain.tags, ownerId, brain.id);
+      if (active && activeOwnerRef.current === ownerId) {
+        setRelatedByTagsState({ scopeKey, items: related });
+      }
+    })().catch(() => {
+      // Storage failure must not fall back to an unscoped read.
+      if (active && activeOwnerRef.current === ownerId) {
+        setAllBrainsState({ scopeKey, items: [] });
+        setRelatedByTagsState({ scopeKey, items: [] });
+      }
     });
-    // Related by tag intersection
-    if (brain.tags && brain.tags.length > 0) {
-      import("@/lib/related").then(({ getRelatedBrains }) =>
-        getRelatedBrains(brain.tags ?? [], brain.id).then(setRelatedByTags),
-      ).catch(() => setRelatedByTags([]));
+
+    return () => { active = false; };
+  }, [brain.id, brain.tags, ownerId, canEditConnections, scopeKey]);
+
+  const getOwnedSourceBrain = async (): Promise<Brain> => {
+    if (!ownerId || activeOwnerRef.current !== ownerId || !isOwnedLocalBrain(brain, ownerId)) {
+      throw new Error("Only the active account owner can edit local Brain connections.");
     }
-  }, [brain.id, brain.tags]);
+    const current = await idb.getStrict<Brain>("brains", brain.id);
+    if (!isOwnedLocalBrain(current, ownerId) || activeOwnerRef.current !== ownerId) {
+      throw new Error("Brain ownership changed. Refresh before editing its connections.");
+    }
+    return current;
+  };
 
   const handleLinkBrain = async () => {
     if (!linkTarget) return;
-    const existing = brain.related_brain_ids ?? [];
-    if (existing.includes(linkTarget)) {
-      toast({ title: "Already linked", description: "This brain is already linked." });
-      return;
+    try {
+      const current = await getOwnedSourceBrain();
+      const target = await idb.getStrict<Brain>("brains", linkTarget);
+      if (!canLinkLocalBrains(current, target, ownerId) || activeOwnerRef.current !== ownerId) {
+        throw new Error("You can link only another Brain owned by the active account.");
+      }
+
+      const existing = current.related_brain_ids ?? [];
+      if (existing.includes(linkTarget)) {
+        toast({ title: "Already linked", description: "This Brain is already linked." });
+        return;
+      }
+
+      await idb.putStrict("brains", {
+        ...current,
+        related_brain_ids: [...existing, linkTarget],
+      });
+      if (activeOwnerRef.current !== ownerId) return;
+      setLinkTarget("");
+      toast({ title: "Brain linked", description: "The relationship is saved to this account's local Brain." });
+      onUpdated?.();
+    } catch (error) {
+      toast({
+        title: "Could not link Brain",
+        description: error instanceof Error ? error.message : "Ownership could not be verified.",
+        variant: "destructive",
+      });
     }
-    const updated = { ...brain, related_brain_ids: [...existing, linkTarget] };
-    await idb.put("brains", updated);
-    setLinkTarget("");
-    toast({ title: "Brain linked", description: "Explicit relationship created." });
-    onUpdated?.();
   };
 
   const handleUnlinkBrain = async (id: string) => {
-    const updated = { ...brain, related_brain_ids: (brain.related_brain_ids ?? []).filter((x) => x !== id) };
-    await idb.put("brains", updated);
-    toast({ title: "Link removed" });
-    onUpdated?.();
+    try {
+      const current = await getOwnedSourceBrain();
+      const target = await idb.getStrict<Brain>("brains", id);
+      if (!canLinkLocalBrains(current, target, ownerId) || activeOwnerRef.current !== ownerId) {
+        throw new Error("The linked Brain is not owned by the active account.");
+      }
+      await idb.putStrict("brains", {
+        ...current,
+        related_brain_ids: (current.related_brain_ids ?? []).filter((item) => item !== id),
+      });
+      if (activeOwnerRef.current !== ownerId) return;
+      toast({ title: "Link removed" });
+      onUpdated?.();
+    } catch (error) {
+      toast({
+        title: "Could not remove link",
+        description: error instanceof Error ? error.message : "Ownership could not be verified.",
+        variant: "destructive",
+      });
+    }
   };
 
   const handleAddSource = async () => {
     if (!sourceUrl.trim()) return;
-    const ref = { type: "url" as const, id: sourceUrl.trim(), label: sourceLabel.trim() || undefined };
-    const updated = { ...brain, source_refs: [...(brain.source_refs ?? []), ref] };
-    await idb.put("brains", updated);
-    setSourceUrl("");
-    setSourceLabel("");
-    toast({ title: "Source added", description: "Attribution reference saved." });
-    onUpdated?.();
+    try {
+      const current = await getOwnedSourceBrain();
+      const ref = { type: "url" as const, id: sourceUrl.trim(), label: sourceLabel.trim() || undefined };
+      await idb.putStrict("brains", {
+        ...current,
+        source_refs: [...(current.source_refs ?? []), ref],
+      });
+      if (activeOwnerRef.current !== ownerId) return;
+      setSourceUrl("");
+      setSourceLabel("");
+      toast({ title: "Source added", description: "Attribution reference saved to this local Brain." });
+      onUpdated?.();
+    } catch (error) {
+      toast({
+        title: "Could not add source",
+        description: error instanceof Error ? error.message : "Brain ownership could not be verified.",
+        variant: "destructive",
+      });
+    }
   };
 
   const handleRemoveSource = async (idx: number) => {
-    const refs = [...(brain.source_refs ?? [])];
-    refs.splice(idx, 1);
-    const updated = { ...brain, source_refs: refs };
-    await idb.put("brains", updated);
-    toast({ title: "Source removed" });
-    onUpdated?.();
+    try {
+      const current = await getOwnedSourceBrain();
+      const refs = [...(current.source_refs ?? [])];
+      if (idx < 0 || idx >= refs.length) return;
+      refs.splice(idx, 1);
+      await idb.putStrict("brains", { ...current, source_refs: refs });
+      if (activeOwnerRef.current !== ownerId) return;
+      toast({ title: "Source removed" });
+      onUpdated?.();
+    } catch (error) {
+      toast({
+        title: "Could not remove source",
+        description: error instanceof Error ? error.message : "Brain ownership could not be verified.",
+        variant: "destructive",
+      });
+    }
   };
 
-  const linkedBrains = allBrains.filter((b) => brain.related_brain_ids?.includes(b.id));
+  const linkedBrains = allBrains.filter((item) => brain.related_brain_ids?.includes(item.id));
 
   return (
     <div className="space-y-6">
-      {/* Explicit brain links */}
+      {!canEditConnections && (
+        <p role="note" className="rounded-lg border border-border/50 bg-muted/20 p-3 text-xs text-muted-foreground">
+          Connections are account-local. Save a local copy owned by this account before linking Brains or changing source references.
+        </p>
+      )}
+
+      {/* Explicit Brain links */}
       <div className="space-y-3">
         <h3 className="font-semibold text-sm flex items-center gap-2"><Network className="w-4 h-4 text-primary" /> Linked Brains</h3>
-        <p className="text-xs text-muted-foreground">Explicit relationships to other brains. These are deliberate links, not tag-based auto-suggestions.</p>
+        <p className="text-xs text-muted-foreground">Explicit relationships to other Brains owned by this account. These are deliberate links, not tag-based auto-suggestions.</p>
 
         {linkedBrains.length > 0 && (
           <div className="space-y-2">
-            {linkedBrains.map((b) => (
-              <div key={b.id} className="flex items-center justify-between p-2 border border-border/50 rounded-lg bg-card">
+            {linkedBrains.map((item) => (
+              <div key={item.id} className="flex items-center justify-between p-2 border border-border/50 rounded-lg bg-card">
                 <div className="min-w-0">
-                  <p className="text-sm font-medium truncate">{b.title}</p>
-                  <p className="text-[10px] text-muted-foreground">{b.brain_type ?? "brain"} · {getLocalBrainStatusLabel(b.repo_status)}</p>
+                  <p className="text-sm font-medium truncate">{item.title}</p>
+                  <p className="text-[10px] text-muted-foreground">{item.brain_type ?? "brain"} · {getLocalBrainStatusLabel(item.repo_status)}</p>
                 </div>
-                <Button variant="ghost" size="sm" className="text-xs text-muted-foreground hover:text-destructive shrink-0" onClick={() => void handleUnlinkBrain(b.id)}>
+                <Button variant="ghost" size="sm" className="text-xs text-muted-foreground hover:text-destructive shrink-0" onClick={() => void handleUnlinkBrain(item.id)} disabled={!canEditConnections}>
                   Unlink
                 </Button>
               </div>
@@ -1691,15 +1808,15 @@ function ConnectionsTab({ brain, onUpdated }: { brain: Brain; onUpdated?: () => 
         )}
 
         <div className="flex gap-2">
-          <Select value={linkTarget} onValueChange={setLinkTarget}>
-            <SelectTrigger className="flex-1 h-9 text-sm"><SelectValue placeholder="Select a brain to link…" /></SelectTrigger>
+          <Select value={linkTarget} onValueChange={setLinkTarget} disabled={!canEditConnections || allBrains.length === 0}>
+            <SelectTrigger className="flex-1 h-9 text-sm"><SelectValue placeholder="Select a Brain to link…" /></SelectTrigger>
             <SelectContent>
-              {allBrains.map((b) => (
-                <SelectItem key={b.id} value={b.id}>{b.title}</SelectItem>
+              {allBrains.map((item) => (
+                <SelectItem key={item.id} value={item.id}>{item.title}</SelectItem>
               ))}
             </SelectContent>
           </Select>
-          <Button size="sm" onClick={() => void handleLinkBrain()} disabled={!linkTarget}>Link</Button>
+          <Button size="sm" onClick={() => void handleLinkBrain()} disabled={!canEditConnections || !linkTarget}>Link</Button>
         </div>
       </div>
 
@@ -1716,7 +1833,7 @@ function ConnectionsTab({ brain, onUpdated }: { brain: Brain; onUpdated?: () => 
                   <p className="text-sm font-medium truncate">{ref.label || ref.id}</p>
                   <a href={ref.id} target="_blank" rel="noopener noreferrer" className="text-[10px] text-primary hover:underline truncate block">{ref.id}</a>
                 </div>
-                <Button variant="ghost" size="sm" className="text-xs text-muted-foreground hover:text-destructive shrink-0" onClick={() => void handleRemoveSource(idx)}>
+                <Button variant="ghost" size="sm" className="text-xs text-muted-foreground hover:text-destructive shrink-0" onClick={() => void handleRemoveSource(idx)} disabled={!canEditConnections}>
                   Remove
                 </Button>
               </div>
@@ -1725,26 +1842,26 @@ function ConnectionsTab({ brain, onUpdated }: { brain: Brain; onUpdated?: () => 
         )}
 
         <div className="flex flex-col gap-2">
-          <Input placeholder="https://source-url.com" value={sourceUrl} onChange={(e) => setSourceUrl(e.target.value)} className="h-9 text-sm" />
+          <Input placeholder="https://source-url.com" value={sourceUrl} onChange={(e) => setSourceUrl(e.target.value)} className="h-9 text-sm" disabled={!canEditConnections} />
           <div className="flex gap-2">
-            <Input placeholder="Label (optional)" value={sourceLabel} onChange={(e) => setSourceLabel(e.target.value)} className="flex-1 h-9 text-sm" />
-            <Button size="sm" onClick={() => void handleAddSource()} disabled={!sourceUrl.trim()}>Add</Button>
+            <Input placeholder="Label (optional)" value={sourceLabel} onChange={(e) => setSourceLabel(e.target.value)} className="flex-1 h-9 text-sm" disabled={!canEditConnections} />
+            <Button size="sm" onClick={() => void handleAddSource()} disabled={!canEditConnections || !sourceUrl.trim()}>Add</Button>
           </div>
         </div>
       </div>
 
-      {/* Tag-based related suggestions (read-only, dismissible) */}
+      {/* Tag-based related suggestions are account-local and read-only. */}
       {relatedByTags.length > 0 && (
         <div className="space-y-3">
           <h3 className="font-semibold text-sm flex items-center gap-2"><TagIcon className="w-4 h-4 text-primary" /> Related by Tags</h3>
-          <p className="text-xs text-muted-foreground">Brains sharing tags with this one. Suggestions only — link explicitly above if relevant.</p>
+          <p className="text-xs text-muted-foreground">Your Brains sharing tags with this one. Suggestions only — link explicitly above if relevant.</p>
           <div className="space-y-2">
-            {relatedByTags.map((b) => (
-              <div key={b.id} className="p-2 border border-border/50 rounded-lg bg-muted/20">
-                <p className="text-sm font-medium">{b.title}</p>
+            {relatedByTags.map((item) => (
+              <div key={item.id} className="p-2 border border-border/50 rounded-lg bg-muted/20">
+                <p className="text-sm font-medium">{item.title}</p>
                 <div className="flex flex-wrap gap-1 mt-1">
-                  {(b.tags ?? []).slice(0, 5).map((t) => (
-                    <span key={t} className="text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-primary/10 text-primary">{t}</span>
+                  {(item.tags ?? []).slice(0, 5).map((tag) => (
+                    <span key={tag} className="text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-primary/10 text-primary">{tag}</span>
                   ))}
                 </div>
               </div>
@@ -1753,13 +1870,12 @@ function ConnectionsTab({ brain, onUpdated }: { brain: Brain; onUpdated?: () => 
         </div>
       )}
 
-      {relatedByTags.length === 0 && (!brain.tags || brain.tags.length === 0) && (
+      {canEditConnections && relatedByTags.length === 0 && (!brain.tags || brain.tags.length === 0) && (
         <div className="text-center py-8 text-muted-foreground text-sm">
           <TagIcon className="w-8 h-8 mx-auto mb-2 opacity-30" />
-          Add tags to this brain to see tag-based related suggestions.
+          Add tags to this Brain to see tag-based related suggestions.
         </div>
       )}
     </div>
   );
 }
-

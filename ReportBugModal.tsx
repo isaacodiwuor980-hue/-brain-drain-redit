@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
+import { useTimeout } from "@/hooks/use-timeout";
 import { appendLocalBugReport } from "@/lib/bug-report-storage";
 import {
   Dialog,
@@ -41,6 +42,7 @@ export function ReportBugModal({ trigger, defaultError = "", isOpen: controlledI
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   const { toast } = useToast();
+  const { schedule: scheduleSuccessReset } = useTimeout();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -76,7 +78,7 @@ export function ReportBugModal({ trigger, defaultError = "", isOpen: controlledI
         description: "The report is stored locally. It has not been sent to support.",
       });
 
-      setTimeout(() => {
+      scheduleSuccessReset(() => {
         setIsSuccess(false);
         setDescription("");
         setEmail("");

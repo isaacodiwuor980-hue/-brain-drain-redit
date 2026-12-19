@@ -236,14 +236,17 @@ await testProd("INFRA: HTML no-cache (fresh preview)", async () => {
   return cc.includes("no-cache") || cc.includes("no-store");
 });
 
-await test("INFRA: SW-killer present (CSP-compliant external script)", async () => {
-  // Phase 3: sw.js was deleted (functionally disabled, source of stale-cache
-  // bugs). Replaced by /sw-killer.js — an external same-origin script that
-  // unregisters any stale service worker before the module bundle loads.
-  // External file is required because the strict CSP (`script-src 'self'`)
-  // blocks inline scripts.
+await test("INFRA: scoped legacy SW cleanup (no origin-wide cache purge)", async () => {
+  // Only the known legacy /sw.js registration is removed. Cache Storage is
+  // origin-wide, so cleanup must never delete entries owned by other apps.
   const sw = await (await fetch(`${BASE}/sw-killer.js`)).text();
-  return sw.includes("serviceWorker") && sw.includes("unregister");
+  return (
+    sw.includes("/sw.js") &&
+    sw.includes("unregister") &&
+    sw.includes("swcleanup=2") &&
+    !sw.includes("caches.delete") &&
+    !sw.includes("caches.keys")
+  );
 });
 
 await test("PERF: feed never browser-cached (stale-cache regression guard)", async () => {

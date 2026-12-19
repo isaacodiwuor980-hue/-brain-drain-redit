@@ -1722,9 +1722,11 @@ export const idb = {
     if (!ownerId) throw new Error("An active account owner is required.");
     const db = await openDB();
     const ownerStores = [
-      "brains", "nodes", "posts", "stories", "comments", "conversations",
+      "brains", "nodes", "branches", "posts", "stories", "comments", "conversations",
       "messages", "notifications", "communities", "checkins", "missions",
-      "milestones", "habits", "xp_events", "reputation",
+      "milestones", "habits", "xp_events", "reputation", "skills",
+      "realtime_sessions", "library_entries", "boards", "pins", "pathways",
+      "daily_challenges", "user_challenge_attempts",
     ].filter((name) => db.objectStoreNames.contains(name));
     if (ownerStores.length === 0) return {};
     return new Promise((resolve, reject) => {
@@ -1764,14 +1766,20 @@ export const idb = {
             let removed = 0;
             for (const record of records) {
               const isOwned =
-                storeName === "nodes"
+                storeName === "nodes" || storeName === "branches"
                   ? ownedBrainIds.has(String(record.brain_id)) &&
                     (record.localOwnerId === undefined || record.localOwnerId === ownerId)
-                  : storeName === "habits"
+                  : storeName === "habits" || storeName === "pathways"
                     ? record.authorId === ownerId
-                    : storeName === "stories"
+                    : storeName === "stories" || storeName === "user_challenge_attempts"
                       ? record.userId === ownerId
-                      : record.localOwnerId === ownerId;
+                      : storeName === "realtime_sessions"
+                        ? record.hostUserId === ownerId
+                        : storeName === "library_entries"
+                          ? record.curatedBy === ownerId
+                          : storeName === "boards" || storeName === "pins"
+                            ? record.ownerId === ownerId
+                            : record.localOwnerId === ownerId;
               if (!isOwned || record.id === undefined) continue;
               store.delete(record.id as IDBValidKey);
               removed += 1;

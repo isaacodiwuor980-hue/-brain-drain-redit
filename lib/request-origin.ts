@@ -33,12 +33,20 @@ export function isValidRequestHost(host: string | undefined): boolean {
 /**
  * Build an absolute origin from a request. Returns `fallback` for any Host
  * that is not a plain hostname (quotes, slashes, spaces, control chars, …).
+ *
+ * When `canonical` is set (operator-configured, e.g. CANONICAL_ORIGIN), it
+ * wins outright: a syntactically valid but attacker-chosen Host must never
+ * reach canonical/sitemap/SEO output (host-header poisoning). The request
+ * origin is only used where no canonical is configured (dev, previews).
  */
 export function safeRequestOrigin(
   protocol: string | undefined,
   host: string | undefined,
   fallback = "",
+  canonical = "",
 ): string {
+  const trimmedCanonical = canonical.replace(/\/+$/, "");
+  if (trimmedCanonical) return trimmedCanonical;
   if (!isValidRequestHost(host)) return fallback;
   const scheme = protocol === "https" ? "https" : "http";
   return `${scheme}://${host}`;

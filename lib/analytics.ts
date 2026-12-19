@@ -1,21 +1,6 @@
 import { idb } from "./db";
 import { env } from "./env";
-import { LOCAL_ANALYTICS_CHANGE, getLocalAnalyticsControl, getVisibleAnalyticsEvents, recordLocalAnalytics } from "./local-analytics-control";
-
-// Global QueryClient reference — set by the React layer on app mount via
-// setQueryClientRef(). This lets trackEvent() (a plain function, not a
-// hook) invalidate the ["analytics_events"] query after each write so
-// the feed stays fresh without the old 30s polling refetch.
-type AnalyticsQueryClient = {
-  invalidateQueries: (args: { queryKey: string[] }) => unknown;
-  cancelQueries?: (args: { queryKey: string[] }) => unknown;
-  setQueryData?: (key: string[], value: AnalyticsEvent[]) => unknown;
-};
-let queryClientRef: AnalyticsQueryClient | null = null;
-
-export function setQueryClientRef(qc: AnalyticsQueryClient | null) {
-  queryClientRef = qc;
-}
+import { LOCAL_ANALYTICS_CHANGE, getLocalAnalyticsControl, recordLocalAnalytics } from "./local-analytics-control";
 
 export type AnalyticsEventType =
   | "session_start"
@@ -81,10 +66,6 @@ function onPrivacyChange() {
   activeRequest?.abort();
   if (flushTimer !== null && typeof window !== "undefined") window.clearTimeout(flushTimer);
   flushTimer = null;
-  // Remove cached signals immediately, then re-read under the new preference.
-  void queryClientRef?.cancelQueries?.({ queryKey: ["analytics_events"] });
-  queryClientRef?.setQueryData?.(["analytics_events"], []);
-  void queryClientRef?.invalidateQueries({ queryKey: ["analytics_events"] });
 }
 if (typeof window !== "undefined") {
   window.addEventListener(LOCAL_ANALYTICS_CHANGE, onPrivacyChange);
@@ -152,7 +133,7 @@ function sanitizePayloadForBackend(payload?: Record<string, unknown>) {
   for (const [key, value] of Object.entries(payload)) {
     const lowerKey = key.toLowerCase();
     // Browser query strings and referrers can contain search terms, tokens or
-    // personal data. They remain local for legacy recommendations but are not
+    // personal data. They remain in local browser history but are not
     // included in the outbound activity payload.
     if (lowerKey === "query") {
       if (typeof value === "string") sanitized.queryLength = value.length;
@@ -280,30 +261,16 @@ export async function trackEvent(type: AnalyticsEventType, payload?: Record<stri
 
   // PERF: prune old events on every write to prevent unbounded growth.
   // Without this, the analytics_events store grows forever and
-  // getAnalyticsEvents() + buildTopicScores() become O(n) on every feed
-  // recompute. We keep the most recent 500 events (covers ~1 week of
-  // active use) and delete the rest. The prune is fire-and-forget — it
+  // local analytics history can grow without bound. We keep the most recent 500
+  // events and delete the rest. The prune is fire-and-forget — it
   // runs asynchronously and never blocks the calling action.
   void pruneOldEvents();
 
-  // Invalidate the React Query cache so the feed picks up the new event
-  // without needing the old 30s polling refetch. This is debounced by
-  // TanStack's built-in batching — multiple trackEvent calls in the same
-  // tick collapse into one refetch.
-  if (queryClientRef) {
-    try {
-      queryClientRef.invalidateQueries({ queryKey: ["analytics_events"] });
-    } catch {
-      // best-effort
-    }
-  }
 }
 
 /**
  * Max analytics events to keep in IDB. Older events are pruned on every
- * write. 500 is enough for ~1 week of active use (the feed ranking only
- * needs recent signals); older events have decayed to near-zero weight
- * anyway via the ageDecay() function in recommendations.ts.
+ * write. 500 is enough for ~1 week of active use (local storage growth bounded; no feed ranker consumes this history.
  */
 export const MAX_ANALYTICS_EVENTS = 500;
 
@@ -323,20 +290,4 @@ export async function pruneOldEvents(): Promise<void> {
   } catch {
     // Pruning is best-effort — never break the product experience.
   }
-}
-
-/**
- * Returns recent analytics events, capped to the last MAX_ANALYTICS_EVENTS
- * by createdAt. This is the performance-safe replacement for the old
- * getAnalyticsEvents() which loaded ALL events (including ancient ones
- * that had decayed to near-zero weight but still cost O(n) to iterate).
- */
-export async function getAnalyticsEvents(): Promise<AnalyticsEvent[]> {
-  let all: AnalyticsEvent[];
-  try { all = await getVisibleAnalyticsEvents<AnalyticsEvent>(); } catch { return []; }
-  // Sort newest-first and cap — this bounds the work buildTopicScores
-  // has to do, regardless of how many events accumulated before the
-  // prune ran.
-  all.sort((a, b) => b.createdAt - a.createdAt);
-  return all.slice(0, MAX_ANALYTICS_EVENTS);
 }

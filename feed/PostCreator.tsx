@@ -40,6 +40,7 @@ import {
   FileText,
 } from "lucide-react";
 import { BrainData, Post, PostEvent, PostType, NoteAttachment } from "@/lib/types";
+import { describePostPublicationOutcome, getPostSubmissionIdentity, type PostPublicationNotice, type PostPublicationOutcome, type PostSubmissionIdentity } from "@/lib/post-publication";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { idb } from "@/lib/db";
 import { useToast } from "@/hooks/use-toast";
@@ -104,7 +105,7 @@ export interface QuestionTarget {
 interface PostCreatorProps {
   isOpen: boolean;
   onClose: () => void;
-  onPostCreated: (post: Post) => Promise<void>;
+  onPostCreated: (post: Post) => Promise<PostPublicationOutcome>;
   communities?: CommunityOption[];
   postType?: PostType;
   existingQuestions?: QuestionTarget[];
@@ -188,6 +189,11 @@ export function PostCreator({
   const [isPublishing, setIsPublishing] = useState(false);
   // E3: resume banner for the local-only draft (labelled local in the UI).
   const [localDraft, setLocalDraft] = useState<StoredComposerDraft | null>(null);
+  const submissionIdentityRef = useRef<PostSubmissionIdentity | null>(null);
+  const [publicationNotice, setPublicationNotice] = useState<PostPublicationNotice | null>(null);
+  // The last submitted version is persisted locally for every non-published
+  // outcome. Closing must preserve that copy and warn only about later edits.
+  const [hasDeviceSavedDraft, setHasDeviceSavedDraft] = useState(false);
   const [postTitle, setPostTitle] = useState("");
   const [postTags, setPostTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState("");
@@ -362,6 +368,9 @@ export function PostCreator({
   }, [allAvailableQuestions, questionSearchQuery, filterCommunity]);
 
   const reset = () => {
+    submissionIdentityRef.current = null;
+    setPublicationNotice(null);
+    setHasDeviceSavedDraft(false);
     setContent("");
     setPostTitle("");
     setPostTags([]);
@@ -395,12 +404,14 @@ export function PostCreator({
     });
     const textDraftKept = hasUnsavedContent && draftHasTextContent(draftFields);
     const attachmentsAtRisk = mediaUrls.length > 0 || noteAttachments.length > 0;
-    const closeMessage = textDraftKept
-      ? attachmentsAtRisk
-        ? "Your text draft is saved locally on this device. Attachments are not kept in the local draft and will be lost. Close anyway?"
-        : "Your draft is saved locally on this device and can be resumed next time you open the composer. Close anyway?"
-      : "Discard this unsaved post? Attachments are not kept in the local draft and will be lost.";
-    if (hasUnsavedContent && !isPublishing && !window.confirm(closeMessage)) return;
+    const closeWarning = hasDeviceSavedDraft
+      ? "Your last submitted version is saved on this device. Closing keeps that saved version and discards any later edits. Continue?"
+      : textDraftKept
+        ? attachmentsAtRisk
+          ? "Your text draft is saved locally on this device. Attachments are not kept in the local draft and will be lost. Close anyway?"
+          : "Your draft is saved locally on this device and can be resumed next time you open the composer. Close anyway?"
+        : "Discard this unsaved post? Attachments are not kept in the local draft and will be lost.";
+    if (hasUnsavedContent && !isPublishing && !window.confirm(closeWarning)) return;
     setIsWizardOpen(false);
     setIsPublishing(false); // reset the submit guard for the next open
     reset();
@@ -462,14 +473,34 @@ export function PostCreator({
     if (!window.confirm(`Audience: ${audienceLabel}. New posts remain pending moderation until approved. Continue?`)) return;
     setIsPublishing(true);
     try {
-      await onPostCreated(post);
+      // Retries of an unchanged draft reuse the same idempotency key. If
+      // the first response was lost after a server commit, an exact retry
+      // cannot create a second post.
+      const submissionIdentity = getPostSubmissionIdentity(post, submissionIdentityRef.current);
+      submissionIdentityRef.current = submissionIdentity;
+      const outcome = await onPostCreated({ ...post, id: submissionIdentity.id });
+      const notice = describePostPublicationOutcome(outcome);
+      setPublicationNotice(notice);
+      toast({ ...notice });
+
+      // Every returned non-published outcome has a durable device-local copy.
+      // Keep the editor open for review, but let Close explain that the last
+      // submitted version remains saved instead of calling it unsaved.
+      if (outcome.status !== "published") {
+        setHasDeviceSavedDraft(true);
+        return;
+      }
+
+      submissionIdentityRef.current = null;
+      setPublicationNotice(null);
+      // E3: the local composer draft is cleared only once the post is live.
       clearComposerDraft();
       setIsWizardOpen(false);
       reset();
       onClose();
-      toast({ title: "Saved on this device", description: "Publishing status may need review. Do not repost until it is confirmed." });
     } catch {
-      toast({ title: "Could not save", description: "Keep this editor open and try again; storage may be unavailable.", variant: "destructive" });
+      // Keep the editor open on local-storage or unexpected mutation errors.
+      toast({ title: "Could not save", description: "Keep this editor open and try again; local storage may be unavailable.", variant: "destructive" });
     } finally {
       setIsPublishing(false);
     }
@@ -836,6 +867,17 @@ export function PostCreator({
               </SelectContent>
             </Select>
           </div>
+          )}
+
+          {publicationNotice && (
+            <div
+              role="status"
+              aria-live="polite"
+              className={`mx-6 mt-3 rounded-xl border px-4 py-3 text-sm ${publicationNotice.variant === "destructive" ? "border-destructive/40 bg-destructive/5 text-foreground" : "border-primary/30 bg-primary/5 text-foreground"}`}
+            >
+              <p className="font-semibold">{publicationNotice.title}</p>
+              <p className="mt-1 text-muted-foreground">{publicationNotice.description}</p>
+            </div>
           )}
 
           {/* Main Scrollable Body */}

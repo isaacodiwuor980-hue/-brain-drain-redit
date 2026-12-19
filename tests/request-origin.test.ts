@@ -25,4 +25,20 @@ describe("request-derived origin hardening (Host-header injection)", () => {
     expect(safeRequestOrigin("https", "good.com")).toBe("https://good.com");
     expect(safeRequestOrigin("http", "localhost:3000")).toBe("http://localhost:3000");
   });
+
+  it("prefers the operator-configured canonical origin over ANY request Host", () => {
+    // A syntactically valid but attacker-chosen Host must never reach
+    // canonical/sitemap/SEO output (host-header poisoning).
+    expect(
+      safeRequestOrigin("https", "evil.com", "", "https://mindspool.app/"),
+    ).toBe("https://mindspool.app");
+    expect(
+      safeRequestOrigin("https", "mindspool.app", "", "https://mindspool.app"),
+    ).toBe("https://mindspool.app");
+    // Without a canonical, the validated request origin is the fallback.
+    expect(safeRequestOrigin("https", "evil.com")).toBe("https://evil.com");
+    expect(safeRequestOrigin("https", 'x.com"><x', "", "https://mindspool.app")).toBe(
+      "https://mindspool.app",
+    );
+  });
 });

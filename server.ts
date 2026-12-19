@@ -12,11 +12,18 @@ import { buildCsp, buildCspReportOnly, createCspNonce, injectStyleNonces } from 
 import { isPrivateBuildArtifact } from "./lib/static-artifact-policy";
 import { isMissingAssetRequest } from "./lib/static-fallback-policy";
 import { safeRequestOrigin } from "./lib/request-origin";
+
+// Operator-configured canonical origin (OWASP host-header hardening). When set
+// (production), it wins over the request Host for all canonical/SEO output.
+const CANONICAL_ORIGIN = (process.env.CANONICAL_ORIGIN ?? "").replace(/\/+$/, "");
 import { initSentry, captureException, sentryRequestHandler, sentryErrorHandler } from "./api-server/src/lib/sentry";
+import { warnIfRateLimitStoreMissing } from "./api-server/src/lib/rate-limit";
 
 async function startServer() {
   // Phase 8 — Sentry error tracking (no-op when SENTRY_DSN is unset).
   initSentry();
+  // Warn once when production has no shared rate-limit store; requests remain fail-closed.
+  warnIfRateLimitStoreMissing();
 
   const app = express();
   // Keep Express IP and secure-request interpretation tied to configured
@@ -129,7 +136,7 @@ async function startServer() {
   app.get("/sitemap.xml", (_req, res) => {
     // Host-header hardening (deep-debug 2026-12-18): never interpolate a raw
     // Host into XML — poisoned hosts fall back to empty origin.
-    const origin = safeRequestOrigin(_req.protocol, _req.get("host"));
+    const origin = safeRequestOrigin(_req.protocol, _req.get("host"), "", CANONICAL_ORIGIN);
     const now = new Date().toISOString().slice(0, 10);
     const urls = [
       { loc: "/", priority: "1.0", changefreq: "hourly", lastmod: now },
@@ -148,12 +155,12 @@ ${urls.map((u) => `  <url>\n    <loc>${origin}${u.loc}</loc>\n    <lastmod>${u.l
     // verify/provenance API routers were removed entirely in Phase 3, not
     // merely stubbed). Advertising them in llms.txt pointed LLMs/crawlers
     // at 404s. Only list real pages.
-    const origin = safeRequestOrigin(_req.protocol, _req.get("host"));
+    const origin = safeRequestOrigin(_req.protocol, _req.get("host"), "", CANONICAL_ORIGIN);
     res.type("text/plain").send(`# MindSpool\n\n> A social intelligence network for sharing ideas, asking questions, and building practical knowledge together.\n\n## Crawlable pages\n- ${origin}/\n- ${origin}/data-quality\n`);
   });
 
   app.get("/data-quality", (_req, res) => {
-    const origin = safeRequestOrigin(_req.protocol, _req.get("host"));
+    const origin = safeRequestOrigin(_req.protocol, _req.get("host"), "", CANONICAL_ORIGIN);
     res.type("html").send(renderDataQualityPage({ origin }));
   });
 
