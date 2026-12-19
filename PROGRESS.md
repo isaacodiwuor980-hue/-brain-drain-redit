@@ -26,6 +26,12 @@ The primary schema is missing these relations required by the current shared-fee
 
 The primary also lacks `posts.visibility`, `posts.community_id`, `reactions.tier`, `reactions.reaction_tier_source` and `community_members.membership_status`. Staging has these objects and columns. No migration was applied during this revalidation.
 
+The follow graph has a separate contract mismatch:
+- Primary has both `follows` (UUID `follower_id`/`following_id`, with count/notification triggers) and `user_follows` (TEXT `follower_id`/`followee_id`). Both contain 0 rows. The `set_user_follow_v1(uuid,uuid,boolean)` RPC is absent.
+- Staging has UUID `user_follows` (`follower_id`/`following_id`), no `follows` table, and the `set_user_follow_v1` RPC. Its `user_follows` table has no counter-sync trigger.
+- Current source is split: `discover.ts` uses `user_follows` and `set_user_follow_v1`; the feed/following-v2 path uses `follows`. Both graphs are empty, but that does not establish which historical graph is authoritative.
+- PR #137 adds a source-only counter-sync migration for the UUID-native `user_follows` contract. It deliberately fails closed on the primary TEXT/`followee_id` schema. It has not been applied to staging or primary. Do not map, rename, cast or merge graph rows without an approved canonical-graph decision.
+
 Security posture observed in both projects:
 - 27 server feature flags; 0 enabled.
 - 0 public tables without RLS.
