@@ -23,7 +23,7 @@
  * Backed by IndexedDB 'skills' store (local cache) + Supabase
  * 'public.skills' table (published skills only).
  */
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { idb } from "@/lib/db";
 import { env } from "@/lib/env";
@@ -92,7 +92,9 @@ export function useSkills() {
   const { user } = useAuth();
   const ownerId = user?.uid ?? user?.id ?? null;
   const ownerIdRef = useRef(ownerId);
-  ownerIdRef.current = ownerId;
+  useEffect(() => {
+    ownerIdRef.current = ownerId;
+  }, [ownerId]);
   const queryKey = ["skills", ownerId ?? "signed-out"];
   const { toast } = useToast();
 
