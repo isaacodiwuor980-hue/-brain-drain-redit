@@ -41,38 +41,90 @@ function tieKey(id: string, seed: number): number {
  * pagination, safety checks, exposure tracking and kill switches are absent.
  * A bad/throwing model is discarded for the entire result; bad rules fail closed.
  */
-export function buildOfflineFeed(candidates: readonly FeedCandidate[], options: OfflineFeedOptions): FeedCandidate[] {
+export function buildOfflineFeed(
+  candidates: readonly FeedCandidate[],
+  options: OfflineFeedOptions,
+): FeedCandidate[] {
   const { seed, rules, model } = options;
   const modelWeight = options.modelWeight ?? 0;
-  if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff || !Number.isFinite(modelWeight) || modelWeight < 0 || modelWeight > 1 || typeof rules !== "function") throw new RangeError("Invalid feed configuration");
+  if (
+    !Number.isInteger(seed) ||
+    seed < 0 ||
+    seed > 0xffffffff ||
+    !Number.isFinite(modelWeight) ||
+    modelWeight < 0 ||
+    modelWeight > 1 ||
+    typeof rules !== "function"
+  )
+    throw new RangeError("Invalid feed configuration");
   const ids = new Set<string>();
   for (const candidate of candidates) {
-    if (!candidate || typeof candidate.id !== "string" || !candidate.id || ids.has(candidate.id) || typeof candidate.topic !== "string" || !candidate.topic || typeof candidate.author !== "string" || !candidate.author || typeof candidate.source !== "string" || !candidate.source || !candidate.signals) throw new RangeError("Invalid feed candidate");
-    normalized(candidate.signals.quality); normalized(candidate.signals.relevance);
+    if (
+      !candidate ||
+      typeof candidate.id !== "string" ||
+      !candidate.id ||
+      ids.has(candidate.id) ||
+      typeof candidate.topic !== "string" ||
+      !candidate.topic ||
+      typeof candidate.author !== "string" ||
+      !candidate.author ||
+      typeof candidate.source !== "string" ||
+      !candidate.source ||
+      !candidate.signals
+    )
+      throw new RangeError("Invalid feed candidate");
+    normalized(candidate.signals.quality);
+    normalized(candidate.signals.relevance);
     ids.add(candidate.id);
   }
   // Canonicalize evaluation order to avoid input-order-dependent accumulation.
-  const canonical = [...candidates].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const canonical = [...candidates].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   // Do not hand plugins references to the caller's objects. Freeze a minimal
   // snapshot so a failed scorer cannot corrupt inputs or a later fallback.
-  const inputs: FeedCandidate[] = canonical.map(candidate => Object.freeze({
-    id: candidate.id, topic: candidate.topic, author: candidate.author, source: candidate.source,
-    signals: Object.freeze({ quality: candidate.signals.quality, relevance: candidate.signals.relevance }),
-  }));
-  const ruleScores = inputs.map(candidate => normalized(rules(candidate)));
+  const inputs: FeedCandidate[] = canonical.map((candidate) =>
+    Object.freeze({
+      id: candidate.id,
+      topic: candidate.topic,
+      author: candidate.author,
+      source: candidate.source,
+      signals: Object.freeze({
+        quality: candidate.signals.quality,
+        relevance: candidate.signals.relevance,
+      }),
+    }),
+  );
+  const ruleScores = inputs.map((candidate) => normalized(rules(candidate)));
   let modelScores: number[] | undefined;
   if (model && modelWeight > 0) {
-    try { modelScores = inputs.map(candidate => normalized(model(candidate))); }
-    catch { modelScores = undefined; }
+    try {
+      modelScores = inputs.map((candidate) => normalized(model(candidate)));
+    } catch {
+      modelScores = undefined;
+    }
   }
-  return canonical.map((candidate, i) => ({
-    candidate,
-    score: modelScores ? (1 - modelWeight) * ruleScores[i] + modelWeight * modelScores[i] : ruleScores[i],
-    tie: tieKey(candidate.id, seed),
-  })).sort((a, b) => b.score - a.score || a.tie - b.tie || (a.candidate.id < b.candidate.id ? -1 : a.candidate.id > b.candidate.id ? 1 : 0)).map(row => row.candidate);
+  return canonical
+    .map((candidate, i) => ({
+      candidate,
+      score: modelScores
+        ? (1 - modelWeight) * ruleScores[i] + modelWeight * modelScores[i]
+        : ruleScores[i],
+      tie: tieKey(candidate.id, seed),
+    }))
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        a.tie - b.tie ||
+        (a.candidate.id < b.candidate.id ? -1 : a.candidate.id > b.candidate.id ? 1 : 0),
+    )
+    .map((row) => row.candidate);
 }
 
-export type DiversityCaps = Readonly<{ windowSize: number; author: number; topic: number; source: number }>;
+export type DiversityCaps = Readonly<{
+  windowSize: number;
+  author: number;
+  topic: number;
+  source: number;
+}>;
 
 /**
  * Optional offline reordering of an already ranked list using soft rolling
@@ -82,25 +134,71 @@ export type DiversityCaps = Readonly<{ windowSize: number; author: number; topic
  * eligibility enforcement, pagination or live integration is provided.
  * Complexity is quadratic in candidates and proportional to window size.
  */
-export function diversifyOffline(ranked: readonly FeedCandidate[], caps: DiversityCaps): FeedCandidate[] {
-  if (!Number.isSafeInteger(caps.windowSize) || caps.windowSize < 1 || [caps.author, caps.topic, caps.source].some(n => !Number.isSafeInteger(n) || n < 1 || n > caps.windowSize)) throw new RangeError("Invalid diversity caps");
+export function diversifyOffline(
+  ranked: readonly FeedCandidate[],
+  caps: DiversityCaps,
+): FeedCandidate[] {
+  if (
+    !Number.isSafeInteger(caps.windowSize) ||
+    caps.windowSize < 1 ||
+    [caps.author, caps.topic, caps.source].some(
+      (n) => !Number.isSafeInteger(n) || n < 1 || n > caps.windowSize,
+    )
+  )
+    throw new RangeError("Invalid diversity caps");
   const ids = new Set<string>();
   for (const candidate of ranked) {
-    if (!candidate || typeof candidate.id !== "string" || !candidate.id || ids.has(candidate.id) || typeof candidate.author !== "string" || !candidate.author || typeof candidate.topic !== "string" || !candidate.topic || typeof candidate.source !== "string" || !candidate.source) throw new RangeError("Invalid feed candidate");
+    if (
+      !candidate ||
+      typeof candidate.id !== "string" ||
+      !candidate.id ||
+      ids.has(candidate.id) ||
+      typeof candidate.author !== "string" ||
+      !candidate.author ||
+      typeof candidate.topic !== "string" ||
+      !candidate.topic ||
+      typeof candidate.source !== "string" ||
+      !candidate.source
+    )
+      throw new RangeError("Invalid feed candidate");
     ids.add(candidate.id);
   }
   const remaining = [...ranked];
   const result: FeedCandidate[] = [];
+  const authorCounts = new Map<string, number>();
+  const topicCounts = new Map<string, number>();
+  const sourceCounts = new Map<string, number>();
+  const adjustCount = (counts: Map<string, number>, key: string, delta: number) => {
+    const next = (counts.get(key) ?? 0) + delta;
+    if (next === 0) counts.delete(key);
+    else counts.set(key, next);
+  };
+
   while (remaining.length) {
-    const recent = result.slice(-Math.min(result.length, caps.windowSize - 1));
-    // slice(-0) returns the entire list, so explicitly handle a one-item window.
-    if (caps.windowSize === 1) recent.length = 0;
-    const eligible = remaining.findIndex(candidate =>
-      recent.filter(c => c.author === candidate.author).length < caps.author &&
-      recent.filter(c => c.topic === candidate.topic).length < caps.topic &&
-      recent.filter(c => c.source === candidate.source).length < caps.source,
+    // Counts mirror the last windowSize - 1 selected items. This preserves the
+    // original rolling-cap semantics without rescanning the window for every
+    // remaining candidate (important for large offline evaluation batches).
+    const eligible = remaining.findIndex(
+      (candidate) =>
+        (authorCounts.get(candidate.author) ?? 0) < caps.author &&
+        (topicCounts.get(candidate.topic) ?? 0) < caps.topic &&
+        (sourceCounts.get(candidate.source) ?? 0) < caps.source,
     );
-    result.push(remaining.splice(eligible < 0 ? 0 : eligible, 1)[0]);
+    const selected = remaining.splice(eligible < 0 ? 0 : eligible, 1)[0];
+    result.push(selected);
+    adjustCount(authorCounts, selected.author, 1);
+    adjustCount(topicCounts, selected.topic, 1);
+    adjustCount(sourceCounts, selected.source, 1);
+
+    // After adding the windowSize-th item, the oldest item falls outside the
+    // next item's look-back window. For windowSize=1 this removes the selected
+    // item immediately, leaving no prior-item constraints for the next pick.
+    if (result.length >= caps.windowSize) {
+      const expired = result[result.length - caps.windowSize];
+      adjustCount(authorCounts, expired.author, -1);
+      adjustCount(topicCounts, expired.topic, -1);
+      adjustCount(sourceCounts, expired.source, -1);
+    }
   }
   return result;
 }
