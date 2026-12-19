@@ -1,4 +1,4 @@
-> **Historical design snapshot (December 2026).** Current implementation and release status are recorded in `PROGRESS.md` and `docs/PRIMARY_STAGING_RELEASE_GAP_2026-12-13.md`. Live TSRG, shared feed and Brain collaboration remain release-gated. This document is not deployment approval or authorization to apply a proposal migration.
+> **Historical design snapshot (December 2026).** Current implementation and release status are recorded in `PROGRESS.md`, `docs/TSRG_PARALLEL_QA_AUDIT_2026-12-16.md` and the dated `FEED_GAP_ANALYSIS_2026-12-19.md` snapshot. Live TSRG, shared feed and Brain collaboration remain release-gated. This document is not deployment approval or authorization to apply a proposal migration.
 
 # TSRG feed gap analysis
 
