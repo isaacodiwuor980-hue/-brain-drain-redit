@@ -33,12 +33,14 @@ import {
   Network,
   Award,
   Loader2,
+  X,
 } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { CreateCircleDialog } from "@/components/community/CreateCircleDialog";
 import { CircleRootAdmin } from "@/components/community/CircleRootAdmin";
+import { CircleOverflowMenu } from "@/components/community/CircleOverflowMenu";
 import { PostCard } from "@/components/feed/PostCard";
 
 function useCheckins() {
@@ -262,7 +264,11 @@ export function CommunityPage() {
   // on Rooms created before the charter field existed. Local-only state.
   const [missionNudgeDismissed, setMissionNudgeDismissed] = useState(false);
 
-  const [selectedCommunity, setSelectedCommunity] = useState<string | null>(null);
+  // A copied Circle link is `/community?circle=<id>`; opening it selects that
+  // Circle straight away instead of dropping the reader on the list.
+  const [selectedCommunity, setSelectedCommunity] = useState<string | null>(() =>
+    routeParams.get("circle"),
+  );
   const [checkinMessage, setCheckinMessage] = useState("");
   const [moodScore, setMoodScore] = useState<number>(0);
   // Phase 7: Library entry composer state (curators/stewards promote Deposits).
@@ -357,6 +363,44 @@ export function CommunityPage() {
   ).length;
 
   const activeComm = communities.find((c) => c.id === selectedCommunity);
+
+  /** Copied links land on `/community?circle=<id>`, which this page re-opens. */
+  const circleLink = (circleId: string) =>
+    typeof window === "undefined"
+      ? `/community?circle=${encodeURIComponent(circleId)}`
+      : `${window.location.origin}/community?circle=${encodeURIComponent(circleId)}`;
+
+  const copyCircleLink = async (community: { id: string; name: string }) => {
+    const url = circleLink(community.id);
+    try {
+      await navigator.clipboard.writeText(url);
+      toast({ title: "Link copied", description: `Open ${community.name} with this address.` });
+    } catch {
+      toast({
+        title: "Couldn't copy the link",
+        description: url,
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleLeaveCircle = (community: { id: string; name: string }) => {
+    void leaveCommunity(community.id)
+      .then(() => {
+        setSelectedCommunity(null);
+        toast({
+          title: "Left Circle",
+          description: `You left ${community.name}. Your posts are preserved.`,
+        });
+      })
+      .catch((e) =>
+        toast({
+          title: "Couldn't leave",
+          description: e instanceof Error ? e.message : "Try again.",
+          variant: "destructive",
+        }),
+      );
+  };
   // Phase 7: this Room's curated Library entries (versioned synthesis).
   const { entries: libraryEntries, addLibraryEntry } = useRoomLibrary(activeComm?.id);
   const commCheckins = checkins
@@ -494,34 +538,62 @@ export function CommunityPage() {
               return (
                 <Card
                   key={community.id}
-                  className="hover:border-primary/50 transition-colors cursor-pointer group flex flex-col h-full"
+                  className="hover:border-primary/50 transition-colors cursor-pointer group flex flex-col h-full overflow-hidden"
                   onClick={() => {
                     setSelectedCommunity(community.id);
                     setCheckinMessage("");
                     setMoodScore(0);
                   }}
                 >
-                  <CardHeader>
-                    <div className="flex items-start justify-between mb-2">
-                      <div className="p-2 bg-primary/10 text-primary rounded-[16px] group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
-                        {getIcon(community.icon)}
-                      </div>
-                      {community.active && (
-                        <Badge
-                          variant="secondary"
-                          className="flex items-center gap-1 bg-green-500/10 text-green-500 hover:bg-green-500/20"
-                        >
-                          <Activity className="w-3 h-3" /> Active
-                        </Badge>
+                  {/* Group-card grammar: cover strip, overlapping Circle avatar, name,
+                      then privacy · member count · your membership state. */}
+                  <div
+                    className="relative h-20 w-full bg-gradient-to-r from-primary/25 via-primary/10 to-transparent bg-cover bg-center"
+                    style={
+                      community.coverImage || community.image
+                        ? { backgroundImage: `url(${community.coverImage ?? community.image})` }
+                        : undefined
+                    }
+                    aria-hidden="true"
+                  >
+                    {community.active && (
+                      <Badge
+                        variant="secondary"
+                        className="absolute right-2 top-2 flex items-center gap-1 bg-green-500/10 text-green-500 hover:bg-green-500/20"
+                      >
+                        <Activity className="w-3 h-3" /> Active
+                      </Badge>
+                    )}
+                    <div className="absolute -bottom-5 left-4 flex h-12 w-12 items-center justify-center rounded-full border-4 border-card bg-card text-primary shadow-sm">
+                      {getIcon(community.icon)}
+                    </div>
+                  </div>
+                  <CardHeader className="pt-7">
+                    <CardTitle className="text-lg">{community.name}</CardTitle>
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                      <span>
+                        {community.privacy === "restricted"
+                          ? "Approval required"
+                          : community.privacy === "private"
+                            ? "Invite-only"
+                            : "Public Circle"}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>{community.memberCount.toLocaleString()} members</span>
+                      {community.joinStatus === "member" && (
+                        <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600">
+                          Joined
+                        </span>
+                      )}
+                      {community.joinStatus === "pending" && (
+                        <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-600">
+                          Pending
+                        </span>
                       )}
                     </div>
-                    <CardTitle>{community.name}</CardTitle>
-                    {/* Phase 2: show the Room mission as the subtitle when
-                        set; old circles fall back to description. */}
                     <CardDescription className="line-clamp-2">
                       {community.charter?.mission || community.description}
                     </CardDescription>
-                    {/* A: Show relevant tags on the card */}
                     {community.tags && community.tags.length > 0 && (
                       <div className="flex flex-wrap gap-1 mt-2">
                         {community.tags.slice(0, 4).map((tag) => (
@@ -624,39 +696,32 @@ export function CommunityPage() {
           {communities.some((c) => c.joinStatus === "member") && (
             <div className="mt-8">
               <h3 className="text-lg font-bold mb-3">Your Circles</h3>
+              {/* One pill per Circle: the name opens it, a separate labelled
+                  button leaves it. Nested buttons were invalid markup before. */}
               <div className="flex gap-2 flex-wrap">
                 {communities
                   .filter((c) => c.joinStatus === "member")
                   .map((c) => (
-                    <Button
+                    <div
                       key={c.id}
-                      variant="outline"
-                      size="sm"
-                      className="rounded-full gap-2"
-                      onClick={() => {
-                        setSelectedCommunity(c.id);
-                      }}
+                      className="flex items-center gap-1 rounded-full border bg-background py-1 pl-3 pr-1"
                     >
-                      {c.name}
-                      <span
-                        role="button"
-                        tabIndex={0}
-                        className="text-xs text-muted-foreground hover:text-destructive ml-1"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void leaveCommunity(c.id);
-                          toast({ title: "Left Circle", description: `You left ${c.name}` });
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            e.stopPropagation();
-                            void leaveCommunity(c.id);
-                          }
-                        }}
+                      <button
+                        type="button"
+                        className="text-sm font-medium"
+                        onClick={() => setSelectedCommunity(c.id)}
                       >
-                        ✕
-                      </span>
-                    </Button>
+                        {c.name}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Leave ${c.name}`}
+                        className="rounded-full p-1 text-muted-foreground hover:text-destructive"
+                        onClick={() => handleLeaveCircle(c)}
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
                   ))}
               </div>
             </div>
@@ -700,10 +765,7 @@ export function CommunityPage() {
       </Tabs>
 
       {/* Community Detail Sidebar */}
-      <Sheet
-        open={!!selectedCommunity}
-        onOpenChange={(open) => !open && setSelectedCommunity(null)}
-      >
+      <Sheet open={!!activeComm} onOpenChange={(open) => !open && setSelectedCommunity(null)}>
         <SheetContent className="sm:max-w-md w-full overflow-y-auto">
           {activeComm && (
             <>
@@ -791,6 +853,29 @@ export function CommunityPage() {
               </SheetHeader>
 
               <div className="space-y-6">
+                <CircleOverflowMenu
+                  key={activeComm.id}
+                  circleId={activeComm.id}
+                  isMember={activeComm.joinStatus === "member"}
+                  onCopyLink={() => void copyCircleLink(activeComm)}
+                  onLeave={() => handleLeaveCircle(activeComm)}
+                  onNotificationChange={(_level, saved) =>
+                    toast(
+                      saved
+                        ? {
+                            title: "Preference saved",
+                            description:
+                              "Stored on this device only — there is no push or email delivery yet.",
+                          }
+                        : {
+                            title: "Preference not saved",
+                            description:
+                              "This browser blocked local storage, so the choice was not kept.",
+                            variant: "destructive",
+                          },
+                    )
+                  }
+                />
                 {/* Phase 2: Room charter (read-only). Mission first, scope
                     second; old circles fall back to description. */}
                 {activeComm.charter?.mission ? (

@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Group cards, Circle menu and a device-local notification preference — 2026-12-17
+
+- Circle cards on the Spaces page now use the reference group-card order: cover strip, overlapping Circle avatar, name, then `privacy · member count · Joined/Pending`, with the mission and tags below. Circles without a cover get a MindSpool gradient rather than a borrowed or blank image.
+- New **Circle menu** (`community/CircleOverflowMenu.tsx`) on the Circle sheet: Copy link, notification levels, Leave Circle for members, and two rows that name why they cannot run (Manage your content, Unfollow or pause).
+- Copied links are real: they point at `/community?circle=<id>`, and the Spaces page now opens that Circle from the query string, so a shared address lands on the Circle instead of the list.
+- New `lib/circle-notifications.ts` stores the per-Circle level (**All activity / Highlights / Muted**) in `localStorage` and the panel states the scope verbatim: "Saved on this device only. Push and email delivery are not connected, so nothing is sent." A write that storage refuses now surfaces as "Preference not saved" instead of a false success toast.
+- Fixed invalid markup in **Your Circles**: a `role="button"` span was nested inside a button, so the leave action duplicated the open action for screen readers and keyboard users. It is now a name button plus a separate `aria-label="Leave <Circle>"` button, both routed through one `handleLeaveCircle`.
+- Tests: `lib/circle-notifications.test.ts` (levels, normalisation, per-Circle isolation, corrupt storage, refused write), `community/circle-overflow-menu.test.tsx` (collapsed start, real actions, unavailable reasons, non-member hides Leave, refused write reported), and `pages/circle-group-surface.test.ts` (deep link, single leave path, no nested controls, card grammar). Suite: 352 files / 1741 tests.
+
 ### Group-style Circle page + labelled member directory — 2026-12-17
 
 - The Circle sheet now opens on a group-style header: a cover strip, a large Circle avatar, the name, and one line of privacy · member count · your membership state. Member presence is drawn from the Circle's own `memberNames` (with a real `+N` for the remainder of `memberCount`) — no placeholder faces.
