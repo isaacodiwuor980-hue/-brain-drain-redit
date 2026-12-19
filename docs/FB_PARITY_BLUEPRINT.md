@@ -462,6 +462,25 @@ Defects found and fixed:
 
 ---
 
+## 9b. Fabrication cleanup (2026-12-17, after Phase 10)
+
+A second pass looked for data the product _claimed_ but could not source. Four surfaces
+presented invented people or invented metrics as live product data:
+
+| Surface               | What it showed                                                                                                                | Now                                                                                                                                  |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Desktop Discover rail | "Suggested Networks" (three brains by fake authors) and "Active Contributors" (three invented people with fake online status) | `layout/DiscoverRail.tsx` lists the account's own newest Brains from `hooks/use-device-brains.ts`, or says none exist on this device |
+| Answer composer       | A hard-coded bank of five questions attributed to invented experts, with invented Circles and answer counts                   | Only real question posts from the feed; empty state says so                                                                          |
+| Profile leaderboard   | An IndexedDB seed of invented users, ranks, scores, badges and a fabricated personal XP total                                 | Deleted with its only consumer; Profile and Community already state leaderboards are paused                                          |
+| New-account feed      | Twelve "cold start" posts with invented authors, upvotes and comment counts                                                   | Deleted; auto-seeding was already removed, so only the first-run banner helpers remain                                               |
+
+Dead modules removed with them: `hooks/use-topics.ts`, `hooks/use-recommendations.ts`,
+`profile/ContributionHeatmap.tsx`, `profile/ProfileJourneyChart.tsx`, `lib/api/topics.ts`, and the
+then-unused `recharts` dependency. `pages/fabricated-content-guards.test.ts` fails if any invented
+person name returns, and `layout/discover-rail.render.test.tsx` pins the real-data behaviour.
+
+---
+
 ## 10. Remaining gaps (known, not hidden)
 
 | Gap                                                 | Why it is still open                                                                                 | Where the UI says so                                                                              |

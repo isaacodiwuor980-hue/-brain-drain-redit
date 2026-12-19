@@ -11,8 +11,12 @@ describe("home feed discovery placement", () => {
 
   it("does not promise people suggestions while Circle-backed discovery is paused", () => {
     const settings = readFileSync(new URL("./SettingsPage.tsx", import.meta.url), "utf8");
-    expect(settings).toContain("People suggestions are paused until Circle membership and visibility checks are available.");
-    expect(settings).not.toContain("Find people through shared Circles and declared profile interests.");
+    expect(settings).toContain(
+      "People suggestions are paused until Circle membership and visibility checks are available.",
+    );
+    expect(settings).not.toContain(
+      "Find people through shared Circles and declared profile interests.",
+    );
     expect(settings).not.toContain("Circle-based people suggestions will appear here");
   });
 
@@ -34,10 +38,15 @@ describe("home feed discovery placement", () => {
     expect(source).not.toContain('onClick={() => go("/")}');
   });
   it("directs sidebar interest discovery to Circles rather than static topic shortcuts", () => {
-    const source = readFileSync(new URL("../layout/AppShell.tsx", import.meta.url), "utf8");
-    expect(source).toContain("Explore Circles");
-    expect(source).toContain('onClick={() => navigate("/community")}');
-    expect(source).not.toContain("Popular Topics");
+    // The rail moved out of AppShell into layout/DiscoverRail.tsx so its rows can
+    // be rendered in a test; the behaviour it must keep is unchanged.
+    const rail = readFileSync(new URL("../layout/DiscoverRail.tsx", import.meta.url), "utf8");
+    expect(rail).toContain("Explore Circles");
+    expect(rail).toContain('onClick={() => onNavigate("/community")}');
+    expect(rail).not.toContain("Popular Topics");
+    const shell = readFileSync(new URL("../layout/AppShell.tsx", import.meta.url), "utf8");
+    expect(shell).toContain("<DiscoverRail onNavigate={navigate} />");
+    expect(shell).not.toContain("Popular Topics");
   });
 
   it("redirects legacy Topics URLs to Circles instead of rendering old topic pages", () => {
@@ -69,7 +78,7 @@ describe("home feed discovery placement", () => {
     const search = readFileSync(new URL("./SearchPage.tsx", import.meta.url), "utf8");
     expect(search).toContain("matchingCircles");
     expect(search).toContain('value="circles"');
-    expect(search).toContain('/community?q=');
+    expect(search).toContain("/community?q=");
     expect(search).not.toContain("matchingTopics");
     expect(search).not.toContain("/topics/");
 
@@ -84,14 +93,16 @@ describe("home feed discovery placement", () => {
     const source = readFileSync(new URL("../pages/CommunityPage.tsx", import.meta.url), "utf8");
     expect(source).toContain("const routeSearch = useSearch()");
     expect(source).toContain('const routeQuery = routeParams.get("q") ?? ""');
-    expect(source).toContain("searchDraft?.routeSearch === routeSearch ? searchDraft.value : routeQuery");
+    expect(source).toContain(
+      "searchDraft?.routeSearch === routeSearch ? searchDraft.value : routeQuery",
+    );
   });
 
   it("replaces the Home feed Related Topics panel with Circle discovery", () => {
     const home = readFileSync(new URL("./HomeFeed.tsx", import.meta.url), "utf8");
     expect(home).toContain("Explore Circles");
     expect(home).toContain("communities.slice(0, 5)");
-    expect(home).toContain('/community?q=');
+    expect(home).toContain("/community?q=");
     expect(home).not.toContain("Related Topics");
     expect(home).not.toContain("recommendedTopics");
     expect(home).not.toContain("handleTopicSelect");
@@ -137,5 +148,4 @@ describe("home feed discovery placement", () => {
     expect(composer).not.toContain("Topic Tag");
     expect(composer).not.toContain("selectedTopicId");
   });
-
 });

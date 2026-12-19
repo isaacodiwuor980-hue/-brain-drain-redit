@@ -3889,3 +3889,41 @@ Stage Summary:
 Nine real defects fixed, each with a test that would have caught it. Stale guards were rewritten
 to describe the shipped design rather than the code forcing the design back. Docs updated:
 `CHANGELOG.md` [Unreleased] and the Phase 10 section of `docs/FB_PARITY_BLUEPRINT.md`.
+
+---
+
+Task: Finish the remaining work — remove the last fabricated surfaces and dead modules.
+
+Work Log:
+
+- Audited the frontend for data the product claims but cannot source, starting from the
+  open items in `IMPROVEMENT_BACKLOG.md` ("the sidebar currently presents static examples as
+  real data").
+- `layout/AppShell.tsx` hard-coded two Discover cards: "Suggested Networks" (three brains by
+  invented authors) and "Active Contributors" (three invented people with fake presence).
+  Extracted the rail into `layout/DiscoverRail.tsx`, added `hooks/use-device-brains.ts`
+  (owner-scoped, samples and cloud stubs excluded, newest three), and replaced both cards with
+  one real "Your Library" card plus an honest empty state. Four render tests in
+  `layout/discover-rail.render.test.tsx`.
+- `feed/PostCreator.tsx` merged a hard-coded bank of five questions (invented experts, invented
+  Circles, invented answer counts) into the Answer picker. Deleted the bank; the picker lists only
+  real question posts and distinguishes "no questions yet" from "no search match".
+- Deleted `hooks/use-leaderboard.ts` and `profile/LeaderboardModal.tsx`: the hook persisted an
+  IndexedDB seed of invented users, ranks, scores, badges and a fabricated personal XP total, and
+  the modal was its only consumer and itself unreferenced.
+- Deleted the twelve invented "cold start" posts from `lib/cold-start-content.ts`; only the
+  first-run banner helpers are left, and auto-seeding had already been removed.
+- Dead-code sweep (module-level import graph): removed `hooks/use-topics.ts`,
+  `hooks/use-recommendations.ts`, `profile/ContributionHeatmap.tsx`,
+  `profile/ProfileJourneyChart.tsx`, `lib/api/topics.ts`, and the then-unused `recharts`
+  dependency (53 packages).
+- Two source guards asserted rail markup inside `AppShell.tsx`; both were re-pointed at
+  `DiscoverRail.tsx` (the guard now also checks the shell delegates to it) rather than moving the
+  markup back. `pages/fabricated-content-guards.test.ts` pins the invented names as banned.
+- Verified: lint + typecheck clean, `npm test` 361 files / 1793 tests, `npm run build` clean,
+  `npm audit` 0 vulnerabilities, smoke 38/38 dev and 38/38 against `node dist/server.cjs`.
+
+Stage Summary:
+No surface in the app now presents invented people, posts, rankings or metrics. Where the client
+genuinely has data (the account's own brains on this device) it renders it; where it does not, it
+says so. Roughly 900 lines of dead or fabricated code and an unused charting dependency are gone.

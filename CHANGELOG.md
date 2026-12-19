@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Fabricated data removed from the rail, composer and leaderboard — 2026-12-17
+
+- **The desktop Discover rail no longer invents people.** "Suggested Networks" listed three brains by fake authors (`@alice_dev`, `@bob_builder`, `@physics_fan`) and "Active Contributors" listed three invented people with a made-up presence ("Sarah Connor — online"). Both are gone. The rail is now `layout/DiscoverRail.tsx`, and its second card lists the signed-in account's own newest Brains (`hooks/use-device-brains.ts`, owner-scoped, samples and cloud stubs excluded) or states that this device has none yet. Four render tests cover real rows, the empty case, navigation and the palette shortcut.
+- **The Answer composer only offers questions that exist.** It merged in a hard-coded bank of five questions attributed to invented experts, each with invented Circles and answer counts, so "write an answer" meant answering nobody. The picker now lists only real question posts from the feed and states "No questions to answer yet" when there are none.
+- **No fabricated leaderboard.** `hooks/use-leaderboard.ts` persisted a table of invented users — ranks, scores, badges and a "You" row with a fabricated XP total — into IndexedDB in development. Both it and its only consumer, `profile/LeaderboardModal.tsx`, were dead code and are deleted; Profile and Community already state that leaderboards are paused until a server-authoritative service exists.
+- **No invented starter posts.** `lib/cold-start-content.ts` still exported twelve "cold start" posts with invented authors, upvotes and comment counts long after auto-seeding was removed. Only the first-run banner helpers remain.
+- **Dead modules deleted:** `hooks/use-topics.ts`, `hooks/use-recommendations.ts`, `profile/ContributionHeatmap.tsx`, `profile/ProfileJourneyChart.tsx`, `lib/api/topics.ts`. With the last consumer gone, the unused `recharts` dependency was removed too (53 packages, no code referenced it).
+- Guarded by `pages/fabricated-content-guards.test.ts` (the invented names cannot come back) and `layout/discover-rail.render.test.tsx`.
+
 ### Deep debugging pass — 2026-12-17
 
 - **Circles destination opened on the wrong panel.** `/community` defaulted to the "People discovery is not connected" tab, so tapping Circles in the nav showed an unavailable screen instead of the Circles. It now opens on the Circles tab, and `pages/community-page.render.test.tsx` covers the page behaviourally for the first time.

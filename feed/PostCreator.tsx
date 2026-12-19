@@ -103,54 +103,6 @@ interface PostCreatorProps {
   initialSelectedQuestion?: QuestionTarget | null;
 }
 
-// Default community questions inspired by Quora and Reddit communities
-const DEFAULT_COMMUNITY_QUESTIONS: QuestionTarget[] = [
-  {
-    id: "q-react-state",
-    title: "How do you structure complex state transitions in large-scale React apps without over-engineering?",
-    details: "Looking for practical mental models on when to use reducer patterns, directed graphs, vs standard local hooks.",
-    authorName: "Alex Rivera",
-    communityName: "React / Frontend",
-    createdAt: Date.now() - 7200000,
-    answerCount: 4,
-  },
-  {
-    id: "q-diag-tree",
-    title: "What is the best mental model for distinguishing between correlation and causation in complex diagnostic trees?",
-    details: "In diagnostic scenarios where multiple symptoms co-occur with confounding factors, how do you verify causal pathways?",
-    authorName: "Dr. Sarah Chen",
-    communityName: "Medical Diagnosis",
-    createdAt: Date.now() - 14400000,
-    answerCount: 2,
-  },
-  {
-    id: "q-ai-safety",
-    title: "What are the most common failure modes when deploying multi-agent decision systems into production?",
-    details: "Focusing on feedback loops, reward hacking, and cascading failure containment strategies.",
-    authorName: "Elena Rostova",
-    communityName: "AI Safety",
-    createdAt: Date.now() - 28800000,
-    answerCount: 6,
-  },
-  {
-    id: "q-philosophy-eval",
-    title: "If a decision brain encodes heuristics from multiple experts with conflicting approaches, how should tie-breaking be modeled?",
-    details: "Comparing Bayesian updating, weighted epistemic confidence scores, and minimax regret models.",
-    authorName: "Marcus Vance",
-    communityName: "Philosophy",
-    createdAt: Date.now() - 43200000,
-    answerCount: 1,
-  },
-  {
-    id: "q-game-branching",
-    title: "How do narrative game designers prevent combinatorial explosion in deeply branching choice graphs?",
-    details: "Techniques for converging nodes, state tracking flags, and emotional illusion of choice without infinite work.",
-    authorName: "Kai Takahashi",
-    communityName: "Game Dev",
-    createdAt: Date.now() - 86400000,
-    answerCount: 3,
-  },
-];
 
 // Keep audience selection hidden until connected migration, two-account and
 // moderation acceptance are complete. The API defaults all legacy writes private.
@@ -232,23 +184,12 @@ export function PostCreator({
     }
   }, [initialPostType, initialSelectedQuestion, isOpen]);
 
-  // Combine provided existing questions with curated community questions
-  const allAvailableQuestions = useMemo(() => {
-    const combined: QuestionTarget[] = [...existingQuestions];
-    const existingIds = new Set(combined.map((q) => q.id));
-
-    DEFAULT_COMMUNITY_QUESTIONS.forEach((q) => {
-      if (!existingIds.has(q.id)) {
-        combined.push(q);
-      }
-    });
-
-    return combined;
-  }, [existingQuestions]);
-
-  // Filter questions for the "Answer" browse stage
+  // The "Answer" browse stage lists only questions that really exist in the
+  // reader's feed. It used to merge in a hard-coded bank of fake questions with
+  // invented authors, Circles and answer counts; those are gone, so an empty
+  // feed shows the honest empty state instead of borrowed questions.
   const filteredQuestions = useMemo(() => {
-    return allAvailableQuestions.filter((q) => {
+    return existingQuestions.filter((q) => {
       const matchesSearch =
         !questionSearchQuery.trim() ||
         (q.title || "").toLowerCase().includes((questionSearchQuery || "").toLowerCase()) ||
@@ -262,7 +203,7 @@ export function PostCreator({
 
       return matchesSearch && matchesCommunity;
     });
-  }, [allAvailableQuestions, questionSearchQuery, filterCommunity]);
+  }, [existingQuestions, questionSearchQuery, filterCommunity]);
 
   const reset = () => {
     setContent("");
@@ -994,9 +935,15 @@ export function PostCreator({
                       {filteredQuestions.length === 0 ? (
                         <div className="text-center py-8 px-4 border border-dashed border-border/60 rounded-2xl space-y-2">
                           <CircleHelp className="w-8 h-8 text-muted-foreground mx-auto" />
-                          <p className="text-sm font-semibold text-foreground">No questions found</p>
+                          <p className="text-sm font-semibold text-foreground">
+                            {existingQuestions.length === 0
+                              ? "No questions to answer yet"
+                              : "No questions match that search"}
+                          </p>
                           <p className="text-xs text-muted-foreground max-w-xs mx-auto">
-                            Try a different search or be the first to ask a question!
+                            {existingQuestions.length === 0
+                              ? "Questions appear here once someone in your feed asks one. Ask the first one yourself."
+                              : "Try a different search or Circle, or ask a question of your own."}
                           </p>
                           <Button
                             type="button"
