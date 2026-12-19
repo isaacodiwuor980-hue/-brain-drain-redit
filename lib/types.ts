@@ -1285,6 +1285,8 @@ export interface SkillEntry {
   status: "private" | "in_review" | "published";
   /** Reviewer who approved (Task 8 — PR-style review). */
   reviewerId?: string;
+  /** Account owner for this device-local skill; legacy unowned rows are retained and hidden. */
+  localOwnerId?: string;
   /** When published. */
   publishedAt?: number;
   /** When created. */
