@@ -104,6 +104,8 @@ export function CommentThread({
   const {
     comments,
     isLoadingComments,
+    isCommentsError,
+    refetchComments,
     hasMoreComments,
     isLoadingMoreComments,
     loadMoreComments,
@@ -115,7 +117,7 @@ export function CommentThread({
   } = useComments(postId);
 
   const [replyToId, setReplyToId] = useState<string | null>(null);
-  const [content, setContent] = useState("");          // top-level reply
+  const [content, setContent] = useState(""); // top-level reply
   const [inlineContent, setInlineContent] = useState(""); // inline reply (A.7 fix — separate state)
   // Submit guard — prevents duplicate comments on rapid Enter pressing.
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -212,7 +214,11 @@ export function CommentThread({
         description: node.isPinned ? "No longer anchored." : "Anchored to the top of the thread.",
       });
     } catch (error) {
-      toast({ title: "Couldn't pin reply", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+      toast({
+        title: "Couldn't pin reply",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
     }
   };
 
@@ -222,24 +228,42 @@ export function CommentThread({
     setReplyToId(null);
     triggerHaptic("selection");
   };
-  const cancelEdit = () => { setEditingId(null); setEditDraft(""); };
+  const cancelEdit = () => {
+    setEditingId(null);
+    setEditDraft("");
+  };
   const saveEdit = async (node: CommentWithChildren) => {
-    if (!editDraft.trim()) { toast({ title: "Reply can't be empty", variant: "destructive" }); return; }
+    if (!editDraft.trim()) {
+      toast({ title: "Reply can't be empty", variant: "destructive" });
+      return;
+    }
     try {
       await editComment({ id: node.id, postId, content: editDraft.trim() });
-      setEditingId(null); setEditDraft("");
+      setEditingId(null);
+      setEditDraft("");
       toast({ title: "Reply updated" });
     } catch (error) {
-      toast({ title: "Couldn't save edit", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+      toast({
+        title: "Couldn't save edit",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
     }
   };
 
   const handleDelete = async (node: CommentWithChildren) => {
     try {
       await deleteComment({ id: node.id, postId, restore: false });
-      toast({ title: "Reply hidden", description: "The reply and its thread are hidden here. Recovery is not yet available." });
+      toast({
+        title: "Reply hidden",
+        description: "The reply and its thread are hidden here. Recovery is not yet available.",
+      });
     } catch (error) {
-      toast({ title: "Couldn't delete reply", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+      toast({
+        title: "Couldn't delete reply",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
     }
   };
   const handleRestore = async (node: CommentWithChildren) => {
@@ -247,19 +271,29 @@ export function CommentThread({
       await deleteComment({ id: node.id, postId, restore: true });
       toast({ title: "Reply restored" });
     } catch (error) {
-      toast({ title: "Couldn't restore", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+      toast({
+        title: "Couldn't restore",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
     }
   };
 
   const canPin = (node: CommentWithChildren) =>
-    (node.deliveryState === "shared" ? node.isPostAuthor === true : postAuthorId === currentUserId) &&
-    node.parentId !== null && !node.isOptimistic && !node.isFossilized;
+    (node.deliveryState === "shared"
+      ? node.isPostAuthor === true
+      : postAuthorId === currentUserId) &&
+    node.parentId !== null &&
+    !node.isOptimistic &&
+    !node.isFossilized;
 
   const canEditOrDelete = (node: CommentWithChildren) =>
-    !node.isOptimistic && !node.isFossilized &&
+    !node.isOptimistic &&
+    !node.isFossilized &&
     (node.deliveryState === "shared"
       ? node.isOwn === true
-      : node.authorId === currentUserId || (!node.authorId && node.authorName === currentDisplayName));
+      : node.authorId === currentUserId ||
+        (!node.authorId && node.authorName === currentDisplayName));
 
   const COLLAPSE_DEPTH = 3;
 
@@ -275,11 +309,21 @@ export function CommentThread({
 
     if (node.isDeleted) {
       return (
-        <div className="flex items-center gap-3 mt-2 py-1.5 px-2 text-[13px] text-muted-foreground/80 italic" style={{ paddingLeft: `${paddingLeft}rem` }}>
-          <Avatar className="w-7 h-7 grayscale opacity-50 shrink-0"><AvatarFallback className="text-[10px] bg-muted">··</AvatarFallback></Avatar>
+        <div
+          className="flex items-center gap-3 mt-2 py-1.5 px-2 text-[13px] text-muted-foreground/80 italic"
+          style={{ paddingLeft: `${paddingLeft}rem` }}
+        >
+          <Avatar className="w-7 h-7 grayscale opacity-50 shrink-0">
+            <AvatarFallback className="text-[10px] bg-muted">··</AvatarFallback>
+          </Avatar>
           <span className="flex-1">Reply deleted by author.</span>
           {canEditOrDelete(node) && (
-            <Button variant="ghost" size="sm" className="h-7 px-2 text-[12px] rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/50" onClick={() => void handleRestore(node)}>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2 text-[12px] rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/50"
+              onClick={() => void handleRestore(node)}
+            >
               <RotateCcw className="w-3 h-3 mr-1" /> Restore
             </Button>
           )}
@@ -297,24 +341,39 @@ export function CommentThread({
               </AvatarFallback>
             </Avatar>
             {node.children.length > 0 && (
-              <button type="button" onClick={() => setCollapsed((prev) => ({ ...prev, [node.id]: !prev[node.id] }))} aria-label={isCollapsed ? "Expand" : "Collapse"} className="w-[2px] grow mt-2 mb-[-8px] rounded-full bg-border/40 hover:bg-primary/40 transition-colors cursor-pointer" />
+              <button
+                type="button"
+                onClick={() => setCollapsed((prev) => ({ ...prev, [node.id]: !prev[node.id] }))}
+                aria-label={isCollapsed ? "Expand" : "Collapse"}
+                className="w-[2px] grow mt-2 mb-[-8px] rounded-full bg-border/40 hover:bg-primary/40 transition-colors cursor-pointer"
+              />
             )}
           </div>
           <div className="flex-1 pb-2 min-w-0">
             <div className="flex items-baseline justify-between gap-2">
-              <span className="font-semibold text-[14px] hover:underline cursor-pointer truncate">{node.authorName}</span>
+              <span className="font-semibold text-[14px] hover:underline cursor-pointer truncate">
+                {node.authorName}
+              </span>
               {node.isOrphanedReply && (
                 <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[9px] font-semibold text-muted-foreground">
                   Reply to an earlier comment
                 </span>
               )}
               {node.deliveryState === "shared" ? (
-                <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[9px] font-semibold text-primary">Shared</span>
+                <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[9px] font-semibold text-primary">
+                  Shared
+                </span>
               ) : (
-                <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[9px] font-semibold text-muted-foreground">Device only</span>
+                <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[9px] font-semibold text-muted-foreground">
+                  Device only
+                </span>
               )}
               <span className="text-[12px] text-muted-foreground ml-2 shrink-0">
-                {formatDistanceToNow(node.createdAt, { addSuffix: true }).replace('about ', '').replace(' minutes', 'm').replace(' hours', 'h').replace(' days', 'd')}
+                {formatDistanceToNow(node.createdAt, { addSuffix: true })
+                  .replace("about ", "")
+                  .replace(" minutes", "m")
+                  .replace(" hours", "h")
+                  .replace(" days", "d")}
                 {node.editedAt && <span className="italic text-[10px] ml-1">· edited</span>}
               </span>
             </div>
@@ -331,85 +390,204 @@ export function CommentThread({
             )}
             {(node.sourceLinks ?? 0) > 0 && (
               <div className="inline-flex items-center gap-1 mt-0.5 ml-1 px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-500 text-[10px] font-semibold">
-                <LinkIcon className="w-2.5 h-2.5" /> {node.sourceLinks} source{(node.sourceLinks ?? 0) > 1 ? "s" : ""}
+                <LinkIcon className="w-2.5 h-2.5" /> {node.sourceLinks} source
+                {(node.sourceLinks ?? 0) > 1 ? "s" : ""}
               </div>
             )}
 
             {isEditing ? (
               <div className="mt-1.5 space-y-2">
-                <Textarea value={editDraft} onChange={(e) => setEditDraft(e.target.value)} className="min-h-[50px] text-[14px] resize-none py-2 px-3 bg-transparent border border-border/50 rounded-xl" autoFocus />
+                <Textarea
+                  value={editDraft}
+                  onChange={(e) => setEditDraft(e.target.value)}
+                  className="min-h-[50px] text-[14px] resize-none py-2 px-3 bg-transparent border border-border/50 rounded-xl"
+                  autoFocus
+                />
                 <div className="flex justify-end gap-2">
-                  <Button variant="ghost" size="sm" className="rounded-full text-xs" onClick={cancelEdit}>Cancel</Button>
-                  <Button size="sm" className="rounded-full px-4 font-semibold" onClick={() => void saveEdit(node)} disabled={!editDraft.trim()}>Save</Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="rounded-full text-xs"
+                    onClick={cancelEdit}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    size="sm"
+                    className="rounded-full px-4 font-semibold"
+                    onClick={() => void saveEdit(node)}
+                    disabled={!editDraft.trim()}
+                  >
+                    Save
+                  </Button>
                 </div>
               </div>
             ) : (
-              <p className="text-[14px] whitespace-pre-wrap mt-0.5 leading-relaxed text-foreground/90 break-words">{node.content || ""}</p>
+              <p className="text-[14px] whitespace-pre-wrap mt-0.5 leading-relaxed text-foreground/90 break-words">
+                {node.content || ""}
+              </p>
             )}
 
             <div className="flex items-center justify-between pt-1.5 pb-0.5 -ml-2 gap-2">
               <div className="flex items-center gap-1.5 flex-wrap">
                 {/* Vote controls omit visible totals; this is not an API privacy boundary. */}
                 <CommentVoteControls />
-                <Button variant="ghost" size="sm" className="h-7 px-2.5 text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-full active:scale-90"
-                  onClick={() => { triggerHaptic("selection"); setReplyToId(isReplying ? null : node.id); setIsConfidentialReply(false); if (isEditing) cancelEdit(); }}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2.5 text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-full active:scale-90"
+                  onClick={() => {
+                    triggerHaptic("selection");
+                    setReplyToId(isReplying ? null : node.id);
+                    setIsConfidentialReply(false);
+                    if (isEditing) cancelEdit();
+                  }}
+                >
                   <MessageCircle className="w-3.5 h-3.5" />
                 </Button>
                 {canPin(node) && (
-                  <Button variant="ghost" size="sm" className={`h-7 px-2.5 rounded-full active:scale-90 ${node.isPinned ? "text-primary bg-primary/10 hover:bg-primary/20" : "text-muted-foreground hover:text-primary hover:bg-primary/10"}`}
-                    onClick={() => void handlePin(node)} aria-label={node.isPinned ? "Unpin" : "Pin"}>
-                    {node.isPinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className={`h-7 px-2.5 rounded-full active:scale-90 ${node.isPinned ? "text-primary bg-primary/10 hover:bg-primary/20" : "text-muted-foreground hover:text-primary hover:bg-primary/10"}`}
+                    onClick={() => void handlePin(node)}
+                    aria-label={node.isPinned ? "Unpin" : "Pin"}
+                  >
+                    {node.isPinned ? (
+                      <PinOff className="w-3.5 h-3.5" />
+                    ) : (
+                      <Pin className="w-3.5 h-3.5" />
+                    )}
                   </Button>
                 )}
                 {node.children.length > 0 && (
-                  <Button variant="ghost" size="sm" className="h-7 px-2.5 gap-1 text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-full active:scale-90 text-[12px] font-medium"
-                    onClick={() => setCollapsed((prev) => ({ ...prev, [node.id]: !prev[node.id] }))} aria-expanded={!isCollapsed}>
-                    {isCollapsed ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 px-2.5 gap-1 text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-full active:scale-90 text-[12px] font-medium"
+                    onClick={() => setCollapsed((prev) => ({ ...prev, [node.id]: !prev[node.id] }))}
+                    aria-expanded={!isCollapsed}
+                  >
+                    {isCollapsed ? (
+                      <ChevronDown className="w-3 h-3" />
+                    ) : (
+                      <ChevronUp className="w-3 h-3" />
+                    )}
                     <span className="tabular-nums">{node.children.length}</span>
                   </Button>
                 )}
               </div>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="sm" className="h-7 w-7 rounded-full p-0" aria-label="More actions"><MoreHorizontal className="w-3.5 h-3.5" /></Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 w-7 rounded-full p-0"
+                    aria-label="More actions"
+                  >
+                    <MoreHorizontal className="w-3.5 h-3.5" />
+                  </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  <DropdownMenuItem onClick={() => { try { navigator.clipboard.writeText(node.content || ""); triggerHaptic("success"); toast({ title: "Copied" }); } catch { toast({ title: "Couldn't copy", variant: "destructive" }); } }}>
+                  <DropdownMenuItem
+                    onClick={() => {
+                      try {
+                        navigator.clipboard.writeText(node.content || "");
+                        triggerHaptic("success");
+                        toast({ title: "Copied" });
+                      } catch {
+                        toast({ title: "Couldn't copy", variant: "destructive" });
+                      }
+                    }}
+                  >
                     <Copy className="w-3.5 h-3.5 mr-2" /> Copy
                   </DropdownMenuItem>
                   {canPin(node) && (
                     <DropdownMenuItem onClick={() => void handlePin(node)}>
-                      {node.isPinned ? <PinOff className="w-3.5 h-3.5 mr-2" /> : <Pin className="w-3.5 h-3.5 mr-2" />}
+                      {node.isPinned ? (
+                        <PinOff className="w-3.5 h-3.5 mr-2" />
+                      ) : (
+                        <Pin className="w-3.5 h-3.5 mr-2" />
+                      )}
                       {node.isPinned ? "Unpin" : "Pin as definitive"}
                     </DropdownMenuItem>
                   )}
                   {canEditOrDelete(node) && !node.isDeleted && (
                     <>
                       <DropdownMenuSeparator />
-                      <DropdownMenuItem onClick={() => startEdit(node)}><Pencil className="w-3.5 h-3.5 mr-2" /> Edit</DropdownMenuItem>
-                      <DropdownMenuItem className="text-destructive focus:text-destructive" onClick={() => void handleDelete(node)}><Trash2 className="w-3.5 h-3.5 mr-2" /> Delete</DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => startEdit(node)}>
+                        <Pencil className="w-3.5 h-3.5 mr-2" /> Edit
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        className="text-destructive focus:text-destructive"
+                        onClick={() => void handleDelete(node)}
+                      >
+                        <Trash2 className="w-3.5 h-3.5 mr-2" /> Delete
+                      </DropdownMenuItem>
                     </>
                   )}
                   {canEditOrDelete(node) && node.isDeleted && (
-                    <DropdownMenuItem onClick={() => void handleRestore(node)}><RotateCcw className="w-3.5 h-3.5 mr-2" /> Restore</DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => void handleRestore(node)}>
+                      <RotateCcw className="w-3.5 h-3.5 mr-2" /> Restore
+                    </DropdownMenuItem>
                   )}
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
 
             {isReplying && (
-              <form onSubmit={(e) => handleSubmit(e, node.id, inlineContent)} className="mt-2 mb-1 flex flex-col gap-2">
+              <form
+                onSubmit={(e) => handleSubmit(e, node.id, inlineContent)}
+                className="mt-2 mb-1 flex flex-col gap-2"
+              >
                 <div className="flex gap-2 items-start">
-                  <Avatar className="w-6 h-6 shrink-0 mt-1 border"><AvatarFallback className="text-[9px] bg-muted">ME</AvatarFallback></Avatar>
+                  <Avatar className="w-6 h-6 shrink-0 mt-1 border">
+                    <AvatarFallback className="text-[9px] bg-muted">ME</AvatarFallback>
+                  </Avatar>
                   <div className="flex-1 flex flex-col gap-2">
-                    <Textarea value={inlineContent} onChange={(e) => setInlineContent(e.target.value)} placeholder="Reply..." className="min-h-[50px] text-[14px] resize-none py-2 px-3 bg-transparent border border-border/50 rounded-xl" autoFocus />
+                    <Textarea
+                      value={inlineContent}
+                      onChange={(e) => setInlineContent(e.target.value)}
+                      placeholder="Reply..."
+                      className="min-h-[50px] text-[14px] resize-none py-2 px-3 bg-transparent border border-border/50 rounded-xl"
+                      autoFocus
+                    />
                     <div className="flex items-center justify-between flex-wrap gap-2">
-                      <button type="button" disabled title="Confidential replies are unavailable" className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all active:scale-95 ${isConfidentialReply ? "bg-amber-500/15 text-amber-600 border border-amber-500/40" : "text-muted-foreground hover:text-foreground hover:bg-muted/50 border border-transparent"}`}>
-                        {isConfidentialReply ? <Lock className="w-3 h-3" /> : <Shield className="w-3 h-3" />} {isConfidentialReply ? "Confidential" : "Public"}
+                      <button
+                        type="button"
+                        disabled
+                        title="Confidential replies are unavailable"
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all active:scale-95 ${isConfidentialReply ? "bg-amber-500/15 text-amber-600 border border-amber-500/40" : "text-muted-foreground hover:text-foreground hover:bg-muted/50 border border-transparent"}`}
+                      >
+                        {isConfidentialReply ? (
+                          <Lock className="w-3 h-3" />
+                        ) : (
+                          <Shield className="w-3 h-3" />
+                        )}{" "}
+                        {isConfidentialReply ? "Confidential" : "Public"}
                       </button>
                       <div className="flex gap-2">
-                        <Button type="button" variant="ghost" size="sm" className="rounded-full text-xs" onClick={() => { setReplyToId(null); setIsConfidentialReply(false); setInlineContent(""); }}>Cancel</Button>
-                        <Button type="submit" size="sm" className="rounded-full px-4 font-semibold" disabled={!inlineContent.trim()}>Post</Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="rounded-full text-xs"
+                          onClick={() => {
+                            setReplyToId(null);
+                            setIsConfidentialReply(false);
+                            setInlineContent("");
+                          }}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          type="submit"
+                          size="sm"
+                          className="rounded-full px-4 font-semibold"
+                          disabled={!inlineContent.trim()}
+                        >
+                          Post
+                        </Button>
                       </div>
                     </div>
                   </div>
@@ -421,12 +599,17 @@ export function CommentThread({
 
         {node.children.length > 0 && !showAsCollapsed && (
           <div className="flex flex-col">
-            {node.children.map(child => <CommentNode key={child.id} node={child} depth={depth + 1} />)}
+            {node.children.map((child) => (
+              <CommentNode key={child.id} node={child} depth={depth + 1} />
+            ))}
           </div>
         )}
         {node.children.length > 0 && showAsCollapsed && (
-          <button type="button" onClick={() => setCollapsed((prev) => ({ ...prev, [node.id]: false }))}
-            className="self-start ml-10 mt-1 mb-1 text-[12px] font-semibold text-primary hover:underline cursor-pointer">
+          <button
+            type="button"
+            onClick={() => setCollapsed((prev) => ({ ...prev, [node.id]: false }))}
+            className="self-start ml-10 mt-1 mb-1 text-[12px] font-semibold text-primary hover:underline cursor-pointer"
+          >
             Show {node.children.length} {node.children.length === 1 ? "reply" : "replies"} →
           </button>
         )}
@@ -438,8 +621,14 @@ export function CommentThread({
 
   return (
     <div className="pt-4">
-      <p className="text-xs text-muted-foreground mb-2">Confidential replies are unavailable. Existing confidential replies remain stored but are hidden here.</p>
-      <p role="status" className="text-xs text-muted-foreground mb-3">Replies marked “Device only” are visible only on this device. Shared replies are stored on the server when the shared-comments service is enabled.</p>
+      <p className="text-xs text-muted-foreground mb-2">
+        Confidential replies are unavailable. Existing confidential replies remain stored but are
+        hidden here.
+      </p>
+      <p role="status" className="text-xs text-muted-foreground mb-3">
+        Replies marked “Device only” are visible only on this device. Shared replies are stored on
+        the server when the shared-comments service is enabled.
+      </p>
       {/* Sort only by data currently available to the comment reader. Vote-based
           aggregate sorts return only when the server exposes a reviewed aggregate. */}
       {visibleComments.length > 1 && (
@@ -447,17 +636,46 @@ export function CommentThread({
           <div className="inline-flex items-center gap-1 text-[12px] text-muted-foreground">
             <ArrowDownUp className="w-3.5 h-3.5" />
             <span className="font-medium">Sort:</span>
-            <button type="button" onClick={() => setSortMode("newest")} className={`px-2 py-0.5 rounded-full font-semibold transition-colors ${sortMode === "newest" ? "bg-foreground/10 text-foreground" : "hover:bg-muted/50 hover:text-foreground"}`}>Newest</button>
-            <button type="button" onClick={() => setSortMode("qa")} className={`px-2 py-0.5 rounded-full font-semibold transition-colors ${sortMode === "qa" ? "bg-foreground/10 text-foreground" : "hover:bg-muted/50 hover:text-foreground"}`}>Q&A</button>
+            <button
+              type="button"
+              onClick={() => setSortMode("newest")}
+              className={`px-2 py-0.5 rounded-full font-semibold transition-colors ${sortMode === "newest" ? "bg-foreground/10 text-foreground" : "hover:bg-muted/50 hover:text-foreground"}`}
+            >
+              Newest
+            </button>
+            <button
+              type="button"
+              onClick={() => setSortMode("qa")}
+              className={`px-2 py-0.5 rounded-full font-semibold transition-colors ${sortMode === "qa" ? "bg-foreground/10 text-foreground" : "hover:bg-muted/50 hover:text-foreground"}`}
+            >
+              Q&A
+            </button>
           </div>
+        </div>
+      )}
+
+      {isCommentsError && (
+        <div
+          role="alert"
+          className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm"
+        >
+          <span>Comments couldn’t be loaded. Check your connection and try again.</span>
+          <Button type="button" size="sm" variant="outline" onClick={() => void refetchComments()}>
+            Retry
+          </Button>
         </div>
       )}
 
       {/* Top-level composer — always visible (the rivers' structural
           gatekeeping is gone; no stream pick required to speak). */}
-      <form onSubmit={(e) => handleSubmit(e, null)} className="mb-4 border border-border/50 rounded-xl p-3 bg-background/50">
+      <form
+        onSubmit={(e) => handleSubmit(e, null)}
+        className="mb-4 border border-border/50 rounded-xl p-3 bg-background/50"
+      >
         <div className="flex gap-2 items-start">
-          <Avatar className="w-7 h-7 shrink-0 border"><AvatarFallback className="text-[10px] bg-muted">ME</AvatarFallback></Avatar>
+          <Avatar className="w-7 h-7 shrink-0 border">
+            <AvatarFallback className="text-[10px] bg-muted">ME</AvatarFallback>
+          </Avatar>
           <div className="flex-1 flex flex-col gap-2">
             <Textarea
               value={content}
@@ -466,10 +684,27 @@ export function CommentThread({
               className="min-h-[50px] text-[14px] resize-none py-2 px-3 bg-transparent border border-border/50 rounded-xl"
             />
             <div className="flex justify-between items-center flex-wrap gap-2">
-              <button type="button" disabled title="Confidential replies are unavailable" className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all active:scale-95 ${isConfidentialReply ? "bg-amber-500/15 text-amber-600 border border-amber-500/40" : "text-muted-foreground hover:text-foreground hover:bg-muted/50 border border-transparent"}`}>
-                {isConfidentialReply ? <Lock className="w-3 h-3" /> : <Shield className="w-3 h-3" />} {isConfidentialReply ? "Confidential" : "Public"}
+              <button
+                type="button"
+                disabled
+                title="Confidential replies are unavailable"
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all active:scale-95 ${isConfidentialReply ? "bg-amber-500/15 text-amber-600 border border-amber-500/40" : "text-muted-foreground hover:text-foreground hover:bg-muted/50 border border-transparent"}`}
+              >
+                {isConfidentialReply ? (
+                  <Lock className="w-3 h-3" />
+                ) : (
+                  <Shield className="w-3 h-3" />
+                )}{" "}
+                {isConfidentialReply ? "Confidential" : "Public"}
               </button>
-              <Button type="submit" size="sm" className="rounded-full px-4 font-semibold" disabled={!content.trim()}>Post</Button>
+              <Button
+                type="submit"
+                size="sm"
+                className="rounded-full px-4 font-semibold"
+                disabled={!content.trim()}
+              >
+                Post
+              </Button>
             </div>
           </div>
         </div>
@@ -477,17 +712,17 @@ export function CommentThread({
 
       {/* Unified thread — roots sorted per sortMode, children keep their
           buildCommentTree order (pinned-first, newest). */}
-      {tree.length === 0 ? (
+      {tree.length === 0 && !isCommentsError ? (
         <p className="text-[13px] text-muted-foreground/60 text-center py-6 italic">
           No replies yet — start the thread.
         </p>
-      ) : (
+      ) : tree.length > 0 ? (
         <div className="space-y-1">
           {sortedRoots.map((node) => (
             <CommentNode key={node.id} node={node} />
           ))}
         </div>
-      )}
+      ) : null}
 
       {hasMoreComments && (
         <div className="flex justify-center py-3">

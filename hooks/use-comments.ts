@@ -55,7 +55,10 @@ const EMPTY_COMMENT_PAGE_META: CommentPageMeta = {
   isLoadingMore: false,
 };
 
-export function commentPaginationQueryKey(postId: string | undefined, ownerId: string | null | undefined) {
+export function commentPaginationQueryKey(
+  postId: string | undefined,
+  ownerId: string | null | undefined,
+) {
   return [...commentQueryKey(postId, ownerId), "pagination"] as const;
 }
 
@@ -74,7 +77,12 @@ export function useComments(postId?: string) {
     staleTime: Infinity,
   });
 
-  const { data: comments = [], isLoading: isLoadingComments } = useQuery<Comment[]>({
+  const {
+    data: comments = [],
+    isLoading: isLoadingComments,
+    isError: isCommentsError,
+    refetch: refetchComments,
+  } = useQuery<Comment[]>({
     queryKey,
     queryFn: async ({ signal }) => {
       queryClient.setQueryData<CommentPageMeta>(paginationKey, EMPTY_COMMENT_PAGE_META);
@@ -86,8 +94,8 @@ export function useComments(postId?: string) {
           const records = await idb.getAllStrict<Comment>(STORE);
           // Legacy comments without an owner remain on disk but are withheld
           // from other accounts until an explicit recovery flow can identify them.
-          localComments = records.filter((comment) =>
-            comment.postId === postId && comment.localOwnerId === ownerId,
+          localComments = records.filter(
+            (comment) => comment.postId === postId && comment.localOwnerId === ownerId,
           );
         } catch (error) {
           // A blocked device store must not prevent public/shared threads from
@@ -135,7 +143,8 @@ export function useComments(postId?: string) {
 
   const loadMoreComments = useCallback(async () => {
     if (!postId || !env.apiEnabled || !env.features.sharedComments) return;
-    const currentMeta = queryClient.getQueryData<CommentPageMeta>(paginationKey) ?? EMPTY_COMMENT_PAGE_META;
+    const currentMeta =
+      queryClient.getQueryData<CommentPageMeta>(paginationKey) ?? EMPTY_COMMENT_PAGE_META;
     if (!currentMeta.hasMore || !currentMeta.nextCursor || currentMeta.isLoadingMore) return;
 
     queryClient.setQueryData<CommentPageMeta>(paginationKey, {
@@ -248,12 +257,15 @@ export function useComments(postId?: string) {
       if (!isConfidential && env.apiEnabled && env.features.sharedComments && !isGuestUser(user)) {
         const authToken = await getVerifiedAuthToken(ownerId);
         try {
-          const response = await createPostComment({
-            id: newComment.id,
-            postId: targetPostId,
-            parentId,
-            content,
-          }, authToken);
+          const response = await createPostComment(
+            {
+              id: newComment.id,
+              postId: targetPostId,
+              parentId,
+              content,
+            },
+            authToken,
+          );
           return {
             ...response.comment,
             reactions: {},
@@ -309,7 +321,10 @@ export function useComments(postId?: string) {
       }
     },
     onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: commentQueryKey(variables.postId, ownerId), exact: true });
+      queryClient.invalidateQueries({
+        queryKey: commentQueryKey(variables.postId, ownerId),
+        exact: true,
+      });
       queryClient.invalidateQueries({ queryKey: ["posts"] });
     },
   });
@@ -346,12 +361,26 @@ export function useComments(postId?: string) {
             const upvotes = c.upvotes ?? 0;
             const downvotes = c.downvotes ?? 0;
             if (direction === "up") {
-              if (currentVote === "up") return { ...c, upvotes: Math.max(0, upvotes - 1), myVote: null };
-              if (currentVote === "down") return { ...c, downvotes: Math.max(0, downvotes - 1), upvotes: upvotes + 1, myVote: "up" as const };
+              if (currentVote === "up")
+                return { ...c, upvotes: Math.max(0, upvotes - 1), myVote: null };
+              if (currentVote === "down")
+                return {
+                  ...c,
+                  downvotes: Math.max(0, downvotes - 1),
+                  upvotes: upvotes + 1,
+                  myVote: "up" as const,
+                };
               return { ...c, upvotes: upvotes + 1, myVote: "up" as const };
             } else {
-              if (currentVote === "down") return { ...c, downvotes: Math.max(0, downvotes - 1), myVote: null };
-              if (currentVote === "up") return { ...c, upvotes: Math.max(0, upvotes - 1), downvotes: downvotes + 1, myVote: "down" as const };
+              if (currentVote === "down")
+                return { ...c, downvotes: Math.max(0, downvotes - 1), myVote: null };
+              if (currentVote === "up")
+                return {
+                  ...c,
+                  upvotes: Math.max(0, upvotes - 1),
+                  downvotes: downvotes + 1,
+                  myVote: "down" as const,
+                };
               return { ...c, downvotes: downvotes + 1, myVote: "down" as const };
             }
           }),
@@ -359,8 +388,17 @@ export function useComments(postId?: string) {
       }
       return { previous, queryKey };
     },
-    mutationFn: async ({ id, direction, postId: targetPostId }: { id: string; direction: "up" | "down"; postId: string }) => {
-      if (!ownerId) throw new Error("Sign in or continue as a guest before reacting to a local comment.");
+    mutationFn: async ({
+      id,
+      direction,
+      postId: targetPostId,
+    }: {
+      id: string;
+      direction: "up" | "down";
+      postId: string;
+    }) => {
+      if (!ownerId)
+        throw new Error("Sign in or continue as a guest before reacting to a local comment.");
       const comment = await idb.getStrict<Comment>(STORE, id);
       if (!comment || comment.localOwnerId !== ownerId) throw new Error("Comment not found");
 
@@ -418,7 +456,10 @@ export function useComments(postId?: string) {
       }
     },
     onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: commentQueryKey(variables.postId, ownerId), exact: true });
+      queryClient.invalidateQueries({
+        queryKey: commentQueryKey(variables.postId, ownerId),
+        exact: true,
+      });
     },
   });
 
@@ -448,7 +489,10 @@ export function useComments(postId?: string) {
                 ...c,
                 houseVotes: Math.max(0, (c.houseVotes ?? 0) + (active ? -1 : 1)),
                 myHouseVote: !active,
-                mouthVotes: !active && (c.myMouthVote ?? false) ? Math.max(0, (c.mouthVotes ?? 0) - 1) : (c.mouthVotes ?? 0),
+                mouthVotes:
+                  !active && (c.myMouthVote ?? false)
+                    ? Math.max(0, (c.mouthVotes ?? 0) - 1)
+                    : (c.mouthVotes ?? 0),
                 myMouthVote: !active ? false : c.myMouthVote,
               };
             }
@@ -456,7 +500,10 @@ export function useComments(postId?: string) {
               ...c,
               mouthVotes: Math.max(0, (c.mouthVotes ?? 0) + (active ? -1 : 1)),
               myMouthVote: !active,
-              houseVotes: !active && (c.myHouseVote ?? false) ? Math.max(0, (c.houseVotes ?? 0) - 1) : (c.houseVotes ?? 0),
+              houseVotes:
+                !active && (c.myHouseVote ?? false)
+                  ? Math.max(0, (c.houseVotes ?? 0) - 1)
+                  : (c.houseVotes ?? 0),
               myHouseVote: !active ? false : c.myHouseVote,
             };
           }),
@@ -464,10 +511,20 @@ export function useComments(postId?: string) {
       }
       return { previous, queryKey };
     },
-    mutationFn: async ({ id, classification, postId: targetPostId }: { id: string; classification: "house" | "mouth"; postId: string }) => {
-      if (!ownerId) throw new Error("Sign in or continue as a guest before classifying a local comment.");
+    mutationFn: async ({
+      id,
+      classification,
+      postId: targetPostId,
+    }: {
+      id: string;
+      classification: "house" | "mouth";
+      postId: string;
+    }) => {
+      if (!ownerId)
+        throw new Error("Sign in or continue as a guest before classifying a local comment.");
       const comment = await idb.getStrict<Comment>(STORE, id);
-      if (!comment || comment.localOwnerId !== ownerId) throw new Error("Comment not found for the active account.");
+      if (!comment || comment.localOwnerId !== ownerId)
+        throw new Error("Comment not found for the active account.");
       const isHouse = classification === "house";
       const active = isHouse ? (comment.myHouseVote ?? false) : (comment.myMouthVote ?? false);
       const next: Comment = { ...comment };
@@ -487,7 +544,12 @@ export function useComments(postId?: string) {
         }
       }
       await idb.putStrict(STORE, next);
-      void trackEvent("comment_classified", { postId: targetPostId, commentId: id, classification, active: !active }).catch(() => undefined);
+      void trackEvent("comment_classified", {
+        postId: targetPostId,
+        commentId: id,
+        classification,
+        active: !active,
+      }).catch(() => undefined);
     },
     onError: (_err, _vars, context) => {
       if (context?.previous !== undefined && context.queryKey) {
@@ -495,18 +557,27 @@ export function useComments(postId?: string) {
       }
     },
     onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: commentQueryKey(variables.postId, ownerId), exact: true });
+      queryClient.invalidateQueries({
+        queryKey: commentQueryKey(variables.postId, ownerId),
+        exact: true,
+      });
     },
   });
 
   // The old local vote fields are neither account-scoped nor synchronized;
   // do not run optimistic mutations or analytics while voting is disabled.
   const voteComment = (args: { id: string; postId: string; direction: "up" | "down" }) =>
-    votingAvailable() ? voteCommentMutation(args) : Promise.reject(new Error("Voting temporarily unavailable"));
+    votingAvailable()
+      ? voteCommentMutation(args)
+      : Promise.reject(new Error("Voting temporarily unavailable"));
   const voteHouse = (args: { id: string; postId: string }) =>
-    votingAvailable() ? voteClassification({ ...args, classification: "house" as const }) : Promise.reject(new Error("Voting temporarily unavailable"));
+    votingAvailable()
+      ? voteClassification({ ...args, classification: "house" as const })
+      : Promise.reject(new Error("Voting temporarily unavailable"));
   const voteMouth = (args: { id: string; postId: string }) =>
-    votingAvailable() ? voteClassification({ ...args, classification: "mouth" as const }) : Promise.reject(new Error("Voting temporarily unavailable"));
+    votingAvailable()
+      ? voteClassification({ ...args, classification: "mouth" as const })
+      : Promise.reject(new Error("Voting temporarily unavailable"));
 
   /**
    * Pin a single reply per thread — the post author anchors the "definitive"
@@ -515,20 +586,37 @@ export function useComments(postId?: string) {
    * thread has at most one pinned reply.
    */
   const { mutateAsync: pinReply } = useMutation({
-    mutationFn: async ({ id, postId: targetPostId, parentId }: { id: string; postId: string; parentId: string | null }) => {
+    mutationFn: async ({
+      id,
+      postId: targetPostId,
+      parentId,
+    }: {
+      id: string;
+      postId: string;
+      parentId: string | null;
+    }) => {
       if (!ownerId) throw new Error("Sign in or continue as a guest before pinning a reply.");
-      const cached = queryClient.getQueryData<Comment[]>(commentQueryKey(targetPostId, ownerId))
+      const cached = queryClient
+        .getQueryData<Comment[]>(commentQueryKey(targetPostId, ownerId))
         ?.find((comment) => comment.id === id);
       if (cached?.deliveryState === "shared") {
-        if (cached.isPostAuthor !== true) throw new Error("Only the post author can pin a shared reply.");
+        if (cached.isPostAuthor !== true)
+          throw new Error("Only the post author can pin a shared reply.");
         const authToken = await getVerifiedAuthToken(ownerId);
         await togglePostCommentPin(id, authToken);
         return;
       }
       // Only this account's local replies can be modified.
-      const siblings = (await idb.getAllStrict<Comment>(STORE)).filter((comment) => comment.postId === targetPostId);
+      const siblings = (await idb.getAllStrict<Comment>(STORE)).filter(
+        (comment) => comment.postId === targetPostId,
+      );
       for (const sib of siblings) {
-        if (sib.localOwnerId === ownerId && sib.parentId === parentId && sib.isPinned && sib.id !== id) {
+        if (
+          sib.localOwnerId === ownerId &&
+          sib.parentId === parentId &&
+          sib.isPinned &&
+          sib.id !== id
+        ) {
           await idb.putStrict(STORE, { ...sib, isPinned: false });
         }
       }
@@ -539,7 +627,10 @@ export function useComments(postId?: string) {
       await trackEvent("comment_pinned", { postId: targetPostId, commentId: id, parentId });
     },
     onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: commentQueryKey(variables.postId, ownerId), exact: true });
+      queryClient.invalidateQueries({
+        queryKey: commentQueryKey(variables.postId, ownerId),
+        exact: true,
+      });
     },
   });
 
@@ -549,9 +640,18 @@ export function useComments(postId?: string) {
    * for fossilized comments, but this is the data-layer guard).
    */
   const { mutateAsync: editComment } = useMutation({
-    mutationFn: async ({ id, postId: targetPostId, content }: { id: string; postId: string; content: string }) => {
+    mutationFn: async ({
+      id,
+      postId: targetPostId,
+      content,
+    }: {
+      id: string;
+      postId: string;
+      content: string;
+    }) => {
       if (!ownerId) throw new Error("Sign in or continue as a guest before editing a comment.");
-      const cached = queryClient.getQueryData<Comment[]>(commentQueryKey(targetPostId, ownerId))
+      const cached = queryClient
+        .getQueryData<Comment[]>(commentQueryKey(targetPostId, ownerId))
         ?.find((comment) => comment.id === id);
       if (cached?.deliveryState === "shared") {
         if (cached.isOwn !== true) throw new Error("Comment ownership required.");
@@ -573,7 +673,10 @@ export function useComments(postId?: string) {
       await trackEvent("comment_edited", { postId: targetPostId, commentId: id });
     },
     onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: commentQueryKey(variables.postId, ownerId), exact: true });
+      queryClient.invalidateQueries({
+        queryKey: commentQueryKey(variables.postId, ownerId),
+        exact: true,
+      });
     },
   });
 
@@ -583,9 +686,18 @@ export function useComments(postId?: string) {
    * tree but kept in IDB so the author can restore it later.
    */
   const { mutateAsync: deleteComment } = useMutation({
-    mutationFn: async ({ id, postId: targetPostId, restore = false }: { id: string; postId: string; restore?: boolean }) => {
+    mutationFn: async ({
+      id,
+      postId: targetPostId,
+      restore = false,
+    }: {
+      id: string;
+      postId: string;
+      restore?: boolean;
+    }) => {
       if (!ownerId) throw new Error("Sign in or continue as a guest before changing a comment.");
-      const cached = queryClient.getQueryData<Comment[]>(commentQueryKey(targetPostId, ownerId))
+      const cached = queryClient
+        .getQueryData<Comment[]>(commentQueryKey(targetPostId, ownerId))
         ?.find((comment) => comment.id === id);
       if (cached?.deliveryState === "shared") {
         if (cached.isOwn !== true) throw new Error("Comment ownership required.");
@@ -600,10 +712,17 @@ export function useComments(postId?: string) {
       // Fossilized comments are immutable — cannot be deleted.
       if (target.isFossilized) return;
       await idb.putStrict(STORE, { ...target, isDeleted: !restore });
-      await trackEvent("comment_deleted", { postId: targetPostId, commentId: id, restored: restore });
+      await trackEvent("comment_deleted", {
+        postId: targetPostId,
+        commentId: id,
+        restored: restore,
+      });
     },
     onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: commentQueryKey(variables.postId, ownerId), exact: true });
+      queryClient.invalidateQueries({
+        queryKey: commentQueryKey(variables.postId, ownerId),
+        exact: true,
+      });
     },
   });
 
@@ -615,7 +734,13 @@ export function useComments(postId?: string) {
    */
 
   // Reject before React Query's optimistic callbacks, IndexedDB or analytics.
-  const addComment = (args: { postId: string; parentId: string | null; content: string; authorName: string; isConfidential?: boolean }) =>
+  const addComment = (args: {
+    postId: string;
+    parentId: string | null;
+    content: string;
+    authorName: string;
+    isConfidential?: boolean;
+  }) =>
     !ownerId
       ? Promise.reject(new Error("Sign in or continue as a guest before replying."))
       : args.isConfidential
@@ -625,6 +750,8 @@ export function useComments(postId?: string) {
   return {
     comments,
     isLoadingComments,
+    isCommentsError,
+    refetchComments,
     hasMoreComments: pagination.hasMore,
     isLoadingMoreComments: pagination.isLoadingMore,
     loadMoreComments,

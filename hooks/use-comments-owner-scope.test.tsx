@@ -5,7 +5,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mock = vi.hoisted(() => ({
-  user: { id: "alice", uid: "alice", displayName: "Alice", email: null, photoURL: null } as null | { id: string; uid: string; displayName: string; email: null; photoURL: null },
+  user: { id: "alice", uid: "alice", displayName: "Alice", email: null, photoURL: null } as null | {
+    id: string;
+    uid: string;
+    displayName: string;
+    email: null;
+    photoURL: null;
+  },
   getAllByIndex: vi.fn(),
   getAllStrict: vi.fn(),
   get: vi.fn(),
@@ -24,7 +30,17 @@ vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: mock.toast }) })
 import { useComments } from "./use-comments";
 import { useAuth } from "../auth/AuthContext";
 
-const ownComment = { id: "a1", postId: "post-1", parentId: null, content: "own", authorName: "Alice", authorId: "alice", localOwnerId: "alice", reactions: {}, createdAt: 1 };
+const ownComment = {
+  id: "a1",
+  postId: "post-1",
+  parentId: null,
+  content: "own",
+  authorName: "Alice",
+  authorId: "alice",
+  localOwnerId: "alice",
+  reactions: {},
+  createdAt: 1,
+};
 const otherComment = { ...ownComment, id: "b1", content: "other", localOwnerId: "bob" };
 const legacyComment = { ...ownComment, id: "legacy", content: "legacy", localOwnerId: undefined };
 
@@ -37,23 +53,34 @@ let observedOwnerId: string | null = null;
 function Probe() {
   const { user } = useAuth();
   const value = useComments("post-1");
-  useEffect(() => { observedOwnerId = user?.uid ?? user?.id ?? null; api = value; });
+  useEffect(() => {
+    observedOwnerId = user?.uid ?? user?.id ?? null;
+    api = value;
+  });
   return null;
 }
 async function renderHook() {
-  client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
   await act(async () => {
-    root.render(<QueryClientProvider client={client}><Probe /></QueryClientProvider>);
+    root.render(
+      <QueryClientProvider client={client}>
+        <Probe />
+      </QueryClientProvider>,
+    );
   });
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
   });
 }
 beforeEach(() => {
-  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  (
+    globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
+  ).IS_REACT_ACT_ENVIRONMENT = true;
   vi.clearAllMocks();
   mock.user = { id: "alice", uid: "alice", displayName: "Alice", email: null, photoURL: null };
   mock.getAllByIndex.mockResolvedValue([ownComment, otherComment, legacyComment]);
@@ -75,7 +102,11 @@ describe("local comment ownership", () => {
     await renderHook();
     expect(observedOwnerId).toBe("alice");
     expect(mock.getAllStrict).toHaveBeenCalledWith("comments");
-    expect(await mock.getAllStrict.mock.results[0]?.value).toEqual([ownComment, otherComment, legacyComment]);
+    expect(await mock.getAllStrict.mock.results[0]?.value).toEqual([
+      ownComment,
+      otherComment,
+      legacyComment,
+    ]);
     expect(api.comments.map((comment) => comment.id)).toEqual(["a1"]);
   });
 
@@ -88,19 +119,46 @@ describe("local comment ownership", () => {
     expect(api.comments.map((comment) => comment.id)).toEqual(["b1"]);
   });
 
+  it("exposes read failures and a working retry instead of treating an outage as an empty thread", async () => {
+    mock.getAllStrict.mockRejectedValueOnce(new Error("IndexedDB unavailable"));
+    await renderHook();
+
+    expect(api.isCommentsError).toBe(true);
+    expect(api.comments).toEqual([]);
+
+    mock.getAllStrict.mockResolvedValueOnce([ownComment]);
+    await act(async () => {
+      await api.refetchComments();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(api.isCommentsError).toBe(false);
+    expect(api.comments.map((comment) => comment.id)).toEqual(["a1"]);
+  });
+
   it("stores new comments with the current account owner", async () => {
     await renderHook();
     await act(async () => {
-      await api.addComment({ postId: "post-1", parentId: null, content: "New note", authorName: "Alice" });
+      await api.addComment({
+        postId: "post-1",
+        parentId: null,
+        content: "New note",
+        authorName: "Alice",
+      });
     });
-    expect(mock.putStrict).toHaveBeenCalledWith("comments", expect.objectContaining({ authorId: "alice", localOwnerId: "alice" }));
+    expect(mock.putStrict).toHaveBeenCalledWith(
+      "comments",
+      expect.objectContaining({ authorId: "alice", localOwnerId: "alice" }),
+    );
   });
 
   it("does not allow an account to edit another account's local comment", async () => {
     await renderHook();
     mock.getStrict.mockResolvedValueOnce(otherComment);
     await act(async () => {
-      await expect(api.editComment({ id: "b1", postId: "post-1", content: "hijack" })).rejects.toThrow("Comment not found");
+      await expect(
+        api.editComment({ id: "b1", postId: "post-1", content: "hijack" }),
+      ).rejects.toThrow("Comment not found");
     });
     expect(mock.putStrict).not.toHaveBeenCalled();
   });

@@ -4,7 +4,11 @@ import { ApiError } from "@/lib/api-client";
 import { getVerifiedAuthToken } from "@/lib/verified-auth-token";
 import { isGuestUser } from "@/lib/user-data";
 import { getWeightedVoteState, setWeightedVote } from "@/lib/api/weighted-votes";
-import type { WeightedVoteDirection, WeightedVoteState, WeightedVoteTier } from "@/lib/api/weighted-votes";
+import type {
+  WeightedVoteDirection,
+  WeightedVoteState,
+  WeightedVoteTier,
+} from "@/lib/api/weighted-votes";
 import { weightedPostVotingAvailable } from "@/lib/weighted-vote-availability";
 import { useAuth } from "@/components/auth/AuthContext";
 import { useOnlineStatus } from "@/hooks/use-online-status";
@@ -17,8 +21,13 @@ import { useToast } from "@/hooks/use-toast";
  */
 export function shouldReconcileWeightedVoteError(error: unknown): boolean {
   if (!(error instanceof ApiError)) return true;
-  return error.status === 0 || error.status === 408 || error.status === 409 ||
-    error.status === 429 || error.status >= 500;
+  return (
+    error.status === 0 ||
+    error.status === 408 ||
+    error.status === 409 ||
+    error.status === 429 ||
+    error.status >= 500
+  );
 }
 
 export function weightedVoteQueryKey(ownerId: string | null, postId: string) {
@@ -43,15 +52,9 @@ export function useWeightedPostVote(postId: string) {
   const { toast } = useToast();
   const online = useOnlineStatus();
   const ownerId = user?.uid ?? user?.id ?? null;
-  const queryKey = useMemo(
-    () => weightedVoteQueryKey(ownerId, postId),
-    [ownerId, postId],
-  );
+  const queryKey = useMemo(() => weightedVoteQueryKey(ownerId, postId), [ownerId, postId]);
   const enabled = Boolean(
-    ownerId &&
-    !isGuestUser(user) &&
-    online === "online" &&
-    weightedPostVotingAvailable()
+    ownerId && !isGuestUser(user) && online === "online" && weightedPostVotingAvailable(),
   );
 
   const query = useQuery<WeightedVoteState>({
@@ -67,19 +70,27 @@ export function useWeightedPostVote(postId: string) {
   });
 
   const mutation = useMutation({
-    mutationFn: async (input: { direction: WeightedVoteDirection | null; tier: WeightedVoteTier | null }) => {
+    mutationFn: async (input: {
+      direction: WeightedVoteDirection | null;
+      tier: WeightedVoteTier | null;
+    }) => {
       if (!ownerId || !enabled) throw new Error("Weighted voting is unavailable.");
       const token = await getVerifiedAuthToken(ownerId);
-      const current = queryClient.getQueryData<WeightedVoteState>(queryKey) ??
-        await getWeightedVoteState(postId, token);
+      const current =
+        queryClient.getQueryData<WeightedVoteState>(queryKey) ??
+        (await getWeightedVoteState(postId, token));
       if (current.status !== "ready") {
         throw new Error("This item's existing vote needs review before it can be changed.");
       }
-      return setWeightedVote(postId, {
-        ...input,
-        expectedRevision: current.revision,
-        operationId: operationId(),
-      }, token);
+      return setWeightedVote(
+        postId,
+        {
+          ...input,
+          expectedRevision: current.revision,
+          operationId: operationId(),
+        },
+        token,
+      );
     },
     onSuccess: (result) => {
       queryClient.setQueryData<WeightedVoteState>(queryKey, {
@@ -87,9 +98,10 @@ export function useWeightedPostVote(postId: string) {
         targetId: postId,
         revision: result.revision,
         status: "ready",
-        reaction: result.direction && result.tier
-          ? { direction: result.direction, tier: result.tier }
-          : null,
+        reaction:
+          result.direction && result.tier
+            ? { direction: result.direction, tier: result.tier }
+            : null,
       });
     },
     onError: (error) => {
@@ -101,7 +113,9 @@ export function useWeightedPostVote(postId: string) {
         title: reconcile ? "Checking vote status" : "Vote not updated",
         description: reconcile
           ? "The request may have reached the server. Your saved position will be checked before another choice."
-          : error instanceof Error ? error.message : "The server did not confirm the vote.",
+          : error instanceof Error
+            ? error.message
+            : "The server did not confirm the vote.",
         variant: "destructive",
       });
     },
@@ -113,6 +127,9 @@ export function useWeightedPostVote(postId: string) {
     isFetching: query.isFetching,
     isSubmitting: mutation.isPending,
     isAvailable: enabled && !query.isError,
+    requiresAuthentication: !ownerId || isGuestUser(user),
+    isConfigured: weightedPostVotingAvailable(),
+    hasServiceError: query.isError,
     isNeedsReview: query.data?.status === "needs_review",
     submit: mutation.mutateAsync,
     refresh: query.refetch,
