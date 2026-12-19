@@ -3927,3 +3927,42 @@ Stage Summary:
 No surface in the app now presents invented people, posts, rankings or metrics. Where the client
 genuinely has data (the account's own brains on this device) it renders it; where it does not, it
 says so. Roughly 900 lines of dead or fabricated code and an unused charting dependency are gone.
+
+---
+
+Task: Complete all remaining work — plan first, then execute everything the gates allow.
+
+Work Log:
+
+- Wrote `docs/REMAINING_WORK_PLAN.md` before touching code: reconciled blueprint §10,
+  `IMPROVEMENT_BACKLOG.md` and a code audit into 16 items, each classified LOCAL / SERVER / GATE,
+  with acceptance criteria and an execution order. Only LOCAL items were taken into this pass.
+- **Display & accessibility preferences** (`lib/display-preferences.ts`): reduce motion, larger text
+  and higher contrast, stored per device, defensively parsed, applied to `<html>` from `main.tsx`
+  before the first paint, and implemented in `index.css` so each option really changes rendering.
+  Storage failures are reported, not hidden. `ui/display-preferences-card.tsx` renders the controls
+  inside Settings → Appearance; 7 unit tests + 4 render tests.
+- **Note reading backgrounds** (`lib/note-backgrounds.ts`): Default / Parchment / Sage / Dusk, chosen
+  in the composer, stored as `Post.noteBackground`, rendered by `PostCard` with legacy and unknown
+  values falling back to the default surface. 4 unit tests + 3 render tests of the card.
+- **Practice scenario editor** (`lib/practice-scenario.ts` + `feed/DailyChallengesSection.tsx`):
+  1–10 questions, two answers each, optional explanation per answer, per-field validation with
+  messages on the offending input, and conversion into the exact `DailyChallenge` shape the local
+  store accepts. 6 unit tests + 4 interaction tests.
+- **Publishing persistence** (`lib/post-persistence.test.ts`): media URLs, note attachments, note
+  background, event and deposit fields survive a real fake-indexeddb write/read; re-saving updates
+  rather than duplicates.
+- **Export honesty** (`lib/local-data-export.test.ts`): added a guard that the export payload names
+  its exclusions (posts, private settings) so "Export selected local data" can never read as a full
+  backup.
+- Two source guards (`feed/post-share-safety.test.ts` and the earlier status-copy guard) now compare
+  whitespace-collapsed source so `prettier` cannot break them — the code keeps its formatting.
+- Wrote `docs/BLOCKED_WORK_PROPOSALS.md`: for each gated item (F–P) the exact change required and
+  the acceptance test that would prove it. No gate flipped, no DDL, proposals untouched.
+- Verified: `npm run lint` clean, `npm test` 368 files / 1825 tests, `npm run build` clean,
+  `npm audit` 0 vulnerabilities, smoke 38/38 dev and 38/38 against `node dist/server.cjs`.
+
+Stage Summary:
+Everything that could be finished without a frozen gate or a schema migration is now shipped and
+tested: accessibility controls, note surfaces, a real multi-question scenario editor, persistence
+proof, and export honesty. The rest is written down as proposals instead of being faked in the UI.

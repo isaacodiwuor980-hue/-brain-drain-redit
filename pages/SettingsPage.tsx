@@ -1,9 +1,24 @@
 import { useState, useEffect } from "react";
 import { useTheme } from "@/lib/theme";
-import { User, Users, Shield, Paintbrush, Database, Check, ChevronRight, ChevronDown, Monitor, Moon, Sun, Palette, LogOut, RefreshCw } from "lucide-react"
+import {
+  User,
+  Users,
+  Shield,
+  Paintbrush,
+  Database,
+  Check,
+  ChevronRight,
+  ChevronDown,
+  Monitor,
+  Moon,
+  Sun,
+  Palette,
+  LogOut,
+  RefreshCw,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { Card, CardContent } from "@/components/ui/card"
+import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/auth/AuthContext";
@@ -15,11 +30,17 @@ import { idb } from "@/lib/db";
 import { AdminGateDialog } from "@/components/ui/admin-gate-dialog";
 import { refreshLocalData } from "@/lib/data-maintenance";
 import { collectLocalExport } from "@/lib/local-data-export";
-import { clearLocalAnalytics, getLocalAnalyticsControl, LOCAL_ANALYTICS_CHANGE, setLocalAnalyticsEnabled } from "@/lib/local-analytics-control";
+import {
+  clearLocalAnalytics,
+  getLocalAnalyticsControl,
+  LOCAL_ANALYTICS_CHANGE,
+  setLocalAnalyticsEnabled,
+} from "@/lib/local-analytics-control";
 import { PeopleYouMayKnow } from "@/feed/PeopleYouMayKnow";
 import { FindFriendsFromContacts } from "@/feed/FindFriendsFromContacts";
 import { FindFriendsFromGmail } from "@/feed/FindFriendsFromGmail";
 import { FollowingList } from "@/feed/FollowingList";
+import { DisplayPreferencesCard } from "@/components/ui/display-preferences-card";
 
 interface SavedSettings {
   displayName: string;
@@ -49,28 +70,74 @@ export function SettingsPage() {
   const [bio, setBio] = useState(savedSettings.bio);
   const [notifications, setNotifications] = useState(savedSettings.notifications);
   const [isDiscoverable, setIsDiscoverable] = useState(DEFAULT_SETTINGS.isDiscoverable);
-  const canManageDiscoverability = Boolean(user && !isGuestUser(user) && typeof profile?.isDiscoverable === "boolean");
+  const canManageDiscoverability = Boolean(
+    user && !isGuestUser(user) && typeof profile?.isDiscoverable === "boolean",
+  );
   const [localActivity, setLocalActivity] = useState<boolean | null>(null);
   const [activityBusy, setActivityBusy] = useState(false);
   useEffect(() => {
     let mounted = true;
-    const refresh = () => { void getLocalAnalyticsControl().then(value => { if (mounted) setLocalActivity(value.enabled); }).catch(() => { if (mounted) setLocalActivity(null); }); };
-    const onStorage = (event: StorageEvent) => { if (event.key === null || event.key === LOCAL_ANALYTICS_CHANGE) refresh(); };
-    refresh(); window.addEventListener(LOCAL_ANALYTICS_CHANGE, refresh); window.addEventListener("storage", onStorage);
-    return () => { mounted = false; window.removeEventListener(LOCAL_ANALYTICS_CHANGE, refresh); window.removeEventListener("storage", onStorage); };
+    const refresh = () => {
+      void getLocalAnalyticsControl()
+        .then((value) => {
+          if (mounted) setLocalActivity(value.enabled);
+        })
+        .catch(() => {
+          if (mounted) setLocalActivity(null);
+        });
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === LOCAL_ANALYTICS_CHANGE) refresh();
+    };
+    refresh();
+    window.addEventListener(LOCAL_ANALYTICS_CHANGE, refresh);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      mounted = false;
+      window.removeEventListener(LOCAL_ANALYTICS_CHANGE, refresh);
+      window.removeEventListener("storage", onStorage);
+    };
   }, []);
   const changeLocalActivity = async (enabled: boolean) => {
     setActivityBusy(true);
-    try { await setLocalAnalyticsEnabled(enabled); setLocalActivity(enabled); }
-    catch { setLocalActivity(null); toast({ title: "Could not save activity setting", description: "Browser storage is unavailable. No change was confirmed.", variant: "destructive" }); }
-    finally { setActivityBusy(false); }
+    try {
+      await setLocalAnalyticsEnabled(enabled);
+      setLocalActivity(enabled);
+    } catch {
+      setLocalActivity(null);
+      toast({
+        title: "Could not save activity setting",
+        description: "Browser storage is unavailable. No change was confirmed.",
+        variant: "destructive",
+      });
+    } finally {
+      setActivityBusy(false);
+    }
   };
   const clearLocalActivity = async () => {
-    if (!confirm("Clear saved activity on this browser? This cannot be undone. Cloud records and other devices are not affected.")) return;
+    if (
+      !confirm(
+        "Clear saved activity on this browser? This cannot be undone. Cloud records and other devices are not affected.",
+      )
+    )
+      return;
     setActivityBusy(true);
-    try { await clearLocalAnalytics(); toast({ title: "Local activity cleared", description: "Only activity stored by this browser was cleared. Cloud records and other devices were not changed." }); }
-    catch { toast({ title: "Could not clear activity", description: "Browser storage is unavailable. No deletion was confirmed.", variant: "destructive" }); }
-    finally { setActivityBusy(false); }
+    try {
+      await clearLocalAnalytics();
+      toast({
+        title: "Local activity cleared",
+        description:
+          "Only activity stored by this browser was cleared. Cloud records and other devices were not changed.",
+      });
+    } catch {
+      toast({
+        title: "Could not clear activity",
+        description: "Browser storage is unavailable. No deletion was confirmed.",
+        variant: "destructive",
+      });
+    } finally {
+      setActivityBusy(false);
+    }
   };
   const [activeSection, setActiveSection] = useState("appearance");
   // Compress the long-tail settings sections so the page is scannable at a
@@ -101,7 +168,8 @@ export function SettingsPage() {
       try {
         const privacy = await idb.getStrict<Partial<SavedSettings>>("settings", privacySettingsId);
         if (privacy) {
-          if (typeof privacy.notifications === "boolean") next.notifications = privacy.notifications;
+          if (typeof privacy.notifications === "boolean")
+            next.notifications = privacy.notifications;
         }
       } catch {
         // Best-effort; defaults are fine.
@@ -111,7 +179,7 @@ export function SettingsPage() {
       setDisplayName(next.displayName);
       setBio(next.bio);
       setNotifications(next.notifications);
-       setIsDiscoverable(next.isDiscoverable);
+      setIsDiscoverable(next.isDiscoverable);
     };
     void hydrate();
     return () => {
@@ -140,7 +208,7 @@ export function SettingsPage() {
     }
   };
 
-  const isDirty = 
+  const isDirty =
     displayName !== savedSettings.displayName ||
     bio !== savedSettings.bio ||
     notifications !== savedSettings.notifications ||
@@ -171,7 +239,6 @@ export function SettingsPage() {
       bio,
       notifications,
       isDiscoverable,
-
     };
     try {
       // Signed-in profile fields go through AuthContext to the Supabase API;
@@ -184,14 +251,14 @@ export function SettingsPage() {
       // Preserve legacy fields, including an earlier saved-off activity
       // preference, until the separate activity control is explicitly set.
       // These are authoritative local preferences, not a disposable cache.
-      const previous = (await idb.getStrict<Record<string, unknown>>("settings", privacySettingsId)) ?? {};
+      const previous =
+        (await idb.getStrict<Record<string, unknown>>("settings", privacySettingsId)) ?? {};
       // Drop the old local-only privacy preference; it never changed server visibility.
       delete previous.privateProfile;
       await idb.putStrict("settings", {
         ...previous,
         id: privacySettingsId,
         notifications,
-
       });
       setSavedSettings(next);
       toast({
@@ -215,46 +282,50 @@ export function SettingsPage() {
       id: "account",
       title: "Account",
       icon: User,
-      description: "Manage your profile, email, and password."
+      description: "Manage your profile, email, and password.",
     },
     {
       id: "discovery",
       title: "Discover people",
       icon: Users,
-      description: "People suggestions are paused until Circle membership and visibility checks are available. Contact and Gmail matching are also paused."
+      description:
+        "People suggestions are paused until Circle membership and visibility checks are available. Contact and Gmail matching are also paused.",
     },
     {
       id: "privacy",
       title: "Privacy & Notifications",
       icon: Shield,
-      description: "Control who can see your activity and interact with you."
+      description: "Control who can see your activity and interact with you.",
     },
     {
       id: "appearance",
       title: "Appearance",
       icon: Paintbrush,
-      description: "Customize the look and feel of MindSpool."
+      description: "Customize the look and feel of MindSpool.",
     },
     {
       id: "advanced",
       title: "Advanced",
       icon: Database,
-      description: "Configure how your brains process and store logic."
-    }
+      description: "Configure how your brains process and store logic.",
+    },
   ];
 
   const scrollToSection = (id: string) => {
     setActiveSection(id);
     const element = document.getElementById(id);
     if (element) {
-      element.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      element.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   };
 
   const handleExportAccountData = async () => {
     try {
       const ownerId = user?.uid ?? user?.id;
-      if (!ownerId) throw new Error("Sign in or continue as a guest before exporting account-owned local data.");
+      if (!ownerId)
+        throw new Error(
+          "Sign in or continue as a guest before exporting account-owned local data.",
+        );
       const data = await collectLocalExport(ownerId);
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
@@ -265,30 +336,56 @@ export function SettingsPage() {
       anchor.click();
       anchor.remove();
       URL.revokeObjectURL(url);
-      toast({ title: "Local export ready", description: "Only records with an explicit owner match were included. Unowned legacy records and cloud data were excluded." });
+      toast({
+        title: "Local export ready",
+        description:
+          "Only records with an explicit owner match were included. Unowned legacy records and cloud data were excluded.",
+      });
     } catch (error) {
-      toast({ title: "Local export failed", description: error instanceof Error ? error.message : "Browser data could not be read. No export was created.", variant: "destructive" });
+      toast({
+        title: "Local export failed",
+        description:
+          error instanceof Error
+            ? error.message
+            : "Browser data could not be read. No export was created.",
+        variant: "destructive",
+      });
     }
   };
 
   const handleClearLocalData = async () => {
     const ownerId = user?.uid ?? user?.id;
     if (!ownerId) {
-      toast({ title: "Sign in first", description: "Account-scoped clearing requires an active account.", variant: "destructive" });
+      toast({
+        title: "Sign in first",
+        description: "Account-scoped clearing requires an active account.",
+        variant: "destructive",
+      });
       return;
     }
-    if (!confirm("Clear only locally stored records that are explicitly owned by this account? Other accounts, unowned legacy records, shared browser settings, sign-in state and cloud data will be preserved.")) return;
+    if (
+      !confirm(
+        "Clear only locally stored records that are explicitly owned by this account? Other accounts, unowned legacy records, shared browser settings, sign-in state and cloud data will be preserved.",
+      )
+    )
+      return;
     try {
       const removed = await idb.clearOwnedLocalData(ownerId);
       const count = Object.values(removed).reduce((sum, value) => sum + value, 0);
       toast({
         title: "Account-owned local data cleared",
         description: count
-          ? count + " owned local records were removed. Unowned legacy records and other accounts were preserved."
+          ? count +
+            " owned local records were removed. Unowned legacy records and other accounts were preserved."
           : "No explicitly owned local records were found. Unowned legacy records and other accounts were preserved.",
       });
     } catch {
-      toast({ title: "Could not clear account data", description: "Browser storage could not complete the account-scoped deletion. No cloud data was changed.", variant: "destructive" });
+      toast({
+        title: "Could not clear account data",
+        description:
+          "Browser storage could not complete the account-scoped deletion. No cloud data was changed.",
+        variant: "destructive",
+      });
     }
   };
 
@@ -304,9 +401,9 @@ export function SettingsPage() {
         <aside className="hidden md:block md:col-span-4 lg:col-span-3">
           <nav className="flex flex-col space-y-1 sticky top-6">
             {sections.map((section) => (
-              <Button 
-                key={section.id} 
-                variant={activeSection === section.id ? "secondary" : "ghost"} 
+              <Button
+                key={section.id}
+                variant={activeSection === section.id ? "secondary" : "ghost"}
                 className="justify-start gap-3 h-12"
                 onClick={() => scrollToSection(section.id)}
               >
@@ -319,10 +416,9 @@ export function SettingsPage() {
 
         {/* Settings Content */}
         <div className="col-span-1 md:col-span-8 lg:col-span-9 space-y-8">
-          
           {/* Account Section Placeholder */}
           <section id="account">
-             <div className="mb-4">
+            <div className="mb-4">
               <h2 className="text-xl font-semibold flex items-center gap-2">
                 <User className="w-5 h-5 text-primary" /> Account
               </h2>
@@ -332,7 +428,9 @@ export function SettingsPage() {
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 gap-4">
                     <div className="space-y-2">
-                      <Label htmlFor="display-name" className="text-sm font-medium">Display Name</Label>
+                      <Label htmlFor="display-name" className="text-sm font-medium">
+                        Display Name
+                      </Label>
                       <Input
                         id="display-name"
                         value={displayName}
@@ -341,7 +439,9 @@ export function SettingsPage() {
                       />
                     </div>
                     <div className="space-y-2">
-                      <Label htmlFor="bio" className="text-sm font-medium">Bio / Motto</Label>
+                      <Label htmlFor="bio" className="text-sm font-medium">
+                        Bio / Motto
+                      </Label>
                       <Textarea
                         id="bio"
                         value={bio}
@@ -355,17 +455,34 @@ export function SettingsPage() {
                   <div className="flex justify-between items-center">
                     <div>
                       <h3 className="font-medium">Email Address</h3>
-                      <p className="text-sm text-muted-foreground">{user?.email || "No email linked"}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {user?.email || "No email linked"}
+                      </p>
                     </div>
-                    <Button variant="outline" onClick={() => toast({ title: "Email changes require verification", description: "This feature needs a backend email-verification flow. Contact support to change your email." })}>Change</Button>
+                    <Button
+                      variant="outline"
+                      onClick={() =>
+                        toast({
+                          title: "Email changes require verification",
+                          description:
+                            "This feature needs a backend email-verification flow. Contact support to change your email.",
+                        })
+                      }
+                    >
+                      Change
+                    </Button>
                   </div>
                   <Separator />
                   <div className="flex justify-between items-center">
                     <div>
                       <h3 className="font-medium">Sign Out</h3>
-                      <p className="text-sm text-muted-foreground">Log out of your account on this device</p>
+                      <p className="text-sm text-muted-foreground">
+                        Log out of your account on this device
+                      </p>
                     </div>
-                    <Button variant="destructive" onClick={logOut}><LogOut className="w-4 h-4 mr-2" /> Sign Out</Button>
+                    <Button variant="destructive" onClick={logOut}>
+                      <LogOut className="w-4 h-4 mr-2" /> Sign Out
+                    </Button>
                   </div>
                 </div>
               </CardContent>
@@ -381,7 +498,8 @@ export function SettingsPage() {
                 <Users className="w-5 h-5 text-primary" /> Discover people
               </h2>
               <p className="text-sm text-muted-foreground mt-1">
-                People suggestions are paused until Circle membership and visibility checks are available. Contact and Gmail matching are also paused.
+                People suggestions are paused until Circle membership and visibility checks are
+                available. Contact and Gmail matching are also paused.
               </p>
             </div>
             <Card>
@@ -402,7 +520,9 @@ export function SettingsPage() {
               <h2 className="text-xl font-semibold flex items-center gap-2">
                 <Paintbrush className="w-5 h-5 text-primary" /> Appearance
               </h2>
-              <p className="text-sm text-muted-foreground mt-1">Customize how MindSpool looks on your device.</p>
+              <p className="text-sm text-muted-foreground mt-1">
+                Customize how MindSpool looks on your device.
+              </p>
             </div>
 
             <Card>
@@ -419,11 +539,11 @@ export function SettingsPage() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <Button
                         variant="outline"
-                        className={`h-auto py-5 flex flex-col gap-2 relative text-left no-default-hover-elevate no-default-active-elevate ${theme === 'system' ? 'border-primary bg-primary/5' : ''}`}
+                        className={`h-auto py-5 flex flex-col gap-2 relative text-left no-default-hover-elevate no-default-active-elevate ${theme === "system" ? "border-primary bg-primary/5" : ""}`}
                         onClick={() => setTheme("system")}
-                        aria-pressed={theme === 'system'}
+                        aria-pressed={theme === "system"}
                       >
-                        {theme === 'system' && (
+                        {theme === "system" && (
                           <div className="absolute top-2 right-2 bg-primary text-primary-foreground rounded-full p-0.5">
                             <Check className="w-3 h-3" />
                           </div>
@@ -433,7 +553,8 @@ export function SettingsPage() {
                           <span className="font-semibold">System</span>
                         </div>
                         <p className="text-xs text-muted-foreground leading-relaxed">
-                          Dark or light — depending on your device setting. Switches automatically when your OS does.
+                          Dark or light — depending on your device setting. Switches automatically
+                          when your OS does.
                         </p>
                         <div className="flex items-center gap-1 mt-1">
                           <Moon className="w-3.5 h-3.5 text-muted-foreground" />
@@ -443,11 +564,11 @@ export function SettingsPage() {
 
                       <Button
                         variant="outline"
-                        className={`h-auto py-5 flex flex-col gap-2 relative text-left no-default-hover-elevate no-default-active-elevate ${theme === 'dynamic' ? 'border-primary bg-primary/5' : ''}`}
+                        className={`h-auto py-5 flex flex-col gap-2 relative text-left no-default-hover-elevate no-default-active-elevate ${theme === "dynamic" ? "border-primary bg-primary/5" : ""}`}
                         onClick={() => setTheme("dynamic")}
-                        aria-pressed={theme === 'dynamic'}
+                        aria-pressed={theme === "dynamic"}
                       >
-                        {theme === 'dynamic' && (
+                        {theme === "dynamic" && (
                           <div className="absolute top-2 right-2 bg-primary text-primary-foreground rounded-full p-0.5">
                             <Check className="w-3 h-3" />
                           </div>
@@ -457,7 +578,8 @@ export function SettingsPage() {
                           <span className="font-semibold">System Dynamic</span>
                         </div>
                         <p className="text-xs text-muted-foreground leading-relaxed">
-                          Matches your device colour palette — follows dark/light AND adopts your OS accent colour when available.
+                          Matches your device colour palette — follows dark/light AND adopts your OS
+                          accent colour when available.
                         </p>
                         <div className="flex items-center gap-1 mt-1">
                           <span className="w-3.5 h-3.5 rounded-full bg-primary/40" />
@@ -477,6 +599,8 @@ export function SettingsPage() {
                         the only theme controls now — mono feature, no
                         duplication. */}
                   </div>
+
+                  <DisplayPreferencesCard />
                 </div>
               </CardContent>
             </Card>
@@ -495,45 +619,98 @@ export function SettingsPage() {
               <h2 className="text-xl font-semibold flex items-center gap-2">
                 <Shield className="w-5 h-5 text-primary" /> Privacy &amp; Notifications
               </h2>
-              <ChevronDown className={`w-5 h-5 text-muted-foreground transition-transform ${expandedSections.privacy ? "rotate-180" : ""}`} />
+              <ChevronDown
+                className={`w-5 h-5 text-muted-foreground transition-transform ${expandedSections.privacy ? "rotate-180" : ""}`}
+              />
             </button>
             {expandedSections.privacy ? (
-            <Card>
-              <CardContent className="p-0 divide-y">
-                <div className="p-6 flex items-center justify-between">
-                  <div className="space-y-0.5">
-                    <h3 className="font-medium">Push Notifications</h3>
-                    <p className="text-sm text-muted-foreground">Saved preference only; it does not control push notifications yet.</p>
-                  </div>
-                  <Switch checked={notifications} onCheckedChange={setNotifications} />
-                </div>
-
-                <div className="p-6 flex items-center justify-between gap-4">
-                  <div className="space-y-1">
-                    <h3 className="font-medium">Appear in people search and recommendations</h3>
-                    <p className="text-sm text-muted-foreground">When off, your account is excluded from public people search and profile suggestions. This does not hide explicitly public posts or Brains, remove existing followers, or change Circle membership.</p>
-                    {!canManageDiscoverability && <p className="text-xs text-muted-foreground">Sign in to a permanent account and load your server profile to change this setting.</p>}
-                  </div>
-                  <Switch aria-label="Appear in people search and recommendations" checked={isDiscoverable} disabled={!canManageDiscoverability || isSaving} onCheckedChange={setIsDiscoverable} />
-                </div>
-
-                <div className="p-6 space-y-4">
-                  <div className="flex items-center justify-between gap-4">
-                    <div className="space-y-1">
-                      <h3 id="local-activity-label" className="font-medium flex items-center gap-2"><Shield className="w-4 h-4 text-primary" aria-hidden="true" /> Activity on this browser</h3>
-                      <p id="local-activity-description" className="text-sm text-muted-foreground">When off, this browser stops saving and sending app activity events and stops using saved activity for recommendations. Your Circle memberships and profile interests are not cleared.</p>
+              <Card>
+                <CardContent className="p-0 divide-y">
+                  <div className="p-6 flex items-center justify-between">
+                    <div className="space-y-0.5">
+                      <h3 className="font-medium">Push Notifications</h3>
+                      <p className="text-sm text-muted-foreground">
+                        Saved preference only; it does not control push notifications yet.
+                      </p>
                     </div>
-                    <Switch aria-labelledby="local-activity-label" aria-describedby="local-activity-description" checked={localActivity === true} disabled={localActivity === null || activityBusy} onCheckedChange={value => void changeLocalActivity(value)} />
+                    <Switch checked={notifications} onCheckedChange={setNotifications} />
                   </div>
-                  {localActivity === null && <p role="status" className="text-sm text-muted-foreground">Activity setting unavailable on this browser.</p>}
-                  <p className="text-sm text-muted-foreground">This applies to this browser, including anyone using it. It does not delete activity already sent, control other devices, or stop other analytics services. Previously saved activity is kept until you clear it and can be used again if you turn this on.</p>
-                  <Button variant="outline" disabled={activityBusy} onClick={() => void clearLocalActivity()}>Clear saved browser activity</Button>
-                </div>
-              </CardContent>
-            </Card>
+
+                  <div className="p-6 flex items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <h3 className="font-medium">Appear in people search and recommendations</h3>
+                      <p className="text-sm text-muted-foreground">
+                        When off, your account is excluded from public people search and profile
+                        suggestions. This does not hide explicitly public posts or Brains, remove
+                        existing followers, or change Circle membership.
+                      </p>
+                      {!canManageDiscoverability && (
+                        <p className="text-xs text-muted-foreground">
+                          Sign in to a permanent account and load your server profile to change this
+                          setting.
+                        </p>
+                      )}
+                    </div>
+                    <Switch
+                      aria-label="Appear in people search and recommendations"
+                      checked={isDiscoverable}
+                      disabled={!canManageDiscoverability || isSaving}
+                      onCheckedChange={setIsDiscoverable}
+                    />
+                  </div>
+
+                  <div className="p-6 space-y-4">
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="space-y-1">
+                        <h3
+                          id="local-activity-label"
+                          className="font-medium flex items-center gap-2"
+                        >
+                          <Shield className="w-4 h-4 text-primary" aria-hidden="true" /> Activity on
+                          this browser
+                        </h3>
+                        <p
+                          id="local-activity-description"
+                          className="text-sm text-muted-foreground"
+                        >
+                          When off, this browser stops saving and sending app activity events and
+                          stops using saved activity for recommendations. Your Circle memberships
+                          and profile interests are not cleared.
+                        </p>
+                      </div>
+                      <Switch
+                        aria-labelledby="local-activity-label"
+                        aria-describedby="local-activity-description"
+                        checked={localActivity === true}
+                        disabled={localActivity === null || activityBusy}
+                        onCheckedChange={(value) => void changeLocalActivity(value)}
+                      />
+                    </div>
+                    {localActivity === null && (
+                      <p role="status" className="text-sm text-muted-foreground">
+                        Activity setting unavailable on this browser.
+                      </p>
+                    )}
+                    <p className="text-sm text-muted-foreground">
+                      This applies to this browser, including anyone using it. It does not delete
+                      activity already sent, control other devices, or stop other analytics
+                      services. Previously saved activity is kept until you clear it and can be used
+                      again if you turn this on.
+                    </p>
+                    <Button
+                      variant="outline"
+                      disabled={activityBusy}
+                      onClick={() => void clearLocalActivity()}
+                    >
+                      Clear saved browser activity
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
             ) : (
               <p className="text-sm text-muted-foreground italic px-1 py-2 leading-relaxed">
-                Manage browser activity and view the limitations of other privacy preferences. <span className="not-italic font-medium text-foreground/70">Tap to expand.</span>
+                Manage browser activity and view the limitations of other privacy preferences.{" "}
+                <span className="not-italic font-medium text-foreground/70">Tap to expand.</span>
               </p>
             )}
           </section>
@@ -551,31 +728,52 @@ export function SettingsPage() {
               <h2 className="text-xl font-semibold flex items-center gap-2">
                 <Database className="w-5 h-5 text-primary" /> Advanced
               </h2>
-              <ChevronDown className={`w-5 h-5 text-muted-foreground transition-transform ${expandedSections.advanced ? "rotate-180" : ""}`} />
+              <ChevronDown
+                className={`w-5 h-5 text-muted-foreground transition-transform ${expandedSections.advanced ? "rotate-180" : ""}`}
+              />
             </button>
             {expandedSections.advanced && (
-            <div className="space-y-2">
-              <Button onClick={() => void handleExportAccountData()} variant="outline" className="w-full justify-between h-14 px-6 font-normal">
-                <span>Export selected local data</span>
-                <ChevronRight className="w-5 h-5 text-muted-foreground" />
-              </Button>
-              <Button onClick={() => setIsRefreshOpen(true)} variant="outline" className="w-full justify-between h-14 px-6 font-normal">
-                <span className="flex items-center gap-2">
-                  <RefreshCw className="w-4 h-4" />
-                  Refresh Local Data
-                </span>
-                <ChevronRight className="w-5 h-5 text-muted-foreground" />
-              </Button>
-              <p className="px-1 text-xs text-muted-foreground">The export includes supported local records explicitly owned by the active account. Other accounts, unowned legacy records, cloud data, posts, private settings and unlisted stores are excluded. This is not a complete account export or backup.</p>
-              <Button onClick={() => void handleClearLocalData()} variant="outline" className="w-full justify-between h-14 px-6 font-normal text-destructive hover:text-destructive hover:bg-destructive/10">
-                <span>Clear local browser data</span>
-                <ChevronRight className="w-5 h-5 text-destructive/50" />
-              </Button>
-              <p className="px-1 text-xs text-muted-foreground">Clearing local data does not delete your account or cloud data. A complete account deletion process is not yet available here.</p>
-            </div>
+              <div className="space-y-2">
+                <Button
+                  onClick={() => void handleExportAccountData()}
+                  variant="outline"
+                  className="w-full justify-between h-14 px-6 font-normal"
+                >
+                  <span>Export selected local data</span>
+                  <ChevronRight className="w-5 h-5 text-muted-foreground" />
+                </Button>
+                <Button
+                  onClick={() => setIsRefreshOpen(true)}
+                  variant="outline"
+                  className="w-full justify-between h-14 px-6 font-normal"
+                >
+                  <span className="flex items-center gap-2">
+                    <RefreshCw className="w-4 h-4" />
+                    Refresh Local Data
+                  </span>
+                  <ChevronRight className="w-5 h-5 text-muted-foreground" />
+                </Button>
+                <p className="px-1 text-xs text-muted-foreground">
+                  The export includes supported local records explicitly owned by the active
+                  account. Other accounts, unowned legacy records, cloud data, posts, private
+                  settings and unlisted stores are excluded. This is not a complete account export
+                  or backup.
+                </p>
+                <Button
+                  onClick={() => void handleClearLocalData()}
+                  variant="outline"
+                  className="w-full justify-between h-14 px-6 font-normal text-destructive hover:text-destructive hover:bg-destructive/10"
+                >
+                  <span>Clear local browser data</span>
+                  <ChevronRight className="w-5 h-5 text-destructive/50" />
+                </Button>
+                <p className="px-1 text-xs text-muted-foreground">
+                  Clearing local data does not delete your account or cloud data. A complete account
+                  deletion process is not yet available here.
+                </p>
+              </div>
             )}
           </section>
-
         </div>
       </div>
 
@@ -584,13 +782,20 @@ export function SettingsPage() {
         <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-40 bg-card border border-border/50 rounded-[16px] shadow-2xl flex items-center justify-between px-6 py-4 gap-4 w-[calc(100%-2rem)] max-w-lg animate-in fade-in slide-in-from-bottom-5">
           <div className="flex flex-col text-left">
             <span className="text-sm font-semibold">Unsaved settings</span>
-            <span className="text-xs text-muted-foreground">You have modified your preferences.</span>
+            <span className="text-xs text-muted-foreground">
+              You have modified your preferences.
+            </span>
           </div>
           <div className="flex gap-2">
             <Button variant="ghost" size="sm" onClick={handleDiscard} disabled={isSaving}>
               Discard
             </Button>
-            <Button size="sm" onClick={() => void handleSave()} disabled={isSaving} className="bg-primary text-primary-foreground shadow-lg shadow-primary/20">
+            <Button
+              size="sm"
+              onClick={() => void handleSave()}
+              disabled={isSaving}
+              className="bg-primary text-primary-foreground shadow-lg shadow-primary/20"
+            >
               {isSaving ? "Saving…" : "Save Settings"}
             </Button>
           </div>

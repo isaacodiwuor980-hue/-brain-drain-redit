@@ -17,16 +17,24 @@ import {
 } from "lucide-react";
 import { triggerHaptic } from "@/lib/device";
 import { useToast } from "@/hooks/use-toast";
+import {
+  PRACTICE_LIMITS,
+  emptyPracticeDraft,
+  emptyPracticeQuestion,
+  firstPracticeError,
+  toPracticeChallenge,
+  validatePracticeDraft,
+  type PracticeErrors,
+  type PracticeQuestionDraft,
+} from "@/lib/practice-scenario";
 
 export function DailyChallengesSection() {
   const { challenges, attempts, isLoading, submitAttempt, isSubmitting, createChallenge } = useDailyChallenges();
   const startedAt = useRef(0);
   const [creating, setCreating] = useState(false);
   const [title, setTitle] = useState("");
-  const [question, setQuestion] = useState("");
-  const [answerA, setAnswerA] = useState("");
-  const [answerB, setAnswerB] = useState("");
-  const [correct, setCorrect] = useState<"a" | "b">("a");
+  const [questions, setQuestions] = useState<PracticeQuestionDraft[]>(emptyPracticeDraft);
+  const [practiceErrors, setPracticeErrors] = useState<PracticeErrors>({});
   const [creatingBusy, setCreatingBusy] = useState(false);
   const { toast } = useToast();
   const [activeChallenge, setActiveChallenge] = useState<DailyChallenge | null>(null);
@@ -122,26 +130,206 @@ export function DailyChallengesSection() {
 
       {!activeChallenge && <div className="space-y-3">
         <Button variant="outline" size="sm" onClick={() => setCreating(!creating)}>{creating ? "Close creator" : "Create a scenario"}</Button>
-        {creating && <form className="space-y-2 rounded-xl border p-4" onSubmit={async e => {
-          e.preventDefault();
-          if (creatingBusy) return;
-          setCreatingBusy(true);
-          try {
-            const now = Date.now();
-            await createChallenge({ id: crypto.randomUUID(), dateString: new Date(now).toISOString().slice(0, 10), title: title.trim(), description: "User-created practice scenario", category: "Practice", difficulty: "beginner", type: "diagnostic_tree", rewardXp: 0, createdAt: now, scenarios: [{ id: crypto.randomUUID(), prompt: question.trim(), options: [{ id: "a", label: answerA.trim(), explanation: "", isCorrect: correct === "a" }, { id: "b", label: answerB.trim(), explanation: "", isCorrect: correct === "b" }] }] });
-            setTitle(""); setQuestion(""); setAnswerA(""); setAnswerB(""); setCreating(false);
-            toast({ title: "Scenario saved on this device", description: "This practice scenario is not shared or synced." });
-          } catch (error) { toast({ title: "Couldn't save scenario", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" }); }
-          finally { setCreatingBusy(false); }
-        }}>
-          <p className="text-xs text-muted-foreground">Create a local practice question. It is not shared and earns no XP.</p>
-          <Input aria-label="Scenario title" placeholder="Title" maxLength={120} value={title} onChange={e => setTitle(e.target.value)} required />
-          <Input aria-label="Scenario question" placeholder="Question" maxLength={500} value={question} onChange={e => setQuestion(e.target.value)} required />
-          <Input aria-label="Answer A" placeholder="Answer A" maxLength={300} value={answerA} onChange={e => setAnswerA(e.target.value)} required />
-          <Input aria-label="Answer B" placeholder="Answer B" maxLength={300} value={answerB} onChange={e => setAnswerB(e.target.value)} required />
-          <label className="text-sm">Correct answer <select value={correct} onChange={e => setCorrect(e.target.value as "a" | "b")} className="ml-2 rounded border bg-background p-1"><option value="a">Answer A</option><option value="b">Answer B</option></select></label>
-          <div><Button type="submit" disabled={creatingBusy}>Save scenario</Button></div>
-        </form>}
+        {creating && (
+          <form
+            className="space-y-3 rounded-xl border p-4"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (creatingBusy) return;
+              const check = validatePracticeDraft(title, questions);
+              setPracticeErrors(check.errors);
+              if (!check.ok) {
+                toast({
+                  title: "Scenario needs a fix",
+                  description: firstPracticeError(check.errors),
+                  variant: "destructive",
+                });
+                return;
+              }
+              setCreatingBusy(true);
+              try {
+                const now = Date.now();
+                await createChallenge(
+                  toPracticeChallenge(title, questions, { id: crypto.randomUUID(), now }),
+                );
+                setTitle("");
+                setQuestions(emptyPracticeDraft());
+                setPracticeErrors({});
+                setCreating(false);
+                toast({
+                  title: "Scenario saved on this device",
+                  description: "This practice scenario is not shared or synced.",
+                });
+              } catch (error) {
+                toast({
+                  title: "Couldn't save scenario",
+                  description: error instanceof Error ? error.message : "Please try again.",
+                  variant: "destructive",
+                });
+              } finally {
+                setCreatingBusy(false);
+              }
+            }}
+          >
+            <p className="text-xs text-muted-foreground">
+              Create a local practice scenario — up to {PRACTICE_LIMITS.maxQuestions} questions,
+              each with two answers and an optional explanation. It is not shared, not moderated and
+              earns no XP.
+            </p>
+
+            <div className="space-y-1">
+              <Input
+                aria-label="Scenario title"
+                placeholder="Title"
+                maxLength={PRACTICE_LIMITS.title}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                aria-invalid={Boolean(practiceErrors.title)}
+              />
+              {practiceErrors.title && (
+                <p className="text-xs text-destructive">{practiceErrors.title}</p>
+              )}
+            </div>
+
+            {questions.map((q, index) => (
+              <fieldset key={index} className="space-y-2 rounded-lg border border-border/60 p-3">
+                <legend className="px-1 text-xs font-medium text-muted-foreground">
+                  Question {index + 1}
+                </legend>
+
+                <div className="space-y-1">
+                  <Input
+                    aria-label={`Question ${index + 1}`}
+                    placeholder="Question"
+                    maxLength={PRACTICE_LIMITS.prompt}
+                    value={q.prompt}
+                    onChange={(e) =>
+                      setQuestions((prev) =>
+                        prev.map((item, i) => (i === index ? { ...item, prompt: e.target.value } : item)),
+                      )
+                    }
+                    aria-invalid={Boolean(practiceErrors[`q${index}.prompt`])}
+                  />
+                  {practiceErrors[`q${index}.prompt`] && (
+                    <p className="text-xs text-destructive">{practiceErrors[`q${index}.prompt`]}</p>
+                  )}
+                </div>
+
+                {(["A", "B"] as const).map((letter, optionIndex) => {
+                  const option = q.options[optionIndex];
+                  return (
+                    <div key={letter} className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="radio"
+                          name={`correct-${index}`}
+                          aria-label={`Answer ${letter} is correct for question ${index + 1}`}
+                          checked={q.correctIndex === optionIndex}
+                          onChange={() =>
+                            setQuestions((prev) =>
+                              prev.map((item, i) =>
+                                i === index
+                                  ? { ...item, correctIndex: optionIndex === 0 ? 0 : 1 }
+                                  : item,
+                              ),
+                            )
+                          }
+                        />
+                        <Input
+                          aria-label={`Answer ${letter} for question ${index + 1}`}
+                          placeholder={`Answer ${letter}`}
+                          maxLength={PRACTICE_LIMITS.option}
+                          value={option.label}
+                          onChange={(e) =>
+                            setQuestions((prev) =>
+                              prev.map((item, i) =>
+                                i === index
+                                  ? {
+                                      ...item,
+                                      options: item.options.map((o, oi) =>
+                                        oi === optionIndex ? { ...o, label: e.target.value } : o,
+                                      ) as PracticeQuestionDraft["options"],
+                                    }
+                                  : item,
+                              ),
+                            )
+                          }
+                          aria-invalid={Boolean(practiceErrors[`q${index}.option${letter}`])}
+                        />
+                      </div>
+                      <Input
+                        aria-label={`Explanation for answer ${letter} of question ${index + 1}`}
+                        placeholder="Why (optional)"
+                        maxLength={PRACTICE_LIMITS.explanation}
+                        value={option.explanation}
+                        onChange={(e) =>
+                          setQuestions((prev) =>
+                            prev.map((item, i) =>
+                              i === index
+                                ? {
+                                    ...item,
+                                    options: item.options.map((o, oi) =>
+                                      oi === optionIndex ? { ...o, explanation: e.target.value } : o,
+                                    ) as PracticeQuestionDraft["options"],
+                                  }
+                                : item,
+                            ),
+                          )
+                        }
+                      />
+                      {practiceErrors[`q${index}.option${letter}`] && (
+                        <p className="text-xs text-destructive">
+                          {practiceErrors[`q${index}.option${letter}`]}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+
+                <p className="text-[11px] text-muted-foreground">
+                  Selecting the radio button marks that answer correct.
+                </p>
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={questions.length === 1}
+                  onClick={() =>
+                    setQuestions((prev) => prev.filter((_, i) => i !== index))
+                  }
+                >
+                  Remove question
+                </Button>
+              </fieldset>
+            ))}
+
+            {practiceErrors.questions && (
+              <p className="text-xs text-destructive">{practiceErrors.questions}</p>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={questions.length >= PRACTICE_LIMITS.maxQuestions}
+                onClick={() =>
+                  setQuestions((prev) =>
+                    prev.length >= PRACTICE_LIMITS.maxQuestions
+                      ? prev
+                      : [...prev, emptyPracticeQuestion()],
+                  )
+                }
+              >
+                Add another question
+              </Button>
+              <Button type="submit" size="sm" disabled={creatingBusy}>
+                {creatingBusy ? "Saving…" : "Save scenario"}
+              </Button>
+            </div>
+          </form>
+        )}
       </div>}
 
       {/* Main Challenge Interface */}

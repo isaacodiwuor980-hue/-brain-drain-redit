@@ -18,11 +18,11 @@ The TSRG implementation is left unchanged. This document records work still need
 
 - Replace topics with circles throughout navigation, feed, search, APIs and storage. Preserve existing user data, old links and migration/rollback; the requested permanent removal has not been performed.
 - Post composition: create a custom decision brain from an answer; configurable readable backgrounds for text notes; verify publishing and media persistence end-to-end.
-- Scenario creator: multiple questions, editing, answer explanations, moderated sharing, authoritative scoring and meaningful privacy/permissions.
+- Scenario creator: **multiple questions, per-answer explanations and field-level validation are implemented** (`lib/practice-scenario.ts`, 1–10 questions, local only). Still open: editing a saved scenario, moderated sharing, authoritative scoring and privacy/permissions — all need a server (see `docs/BLOCKED_WORK_PROPOSALS.md`).
 - Brain branches: atomic fork and graph/root remapping, isolated branch editor/runtime, authenticated author review and merge with conflict handling. Current branch storage is local and does not establish author authorization or cloud collaboration.
 - Pathways and real-human coordination: inspect and test user journeys and persistence; do not represent local-only collaboration as live multi-user coordination.
 - Circles: real circle detail routes, membership, content and moderation; full-screen three-panel live room with library, participants and controls. Existing sessions are local-only and need a real-time service, media permissions, recording consent and access control before claiming live operation.
-- Settings: research, design and implement accessibility, privacy, security, data portability and developer options with clear scope and safe defaults. Test across devices and keyboard/screen readers.
+- Settings: **display and accessibility options are implemented** (reduce motion, larger text, higher contrast — device-local, applied at boot, `lib/display-preferences.ts`). Data portability exists as an explicitly scoped "selected local data" export. Still open: a full developer-options panel and a screen-reader pass on every route.
 - Dependency audit: `npm audit` (all levels) reports 0 vulnerabilities as of 2026-12-17; the unused `recharts` dependency was removed. Re-check before each release.
 
 ## Safety references

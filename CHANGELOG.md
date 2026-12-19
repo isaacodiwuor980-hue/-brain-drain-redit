@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Remaining work completed — display preferences, note surfaces, scenario editor — 2026-12-17
+
+- **Settings → Appearance now has real accessibility controls.** Reduce motion, larger text (112.5% root) and higher contrast are stored on this device (`lib/display-preferences.ts`), applied to `<html>` before the first paint, and each one changes rendering through the rules added to `index.css`. Storage failures are reported instead of pretending the choice was saved. Seven unit tests plus four render tests drive the actual controls.
+- **Notes can be given a readable background.** A note's author picks Default, Parchment, Sage or Dusk in the composer; the choice is stored on the post as `noteBackground` and rendered by `PostCard`, with unknown or legacy values falling back to the default surface (`lib/note-backgrounds.ts`). Covered by unit tests and a render test of the card.
+- **The practice-scenario editor writes whole sets, not single questions.** Up to ten questions per scenario, two answers each, an optional "why" for every answer, and per-field validation with messages on the exact input that is wrong (`lib/practice-scenario.ts`). The copy keeps the truth: local only, not shared, not moderated, no XP. Six unit tests and four interaction tests drive the form.
+- **Publishing persistence is now asserted end to end:** media URLs, note attachments, the note background, event and deposit fields survive a write/read through the same IndexedDB repository the app uses, and re-saving a post updates rather than duplicates it (`lib/post-persistence.test.ts`).
+- **Two brittle source guards were made format-independent** (whitespace-collapsed comparison) instead of reverting the formatter's output.
+- Blocked items (shared Circles, per-field audience, phone verification, notification delivery, cross-device saves, server-authoritative XP, live rooms, branch merging, moderation self-service) are each written up with the change and acceptance test they need in `docs/BLOCKED_WORK_PROPOSALS.md`. No gate was flipped and no schema change was applied.
+
 ### Fabricated data removed from the rail, composer and leaderboard — 2026-12-17
 
 - **The desktop Discover rail no longer invents people.** "Suggested Networks" listed three brains by fake authors (`@alice_dev`, `@bob_builder`, `@physics_fan`) and "Active Contributors" listed three invented people with a made-up presence ("Sarah Connor — online"). Both are gone. The rail is now `layout/DiscoverRail.tsx`, and its second card lists the signed-in account's own newest Brains (`hooks/use-device-brains.ts`, owner-scoped, samples and cloud stubs excluded) or states that this device has none yet. Four render tests cover real rows, the empty case, navigation and the palette shortcut.

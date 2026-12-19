@@ -483,6 +483,11 @@ person name returns, and `layout/discover-rail.render.test.tsx` pins the real-da
 
 ## 10. Remaining gaps (known, not hidden)
 
+> Every row below is gated by either a frozen feature gate or a schema change that has not been
+> applied. `docs/BLOCKED_WORK_PROPOSALS.md` records, for each one, the exact change required and the
+> acceptance test that would prove it; `docs/REMAINING_WORK_PLAN.md` records what was finished
+> instead.
+
 | Gap                                                 | Why it is still open                                                                                 | Where the UI says so                                                                              |
 | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | Cross-device saved posts                            | No bookmark column or table server-side                                                              | Saved page states saves are device-local                                                          |
