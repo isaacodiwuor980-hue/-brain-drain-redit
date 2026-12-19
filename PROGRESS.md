@@ -45,6 +45,8 @@ Data/acceptance state:
 - Staging has 0 posts and 0 rows in the available TSRG accuracy, velocity, authority, cohort and evidence tables. It also has no feed exposure/impression table.
 - The private `stories-media` bucket exists, and the server-side upload/signed-URL implementation is present, but real upload/read/expiry and two-account authorization have not been accepted.
 
+Circle schema also differs. Primary has 1 community row and 1 membership row (counts only; no identities or names were inspected). Its `communities` table has legacy `is_private` and lacks the current `privacy`, `category`, `language`, `location`, `allow_mature`, `cover_image`, `charter_mission`, `charter_scope` and `is_active` fields; `community_members` lacks `membership_status`. Primary has the leave and stewardship-transfer RPCs, but not the current create/join RPCs. Staging has the newer columns and create/join RPCs, but zero community/member rows. Shared Circles remain gated off; live member leave/transfer and account isolation still need signed-JWT acceptance.
+
 ### Remaining release blockers — not marked complete
 
 1. **Primary/staging schema reconciliation:** prepare and review a forward-only migration sequence against the actual primary schema. Do not copy staging's migration ledger or apply migrations until a real primary backup and isolated restore have been verified.
