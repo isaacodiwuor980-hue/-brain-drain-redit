@@ -3538,3 +3538,51 @@ backend stress 67/67 · deep click 11/0 · all commits: cabdb3d, 551e9fd,
 
 REMAINING (user actions): enable Firebase Email/Password sign-in; run migration
 0003 in Supabase SQL Editor; optionally set SENTRY_DSN + B2 credentials.
+
+---
+
+Task ID: fb-parity-phases-6-8
+Agent: arena-agent
+Task: Finish the Facebook-group parity work in MindSpool's own identity — Circle
+settings backend, group-style Circle page with labelled members, group cards and the
+Circle overflow menu.
+
+Work Log:
+- Read `docs/FB_PARITY_BLUEPRINT.md` (§2 surface table, §8 phases, §10 gaps) and the
+  existing Circle surface (`pages/CommunityPage.tsx`, `community/CircleRootAdmin.tsx`,
+  `lib/circle-admin.ts`, `hooks/use-communities.ts`, `api-server/src/routes/communities.ts`)
+  before changing anything, so the new panels reuse the one role vocabulary and the one
+  admin sheet instead of forking a second one.
+- Phase 6: `PATCH /api/communities/:id/settings` behind `requireSharedCircles` +
+  `requireAuth` + `requireMappedIdentity`; `.strict()` body (name, description, curated
+  tags, privacy `public | restricted`); RPC `update_community_admin_v1` stays proposal-only
+  in `supabase/proposals/circle_admin_v1.sql` (never applied). Client verifies the echoed
+  change rather than trusting a 200. Gates untouched.
+- Phase 7: tab contract rebuilt from the viewer's role (`info · dashboard · members ·
+  settings · tags · badges · features`); `ROLE_PRESENTATION`, `labelledMemberGroups`,
+  `dashboardCounts`, `UNAVAILABLE_ADMIN_COUNTERS`, `memberInitials` in `lib/circle-admin.ts`;
+  new `community/CircleMemberList.tsx` used by the Members tab; group-style header on the
+  Circle sheet (cover strip, avatar, privacy · members · membership state, avatar stack
+  from real `memberNames`/`memberCount`). Pending requests never render as members; four
+  dashboard counters are named unavailable with reasons instead of printing zeros.
+- Phase 8: group-card grammar on the Circles list; `community/CircleOverflowMenu.tsx`
+  (copy link, device-local notification level, leave, two named-unavailable rows);
+  `lib/circle-notifications.ts` stores the preference per Circle in `localStorage` with a
+  refused-write path; `/community?circle=<id>` now reopens the Circle that a copied link
+  points at. Also fixed the "Your Circles" pills, which nested a `role="button"` span
+  inside a button.
+- Debugging notes worth keeping: the interaction test's sheet mock never flipped `open`,
+  so the member-directory effect never ran — the mock now honours `onOpenChange`; and
+  document-level queries leaked across tests until `beforeEach` unmounted the old root.
+  `vi.spyOn(Storage.prototype, "setItem")` does not intercept happy-dom's localStorage —
+  spy on `window.localStorage` instead.
+- Verified: `npm run lint` clean, `npm test` 352 files / 1741 tests, `npm run build` clean,
+  preview host 200 for `/`, `/community`, `/community?circle=demo`, `/saved`, `/profile`,
+  `/login`; non-allowlisted Host still 403; the settings gate probe still returns
+  `FEATURE_DISABLED`.
+
+Stage Summary:
+Phases 1–8 of the blueprint are implemented and verified. Nothing outside a frozen gate
+was enabled and no migration was applied. Remaining gaps are the ones that need new server
+state (cross-device saves, phone verification, moderation operations, push delivery) and
+each one is stated in the UI where a reader would look for it.
