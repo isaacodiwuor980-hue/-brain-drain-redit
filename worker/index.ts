@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { handleAsNodeRequest } from "cloudflare:node";
 import { buildCsp } from "../lib/csp";
 import { renderDataQualityPage } from "../lib/data-quality-page";
+import { safeRequestOrigin } from "../lib/request-origin";
 import { createWorkerRateLimitStore } from "./rate-limit-store";
 import { createTrustedApiRequest } from "./request-security";
 
@@ -29,6 +30,7 @@ const WORKER_ENV_KEYS = [
   "SUPABASE_ANON_KEY",
   "SUPABASE_SERVICE_ROLE_KEY",
   "CORS_ORIGIN",
+  "CANONICAL_ORIGIN",
   "CSP_FRAME_ANCESTORS",
   "LOG_LEVEL",
   "BODY_LIMIT",
@@ -315,9 +317,16 @@ export default {
 
     if (request.method === "GET" || request.method === "HEAD") {
       const headOnly = request.method === "HEAD";
-      if (url.pathname === "/sitemap.xml") return sitemapResponse(url.origin, env, headOnly);
-      if (url.pathname === "/llms.txt") return llmsResponse(url.origin, env, headOnly);
-      if (url.pathname === "/data-quality") return dataQualityResponse(url.origin, env, headOnly);
+      const canonical = typeof env.CANONICAL_ORIGIN === "string" ? env.CANONICAL_ORIGIN : "";
+      const safeOrigin = safeRequestOrigin(
+        url.protocol.slice(0, -1),
+        url.host,
+        "",
+        canonical,
+      );
+      if (url.pathname === "/sitemap.xml") return sitemapResponse(safeOrigin, env, headOnly);
+      if (url.pathname === "/llms.txt") return llmsResponse(safeOrigin, env, headOnly);
+      if (url.pathname === "/data-quality") return dataQualityResponse(safeOrigin, env, headOnly);
     }
 
     return env.ASSETS.fetch(request);

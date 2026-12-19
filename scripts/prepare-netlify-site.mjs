@@ -67,7 +67,16 @@ async function copyStaticFiles(sourceDir, publishDir, relative = "") {
     if (!entry.isFile()) continue;
 
     const lower = entry.name.toLowerCase();
-    if (lower === "server.cjs" || lower.endsWith(".cjs") || lower.endsWith(".map")) continue;
+    if (
+      lower === "server.cjs" ||
+      lower.endsWith(".cjs") ||
+      lower.endsWith(".map") ||
+      lower.endsWith(".ts") ||
+      lower.endsWith(".tsx") ||
+      lower === ".assetsignore" ||
+      lower.startsWith(".dev.vars") ||
+      lower.startsWith("wrangler.")
+    ) continue;
     if (lower === ".env" || lower.startsWith(".env.")) {
       throw new Error(`Refusing to publish environment file: ${relativePath}`);
     }
@@ -75,7 +84,23 @@ async function copyStaticFiles(sourceDir, publishDir, relative = "") {
   }
 }
 
-function securityHeaders(apiOrigin, supabaseAuthOrigin) {
+function parseFrameAncestors(raw) {
+  if (raw === undefined || String(raw).trim() === "") return "'self'";
+  const values = String(raw).split(",").map((v) => v.trim());
+  if (values.some((v) => !v)) {
+    throw new Error("Invalid CSP_FRAME_ANCESTORS: empty frame ancestor.");
+  }
+  const parsed = values.map((value) => {
+    if (value === "'self'") return value;
+    if (value.includes("*")) {
+      throw new Error("Invalid CSP_FRAME_ANCESTORS: wildcard origins are not allowed.");
+    }
+    return resolveHttpsOrigin(value, "CSP_FRAME_ANCESTORS");
+  });
+  return [...new Set(parsed)].join(" ");
+}
+
+function securityHeaders(apiOrigin, supabaseAuthOrigin, frameAncestors = "'self'") {
   const connect = ["'self'"];
   if (apiOrigin) connect.push(apiOrigin);
   if (supabaseAuthOrigin) connect.push(supabaseAuthOrigin);
@@ -91,7 +116,7 @@ function securityHeaders(apiOrigin, supabaseAuthOrigin) {
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
-    "frame-ancestors 'self'",
+    `frame-ancestors ${frameAncestors}`,
   ].join("; ");
 
   return [
@@ -117,6 +142,7 @@ export async function prepareNetlifySite({
   const localOnly = isTrue(env.VITE_LOCAL_ONLY);
   const apiOrigin = resolveApiOrigin(env);
   const supabaseAuthOrigin = resolveSupabaseAuthOrigin(env, localOnly);
+  const frameAncestors = parseFrameAncestors(env.CSP_FRAME_ANCESTORS);
   const indexPath = path.join(sourceDir, "index.html");
   await access(indexPath);
 
@@ -127,15 +153,27 @@ export async function prepareNetlifySite({
   const publishedIndex = path.join(publishDir, "index.html");
   await access(publishedIndex);
 
-  await writeFile(path.join(publishDir, "_headers"), securityHeaders(apiOrigin, supabaseAuthOrigin), "utf8");
-  // Defence in depth: never allow a server bundle or source map into the public directory.
+  await writeFile(path.join(publishDir, "_headers"), securityHeaders(apiOrigin, supabaseAuthOrigin, frameAncestors), "utf8");
+  // Defence in depth: never allow a server bundle, source map, TS source, or config into the public directory.
   const verify = async (directory) => {
     for (const entry of await readdir(directory, { withFileTypes: true })) {
       const fullPath = path.join(directory, entry.name);
       if (entry.isDirectory()) {
         await verify(fullPath);
-      } else if (entry.name.toLowerCase() === "server.cjs" || entry.name.toLowerCase().endsWith(".cjs") || entry.name.toLowerCase().endsWith(".map")) {
-        throw new Error(`Private build artifact found in Netlify publish directory: ${path.relative(publishDir, fullPath)}`);
+      } else {
+        const lower = entry.name.toLowerCase();
+        if (
+          lower === "server.cjs" ||
+          lower.endsWith(".cjs") ||
+          lower.endsWith(".map") ||
+          lower.endsWith(".ts") ||
+          lower.endsWith(".tsx") ||
+          lower === ".assetsignore" ||
+          lower.startsWith(".dev.vars") ||
+          lower.startsWith("wrangler.")
+        ) {
+          throw new Error(`Private build artifact found in Netlify publish directory: ${path.relative(publishDir, fullPath)}`);
+        }
       }
     }
   };

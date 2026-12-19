@@ -113,4 +113,42 @@ describe("Netlify static publish preparation", () => {
     const headers = await readFile(path.join(paths.publish, "_headers"), "utf8");
     expect(headers).not.toContain("firebase");
   });
+
+  it("honors validated CSP_FRAME_ANCESTORS, rejects wildcards, and excludes config/TS artifacts", async () => {
+    const paths = await fixture();
+    await writeFile(path.join(paths.dist, "wrangler.jsonc"), "{}");
+    await writeFile(path.join(paths.dist, ".dev.vars"), "SECRET=1");
+    await writeFile(path.join(paths.dist, "leak.ts"), "export const x = 1;");
+    await writeFile(path.join(paths.dist, ".assetsignore"), "server.cjs\n");
+
+    execFileSync(process.execPath, [scriptPath], {
+      cwd: paths.root,
+      env: {
+        ...process.env,
+        VITE_LOCAL_ONLY: "false",
+        VITE_API_BASE_URL: "",
+        VITE_SUPABASE_URL: "https://fixture-project.supabase.co",
+        VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_fixture",
+        CSP_FRAME_ANCESTORS: "'self', https://admin.example.test",
+      },
+    });
+    const headers = await readFile(path.join(paths.publish, "_headers"), "utf8");
+    expect(headers).toContain("frame-ancestors 'self' https://admin.example.test");
+    for (const excluded of ["wrangler.jsonc", ".dev.vars", "leak.ts", ".assetsignore"]) {
+      await expect(readFile(path.join(paths.publish, excluded), "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+    }
+
+    expect(() => execFileSync(process.execPath, [scriptPath], {
+      cwd: paths.root,
+      env: {
+        ...process.env,
+        VITE_LOCAL_ONLY: "false",
+        VITE_API_BASE_URL: "",
+        VITE_SUPABASE_URL: "https://fixture-project.supabase.co",
+        VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_fixture",
+        CSP_FRAME_ANCESTORS: "https://*.example.test",
+      },
+      stdio: "pipe",
+    })).toThrow();
+  });
 });

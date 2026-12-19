@@ -13,7 +13,11 @@ import { optionalAuth, requireAuth } from "./auth";
 beforeEach(() => vi.resetAllMocks());
 function setup(authorization?: string) {
   const req = { headers: authorization ? { authorization } : {} } as Request;
-  const res = { status: vi.fn().mockReturnThis(), json: vi.fn() } as unknown as Response;
+  const res = {
+    setHeader: vi.fn().mockReturnThis(),
+    status: vi.fn().mockReturnThis(),
+    json: vi.fn(),
+  } as unknown as Response;
   const next = vi.fn() as NextFunction;
   return { req, res, next };
 }
@@ -37,6 +41,7 @@ describe("Supabase authentication error log privacy", () => {
   it("requires a bearer token on protected endpoints", async () => {
     const { req, res, next } = setup();
     await requireAuth(req, res, next);
+    expect(res.setHeader).toHaveBeenCalledWith("Cache-Control", "no-store");
     expect(res.status).toHaveBeenCalledWith(401);
     expect(mock.verify).not.toHaveBeenCalled();
   });
