@@ -23,6 +23,7 @@
  * Backed by IndexedDB 'skills' store (local cache) + Supabase
  * 'public.skills' table (published skills only).
  */
+import { useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { idb } from "@/lib/db";
 import { env } from "@/lib/env";
@@ -90,6 +91,8 @@ export function useSkills() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const ownerId = user?.uid ?? user?.id ?? null;
+  const ownerIdRef = useRef(ownerId);
+  ownerIdRef.current = ownerId;
   const queryKey = ["skills", ownerId ?? "signed-out"];
   const { toast } = useToast();
 
@@ -156,6 +159,9 @@ export function useSkills() {
         localOwnerId: ownerId,
         createdAt: now,
       };
+      if (ownerIdRef.current !== ownerId) {
+        throw new Error("Your account changed before the skill could be saved.");
+      }
       await idb.put(STORE, skill);
       return skill;
     },
@@ -188,6 +194,9 @@ export function useSkills() {
         throw new Error(`Skill is already ${existing.status} — only private skills can be submitted for review.`);
       }
       const updated: SkillEntry = { ...existing, status: "in_review" };
+      if (ownerIdRef.current !== ownerId) {
+        throw new Error("Your account changed before the skill could be submitted.");
+      }
       await idb.put(STORE, updated);
       return updated;
     },
@@ -262,6 +271,9 @@ export function useSkills() {
       if (!ownerId) throw new Error("Sign in or continue as a guest before deleting a skill.");
       const existing = await idb.get<SkillEntry>(STORE, skillId);
       if (!existing || existing.localOwnerId !== ownerId) throw new Error("Skill not found");
+      if (ownerIdRef.current !== ownerId) {
+        throw new Error("Your account changed before the skill could be deleted.");
+      }
       await idb.delete(STORE, skillId);
     },
     onSuccess: () => {
