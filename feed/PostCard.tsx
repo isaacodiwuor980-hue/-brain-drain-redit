@@ -224,7 +224,7 @@ export function PostCard({
 
   // Task 4b: "Share to" = send to a circle/community OR directly to a follower (DM).
   const handleShareToCircle = async (communityId: string, communityName: string) => {
-    if (!UNSAFE_POST_SHARING_ENABLED) return;
+    if (!UNSAFE_POST_SHARING_ENABLED || !currentUserId) return;
     triggerHaptic("medium");
     try {
       const shared: Post = {
@@ -257,7 +257,7 @@ export function PostCard({
   };
 
   const handleShareToFollower = async () => {
-    if (!UNSAFE_POST_SHARING_ENABLED) return;
+    if (!UNSAFE_POST_SHARING_ENABLED || !currentUserId) return;
     const recipient = shareToRecipient.trim();
     if (!recipient) {
       toast({ title: "Enter a username", description: "Type the follower you want to send this post to.", variant: "destructive" });
