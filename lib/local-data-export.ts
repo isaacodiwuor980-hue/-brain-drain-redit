@@ -1,7 +1,7 @@
 import { idb } from "./db";
 import type { Brain, Node, Reputation } from "./types";
 
-/** Stores containing an explicit local owner field; unowned rows are excluded. */
+/** Stores containing an explicit owner marker; unowned rows are excluded. */
 export const LOCAL_EXPORT_STORES = [
   "missions",
   "milestones",
