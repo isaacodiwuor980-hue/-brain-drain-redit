@@ -88,8 +88,8 @@ export function PostCard({
   const weightedVote = useWeightedPostVote(post.id);
   const votesEnabled = weightedVote.isAvailable && !weightedVote.isFetching && !offline;
   const [, setLocation] = useLocation();
-  const currentUserId = "me";
   const { profile, updateProfile } = useProfile();
+  const currentUserId = profile?.id ?? null;
   const { boards, createBoard, addPin } = useBoards(profile?.id ?? undefined);
   const { addPost } = useSocial();
   const { communities } = useCommunities();
@@ -194,7 +194,7 @@ export function PostCard({
 
   // Task 4a: "Share as post" = real repost on the user's own feed (visible to followers).
   const handleShareAsPost = async () => {
-    if (!UNSAFE_POST_SHARING_ENABLED) return;
+    if (!UNSAFE_POST_SHARING_ENABLED || !currentUserId) return;
     triggerHaptic("medium");
     try {
       const repost: Post = {
