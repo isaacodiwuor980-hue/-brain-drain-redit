@@ -17,8 +17,8 @@ Read-only inventory captured on **2026-12-19** with **zero database mutations, z
 | `supabase_admin` default ACLs (`public` `S`/`f`/`r`) | Still grants `anon`/`authenticated` | Still grants `anon`/`authenticated` |
 | `postgres` default ACLs (`public` `S`/`f`/`r`) | Clean (`postgres` + `service_role` only) | Clean (`postgres` + `service_role` only) |
 | Primary dev branch `main` | `MIGRATIONS_FAILED` | n/a |
-| Primary Auth `password_hibp_enabled` | `false` | (not inspected) |
-| Primary Auth `site_url` / `mailer_autoconfirm` | `http://localhost:3000` / `true` | (not inspected) |
+| Primary Auth `password_hibp_enabled` | `false` | `false` |
+| Primary Auth `site_url` / `mailer_autoconfirm` | `http://localhost:3000` / `true` | `http://localhost:3000` / `false` (`smtp_host: null`, `2/hr` cap) |
 
 ## API Route RPC Coverage (`api-server/src/routes/*.ts`)
 
