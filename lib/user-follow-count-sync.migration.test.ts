@@ -7,7 +7,7 @@ const bob = "00000000-0000-4000-8000-000000000002";
 const carol = "00000000-0000-4000-8000-000000000003";
 
 const uuidGraphMigration = await readFile("supabase/migrations/0028_uuid_native_follow_graph.sql", "utf8");
-const countSyncMigration = await readFile("supabase/migrations/20261219120000_user_follows_count_sync_v1.sql", "utf8");
+const countSyncMigration = await readFile("supabase/migrations/20261219060000_user_follows_count_sync_v1.sql", "utf8");
 
 let db: PGlite;
 
