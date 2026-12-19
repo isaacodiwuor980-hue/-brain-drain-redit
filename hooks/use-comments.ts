@@ -204,7 +204,7 @@ export function useComments(postId?: string) {
         parentId: variables.parentId,
         content: variables.content,
         authorName: variables.authorName,
-        authorId: ownerId ?? "me",
+        authorId: ownerId ?? undefined,
         localOwnerId: ownerId ?? undefined,
         reactions: {},
         createdAt: Date.now(),
