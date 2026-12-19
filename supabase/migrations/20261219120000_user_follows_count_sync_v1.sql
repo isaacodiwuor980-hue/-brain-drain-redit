@@ -29,12 +29,18 @@ BEGIN
     RAISE EXCEPTION 'user_follows_count_sync_v1 requires a postgres-owned RLS-protected user_follows table';
   END IF;
 
-  SELECT
-    max(a.atttypid) FILTER (WHERE a.attname = 'follower_id'),
-    max(a.atttypid) FILTER (WHERE a.attname = 'following_id')
-    INTO v_follower_type, v_following_type
+  SELECT a.atttypid
+    INTO v_follower_type
     FROM pg_attribute a
    WHERE a.attrelid = 'public.user_follows'::regclass
+     AND a.attname = 'follower_id'
+     AND a.attnum > 0 AND NOT a.attisdropped;
+
+  SELECT a.atttypid
+    INTO v_following_type
+    FROM pg_attribute a
+   WHERE a.attrelid = 'public.user_follows'::regclass
+     AND a.attname = 'following_id'
      AND a.attnum > 0 AND NOT a.attisdropped;
 
   IF v_follower_type IS DISTINCT FROM 'uuid'::regtype
@@ -42,12 +48,18 @@ BEGIN
     RAISE EXCEPTION 'user_follows_count_sync_v1 requires UUID follower_id/following_id; legacy or differently shaped follow graphs must be reconciled separately';
   END IF;
 
-  SELECT
-    max(a.atttypid) FILTER (WHERE a.attname = 'follower_count'),
-    max(a.atttypid) FILTER (WHERE a.attname = 'following_count')
-    INTO v_follower_count_type, v_following_count_type
+  SELECT a.atttypid
+    INTO v_follower_count_type
     FROM pg_attribute a
    WHERE a.attrelid = 'public.profiles'::regclass
+     AND a.attname = 'follower_count'
+     AND a.attnum > 0 AND NOT a.attisdropped;
+
+  SELECT a.atttypid
+    INTO v_following_count_type
+    FROM pg_attribute a
+   WHERE a.attrelid = 'public.profiles'::regclass
+     AND a.attname = 'following_count'
      AND a.attnum > 0 AND NOT a.attisdropped;
 
   IF v_follower_count_type IS DISTINCT FROM 'integer'::regtype
