@@ -442,3 +442,32 @@ rejections, timer leaks, XSS sinks). Findings fixed:
   JSON.parse guarded outside non-shipped scripts.
 - **Gates**: 1,722 tests green, tsc clean, eslint 0 errors, budgets
   respected, live smoke re-verified after rebuild.
+
+## 2026-12-18 — CONFLICT RESOLUTION + DEEP DEBUG ROUND 2 — commit see below
+
+Resolved the remaining conflicts and ran a second deep-debugging pass.
+
+- **vite chunk-config conflict resolved**: `advancedChunks` (deprecated) and
+  `manualChunks` (silently ignored by Rolldown) were declared together — two
+  competing strategies with warnings implying the wrong one was active. Now a
+  single `codeSplitting.groups` declaration: zero build warnings, identical
+  6-group chunk layout (react-vendor single-source re-verified).
+- **Merge-flow conflict fixed**: merging the branch you are standing on used
+  to land content + PR and then fail the branch delete (the store refuses to
+  delete the active branch) → false "merge failed" toast. mergeBranch now
+  switches to the default branch first; PR ids are deterministic
+  (`merge-pr-<branchId>`) so retries cannot duplicate records; empty branches
+  are refused (a squash would have wiped main). 3 new hook tests.
+- **Host-header injection (SSR) fixed**: /data-quality, /sitemap.xml and
+  /llms.txt interpolated the raw Host header — markup injection + canonical/
+  sitemap poisoning. New `lib/request-origin.ts` (strict hostname[:port]/
+  bracketed-IPv6 validation, poisoned hosts fall back to empty origin) +
+  HTML escaping + `</script>`-safe JSON-LD in the template. 6 tests +
+  live-verified with poisoned Hosts.
+- **Import validation fixed**: `{"brains":[5],"nodes":{}}` used to pass and
+  write broken records. New `lib/brain-import.ts` validates shapes with
+  precise, brand-correct rejection reasons and bounds file/brain/node sizes.
+  4 tests; MindSpool brand pin kept honest.
+- **Test hygiene**: act() warning in use-social-cursor eliminated.
+- **Gates**: 1,735 tests green, tsc clean, eslint 0 errors, zero build
+  deprecation warnings, budgets respected, full live smoke re-verified.

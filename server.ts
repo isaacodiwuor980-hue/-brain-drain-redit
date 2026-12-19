@@ -11,6 +11,7 @@ import { renderDataQualityPage } from "./lib/data-quality-page";
 import { buildCsp, buildCspReportOnly, createCspNonce, injectStyleNonces } from "./lib/csp";
 import { isPrivateBuildArtifact } from "./lib/static-artifact-policy";
 import { isMissingAssetRequest } from "./lib/static-fallback-policy";
+import { safeRequestOrigin } from "./lib/request-origin";
 import { initSentry, captureException, sentryRequestHandler, sentryErrorHandler } from "./api-server/src/lib/sentry";
 
 async function startServer() {
@@ -126,7 +127,9 @@ async function startServer() {
 
   // SSR routes
   app.get("/sitemap.xml", (_req, res) => {
-    const origin = `${_req.protocol}://${_req.get("host")}`;
+    // Host-header hardening (deep-debug 2026-12-18): never interpolate a raw
+    // Host into XML — poisoned hosts fall back to empty origin.
+    const origin = safeRequestOrigin(_req.protocol, _req.get("host"));
     const now = new Date().toISOString().slice(0, 10);
     const urls = [
       { loc: "/", priority: "1.0", changefreq: "hourly", lastmod: now },
@@ -145,12 +148,12 @@ ${urls.map((u) => `  <url>\n    <loc>${origin}${u.loc}</loc>\n    <lastmod>${u.l
     // verify/provenance API routers were removed entirely in Phase 3, not
     // merely stubbed). Advertising them in llms.txt pointed LLMs/crawlers
     // at 404s. Only list real pages.
-    const origin = `${_req.protocol}://${_req.get("host")}`;
+    const origin = safeRequestOrigin(_req.protocol, _req.get("host"));
     res.type("text/plain").send(`# MindSpool\n\n> A social intelligence network for sharing ideas, asking questions, and building practical knowledge together.\n\n## Crawlable pages\n- ${origin}/\n- ${origin}/data-quality\n`);
   });
 
   app.get("/data-quality", (_req, res) => {
-    const origin = `${_req.protocol}://${_req.get("host")}`;
+    const origin = safeRequestOrigin(_req.protocol, _req.get("host"));
     res.type("html").send(renderDataQualityPage({ origin }));
   });
 
