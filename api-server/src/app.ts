@@ -242,12 +242,15 @@ app.use(express.urlencoded({ extended: true, limit: config.bodyLimit }));
 app.use(
   (
     err: { type?: string; status?: number; statusCode?: number; message?: string } | null,
-    _req: express.Request,
+    req: express.Request,
     res: express.Response,
     next: express.NextFunction,
   ) => {
     const type = err?.type;
     if (!type) return next(err);
+    if ((req.originalUrl || req.url || "").startsWith("/api")) {
+      res.setHeader("Cache-Control", "no-store");
+    }
     if (type === "entity.parse.failed") {
       res.status(400).json({ error: "Malformed JSON body." });
       return;
@@ -416,11 +419,14 @@ app.use("/api", (_req, res) => {
 app.use(
   (
     err: { status?: number; statusCode?: number; type?: string; message?: string } | null | undefined,
-    _req: express.Request,
+    req: express.Request,
     res: express.Response,
     _next: express.NextFunction,
   ) => {
     if (res.headersSent) return;
+    if ((req.originalUrl || req.url || "").startsWith("/api")) {
+      res.setHeader("Cache-Control", "no-store");
+    }
 
     const status =
       err?.status ||

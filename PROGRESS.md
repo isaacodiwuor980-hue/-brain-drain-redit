@@ -1,5 +1,24 @@
 # MindSpool Engineering Progress
 
+## 30,000-user synthetic simulation, local reference benchmark & hardening — 19 December 2026
+
+All runs below are local, isolated, and synthetic (zero connected Supabase access, zero mutations, zero production/staging flags changed).
+
+- [x] Added reproducible local harnesses: `scripts/simulate-30k-users.ts` (30,000 synthetic users across 9 core subsystems), `scripts/simulate-30k-http.ts` (30,000 concurrent HTTP requests against the local Express app in dev mode), and `scripts/benchmark-competitors.ts` (local comparison against classic published algorithmic reference proxies — chronological, Reddit-style Hot, HN-style Gravity, binary Wilson lower bound, greedy relevance; not proprietary competitor systems).
+- [x] Fixed cycle silent-drop (1,800 comments dropped in 30k-thread sim) and deep-thread stack overflows (depth 5,000 / 15,000) in `lib/comment-tree.ts`.
+- [x] Fixed `Object.prototype` key crashes (`__proto__`, `constructor`, `toString`, `valueOf`, `hasOwnProperty`), duplicate custom-reaction users, and negative/NaN legacy count propagation in `lib/post-votes.ts`.
+- [x] Fixed negative `kept` stats in `squash`, duplicate node IDs on colliding combined merges, and self-referencing `forked_from_node_id` in `lib/branch-merge.ts`.
+- [x] Replaced recursive DFS in `lib/brain-validator.ts` with iterative explicit-stack colored DFS (fixes stack overflow at depth 10,000 / 15,000).
+- [x] Normalized UUIDs, long hex tokens, and numeric path segments in `api-server/src/lib/latency-metrics.ts` and capped bucket cardinality (default 250 with `OTHER` overflow). Live 30k-HTTP route cardinality dropped `426 → 16`; heap delta dropped `+26.3 MB → +8.0 MB` (−70%).
+- [x] Routed `cite` through `safeUrl()` and rejected backslashes/control chars in `lib/sanitize-html.ts` and `lib/safe-href.ts`; rejected dotless single-word hosts (`localhost`, `foo`) in `lib/safe-href.ts`.
+- [x] Added `Cache-Control: no-store` on `/api` body-parser 400/413/415 errors and centralized error responses in `api-server/src/app.ts` (`missingCacheControl` dropped to `0` across 30k HTTP requests).
+- [x] Tightened `validateUuid()` in `api-server/src/lib/validators.ts` to canonical `8-4-4-4-12` format; guarded `lib/mission-stats.ts` against non-finite `progress`; added circular/`BigInt`-safe `safePayloadKey()` in `lib/offline-sync.ts`; stripped trailing prose punctuation and validated URLs in `lib/source-links.ts`; validated stored role/visibility values in `lib/room-logic.ts`.
+- [x] Replaced O(N² × W) `.filter()`/`.slice()` rolling-window scans with incremental `Map` counts in `lib/tsrg/feed-pipeline.ts` (`diversifyOffline` 1,000 candidates: `66.43 ms → 6.26 ms`; 30k users: `5,118.9 ms → 2,848.2 ms`) and `lib/tsrg/live-v1.ts` (`N=1000`: `14.273 ms → 3.477 ms`, 4.1× faster).
+- [x] Added opt-in `interleaveSnapshot()` (weighted deficit round-robin) in `lib/tsrg/snapshot-allocation.ts` delivering `{ top: 14, rising: 3, fairness: 2, discovery: 1 }` in slots 0–19 while preserving `allocateSnapshot()`'s contract untouched. (Wiring into live feeds remains gated behind existing TSRG release interlocks.)
+- [x] Bounded dev/single-instance `createInMemoryLimiter` bucket map (`MAX_IN_MEMORY_BUCKETS = 50_000`) with expired-entry pruning and oldest-entry eviction in `api-server/src/lib/rate-limit.ts`.
+- [x] Verified gates: `simulate-30k-users.ts` (`findingCount: 0`), `simulate-30k-http.ts` (0 unexpected 500s, 0 non-JSON errors, 0 missing `Cache-Control: no-store`, heap delta `+8.0 MB`), `npm test` (**392/392 test files, 1,899/1,899 tests passed** in 333.73s), `npm run lint` (0 errors, 5 pre-existing React hook warnings in untouched files), `npm run typecheck`, `npm run build`, `npm run budget` (all budgets respected), `npm run security:audit` (0 vulnerabilities).
+- [ ] Playwright E2E (`npm run test:e2e`): skipped locally because browser binaries are not installed in this sandbox (`NO_PW_CACHE`). Re-verify in GitHub Actions CI.
+
 ## Latest verified checkpoint — 18 December 2026
 
 This section supersedes earlier dated status statements below where branch, database, or hosting state has since changed. Historical entries remain for traceability.

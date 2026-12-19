@@ -16,6 +16,10 @@ describe("safeHref", () => {
     "mailto:user@example.com",
     "//example.com/path",
     "https://user:password@example.com",
+    "https://evil.com\\@good.com",
+    "localhost",
+    "foo",
+    "https://localhost/admin",
     "",
     "   ",
   ])("rejects unsafe or non-web link %s", (value) => {

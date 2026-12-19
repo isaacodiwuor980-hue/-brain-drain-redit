@@ -62,4 +62,16 @@ describe("computeCategoryStats", () => {
     expect(stats).toHaveLength(1);
     expect(stats[0]).toEqual({ category: "Solo", avg: 0, count: 1 });
   });
+
+  it("ignores non-finite progress values instead of poisoning the category average", () => {
+    const stats = computeCategoryStats([
+      { category: "Health", progress: 80 },
+      { category: "Health", progress: Number.NaN },
+      { category: "Empty", progress: Number.POSITIVE_INFINITY },
+    ]);
+    expect(stats).toEqual([
+      { category: "Empty", avg: 0, count: 1 },
+      { category: "Health", avg: 80, count: 2 },
+    ]);
+  });
 });

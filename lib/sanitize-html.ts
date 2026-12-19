@@ -40,7 +40,7 @@ const ALLOWED_TAGS = new Set([
 /** Attributes kept on any allowed element. */
 const ALLOWED_ATTRS = new Set([
   "class", "title", "alt", "dir", "lang", "width", "height",
-  "colspan", "rowspan", "start", "reversed", "datetime", "cite", "summary",
+  "colspan", "rowspan", "start", "reversed", "datetime", "summary",
 ]);
 
 const ESCAPES: Record<string, string> = {
@@ -53,11 +53,16 @@ function escapeText(value: string): string {
 
 /**
  * URL allowlist for href/src-style attributes. Blocks javascript:, data:text/*,
- * vbscript:, and protocol-relative off-site tricks; allows http(s), mailto,
- * same-origin relative paths, and inline raster images.
+ * vbscript:, backslashes, control characters, and protocol-relative off-site
+ * tricks; allows http(s), mailto, same-origin relative paths, and inline raster images.
  */
 function safeUrl(raw: string): string | null {
   const value = raw.trim();
+  if (!value || value.includes("\\")) return null;
+  for (const character of value) {
+    const code = character.charCodeAt(0);
+    if (code <= 0x1f || code === 0x7f) return null;
+  }
   if (/^(https?:|mailto:)/i.test(value)) return value;
   if (value.startsWith("/") && !value.startsWith("//")) return value;
   if (/^data:image\/(png|jpe?g|gif|webp|bmp|avif);/i.test(value)) return value;
@@ -83,7 +88,7 @@ function cleanElement(el: Element): void {
       el.removeAttribute(attr.name);
       continue;
     }
-    if (name === "href" || name === "src" || name === "srcset" || name === "xlink:href" || name === "poster" || name === "background") {
+    if (name === "href" || name === "src" || name === "srcset" || name === "xlink:href" || name === "poster" || name === "background" || name === "cite") {
       const safe = safeUrl(attr.value);
       if (safe === null) el.removeAttribute(attr.name);
       else el.setAttribute(attr.name, safe);

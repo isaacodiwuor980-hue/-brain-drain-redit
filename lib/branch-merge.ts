@@ -42,13 +42,17 @@ export function computeMergePlan(
 
   if (strategy === "squash") {
     const mainIds = new Set(mainNodes.map((n) => n.id));
-    let matched = 0;
+    const matchedMainIds = new Set<string>();
     let added = 0;
     for (const bn of branchNodes) {
       const origin = bn.forked_from_node_id;
-      if (origin && mainIds.has(origin)) matched += 1;
-      else added += 1;
+      if (origin && mainIds.has(origin) && !matchedMainIds.has(origin)) {
+        matchedMainIds.add(origin);
+      } else {
+        added += 1;
+      }
     }
+    const matched = matchedMainIds.size;
     return {
       nodes: branchNodes.map(stripBranch),
       added,
@@ -59,9 +63,11 @@ export function computeMergePlan(
   }
 
   const byOrigin = new Map<string, Node>();
+  const byId = new Map<string, Node>();
   for (const bn of branchNodes) {
     const origin = bn.forked_from_node_id;
     if (origin && !byOrigin.has(origin)) byOrigin.set(origin, bn);
+    if (!byId.has(bn.id)) byId.set(bn.id, bn);
   }
 
   const merged: Node[] = [];
@@ -69,10 +75,19 @@ export function computeMergePlan(
   let updated = 0;
   let kept = 0;
   for (const mn of mainNodes) {
-    const bn = byOrigin.get(mn.id);
+    const originMatch = byOrigin.get(mn.id);
+    const bn =
+      originMatch && !usedBranchIds.has(originMatch.id)
+        ? originMatch
+        : byId.get(mn.id) && !usedBranchIds.has(byId.get(mn.id)!.id)
+          ? byId.get(mn.id)
+          : undefined;
     if (bn) {
       usedBranchIds.add(bn.id);
-      merged.push(stripBranch({ ...bn, id: mn.id }));
+      const next = stripBranch({ ...bn, id: mn.id });
+      // Prevent merged nodes from carrying self-referencing provenance.
+      if (next.forked_from_node_id === mn.id) delete next.forked_from_node_id;
+      merged.push(next);
       updated += 1;
     } else {
       merged.push(stripBranch(mn));
@@ -80,9 +95,11 @@ export function computeMergePlan(
     }
   }
   let added = 0;
+  const mergedIds = new Set(merged.map((n) => n.id));
   for (const bn of branchNodes) {
-    if (usedBranchIds.has(bn.id)) continue;
+    if (usedBranchIds.has(bn.id) || mergedIds.has(bn.id)) continue;
     merged.push(stripBranch(bn));
+    mergedIds.add(bn.id);
     added += 1;
   }
   return { nodes: merged, added, updated, kept, matched: updated };

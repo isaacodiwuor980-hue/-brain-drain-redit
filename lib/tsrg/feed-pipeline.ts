@@ -91,16 +91,35 @@ export function diversifyOffline(ranked: readonly FeedCandidate[], caps: Diversi
   }
   const remaining = [...ranked];
   const result: FeedCandidate[] = [];
+  const authorCounts = new Map<string, number>();
+  const topicCounts = new Map<string, number>();
+  const sourceCounts = new Map<string, number>();
+  const maxRecent = caps.windowSize - 1;
+  const inc = (map: Map<string, number>, key: string) => map.set(key, (map.get(key) ?? 0) + 1);
+  const dec = (map: Map<string, number>, key: string) => {
+    const next = (map.get(key) ?? 0) - 1;
+    if (next <= 0) map.delete(key);
+    else map.set(key, next);
+  };
   while (remaining.length) {
-    const recent = result.slice(-Math.min(result.length, caps.windowSize - 1));
-    // slice(-0) returns the entire list, so explicitly handle a one-item window.
-    if (caps.windowSize === 1) recent.length = 0;
     const eligible = remaining.findIndex(candidate =>
-      recent.filter(c => c.author === candidate.author).length < caps.author &&
-      recent.filter(c => c.topic === candidate.topic).length < caps.topic &&
-      recent.filter(c => c.source === candidate.source).length < caps.source,
+      (authorCounts.get(candidate.author) ?? 0) < caps.author &&
+      (topicCounts.get(candidate.topic) ?? 0) < caps.topic &&
+      (sourceCounts.get(candidate.source) ?? 0) < caps.source,
     );
-    result.push(remaining.splice(eligible < 0 ? 0 : eligible, 1)[0]);
+    const chosen = remaining.splice(eligible < 0 ? 0 : eligible, 1)[0];
+    result.push(chosen);
+    if (maxRecent > 0) {
+      inc(authorCounts, chosen.author);
+      inc(topicCounts, chosen.topic);
+      inc(sourceCounts, chosen.source);
+      if (result.length > maxRecent) {
+        const evicted = result[result.length - maxRecent - 1];
+        dec(authorCounts, evicted.author);
+        dec(topicCounts, evicted.topic);
+        dec(sourceCounts, evicted.source);
+      }
+    }
   }
   return result;
 }

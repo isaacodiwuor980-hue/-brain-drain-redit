@@ -63,4 +63,35 @@ describe("togglePostReaction", () => {
     expect(result.post.reactions).toMatchObject({ upvote: 3, downvote: 1, repost: 1 });
     expect(result.post.repostCount).toBe(1);
   });
+
+  it("ignores prototype-polluting reaction keys without crashing", () => {
+    const post = createPost();
+    for (const key of ["__proto__", "constructor", "prototype"]) {
+      const result = togglePostReaction(post, key, "u1");
+      expect(result.active).toBe(false);
+      expect(result.post).toBe(post);
+    }
+    const toStringResult = togglePostReaction(post, "toString", "u1");
+    expect(toStringResult.active).toBe(true);
+    expect(toStringResult.post.reactions.toString).toBe(1);
+    expect(toStringResult.post.userReactions?.toString).toEqual(["u1"]);
+  });
+
+  it("deduplicates custom reaction users and clamps negative/NaN legacy counts", () => {
+    const dup = createPost({
+      reactions: { upvote: 0, downvote: 0, repost: 2 },
+      userReactions: { repost: ["u1", "u1"] },
+    });
+    const toggledOff = togglePostReaction(dup, "repost", "u1");
+    expect(toggledOff.active).toBe(false);
+    expect(toggledOff.post.userReactions?.repost).toEqual([]);
+    expect(toggledOff.post.reactions.repost).toBe(1);
+
+    const corrupt = createPost({
+      reactions: { upvote: -5, downvote: Number.NaN },
+      userReactions: {},
+    });
+    const fixed = togglePostReaction(corrupt, "upvote", "u1");
+    expect(fixed.post.reactions).toMatchObject({ upvote: 1, downvote: 0 });
+  });
 });

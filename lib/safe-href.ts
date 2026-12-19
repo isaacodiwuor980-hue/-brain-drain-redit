@@ -6,7 +6,7 @@
 export function safeHref(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
-  if (!trimmed || trimmed.length > 2048 || trimmed.startsWith("//")) return null;
+  if (!trimmed || trimmed.length > 2048 || trimmed.startsWith("//") || trimmed.includes("\\")) return null;
   for (const character of trimmed) {
     const code = character.charCodeAt(0);
     if (code <= 0x1f || code === 0x7f) return null;
@@ -16,7 +16,7 @@ export function safeHref(value: unknown): string | null {
   try {
     const url = new URL(candidate);
     if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-    if (!url.hostname || url.username || url.password) return null;
+    if (!url.hostname || !url.hostname.includes(".") || url.username || url.password) return null;
     return url.toString();
   } catch {
     return null;

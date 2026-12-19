@@ -106,3 +106,53 @@ export function allocateSnapshot<T extends BucketCandidate>(
   }
   return result;
 }
+
+/**
+ * Smoothly interleave snapshot selections across pages using deterministic
+ * weighted deficit round-robin so page 1 contains proportional representation
+ * from every populated bucket (top / rising / fairness / discovery) rather than
+ * burying all non-top slots at the tail of the snapshot.
+ *
+ * Preserves the exact set of selections, intra-bucket order, and contiguous
+ * 0..N-1 positions.
+ */
+export function interleaveSnapshot<T extends BucketCandidate>(
+  selections: readonly SnapshotSelection<T>[],
+): SnapshotSelection<T>[] {
+  if (selections.length <= 1) {
+    return selections.map((item, position) => ({ ...item, position }));
+  }
+  const queues = new Map<TsrgBucket, SnapshotSelection<T>[]>();
+  for (const bucket of BUCKETS) queues.set(bucket, []);
+  for (const item of selections) queues.get(item.bucket)!.push(item);
+
+  const offsets = new Map<TsrgBucket, number>();
+  const deficits = new Map<TsrgBucket, number>();
+  for (const bucket of BUCKETS) {
+    offsets.set(bucket, 0);
+    deficits.set(bucket, 0);
+  }
+
+  const out: SnapshotSelection<T>[] = [];
+  while (out.length < selections.length) {
+    const active = BUCKETS.filter((b) => offsets.get(b)! < queues.get(b)!.length);
+    if (active.length === 0) break;
+    const totalWeight = active.reduce((sum, b) => sum + TSRG_BUCKET_WEIGHTS[b], 0);
+    let chosen = active[0];
+    let bestDeficit = -Infinity;
+    for (const b of active) {
+      const nextDeficit = deficits.get(b)! + TSRG_BUCKET_WEIGHTS[b] / totalWeight;
+      deficits.set(b, nextDeficit);
+      if (nextDeficit > bestDeficit) {
+        bestDeficit = nextDeficit;
+        chosen = b;
+      }
+    }
+    deficits.set(chosen, deficits.get(chosen)! - 1);
+    const idx = offsets.get(chosen)!;
+    const item = queues.get(chosen)![idx];
+    offsets.set(chosen, idx + 1);
+    out.push({ ...item, position: out.length });
+  }
+  return out;
+}

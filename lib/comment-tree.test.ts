@@ -58,4 +58,48 @@ describe("paginated comment tree", () => {
     expect(tree).toHaveLength(1);
     expect(tree[0].children.map((child) => child.id)).toEqual(["reply"]);
   });
+
+  it("preserves comments involved in self-cycles and mutual cycles as orphaned replies", () => {
+    const selfCycle = buildCommentTree([
+      comment("self", "self", 2),
+      comment("root", null, 1),
+    ]);
+    expect(selfCycle.map((n) => n.id)).toEqual(["self", "root"]);
+    expect(selfCycle[0].isOrphanedReply).toBe(true);
+
+    const mutual = buildCommentTree([
+      comment("a", "b", 1),
+      comment("b", "a", 2),
+      comment("root", null, 3),
+    ]);
+    const flattenIds = (nodes: typeof mutual): string[] => {
+      const ids: string[] = [];
+      const stack = [...nodes];
+      while (stack.length > 0) {
+        const cur = stack.pop()!;
+        ids.push(cur.id);
+        stack.push(...cur.children);
+      }
+      return ids.sort();
+    };
+    expect(flattenIds(mutual)).toEqual(["a", "b", "root"]);
+
+    const threeWay = buildCommentTree([
+      comment("a", "b", 1),
+      comment("b", "c", 2),
+      comment("c", "a", 3),
+    ]);
+    expect(flattenIds(threeWay)).toEqual(["a", "b", "c"]);
+    expect(threeWay.some((n) => n.isOrphanedReply)).toBe(true);
+  });
+
+  it("sorts deeply nested threads iteratively without stack overflow", () => {
+    const depth = 10_000;
+    const chain = Array.from({ length: depth }, (_, i) =>
+      comment(`c-${i}`, i === 0 ? null : `c-${i - 1}`, i),
+    );
+    const tree = buildCommentTree(chain);
+    expect(tree).toHaveLength(1);
+    expect(tree[0].id).toBe("c-0");
+  });
 });
