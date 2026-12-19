@@ -1,5 +1,69 @@
 # MindSpool Engineering Progress
 
+## Latest verified checkpoint — 19 December 2026
+
+### Code changes merged to `main`
+
+- **PR #133:** added a one-time production startup warning when the shared rate-limit store is unavailable. Production requests remain fail-closed; no process-local fallback was introduced.
+- **PR #134:** private local skills are scoped to the active account; creating, submitting or deleting a skill checks ownership; local clear/export now covers additional explicitly owned stores while preserving other-account and unowned legacy rows.
+- **PR #135:** local messages and comments use the active account ID instead of a shared placeholder identity; legacy messages remain readable.
+- The exact PR heads passed lint, typecheck, unit/integration, dependency audit, production build, Chromium/Firefox/WebKit E2E, Docker runtime, PostgreSQL concurrency and disposable encrypted backup/restore acceptance.
+- GitHub's default branch is `main`. A post-merge CI run for the latest `main` commit was still running at this checkpoint.
+- No Netlify settings, environment variables, deployments or production services were touched.
+
+### Live Supabase revalidation — read-only
+
+Both connected projects reported healthy project status. The primary project has 37 migration-ledger rows; staging has 83. Their ledgers are not one-to-one (only 16 migration names match exactly), so migration replay or ledger repair must not be inferred from counts alone.
+
+The primary schema is missing these relations required by the current shared-feed/TSRG path:
+
+- `post_flag_state`
+- `post_moderation_state`
+- `tsrg_feed_snapshots`
+- `tsrg_feed_snapshot_items`
+- `tsrg_domain_evidence_events`
+- `user_blocks`
+
+The primary also lacks `posts.visibility`, `posts.community_id`, `reactions.tier`, `reactions.reaction_tier_source` and `community_members.membership_status`. Staging has these objects and columns. No migration was applied during this revalidation.
+
+The follow graph has a separate contract mismatch:
+- Primary has both `follows` (UUID `follower_id`/`following_id`, with count/notification triggers) and `user_follows` (TEXT `follower_id`/`followee_id`). Both contain 0 rows. The `set_user_follow_v1(uuid,uuid,boolean)` RPC is absent.
+- Staging has UUID `user_follows` (`follower_id`/`following_id`), no `follows` table, and the `set_user_follow_v1` RPC. Its `user_follows` table has no counter-sync trigger.
+- Current source is split: `discover.ts` uses `user_follows` and `set_user_follow_v1`; the feed/following-v2 path uses `follows`. Both graphs are empty, but that does not establish which historical graph is authoritative.
+- PR #137 adds a source-only counter-sync migration for the UUID-native `user_follows` contract. It deliberately fails closed on the primary TEXT/`followee_id` schema. It has not been applied to staging or primary. Do not map, rename, cast or merge graph rows without an approved canonical-graph decision.
+
+Security posture observed in both projects:
+- 27 server feature flags; 0 enabled.
+- 0 public tables without RLS.
+- 0 browser-role table grants and 0 browser-role function EXECUTE grants in `public`.
+- The primary security advisor still reports leaked-password protection disabled; staging does not report that warning.
+- A `supabase_admin` default-privilege ACL still includes browser roles for future public objects. The current SQL role is `postgres`, is not a member of `supabase_admin`, and cannot safely change that provider-owned default. Current application tables are owned by `postgres`; its observed defaults do not grant those browser privileges.
+
+Data/acceptance state:
+- Primary has 2 Auth users; staging has 0. These were counted only; no user identities or credentials were accessed.
+- Both projects currently have 0 Stories, 0 story upload-registry rows, 0 story-media objects and 0 Brain collaboration grants. The 15 Brain-collaboration RPCs called by the API route exist in both projects, are SECURITY DEFINER, and grant EXECUTE to `service_role` only (not `anon` or `authenticated`). This confirms the RPC/ACL layer is present, but the empty grant table and absence of real two-account tests mean collaboration authorization is not yet accepted.
+- Staging has 0 posts and 0 rows in the available TSRG accuracy, velocity, authority, cohort and evidence tables. It also has no feed exposure/impression table.
+- The private `stories-media` bucket exists, and the server-side upload/signed-URL implementation is present, but real upload/read/expiry and two-account authorization have not been accepted. The five Stories view/cleanup RPCs called by the API route exist in both projects as SECURITY DEFINER functions with EXECUTE granted to `service_role` only; this verifies their function/ACL presence, not end-to-end storage behavior.
+
+Circle schema also differs. Primary has 1 community row and 1 membership row (counts only; no identities or names were inspected). Its `communities` table has legacy `is_private` and lacks the current `privacy`, `category`, `language`, `location`, `allow_mature`, `cover_image`, `charter_mission`, `charter_scope` and `is_active` fields; `community_members` lacks `membership_status`. Primary has the leave and stewardship-transfer RPCs, but not the current create/join RPCs. Staging has the newer columns and create/join RPCs, but zero community/member rows. Shared Circles remain gated off; live member leave/transfer and account isolation still need signed-JWT acceptance.
+
+### Remaining release blockers — not marked complete
+
+1. **Primary/staging schema reconciliation:** prepare and review a forward-only migration sequence against the actual primary schema. Do not copy staging's migration ledger or apply migrations until a real primary backup and isolated restore have been verified.
+2. **Real backup/restore:** CI's encrypted PostgreSQL backup/isolated-restore test passes, but it does not prove a real primary restore including Supabase Auth and Storage.
+3. **Auth security setting:** enable leaked-password protection for the primary project in Supabase Auth settings.
+4. **Provider default ACL:** resolve or obtain provider confirmation for the `supabase_admin` default privileges; the current SQL role cannot change them.
+5. **Two-account authorization:** run real signed-JWT account-A/account-B tests for Brain collaboration, Stories, Circles, feed visibility, comments and storage.
+6. **Online TSRG:** the 70/15/10/5 allocator exists as a pure primitive but is not wired to the live feed. The persisted snapshot route still materializes chronological candidates in a single bucket. Quality, velocity, authority and topic-affinity tables exist in staging but are empty; fairness lacks validated exposure data. Do not enable TSRG or claim the full mix is operational.
+7. **Comment-cohort scoring:** the same-side/cross-side vote-cohort helper is not yet backed by a live aggregate RPC and does not yet feed expert ranking. Keep the feature gate closed.
+8. **Shared Stories/Circles:** keep shared release gates closed until schema, storage and two-account tests pass. Local Stories media is not proof of shared-media readiness.
+9. **API/Redis/production deployment:** separate API hosting and production Redis remain unverified. Netlify is intentionally untouched and deployment is deferred as requested.
+
+No Supabase migrations were applied, no feature flags were enabled, and no production data or deployment configuration was changed during this checkpoint.
+
+---
+
+
 ## Latest verified checkpoint — 18 December 2026
 
 This section supersedes earlier dated status statements below where branch, database, or hosting state has since changed. Historical entries remain for traceability.
