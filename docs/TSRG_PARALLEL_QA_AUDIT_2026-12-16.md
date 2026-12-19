@@ -203,3 +203,56 @@ No score weights/formula were changed; no live ranking or allocation was activat
 - The raw Wilson lower bound remains available as a diagnostic and is not relabeled as a truth probability. The adjusted center is a ranking support heuristic only; it does not measure factuality, expertise, authority or verified trust. Live v1 still supplies neutral arithmetic trust=1 and does not infer brigade/ring detection from these votes.
 - Added deterministic tests for neutral cold start, positive/negative symmetry, balanced evidence, dampening and 10,000 synthetic directional-monotonicity cases.
 - This fixes the arithmetic discontinuity in the source baseline only. The live feed, persisted TSRG snapshots, shared-content routes and all TSRG release gates remain disabled. Do not enable ranking or promote this heuristic without provenance-backed evidence, exposure-qualified inputs, independent calibration and real authorization acceptance.
+
+
+## 19 December 2026 — connected-project revalidation
+
+This section records fresh read-only observations from the connected primary and staging projects. It does not authorize migrations or release-gate changes.
+
+### Primary versus staging schema
+
+The projects report healthy status, but their migration ledgers are not equivalent: primary has 37 entries and staging 83; only 16 migration names match exactly. Do not replay migrations or repair ledger history by comparing counts alone.
+
+The primary project is missing these relations required by the current feed/TSRG path:
+
+- `post_flag_state`
+- `post_moderation_state`
+- `tsrg_feed_snapshots`
+- `tsrg_feed_snapshot_items`
+- `tsrg_domain_evidence_events`
+- `user_blocks`
+
+The primary is also missing `posts.visibility`, `posts.community_id`, `reactions.tier`, `reactions.reaction_tier_source` and `community_members.membership_status`. Staging has these relations and columns.
+
+### Signal availability in staging
+
+The following supporting relations exist in staging: `post_accuracy_label`, `post_velocity_hourly`, `user_tag_authority`, `topic_authority_grants`, `user_topic_affinity`, `user_cohort_fingerprint`, `tsrg_domain_evidence_events`, `tsrg_feed_snapshots` and `tsrg_feed_snapshot_items`. They currently contain no usable production/test signal rows. Staging has no posts, and no feed snapshots or snapshot items.
+
+There is no feed exposure/impression relation in staging. Snapshot membership alone must not be treated as a verified impression: the snapshot can contain candidates that the viewer never scrolls into view. Until a server-verifiable exposure signal exists, the fairness pool must remain unqualified.
+
+### Runtime implementation status
+
+- `lib/tsrg/live-allocation-v1.ts` implements deterministic 70/15/10/5 quotas, eligibility, quality floors, author/topic caps, redistribution and interleaving. It is not wired into the live feed route.
+- `api-server/src/routes/feed-snapshots.ts` currently materializes chronological candidate IDs in a single `top` bucket. It is a persisted candidate transport scaffold, not the complete TSRG allocator.
+- `api-server/src/routes/feed.ts` remains hard-disabled by release gates. Keep it disabled until authorization, schema and signal acceptance pass.
+- `post_accuracy_label` and `tsrg_domain_evidence_events` are intended quality/evidence inputs; `post_velocity_hourly` is a potential rising input; `user_topic_affinity` and authority tables are potential personalization/authority inputs. Their existence does not prove valid signal generation or calibration.
+- `lib/tsrg/comment-cohort-v1.ts` is a pure cohort calculation helper. The same-side/cross-side vote-cohort signal is not yet backed by a live aggregate RPC or consumed by expert ranking. The proposal schema also needs to preserve the vote-time context required by the agreed policy; do not infer missing context after the fact.
+
+### Safety and acceptance observations
+
+Both projects have 27 server feature flags and none are enabled. Both have zero public tables without RLS and zero browser-role table grants/function EXECUTE grants in `public`. The primary security advisor still reports leaked-password protection disabled.
+
+Primary has 2 Auth users; staging has 0. Both have zero Stories, zero story-media objects, zero story upload-registry rows and zero Brain collaboration grants. The private `stories-media` bucket exists in both, and server-side upload/signed-URL code exists, but real upload, signed-read, expiry and two-account tests have not been performed.
+
+No migrations were applied, no feature flags were enabled, and no deployment configuration was changed during this revalidation.
+
+### Required next sequence
+
+1. Verify a real primary backup and isolated restore, including Auth and Storage.
+2. Reconcile primary schema with reviewed forward-only migrations; do not copy staging's migration ledger.
+3. Add/verify server-verifiable exposure data before qualifying the fairness pool.
+4. Populate and validate quality, velocity, authority and topic-affinity signals using real server-side events and evidence; no synthetic values in production.
+5. Implement the server candidate adapter and wire the allocator only after each pool has a documented signal definition, qualification rule and tests.
+6. Implement the online comment-cohort aggregate with immutable vote-time context and explicit authorization.
+7. Run real signed-JWT two-account acceptance for feed, comments, Circles, Stories, storage and Brain collaboration.
+8. Keep all release gates closed until every prerequisite passes.
