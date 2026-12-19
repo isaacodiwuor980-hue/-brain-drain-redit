@@ -3586,3 +3586,38 @@ Phases 1–8 of the blueprint are implemented and verified. Nothing outside a fr
 was enabled and no migration was applied. Remaining gaps are the ones that need new server
 state (cross-device saves, phone verification, moderation operations, push delivery) and
 each one is stated in the UI where a reader would look for it.
+
+---
+
+Task ID: fb-parity-phase-9
+Agent: arena-agent
+Task: Turn the Circle from a modal into a group-style page.
+
+Work Log:
+- Read `pages/CommunityPage.tsx` end to end before moving anything: the detail sheet held
+  the check-in composer, check-in history (rendered through `PostCard`), the paused Library
+  branch, the relay-unavailable card, the admin trigger and the overflow menu.
+- Extracted the two pieces that would otherwise have been duplicated:
+  `community/MembershipButton.tsx` (the membership-state primary action) and
+  `hooks/use-circle-data.ts` (`useCheckins`, `useRoomLibrary`, `ROOM_LIBRARY_ENABLED`).
+  `CommunityPage` still uses `useCheckins` for the global check-in card.
+- New `lib/circle-page.ts` holds the tab order, the people fallback (trim, case-insensitive
+  de-dupe, initials, no invented roles), the About rows and the four named gaps, so every
+  claim on the page is unit-tested without React.
+- New `pages/CirclePage.tsx` at `/circles/:id`: cover banner, overlapping avatar, name,
+  `privacy · members · you are <role>`, tab strip (Discussion / People / About / Files),
+  two-column body and a right rail with About, a member preview and the Circle menu.
+  Shared Circles use `CircleMemberList` with steward-only role controls; device-only
+  Circles list stored names and state that roles are not recorded.
+- `CommunityPage` now navigates (`openCircle`) instead of opening a sheet; `?circle=<id>`
+  forwards to the page; `CircleRootAdmin`'s copy-link writes `/circles/<id>`.
+- Tests added: `lib/circle-page.test.ts` (9), `pages/circle-page-structure.test.ts` (8),
+  `pages/circle-page.render.test.tsx` (6, happy-dom with mocked hooks); rewrote
+  `pages/circle-group-surface.test.ts` for the list-only contracts.
+- Verified: lint + typecheck clean, `npm test` 355 files / 1764 tests, `npm run build` clean.
+
+Stage Summary:
+The Circle has an address and a group layout: Discussion (composer + real check-in history),
+People (role-grouped on shared Circles, honestly role-less on device-only ones), About
+(stored values only), Files (states its gap). Nothing new is claimed beyond what the app
+can prove, and no gate or migration was touched.

@@ -6,6 +6,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { CircleOverflowMenu } from "./CircleOverflowMenu";
 import { readCircleNotificationLevel } from "@/lib/circle-notifications";
 
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
 /**
  * The Circle menu is the group overflow menu, restricted to what this build can
  * actually do: copy a link, store a device-local notification preference and

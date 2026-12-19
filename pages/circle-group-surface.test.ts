@@ -2,30 +2,32 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 /**
- * Source guards for the group-style Circle surface. These pin the contracts that
- * are easy to break silently: the copy-link address must be the same address the
- * page can reopen, the overflow menu must receive real membership state, and the
- * "Your Circles" pills must not nest interactive controls again.
+ * Source guards for the Circles list. The Circle itself is now a page
+ * (`pages/CirclePage.tsx`, covered by `circle-page-structure.test.ts`); this file
+ * pins the list-side contracts that are easy to break silently: cards open the
+ * Circle page, the legacy `?circle=` address forwards there, leaving happens
+ * through one handler, and the "Your Circles" pills no longer nest buttons.
  */
 
 const source = readFileSync(new URL("./CommunityPage.tsx", import.meta.url), "utf8");
 
-describe("group-style Circle surface", () => {
-  it("reopens the Circle a copied link points at", () => {
+describe("Circles list surface", () => {
+  it("opens a Circle on its own page", () => {
+    expect(source).toContain("const openCircle = (circleId: string) =>");
+    expect(source).toContain("setLocation(`/circles/${encodeURIComponent(circleId)}`)");
+    expect(source).toContain("onClick={() => openCircle(community.id)}");
+    expect(source).toContain("onClick={() => openCircle(c.id)}");
+  });
+
+  it("forwards the older ?circle= address to the same page", () => {
     expect(source).toContain('routeParams.get("circle")');
-    expect(source).toContain("/community?circle=${encodeURIComponent(circleId)}");
+    expect(source).toContain("if (deepLinkedCircle) setLocation(");
   });
 
-  it("mounts the Circle menu with membership-aware actions", () => {
-    expect(source).toContain("<CircleOverflowMenu");
-    expect(source).toContain('isMember={activeComm.joinStatus === "member"}');
-    expect(source).toContain("onCopyLink={() => void copyCircleLink(activeComm)}");
-  });
-
-  it("leaves a Circle through one path, not two ad-hoc writes", () => {
+  it("leaves a Circle through one handler", () => {
     const leaves = source.match(/leaveCommunity\(/g) ?? [];
-    // Exactly three: the card button, the detail button, and the menu handler.
-    expect(leaves.length).toBe(3);
+    // The card's membership button plus the shared leave handler.
+    expect(leaves.length).toBe(2);
     expect(source).toContain("const handleLeaveCircle =");
   });
 
@@ -34,7 +36,7 @@ describe("group-style Circle surface", () => {
     expect(source).toContain("aria-label={`Leave ${c.name}`}");
   });
 
-  it("shows privacy and member count on the Circle card, not just an icon", () => {
+  it("shows privacy and member count on the Circle card", () => {
     expect(source).toContain('? "Approval required"');
     expect(source).toContain("{community.memberCount.toLocaleString()} members");
     expect(source).toContain("community.coverImage ?? community.image");

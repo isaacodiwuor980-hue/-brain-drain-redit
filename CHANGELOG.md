@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### The Circle is now a group page, not a modal — 2026-12-17
+
+- `/circles/:id` is a real route with the reference group layout: cover banner, overlapping Circle avatar, name, and `privacy · members · you are <role>`, then a tab strip of **Discussion · People · About · Files**.
+- **Discussion** carries the check-in composer (members, not Observers), the Circle's check-in history using the same `PostCard` as the feed, the paused-Library notice and the relay-unavailable card — each with its device-only caveat where it applies.
+- **People** uses `CircleMemberList` on shared Circles (role groups, steward-only role controls). On a device-only Circle it lists the stored member names and says roles are not recorded, rather than inventing a role per person.
+- **About** shows charter, description, the privacy explanation in words, tags and a definition list built from stored values only, followed by the four named gaps (Files, Events, Photos, Activity log) with a reason each. The **Files** tab exists only to state that gap.
+- The right rail holds the About summary, a member preview with a real `+N more`, and the Circle menu. The Circles list navigates to the page, old `?circle=<id>` links forward to it, and the admin sheet's copy-link now writes `/circles/<id>`, so every address agrees.
+- Extracted `community/MembershipButton.tsx` and `hooks/use-circle-data.ts` so the list and the page share one membership button and one check-in/Library source instead of two copies.
+- Tests: `lib/circle-page.test.ts` (tab order, Files gap copy, people de-duplication, about rows), `pages/circle-page-structure.test.ts` (route-not-modal, header grammar, shared member list, honesty rules), `pages/circle-page.render.test.tsx` (header, tab switching, device-only People, Files and About panels) and an updated `pages/circle-group-surface.test.ts`. Suite: 355 files / 1764 tests.
+
 ### Group cards, Circle menu and a device-local notification preference — 2026-12-17
 
 - Circle cards on the Spaces page now use the reference group-card order: cover strip, overlapping Circle avatar, name, then `privacy · member count · Joined/Pending`, with the mission and tags below. Circles without a cover get a MindSpool gradient rather than a borrowed or blank image.

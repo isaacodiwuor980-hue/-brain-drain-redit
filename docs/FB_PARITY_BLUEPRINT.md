@@ -1,9 +1,9 @@
 # Facebook-Parity Blueprint — Auth, Saved, Edit Profile, Circles
 
-**Status:** Phases 1–8 implemented and verified (auth/startup, Saved, Edit profile,
-Circles, verification, the gated Circle settings write path, the group-style Circle
-page with a labelled member directory, and the group overflow menu). Remaining gaps
-are listed in §10.
+**Status:** Phases 1–9 implemented and verified (auth/startup, Saved, Edit profile,
+Circles, verification, the gated Circle settings write path, the labelled member
+directory, the group overflow menu, and the Circle page itself). Remaining gaps are
+listed in §10.
 **Author:** engineering review, 2026-12-17
 **Scope source:** 25 phone screenshots supplied by the product owner (11 account-creation, 14 group/profile/saved).
 **Explicitly out of scope:** the "Google Play services isn't allowed to use mobile data" device-permission toast (owner instruction: ignore device-info screenshots).
@@ -378,6 +378,32 @@ already has:
   element that opened the Circle. They are now a plain name button plus a separate
   `aria-label="Leave <name>"` button, and leaving routes through the same handler as
   the menu.
+
+**Phase 9 — the Circle page (implemented).** The Circle used to be a modal inside the
+list. It is now a page at `/circles/:id` with the reference group layout, so a Circle
+has an address, a back link and a place for its own tabs:
+
+- **Header:** cover banner, overlapping 24×24 avatar, name, and one line of
+  `privacy · members · you are <role>` — all from the stored record.
+- **Tab strip** (`CIRCLE_PAGE_TABS`): **Discussion**, **People**, **About**, **Files**.
+  Files exists only to state its gap; the other three are filled with real data.
+- **Discussion:** the check-in composer (members who are not Observers), the Circle's
+  check-in history rendered with the same `PostCard` as the feed, the paused-Library
+  notice and the relay-unavailable card. Each check-in states that it is stored on this
+  device only.
+- **People:** `CircleMemberList` for shared Circles — grouped by role, role actions for
+  the steward only. For a device-only Circle it lists the stored `memberNames` and says
+  plainly that roles are not recorded, instead of inventing one per person
+  (`CIRCLE_LOCAL_PEOPLE_NOTICE`).
+- **About:** charter mission/scope, description, the privacy explanation in words, tags,
+  and a definition list built by `circleAboutRows` (privacy, members, and only the
+  optional fields that are actually stored), followed by the four named gaps.
+- **Right rail:** About summary, a member preview with an honest `+N more` (arithmetic on
+  `memberCount`), and the Circle menu.
+- The list now navigates here (`openCircle`), the old `?circle=<id>` address forwards to
+  it, and the admin sheet's "copy link" writes the same address, so every path agrees.
+- Shared pieces moved out of the two pages rather than being duplicated:
+  `community/MembershipButton.tsx` and `hooks/use-circle-data.ts` (check-ins + Library).
 
 ---
 

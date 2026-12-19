@@ -208,7 +208,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
   };
 
   const copyCircleLink = async () => {
-    const url = `${window.location.origin}/community?q=${encodeURIComponent(community?.name ?? communityName)}`;
+    const url = `${window.location.origin}/circles/${encodeURIComponent(communityId)}`;
     try {
       await navigator.clipboard.writeText(url);
       toast({

@@ -1,0 +1,858 @@
+import { useEffect, useState } from "react";
+import { Link, useParams } from "wouter";
+import {
+  Activity,
+  ArrowLeft,
+  BookOpen,
+  FolderX,
+  Info,
+  MessageCircle,
+  Shield,
+  Stethoscope,
+  Gamepad2,
+  Users,
+} from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { useAuth } from "@/components/auth/AuthContext";
+import { useCommunities } from "@/hooks/use-communities";
+import { ROOM_LIBRARY_ENABLED, useCheckins, useRoomLibrary } from "@/hooks/use-circle-data";
+import { useToast } from "@/hooks/use-toast";
+import { PostCard } from "@/components/feed/PostCard";
+import { CircleMemberList } from "@/components/community/CircleMemberList";
+import { CircleOverflowMenu } from "@/components/community/CircleOverflowMenu";
+import { CircleRootAdmin } from "@/components/community/CircleRootAdmin";
+import { MembershipButton } from "@/components/community/MembershipButton";
+import type { SharedCircleMember } from "@/lib/api/communities";
+import { privacyExplanation, rolePresentation } from "@/lib/circle-admin";
+import {
+  CIRCLE_DISCUSSION_EMPTY,
+  CIRCLE_LOCAL_PEOPLE_NOTICE,
+  CIRCLE_PAGE_TABS,
+  CIRCLE_PAGE_UNAVAILABLE,
+  CIRCLE_SHARED_PEOPLE_NOTICE,
+  circleAboutRows,
+  circleFilesUnavailable,
+  circlePeopleFallback,
+  type CirclePageTabId,
+} from "@/lib/circle-page";
+import { getRoomRole } from "@/lib/room-logic";
+import { displayNameOr, userIdOr } from "@/lib/user-data";
+import type { Post } from "@/lib/types";
+
+/**
+ * The Circle page — the group-style home for one Circle.
+ *
+ * Reference group grammar, MindSpool identity: cover banner, overlapping avatar,
+ * name, privacy · member count · your role, an action row, then the tab strip
+ * (Discussion, People, About, Files). Only the tabs this build can fill with real
+ * data are interactive; Files exists to say what is missing.
+ */
+
+const moodEmojis = [
+  { score: 1, emoji: "😴" },
+  { score: 2, emoji: "😐" },
+  { score: 3, emoji: "🙂" },
+  { score: 4, emoji: "😊" },
+  { score: 5, emoji: "🚀" },
+];
+
+function circleIcon(iconName?: string) {
+  switch (iconName) {
+    case "shield":
+      return <Shield className="w-9 h-9" />;
+    case "stethoscope":
+      return <Stethoscope className="w-9 h-9" />;
+    case "gamepad":
+      return <Gamepad2 className="w-9 h-9" />;
+    case "book":
+      return <BookOpen className="w-9 h-9" />;
+    default:
+      return <Users className="w-9 h-9" />;
+  }
+}
+
+export default function CirclePage() {
+  const params = useParams<{ id: string }>();
+  const circleId = params?.id ?? "";
+  const {
+    communities,
+    isLoading,
+    joinCommunity,
+    leaveCommunity,
+    cancelJoinRequest,
+    isJoining,
+    isLeaving,
+    isCancelling,
+    fetchMembers,
+    isShared,
+    promoteToCurator,
+    demoteToContributor,
+    makeObserver,
+    transferStewardship,
+  } = useCommunities();
+  const { checkins, addCheckin } = useCheckins();
+  const { user } = useAuth();
+  const { toast } = useToast();
+
+  const community = communities.find((c) => c.id === circleId);
+  const { entries: libraryEntries, addLibraryEntry } = useRoomLibrary(community?.id);
+
+  const [activeTab, setActiveTab] = useState<CirclePageTabId>("discussion");
+  const [moodScore, setMoodScore] = useState(0);
+  const [checkinMessage, setCheckinMessage] = useState("");
+  const [circleMembers, setCircleMembers] = useState<SharedCircleMember[]>([]);
+  const [memberDirectoryError, setMemberDirectoryError] = useState<string | null>(null);
+  const [libraryTitle, setLibraryTitle] = useState("");
+  const [librarySummary, setLibrarySummary] = useState("");
+  const [libraryDissent, setLibraryDissent] = useState("");
+  const [libraryDepositIds, setLibraryDepositIds] = useState("");
+
+  const currentUserId = userIdOr(user);
+  const currentDisplayName = displayNameOr(user);
+  const role = community ? getRoomRole(community) : null;
+  const privacy = privacyExplanation(community?.privacy);
+  const isMember = community?.joinStatus === "member";
+  const canParticipate = isMember && role !== "observer";
+
+  // Member directory. Only shared Circles have one; a device-only Circle keeps
+  // a name list, which is rendered without role labels.
+  useEffect(() => {
+    if (!isShared || !circleId) return;
+    let active = true;
+    void fetchMembers(circleId)
+      .then((members) => {
+        if (!active) return;
+        setCircleMembers(members);
+        setMemberDirectoryError(null);
+      })
+      .catch((error) => {
+        if (!active) return;
+        setMemberDirectoryError(
+          error instanceof Error ? error.message : "Could not load Circle members.",
+        );
+      });
+    return () => {
+      active = false;
+    };
+  }, [circleId, isShared, fetchMembers]);
+
+  const circleCheckins = checkins
+    .filter((checkin) => checkin.circleId === circleId)
+    .sort((a, b) => b.createdAt - a.createdAt);
+
+  const postCheckin = async () => {
+    if (!community) return;
+    if (!moodScore) {
+      toast({
+        title: "Pick a mood first",
+        description: "Choose how today went.",
+        variant: "destructive",
+      });
+      return;
+    }
+    try {
+      await addCheckin({
+        id: crypto.randomUUID(),
+        circleId: community.id,
+        userId: currentUserId,
+        message: checkinMessage,
+        moodScore,
+        // eslint-disable-next-line react-hooks/purity -- timestamp is created inside the click handler, not during render.
+        createdAt: Date.now(),
+      });
+      setCheckinMessage("");
+      setMoodScore(0);
+      toast({ title: "Checked in", description: "Points are temporarily paused." });
+    } catch (error) {
+      toast({
+        title: "Check-in failed",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const circleLink = () => `${window.location.origin}/circles/${encodeURIComponent(circleId)}`;
+
+  const copyLink = async () => {
+    const url = circleLink();
+    try {
+      await navigator.clipboard.writeText(url);
+      toast({ title: "Link copied", description: "Open this address to return to the Circle." });
+    } catch {
+      toast({ title: "Couldn't copy the link", description: url, variant: "destructive" });
+    }
+  };
+
+  const handleLeave = () => {
+    if (!community) return;
+    void leaveCommunity(community.id)
+      .then(() => toast({ title: "Left Circle", description: `You left ${community.name}.` }))
+      .catch((error) =>
+        toast({
+          title: "Couldn't leave",
+          description: error instanceof Error ? error.message : "Try again.",
+          variant: "destructive",
+        }),
+      );
+  };
+
+  const refreshMembers = async () => {
+    if (!isShared) return;
+    try {
+      setCircleMembers(await fetchMembers(circleId));
+    } catch (error) {
+      toast({
+        title: "Couldn't refresh members",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const changeRole = async (username: string, next: "curator" | "contributor" | "observer") => {
+    const action =
+      next === "curator"
+        ? promoteToCurator
+        : next === "contributor"
+          ? demoteToContributor
+          : makeObserver;
+    try {
+      await action(circleId, username);
+      toast({
+        title: "Role updated",
+        description: `@${username} is now a ${rolePresentation(next).label.toLowerCase()}.`,
+      });
+      await refreshMembers();
+    } catch (error) {
+      toast({
+        title: "Role update failed",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const transferTo = async (username: string) => {
+    try {
+      await transferStewardship(circleId, username);
+      toast({
+        title: "Stewardship transferred",
+        description: `@${username} is now the Circle steward.`,
+      });
+      await refreshMembers();
+    } catch (error) {
+      toast({
+        title: "Transfer failed",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  if (!community) {
+    return (
+      <div className="mx-auto max-w-2xl space-y-4 px-6 py-16 text-center">
+        <h1 className="text-2xl font-bold">
+          {isLoading ? "Loading Circle…" : "This Circle is not on this device"}
+        </h1>
+        <p className="text-sm text-muted-foreground">
+          {isLoading
+            ? "Reading the Circles stored for this account."
+            : "Circles are stored per account and per device. The address may belong to another account, or the Circle was removed."}
+        </p>
+        <Button asChild variant="outline">
+          <Link href="/community">Back to Circles</Link>
+        </Button>
+      </div>
+    );
+  }
+
+  const people = circlePeopleFallback(community.memberNames);
+  const peoplePreview = people.slice(0, 5);
+  const remaining = Math.max(community.memberCount - peoplePreview.length, 0);
+  const aboutRows = circleAboutRows(community);
+  const filesGap = circleFilesUnavailable();
+
+  return (
+    <div className="mx-auto max-w-5xl pb-16">
+      <div className="flex items-center justify-between px-6 pt-6 md:px-10">
+        <Link
+          href="/community"
+          className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
+        >
+          <ArrowLeft className="h-4 w-4" /> All Circles
+        </Link>
+        <CircleRootAdmin communityId={community.id} communityName={community.name} />
+      </div>
+
+      {/* Group header: cover, overlapping avatar, name, privacy · members · role. */}
+      <div className="relative mt-4">
+        <div
+          className="h-40 w-full bg-gradient-to-r from-primary/25 via-primary/10 to-transparent bg-cover bg-center md:h-56"
+          style={
+            community.coverImage || community.image
+              ? { backgroundImage: `url(${community.coverImage ?? community.image})` }
+              : undefined
+          }
+          aria-hidden="true"
+        />
+        <div className="space-y-3 px-6 pt-0 md:px-10">
+          <div className="-mt-12 flex flex-wrap items-end justify-between gap-4">
+            <div className="flex items-end gap-4">
+              <div className="flex h-24 w-24 items-center justify-center rounded-full border-4 border-background bg-card text-primary shadow-sm">
+                {circleIcon(community.icon)}
+              </div>
+              <div className="pb-1">
+                <h1 className="text-2xl font-bold md:text-3xl">{community.name}</h1>
+                <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                  <span>{privacy.label}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{community.memberCount.toLocaleString()} members</span>
+                  {role && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>You are a {rolePresentation(role).label.toLowerCase()}</span>
+                    </>
+                  )}
+                  {community.joinStatus === "pending" && (
+                    <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-600">
+                      Request pending
+                    </span>
+                  )}
+                </p>
+              </div>
+            </div>
+            <div className="w-full max-w-[220px]">
+              <MembershipButton
+                community={community}
+                isJoining={isJoining}
+                isLeaving={isLeaving}
+                isCancelling={isCancelling}
+                onJoin={() =>
+                  void joinCommunity(community.id)
+                    .then(() =>
+                      toast({
+                        title: community.privacy === "restricted" ? "Request sent" : "Joined!",
+                        description: `You joined ${community.name}.`,
+                      }),
+                    )
+                    .catch((error) =>
+                      toast({
+                        title: "Couldn't join",
+                        description: error instanceof Error ? error.message : "Try again.",
+                        variant: "destructive",
+                      }),
+                    )
+                }
+                onLeave={handleLeave}
+                onCancelRequest={() =>
+                  void cancelJoinRequest(community.id)
+                    .then(() =>
+                      toast({
+                        title: "Request cancelled",
+                        description: `You withdrew your request.`,
+                      }),
+                    )
+                    .catch((error) =>
+                      toast({
+                        title: "Couldn't cancel request",
+                        description: error instanceof Error ? error.message : "Try again.",
+                        variant: "destructive",
+                      }),
+                    )
+                }
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Tab strip. */}
+      <nav
+        aria-label="Circle sections"
+        className="mt-6 flex gap-1 overflow-x-auto border-b px-6 md:px-10"
+      >
+        {CIRCLE_PAGE_TABS.map((tab) => {
+          const selected = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => setActiveTab(tab.id)}
+              className={`whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
+                selected
+                  ? "border-primary text-primary"
+                  : "border-transparent text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {tab.label}
+              {tab.id === "files" && (
+                <span className="ml-1 text-[10px] font-normal text-muted-foreground">
+                  not available
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
+
+      <div className="grid gap-6 px-6 py-6 md:grid-cols-[minmax(0,1fr)_280px] md:px-10">
+        <div className="space-y-6">
+          {activeTab === "discussion" && (
+            <div className="space-y-6">
+              {canParticipate ? (
+                <div className="space-y-3 rounded-[16px] border p-4">
+                  <p className="text-sm font-medium">Share a check-in with {community.name}</p>
+                  <div className="flex gap-2">
+                    {moodEmojis.map((mood) => (
+                      <button
+                        key={mood.score}
+                        type="button"
+                        aria-label={`Mood ${mood.score}`}
+                        aria-pressed={moodScore === mood.score}
+                        onClick={() => setMoodScore(mood.score)}
+                        className={`rounded-full p-2 text-2xl transition-transform hover:scale-110 ${
+                          moodScore === mood.score
+                            ? "scale-110 bg-primary/20"
+                            : "grayscale hover:grayscale-0"
+                        }`}
+                      >
+                        {mood.emoji}
+                      </button>
+                    ))}
+                  </div>
+                  <Input
+                    placeholder="What are you working on for this Circle?"
+                    value={checkinMessage}
+                    onChange={(e) => setCheckinMessage(e.target.value)}
+                  />
+                  <Button className="w-full" onClick={() => void postCheckin()}>
+                    Post Check-In
+                  </Button>
+                  <p className="text-[11px] text-muted-foreground">
+                    Check-ins are stored on this device only. Posting to other members needs shared
+                    Circles, which are disabled in this build.
+                  </p>
+                </div>
+              ) : (
+                <div className="rounded-[16px] border border-dashed p-4">
+                  <p className="text-sm text-muted-foreground">
+                    {community.joinStatus === "pending"
+                      ? "Your join request is pending approval. You can read this Circle but cannot check in yet."
+                      : role === "observer"
+                        ? "You are an Observer in this Circle — read-only access. Check-ins and posts are hidden."
+                        : "Join this Circle to check in and take part in discussions."}
+                  </p>
+                </div>
+              )}
+
+              <div className="space-y-4">
+                <h2 className="flex items-center gap-2 border-b pb-2 text-sm font-semibold">
+                  <MessageCircle className="h-4 w-4" /> Recent activity
+                </h2>
+                {circleCheckins.length === 0 ? (
+                  <p className="py-4 text-center text-sm text-muted-foreground">
+                    {CIRCLE_DISCUSSION_EMPTY}
+                  </p>
+                ) : (
+                  <div className="space-y-4">
+                    {circleCheckins.map((checkin) => {
+                      const mood =
+                        moodEmojis.find((option) => option.score === checkin.moodScore)?.emoji ??
+                        "😐";
+                      const post: Post = {
+                        id: `checkin-${checkin.id}`,
+                        userId: checkin.userId,
+                        topicId: checkin.circleId || "community",
+                        content: `${mood} ${checkin.message || "Checked in"}`,
+                        postType: "post",
+                        reactions: { repost: 0 },
+                        commentCount: checkin.replies?.length || 0,
+                        repostCount: 0,
+                        createdAt: checkin.createdAt,
+                        authorName:
+                          checkin.userId === currentUserId ? currentDisplayName : checkin.userId,
+                        communityId: checkin.circleId,
+                        communityName: community.name,
+                      };
+                      return (
+                        <PostCard
+                          key={checkin.id}
+                          post={post}
+                          onReact={() => {
+                            /* Voting is unavailable for check-ins too. */
+                          }}
+                          authorName={post.authorName}
+                        />
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {!ROOM_LIBRARY_ENABLED ? (
+                <p
+                  className="rounded-[16px] border border-dashed p-4 text-sm text-muted-foreground"
+                  role="status"
+                >
+                  Circle library is paused while access and ownership are verified. Existing entries
+                  remain on this device.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  <h2 className="flex items-center gap-2 border-b pb-2 text-sm font-semibold">
+                    <BookOpen className="h-4 w-4" /> Library
+                  </h2>
+                  {libraryEntries.length === 0 ? (
+                    <p className="py-4 text-center text-sm text-muted-foreground">
+                      No synthesis entries yet. Curators promote Deposits here.
+                    </p>
+                  ) : (
+                    <div className="space-y-3">
+                      {libraryEntries.map((entry) => (
+                        <div key={entry.id} className="space-y-1 rounded-[16px] border bg-card p-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-medium">{entry.title}</span>
+                            <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] uppercase text-muted-foreground">
+                              v{entry.version}
+                            </span>
+                          </div>
+                          <p className="text-sm text-muted-foreground">{entry.summary}</p>
+                          {entry.dissent && (
+                            <p className="text-xs text-amber-600 dark:text-amber-400">
+                              Dissent preserved: {entry.dissent}
+                            </p>
+                          )}
+                          <p className="text-[11px] text-muted-foreground">
+                            {entry.signedBy
+                              ? "Signed by steward · "
+                              : "Pending steward sign-off · "}
+                            {entry.curatedBy ? `Curated by ${entry.curatedBy}` : "Unsigned"}
+                            {entry.superseded ? " · superseded" : ""}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {(role === "curator" || role === "steward") && (
+                    <div className="space-y-2 rounded-[16px] border bg-muted/20 p-3">
+                      <Label className="text-xs text-muted-foreground">
+                        Promote a synthesis into the Library
+                      </Label>
+                      <Input
+                        value={libraryTitle}
+                        onChange={(e) => setLibraryTitle(e.target.value)}
+                        placeholder="Synthesis title"
+                        className="h-8 text-sm"
+                      />
+                      <Textarea
+                        value={librarySummary}
+                        onChange={(e) => setLibrarySummary(e.target.value)}
+                        placeholder="Summary of the synthesized Deposits"
+                        className="min-h-[60px] text-sm"
+                      />
+                      <Input
+                        value={libraryDepositIds}
+                        onChange={(e) => setLibraryDepositIds(e.target.value)}
+                        placeholder="Deposit IDs (comma separated)"
+                        className="h-8 text-sm"
+                      />
+                      <Textarea
+                        value={libraryDissent}
+                        onChange={(e) => setLibraryDissent(e.target.value)}
+                        placeholder="Dissent to preserve (optional)"
+                        className="min-h-[50px] text-sm"
+                      />
+                      <Button
+                        size="sm"
+                        className="w-full"
+                        disabled={!libraryTitle.trim() || !librarySummary.trim()}
+                        onClick={async () => {
+                          try {
+                            const now = Date.now();
+                            await addLibraryEntry({
+                              id: crypto.randomUUID(),
+                              roomId: community.id,
+                              depositIds: libraryDepositIds
+                                .split(",")
+                                .map((value) => value.trim())
+                                .filter(Boolean),
+                              title: libraryTitle.trim(),
+                              summary: librarySummary.trim(),
+                              version: 1,
+                              curatedBy:
+                                role === "steward"
+                                  ? `${currentDisplayName} (steward)`
+                                  : `${currentDisplayName} (curator)`,
+                              signedBy: role === "steward" ? currentDisplayName : undefined,
+                              dissent: libraryDissent.trim() || undefined,
+                              createdAt: now,
+                              updatedAt: now,
+                            });
+                            setLibraryTitle("");
+                            setLibrarySummary("");
+                            setLibraryDissent("");
+                            setLibraryDepositIds("");
+                            toast({ title: "Library entry added" });
+                          } catch (error) {
+                            toast({
+                              title: "Couldn't add entry",
+                              description:
+                                error instanceof Error ? error.message : "Please try again.",
+                              variant: "destructive",
+                            });
+                          }
+                        }}
+                      >
+                        Add to Library
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="rounded-[16px] border border-dashed p-4" role="status">
+                <h3 className="text-sm font-semibold">Ask the Circle relay is unavailable</h3>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Questions cannot yet be delivered to members or matched against shared Circle
+                  resources. No simulated route or match will be shown.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {activeTab === "people" && (
+            <div className="space-y-4">
+              <h2 className="flex items-center gap-2 border-b pb-2 text-sm font-semibold">
+                <Users className="h-4 w-4" /> People
+              </h2>
+              {isShared ? (
+                <>
+                  <p className="text-xs text-muted-foreground">{CIRCLE_SHARED_PEOPLE_NOTICE}</p>
+                  {memberDirectoryError && (
+                    <p role="alert" className="text-xs text-destructive">
+                      {memberDirectoryError}
+                    </p>
+                  )}
+                  <CircleMemberList
+                    members={circleMembers}
+                    canChangeRoles={role === "steward"}
+                    onChangeRole={(username, next) => void changeRole(username, next)}
+                    onTransferStewardship={
+                      role === "steward" ? (username) => void transferTo(username) : undefined
+                    }
+                    emptyMessage="No members are recorded for this Circle yet."
+                  />
+                </>
+              ) : (
+                <>
+                  <p className="text-xs text-muted-foreground">{CIRCLE_LOCAL_PEOPLE_NOTICE}</p>
+                  {people.length === 0 ? (
+                    <p className="rounded-[16px] border border-dashed p-5 text-sm text-muted-foreground">
+                      This Circle has no member names recorded on this device.
+                    </p>
+                  ) : (
+                    <ul className="divide-y rounded-[16px] border">
+                      {people.map((person) => (
+                        <li key={person.name} className="flex items-center gap-3 p-3">
+                          <span
+                            aria-hidden="true"
+                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground"
+                          >
+                            {person.initials}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-medium">{person.name}</p>
+                            <p className="truncate text-xs text-muted-foreground">
+                              Role not recorded
+                            </p>
+                          </div>
+                          <Badge variant="outline" className="shrink-0 text-muted-foreground">
+                            Member
+                          </Badge>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          {activeTab === "about" && (
+            <div className="space-y-5">
+              <h2 className="flex items-center gap-2 border-b pb-2 text-sm font-semibold">
+                <Info className="h-4 w-4" /> About this Circle
+              </h2>
+              {community.charter?.mission ? (
+                <div className="space-y-1">
+                  <p className="text-sm font-medium">{community.charter.mission}</p>
+                  {community.charter.scope && (
+                    <p className="text-sm text-muted-foreground">{community.charter.scope}</p>
+                  )}
+                </div>
+              ) : (
+                <p className="text-sm">{community.description}</p>
+              )}
+              {community.charter?.mission &&
+                community.description &&
+                community.description !== community.charter.scope && (
+                  <p className="text-sm text-muted-foreground">{community.description}</p>
+                )}
+              <p className="rounded-[16px] border bg-muted/20 p-3 text-sm text-muted-foreground">
+                <span className="font-medium text-foreground">{privacy.label}</span> —{" "}
+                {privacy.summary}
+              </p>
+              {community.tags && community.tags.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {community.tags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="rounded-full bg-muted/60 px-2 py-0.5 text-xs font-medium text-muted-foreground"
+                    >
+                      #{tag}
+                    </span>
+                  ))}
+                </div>
+              )}
+              <dl className="divide-y rounded-[16px] border">
+                {aboutRows.map((row) => (
+                  <div
+                    key={row.label}
+                    className="flex items-center justify-between gap-3 px-3 py-2"
+                  >
+                    <dt className="text-xs text-muted-foreground">{row.label}</dt>
+                    <dd className="text-sm font-medium">{row.value}</dd>
+                  </div>
+                ))}
+              </dl>
+              <div className="space-y-2">
+                <h3 className="text-sm font-semibold">Not connected yet</h3>
+                <div className="divide-y rounded-[16px] border">
+                  {CIRCLE_PAGE_UNAVAILABLE.map((item) => (
+                    <div
+                      key={item.label}
+                      className="flex items-start justify-between gap-3 px-3 py-2"
+                    >
+                      <div className="space-y-0.5">
+                        <p className="text-sm font-medium">{item.label}</p>
+                        <p className="text-[11px] text-muted-foreground">{item.reason}</p>
+                      </div>
+                      <Badge variant="outline" className="shrink-0 text-muted-foreground">
+                        Not available
+                      </Badge>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === "files" && (
+            <div className="space-y-3 rounded-[16px] border border-dashed p-6" role="status">
+              <FolderX className="h-8 w-8 text-muted-foreground" />
+              <h2 className="text-lg font-semibold">{filesGap.label} are not available</h2>
+              <p className="text-sm text-muted-foreground">{filesGap.reason}</p>
+              <p className="text-sm text-muted-foreground">
+                The same is true for events and photos: this build will not show an empty library or
+                a placeholder folder.
+              </p>
+            </div>
+          )}
+        </div>
+
+        {/* Right rail: about summary, member preview, Circle menu. */}
+        <aside className="space-y-4">
+          <section className="space-y-2 rounded-[16px] border p-4">
+            <h2 className="text-sm font-semibold">About</h2>
+            <p className="text-sm text-muted-foreground">{privacy.summary}</p>
+            <ul className="space-y-1 text-xs text-muted-foreground">
+              <li className="flex items-center gap-2">
+                <Users className="h-3 w-3" /> {community.memberCount.toLocaleString()} members
+              </li>
+              {community.category && (
+                <li className="flex items-center gap-2">
+                  <Activity className="h-3 w-3" /> {community.category}
+                </li>
+              )}
+            </ul>
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-full rounded-full"
+              onClick={() => setActiveTab("about")}
+            >
+              See About
+            </Button>
+          </section>
+
+          <section className="space-y-3 rounded-[16px] border p-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold">Members</h2>
+              <button
+                type="button"
+                className="text-xs font-medium text-primary"
+                onClick={() => setActiveTab("people")}
+              >
+                See all
+              </button>
+            </div>
+            {peoplePreview.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                No member names recorded on this device.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {peoplePreview.map((person) => (
+                  <li key={person.name} className="flex items-center gap-2">
+                    <span
+                      aria-hidden="true"
+                      className="flex h-7 w-7 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-muted-foreground"
+                    >
+                      {person.initials}
+                    </span>
+                    <span className="truncate text-xs">{person.name}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {remaining > 0 && (
+              <p className="text-[11px] text-muted-foreground">+{remaining} more members</p>
+            )}
+          </section>
+
+          <CircleOverflowMenu
+            key={community.id}
+            circleId={community.id}
+            isMember={Boolean(isMember)}
+            onCopyLink={() => void copyLink()}
+            onLeave={handleLeave}
+            onNotificationChange={(_level, saved) =>
+              toast(
+                saved
+                  ? {
+                      title: "Preference saved",
+                      description:
+                        "Stored on this device only — there is no push or email delivery yet.",
+                    }
+                  : {
+                      title: "Preference not saved",
+                      description:
+                        "This browser blocked local storage, so the choice was not kept.",
+                      variant: "destructive",
+                    },
+              )
+            }
+          />
+        </aside>
+      </div>
+    </div>
+  );
+}
