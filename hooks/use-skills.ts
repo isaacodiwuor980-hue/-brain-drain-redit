@@ -27,6 +27,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { idb } from "@/lib/db";
 import { env } from "@/lib/env";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/auth/AuthContext";
 import type { SkillEntry, SkillStep, Brain, Node } from "@/lib/types";
 
 const STORE = "skills";
@@ -87,16 +88,23 @@ export interface PublicSkillSearchResult {
 
 export function useSkills() {
   const queryClient = useQueryClient();
-  const queryKey = ["skills"];
+  const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
+  const queryKey = ["skills", ownerId ?? "signed-out"];
   const { toast } = useToast();
 
   /** Local skills (own + cached). */
   const { data: skills = [], isLoading } = useQuery<SkillEntry[]>({
     queryKey,
+    enabled: Boolean(ownerId),
     staleTime: 30_000,
     queryFn: async () => {
+      if (!ownerId) return [];
       try {
-        return await idb.getAll<SkillEntry>(STORE);
+        // Private skills live in one browser-wide store. Never expose another
+        // account's records or legacy rows whose owner cannot be proven.
+        const records = await idb.getAll<SkillEntry>(STORE);
+        return records.filter((skill) => skill.localOwnerId === ownerId);
       } catch {
         return [];
       }
@@ -114,9 +122,15 @@ export function useSkills() {
       brainId: string;
       skillMetadata: Partial<Pick<SkillEntry, "domain" | "make" | "model" | "year" | "part" | "title" | "authorName" | "authorYearsExperience">>;
     }): Promise<SkillEntry> => {
+      if (!ownerId) throw new Error("Sign in or continue as a guest before creating a skill.");
       const brain = await idb.get<Brain>("brains", input.brainId);
+      if (!brain || brain.localOwnerId !== ownerId ||
+          (brain as Brain & { __cloudMetadataOnly?: boolean }).__cloudMetadataOnly === true) {
+        throw new Error("Only a Brain owned by the active account can be used to create a private skill.");
+      }
       const nodes = await idb.getAllByIndex<Node>("nodes", "brain_id", input.brainId);
-      const steps = extractStepsFromBrain(brain, nodes);
+      const ownedNodes = nodes.filter((node) => node.localOwnerId === undefined || node.localOwnerId === ownerId);
+      const steps = extractStepsFromBrain(brain, ownedNodes);
 
       if (steps.length === 0) {
         throw new Error("This brain has no outcome nodes — add some decision outcomes before extracting a skill.");
@@ -139,6 +153,7 @@ export function useSkills() {
         steps,
         sourceBrainId: input.brainId,
         status: "private",
+        localOwnerId: ownerId,
         createdAt: now,
       };
       await idb.put(STORE, skill);
@@ -166,8 +181,9 @@ export function useSkills() {
    */
   const submitForReview = useMutation({
     mutationFn: async (skillId: string): Promise<SkillEntry> => {
+      if (!ownerId) throw new Error("Sign in or continue as a guest before submitting a skill.");
       const existing = await idb.get<SkillEntry>(STORE, skillId);
-      if (!existing) throw new Error("Skill not found");
+      if (!existing || existing.localOwnerId !== ownerId) throw new Error("Skill not found");
       if (existing.status !== "private") {
         throw new Error(`Skill is already ${existing.status} — only private skills can be submitted for review.`);
       }
@@ -243,6 +259,9 @@ export function useSkills() {
   /** Delete a skill (only the author should call this). */
   const deleteSkill = useMutation({
     mutationFn: async (skillId: string): Promise<void> => {
+      if (!ownerId) throw new Error("Sign in or continue as a guest before deleting a skill.");
+      const existing = await idb.get<SkillEntry>(STORE, skillId);
+      if (!existing || existing.localOwnerId !== ownerId) throw new Error("Skill not found");
       await idb.delete(STORE, skillId);
     },
     onSuccess: () => {
