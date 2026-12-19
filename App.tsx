@@ -33,39 +33,19 @@ const queryClient = new QueryClient({
 
 // All routes are code-split so heavy vendor chunks (d3, charts,
 // framer-motion) only load when the user visits the screen that needs them.
-const HomeFeed = lazy(() =>
-  import("@/pages/HomeFeed").then((module) => ({ default: module.HomeFeed })),
-);
-const LibraryPage = lazy(() =>
-  import("@/pages/LibraryPage").then((module) => ({ default: module.LibraryPage })),
-);
-const ProfilePage = lazy(() =>
-  import("@/pages/ProfilePage").then((module) => ({ default: module.ProfilePage })),
-);
-const SearchPage = lazy(() =>
-  import("@/pages/SearchPage").then((module) => ({ default: module.SearchPage })),
-);
-const SettingsPage = lazy(() =>
-  import("@/pages/SettingsPage").then((module) => ({ default: module.SettingsPage })),
-);
-const MissionsPage = lazy(() =>
-  import("@/pages/MissionsPage").then((module) => ({ default: module.MissionsPage })),
-);
+const HomeFeed = lazy(() => import("@/pages/HomeFeed").then(module => ({ default: module.HomeFeed })));
+const LibraryPage = lazy(() => import("@/pages/LibraryPage").then(module => ({ default: module.LibraryPage })));
+const ProfilePage = lazy(() => import("@/pages/ProfilePage").then(module => ({ default: module.ProfilePage })));
+const SearchPage = lazy(() => import("@/pages/SearchPage").then(module => ({ default: module.SearchPage })));
+const SettingsPage = lazy(() => import("@/pages/SettingsPage").then(module => ({ default: module.SettingsPage })));
+const MissionsPage = lazy(() => import("@/pages/MissionsPage").then(module => ({ default: module.MissionsPage })));
 const PersonalityTestPage = lazy(() => import("@/pages/PersonalityTestPage"));
 const OnboardingFlow = lazy(() => import("@/components/onboarding/OnboardingFlow"));
-const MessagesPage = lazy(() =>
-  import("@/pages/MessagesPage").then((module) => ({ default: module.MessagesPage })),
-);
-const NotificationsPage = lazy(() =>
-  import("@/pages/NotificationsPage").then((module) => ({ default: module.NotificationsPage })),
-);
-const CommunityPage = lazy(() =>
-  import("@/pages/CommunityPage").then((module) => ({ default: module.CommunityPage })),
-);
+const MessagesPage = lazy(() => import("@/pages/MessagesPage").then(module => ({ default: module.MessagesPage })));
+const NotificationsPage = lazy(() => import("@/pages/NotificationsPage").then(module => ({ default: module.NotificationsPage })));
+const CommunityPage = lazy(() => import("@/pages/CommunityPage").then(module => ({ default: module.CommunityPage })));
 const CirclePage = lazy(() => import("@/pages/CirclePage"));
-const SavedPage = lazy(() =>
-  import("@/pages/SavedPage").then((module) => ({ default: module.SavedPage })),
-);
+const SavedPage = lazy(() => import("@/pages/SavedPage").then(module => ({ default: module.SavedPage })));
 // ShareBrainModal is lazy on purpose: unlike the other modals it now renders
 // the reasoning tree (the receiver gets a rich preview before forking), which
 // would pull graph rendering code into first paint for every visitor — the
@@ -91,11 +71,7 @@ function PageLoader() {
 
 interface ErrorBoundaryProps {
   children: ReactNode;
-  toast: (options: {
-    title: string;
-    description: string;
-    variant?: "destructive" | "default";
-  }) => void;
+  toast: (options: { title: string; description: string; variant?: "destructive" | "default" }) => void;
 }
 
 interface ErrorBoundaryState {
@@ -135,8 +111,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
     }
 
     // Check if a second error occurred within 15 seconds of the last error
-    const isSecondErrorWithin15Sec =
-      timestamps.length > 0 && now - timestamps[timestamps.length - 1] <= 15000;
+    const isSecondErrorWithin15Sec = timestamps.length > 0 && (now - timestamps[timestamps.length - 1] <= 15000);
 
     // Update timestamps: store last 2 error timestamps in localStorage
     timestamps.push(now);
@@ -175,8 +150,8 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   public render() {
     if (this.state.hasError) {
       return (
-        <RouteErrorFallback
-          onReset={() => this.setState({ hasError: false, error: null })}
+        <RouteErrorFallback 
+          onReset={() => this.setState({ hasError: false, error: null })} 
           error={this.state.error}
         />
       );
@@ -297,7 +272,11 @@ function GlobalBugModalManager() {
   }, []);
 
   return (
-    <ReportBugModal isOpen={isOpen} onClose={() => setIsOpen(false)} defaultError={defaultError} />
+    <ReportBugModal
+      isOpen={isOpen}
+      onClose={() => setIsOpen(false)}
+      defaultError={defaultError}
+    />
   );
 }
 
@@ -342,12 +321,8 @@ function Router() {
             <Route path="/profile" component={ProfilePage} />
             <Route path="/library" component={LibraryPage} />
             {/* Legacy topic bookmarks now land in Circles. Topic IDs remain internal post metadata. */}
-            <Route path="/topics">
-              <LegacyTopicsRedirect />
-            </Route>
-            <Route path="/topics/:id">
-              <LegacyTopicsRedirect />
-            </Route>
+            <Route path="/topics"><LegacyTopicsRedirect /></Route>
+            <Route path="/topics/:id"><LegacyTopicsRedirect /></Route>
             <Route path="/settings" component={SettingsPage} />
             <Route component={NotFound} />
           </Switch>
