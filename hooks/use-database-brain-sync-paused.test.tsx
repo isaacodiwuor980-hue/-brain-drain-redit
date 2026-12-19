@@ -7,12 +7,13 @@ import type { BrainData } from "../lib/types";
 
 const m = vi.hoisted(() => ({
   getAllStrict: vi.fn(),
+  getStrict: vi.fn(async () => undefined),
   save: vi.fn(),
   saveCloud: vi.fn(),
   toast: vi.fn(),
   user: null as null | { id: string; uid: string; displayName: string; username: string; email: null; photoURL: null },
 }));
-vi.mock("@/lib/db", () => ({ idb: { getAllStrict: m.getAllStrict, saveBrainWithNodes: m.save } }));
+vi.mock("@/lib/db", () => ({ idb: { getAllStrict: m.getAllStrict, getStrict: m.getStrict, saveBrainWithNodes: m.save } }));
 vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ user: m.user }) }));
 vi.mock("@/lib/auth-token", () => ({
   getAuthSession: vi.fn(async () => ({

@@ -59,6 +59,45 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
   const selectedMember = circleMembers.find((member) => member.username === selectedMemberUsername);
   const canManageMembers = currentRole === "steward";
   const canApproveMembers = currentRole === "steward" || currentRole === "curator";
+
+  // M-1 fix: one mutation at a time. Admin writes (approve/role change/
+  // stewardship transfer/charter save) re-enable only after the request
+  // settles, so double-clicks cannot fire duplicate mutations and fast
+  // clicks cannot race the member-list refresh.
+  const [pendingAction, setPendingAction] = useState<
+    "approve" | "promote" | "demote" | "observer" | "transfer" | "charter" | null
+  >(null);
+  // E5: stewardship transfer is destructive and one-directional in effect —
+  // require the admin to type the member's username before the transfer runs.
+  const [transferConfirmName, setTransferConfirmName] = useState<string | null>(null);
+  const [transferConfirmInput, setTransferConfirmInput] = useState("");
+  const runAdminAction = async (
+    action: NonNullable<typeof pendingAction>,
+    work: () => Promise<unknown>,
+    success: { title: string; description: string },
+    failureTitle: string,
+    refreshMembers = false,
+  ) => {
+    if (pendingAction) return;
+    setPendingAction(action);
+    try {
+      await work();
+      toast(success);
+      if (refreshMembers) {
+        try {
+          setCircleMembers(await fetchMembers(communityId));
+        } catch {
+          // Best-effort refresh: a directory failure must never report the
+          // committed mutation as failed.
+          setMemberDirectoryError("Member list is out of date — close and reopen to refresh.");
+        }
+      }
+    } catch (error) {
+      toast({ title: failureTitle, description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+    } finally {
+      setPendingAction(null);
+    }
+  };
   
   return (
     <Sheet
@@ -212,56 +251,81 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                     )}
                     <div className="flex flex-wrap gap-2">
                       {selectedMember?.membershipStatus === "pending" && canApproveMembers && (
-                        <Button size="sm" onClick={async () => {
-                          try {
-                            await approveJoinRequest(communityId, selectedMember.username);
-                            toast({ title: "Join request approved", description: `@${selectedMember.username} is now a member.` });
-                            setCircleMembers(await fetchMembers(communityId));
-                          } catch (error) {
-                            toast({ title: "Approval failed", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
-                          }
-                        }}>
+                        <Button size="sm" disabled={pendingAction !== null} aria-busy={pendingAction === "approve"} onClick={() => void runAdminAction(
+                          "approve",
+                          () => approveJoinRequest(communityId, selectedMember.username),
+                          { title: "Join request approved", description: `@${selectedMember.username} is now a member.` },
+                          "Approval failed",
+                          true,
+                        )}>
                           Approve Request
                         </Button>
                       )}
                       {selectedMember?.membershipStatus === "active" && selectedMember.role !== "steward" && canManageMembers && (
                         <>
-                          <Button variant="outline" size="sm" onClick={async () => {
-                            try {
-                              await promoteToCurator(communityId, selectedMember.username);
-                              toast({ title: "Role updated", description: `@${selectedMember.username} is now a Curator.` });
-                              setCircleMembers(await fetchMembers(communityId));
-                            } catch (error) {
-                              toast({ title: "Role update failed", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
-                            }
-                          }}>Make Curator</Button>
-                          <Button variant="outline" size="sm" onClick={async () => {
-                            try {
-                              await demoteToContributor(communityId, selectedMember.username);
-                              toast({ title: "Role updated", description: `@${selectedMember.username} is now a Contributor.` });
-                              setCircleMembers(await fetchMembers(communityId));
-                            } catch (error) {
-                              toast({ title: "Role update failed", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
-                            }
-                          }}>Make Contributor</Button>
-                          <Button variant="outline" size="sm" onClick={async () => {
-                            try {
-                              await makeObserver(communityId, selectedMember.username);
-                              toast({ title: "Role updated", description: `@${selectedMember.username} is now an Observer.` });
-                              setCircleMembers(await fetchMembers(communityId));
-                            } catch (error) {
-                              toast({ title: "Role update failed", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
-                            }
-                          }}>Make Observer</Button>
-                          <Button variant="outline" size="sm" onClick={async () => {
-                            try {
-                              await transferStewardship(communityId, selectedMember.username);
-                              toast({ title: "Stewardship transferred", description: `@${selectedMember.username} is now the Circle steward.` });
-                              setCircleMembers(await fetchMembers(communityId));
-                            } catch (error) {
-                              toast({ title: "Transfer failed", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
-                            }
-                          }}>Transfer Stewardship</Button>
+                          <Button variant="outline" size="sm" disabled={pendingAction !== null} aria-busy={pendingAction === "promote"} onClick={() => void runAdminAction(
+                            "promote",
+                            () => promoteToCurator(communityId, selectedMember.username),
+                            { title: "Role updated", description: `@${selectedMember.username} is now a Curator.` },
+                            "Role update failed",
+                            true,
+                          )}>Make Curator</Button>
+                          <Button variant="outline" size="sm" disabled={pendingAction !== null} aria-busy={pendingAction === "demote"} onClick={() => void runAdminAction(
+                            "demote",
+                            () => demoteToContributor(communityId, selectedMember.username),
+                            { title: "Role updated", description: `@${selectedMember.username} is now a Contributor.` },
+                            "Role update failed",
+                            true,
+                          )}>Make Contributor</Button>
+                          <Button variant="outline" size="sm" disabled={pendingAction !== null} aria-busy={pendingAction === "observer"} onClick={() => void runAdminAction(
+                            "observer",
+                            () => makeObserver(communityId, selectedMember.username),
+                            { title: "Role updated", description: `@${selectedMember.username} is now an Observer.` },
+                            "Role update failed",
+                            true,
+                          )}>Make Observer</Button>
+                          {transferConfirmName === selectedMember.username ? (
+                            <div className="flex flex-col gap-2 border border-destructive/30 rounded-[12px] p-3 bg-destructive/5">
+                              <p className="text-xs text-muted-foreground">
+                                Type <span className="font-semibold text-foreground">{selectedMember.username}</span> to confirm.
+                                They become the steward immediately and can manage everything in this Circle, including transferring it back.
+                              </p>
+                              <input
+                                className="h-8 rounded-[8px] border border-border/60 bg-background px-2 text-sm"
+                                placeholder={selectedMember.username}
+                                value={transferConfirmInput}
+                                onChange={(e) => setTransferConfirmInput(e.target.value)}
+                                aria-label="Type the member's username to confirm transfer"
+                              />
+                              <div className="flex gap-2">
+                                <Button
+                                  variant="destructive"
+                                  size="sm"
+                                  disabled={pendingAction !== null || transferConfirmInput.trim() !== selectedMember.username}
+                                  aria-busy={pendingAction === "transfer"}
+                                  onClick={() => {
+                                    setTransferConfirmName(null);
+                                    setTransferConfirmInput("");
+                                    void runAdminAction(
+                                      "transfer",
+                                      () => transferStewardship(communityId, selectedMember.username),
+                                      { title: "Stewardship transferred", description: `@${selectedMember.username} is now the Circle steward.` },
+                                      "Transfer failed",
+                                      true,
+                                    );
+                                  }}
+                                >Confirm transfer</Button>
+                                <Button variant="outline" size="sm" onClick={() => { setTransferConfirmName(null); setTransferConfirmInput(""); }}>Cancel</Button>
+                              </div>
+                            </div>
+                          ) : (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={pendingAction !== null}
+                              onClick={() => { setTransferConfirmName(selectedMember.username); setTransferConfirmInput(""); }}
+                            >Transfer Stewardship</Button>
+                          )}
                         </>
                       )}
                     </div>
@@ -295,15 +359,14 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                   />
                 </div>
                 <Button
-                  disabled={!community || (isShared ? currentRole !== "steward" : !community.createdBy)}
-                  onClick={async () => {
-                    try {
-                      await updateCharter({ communityId, mission: missionDraft.trim(), scope: scopeDraft.trim() });
-                      toast({ title: "Charter Saved", description: "This Circle's mission and scope were updated." });
-                    } catch (error) {
-                      toast({ title: "Couldn't save charter", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
-                    }
-                  }}
+                  disabled={!community || (isShared ? currentRole !== "steward" : !community.createdBy) || pendingAction !== null}
+                  aria-busy={pendingAction === "charter"}
+                  onClick={() => void runAdminAction(
+                    "charter",
+                    () => updateCharter({ communityId, mission: missionDraft.trim(), scope: scopeDraft.trim() }),
+                    { title: "Charter Saved", description: "This Circle's mission and scope were updated." },
+                    "Couldn't save charter",
+                  )}
                 >
                   Save Charter
                 </Button>

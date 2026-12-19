@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import { z } from "zod";
 import { supabase, SupabaseError } from "../lib/supabase";
+import { metrics } from "../lib/latency-metrics";
 import { requireAuth } from "../middleware/auth";
 import { requireMappedIdentity } from "../middleware/identity-map";
 
@@ -101,6 +102,9 @@ router.post("/onboarding/start", async (req, res) => {
       res.status(502).json({ error: "Could not confirm onboarding start" });
       return;
     }
+    // E6: server-observed outcome counter (aggregate only — see
+    // lib/latency-metrics.ts; no per-user vectors).
+    metrics.increment("onboarding.started");
     res.json({ ok: true, existed: row.revision > 0 || row.current_step !== "profile", ...publicState(row) });
   } catch {
     res.status(502).json({ error: "Could not start onboarding" });
@@ -127,6 +131,8 @@ router.patch("/onboarding/step/:step", async (req, res) => {
       res.status(502).json({ error: "Onboarding update could not be confirmed" });
       return;
     }
+    // E6: aggregate completion counter (replays must not double-count).
+    if (row.completed_at && row.replayed !== true) metrics.increment("onboarding.completed");
     res.json({ ok: true, replayed: row.replayed === true, ...publicState(row) });
   } catch (error) {
     if (isRevisionConflict(error)) {

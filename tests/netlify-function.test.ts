@@ -4,6 +4,7 @@ import type { Request as ExpressRequest, Response as ExpressResponse, NextFuncti
 const rateLimitWarn = vi.hoisted(() => vi.fn(() => false));
 vi.mock("../api-server/src/lib/rate-limit", () => ({
   createRateLimiter: () => (_req: ExpressRequest, _res: ExpressResponse, next: NextFunction) => next(),
+  createInMemoryLimiter: () => (_req: ExpressRequest, _res: ExpressResponse, next: NextFunction) => next(),
   checkRateLimitStore: vi.fn(async () => false),
   warnIfRateLimitStoreMissing: rateLimitWarn,
 }));

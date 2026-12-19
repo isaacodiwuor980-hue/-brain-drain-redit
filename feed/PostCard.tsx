@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useCallback, useState } from "react";
 import { format, formatDistanceToNow } from "date-fns";
 import {
   ArrowBigDown,
@@ -35,7 +35,8 @@ import { trackEvent } from "@/lib/analytics";
 import { useLocation } from "wouter";
 import { useProfile } from "@/hooks/use-profile";
 import { useBoards } from "@/hooks/use-boards";
-import { triggerHaptic } from "@/lib/device";
+import { triggerHaptic, confettiSuppressed } from "@/lib/device";
+import { rollVoteRewardTier } from "@/lib/vote-reward";
 import { useSocial } from "@/hooks/use-social";
 import { useCommunities } from "@/hooks/use-communities";
 import { useMessages } from "@/hooks/use-messages";
@@ -47,10 +48,12 @@ import type { WeightedVoteDirection, WeightedVoteTier } from "@/lib/api/weighted
 const UNSAFE_POST_SHARING_ENABLED = false;
 
 // PERF-002: confetti is dynamically imported only when a CELEBRATION (4%) or
-// JACKPOT (1%) vote fires. Previously it was a static import, which put 227
-// lines of canvas code into every PostCard on the feed even though 95% of
-// votes never trigger confetti. The isConfettiAllowed() check is inlined
-// below so the 80% LIGHT tier doesn't need to load the module at all.
+// JACKPOT (1%) vote fires. A static import would put ~230 lines of canvas
+// code into every PostCard on the feed even though 95% of votes never
+// trigger confetti. The device-capability gate lives in lib/device.ts
+// (confettiSuppressed) so the 80% LIGHT tier never loads this module at all.
+// XP and analytics stay out of this roll: vote rewards are contained
+// (addXPEvent("vote_bonus") rejects) and "vote_reward" analytics are paused.
 
 const BrainChatRuntime = lazy(() =>
   import("@/components/runtime/BrainChatRuntime").then((module) => ({ default: module.BrainChatRuntime })),
@@ -87,6 +90,42 @@ export function PostCard({
   const offline = useOnlineStatus() === "offline";
   const weightedVote = useWeightedPostVote(post.id);
   const votesEnabled = weightedVote.isAvailable && !weightedVote.isFetching && !offline;
+
+  // LEVER 1 variable-reward roll, applied only after the server confirms an
+  // upvote activation (see lib/vote-reward.ts for the tier contract). The
+  // confetti module is loaded lazily and only for the 5% top tiers.
+  const applyVoteReward = useCallback(async (clientX: number, clientY: number) => {
+    const tier = rollVoteRewardTier();
+    const suppressed = confettiSuppressed();
+    if (tier === "celebration" || tier === "jackpot") {
+      if (!suppressed) {
+        try {
+          const confetti = await import("@/lib/confetti");
+          if (tier === "jackpot") {
+            confetti.spawnJackpotBurst(clientX, clientY);
+          } else {
+            confetti.spawnCelebrationBurst(clientX, clientY);
+          }
+        } catch {
+          // The burst is a bonus — the haptic and toast below still reward.
+        }
+      }
+      triggerHaptic(suppressed ? "heavy" : "success");
+      toast(
+        tier === "jackpot"
+          ? { title: "Jackpot!", description: "A rare one — share the moment if it made you smile." }
+          : { title: "Celebration!", description: "That vote deserved a little sparkle." },
+      );
+      return;
+    }
+    if (tier === "success") {
+      triggerHaptic("success");
+      return;
+    }
+    // LIGHT tier: when confetti-style effects are suppressed, upgrade the
+    // haptic so the reward is never zero-feeling.
+    triggerHaptic(suppressed ? "medium" : "light");
+  }, [toast]);
   const [, setLocation] = useLocation();
   const { profile, updateProfile } = useProfile();
   const currentUserId = profile?.id ?? null;
@@ -741,6 +780,10 @@ export function PostCard({
                 onClick={async () => {
                   try {
                     await weightedVote.submit({ direction: null, tier: null });
+                    // Removing a position never rolls the reward — a flat
+                    // light haptic acknowledges the action without punishing
+                    // disengagement.
+                    triggerHaptic("light");
                     setPendingVoteDirection(null);
                   } catch {
                     // The hook reports the server-confirmed failure.
@@ -763,12 +806,14 @@ export function PostCard({
                   className="w-full h-auto justify-between py-3"
                   variant="outline"
                   disabled={!votesEnabled || weightedVote.isSubmitting}
-                  onClick={async () => {
+                  onClick={async (e) => {
                     if (!pendingVoteDirection) return;
+                    const activating = pendingVoteDirection;
+                    const { clientX, clientY } = e;
                     try {
                       await weightedVote.submit({ direction: pendingVoteDirection, tier: tier as WeightedVoteTier });
-                      if (pendingVoteDirection === "upvote") {
-                        triggerHaptic("success");
+                      if (activating === "upvote") {
+                        void applyVoteReward(clientX, clientY);
                       } else {
                         triggerHaptic("light");
                       }

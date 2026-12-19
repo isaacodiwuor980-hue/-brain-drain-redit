@@ -97,4 +97,40 @@ describe("validateBrain", () => {
     expect(summary.ready).toBe(false);
     expect(summary.warnings).toBeGreaterThanOrEqual(0);
   });
+
+  it("flags a two-question loop reachable from the root as a cycle error", () => {
+    const nodes: Node[] = [
+      question("q1", { if_true_node_id: "q2", if_false_node_id: "o1" }),
+      question("q2", { if_true_node_id: "q1", if_false_node_id: "o2" }),
+      outcome("o1"),
+      outcome("o2"),
+    ];
+    const issues = validateBrain(brain(), nodes);
+    const cycles = issues.filter((i) => i.code === "cycle");
+    expect(cycles).toHaveLength(1);
+    expect(cycles[0].level).toBe("error");
+    expect(cycles[0].nodeId).toBe("q1");
+    expect(summarizeIssues(issues).ready).toBe(false);
+  });
+
+  it("does not mistake a diamond for a cycle", () => {
+    const nodes: Node[] = [
+      question("q1", { if_true_node_id: "q2", if_false_node_id: "q3" }),
+      question("q2", { if_true_node_id: "o1", if_false_node_id: "o1" }),
+      question("q3", { if_true_node_id: "o1", if_false_node_id: "o2" }),
+      outcome("o1"),
+      outcome("o2"),
+    ];
+    expect(validateBrain(brain(), nodes).some((i) => i.code === "cycle")).toBe(false);
+  });
+
+  it("keeps reporting self-loops exactly once (self-reference, not cycle)", () => {
+    const nodes: Node[] = [
+      question("q1", { if_true_node_id: "q1", if_false_node_id: "o1" }),
+      outcome("o1"),
+    ];
+    const issues = validateBrain(brain(), nodes);
+    expect(issues.filter((i) => i.code === "self-reference")).toHaveLength(1);
+    expect(issues.some((i) => i.code === "cycle")).toBe(false);
+  });
 });

@@ -5,6 +5,7 @@
  */
 import { ApiError, api, type RequestOptions } from "@/lib/api-client";
 import { getAuthToken } from "@/lib/auth-token";
+import { markOnboardingCompleted, markOnboardingStarted, readOnboardingMetrics } from "@/lib/onboarding-metrics";
 
 /**
  * ROOT-CAUSE FIX (B1): every community endpoint is `requireAuth` server-side
@@ -360,13 +361,26 @@ export const onboardingApi = {
   get: () => authedApi.get<OnboardingState>("/api/onboarding", { cache: "no-store" }),
 
   start: () =>
-    authedApi.post<{ ok: boolean; currentStep: OnboardingStep; existed: boolean; revision: number }>("/api/onboarding/start"),
+    authedApi
+      .post<{ ok: boolean; currentStep: OnboardingStep; existed: boolean; revision: number }>(
+        "/api/onboarding/start",
+      )
+      .then((state) => {
+        // E6: local-only value-moment measurement (labelled local, never sent).
+        markOnboardingStarted();
+        return state;
+      }),
 
   advance: (step: OnboardingStep, expectedRevision: number, operationId: string, scratch: Record<string, unknown> = {}) =>
-    authedApi.request<{ ok: boolean; replayed: boolean; currentStep: OnboardingStep; revision: number }>(
-      `/api/onboarding/step/${step}`,
-      { method: "PATCH", json: { expectedRevision, operationId, scratch } },
-    ),
+    authedApi
+      .request<{ ok: boolean; replayed: boolean; currentStep: OnboardingStep; revision: number; completedAt?: string | null }>(
+        `/api/onboarding/step/${step}`,
+        { method: "PATCH", json: { expectedRevision, operationId, scratch } },
+      )
+      .then((state) => {
+        if (state.completedAt && readOnboardingMetrics().completions === 0) markOnboardingCompleted();
+        return state;
+      }),
 };
 
 // ===========================================================================

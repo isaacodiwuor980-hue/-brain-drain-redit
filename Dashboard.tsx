@@ -5,6 +5,7 @@ import { useToast } from "@/hooks/use-toast";
 import { BrainCard } from "./BrainCard";
 import { BrainDrawer } from "./BrainDrawer";
 import { WizardModal } from "./WizardModal";
+import { ExpertInterviewSidebar } from "./ExpertInterviewSidebar";
 import { ImportModal } from "./ImportModal";
 import { RuntimeEngine } from "./RuntimeEngine";
 import { Input } from "@/components/ui/input";
@@ -27,6 +28,7 @@ export function Dashboard() {
   const [selectedBrain, setSelectedBrain] = useState<Brain | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isWizardOpen, setIsWizardOpen] = useState(false);
+  const [isInterviewOpen, setIsInterviewOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isEngineOpen, setIsEngineOpen] = useState(false);
   const [engineSnapshot, setEngineSnapshot] = useState<{ brainId: string; branchId: string; nodes: Node[]; rootNodeId: string | null } | null>(null);
@@ -50,22 +52,36 @@ export function Dashboard() {
     } catch {
       // ignore private-mode storage errors
     }
-    // CreateMenu deep link: /library?create=brain auto-opens the brain
-    // wizard once (fired by the "+ Create" launcher in the app shell).
-    // Two idempotent paths: window event (already on /library — wouter
-    // does not re-run effects for search-only changes) + mount-time
-    // query check (navigated from another page).
-    const openWizardFromMenu = () => {
-      setIsWizardOpen(true);
-      if (window.location.search.includes("create=brain")) {
+    // CreateMenu deep links: /library?create=brain opens the brain wizard,
+    // /library?create=interview opens the expert-interview sidebar (phase 3,
+    // release-gated). Two idempotent paths each: window event (already on
+    // /library — wouter does not re-run effects for search-only changes) +
+    // mount-time query check (navigated from another page).
+    const consumeCreateParam = () => {
+      if (window.location.search.includes("create=")) {
         window.history.replaceState({}, "", window.location.pathname);
       }
+    };
+    const openWizardFromMenu = () => {
+      setIsWizardOpen(true);
+      consumeCreateParam();
+    };
+    const openInterviewFromMenu = () => {
+      setIsInterviewOpen(true);
+      consumeCreateParam();
     };
     if (window.location.search.includes("create=brain")) {
       openWizardFromMenu();
     }
+    if (window.location.search.includes("create=interview")) {
+      openInterviewFromMenu();
+    }
     window.addEventListener("bd:open-brain-wizard", openWizardFromMenu);
-    return () => window.removeEventListener("bd:open-brain-wizard", openWizardFromMenu);
+    window.addEventListener("bd:open-expert-interview", openInterviewFromMenu);
+    return () => {
+      window.removeEventListener("bd:open-brain-wizard", openWizardFromMenu);
+      window.removeEventListener("bd:open-expert-interview", openInterviewFromMenu);
+    };
   }, []);
 
   /**
@@ -141,7 +157,7 @@ export function Dashboard() {
 
   const openForkDialog = (brain: Brain) => {
     setBrainToFork(brain);
-    setForkTitle(`Fork of ${brain.title}`);
+    setForkTitle(brain.isTemplate ? `${brain.title} copy` : `Fork of ${brain.title}`);
     setIsForkOpen(true);
   };
 
@@ -350,9 +366,17 @@ export function Dashboard() {
         }}
       />
 
-      <WizardModal 
+      <WizardModal
         isOpen={isWizardOpen}
         onClose={() => setIsWizardOpen(false)}
+        onSave={saveBrainData}
+      />
+
+      {/* Phase-3 interview sidebar — only renders while the source gate is on. */}
+      <ExpertInterviewSidebar
+        isOpen={isInterviewOpen}
+        onClose={() => setIsInterviewOpen(false)}
+        ownerId={ownerId}
         onSave={saveBrainData}
       />
 
@@ -379,9 +403,11 @@ export function Dashboard() {
       <Dialog open={isForkOpen && Boolean(visibleBrainToFork)} onOpenChange={setIsForkOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Fork Brain</DialogTitle>
+            <DialogTitle>{brainToFork?.isTemplate ? "Use template" : "Fork Brain"}</DialogTitle>
             <DialogDescription>
-              Create a copy of this brain in your library to modify.
+              {brainToFork?.isTemplate
+                ? "Creates a new Brain you own with this template's nodes and structure."
+                : "Create a copy of this brain in your library to modify."}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-4">
@@ -393,7 +419,7 @@ export function Dashboard() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setIsForkOpen(false)}>Cancel</Button>
             <Button onClick={executeFork} disabled={isForking || !forkTitle}>
-              {isForking ? "Forking…" : "Fork Brain"}
+              {isForking ? "Working…" : brainToFork?.isTemplate ? "Create from template" : "Fork Brain"}
             </Button>
           </DialogFooter>
         </DialogContent>

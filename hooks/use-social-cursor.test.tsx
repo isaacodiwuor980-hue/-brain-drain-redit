@@ -21,7 +21,7 @@ describe('feed keyset hook',()=>{
   const cursor={id:'b',createdAt:'2026-11-16T12:00:00.123456+00:00'};
   m.fetch.mockResolvedValueOnce({posts:[],hasMore:true,nextCursor:cursor}).mockResolvedValueOnce({posts:[],hasMore:false,nextCursor:null});
   await act(async()=>root.render(<QueryClientProvider client={client}><Probe/></QueryClientProvider>));
-  await vi.waitFor(()=>expect(api.hasNextPage).toBe(true));
+  await act(async()=>{await vi.waitFor(()=>expect(api.hasNextPage).toBe(true));});
   await act(async()=>{await api.fetchNextPage();});
   expect(m.fetch).toHaveBeenCalledTimes(2);
   expect(m.fetch.mock.calls[0][0]).toMatchObject({cursor:null});

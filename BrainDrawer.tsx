@@ -26,8 +26,12 @@ import { BranchManagerSidebar } from "./BranchManagerSidebar";
 import { NodeEditor } from "./NodeEditor";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator, DropdownMenuLabel } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-
 import { Switch } from "@/components/ui/switch";
+import { WikiPanel, IssuesPanel, DiscussionsPanel } from "./BrainWorkspacePanels";
+import { BrainList, loadBrainLists, createBrainList, toggleBrainInList } from "@/lib/brain-lists";
+import { DropdownMenuCheckboxItem } from "@/components/ui/dropdown-menu";
+import { saveBrainGuarded } from "@/lib/brain-freeze";
+
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
@@ -647,7 +651,7 @@ interface BrainDrawerProps {
   onUpdated?: () => void;
 }
 
-export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExport, onUpdated }: BrainDrawerProps) {
+export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExport, onUpdated, onFork }: BrainDrawerProps) {
   const [nodes, setNodes] = useState<Node[]>([]);
   const [rootNodeId, setRootNodeId] = useState<string | null>(null);
   const [isSavingBranch, setIsSavingBranch] = useState(false);
@@ -670,7 +674,41 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
   const { user } = useAuth();
   const ownerId = user?.uid ?? user?.id ?? null;
   
-  const { branches, versions, pullRequests, activeBranch, activeBranchId, loadError, isLocalBrain, createBranch, switchBranch, deleteBranch, renameBranch, setDefaultBranch, createTag } = useBrainRepo(brain?.id || "", ownerId || "");
+  const { branches, versions, pullRequests, activeBranch, activeBranchId, loadError, isLocalBrain, createBranch, switchBranch, deleteBranch, renameBranch, setDefaultBranch, createTag, previewBranchMerge, mergeBranch } = useBrainRepo(brain?.id || "", ownerId || "");
+
+  // --- Settings (restored, real wiring) ---
+  const [nameDraft, setNameDraft] = useState(brain?.title ?? "");
+  const [descDraft, setDescDraft] = useState(brain?.description ?? "");
+  const [settingsBusy, setSettingsBusy] = useState(false);
+  const [unfreezeConfirm, setUnfreezeConfirm] = useState(false);
+  const [brainLists, setBrainLists] = useState<BrainList[]>([]);
+  const [newListName, setNewListName] = useState("");
+  useEffect(() => {
+    if (ownerId) setBrainLists(loadBrainLists(ownerId));
+  }, [ownerId, brain?.id]);
+  const canEditBrain = !!ownerId && (!brain?.localOwnerId || brain.localOwnerId === ownerId);
+  const activeOwnerId = ownerId;
+  useEffect(() => {
+    setNameDraft(brain?.title ?? "");
+    setDescDraft(brain?.description ?? "");
+  }, [brain?.title, brain?.description]);
+  const saveSettings = async (updates: Partial<Brain>) => {
+    if (!brain || !ownerId) return;
+    setSettingsBusy(true);
+    try {
+      await saveBrainGuarded({ ...brain, ...updates }, nodes, ownerId);
+      onUpdated?.();
+      toast({ title: "Settings saved", description: "Stored in this browser (local state)." });
+    } catch (error) {
+      toast({
+        title: "Settings not saved",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setSettingsBusy(false);
+    }
+  };
 
   const selectedBrainId = brain?.id;
 
@@ -870,10 +908,58 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
                     <ChevronDown className="w-3.5 h-3.5" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-48">
-                  <DropdownMenuLabel>Brain lists</DropdownMenuLabel>
+                <DropdownMenuContent align="end" className="w-72" data-testid="brain-lists-menu">
+                  <DropdownMenuLabel>
+                    Brain lists
+                    <span className="block text-[10px] font-normal normal-case text-muted-foreground">Saved on this device.</span>
+                  </DropdownMenuLabel>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem disabled>List management is not connected.</DropdownMenuItem>
+                  {brainLists.length === 0 && (
+                    <div className="px-2 py-1.5 text-xs text-muted-foreground">No lists yet — create one below.</div>
+                  )}
+                  {brainLists.map((list) => (
+                    <DropdownMenuCheckboxItem
+                      key={list.id}
+                      checked={list.brainIds.includes(brain.id)}
+                      onCheckedChange={() => {
+                        if (!ownerId) return;
+                        try {
+                          setBrainLists(toggleBrainInList(ownerId, list.id, brain.id));
+                        } catch (error) {
+                          toast({ title: "List not updated", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+                        }
+                      }}
+                    >
+                      <span className="flex-1 truncate">{list.name}</span>
+                      <span className="text-[10px] text-muted-foreground">{list.brainIds.length}</span>
+                    </DropdownMenuCheckboxItem>
+                  ))}
+                  <DropdownMenuSeparator />
+                  <div className="flex items-center gap-1 p-2">
+                    <Input
+                      value={newListName}
+                      placeholder="New list name"
+                      maxLength={80}
+                      className="h-8"
+                      onChange={(e) => setNewListName(e.target.value)}
+                    />
+                    <Button
+                      size="sm"
+                      className="h-8"
+                      disabled={!newListName.trim() || !ownerId}
+                      onClick={() => {
+                        if (!ownerId) return;
+                        try {
+                          setBrainLists(createBrainList(ownerId, newListName));
+                          setNewListName("");
+                        } catch (error) {
+                          toast({ title: "List not created", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+                        }
+                      }}
+                    >
+                      Create
+                    </Button>
+                  </div>
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
@@ -904,6 +990,11 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
             ) : loadError ? loadError : "Loading the selected local branch…"}
           </div>
         )}
+        {brain.releaseImmutability === true && (
+          <div className="mx-6 mt-4 rounded-[10px] border border-[#B55736]/40 bg-[#F5E8E2] px-3 py-2 text-xs text-muted-foreground" data-testid="frozen-banner">
+            This Brain is frozen on this device (Release Immutability): saved content cannot change until an owner unfreezes it in Settings. Local state.
+          </div>
+        )}
         <Tabs defaultValue="overview" className="flex-1 flex flex-col overflow-hidden">
           <TabsList className="w-full rounded-none justify-start px-2 border-b bg-transparent h-12 overflow-x-auto flex-nowrap hide-scrollbar">
             <TabsTrigger value="overview" className="data-[state=active]:bg-muted/50 data-[state=active]:shadow-none h-9 whitespace-nowrap">Overview</TabsTrigger>
@@ -917,6 +1008,15 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
             <TabsTrigger value="collaboration" className="data-[state=active]:bg-muted/50 data-[state=active]:shadow-none h-9 gap-2 whitespace-nowrap">
               <Users className="w-4 h-4" /> Work with Experts
             </TabsTrigger>
+            {brain.wikisEnabled !== false && (
+              <TabsTrigger value="wiki" className="data-[state=active]:bg-muted/50 data-[state=active]:shadow-none h-9 whitespace-nowrap">Wikis</TabsTrigger>
+            )}
+            {brain.issuesEnabled !== false && (
+              <TabsTrigger value="issues" className="data-[state=active]:bg-muted/50 data-[state=active]:shadow-none h-9 whitespace-nowrap">Issues</TabsTrigger>
+            )}
+            {brain.discussionsEnabled !== false && (
+              <TabsTrigger value="discussions" className="data-[state=active]:bg-muted/50 data-[state=active]:shadow-none h-9 whitespace-nowrap">Discussions</TabsTrigger>
+            )}
             <TabsTrigger value="settings" className="data-[state=active]:bg-muted/50 data-[state=active]:shadow-none h-9 gap-2 whitespace-nowrap">
               <Settings className="w-4 h-4" /> Settings
             </TabsTrigger>
@@ -1009,6 +1109,16 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
             </div>
             
             <div className="flex flex-col gap-3 py-4 sm:justify-start">
+              {brain.isTemplate === true && onFork && (
+                <Button
+                  variant="outline"
+                  disabled={!dataReady}
+                  onClick={() => { triggerHaptic("success"); void trackEvent("brain_forked", { brainId: brain.id, source: "brain_drawer", via: "template" }); onFork(brain); }}
+                  className="w-full h-11 gap-2"
+                >
+                  <Sparkles className="w-4 h-4" /> Use template — create a new Brain from it
+                </Button>
+              )}
               <Button disabled={!dataReady} onClick={() => { triggerHaptic("success"); void trackEvent("brain_launch", { brainId: brain.id, source: "brain_drawer", branchId: activeBranchId || undefined }); onLaunch(brain, activeBranchId ? { brainId: brain.id, branchId: activeBranchId, nodes: visibleNodes, rootNodeId } : undefined); }} className="w-full h-12 text-base font-semibold shadow-primary/20 shadow-lg">
                 <Play className="w-5 h-5 mr-2 fill-current" /> Run Brain
               </Button>
@@ -1168,7 +1278,7 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
                       <Badge variant="outline" className="text-[10px] uppercase">{pr.status}</Badge>
                     </div>
                     <p className="text-xs text-muted-foreground">{pr.source_branch} → {pr.target_branch}</p>
-                    <p className="mt-2 text-xs text-muted-foreground">Local record only. Server-backed diffs, comments and owner review are not connected yet.</p>
+                    <p className="mt-2 text-xs text-muted-foreground">Merged locally after your owner review in the branch manager. Server-backed diffs, comments and shared review remain unavailable.</p>
                   </div>
                 ))}
                 {pullRequests.length === 0 && (
@@ -1187,17 +1297,54 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
             <BrainCollaborationPanel key={brain.id} brainId={brain.id} />
           </TabsContent>
 
+          <TabsContent value="wiki" className="flex-1 overflow-y-auto m-0 p-6 space-y-4">
+            <WikiPanel brain={brain} activeOwnerId={activeOwnerId} />
+          </TabsContent>
+          <TabsContent value="issues" className="flex-1 overflow-y-auto m-0 p-6 space-y-4">
+            <IssuesPanel brain={brain} activeOwnerId={activeOwnerId} />
+          </TabsContent>
+          <TabsContent value="discussions" className="flex-1 overflow-y-auto m-0 p-6 space-y-4">
+            <DiscussionsPanel brain={brain} activeOwnerId={activeOwnerId} />
+          </TabsContent>
           <TabsContent value="settings" className="flex-1 overflow-y-auto m-0 p-6 space-y-8">
             <div className="space-y-6">
               <div className="space-y-4">
                 <h3 className="font-semibold text-lg border-b pb-2">General</h3>
                 <div className="space-y-2">
-                  <Label>Repository Name</Label>
-                  <Input defaultValue={brain.title} />
+                  <Label htmlFor="brain-name-input">Repository Name</Label>
+                  <div className="flex gap-2">
+                    <Input
+                      id="brain-name-input"
+                      value={nameDraft}
+                      disabled={!canEditBrain || settingsBusy}
+                      onChange={(e) => setNameDraft(e.target.value)}
+                    />
+                    <Button
+                      size="sm"
+                      disabled={!canEditBrain || settingsBusy || !nameDraft.trim() || nameDraft.trim() === brain.title}
+                      onClick={() => void saveSettings({ title: nameDraft.trim() })}
+                    >
+                      Save name
+                    </Button>
+                  </div>
                 </div>
                 <div className="space-y-2">
-                  <Label>Description</Label>
-                  <Input defaultValue={brain.description} />
+                  <Label htmlFor="brain-desc-input">Description</Label>
+                  <textarea
+                    id="brain-desc-input"
+                    className="min-h-[80px] w-full rounded-[10px] border border-[#E5DED2] bg-white px-3 py-2 text-sm"
+                    value={descDraft}
+                    disabled={!canEditBrain || settingsBusy}
+                    onChange={(e) => setDescDraft(e.target.value)}
+                  />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!canEditBrain || settingsBusy || descDraft === brain.description}
+                    onClick={() => void saveSettings({ description: descDraft })}
+                  >
+                    Save description
+                  </Button>
                 </div>
                 <div className="space-y-2">
                   <Label>Default Branch</Label>
@@ -1218,82 +1365,118 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
                   </Select>
                   <p className="text-xs text-muted-foreground">Sets the default branch in this browser. It does not enable shared commits or merges.</p>
                 </div>
-                <div className="flex items-center justify-between pt-2">
-                  <div className="space-y-0.5">
-                    <Label>Template Brain</Label>
-                    <p className="text-xs text-muted-foreground">Allows users to generate new Brains using the same directory structure, files, prompts and configuration.</p>
-                  </div>
-                  <Switch disabled aria-label="Setting not connected" />
-                </div>
-                <div className="flex items-center justify-between pt-2">
-                  <div className="space-y-0.5">
-                    <Label>Release Immutability</Label>
-                    <p className="text-xs text-muted-foreground">Prevent releases, assets and tags from being modified after publishing.</p>
-                  </div>
-                  <Switch defaultChecked disabled aria-label="Setting not connected" />
-                </div>
               </div>
-
-              <div className="space-y-4">
-                <h3 className="font-semibold text-lg border-b pb-2">Features</h3>
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <Label className="font-semibold">Wikis</Label>
-                    <Switch defaultChecked disabled aria-label="Setting not connected" />
-                  </div>
-                  <div className="pl-4 border-l-2 space-y-2">
-                    <Label className="text-sm font-normal flex items-center gap-2">
-                      <input type="checkbox" defaultChecked disabled className="rounded" /> Restrict editing to collaborators only
-                    </Label>
-                  </div>
-                </div>
-                
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <Label className="font-semibold">Issues</Label>
-                    <Switch defaultChecked disabled aria-label="Setting not connected" />
-                  </div>
-                  <div className="pl-4 border-l-2 space-y-2 text-sm text-muted-foreground">
-                    <p>Includes issue permissions, templates, milestones, and labels.</p>
-                  </div>
-                </div>
-
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <Label className="font-semibold">Discussions</Label>
-                    <Switch disabled aria-label="Setting not connected" />
-                  </div>
-                  <Button variant="outline" size="sm" disabled>Discussions not connected</Button>
-                </div>
-              </div>
-
-              <div className="space-y-4">
-                <h3 className="font-semibold text-lg border-b pb-2">Pull Requests</h3>
+              <div className="space-y-4 pt-4">
+                <h3 className="font-semibold text-lg border-b pb-2">Repository features</h3>
                 <div className="space-y-3">
-                  <Label className="flex items-start gap-2 font-normal">
-                    <input type="checkbox" defaultChecked disabled className="mt-1" />
-                    <div>
-                      <div className="font-medium">Allow merge commits</div>
-                      <div className="text-xs text-muted-foreground">Add all commits from the head branch to the base branch with a merge commit.</div>
-                    </div>
-                  </Label>
-                  <Label className="flex items-start gap-2 font-normal">
-                    <input type="checkbox" defaultChecked disabled className="mt-1" />
-                    <div>
-                      <div className="font-medium">Allow squash merging</div>
-                      <div className="text-xs text-muted-foreground">Combine all commits from the head branch into a single commit in the base branch.</div>
-                    </div>
-                  </Label>
-                  <Label className="flex items-start gap-2 font-normal">
-                    <input type="checkbox" disabled className="mt-1" />
-                    <div>
-                      <div className="font-medium">Allow rebase merging</div>
-                      <div className="text-xs text-muted-foreground">Add all commits from the head branch onto the base branch individually.</div>
-                    </div>
-                  </Label>
+                  <label className="flex items-start gap-3 text-sm">
+                    <Switch
+                      checked={brain.isTemplate === true}
+                      disabled={!canEditBrain || settingsBusy}
+                      onCheckedChange={(checked) => void saveSettings({ isTemplate: checked })}
+                    />
+                    <span>
+                      <strong>Template Brain</strong>
+                      <span className="block text-xs text-muted-foreground">
+                        Shows a "Use template" action on this Brain that copies its nodes into a new Brain you own.
+                      </span>
+                    </span>
+                  </label>
+                  <label className="flex items-start gap-3 text-sm">
+                    <Switch
+                      checked={brain.releaseImmutability === true}
+                      disabled={!canEditBrain || settingsBusy || (brain.releaseImmutability === true && !unfreezeConfirm)}
+                      onCheckedChange={(checked) => {
+                        if (checked) {
+                          void saveSettings({ releaseImmutability: true });
+                        } else {
+                          setUnfreezeConfirm(true);
+                        }
+                      }}
+                    />
+                    <span>
+                      <strong>Release Immutability</strong>
+                      <span className="block text-xs text-muted-foreground">
+                        {brain.releaseImmutability === true
+                          ? "Frozen: saved content cannot change on this device. Turn the switch off to unfreeze (explicit owner action — this drops immutability)."
+                          : "Freezes this Brain's saved content on this device. Editable metadata stays editable; content edits are refused until you unfreeze."}
+                      </span>
+                      {brain.releaseImmutability === true && unfreezeConfirm && (
+                        <span className="mt-2 flex items-center gap-2">
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            disabled={settingsBusy}
+                            onClick={() => {
+                              setUnfreezeConfirm(false);
+                              void saveSettings({ releaseImmutability: false });
+                            }}
+                          >
+                            Confirm unfreeze
+                          </Button>
+                          <Button variant="outline" size="sm" disabled={settingsBusy} onClick={() => setUnfreezeConfirm(false)}>
+                            Keep frozen
+                          </Button>
+                        </span>
+                      )}
+                    </span>
+                  </label>
+                  <div className="rounded-[10px] border border-[#E5DED2] p-3 space-y-2">
+                    <p className="text-xs font-medium">Workspace tabs</p>
+                    <p className="text-xs text-muted-foreground">Turn off a tab to hide it from this Brain's Drawer. Data is kept.</p>
+                    {([
+                      { key: "wikisEnabled", label: "Wikis tab" },
+                      { key: "issuesEnabled", label: "Issues tab" },
+                      { key: "discussionsEnabled", label: "Discussions tab" },
+                    ] as const).map((item) => (
+                      <label key={item.key} className="flex items-center gap-2 text-sm">
+                        <Switch
+                          checked={brain[item.key] !== false}
+                          disabled={!canEditBrain || settingsBusy}
+                          onCheckedChange={(checked) => void saveSettings({ [item.key]: checked })}
+                        />
+                        {item.label}
+                      </label>
+                    ))}
+                    {brain.wikisEnabled !== false && (
+                      <label className="flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 rounded border-[#E5DED2]"
+                          checked={brain.wikisRestrictedToOwner !== false}
+                          disabled={!canEditBrain || settingsBusy}
+                          onChange={(e) => void saveSettings({ wikisRestrictedToOwner: e.target.checked })}
+                        />
+                        Restrict wiki edits to the owner
+                      </label>
+                    )}
+                  </div>
+                  <div className="rounded-[10px] border border-[#E5DED2] p-3 space-y-2">
+                    <p className="text-xs font-medium">Pull Requests policy</p>
+                    <p className="text-xs text-muted-foreground">
+                      Controls which merge strategies the branch manager offers. Merges combine full snapshots using branch provenance (no invented commit history):
+                      squash replaces the default branch with the branch's nodes; merge commits keep both sides and record a merged Pull Request;
+                      rebase lands the combined content without a merge record.
+                    </p>
+                    {([
+                      { key: "allowMergeCommits", label: "Create merge commits" },
+                      { key: "allowSquashMerging", label: "Squash and merge" },
+                      { key: "allowRebaseMerging", label: "Rebase and merge" },
+                    ] as const).map((item) => (
+                      <label key={item.key} className="flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 rounded border-[#E5DED2]"
+                          checked={item.key === "allowRebaseMerging" ? brain[item.key] === true : brain[item.key] !== false}
+                          disabled={!canEditBrain || settingsBusy}
+                          onChange={(e) => void saveSettings({ [item.key]: e.target.checked })}
+                        />
+                        {item.label}
+                      </label>
+                    ))}
+                  </div>
                 </div>
               </div>
-
               <div className="space-y-4 pt-4">
                 <h3 className="font-semibold text-lg border-b border-destructive/20 pb-2 text-destructive">Danger Zone</h3>
                 <div className="border border-destructive/20 rounded-[16px] p-4 space-y-4 bg-destructive/5">
@@ -1401,6 +1584,13 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
         onCreateBranch={createBranch}
         onDeleteBranch={deleteBranch}
         onRenameBranch={handleRenameLocalBranch}
+        onPreviewMerge={previewBranchMerge}
+        onMerge={mergeBranch}
+        mergePolicy={{
+          mergeCommits: brain.allowMergeCommits !== false,
+          squash: brain.allowSquashMerging !== false,
+          rebase: brain.allowRebaseMerging === true,
+        }}
         onCreateTag={createTag}
       />
     </Sheet>

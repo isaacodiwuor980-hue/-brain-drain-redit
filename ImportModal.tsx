@@ -7,6 +7,7 @@ import { UploadCloud, FileJson, CheckSquare, Square, AlertTriangle } from "lucid
 import { useToast } from "@/hooks/use-toast";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { idb } from "@/lib/db";
+import { assertImportFileSize, validateBrainImport } from "@/lib/brain-import";
 
 interface ImportModalProps {
   isOpen: boolean;
@@ -26,29 +27,39 @@ export function ImportModal({ isOpen, onClose, onImport }: ImportModalProps) {
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    try {
+      assertImportFileSize(file.size);
+    } catch (error) {
+      toast({ title: "File too large", description: error instanceof Error ? error.message : "Choose a smaller export file.", variant: "destructive" });
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = async (event) => {
       try {
         const json = JSON.parse(event.target?.result as string);
-        if (json.brains && json.nodes) {
-          const eIds = new Set<string>();
-          for (const b of json.brains) {
-            const existing = await idb.get<Brain>("brains", b.id);
-            if (existing) {
-              eIds.add(b.id);
-            }
+        // Deep-debug 2026-12-18: full shape validation with precise reasons —
+        // the old truthy check accepted `{"brains":[5],"nodes":{}}` and wrote
+        // broken records into IndexedDB.
+        const validated = validateBrainImport(json);
+        const eIds = new Set<string>();
+        for (const b of validated.brains) {
+          const existing = await idb.get<Brain>("brains", b.id);
+          if (existing) {
+            eIds.add(b.id);
           }
-          setExistingIds(eIds);
-          setParsedData(json);
-          // By default, don't check already existing brains
-          const toSelect = json.brains.map((b: Brain) => b.id).filter((id: string) => !eIds.has(id));
-          setSelectedIds(new Set(toSelect));
-        } else {
-          toast({ title: "Invalid Format", description: "The file doesn't contain valid MindSpool Brain data.", variant: "destructive" });
         }
-      } catch {
-        toast({ title: "Parse Error", description: "Failed to read the JSON file.", variant: "destructive" });
+        setExistingIds(eIds);
+        setParsedData(validated);
+        // By default, don't check already existing brains
+        const toSelect = validated.brains.map((b: Brain) => b.id).filter((id: string) => !eIds.has(id));
+        setSelectedIds(new Set(toSelect));
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : "Failed to read the JSON file.";
+        const message = error instanceof SyntaxError
+          ? detail
+          : `${detail} Only valid MindSpool Brain data can be imported.`;
+        toast({ title: error instanceof SyntaxError ? "Parse Error" : "Invalid Format", description: message, variant: "destructive" });
       }
     };
     reader.readAsText(file);
