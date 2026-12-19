@@ -388,4 +388,55 @@ describe("persisted TSRG candidate snapshot transport", () => {
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ code: "SNAPSHOT_IDEMPOTENCY_CONFLICT" });
   });
+
+  it("rejects duplicate, out-of-order, or non-advancing snapshot pages before signing a cursor", async () => {
+    enableFeature();
+    const cursor = signTsrgSnapshotCursor({
+      snapshotId: SNAPSHOT,
+      afterPosition: 1,
+      expiresAt: Math.floor(Date.now() / 1000) + 480,
+    }, state.cursorSecret, VIEWER);
+
+    // Item position <= afterPosition (would cause an infinite pagination loop).
+    state.rpc.mockResolvedValueOnce(page({ hasMore: true, nextPosition: 1 }));
+    const stale = await request({ cursor });
+    expect(stale.status).toBe(503);
+    expect(await stale.json()).toMatchObject({ code: "SNAPSHOT_PAGE_UNCONFIRMED" });
+
+    // Duplicate item ID on a single page.
+    state.rpc.mockResolvedValueOnce(page({
+      items: [
+        { ...page().items[0], position: 2, id: "dup-post" },
+        { ...page().items[1], position: 3, id: "dup-post" },
+      ],
+      nextPosition: 3,
+      hasMore: false,
+    }));
+    const dup = await request({ cursor });
+    expect(dup.status).toBe(503);
+    expect(await dup.json()).toMatchObject({ code: "SNAPSHOT_PAGE_UNCONFIRMED" });
+
+    // Items exceed the requested page limit.
+    state.rpc.mockImplementationOnce(async (name: string) =>
+      name === "find_tsrg_feed_snapshot_v1" ? SNAPSHOT : page({ nextPosition: 1, hasMore: false }),
+    );
+    state.rpc.mockImplementationOnce(async () => page({ nextPosition: 1, hasMore: false }));
+    const oversize = await request({ limit: 1 }, { "Idempotency-Key": IDEMPOTENCY_KEY });
+    expect(oversize.status).toBe(503);
+    expect(await oversize.json()).toMatchObject({ code: "SNAPSHOT_PAGE_UNCONFIRMED" });
+  });
+
+  it("returns 404 SNAPSHOT_NOT_FOUND instead of 400 cursor error if a snapshot expires mid-flight", async () => {
+    enableFeature();
+    state.rpc.mockImplementation(async (name: string) => {
+      if (name === "find_tsrg_feed_snapshot_v1") return SNAPSHOT;
+      if (name === "read_tsrg_feed_snapshot_page_v1") {
+        return page({ expiresAt: new Date(Date.now() - 5_000).toISOString(), hasMore: true, nextPosition: 1 });
+      }
+      throw new Error(`Unexpected RPC: ${name}`);
+    });
+    const response = await request({}, { "Idempotency-Key": IDEMPOTENCY_KEY });
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ code: "SNAPSHOT_NOT_FOUND" });
+  });
 });

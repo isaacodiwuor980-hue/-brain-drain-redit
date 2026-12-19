@@ -569,3 +569,14 @@ div[role="button"]:focus-visible {
     border: 1px solid ButtonText !important;
   }
 }
+
+/* Route-transition progress indicator (moved out of inline <style> for strict style-src-elem CSP). */
+@keyframes bd-loader {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(400%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  @keyframes bd-loader {
+    0%, 100% { transform: translateX(0); opacity: 0.6; }
+  }
+}

@@ -397,6 +397,10 @@ export async function fetchTsrgFeedPage(
     }
   }
 
+  const safeCount = (value: unknown): number => {
+    const n = Number(value ?? 0);
+    return Number.isSafeInteger(n) && n >= 0 ? n : 0;
+  };
   const now = Date.now();
   const ranked = rankLiveTsrgWindow(
     page.posts.map((post) => {
@@ -406,8 +410,8 @@ export async function fetchTsrgFeedPage(
         authorId: String(post.userId),
         topicId: String(post.topicId),
         createdAt: Number(post.createdAt),
-        commentCount: Number(post.commentCount ?? 0),
-        repostCount: Number(post.repostCount ?? 0),
+        commentCount: safeCount(post.commentCount),
+        repostCount: safeCount(post.repostCount),
         brigadeDamping: coordinationSignal?.brigade_damping ?? 1,
         brigadeUntil: coordinationSignal?.brigade_until ? Date.parse(coordinationSignal.brigade_until) : null,
         ringDamping: coordinationSignal?.ring_damping ?? 1,
