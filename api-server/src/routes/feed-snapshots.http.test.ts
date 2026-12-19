@@ -75,13 +75,13 @@ function page(overrides: Record<string, unknown> = {}) {
         bucket: "top",
         id: "post-1",
         userId: "30000000-0000-4000-8000-000000000001",
-        topicId: "40000000-0000-4000-8000-000000000001",
+        topicId: "topic-tsrg-example",
         content: "Synthetic post one",
         tags: ["test"],
         postType: "post",
         event: null,
         mediaUrls: null,
-        brainId: null,
+        brainId: "brain-tsrg-example",
         repostCount: 0,
         createdAt: new Date().toISOString(),
         commentCount: 0,
@@ -94,7 +94,7 @@ function page(overrides: Record<string, unknown> = {}) {
         bucket: "top",
         id: "post-2",
         userId: "30000000-0000-4000-8000-000000000002",
-        topicId: "40000000-0000-4000-8000-000000000001",
+        topicId: "topic-tsrg-example",
         content: "Synthetic post two",
         tags: ["test"],
         postType: "post",
@@ -264,6 +264,10 @@ describe("persisted TSRG candidate snapshot transport", () => {
       allocatorVersion: "single_bucket_top_transport_v1",
     });
     expect(body.items.map((item: { id: string }) => item.id)).toEqual(["post-1", "post-2"]);
+    expect(body.items[0]).toMatchObject({
+      topicId: "topic-tsrg-example",
+      brainId: "brain-tsrg-example",
+    });
     expect(typeof body.nextCursor).toBe("string");
 
     const cursor = verifyTsrgSnapshotCursor(body.nextCursor, state.cursorSecret, VIEWER);
