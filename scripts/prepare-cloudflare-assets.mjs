@@ -32,6 +32,22 @@ function requireHttpsOrigin(value, variableName) {
   return url.origin;
 }
 
+function parseFrameAncestors(raw) {
+  if (raw === undefined || String(raw).trim() === "") return "'self'";
+  const values = String(raw).split(",").map((v) => v.trim());
+  if (values.some((v) => !v)) {
+    throw new Error("Invalid CSP_FRAME_ANCESTORS: empty frame ancestor.");
+  }
+  const parsed = values.map((value) => {
+    if (value === "'self'") return value;
+    if (value.includes("*")) {
+      throw new Error("Invalid CSP_FRAME_ANCESTORS: wildcard origins are not allowed.");
+    }
+    return requireHttpsOrigin(value, "CSP_FRAME_ANCESTORS");
+  });
+  return [...new Set(parsed)].join(" ");
+}
+
 export async function prepareCloudflareAssets({
   distDir = path.join(ROOT, "dist"),
   env = process.env,
@@ -47,14 +63,25 @@ export async function prepareCloudflareAssets({
   }
 
   const supabaseOrigin = requireHttpsOrigin(env.VITE_SUPABASE_URL, "VITE_SUPABASE_URL");
+  const frameAncestors = parseFrameAncestors(env.CSP_FRAME_ANCESTORS);
   await access(path.join(distDir, "index.html"));
   await access(path.join(distDir, "server.cjs"));
 
   // Vite and the existing Node build share dist/. Never expose the Node server
-  // bundle, source maps, or other CJS files through the public asset binding.
+  // bundle, source maps, environment files, Wrangler config, or CJS/TS files.
   await writeFile(
     path.join(distDir, ".assetsignore"),
-    ["server.cjs", "server.cjs.map", "*.cjs", "*.map"].join("\n") + "\n",
+    [
+      "server.cjs",
+      "server.cjs.map",
+      "*.cjs",
+      "*.map",
+      "*.ts",
+      "*.tsx",
+      ".env*",
+      ".dev.vars*",
+      "wrangler.*",
+    ].join("\n") + "\n",
     "utf8",
   );
 
@@ -70,7 +97,7 @@ export async function prepareCloudflareAssets({
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
-    "frame-ancestors 'self'",
+    `frame-ancestors ${frameAncestors}`,
   ].join("; ");
 
   const headers = [

@@ -32,7 +32,13 @@ export function nextFixedWindowCounter(
   nowMs: number,
   windowMs: number,
 ): FixedWindowCounterState {
-  if (!current || current.resetAtMs <= nowMs) {
+  if (
+    !current ||
+    !Number.isSafeInteger(current.count) ||
+    current.count < 1 ||
+    !Number.isFinite(current.resetAtMs) ||
+    current.resetAtMs <= nowMs
+  ) {
     return { count: 1, resetAtMs: nowMs + windowMs };
   }
 
@@ -89,8 +95,8 @@ export class RateLimitCounter {
 
     const input = payload as { key?: unknown; windowMs?: unknown; max?: unknown };
     const key = typeof input.key === "string" ? input.key : "";
-    const windowMs = Number(input.windowMs);
-    const max = Number(input.max);
+    const windowMs = typeof input.windowMs === "number" ? input.windowMs : Number.NaN;
+    const max = typeof input.max === "number" ? input.max : Number.NaN;
 
     if (
       !/^[a-f0-9]{64}$/.test(key) ||

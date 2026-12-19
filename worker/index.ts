@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 import { handleAsNodeRequest } from "cloudflare:node";
+import { buildCsp } from "../lib/csp";
 import { renderDataQualityPage } from "../lib/data-quality-page";
 import { createWorkerRateLimitStore } from "./rate-limit-store";
 import { createTrustedApiRequest } from "./request-security";
@@ -157,29 +158,37 @@ function getSupabaseOrigin(env: WorkerEnv): string {
   const value = env.SUPABASE_URL;
   if (typeof value !== "string") return "";
   try {
-    const url = new URL(value);
-    return url.protocol === "https:" ? url.origin : "";
+    const url = new URL(value.trim());
+    if (
+      url.protocol !== "https:" ||
+      url.username ||
+      url.password ||
+      url.pathname !== "/" ||
+      url.search ||
+      url.hash
+    ) {
+      return "";
+    }
+    return url.origin;
   } catch {
     return "";
   }
 }
 
+function escapeXml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&apos;");
+}
+
 function buildHtmlCsp(env: WorkerEnv): string {
-  const connect = ["'self'", getSupabaseOrigin(env)].filter(Boolean);
-  return [
-    "default-src 'self'",
-    "script-src 'self'",
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    "font-src 'self' https://fonts.gstatic.com",
-    "img-src 'self' data: https:",
-    "media-src 'self' blob: data: https:",
-    `connect-src ${connect.join(" ")}`,
-    "frame-src 'self'",
-    "object-src 'none'",
-    "base-uri 'self'",
-    "form-action 'self'",
-    `frame-ancestors ${getFrameAncestors(env.CSP_FRAME_ANCESTORS)}`,
-  ].join("; ");
+  return buildCsp({
+    supabaseAuthOrigin: getSupabaseOrigin(env),
+    frameAncestors: getFrameAncestors(env.CSP_FRAME_ANCESTORS),
+  });
 }
 
 function withSecurityHeaders(response: Response, env: WorkerEnv): Response {
@@ -196,18 +205,19 @@ function withSecurityHeaders(response: Response, env: WorkerEnv): Response {
   });
 }
 
-function sitemapResponse(origin: string, env: WorkerEnv): Response {
+function sitemapResponse(origin: string, env: WorkerEnv, headOnly = false): Response {
   const now = new Date().toISOString().slice(0, 10);
+  const safeOrigin = escapeXml(origin);
   const pages = [
     { loc: "/", priority: "1.0", changefreq: "hourly" },
     { loc: "/data-quality", priority: "0.9", changefreq: "daily" },
   ];
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${pages.map((page) => `  <url>\n    <loc>${origin}${page.loc}</loc>\n    <lastmod>${now}</lastmod>\n    <changefreq>${page.changefreq}</changefreq>\n    <priority>${page.priority}</priority>\n  </url>`).join("\n")}
+${pages.map((page) => `  <url>\n    <loc>${safeOrigin}${page.loc}</loc>\n    <lastmod>${now}</lastmod>\n    <changefreq>${page.changefreq}</changefreq>\n    <priority>${page.priority}</priority>\n  </url>`).join("\n")}
 </urlset>`;
   return withSecurityHeaders(
-    new Response(xml, {
+    new Response(headOnly ? null : xml, {
       headers: {
         "Content-Type": "application/xml; charset=utf-8",
         "Cache-Control": "no-cache, no-store, must-revalidate",
@@ -217,7 +227,7 @@ ${pages.map((page) => `  <url>\n    <loc>${origin}${page.loc}</loc>\n    <lastmo
   );
 }
 
-function llmsResponse(origin: string, env: WorkerEnv): Response {
+function llmsResponse(origin: string, env: WorkerEnv, headOnly = false): Response {
   const body = `# MindSpool
 
 > A social intelligence network for sharing ideas, asking questions, and building practical knowledge together.
@@ -227,7 +237,7 @@ function llmsResponse(origin: string, env: WorkerEnv): Response {
 - ${origin}/data-quality
 `;
   return withSecurityHeaders(
-    new Response(body, {
+    new Response(headOnly ? null : body, {
       headers: {
         "Content-Type": "text/plain; charset=utf-8",
         "Cache-Control": "no-cache, no-store, must-revalidate",
@@ -237,9 +247,9 @@ function llmsResponse(origin: string, env: WorkerEnv): Response {
   );
 }
 
-function dataQualityResponse(origin: string, env: WorkerEnv): Response {
+function dataQualityResponse(origin: string, env: WorkerEnv, headOnly = false): Response {
   return withSecurityHeaders(
-    new Response(renderDataQualityPage({ origin }), {
+    new Response(headOnly ? null : renderDataQualityPage({ origin }), {
       headers: {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-cache, no-store, must-revalidate",
@@ -273,7 +283,7 @@ export default {
         return withSecurityHeaders(
           Response.json(
             { error: "Maintenance in progress." },
-            { status: 503, headers: { "Cache-Control": "no-store" } },
+            { status: 503, headers: { "Cache-Control": "no-store", "Retry-After": "60" } },
           ),
           env,
         );
@@ -303,10 +313,11 @@ export default {
       }
     }
 
-    if (request.method === "GET") {
-      if (url.pathname === "/sitemap.xml") return sitemapResponse(url.origin, env);
-      if (url.pathname === "/llms.txt") return llmsResponse(url.origin, env);
-      if (url.pathname === "/data-quality") return dataQualityResponse(url.origin, env);
+    if (request.method === "GET" || request.method === "HEAD") {
+      const headOnly = request.method === "HEAD";
+      if (url.pathname === "/sitemap.xml") return sitemapResponse(url.origin, env, headOnly);
+      if (url.pathname === "/llms.txt") return llmsResponse(url.origin, env, headOnly);
+      if (url.pathname === "/data-quality") return dataQualityResponse(url.origin, env, headOnly);
     }
 
     return env.ASSETS.fetch(request);
