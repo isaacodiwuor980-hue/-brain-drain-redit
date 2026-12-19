@@ -14,4 +14,9 @@ it("does not serialize unsupported photo data into message text and guards messa
   expect(source).toContain("aria-label=\"Photo attachments unavailable\"");
   expect(source).toContain("data-testid=\"message-bubble\"");
   expect(source).toContain("Messages are limited to 5,000 characters.");
+  expect(source).toContain("senderId: selfSenderId(ownerId)");
+  expect(source).toContain("participantIds: localParticipantIds(ownerId, participantId)");
+  expect(source).not.toContain('senderId: "me"');
+  expect(source).not.toContain('participantIds: ["me"');
+  expect(source).toContain("isOwnMessage(msg, ownerId)");
 });

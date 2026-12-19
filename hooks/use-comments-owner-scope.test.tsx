@@ -24,7 +24,7 @@ vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: mock.toast }) })
 import { useComments } from "./use-comments";
 import { useAuth } from "../auth/AuthContext";
 
-const ownComment = { id: "a1", postId: "post-1", parentId: null, content: "own", authorName: "Alice", authorId: "me", localOwnerId: "alice", reactions: {}, createdAt: 1 };
+const ownComment = { id: "a1", postId: "post-1", parentId: null, content: "own", authorName: "Alice", authorId: "alice", localOwnerId: "alice", reactions: {}, createdAt: 1 };
 const otherComment = { ...ownComment, id: "b1", content: "other", localOwnerId: "bob" };
 const legacyComment = { ...ownComment, id: "legacy", content: "legacy", localOwnerId: undefined };
 

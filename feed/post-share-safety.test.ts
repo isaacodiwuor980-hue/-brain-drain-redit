@@ -4,7 +4,7 @@ it("keeps duplicate-post and local-only direct sharing paused while link sharing
   const source = readFileSync(new URL("./PostCard.tsx", import.meta.url), "utf8");
   expect(source).toContain('const UNSAFE_POST_SHARING_ENABLED = false');
   for (const handler of ["handleShareAsPost", "handleShareToCircle", "handleShareToFollower"]) {
-    expect(source).toMatch(new RegExp(`const ${handler} = async [\\s\\S]*?if \\(!UNSAFE_POST_SHARING_ENABLED\\) return;`));
+    expect(source).toMatch(new RegExp(`const ${handler} = async [\\s\\S]*?if \\(!UNSAFE_POST_SHARING_ENABLED \\|\\| !currentUserId\\) return;`));
   }
   // Sharing is exposed through menu items, not standalone buttons. Keep the
   // menu controls disabled while the server-side sharing transaction is paused,

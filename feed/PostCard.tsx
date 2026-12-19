@@ -88,8 +88,8 @@ export function PostCard({
   const weightedVote = useWeightedPostVote(post.id);
   const votesEnabled = weightedVote.isAvailable && !weightedVote.isFetching && !offline;
   const [, setLocation] = useLocation();
-  const currentUserId = "me";
   const { profile, updateProfile } = useProfile();
+  const currentUserId = profile?.id ?? null;
   const { boards, createBoard, addPin } = useBoards(profile?.id ?? undefined);
   const { addPost } = useSocial();
   const { communities } = useCommunities();
@@ -194,7 +194,7 @@ export function PostCard({
 
   // Task 4a: "Share as post" = real repost on the user's own feed (visible to followers).
   const handleShareAsPost = async () => {
-    if (!UNSAFE_POST_SHARING_ENABLED) return;
+    if (!UNSAFE_POST_SHARING_ENABLED || !currentUserId) return;
     triggerHaptic("medium");
     try {
       const repost: Post = {
@@ -224,7 +224,7 @@ export function PostCard({
 
   // Task 4b: "Share to" = send to a circle/community OR directly to a follower (DM).
   const handleShareToCircle = async (communityId: string, communityName: string) => {
-    if (!UNSAFE_POST_SHARING_ENABLED) return;
+    if (!UNSAFE_POST_SHARING_ENABLED || !currentUserId) return;
     triggerHaptic("medium");
     try {
       const shared: Post = {
@@ -257,7 +257,7 @@ export function PostCard({
   };
 
   const handleShareToFollower = async () => {
-    if (!UNSAFE_POST_SHARING_ENABLED) return;
+    if (!UNSAFE_POST_SHARING_ENABLED || !currentUserId) return;
     const recipient = shareToRecipient.trim();
     if (!recipient) {
       toast({ title: "Enter a username", description: "Type the follower you want to send this post to.", variant: "destructive" });

@@ -40,7 +40,7 @@ import { useMessages } from "./use-messages";
 
 const conversation = {
   id: "conversation-a",
-  participantIds: ["me", "friend"],
+  participantIds: ["guest-alice", "friend"],
   lastMessage: "",
   lastMessageAt: 1,
   unreadCount: 0,
@@ -114,7 +114,7 @@ describe("local message history refresh", () => {
       await api.addMessage({
         id: "message-a",
         conversationId: "conversation-a",
-        senderId: "me",
+        senderId: "guest-alice",
         content: "Hello from the local conversation",
         createdAt: 2,
       });
