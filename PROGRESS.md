@@ -24,7 +24,7 @@ The primary schema is missing these relations required by the current shared-fee
 - `tsrg_domain_evidence_events`
 - `user_blocks`
 
-The primary also lacks `posts.visibility`, `posts.community_id`, `reactions.tier`, `reactions.reaction_tier_source` and `community_members.membership_status`. Staging has these objects and columns. No migration was applied to either project.
+The primary also lacks `posts.visibility`, `posts.community_id`, `reactions.tier`, `reactions.reaction_tier_source` and `community_members.membership_status`. Staging has these objects and columns. No migration was applied during this revalidation.
 
 Security posture observed in both projects:
 - 27 server feature flags; 0 enabled.
