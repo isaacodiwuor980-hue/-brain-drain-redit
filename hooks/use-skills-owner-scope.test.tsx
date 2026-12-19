@@ -67,8 +67,7 @@ describe("private skill account isolation", () => {
     ]);
     const mounted = await mountSkills();
     try {
-      await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-      expect(mounted.api.skills.map((skill) => skill.id)).toEqual(["mine"]);
+      await vi.waitFor(() => expect(mounted.api.skills.map((skill) => skill.id)).toEqual(["mine"]));
       expect(m.getAll).toHaveBeenCalledWith("skills");
     } finally {
       await mounted.unmount();
