@@ -41,7 +41,7 @@ Security posture observed in both projects:
 
 Data/acceptance state:
 - Primary has 2 Auth users; staging has 0. These were counted only; no user identities or credentials were accessed.
-- Both projects currently have 0 Stories, 0 story upload-registry rows, 0 story-media objects and 0 Brain collaboration grants.
+- Both projects currently have 0 Stories, 0 story upload-registry rows, 0 story-media objects and 0 Brain collaboration grants. The 15 Brain-collaboration RPCs called by the API route exist in both projects, are SECURITY DEFINER, and grant EXECUTE to `service_role` only (not `anon` or `authenticated`). This confirms the RPC/ACL layer is present, but the empty grant table and absence of real two-account tests mean collaboration authorization is not yet accepted.
 - Staging has 0 posts and 0 rows in the available TSRG accuracy, velocity, authority, cohort and evidence tables. It also has no feed exposure/impression table.
 - The private `stories-media` bucket exists, and the server-side upload/signed-URL implementation is present, but real upload/read/expiry and two-account authorization have not been accepted.
 
