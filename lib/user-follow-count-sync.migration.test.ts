@@ -171,6 +171,9 @@ describe("UUID-native user_follows count synchronization", () => {
         ALTER TABLE public.user_follows ENABLE ROW LEVEL SECURITY;
       `);
       await expect(legacy.exec(countSyncMigration)).rejects.toThrow(/requires UUID follower_id\/following_id/);
+      // The migration intentionally raises inside its transaction; roll it
+      // back before inspecting the unchanged legacy table.
+      await legacy.exec("ROLLBACK;");
       const columns = await legacy.query<{ column_name: string }>(
         "SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='user_follows' ORDER BY ordinal_position",
       );
