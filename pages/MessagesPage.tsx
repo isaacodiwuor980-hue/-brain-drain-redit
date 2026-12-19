@@ -12,6 +12,7 @@ import { Send, MessageSquare, MessageSquarePlus, ArrowLeft, BrainCircuit, ImageO
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Conversation, Message } from "@/lib/types";
 import { useToast } from "@/hooks/use-toast";
+import { isOwnMessage, localParticipantIds, MAX_MESSAGE_CONTENT_LENGTH, otherParticipantId, selfSenderId } from "@/lib/message-identity";
 
 // ── Brain-attachment markup ─────────────────────────────────────
 // Messages can embed a brain reference using the compact markup
@@ -153,8 +154,12 @@ export function MessagesPage() {
   const handleSend = async () => {
     const content = newMessage.trim();
     if (!content || !activeId || isBrainChat) return;
-    if (content.length > 5000) {
+    if (content.length > MAX_MESSAGE_CONTENT_LENGTH) {
       toast({ title: "Message too long", description: "Messages are limited to 5,000 characters.", variant: "destructive" });
+      return;
+    }
+    if (!ownerId) {
+      toast({ title: "Account unavailable", description: "Select an account before sending a message.", variant: "destructive" });
       return;
     }
     if (sendInFlightRef.current) return;
@@ -183,7 +188,7 @@ export function MessagesPage() {
       await addMessage({
         id: pending.id,
         conversationId: activeId,
-        senderId: "me",
+        senderId: selfSenderId(ownerId),
         content: pending.content,
         createdAt: pending.createdAt,
       });
@@ -201,6 +206,10 @@ export function MessagesPage() {
   const handleStartConversation = async () => {
     const participantId = newChatUser.trim().replace(/^@/, "");
     if (!participantId || sendInFlightRef.current) return;
+    if (!ownerId) {
+      toast({ title: "Account unavailable", description: "Select an account before starting a conversation.", variant: "destructive" });
+      return;
+    }
 
     if (
       !isShared &&
@@ -224,7 +233,7 @@ export function MessagesPage() {
         ? await addConversation({ recipientUsername: participantId })
         : await addConversation({
             id: pendingConversationRef.current!.id,
-            participantIds: ["me", participantId],
+            participantIds: localParticipantIds(ownerId, participantId),
             lastMessage: "",
             lastMessageAt: Date.now(),
             unreadCount: 0,
@@ -322,12 +331,12 @@ export function MessagesPage() {
                   }`}
                 >
                   <Avatar className={isBrain ? "bg-primary/20 text-primary" : ""}>
-                    {isBrain ? <BrainCircuit className="w-5 h-5 m-auto" /> : <AvatarFallback>{conv.participantIds.find(id => id !== "me")?.substring(0, 2).toUpperCase() || "??"}</AvatarFallback>}
+                    {isBrain ? <BrainCircuit className="w-5 h-5 m-auto" /> : <AvatarFallback>{otherParticipantId(conv.participantIds, ownerId)?.substring(0, 2).toUpperCase() || "??"}</AvatarFallback>}
                   </Avatar>
                   <div className="flex-1 overflow-hidden">
                     <div className="flex justify-between items-baseline mb-1">
                       <span className="font-semibold text-sm truncate flex items-center gap-1">
-                        {conv.participantIds.find((id: string) => id !== "me") || "User"}
+                        {otherParticipantId(conv.participantIds, ownerId) || "User"}
                         {isBrain && <span className="text-[10px] text-primary uppercase font-mono tracking-tighter">System Push</span>}
                       </span>
                       <span className="text-[10px] text-muted-foreground whitespace-nowrap ml-2">
@@ -357,7 +366,7 @@ export function MessagesPage() {
                  <ArrowLeft className="w-5 h-5" />
               </Button>
               <Avatar className={`w-8 h-8 ${isBrainChat ? 'bg-primary/20 text-primary' : ''}`}>
-                 {isBrainChat ? <BrainCircuit className="w-4 h-4 m-auto" /> : <AvatarFallback>{activeConversation?.participantIds.find((id: string) => id !== "me")?.substring(0, 2).toUpperCase() || "??"}</AvatarFallback>}
+                 {isBrainChat ? <BrainCircuit className="w-4 h-4 m-auto" /> : <AvatarFallback>{activeConversation ? otherParticipantId(activeConversation.participantIds, ownerId) : null?.substring(0, 2).toUpperCase() || "??"}</AvatarFallback>}
               </Avatar>
               <span className="font-semibold">{activeConversation?.participantIds.find((id: string) => id !== "me") || (activeId.startsWith('new-conv') ? "New User" : "User")}</span>
               {isBrainChat && <span className="text-[10px] bg-primary/10 text-primary px-2 py-1 rounded-md font-mono uppercase tracking-widest ml-2">Brain Push Channel</span>}
@@ -408,7 +417,7 @@ export function MessagesPage() {
                   </div>
                 )}
                 {messages.map((msg) => {
-                  const isMe = msg.isOwn ?? msg.senderId === "me";
+                  const isMe = isOwnMessage(msg, ownerId);
                   return (
                     <div key={msg.id} data-testid="message-bubble" data-message-id={msg.id} className={`flex ${isMe ? "justify-end" : "justify-start"}`}>
                       <div
