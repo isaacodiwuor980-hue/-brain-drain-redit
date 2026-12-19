@@ -1,15 +1,20 @@
 import { PGlite } from "@electric-sql/pglite";
 import { readFile } from "node:fs/promises";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 const alice = "00000000-0000-4000-8000-000000000001";
 const bob = "00000000-0000-4000-8000-000000000002";
 const carol = "00000000-0000-4000-8000-000000000003";
 
-const uuidGraphMigration = await readFile("supabase/migrations/0028_uuid_native_follow_graph.sql", "utf8");
-const countSyncMigration = await readFile("supabase/migrations/20261219060000_user_follows_count_sync_v1.sql", "utf8");
+let uuidGraphMigration = "";
+let countSyncMigration = "";
 
 let db: PGlite;
+
+beforeAll(async () => {
+  uuidGraphMigration = await readFile("supabase/migrations/0028_uuid_native_follow_graph.sql", "utf8");
+  countSyncMigration = await readFile("supabase/migrations/20261219060000_user_follows_count_sync_v1.sql", "utf8");
+});
 
 async function setupUuidGraph() {
   db = new PGlite();
