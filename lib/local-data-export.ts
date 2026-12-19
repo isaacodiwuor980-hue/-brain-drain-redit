@@ -63,7 +63,7 @@ export async function collectLocalExport(ownerId: string) {
     const records = await idb.getAllStrict<OwnerRecord & Record<string, unknown>>(store);
     const owned = records.filter((record) => {
       if (store === "habits" || store === "pathways") return record.authorId === ownerId;
-      if (store === "stories" || store === "user_challenge_attempts") return record.userId === ownerId;
+      if (store === "user_challenge_attempts") return record.userId === ownerId;
       if (store === "realtime_sessions") return record.hostUserId === ownerId;
       if (store === "library_entries") return record.curatedBy === ownerId;
       if (store === "boards" || store === "pins") return record.ownerId === ownerId;
