@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { Brain, Post } from "@/lib/types";
 import { sanitizeHtml } from "@/lib/sanitize-html";
+import { hidePostLocally, reportPostLocally } from "@/lib/local-post-prefs";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -203,30 +204,22 @@ export function PostCard({
     triggerHaptic("warning");
     void trackEvent("post_moderation_waiting", { postId: post.id, action });
     if (action === "Hide Post") {
-      // Hide post locally — remove from the user's feed by marking it hidden.
-      try {
-        const hiddenIds = JSON.parse(localStorage.getItem("brainDrain_hiddenPosts") || "[]") as string[];
-        if (!hiddenIds.includes(post.id)) {
-          hiddenIds.push(post.id);
-          localStorage.setItem("brainDrain_hiddenPosts", JSON.stringify(hiddenIds));
-        }
+      // Hide post locally — remove from the user's feed immediately and persist on this device.
+      const result = hidePostLocally(post.id);
+      if (result.ok) {
         toast({ title: "Post hidden", description: "This post will no longer appear in your feed." });
-      } catch {
+      } else {
         toast({ title: "Couldn't hide post", description: "Please try again.", variant: "destructive" });
       }
     } else {
       // Report post — store the report locally for now.
-      try {
-        const reports = JSON.parse(localStorage.getItem("brainDrain_reportedPosts") || "[]") as string[];
-        if (!reports.includes(post.id)) {
-          reports.push(post.id);
-          localStorage.setItem("brainDrain_reportedPosts", JSON.stringify(reports));
-          toast({ title: "Saved on this device", description: "This report was not sent to a moderation team." });
-        } else {
-          toast({ title: "Already reported", description: "You've already reported this post." });
-        }
-      } catch {
+      const result = reportPostLocally(post.id);
+      if (!result.ok) {
         toast({ title: "Couldn't report post", description: "Please try again.", variant: "destructive" });
+      } else if (result.added) {
+        toast({ title: "Saved on this device", description: "This report was not sent to a moderation team." });
+      } else {
+        toast({ title: "Already reported", description: "You've already reported this post." });
       }
     }
   };

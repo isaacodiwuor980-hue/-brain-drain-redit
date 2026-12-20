@@ -14,6 +14,7 @@ import { RuntimeEngine } from "@/components/RuntimeEngine";
 import { BrainDrawer } from "@/components/BrainDrawer";
 import { useUserSearch } from "@/hooks/use-discover";
 import { safeStorage } from "@/lib/safe-storage";
+import { readStringArrayStorage } from "@/lib/local-post-prefs";
 import { deleteBrainData } from "@/lib/delete-brain";
 import { useAuth } from "@/components/auth/AuthContext";
 import { useCommunities } from "@/hooks/use-communities";
@@ -34,17 +35,9 @@ export function SearchPage() {
   const [queryDraft, setQueryDraft] = useState<{ search: string; value: string } | null>(null);
   const query = queryDraft?.search === search ? queryDraft.value : routeQuery;
   const setQuery = (value: string) => setQueryDraft({ search, value });
-  const [recentSearches, setRecentSearches] = useState<string[]>(() => {
-    const saved = safeStorage.getItem("brain-builder-recent-searches");
-    if (saved) {
-      try {
-        return JSON.parse(saved) as string[];
-      } catch {
-        return [];
-      }
-    }
-    return [];
-  });
+  const [recentSearches, setRecentSearches] = useState<string[]>(() =>
+    readStringArrayStorage("brain-builder-recent-searches", 50),
+  );
   const [activeTab, setActiveTab] = useState("all");
   const inputRef = useRef<HTMLInputElement>(null);
   const [, setLocation] = useLocation();
