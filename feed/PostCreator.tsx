@@ -48,59 +48,18 @@ import { triggerHaptic } from "@/lib/device";
 import { useAuth } from "@/components/auth/AuthContext";
 import { userIdOr, displayNameOr } from "@/lib/user-data";
 
+import {
+  DEPOSIT_TYPE_FIELDS,
+  buildDefaultCommunityQuestions,
+  type CommunityOption,
+  type QuestionTarget,
+} from "./post-creator-config";
+
+export type { CommunityOption, QuestionTarget };
+
 const WizardModal = lazy(() =>
   import("@/components/WizardModal").then((module) => ({ default: module.WizardModal })),
 );
-
-// Room migration (Phase 6): which structured fields each Deposit type shows.
-// Additive — the composer only renders these when a depositType is chosen.
-const DEPOSIT_TYPE_FIELDS: Record<string, { key: string; label: string; placeholder: string }[]> = {
-  procedure: [
-    { key: "steps", label: "Steps", placeholder: "Ordered steps to reproduce / execute" },
-    { key: "prerequisites", label: "Prerequisites", placeholder: "What must be true first" },
-    { key: "owner", label: "Owner", placeholder: "Who runs this procedure" },
-  ],
-  decision: [
-    { key: "rationale", label: "Rationale", placeholder: "Why this decision was made" },
-    { key: "alternatives", label: "Alternatives", placeholder: "Options considered" },
-    { key: "decidedOn", label: "Decided On", placeholder: "Date or version" },
-  ],
-  evidence: [
-    { key: "source", label: "Source", placeholder: "Where this evidence comes from" },
-    { key: "confidence", label: "Confidence", placeholder: "e.g. high / medium / low" },
-    { key: "method", label: "Method", placeholder: "How it was gathered" },
-  ],
-  case: [
-    { key: "context", label: "Context", placeholder: "Situation background" },
-    { key: "outcome", label: "Outcome", placeholder: "What happened" },
-    { key: "lessonsLearned", label: "Lessons Learned", placeholder: "Takeaways" },
-  ],
-  question: [
-    { key: "openQuestion", label: "Open Question", placeholder: "The unresolved question" },
-    { key: "hypotheses", label: "Hypotheses", placeholder: "Candidate explanations" },
-  ],
-  synthesis: [
-    { key: "synthesizedFrom", label: "Synthesized From", placeholder: "Deposit IDs or sources combined" },
-    { key: "contradictions", label: "Contradictions", placeholder: "Points of disagreement to resolve" },
-  ],
-};
-
-export interface CommunityOption {
-  id: string;
-  name: string;
-}
-
-export interface QuestionTarget {
-  id: string;
-  title: string;
-  details?: string;
-  authorName?: string;
-  authorAvatar?: string;
-  communityId?: string;
-  communityName?: string;
-  createdAt?: number;
-  answerCount?: number;
-}
 
 interface PostCreatorProps {
   isOpen: boolean;
@@ -112,54 +71,7 @@ interface PostCreatorProps {
   initialSelectedQuestion?: QuestionTarget | null;
 }
 
-// Default community questions inspired by Quora and Reddit communities
-const DEFAULT_COMMUNITY_QUESTIONS: QuestionTarget[] = [
-  {
-    id: "q-react-state",
-    title: "How do you structure complex state transitions in large-scale React apps without over-engineering?",
-    details: "Looking for practical mental models on when to use reducer patterns, directed graphs, vs standard local hooks.",
-    authorName: "Alex Rivera",
-    communityName: "React / Frontend",
-    createdAt: Date.now() - 7200000,
-    answerCount: 4,
-  },
-  {
-    id: "q-diag-tree",
-    title: "What is the best mental model for distinguishing between correlation and causation in complex diagnostic trees?",
-    details: "In diagnostic scenarios where multiple symptoms co-occur with confounding factors, how do you verify causal pathways?",
-    authorName: "Dr. Sarah Chen",
-    communityName: "Medical Diagnosis",
-    createdAt: Date.now() - 14400000,
-    answerCount: 2,
-  },
-  {
-    id: "q-ai-safety",
-    title: "What are the most common failure modes when deploying multi-agent decision systems into production?",
-    details: "Focusing on feedback loops, reward hacking, and cascading failure containment strategies.",
-    authorName: "Elena Rostova",
-    communityName: "AI Safety",
-    createdAt: Date.now() - 28800000,
-    answerCount: 6,
-  },
-  {
-    id: "q-philosophy-eval",
-    title: "If a decision brain encodes heuristics from multiple experts with conflicting approaches, how should tie-breaking be modeled?",
-    details: "Comparing Bayesian updating, weighted epistemic confidence scores, and minimax regret models.",
-    authorName: "Marcus Vance",
-    communityName: "Philosophy",
-    createdAt: Date.now() - 43200000,
-    answerCount: 1,
-  },
-  {
-    id: "q-game-branching",
-    title: "How do narrative game designers prevent combinatorial explosion in deeply branching choice graphs?",
-    details: "Techniques for converging nodes, state tracking flags, and emotional illusion of choice without infinite work.",
-    authorName: "Kai Takahashi",
-    communityName: "Game Dev",
-    createdAt: Date.now() - 86400000,
-    answerCount: 3,
-  },
-];
+const DEFAULT_COMMUNITY_QUESTIONS: QuestionTarget[] = buildDefaultCommunityQuestions();
 
 // Keep audience selection hidden until connected migration, two-account and
 // moderation acceptance are complete. The API defaults all legacy writes private.

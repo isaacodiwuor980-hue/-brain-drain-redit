@@ -10,6 +10,7 @@ import { useToast } from "@/hooks/use-toast";
 import { trackEvent } from "@/lib/analytics";
 import { triggerHaptic } from "@/lib/device";
 import { useTimeout } from "@/hooks/use-timeout";
+import { safeStorage } from "@/lib/safe-storage";
 
 interface BrainChatRuntimeProps {
   brain: Brain | null;
@@ -44,23 +45,23 @@ export function BrainChatRuntime({ brain, isOpen, onClose }: BrainChatRuntimePro
         let restoredNodeId: string | null = brain.root_node_id;
         let restoredPath: { node: Node; decision?: boolean }[] = [];
         if (resumeKey) {
-          try {
-            const raw = sessionStorage.getItem(resumeKey);
-            if (raw) {
+          const raw = safeStorage.getSession(resumeKey);
+          if (raw) {
+            try {
               const saved = JSON.parse(raw) as {
-                currentNodeId: string;
-                pathNodeIds: { id: string; decision?: boolean }[];
+                currentNodeId?: unknown;
+                pathNodeIds?: unknown;
               };
-              // Only restore if the saved currentNodeId still exists in
-              // the brain (the brain may have been edited since the save).
-              const exists = loadedNodes.some(n => n.id === saved.currentNodeId);
+              const exists = typeof saved.currentNodeId === "string" &&
+                loadedNodes.some(n => n.id === saved.currentNodeId);
               if (exists) {
-                restoredNodeId = saved.currentNodeId;
-                // Re-hydrate path nodes from IDs. Skip any IDs that no
-                // longer exist (brain edited) — partial restore is better
-                // than no restore.
+                restoredNodeId = saved.currentNodeId as string;
                 const nodeMap = new Map(loadedNodes.map(n => [n.id, n]));
-                restoredPath = saved.pathNodeIds
+                const rawPath = Array.isArray(saved.pathNodeIds) ? saved.pathNodeIds : [];
+                restoredPath = rawPath
+                  .filter((p): p is { id: string; decision?: boolean } =>
+                    Boolean(p) && typeof p === "object" && typeof (p as { id?: unknown }).id === "string",
+                  )
                   .map(p => {
                     const node = nodeMap.get(p.id);
                     if (!node) return null;
@@ -70,9 +71,9 @@ export function BrainChatRuntime({ brain, isOpen, onClose }: BrainChatRuntimePro
                   })
                   .filter((p): p is { node: Node; decision?: boolean } => p !== null);
               }
+            } catch {
+              // Corrupted resume data — ignore and start fresh.
             }
-          } catch {
-            // Corrupted resume data — ignore and start fresh.
           }
         }
         setCurrentNodeId(restoredNodeId);
@@ -91,17 +92,13 @@ export function BrainChatRuntime({ brain, isOpen, onClose }: BrainChatRuntimePro
     }
     saveResumeRef.current = requestAnimationFrame(() => {
       saveResumeRef.current = null;
-      try {
-        sessionStorage.setItem(
-          resumeKey,
-          JSON.stringify({
-            currentNodeId,
-            pathNodeIds: path.map(p => ({ id: p.node.id, decision: p.decision })),
-          }),
-        );
-      } catch {
-        // sessionStorage may be unavailable (private mode) — best-effort.
-      }
+      safeStorage.setSession(
+        resumeKey,
+        JSON.stringify({
+          currentNodeId,
+          pathNodeIds: path.map(p => ({ id: p.node.id, decision: p.decision })),
+        }),
+      );
     });
     return () => {
       if (saveResumeRef.current !== null) {
@@ -131,7 +128,7 @@ export function BrainChatRuntime({ brain, isOpen, onClose }: BrainChatRuntimePro
         // APEX-OMEGA R3: clear resume state on outcome — the run is complete.
         // Don't restore a finished session next time the user opens the brain.
         if (resumeKey) {
-          try { sessionStorage.removeItem(resumeKey); } catch { /* ignore */ }
+          safeStorage.removeSession(resumeKey);
         }
       } else {
         triggerHaptic("selection");
@@ -149,7 +146,7 @@ export function BrainChatRuntime({ brain, isOpen, onClose }: BrainChatRuntimePro
     setPath([]);
     // APEX-OMEGA R3: explicit restart clears resume state too.
     if (resumeKey) {
-      try { sessionStorage.removeItem(resumeKey); } catch { /* ignore */ }
+      safeStorage.removeSession(resumeKey);
     }
   };
 

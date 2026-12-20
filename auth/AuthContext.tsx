@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { BrainCircuit, UserRound, Mail, Lock, User as UserIcon, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { OnboardingTour } from "@/components/onboarding/OnboardingTour";
+import { safeStorage } from "@/lib/safe-storage";
 
 interface AuthContextType {
   user: AppUser | null;
@@ -99,10 +100,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const authGenerationRef = useRef(0);
   const providerMountedRef = useRef(false);
   const currentUserIdRef = useRef<string | null>(null);
-  const [showOnboarding, setShowOnboarding] = useState<boolean>(() => {
-    try { return !localStorage.getItem(ONBOARDED_KEY); }
-    catch { return true; }
-  });
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(() => !safeStorage.getItem(ONBOARDED_KEY));
   const { toast } = useToast();
 
   // Purge cached results across account transitions; safe when no QueryClientProvider exists.
@@ -113,15 +111,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [queryClient]);
 
   const finishOnboarding = () => {
-    try { localStorage.setItem(ONBOARDED_KEY, "1"); } catch { /* storage is optional */ }
+    safeStorage.setItem(ONBOARDED_KEY, "1");
     setShowOnboarding(false);
   };
 
   useEffect(() => {
     let mounted = true;
     providerMountedRef.current = true;
-    let guestId: string | null = null;
-    try { guestId = localStorage.getItem(GUEST_STORAGE_KEY); } catch { guestId = null; }
+    const guestId = safeStorage.getItem(GUEST_STORAGE_KEY);
     const storedSupabaseSession = supabaseAuth.getCurrentSession();
     guestSessionActiveRef.current = Boolean(guestId && !storedSupabaseSession);
     guestOverrideRef.current = Boolean(guestId && !storedSupabaseSession);
@@ -178,7 +175,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       guestSessionActiveRef.current = false;
       currentUserIdRef.current = session.user.id;
-      try { localStorage.removeItem(GUEST_STORAGE_KEY); } catch { /* best-effort */ }
+      safeStorage.removeItem(GUEST_STORAGE_KEY);
       const nextUser = appUserFromSession(session);
       setUser(nextUser);
       setProfile(null);
@@ -281,7 +278,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     guestSessionActiveRef.current = false;
     try {
       await supabaseAuth.signInWithPassword(email, password);
-      try { localStorage.removeItem(GUEST_STORAGE_KEY); } catch { /* best-effort */ }
+      safeStorage.removeItem(GUEST_STORAGE_KEY);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Could not sign in. Check your email and password.";
       toast({ title: "Sign-in failed", description: message, variant: "destructive" });
@@ -301,7 +298,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (session) {
         // The local guest identity is retired only after Supabase returns a
         // real session. Email-confirmation-only sign-ups remain recoverable.
-        try { localStorage.removeItem(GUEST_STORAGE_KEY); } catch { /* best-effort */ }
+        safeStorage.removeItem(GUEST_STORAGE_KEY);
         toast({ title: "Account created", description: `Welcome, ${displayName.trim()}! Your account is ready.` });
       } else {
         if (hadGuestSession) {
@@ -333,7 +330,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     purgeQueryCache();
     const generation = ++authGenerationRef.current;
     const guestId = `guest-${crypto.randomUUID().substring(0, 8)}`;
-    try { localStorage.setItem(GUEST_STORAGE_KEY, guestId); } catch { /* best-effort */ }
+    safeStorage.setItem(GUEST_STORAGE_KEY, guestId);
     const guestUser: AppUser = { id: guestId, uid: guestId, displayName: "Guest Builder", email: null, photoURL: null };
     const guestProfile = makeGuestProfile(guestId);
 
@@ -351,7 +348,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     authGenerationRef.current += 1;
     guestOverrideRef.current = false;
     guestSessionActiveRef.current = false;
-    try { localStorage.removeItem(GUEST_STORAGE_KEY); } catch { /* best-effort */ }
+    safeStorage.removeItem(GUEST_STORAGE_KEY);
     if (user && isGuestUser(user)) {
       purgeQueryCache();
       currentUserIdRef.current = null;
@@ -447,7 +444,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         <OnboardingTour
           onFinish={finishOnboarding}
           onTrySample={async () => {
-            try { sessionStorage.setItem("brain-drain-open-sample", "1"); } catch { /* optional */ }
+            safeStorage.setSession("brain-drain-open-sample", "1");
             finishOnboarding();
             await continueAsGuest();
           }}
