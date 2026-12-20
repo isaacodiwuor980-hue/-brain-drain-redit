@@ -26,20 +26,22 @@ Complete inventory of engineering, security, runtime, UX, and release pain point
 
 ---
 
-## Wave 2 — Safe Repo-Side Follow-Up Backlog (Optional, Non-Blocking)
+## Wave 2 — Safe Repo-Side Follow-Ups (Status)
 
-Ordered by engineering ROI (none block deployment readiness):
+- [x] **Consolidate `JSON.parse(error.body)` error-code extraction** — added `parseSupabaseErrorBody()` in `api-server/src/lib/http-errors.ts` (handles string & plain-object bodies, rejects arrays/malformed JSON, never throws) with `http-errors.test.ts`; refactored all **11** duplicate route handlers (`brain-collaboration.ts`, `brain-sync-experiment.ts`, `brains.ts`, `comments.ts`, `discover.ts`, `feed-snapshots.ts`, `mentors.ts`, `messages.ts`, `onboarding.ts`, `stories.ts`, `vote-state-v2.ts`), shrinking `dist/server.cjs` `330.3kb → 328.9kb`.
+- [x] **Migrate direct `localStorage`/`sessionStorage` helpers to `safeStorage`** — migrated `Dashboard.tsx`, `RuntimeEngine.tsx`, `pages/HomeFeed.tsx`, `lib/analytics.ts`, `lib/cold-start-content.ts`, and `lib/hive-mind.ts` (strict-write callers `lib/local-post-prefs.ts`, `ReportBugModal.tsx`, and `lib/supabase-auth.ts` retain explicit error detection by design).
+- [x] **Add automated static RPC contract verifier** — `scripts/verify-api-rpc-contract.mjs` checks all **56** `supabase.rpc(...)` bindings across `api-server/src/routes/*.ts` against `docs/SCHEMA_RPC_CONTRACT_MATRIX_2026-12-19.md` and `supabase/{migrations,proposals}`.
 
-1. **Decompose largest frontend monoliths** to reduce review friction, chunk coupling, and re-render blast radius:
+Remaining optional, non-blocking repo-side backlog:
+
+1. **Decompose largest frontend monoliths** (dedicated refactor PRs so behavior stays strictly reviewable):
    - `BrainDrawer.tsx` (1,888 LOC) — extract toolbar, panel tabs, and mutation hooks.
    - `lib/db.ts` (1,835 LOC) — split IndexedDB schema/migrations from per-entity CRUD repositories.
    - `feed/PostCreator.tsx` (1,807 LOC) — separate media/attachment picker, draft persistence, and submission state machine.
    - `runtime/RealtimeSessionView.tsx` (1,140 LOC) — separate session lifecycle hooks from UI rendering.
-2. **Finish migrating direct `localStorage`/`sessionStorage` calls to `safeStorage`** in `auth/AuthContext.tsx`, `Dashboard.tsx`, `RuntimeEngine.tsx`, `ReportBugModal.tsx`, `lib/analytics.ts`, `lib/cold-start-content.ts`, `lib/hive-mind.ts`, `lib/offline-sync.ts`, `lib/supabase-auth.ts`, `lib/theme.tsx`, `hooks/use-mission-reminders.ts`, and `runtime/BrainChatRuntime.tsx` (all are already try/catch-wrapped, so this is hygiene/consistency rather than a live crash fix).
-3. **Consolidate `JSON.parse(error.body)` helper** in `api-server/src/lib/http-errors.ts` across the 9 route files that duplicate upstream error-code extraction.
-4. **Add automated CI check for `api-server` ↔ catalog RPC drift** once primary/staging schemas are reconciled (prevents future `personality_results` vs. `personality_tests` surprises).
-5. **TSRG live ranking calibration (offline only)**: resolve weighted-agreement cold-start discontinuity, provenance-backed domain outcomes, exposure-qualified fairness, and measured velocity **before** wiring `interleaveSnapshot()` to `HomeFeed`.
-6. **Product completeness**: moderator UI for `decide_post_moderation_v1`, server-enforced private/public profile visibility, full offline-first account-switch acceptance test matrix, and Android packaging decision (Capacitor vs. native).
+2. **Finish migrating remaining try/catch-wrapped storage calls** in `auth/AuthContext.tsx`, `hooks/use-mission-reminders.ts`, `runtime/BrainChatRuntime.tsx`, and `lib/offline-sync.ts` if desired for uniformity.
+3. **TSRG live ranking calibration (offline only)**: resolve weighted-agreement cold-start discontinuity, provenance-backed domain outcomes, exposure-qualified fairness, and measured velocity **before** wiring `interleaveSnapshot()` to `HomeFeed`.
+4. **Product completeness**: moderator UI for `decide_post_moderation_v1`, server-enforced private/public profile visibility, full offline-first account-switch acceptance test matrix, and Android packaging decision (Capacitor vs. native).
 
 ---
 

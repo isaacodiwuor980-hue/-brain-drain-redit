@@ -14,6 +14,7 @@ import { z } from "zod";
 import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { config } from "../lib/config";
 import { supabase } from "../lib/supabase";
+import { parseSupabaseErrorBody } from "../lib/http-errors";
 import {
   signTsrgSnapshotCursor,
   TsrgSnapshotCursorError,
@@ -61,6 +62,8 @@ function errorCode(error: unknown): string {
   if (!error || typeof error !== "object") return "";
   const record = error as { code?: unknown; body?: unknown };
   if (typeof record.code === "string") return record.code;
+  const fromSupabase = parseSupabaseErrorBody(error).code;
+  if (fromSupabase) return fromSupabase;
   if (typeof record.body === "string") {
     try {
       const body = JSON.parse(record.body) as { code?: unknown };
@@ -69,7 +72,7 @@ function errorCode(error: unknown): string {
       return "";
     }
   }
-  if (record.body && typeof record.body === "object" && "code" in record.body) {
+  if (record.body && typeof record.body === "object" && !Array.isArray(record.body) && "code" in record.body) {
     const code = (record.body as { code?: unknown }).code;
     return typeof code === "string" ? code : "";
   }

@@ -1,5 +1,6 @@
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { supabase, SupabaseError } from "../lib/supabase";
+import { parseSupabaseErrorBody } from "../lib/http-errors";
 import { config } from "../lib/config";
 import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { requireAuth } from "../middleware/auth";
@@ -265,20 +266,14 @@ router.post(
       }
       res.status(200).json({ userId: targetUserId, isFollowing: desiredFollowing });
     } catch (error) {
-      if (error instanceof SupabaseError && typeof error.body === "string") {
-        try {
-          const body = JSON.parse(error.body) as { code?: string };
-          if (body.code === "P0002") {
-            res.status(404).json({ error: "Follow account unavailable", code: "FOLLOW_TARGET_UNAVAILABLE" });
-            return;
-          }
-          if (body.code === "22023") {
-            res.status(400).json({ error: "Invalid follow request", code: "INVALID_FOLLOW_REQUEST" });
-            return;
-          }
-        } catch {
-          // Never echo an untrusted Supabase response body.
-        }
+      const { code } = parseSupabaseErrorBody(error);
+      if (code === "P0002") {
+        res.status(404).json({ error: "Follow account unavailable", code: "FOLLOW_TARGET_UNAVAILABLE" });
+        return;
+      }
+      if (code === "22023") {
+        res.status(400).json({ error: "Invalid follow request", code: "INVALID_FOLLOW_REQUEST" });
+        return;
       }
       res.status(503).json({ error: "Follow service unavailable", code: "FOLLOW_SERVICE_UNAVAILABLE" });
     }

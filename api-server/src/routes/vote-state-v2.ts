@@ -3,6 +3,7 @@ import { z } from "zod";
 import { config } from "../lib/config";
 import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { SupabaseError, supabase } from "../lib/supabase";
+import { parseSupabaseErrorBody } from "../lib/http-errors";
 import { requireAuth } from "../middleware/auth";
 import { requireMappedIdentity } from "../middleware/identity-map";
 import { requireRecentAuthentication } from "../middleware/recent-auth";
@@ -142,17 +143,7 @@ function parseOperationResult(value: unknown, targetType: "post" | "comment", ta
 
 function databaseFailure(res: Response, error: unknown) {
   if (error instanceof SupabaseError) {
-    let code = "";
-    let message = "";
-    if (typeof error.body === "string") {
-      try {
-        const body = JSON.parse(error.body) as { code?: unknown; message?: unknown };
-        if (typeof body.code === "string") code = body.code;
-        if (typeof body.message === "string") message = body.message;
-      } catch {
-        // The raw upstream body must never be returned to the caller.
-      }
-    }
+    const { code, message } = parseSupabaseErrorBody(error);
     if (code === "40001") {
       res.status(409).json({ error: "Vote state changed. Refresh and retry.", code: "VOTE_REVISION_CONFLICT" });
       return;

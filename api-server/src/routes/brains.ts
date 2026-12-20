@@ -3,6 +3,7 @@ import { z } from "zod";
 import { config } from "../lib/config";
 import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { supabase, SupabaseError } from "../lib/supabase";
+import { parseSupabaseErrorBody } from "../lib/http-errors";
 import { optionalAuth, requireAuth } from "../middleware/auth";
 import { requireRecentAuthentication } from "../middleware/recent-auth";
 import { lookupMappedIdentity, requireMappedIdentity } from "../middleware/identity-map";
@@ -67,13 +68,7 @@ function brainSnapshotFeatureGate(req: Request, res: Response, next: NextFunctio
 }
 
 function brainSnapshotErrorCode(error: unknown): string {
-  if (!(error instanceof SupabaseError) || typeof error.body !== "string") return "";
-  try {
-    const parsed = JSON.parse(error.body) as Record<string, unknown>;
-    return typeof parsed.code === "string" ? parsed.code : "";
-  } catch {
-    return "";
-  }
+  return parseSupabaseErrorBody(error).code;
 }
 
 function failBrainSnapshot(res: Response, error: unknown, fallback: string, hideForbidden = false): void {

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { config } from "../lib/config";
 import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { supabase, SupabaseError } from "../lib/supabase";
+import { parseSupabaseErrorBody } from "../lib/http-errors";
 import { optionalAuth, requireAuth } from "../middleware/auth";
 import { requireMappedIdentity, lookupMappedIdentity } from "../middleware/identity-map";
 import { BINARY_COMMENT_VOTE_RELEASE_APPROVED } from "../lib/binary-comment-vote-release";
@@ -177,18 +178,7 @@ function parseBinaryCommentVoteOperation(
 
 function mapBinaryCommentVoteFailure(res: Response, error: unknown) {
   if (error instanceof SupabaseError) {
-    let code = "";
-    if (typeof error.body === "string") {
-      try {
-        const body = JSON.parse(error.body) as { code?: unknown };
-        if (typeof body.code === "string") code = body.code;
-      } catch {
-        // Never return the raw upstream database response.
-      }
-    } else if (error.body && typeof error.body === "object" && !Array.isArray(error.body)) {
-      const body = error.body as Record<string, unknown>;
-      if (typeof body.code === "string") code = body.code;
-    }
+    const { code } = parseSupabaseErrorBody(error);
 
     if (code === "40001") {
       res.status(409).json({

@@ -16,6 +16,7 @@ import { collectLocalBrainExport } from "@/lib/brain-local-export";
 import { createLocalBrainBranchExport } from "@/lib/brain-local-branch-export";
 import { SampleBrainLibrary } from "@/components/ui/SampleBrainLibrary";
 import { useAuth } from "@/components/auth/AuthContext";
+import { safeStorage } from "@/lib/safe-storage";
 
 export function Dashboard() {
   const { brains, isLoading, saveBrainData, deleteBrain, exportData, getBrainData, refresh } = useDatabase();
@@ -43,14 +44,10 @@ export function Dashboard() {
 
   // Onboarding sets this flag when a new user taps "Try a sample brain".
   useEffect(() => {
-    try {
-      if (sessionStorage.getItem("brain-drain-open-sample") === "1") {
-        sessionStorage.removeItem("brain-drain-open-sample");
-        // eslint-disable-next-line react-hooks/set-state-in-effect -- legitimate mount-sync of external storage flag → open samples modal; refactoring to derived state would change behavior (one-time deep-link trigger, not a reactive derivation).
-        setIsSamplesOpen(true);
-      }
-    } catch {
-      // ignore private-mode storage errors
+    if (safeStorage.getSession("brain-drain-open-sample") === "1") {
+      safeStorage.removeSession("brain-drain-open-sample");
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- legitimate mount-sync of external storage flag → open samples modal; refactoring to derived state would change behavior (one-time deep-link trigger, not a reactive derivation).
+      setIsSamplesOpen(true);
     }
     // CreateMenu deep links: /library?create=brain opens the brain wizard,
     // /library?create=interview opens the expert-interview sidebar (phase 3,

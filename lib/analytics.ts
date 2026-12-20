@@ -1,6 +1,7 @@
 import { idb } from "./db";
 import { env } from "./env";
 import { LOCAL_ANALYTICS_CHANGE, getLocalAnalyticsControl, recordLocalAnalytics } from "./local-analytics-control";
+import { safeStorage } from "./safe-storage";
 
 export type AnalyticsEventType =
   | "session_start"
@@ -82,15 +83,11 @@ function createId() {
 }
 
 export function getAnalyticsSessionId() {
-  try {
-    const existing = sessionStorage.getItem(SESSION_KEY);
-    if (existing) return existing;
-    const next = createId();
-    sessionStorage.setItem(SESSION_KEY, next);
-    return next;
-  } catch {
-    return "session-unavailable";
-  }
+  const existing = safeStorage.getSession(SESSION_KEY);
+  if (existing) return existing;
+  const next = createId();
+  safeStorage.setSession(SESSION_KEY, next);
+  return next;
 }
 
 function sanitizePayload(payload?: Record<string, unknown>) {

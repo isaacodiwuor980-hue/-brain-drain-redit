@@ -37,6 +37,7 @@ import {
   HIDDEN_POSTS_STORAGE_KEY,
   readHiddenPostIds,
 } from "@/lib/local-post-prefs";
+import { safeStorage } from "@/lib/safe-storage";
 
 // PERF: StoriesBar imports framer-motion (~125 KB / ~40 KB gzip). Lazy-load
 // it so framer-motion stays off the critical path — it loads after first
@@ -310,11 +311,7 @@ export function HomeFeed() {
             setLocation("/library?create=brain");
           }}
           onExploreSamples={() => {
-            try {
-              sessionStorage.setItem("brain-drain-open-sample", "1");
-            } catch {
-              /* private mode — the library still opens normally */
-            }
+            safeStorage.setSession("brain-drain-open-sample", "1");
             setLocation("/library");
           }}
         />
