@@ -112,6 +112,7 @@ Reasons, each independently release-blocking:
 - Refreshed primary/staging migration ledgers, targeted schema metadata, and Auth URL metadata; all queries were read-only.
 - Ran the local full test suite (358 files / 1,706 tests), typecheck, production build, changed-file ESLint and formatting checks, 13 focused regression tests, and `git diff --check`; all passed. Passing local tests does not close the external acceptance gates above.
 - Recorded the missing inputs and dependency order so schema, route authorization, candidate quality, client integration, browser acceptance, and load validation are not conflated.
+- Added `scripts/migration-provenance-audit.mjs`, an offline-only report tool that compares repository migration filenames and source SHA-256 hashes to owner-exported primary/staging ledger JSON. It identifies exact filename matches, version/name drift, ledger-only and repository-only entries, duplicate ledger identifiers, and unparseable local filenames. It explicitly does not connect to Supabase, prove remote SQL provenance, execute migrations, or alter migration history. Two unit tests cover classification and invalid-input fail-closed behavior.
 
 ### Remaining TSRG execution sequence
 
