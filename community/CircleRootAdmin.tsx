@@ -108,11 +108,13 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
 
   const community = communities.find((c) => c.id === communityId);
   const role = community ? circleRole(community) : null;
-  const tabs = circleAdminTabs({ role, isShared, hasAdminAccess: Boolean(adminRoster?.viewerRole) });
+  const adminRole = adminRoster?.viewerRole ?? null;
+  const canManageSettings = role === "steward" || adminRole === "owner" || adminRole === "co_owner";
+  const tabs = circleAdminTabs({ role, isShared, hasAdminAccess: Boolean(adminRole), adminRole });
   const activeTab = tabs.some((tab) => tab.id === activeTabState) ? activeTabState : tabs[0].id;
   const activeTabMeta = tabs.find((tab) => tab.id === activeTab) ?? tabs[0];
   const canManageMembers = role === "steward";
-  const canApproveMembers = role === "steward" || role === "curator";
+  const canApproveMembers = role === "steward" || role === "curator" || adminRoster?.viewerCapabilities?.membershipApproval === true;
   const privacy = privacyExplanation(community?.privacy);
 
   // Charter + basic-info drafts, seeded from the live record.
@@ -472,7 +474,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                         action="Open"
                         onClick={() => setActiveTabState("members")}
                       />
-                      {role === "steward" && (
+                      {canManageSettings && (
                         <Row
                           label="Circle settings"
                           hint="Basic info, charter and membership"
@@ -583,9 +585,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                       </div>
                       <Button
                         size="sm"
-                        disabled={
-                          !community || (isShared ? role !== "steward" : !community.createdBy)
-                        }
+                        disabled={!community || (isShared ? !canManageSettings : !community.createdBy)}
                         onClick={() =>
                           void updateCharter({
                             communityId,
@@ -829,7 +829,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                           action="Open"
                           onClick={() => setActiveTabState("members")}
                         />
-                        {role === "steward" && (
+                        {canManageSettings && (
                           <>
                             <Row
                               label="Circle settings"
