@@ -117,9 +117,13 @@
 - `api-server/src/routes/communities.ts` calls `update_community_admin_v1`; the historical definition was in a proposal rather than the migration chain. A forward migration was added to Arena, but it still requires SQL validation and migration-chain testing.
 - The shared Circle server feature flag is inserted disabled by migration 0038. Source code does not establish connected database state.
 - Global post moderation exists but is not Circle-role moderation.
-- Generic authenticated messaging exists; this alone does not establish Circle topic chats or realtime group chat.
-- `api-server/src/routes/events.ts` rejects analytics event ingestion. This does not, by itself, prove that every Events UI/data module is absent.
+- Generic authenticated messaging exists, but its conversation-summary validator currently caps participant arrays at 20 and the route is built around direct conversations; it does not establish Circle topic chats, realtime group chat or the required 50-member sub-circle transport.
+- `api-server/src/routes/events.ts` rejects analytics event ingestion. The Circle page explicitly says no Circle event records exist; no dedicated Circle event route or page appeared in the Arena tree scan.
+- `useCheckins` and `useRoomLibrary` are local IndexedDB flows; the latter is explicitly disabled because account, audience and role binding are unverified. They are not shared Circle persistence.
+- Circle page's Files tab is explanatory-only; it states there is no Circle file store. Its unavailable feature registry also lists Events, Photos and Activity log as unsupported.
+- The current `/v1/search/skills` route searches published skills, not Circle posts or files. It must not be reused as if it already provides in-Circle search.
 - Existing Circle admin UI explicitly identifies reported-content queues, alerts and scheduled posts as unavailable. These must be connected to real services before controls are represented as functional.
+- The existing message route validates conversation participants with a maximum of 20; do not silently raise this limit on direct messages to satisfy the distinct 50-member Circle sub-circle requirement. Build and authorize Circle-bound group conversations separately.
 
 ## 6. Definition of done
 
