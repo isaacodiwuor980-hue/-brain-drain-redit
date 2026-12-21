@@ -625,7 +625,9 @@ router.post("/communities/:id/admin-owner/bootstrap", requireSharedCircles, requ
     res.status(400).json({ error: "Invalid Owner bootstrap request" });
     return;
   }
-    const requestId = readIdempotencyKey(req, res);\n    if (!requestId) return;\n  try {
+  const requestId = readIdempotencyKey(req, res);
+  if (!requestId) return;
+  try {
     const bootstrapped = await supabase.rpc<boolean>("bootstrap_community_owner_v1", {
       p_community_id: id.data,
       p_actor_id: req.mappedUserId!,
@@ -714,7 +716,9 @@ router.post("/communities/:id/admins", requireSharedCircles, requireAuth, requir
     res.status(400).json({ error: "Invalid Circle admin assignment", details: body.success ? undefined : body.error.flatten() });
     return;
   }
-    const requestId = readIdempotencyKey(req, res);\n    if (!requestId) return;\n  try {
+  const requestId = readIdempotencyKey(req, res);
+  if (!requestId) return;
+  try {
     const target = await supabase.getOne<{ id: string; username: string }>("profiles", {
       select: "id,username",
       filters: { username: `eq.${body.data.memberUsername.toLowerCase()}` },
@@ -755,7 +759,9 @@ router.delete("/communities/:id/admins/:username", requireSharedCircles, require
     res.status(400).json({ error: "Invalid Circle admin revocation" });
     return;
   }
-    const requestId = readIdempotencyKey(req, res);\n    if (!requestId) return;\n  try {
+  const requestId = readIdempotencyKey(req, res);
+  if (!requestId) return;
+  try {
     const target = await supabase.getOne<{ id: string; username: string }>("profiles", {
       select: "id,username",
       filters: { username: `eq.${username.data.toLowerCase()}` },
@@ -796,7 +802,9 @@ router.post("/communities/:id/admin-owner/transfer", requireSharedCircles, requi
     res.status(400).json({ error: "Invalid Owner transfer request" });
     return;
   }
-    const requestId = readIdempotencyKey(req, res);\n    if (!requestId) return;\n  try {
+  const requestId = readIdempotencyKey(req, res);
+  if (!requestId) return;
+  try {
     const target = await supabase.getOne<{ id: string; username: string }>("profiles", {
       select: "id,username",
       filters: { username: `eq.${body.data.memberUsername.toLowerCase()}` },
