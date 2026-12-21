@@ -477,6 +477,372 @@ COMMIT;
 END;
 $transfer$;
 
+-- Extend existing Circle approval/settings/charter operations to the new
+-- administrative hierarchy without changing membership role values.
+CREATE OR REPLACE FUNCTION public.approve_community_member_v1(
+  p_community_id text,
+  p_actor_id uuid,
+  p_member_id uuid
+)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $approve$
+DECLARE
+  v_changed integer;
+BEGIN
+  IF p_community_id IS NULL OR p_community_id !~ '^[A-Za-z0-9_-]{1,120}
+  p_community_id text,
+  p_actor_id uuid
+)
+RETURNS TABLE (
+  user_id uuid,
+  admin_role text,
+  membership_approval boolean,
+  role_assignment boolean,
+  content_moderation boolean,
+  assigned_at timestamptz
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $list$
+BEGIN
+  IF p_community_id IS NULL OR p_community_id !~ '^[A-Za-z0-9_-]{1,120}$'
+     OR p_actor_id IS NULL THEN
+    RAISE EXCEPTION 'Invalid Circle admin list request' USING ERRCODE = '22023';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.community_admin_assignments AS assignment
+    JOIN public.community_members AS membership
+      ON membership.community_id = assignment.community_id
+     AND membership.user_id = assignment.user_id
+     AND membership.membership_status = 'active'
+    WHERE assignment.community_id = p_community_id
+      AND assignment.user_id = p_actor_id
+      AND assignment.revoked_at IS NULL
+  ) THEN
+    RAISE EXCEPTION 'Circle admin access required' USING ERRCODE = '42501';
+  END IF;
+
+  RETURN QUERY
+  SELECT a.user_id,a.admin_role,a.membership_approval,a.role_assignment,
+         a.content_moderation,a.assigned_at
+  FROM public.community_admin_assignments AS a
+  WHERE a.community_id = p_community_id AND a.revoked_at IS NULL
+  ORDER BY CASE a.admin_role
+    WHEN 'owner' THEN 1 WHEN 'co_owner' THEN 2 WHEN 'admin' THEN 3 ELSE 4 END,
+    a.assigned_at ASC;
+END;
+$list$;
+
+REVOKE ALL ON FUNCTION public.bootstrap_community_owner_v1(text,uuid,uuid) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.set_community_admin_assignment_v1(text,uuid,uuid,text,boolean,boolean,boolean,boolean,uuid) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.list_community_admin_assignments_v1(text,uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.bootstrap_community_owner_v1(text,uuid,uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.set_community_admin_assignment_v1(text,uuid,uuid,text,boolean,boolean,boolean,boolean,uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.list_community_admin_assignments_v1(text,uuid) TO service_role;
+
+COMMIT;
+
+     OR p_actor_id IS NULL OR p_member_id IS NULL THEN
+    RAISE EXCEPTION 'Invalid Circle approval request' USING ERRCODE = '22023';
+  END IF;
+
+  PERFORM 1 FROM public.communities WHERE id = p_community_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN false; END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.community_members
+    WHERE community_id = p_community_id
+      AND user_id = p_actor_id
+      AND membership_status = 'active'
+      AND role IN ('steward','curator')
+  ) AND NOT EXISTS (
+    SELECT 1
+    FROM public.community_admin_assignments AS assignment
+    JOIN public.community_members AS membership
+      ON membership.community_id = assignment.community_id
+     AND membership.user_id = assignment.user_id
+     AND membership.membership_status = 'active'
+    WHERE assignment.community_id = p_community_id
+      AND assignment.user_id = p_actor_id
+      AND assignment.revoked_at IS NULL
+      AND assignment.membership_approval = true
+  ) THEN
+    RETURN false;
+  END IF;
+
+  UPDATE public.community_members
+  SET membership_status = 'active', joined_at = now()
+  WHERE community_id = p_community_id
+    AND user_id = p_member_id
+    AND membership_status = 'pending';
+  GET DIAGNOSTICS v_changed = ROW_COUNT;
+  IF v_changed = 1 THEN
+    UPDATE public.communities
+    SET member_count = (
+      SELECT count(*)::integer FROM public.community_members
+      WHERE community_id = p_community_id AND membership_status = 'active'
+    )
+    WHERE id = p_community_id;
+  END IF;
+  RETURN v_changed = 1;
+END;
+$approve$;
+
+CREATE OR REPLACE FUNCTION public.update_community_charter_v1(
+  p_community_id text,
+  p_actor_id uuid,
+  p_mission text,
+  p_scope text
+)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $charter$
+DECLARE
+  v_changed integer;
+BEGIN
+  IF p_community_id IS NULL OR p_community_id !~ '^[A-Za-z0-9_-]{1,120}
+  p_community_id text,
+  p_actor_id uuid
+)
+RETURNS TABLE (
+  user_id uuid,
+  admin_role text,
+  membership_approval boolean,
+  role_assignment boolean,
+  content_moderation boolean,
+  assigned_at timestamptz
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $list$
+BEGIN
+  IF p_community_id IS NULL OR p_community_id !~ '^[A-Za-z0-9_-]{1,120}$'
+     OR p_actor_id IS NULL THEN
+    RAISE EXCEPTION 'Invalid Circle admin list request' USING ERRCODE = '22023';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.community_admin_assignments AS assignment
+    JOIN public.community_members AS membership
+      ON membership.community_id = assignment.community_id
+     AND membership.user_id = assignment.user_id
+     AND membership.membership_status = 'active'
+    WHERE assignment.community_id = p_community_id
+      AND assignment.user_id = p_actor_id
+      AND assignment.revoked_at IS NULL
+  ) THEN
+    RAISE EXCEPTION 'Circle admin access required' USING ERRCODE = '42501';
+  END IF;
+
+  RETURN QUERY
+  SELECT a.user_id,a.admin_role,a.membership_approval,a.role_assignment,
+         a.content_moderation,a.assigned_at
+  FROM public.community_admin_assignments AS a
+  WHERE a.community_id = p_community_id AND a.revoked_at IS NULL
+  ORDER BY CASE a.admin_role
+    WHEN 'owner' THEN 1 WHEN 'co_owner' THEN 2 WHEN 'admin' THEN 3 ELSE 4 END,
+    a.assigned_at ASC;
+END;
+$list$;
+
+REVOKE ALL ON FUNCTION public.bootstrap_community_owner_v1(text,uuid,uuid) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.set_community_admin_assignment_v1(text,uuid,uuid,text,boolean,boolean,boolean,boolean,uuid) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.list_community_admin_assignments_v1(text,uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.bootstrap_community_owner_v1(text,uuid,uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.set_community_admin_assignment_v1(text,uuid,uuid,text,boolean,boolean,boolean,boolean,uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.list_community_admin_assignments_v1(text,uuid) TO service_role;
+
+COMMIT;
+
+     OR p_actor_id IS NULL
+     OR p_mission IS NULL OR length(btrim(p_mission)) NOT BETWEEN 1 AND 240
+     OR p_scope IS NULL OR length(btrim(p_scope)) NOT BETWEEN 1 AND 2000 THEN
+    RAISE EXCEPTION 'Invalid Circle charter' USING ERRCODE = '22023';
+  END IF;
+
+  PERFORM 1 FROM public.communities WHERE id = p_community_id AND is_active = true FOR UPDATE;
+  IF NOT FOUND THEN RETURN false; END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.community_members
+    WHERE community_id = p_community_id
+      AND user_id = p_actor_id
+      AND membership_status = 'active'
+      AND role = 'steward'
+  ) AND NOT EXISTS (
+    SELECT 1
+    FROM public.community_admin_assignments AS assignment
+    JOIN public.community_members AS membership
+      ON membership.community_id = assignment.community_id
+     AND membership.user_id = assignment.user_id
+     AND membership.membership_status = 'active'
+    WHERE assignment.community_id = p_community_id
+      AND assignment.user_id = p_actor_id
+      AND assignment.admin_role IN ('owner','co_owner')
+      AND assignment.revoked_at IS NULL
+  ) THEN
+    RETURN false;
+  END IF;
+
+  UPDATE public.communities
+  SET charter_mission = btrim(p_mission), charter_scope = btrim(p_scope), updated_at = now()
+  WHERE id = p_community_id;
+  GET DIAGNOSTICS v_changed = ROW_COUNT;
+  RETURN v_changed = 1;
+END;
+$charter$;
+
+CREATE OR REPLACE FUNCTION public.update_community_admin_v1(
+  p_community_id text,
+  p_actor_id uuid,
+  p_name text DEFAULT NULL,
+  p_description text DEFAULT NULL,
+  p_tags text[] DEFAULT NULL,
+  p_privacy text DEFAULT NULL
+)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $settings$
+DECLARE
+  v_changed integer;
+BEGIN
+  IF p_community_id IS NULL OR p_community_id !~ '^[A-Za-z0-9_-]{1,120}
+  p_community_id text,
+  p_actor_id uuid
+)
+RETURNS TABLE (
+  user_id uuid,
+  admin_role text,
+  membership_approval boolean,
+  role_assignment boolean,
+  content_moderation boolean,
+  assigned_at timestamptz
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $list$
+BEGIN
+  IF p_community_id IS NULL OR p_community_id !~ '^[A-Za-z0-9_-]{1,120}$'
+     OR p_actor_id IS NULL THEN
+    RAISE EXCEPTION 'Invalid Circle admin list request' USING ERRCODE = '22023';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.community_admin_assignments AS assignment
+    JOIN public.community_members AS membership
+      ON membership.community_id = assignment.community_id
+     AND membership.user_id = assignment.user_id
+     AND membership.membership_status = 'active'
+    WHERE assignment.community_id = p_community_id
+      AND assignment.user_id = p_actor_id
+      AND assignment.revoked_at IS NULL
+  ) THEN
+    RAISE EXCEPTION 'Circle admin access required' USING ERRCODE = '42501';
+  END IF;
+
+  RETURN QUERY
+  SELECT a.user_id,a.admin_role,a.membership_approval,a.role_assignment,
+         a.content_moderation,a.assigned_at
+  FROM public.community_admin_assignments AS a
+  WHERE a.community_id = p_community_id AND a.revoked_at IS NULL
+  ORDER BY CASE a.admin_role
+    WHEN 'owner' THEN 1 WHEN 'co_owner' THEN 2 WHEN 'admin' THEN 3 ELSE 4 END,
+    a.assigned_at ASC;
+END;
+$list$;
+
+REVOKE ALL ON FUNCTION public.bootstrap_community_owner_v1(text,uuid,uuid) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.set_community_admin_assignment_v1(text,uuid,uuid,text,boolean,boolean,boolean,boolean,uuid) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.list_community_admin_assignments_v1(text,uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.bootstrap_community_owner_v1(text,uuid,uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.set_community_admin_assignment_v1(text,uuid,uuid,text,boolean,boolean,boolean,boolean,uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.list_community_admin_assignments_v1(text,uuid) TO service_role;
+
+COMMIT;
+
+     OR p_actor_id IS NULL
+     OR (p_name IS NULL AND p_description IS NULL AND p_tags IS NULL AND p_privacy IS NULL)
+     OR (p_name IS NOT NULL AND length(btrim(p_name)) NOT BETWEEN 3 AND 60)
+     OR (p_description IS NOT NULL AND length(p_description) > 2000)
+     OR (p_privacy IS NOT NULL AND p_privacy NOT IN ('public','restricted')) THEN
+    RAISE EXCEPTION 'Invalid Circle settings' USING ERRCODE = '22023';
+  END IF;
+
+  IF p_tags IS NOT NULL AND (
+    cardinality(p_tags) > 2
+    OR array_position(p_tags, NULL) IS NOT NULL
+    OR (SELECT count(DISTINCT tag_value) FROM unnest(p_tags) AS tags(tag_value)) <> cardinality(p_tags)
+    OR EXISTS (
+      SELECT 1 FROM unnest(p_tags) AS tag
+      WHERE tag <> lower(btrim(tag))
+         OR tag NOT IN (
+           'accountability','ai','art','books','business','career','coding','design',
+           'education','finance','fitness','gamedev','health','language','music',
+           'parenting','philosophy','productivity','research','science','startups',
+           'students','writing'
+         )
+    )
+  ) THEN
+    RAISE EXCEPTION 'Invalid Circle tags' USING ERRCODE = '22023';
+  END IF;
+
+  PERFORM 1 FROM public.communities WHERE id = p_community_id AND is_active = true FOR UPDATE;
+  IF NOT FOUND THEN RETURN false; END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.community_members
+    WHERE community_id = p_community_id
+      AND user_id = p_actor_id
+      AND membership_status = 'active'
+      AND role = 'steward'
+  ) AND NOT EXISTS (
+    SELECT 1
+    FROM public.community_admin_assignments AS assignment
+    JOIN public.community_members AS membership
+      ON membership.community_id = assignment.community_id
+     AND membership.user_id = assignment.user_id
+     AND membership.membership_status = 'active'
+    WHERE assignment.community_id = p_community_id
+      AND assignment.user_id = p_actor_id
+      AND assignment.admin_role IN ('owner','co_owner')
+      AND assignment.revoked_at IS NULL
+  ) THEN
+    RETURN false;
+  END IF;
+
+  UPDATE public.communities
+  SET name = COALESCE(btrim(p_name),name),
+      description = COALESCE(p_description,description),
+      tags = COALESCE(p_tags,tags),
+      privacy = COALESCE(p_privacy,privacy),
+      updated_at = now()
+  WHERE id = p_community_id;
+  GET DIAGNOSTICS v_changed = ROW_COUNT;
+  RETURN v_changed = 1;
+END;
+$settings$;
+
+REVOKE ALL ON FUNCTION public.approve_community_member_v1(text,uuid,uuid) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.update_community_charter_v1(text,uuid,text,text) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.update_community_admin_v1(text,uuid,text,text,text[],text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.approve_community_member_v1(text,uuid,uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.update_community_charter_v1(text,uuid,text,text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.update_community_admin_v1(text,uuid,text,text,text[],text) TO service_role;
+
 CREATE OR REPLACE FUNCTION public.list_community_admin_assignments_v1(
   p_community_id text,
   p_actor_id uuid
