@@ -121,6 +121,11 @@ vi.mock("@/hooks/use-communities", () => ({
     makeObserver: makeObserverSpy,
     approveJoinRequest: vi.fn(async () => undefined),
     fetchMembers: vi.fn(async () => state.members),
+    fetchAdmins: vi.fn(async () => ({ admins: [], viewerRole: null, viewerCapabilities: null })),
+    bootstrapOwner: vi.fn(async () => undefined),
+    assignAdmin: vi.fn(async () => undefined),
+    revokeAdmin: vi.fn(async () => undefined),
+    transferOwner: vi.fn(async () => undefined),
   }),
 }));
 
