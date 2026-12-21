@@ -69,6 +69,7 @@ describe("Circle admin tabs", () => {
       "members",
       "settings",
       "tags",
+      "governance",
       "badges",
       "features",
     ]);
@@ -98,6 +99,13 @@ describe("Circle admin tabs", () => {
     const steward = circleAdminTabs({ role: "steward", isShared: true });
     expect(steward.find((tab) => tab.id === "tags")?.lockedReason).toBeUndefined();
     expect(steward.find((tab) => tab.id === "settings")?.lockedReason).toBeUndefined();
+  });
+
+  it("exposes governance to an assigned admin even when their membership role is not manager", () => {
+    const admin = circleAdminTabs({ role: "contributor", isShared: true, hasAdminAccess: true });
+    expect(admin.map((tab) => tab.id)).toContain("governance");
+    expect(admin.find((tab) => tab.id === "settings")).toBeUndefined();
+    expect(admin.find((tab) => tab.id === "dashboard")).toBeUndefined();
   });
 
   it("says the member directory is unreachable locally rather than inventing people", () => {
