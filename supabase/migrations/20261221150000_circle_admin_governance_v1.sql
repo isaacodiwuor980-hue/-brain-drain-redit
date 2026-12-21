@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS public.community_admin_audit (
   community_id text NOT NULL REFERENCES public.communities(id) ON DELETE CASCADE,
   actor_id uuid REFERENCES auth.users(id) ON DELETE SET NULL,
   target_user_id uuid REFERENCES auth.users(id) ON DELETE SET NULL,
-  action text NOT NULL CHECK (action IN ('owner_bootstrapped','role_assigned','role_revoked')),
+  action text NOT NULL CHECK (action IN ('owner_bootstrapped','owner_transferred','role_assigned','role_revoked')),
   admin_role text CHECK (admin_role IS NULL OR admin_role IN ('owner','co_owner','admin','moderator')),
   metadata jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(metadata) = 'object'),
   request_id uuid NOT NULL,
@@ -307,6 +307,159 @@ BEGIN
   RETURN true;
 END;
 $assignment$;
+
+CREATE OR REPLACE FUNCTION public.transfer_community_owner_v1(
+  p_community_id text,
+  p_actor_id uuid,
+  p_target_user_id uuid,
+  p_request_id uuid
+)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $transfer$
+DECLARE
+  v_actor_role text;
+  v_existing_target uuid;
+  v_existing_action text;
+BEGIN
+  IF p_community_id IS NULL OR p_community_id !~ '^[A-Za-z0-9_-]{1,120}
+  p_community_id text,
+  p_actor_id uuid
+)
+RETURNS TABLE (
+  user_id uuid,
+  admin_role text,
+  membership_approval boolean,
+  role_assignment boolean,
+  content_moderation boolean,
+  assigned_at timestamptz
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $list$
+BEGIN
+  IF p_community_id IS NULL OR p_community_id !~ '^[A-Za-z0-9_-]{1,120}$'
+     OR p_actor_id IS NULL THEN
+    RAISE EXCEPTION 'Invalid Circle admin list request' USING ERRCODE = '22023';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.community_admin_assignments AS assignment
+    JOIN public.community_members AS membership
+      ON membership.community_id = assignment.community_id
+     AND membership.user_id = assignment.user_id
+     AND membership.membership_status = 'active'
+    WHERE assignment.community_id = p_community_id
+      AND assignment.user_id = p_actor_id
+      AND assignment.revoked_at IS NULL
+  ) THEN
+    RAISE EXCEPTION 'Circle admin access required' USING ERRCODE = '42501';
+  END IF;
+
+  RETURN QUERY
+  SELECT a.user_id,a.admin_role,a.membership_approval,a.role_assignment,
+         a.content_moderation,a.assigned_at
+  FROM public.community_admin_assignments AS a
+  WHERE a.community_id = p_community_id AND a.revoked_at IS NULL
+  ORDER BY CASE a.admin_role
+    WHEN 'owner' THEN 1 WHEN 'co_owner' THEN 2 WHEN 'admin' THEN 3 ELSE 4 END,
+    a.assigned_at ASC;
+END;
+$list$;
+
+REVOKE ALL ON FUNCTION public.bootstrap_community_owner_v1(text,uuid,uuid) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.set_community_admin_assignment_v1(text,uuid,uuid,text,boolean,boolean,boolean,boolean,uuid) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.list_community_admin_assignments_v1(text,uuid) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.transfer_community_owner_v1(text,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.bootstrap_community_owner_v1(text,uuid,uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.set_community_admin_assignment_v1(text,uuid,uuid,text,boolean,boolean,boolean,boolean,uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.list_community_admin_assignments_v1(text,uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.transfer_community_owner_v1(text,uuid,uuid,uuid) TO service_role;
+
+COMMIT;
+
+     OR p_actor_id IS NULL OR p_target_user_id IS NULL
+     OR p_actor_id = p_target_user_id OR p_request_id IS NULL THEN
+    RAISE EXCEPTION 'Invalid Circle owner transfer request' USING ERRCODE = '22023';
+  END IF;
+
+  PERFORM 1 FROM public.communities
+  WHERE id = p_community_id AND is_active = true
+  FOR UPDATE;
+  IF NOT FOUND THEN RETURN false; END IF;
+
+  SELECT action,target_user_id INTO v_existing_action,v_existing_target
+  FROM public.community_admin_audit
+  WHERE community_id = p_community_id AND actor_id = p_actor_id AND request_id = p_request_id;
+  IF FOUND THEN
+    IF v_existing_action = 'owner_transferred' AND v_existing_target = p_target_user_id THEN
+      RETURN true;
+    END IF;
+    RAISE EXCEPTION 'Circle owner transfer request ID reused with different input' USING ERRCODE = '23505';
+  END IF;
+
+  SELECT assignment.admin_role INTO v_actor_role
+  FROM public.community_admin_assignments AS assignment
+  JOIN public.community_members AS membership
+    ON membership.community_id = assignment.community_id
+   AND membership.user_id = assignment.user_id
+   AND membership.membership_status = 'active'
+  WHERE assignment.community_id = p_community_id
+    AND assignment.user_id = p_actor_id
+    AND assignment.revoked_at IS NULL
+  FOR UPDATE OF assignment;
+
+  IF v_actor_role IS DISTINCT FROM 'owner' THEN RETURN false; END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.community_members
+    WHERE community_id = p_community_id
+      AND user_id = p_target_user_id
+      AND membership_status = 'active'
+  ) THEN
+    RETURN false;
+  END IF;
+
+  -- Retire the old Owner first so the partial unique owner index remains valid.
+  UPDATE public.community_admin_assignments
+  SET revoked_at = now(), revoked_by = p_actor_id
+  WHERE community_id = p_community_id
+    AND user_id = p_actor_id
+    AND admin_role = 'owner'
+    AND revoked_at IS NULL;
+
+  UPDATE public.community_admin_assignments
+  SET admin_role = 'owner',
+      membership_approval = true,
+      role_assignment = true,
+      content_moderation = true,
+      assigned_by = p_actor_id,
+      assigned_at = now(),
+      revoked_at = NULL,
+      revoked_by = NULL
+  WHERE community_id = p_community_id
+    AND user_id = p_target_user_id
+    AND revoked_at IS NULL;
+
+  IF NOT FOUND THEN
+    INSERT INTO public.community_admin_assignments (
+      community_id,user_id,admin_role,membership_approval,role_assignment,content_moderation,assigned_by
+    ) VALUES (p_community_id,p_target_user_id,'owner',true,true,true,p_actor_id);
+  END IF;
+
+  INSERT INTO public.community_admin_audit (
+    community_id,actor_id,target_user_id,action,admin_role,metadata,request_id
+  ) VALUES (
+    p_community_id,p_actor_id,p_target_user_id,'owner_transferred','owner',
+    jsonb_build_object('stewardship_changed',false),p_request_id
+  );
+  RETURN true;
+END;
+$transfer$;
 
 CREATE OR REPLACE FUNCTION public.list_community_admin_assignments_v1(
   p_community_id text,
