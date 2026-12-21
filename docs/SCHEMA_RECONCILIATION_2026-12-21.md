@@ -1,0 +1,97 @@
+# Connected Supabase Schema Reconciliation — 21 December 2026
+
+## Status
+
+**BLOCKED — no migration is approved for application.** This document records a read-only catalog comparison of the two connected PostgreSQL 17.12 projects:
+
+- `BRAIN DRAIN REDIT` / `reemwkxwtchqsjjmtjuh` (called **Project A** below)
+- `BRAIN-DRAIN-STAGING` / `gscuwaoyipuujkbvdefr` (called **Project B** below)
+
+The comparison used the Supabase `list_tables` catalog output for the `public` schema with verbose column metadata. It did not read application row contents, modify either project, apply migrations, or enable flags.
+
+## High-level difference
+
+| Catalog measure | Project A | Project B |
+|---|---:|---:|
+| Public tables | 52 | 73 |
+| Public Auth users | 2 | 0 |
+| Applied migration-ledger records | 37 | 83 |
+| Server feature flags | 27 (0 enabled) | 27 (0 enabled) |
+
+- 25 public tables appear only in Project B.
+- 4 public tables appear only in Project A.
+- 15 shared tables have column/type/default/check/comment differences.
+- The migration-ledger count difference is not a safe migration plan. It must not be treated as a queue to apply 46 migrations.
+
+## Tables present only in Project B
+
+`otp_requests`, `personality_results`, `user_tag_authority`, `user_cluster`, `post_velocity_hourly`, `covote_edge`, `ring_identity`, `post_flag_state`, `post_accuracy_label`, `user_cohort_fingerprint`, `daily_stake_budget`, `tsrg_jobs`, `topic_authority_grants`, `tiered_post_votes`, `personality_progress`, `weighted_vote_revisions`, `weighted_vote_operations`, `post_creation_receipts`, `mentorship_operations`, `onboarding_operations`, `user_blocks`, `post_moderation_state`, `tsrg_domain_evidence_events`, `tsrg_feed_snapshots`, and `tsrg_feed_snapshot_items`.
+
+## Tables present only in Project A
+
+`app_admins`, `reports`, `follows`, and `personality_tests`.
+
+## Shared-table incompatibilities requiring explicit migration design
+
+- **profiles:** Project A has `search_vector`, `is_expert`, and `expert_id`; Project B instead has `salt`, `phone_hash`, and `email_hash`.
+- **posts:** Project A has `updated_at`, `search_vector`, and `title`; Project B has `visibility` and `community_id`.
+- **comments:** Project A has `updated_at`, `source_links`, and `is_deleted`; Project B has `edited_at`, `deleted_at`, and `is_pinned`.
+- **reactions:** Project B adds `tier` and `reaction_tier_source`; the allowed `target_type` values differ. Project A allows post/comment/check-in/brain; Project B allows only post/comment.
+- **communities:** Project A has `is_private`; Project B has `privacy`, `category`, `language`, `location`, `allow_mature`, `cover_image`, `charter_mission`, `charter_scope`, and `is_active`. The `tags` check also differs.
+- **community_members:** Project A has the legacy role set owner/admin/moderator/member; Project B uses a contributor default and a separate `membership_status` column. Do not conflate Circle membership roles with the planned admin capability model.
+- **skills:** `reviewer_id` is UUID in Project A and text in Project B; Project B has an `embedding` column. `fts` generation, `author_id` constraints and `version` defaults differ.
+- **habits:** Project A has `fts`; Project B has several validation checks. Most importantly, `completion_log` is JSONB in Project A but text[] in Project B. This is a hard type incompatibility, not a cosmetic drift.
+- **user_follows:** Project A uses text `follower_id` and `followee_id`; Project B uses UUID `follower_id` and `following_id`. This affects identity and relationship semantics.
+- **brains:** Project A has `search_vector` and `tags` not present in Project B.
+- **brain_nodes:** Project A has `updated_at` not present in Project B.
+- **topics:** Project A has `search_vector` not present in Project B.
+- **onboarding** and **mentors:** Project B has a `revision` field not present in Project A.
+- **experts:** credential JSONB comment metadata differs; review the actual constraint/consumer contract before any normalization.
+
+## Required reconciliation sequence
+
+1. Freeze connected writes and keep all shared-content/TSRG/weighted-vote flags off.
+2. Export and checksum a primary-derived backup of database, Auth users/configuration, and Storage object bytes; restore into an isolated disposable project and verify row counts, object hashes, constraints, RLS, grants, and RPC behavior.
+3. Identify the authoritative project and the canonical schema from the current Arena branch and migration history. Do not infer authority from project labels or migration counts.
+4. Build a table-by-table, column-by-column migration map for the 25/4 table asymmetry and 15 shared-table differences. Explicitly design conversions for `habits.completion_log`, `skills.reviewer_id`, `user_follows`, `community_members`, `posts`, and `reactions`; preserve IDs, ownership, privacy, and audit history.
+5. Inventory every public RPC signature, function body fingerprint, SECURITY DEFINER/search_path setting, owner, execute grant, trigger, index, sequence, enum/domain, bucket, and Storage policy on both projects. The table-list comparison alone is not a complete schema diff.
+6. Reconcile migration-ledger entries to repository migration files by semantics and resulting catalog state. Do not replay historical migrations or bulk-apply missing timestamps.
+7. Apply the reviewed forward-only migration plan to an isolated clone first; test rollback/recovery, data preservation, concurrent writers, RLS, and signed-JWT two-account access.
+8. Only after acceptance, schedule the same reviewed migration on the intended staging/primary sequence with a verified backup and explicit release owner.
+
+## Explicitly prohibited while this gate is open
+
+- Do not bulk-apply migrations to either connected project.
+- Do not convert columns in place without a lossless backfill and compatibility window.
+- Do not delete or rename either project's identity, follow, community, or moderation data based on table names alone.
+- Do not enable any feature flag or expose a new RPC to browser roles.
+- Do not treat CI/PGlite success as proof of live PostgREST, Auth, Storage, or production data safety.
+
+## Acceptance evidence still missing
+
+- Complete catalog export including functions, grants, policies, triggers, indexes, types, and Storage.
+- Primary-derived isolated backup/restore covering database, Auth, and Storage bytes.
+- Approved canonical schema and deterministic migration mapping for every difference above.
+- Real signed-JWT/PostgREST two-account tests on an isolated restored environment.
+- Auth leaked-password protection enabled and rechecked by the project security advisor.
+- API host, Redis, CORS, and live feature-gate acceptance.
+
+**Release remains NOT PRODUCTION-READY.** This catalog comparison found material incompatibilities that must be resolved before production migration or feature activation.
+
+
+## Additional catalog and Storage differences
+
+A second read-only SQL catalog pass returned these counts:
+
+| Catalog measure | Project A | Project B |
+|---|---:|---:|
+| Public functions | 58 | 77 |
+| Public policies | 87 | 50 |
+| Public non-internal triggers | 27 | 17 |
+| Public indexes | 169 | 197 |
+| Public enum/domain types | 0 | 0 |
+| Storage policies | 0 | 4 |
+
+Both projects expose the same two bucket definitions in the catalog: public `profile-media` (2 MiB, JPEG/PNG/WebP) and private `stories-media` (10 MiB, JPEG/PNG/WebP/GIF/MP4/WebM/PDF). However, Project A returned no Storage policies, while Project B returned four `authenticated` profile-media object policies (SELECT/INSERT/UPDATE/DELETE). The private Stories bucket has no listed client Storage policy in either project. This is not proof of an access defect by itself: the API may mediate writes through service-role credentials. The API implementation and live signed-JWT upload/download/delete paths must be verified before changing policy. Do not add broad `storage.objects` policies.
+
+The counts are inventory signals, not quality scores. Policy count alone does not establish safer authorization; compare each policy expression, target roles, grants, function owner, and the API's service-role boundary. Function count alone does not establish RPC parity; compare exact identity arguments, return types, function body hashes, `SECURITY DEFINER`, fixed `search_path`, ownership and execute ACLs. Trigger/index count differences must be mapped to their owning table and migration intent before any DDL.

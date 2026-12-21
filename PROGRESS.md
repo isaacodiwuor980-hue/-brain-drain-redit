@@ -347,9 +347,20 @@ This addendum supersedes older connected-service counts above where they conflic
 - [x] Add proposal-only supabase/proposals/0032_brain_collaboration_fk_indexes_v1.sql and a PGlite replay test for all 24 current staging FK-index findings, including post_moderation_state.decided_by and tsrg_domain_evidence_events.verified_by. No connected migration was applied.
 - [x] Add Circle governance request-ID validation and forwarding, client retry-key reuse/rotation, HTTP/client tests, and a correction ensuring the admin roster GET does not carry a write idempotency header.
 - [x] Exact-head CI run 50808070371 on commit 06c4e80 passed all six jobs: quality, browser E2E, Docker runtime, PostgreSQL TSRG concurrency, PostgreSQL binary comment-vote concurrency and encrypted disposable backup/restore.
-- [ ] Re-run exact-head CI after the current 24-index proposal expansion; this newer head must pass before PR #141 is treated as validated.
+- [x] Updated exact-head CI on commit `f4776dbea979699fce27d15668ecf14bb58abe4a` passed both push run `50816912445` and pull-request run `50816923771`; all six pull-request jobs passed.
 - [ ] Perform a primary-derived backup/isolated restore, including Auth and Storage object bytes, then reconcile the migration ledgers. The connected primary and staging projects are currently active; no restore rehearsal has been completed.
 - [ ] Enable leaked-password protection in Supabase Auth settings and re-run the security advisor. The connected Supabase tools have no supported Auth-config setter.
 - [ ] Complete signed-JWT/PostgREST two-account acceptance, API/Redis hosting verification, and the remaining live TSRG/Stories/Circle/Brain collaboration acceptance. No feature gates or deployment settings were changed.
 
 **Release decision remains NOT PRODUCTION-READY.** The fresh read-only checks do not override the hard source gates, unresolved schema/migration reconciliation, Auth and recovery acceptance requirements, or deployment deferral.
+
+
+## 21 December 2026 — connected schema and CI follow-up
+
+- [x] Updated Circle governance PR #141 exact-head CI passed on `f4776dbea979699fce27d15668ecf14bb58abe4a`: push run `50816912445` and pull-request run `50816923771`; both completed successfully, including the six-job pull-request workflow.
+- [x] Updated Arena README to record the successful PR #141 exact-head CI. Arena documentation commit `8bf83aa8aa1fa120c6d427a398ee04cacf517dff` is awaiting its own push workflow.
+- [x] Read-only verbose catalog comparison found Project A has 52 public tables and Project B has 73; 25 tables are only in B, 4 only in A, and 15 shared tables have column/type/default/check/comment differences. Detailed inventory and migration-safe sequence are in `docs/SCHEMA_RECONCILIATION_2026-12-21.md`.
+- [x] Record material incompatible contracts: `habits.completion_log` is JSONB in A and text[] in B; `skills.reviewer_id` is UUID in A and text in B; `user_follows` uses different ID types and column names; `community_members` role models and `posts`/`reactions` visibility/target contracts differ.
+- [ ] Complete catalog-level comparison of all RPCs, function definitions/owners/search_path/execute grants, RLS policies, triggers, indexes, enums/domains, and Storage policies. Table metadata alone is not complete schema acceptance.
+- [ ] Resolve PR #121's stale integration base: GitHub reports it dirty/non-mergeable, with 3 commits ahead and 70 behind Arena, across 118 changed files. Do not force-merge or force-update its branch; port/rebase only after conflict-aware source review and exact-head CI.
+- [ ] Keep PR #141 draft until primary/staging schema reconciliation, Auth security, primary-derived database/Auth/Storage restore, and signed-JWT two-account acceptance are complete.
