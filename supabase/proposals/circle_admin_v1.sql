@@ -1,4 +1,4 @@
--- HISTORICAL PROPOSAL — PARTIALLY SUPERSEDED. Do not apply this file to any project.
+-- PROPOSAL ONLY — HISTORICAL AND PARTIALLY SUPERSEDED. Do not apply this file to any project.
 -- The settings RPC (update_community_admin_v1) is now implemented by
 -- supabase/migrations/20261221140000_circle_settings_rpc_v1.sql and extended
 -- for Owner/Co-Owner authorization by 20261221150000_circle_admin_governance_v1.sql.
