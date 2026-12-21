@@ -661,7 +661,17 @@ router.get("/communities/:id/admins", requireSharedCircles, requireAuth, require
       }];
     });
     res.setHeader("Cache-Control", "no-store");
-    res.json({ admins, source: "supabase" });
+    const viewer = rows.find((row) => row.user_id === req.mappedUserId);
+    res.json({
+      admins,
+      viewerRole: viewer?.admin_role ?? null,
+      viewerCapabilities: viewer ? {
+        membershipApproval: viewer.membership_approval,
+        roleAssignment: viewer.role_assignment,
+        contentModeration: viewer.content_moderation,
+      } : null,
+      source: "supabase",
+    });
   } catch (error) {
     if (databaseErrorCode(error) === "42501") {
       res.status(403).json({ error: "Circle administration access required" });
