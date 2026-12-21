@@ -379,9 +379,11 @@ BEGIN
     WHERE assignment.community_id = p_community_id
       AND assignment.user_id = p_actor_id AND assignment.revoked_at IS NULL
   ) AND NOT EXISTS (
-    SELECT 1 FROM public.community_members
-    WHERE community_id = p_community_id AND user_id = p_actor_id
-      AND membership_status = 'active' AND role = 'steward'
+    SELECT 1 FROM public.community_members AS steward_membership
+    WHERE steward_membership.community_id = p_community_id
+      AND steward_membership.user_id = p_actor_id
+      AND steward_membership.membership_status = 'active'
+      AND steward_membership.role = 'steward'
   ) THEN
     RAISE EXCEPTION 'Circle admin access required' USING ERRCODE = '42501';
   END IF;
