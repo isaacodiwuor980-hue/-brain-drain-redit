@@ -332,3 +332,22 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [ ] Complete Circle-scoped moderation/reporting, enforcement, alerts, scheduled posts, audit and insights.
 - [ ] Complete settings/media/rules, Guides/Units/files/pins, in-Circle search, topic chat, welcome/vetting, badges, marketplace and event registration.
 - [ ] Run full regression, two-account security, staging migration/backup/restore and release acceptance. All shared Circle gates remain default-off; no connected database migration, feature activation or deployment has been performed.
+
+
+## 21 December 2026 — fresh connected-service and branch re-check
+
+This addendum supersedes older connected-service counts above where they conflict with the fresh read-only checks in this session.
+
+- [x] Verify the GitHub repository default branch directly: it is main. Older notes that say the default branch is arena/7af7488e-brain-drain-redit are stale. The current Circle work still targets the explicitly selected arena/10f21561-brain-drain-redit branch through PR #141; it does not retarget or merge the divergent Arena history into main.
+- [x] Re-check connected Supabase project status. Primary orhjbfrwyasdshddfnsj is INACTIVE (paused); no primary catalog, migration ledger, Auth or Storage acceptance is possible until it is resumed. Staging reemwkxwtchqsjjmtjuh is ACTIVE_HEALTHY on PostgreSQL 17.12.
+- [x] Query the staging migration ledger directly: 37 records, from 20261105081821 through 20261215143459. The repository currently contains 90 SQL files under supabase/migrations; these include historical/legacy and source-only migrations, and several staging records have different timestamps from same-purpose repository migrations. Do not infer that 53 migrations should be bulk-applied. Reconcile by object definitions, function fingerprints, grants, data prerequisites and migration semantics.
+- [x] Query staging server_feature_flags: 27 records, zero enabled. No feature flag was changed.
+- [x] Re-run staging advisors: security has 17 INFO rls_enabled_no_policy findings and one WARN for disabled leaked-password protection; performance has 22 unindexed foreign keys and 100 unused-index INFO notices; health has no findings. The 17 no-policy tables have no direct anon or authenticated table grants in the read-only grant query. Do not add blanket policies or drop unused indexes based on test-only traffic.
+- [x] Add proposal-only supabase/proposals/0032_brain_collaboration_fk_indexes_v1.sql and a PGlite replay test for the 22 staging-observed missing FK indexes. No connected migration was applied.
+- [x] Add Circle governance request-ID validation and forwarding, client retry-key reuse/rotation, HTTP/client tests, and a correction ensuring the admin roster GET does not carry a write idempotency header.
+- [ ] Re-run full exact-head CI after the latest request-ID and proposal changes; a prior run exposed a TypeScript failure caused by temporarily removing the node:crypto import still required by the Circle creation RPC. The import has been restored; the corrected exact-head run must pass before this PR can be treated as validated.
+- [ ] Resume primary Supabase only after the owner confirms the potential usage cost; then perform primary-derived backup/isolated restore, including Auth and Storage object bytes, and reconcile the migration ledgers.
+- [ ] Enable leaked-password protection in Supabase Auth settings and re-run the security advisor. The connected Supabase tools have no supported Auth-config setter.
+- [ ] Complete signed-JWT/PostgREST two-account acceptance, API/Redis hosting verification, and the remaining live TSRG/Stories/Circle/Brain collaboration acceptance. No feature gates or deployment settings were changed.
+
+**Release decision remains NOT PRODUCTION-READY.** The fresh read-only checks do not override the hard source gates, migration freeze, primary inactivity or deployment deferral.
