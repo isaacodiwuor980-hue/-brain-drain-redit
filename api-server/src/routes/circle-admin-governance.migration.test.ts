@@ -37,7 +37,11 @@ beforeAll(async () => {
     CREATE TABLE public.communities (
       id text PRIMARY KEY,
       name text NOT NULL,
-      is_active boolean NOT NULL DEFAULT true
+      description text NOT NULL DEFAULT '',
+      tags text[] NOT NULL DEFAULT '{}'::text[],
+      privacy text NOT NULL DEFAULT 'public',
+      is_active boolean NOT NULL DEFAULT true,
+      created_at timestamptz NOT NULL DEFAULT now()
     );
     CREATE TABLE public.community_members (
       community_id text NOT NULL REFERENCES public.communities(id) ON DELETE CASCADE,
@@ -62,6 +66,7 @@ beforeAll(async () => {
       ('circle-a','00000000-0000-4000-8000-000000000005','contributor','pending'),
       ('circle-a','00000000-0000-4000-8000-000000000006','contributor','active');
   `);
+  await db.exec(await readFile("supabase/migrations/20261221140000_circle_settings_rpc_v1.sql", "utf8"));
   await db.exec(await readFile("supabase/migrations/20261221150000_circle_admin_governance_v1.sql", "utf8"));
 }, 30_000);
 
@@ -110,6 +115,53 @@ describe("separate Circle administration governance migration", () => {
     );
     const allowed = await assign(steward, admin, "admin", false, [true, false, true], request(8));
     expect(allowed.rows[0].changed).toBe(true);
+  });
+
+  it("lets an Admin with role-assignment capability manage only Moderators", async () => {
+    await db.query("SELECT public.bootstrap_community_owner_v1($1,$2,$3)", ["circle-a", steward, request(40)]);
+    await db.query(
+      "INSERT INTO public.community_admin_qualifications(community_id,user_id,badge_key,evidence_ref) VALUES ('circle-a',$1,'top_poster','verified-badge-receipt')",
+      [admin],
+    );
+    await assign(steward, admin, "admin", false, [true, true, true], request(41));
+
+    const moderatorResult = await assign(admin, outsider, "moderator", false, [false, false, true], request(42));
+    expect(moderatorResult.rows[0].changed).toBe(true);
+
+    const adminPromotion = await assign(admin, coOwner, "admin", false, [true, false, true], request(43));
+    expect(adminPromotion.rows[0].changed).toBe(false);
+  });
+
+  it("applies the membership-approval capability to the existing join-request flow", async () => {
+    await db.query("SELECT public.bootstrap_community_owner_v1($1,$2,$3)", ["circle-a", steward, request(44)]);
+    await db.query(
+      "INSERT INTO public.community_admin_qualifications(community_id,user_id,badge_key,evidence_ref) VALUES ('circle-a',$1,'top_poster','approval-badge-receipt')",
+      [admin],
+    );
+    await assign(steward, admin, "admin", false, [true, false, true], request(45));
+
+    const approved = await db.query<{ changed: boolean }>(
+      "SELECT public.approve_community_member_v1($1,$2,$3) AS changed",
+      ["circle-a", admin, pending],
+    );
+    expect(approved.rows[0].changed).toBe(true);
+  });
+
+  it("allows Owner and Co-Owner to use existing Circle settings and charter RPCs", async () => {
+    await db.query("SELECT public.bootstrap_community_owner_v1($1,$2,$3)", ["circle-a", steward, request(46)]);
+    await assign(steward, coOwner, "co_owner", false, [true, true, true], request(47));
+
+    const settings = await db.query<{ changed: boolean }>(
+      "SELECT public.update_community_admin_v1($1,$2,$3,NULL,NULL,NULL) AS changed",
+      ["circle-a", coOwner, "Updated by Co-Owner"],
+    );
+    expect(settings.rows[0].changed).toBe(true);
+
+    const charter = await db.query<{ changed: boolean }>(
+      "SELECT public.update_community_charter_v1($1,$2,$3,$4) AS changed",
+      ["circle-a", coOwner, "Mission", "Scope"],
+    );
+    expect(charter.rows[0].changed).toBe(true);
   });
 
   it("prevents Co-Owner from appointing or revoking a Co-Owner and protects Owner", async () => {
