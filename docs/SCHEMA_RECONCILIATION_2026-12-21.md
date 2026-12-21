@@ -77,3 +77,21 @@ The comparison used the Supabase `list_tables` catalog output for the `public` s
 - API host, Redis, CORS, and live feature-gate acceptance.
 
 **Release remains NOT PRODUCTION-READY.** This catalog comparison found material incompatibilities that must be resolved before production migration or feature activation.
+
+
+## Additional catalog and Storage differences
+
+A second read-only SQL catalog pass returned these counts:
+
+| Catalog measure | Project A | Project B |
+|---|---:|---:|
+| Public functions | 58 | 77 |
+| Public policies | 87 | 50 |
+| Public non-internal triggers | 27 | 17 |
+| Public indexes | 169 | 197 |
+| Public enum/domain types | 0 | 0 |
+| Storage policies | 0 | 4 |
+
+Both projects expose the same two bucket definitions in the catalog: public `profile-media` (2 MiB, JPEG/PNG/WebP) and private `stories-media` (10 MiB, JPEG/PNG/WebP/GIF/MP4/WebM/PDF). However, Project A returned no Storage policies, while Project B returned four `authenticated` profile-media object policies (SELECT/INSERT/UPDATE/DELETE). The private Stories bucket has no listed client Storage policy in either project. This is not proof of an access defect by itself: the API may mediate writes through service-role credentials. The API implementation and live signed-JWT upload/download/delete paths must be verified before changing policy. Do not add broad `storage.objects` policies.
+
+The counts are inventory signals, not quality scores. Policy count alone does not establish safer authorization; compare each policy expression, target roles, grants, function owner, and the API's service-role boundary. Function count alone does not establish RPC parity; compare exact identity arguments, return types, function body hashes, `SECURITY DEFINER`, fixed `search_path`, ownership and execute ACLs. Trigger/index count differences must be mapped to their owning table and migration intent before any DDL.
