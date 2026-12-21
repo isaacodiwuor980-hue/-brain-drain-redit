@@ -54,7 +54,7 @@ export const CURATED_CIRCLE_TAGS = [
 ] as const;
 
 export type CircleAdminTabId =
-  "info" | "dashboard" | "members" | "settings" | "tags" | "badges" | "features";
+  "info" | "dashboard" | "members" | "settings" | "tags" | "governance" | "badges" | "features";
 
 export interface CircleAdminTab {
   id: CircleAdminTabId;
@@ -157,9 +157,11 @@ export function canManageCircle(role: RoomRole | null): boolean {
 export function circleAdminTabs({
   role,
   isShared,
+  hasAdminAccess = false,
 }: {
   role: RoomRole | null;
   isShared: boolean;
+  hasAdminAccess?: boolean;
 }): CircleAdminTab[] {
   const manager = canManageCircle(role);
   const steward = role === "steward";
@@ -208,6 +210,14 @@ export function circleAdminTabs({
       lockedReason: isShared
         ? undefined
         : "Member names can't be listed on this device. Shared Circles are disabled in this build.",
+    });
+  }
+
+  if (isShared && (steward || hasAdminAccess)) {
+    tabs.push({
+      id: "governance",
+      label: "Administration",
+      description: "Separate Owner, Co-Owner, Admin and Moderator assignments and permissions.",
     });
   }
 
