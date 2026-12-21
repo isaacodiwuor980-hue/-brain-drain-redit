@@ -999,7 +999,13 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                         </div>
                         <div className="space-y-1.5">
                           <Label htmlFor="circle-admin-role">Role</Label>
-                          <select id="circle-admin-role" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={adminRoleDraft} onChange={(event) => setAdminRoleDraft(event.target.value as Exclude<SharedCircleAdminRole, "owner">)}>
+                          <select id="circle-admin-role" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={adminRoleDraft} onChange={(event) => {
+                            const nextRole = event.target.value as Exclude<SharedCircleAdminRole, "owner">;
+                            setAdminRoleDraft(nextRole);
+                            if (nextRole === "moderator") {
+                              setAdminCapabilitiesDraft((value) => ({ ...value, roleAssignment: false }));
+                            }
+                          }}>
                             <option value="co_owner" disabled={adminRoster.viewerRole !== "owner"}>Co-Owner</option>
                             <option value="admin" disabled={adminRoster.viewerRole === "admin"}>Admin (verified Top Poster required)</option>
                             <option value="moderator">Moderator</option>
@@ -1012,7 +1018,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                             Membership approval
                           </label>
                           <label className="flex items-center gap-2 text-sm">
-                            <input type="checkbox" checked={adminCapabilitiesDraft.roleAssignment} onChange={(event) => setAdminCapabilitiesDraft((value) => ({ ...value, roleAssignment: event.target.checked }))} />
+                            <input type="checkbox" checked={adminCapabilitiesDraft.roleAssignment} disabled={adminRoleDraft === "moderator"} onChange={(event) => setAdminCapabilitiesDraft((value) => ({ ...value, roleAssignment: event.target.checked }))} />
                             Role assignment
                           </label>
                           <label className="flex items-center gap-2 text-sm">
