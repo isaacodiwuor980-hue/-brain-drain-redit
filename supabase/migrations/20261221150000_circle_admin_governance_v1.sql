@@ -162,7 +162,7 @@ BEGIN
      OR p_actor_id IS NULL OR p_target_user_id IS NULL OR p_request_id IS NULL
      OR p_actor_id = p_target_user_id
      OR p_revoke IS NULL
-     OR (p_revoke IS FALSE AND p_admin_role NOT IN ('co_owner','admin','moderator'))
+     OR (p_revoke IS FALSE AND (p_admin_role IS NULL OR p_admin_role NOT IN ('co_owner','admin','moderator')))
      OR (p_revoke IS TRUE AND p_admin_role IS NOT NULL)
      OR p_membership_approval IS NULL OR p_role_assignment IS NULL
      OR p_content_moderation IS NULL THEN
@@ -183,6 +183,14 @@ BEGIN
   FOR UPDATE;
 
   IF v_actor_role IS NULL OR v_actor_role NOT IN ('owner','co_owner') THEN
+    RETURN false;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.community_members
+    WHERE community_id = p_community_id
+      AND user_id = p_actor_id
+      AND membership_status = 'active'
+  ) THEN
     RETURN false;
   END IF;
   IF v_actor_role = 'co_owner' AND v_actor_can_assign IS NOT TRUE THEN
@@ -305,10 +313,15 @@ BEGIN
   END IF;
 
   IF NOT EXISTS (
-    SELECT 1 FROM public.community_admin_assignments
-    WHERE community_id = p_community_id
-      AND user_id = p_actor_id
-      AND revoked_at IS NULL
+    SELECT 1
+    FROM public.community_admin_assignments AS assignment
+    JOIN public.community_members AS membership
+      ON membership.community_id = assignment.community_id
+     AND membership.user_id = assignment.user_id
+     AND membership.membership_status = 'active'
+    WHERE assignment.community_id = p_community_id
+      AND assignment.user_id = p_actor_id
+      AND assignment.revoked_at IS NULL
   ) THEN
     RAISE EXCEPTION 'Circle admin access required' USING ERRCODE = '42501';
   END IF;
