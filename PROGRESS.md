@@ -345,3 +345,14 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [ ] Resolve PR #121's stale integration base: GitHub reports it dirty/non-mergeable, with 3 commits ahead and 70 behind Arena, across 118 changed files. Do not force-merge or force-update its branch; port/rebase only after conflict-aware source review and exact-head CI.
 - [x] Compare PR #121's 118 changed paths with the 74 Arena commits since its base: 17 paths overlap, including Circle admin, post rendering/composer, AppShell, profile/settings and feature-smoke files. It requires deliberate conflict-aware porting; do not overwrite current Arena implementations.
 - [ ] Keep PR #141 draft until primary/staging schema reconciliation, Auth security, primary-derived database/Auth/Storage restore, and signed-JWT two-account acceptance are complete.
+
+
+## 21 December 2026 — RPC and policy contract comparison
+
+- [x] Compare focused Circle/TSRG/Stories/weighted-vote RPC signatures across both connected projects: 13 matching-name functions in Project A and 22 in Project B; 2 Project-A-only functions, 11 Project-B-only functions, and 3 shared signatures with body-hash differences. Two shared functions also have differing configured search paths.
+- [x] Verify the proposed Circle Owner/admin governance RPCs are absent from both connected projects; the source migration remains unapplied. Project B alone has `approve_community_member_v1`, SECURITY DEFINER with service_role execute and an `auth`-inclusive search path; Project A has no matching RPC.
+- [x] Compare focused RLS policies on communities, community_members, posts, comments, stories, story_views, reactions and profiles: Project A has 14 and Project B has 8. Project B's `users can join communities` policy checks only the authenticated user's own ID and does not check Circle privacy or eligibility; keep direct browser grants closed.
+- [x] Record function, RLS, Storage and live Circle RPC findings in `docs/SCHEMA_RECONCILIATION_2026-12-21.md`. No connected database or Storage policy was modified.
+- [ ] Finish full RPC/function-body/ACL and policy-expression inventory across all public objects; the focused subset is not a complete catalog diff.
+- [ ] Complete the verified Top Poster qualification pipeline and Circle moderation/report queues, scheduled publication, media/files, events, activity history and the other unimplemented Facebook Groups parity surfaces.
+- [ ] Exact-head CI for the Circle governance idempotency edge-case fixes is running on PR branch head `40308f46c6416a520f80735d5ed9609486bb70df` (push `50824656110`, pull request `50824641175`). Do not treat prior green runs as validation of this newer head.
