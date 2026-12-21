@@ -17,7 +17,9 @@ import {
   joinSharedCommunity, leaveSharedCommunity, listSharedCommunities, listSharedCommunityMembers,
   updateSharedCommunitySettings,
   setSharedCommunityRole, transferSharedCommunityStewardship, updateSharedCommunityCharter,
-  type SharedCircleMember,
+  listSharedCommunityAdmins, bootstrapSharedCommunityOwner, assignSharedCommunityAdmin,
+  revokeSharedCommunityAdmin, transferSharedCommunityOwner,
+  type SharedCircleAdminAssignment, type SharedCircleAdminInput, type SharedCircleMember,
 } from "@/lib/api/communities";
 
 const STORE = "communities";
@@ -45,6 +47,32 @@ export function useCommunities() {
     if (!sharedMode) throw new Error("Circle member directory is temporarily unavailable.");
     return listSharedCommunityMembers(communityId, await authToken());
   }, [sharedMode, authToken]);
+
+  const fetchAdmins = useCallback(async (communityId: string): Promise<SharedCircleAdminAssignment[]> => {
+    if (!sharedMode) throw new Error("Circle administration is temporarily unavailable.");
+    return listSharedCommunityAdmins(communityId, await authToken());
+  }, [sharedMode, authToken]);
+
+  const bootstrapOwner = useCallback(async (communityId: string): Promise<void> => {
+    if (!sharedMode) throw new Error("Circle administration is temporarily unavailable.");
+    await bootstrapSharedCommunityOwner(communityId, await authToken());
+  }, [sharedMode, authToken]);
+
+  const assignAdmin = useCallback(async (communityId: string, input: SharedCircleAdminInput): Promise<void> => {
+    if (!sharedMode) throw new Error("Circle administration is temporarily unavailable.");
+    await assignSharedCommunityAdmin(communityId, input, await authToken());
+  }, [sharedMode, authToken]);
+
+  const revokeAdmin = useCallback(async (communityId: string, memberUsername: string): Promise<void> => {
+    if (!sharedMode) throw new Error("Circle administration is temporarily unavailable.");
+    await revokeSharedCommunityAdmin(communityId, memberUsername, await authToken());
+  }, [sharedMode, authToken]);
+
+  const transferOwner = useCallback(async (communityId: string, memberUsername: string): Promise<void> => {
+    if (!sharedMode) throw new Error("Circle administration is temporarily unavailable.");
+    await transferSharedCommunityOwner(communityId, memberUsername, await authToken());
+  }, [sharedMode, authToken]);
+
 
   async function loadLocal(): Promise<Community[]> {
     if (!ownerId) return [];
@@ -311,6 +339,11 @@ export function useCommunities() {
     isLoading,
     error,
     fetchMembers,
+    fetchAdmins,
+    bootstrapOwner,
+    assignAdmin,
+    revokeAdmin,
+    transferOwner,
     isShared: sharedMode,
     addCommunity,
     joinCommunity,
