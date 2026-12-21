@@ -121,3 +121,10 @@ A read-only comparison of public function signatures matching Circle/community, 
 These differences mean the two projects do not expose the same Circle/TSRG RPC contract. Do not assume that a frontend/API RPC call verified against one project exists or behaves identically on the other. Compare full definitions, ownership, execute grants, and explicit schema qualification. In particular, remove unnecessary schemas from SECURITY DEFINER search paths only through reviewed function replacements and regression tests; this report does not declare the current functions exploitable.
 
 The focused RLS comparison for eight key tables found 14 policies in Project A and 8 in Project B. Project B's `community_members` INSERT policy `users can join communities` checks only `auth.uid() = user_id`, unlike Project A's policy that also checks public Circle status or admin authority. Project B's self-service policies target `public` in several cases; Project A uses `authenticated`. The independent grant query found no direct `anon` or `authenticated` table grants in either project at the time of inspection. Keep those grants closed until policy expressions are corrected and real two-account acceptance passes.
+
+
+## Current live Circle governance RPC presence
+
+A narrower exact-name catalog query found no `bootstrap_community_owner_v1`, `set_community_admin_assignment_v1`, `transfer_community_owner_v1`, `list_community_admin_assignments_v1`, or `update_community_admin_v1` function in either connected project. The proposed `20261221150000_circle_admin_governance_v1.sql` migration therefore remains unapplied to both projects, as intended.
+
+Project B alone has `approve_community_member_v1(p_community_id text, p_actor_id uuid, p_member_id uuid)`; it is SECURITY DEFINER, owned by `postgres`, and its observed execute ACL is `postgres` plus `service_role`. Its configured search path includes `auth`. Project A has no matching approval RPC. The source API must not assume the same RPC contract is live in both projects until migration reconciliation and acceptance are complete.
