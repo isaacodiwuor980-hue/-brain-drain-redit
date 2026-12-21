@@ -356,6 +356,14 @@ BEGIN
     WHERE assignment.community_id = p_community_id
       AND assignment.user_id = p_actor_id
       AND assignment.revoked_at IS NULL
+  ) AND NOT EXISTS (
+    -- The current active steward can inspect the separate admin roster while
+    -- bootstrapping the first Owner, but cannot assign or revoke admin roles.
+    SELECT 1 FROM public.community_members
+    WHERE community_id = p_community_id
+      AND user_id = p_actor_id
+      AND membership_status = 'active'
+      AND role = 'steward'
   ) THEN
     RAISE EXCEPTION 'Circle admin access required' USING ERRCODE = '42501';
   END IF;
