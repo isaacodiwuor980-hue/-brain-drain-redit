@@ -40,6 +40,8 @@ beforeAll(async () => {
       description text NOT NULL DEFAULT '',
       tags text[] NOT NULL DEFAULT '{}'::text[],
       privacy text NOT NULL DEFAULT 'public',
+      charter_mission text,
+      charter_scope text,
       is_active boolean NOT NULL DEFAULT true,
       created_at timestamptz NOT NULL DEFAULT now()
     );
