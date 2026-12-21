@@ -319,3 +319,16 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [x] Correct the current P0 and production-readiness roadmap statements to distinguish Supabase-only runtime from older identity snapshots.
 - [x] Extend the Supabase-only provider boundary test to check active API/client fixtures for reintroduced legacy provider labels.
 - [ ] Preserve old migration files and dated audit snapshots; retirement of historical identity tables/functions still requires catalog, external-writer and backup/restore review.
+
+
+## Circle administration platform — execution started (2026-12-21)
+
+- [x] Record the complete implementation sequence, architecture invariants, requirement-to-system map, security model and definition of done in `docs/CIRCLE_ADMIN_PLATFORM_EXECUTION_PLAN.md`.
+- [x] Keep `arena/10f21561-brain-drain-redit` as the implementation source of truth; extend the existing Circle page/admin workspace/hooks/API/migrations rather than building a replacement.
+- [x] Add `supabase/migrations/20261221140000_circle_settings_rpc_v1.sql` for the existing `PATCH /api/communities/:id/settings` RPC. The migration adds the missing `communities.updated_at` prerequisite, validates the existing curated two-tag taxonomy, serializes settings writes and rechecks active-steward authorization in the database.
+- [x] Add `api-server/src/routes/circle-settings.migration.test.ts` using disposable PGlite to test the migration's intended allow/deny cases and function grants.
+- [ ] Execute the new PGlite migration test and full CI on the exact Arena head. GitHub returned no push workflow run for the new commits; source has not been locally executed in this session.
+- [ ] Complete the separate four-tier admin role schema, capability RPCs, verified badge eligibility, API integration and UI wiring.
+- [ ] Complete Circle-scoped moderation/reporting, enforcement, alerts, scheduled posts, audit and insights.
+- [ ] Complete settings/media/rules, Guides/Units/files/pins, in-Circle search, topic chat, welcome/vetting, badges, marketplace and event registration.
+- [ ] Run full regression, two-account security, staging migration/backup/restore and release acceptance. All shared Circle gates remain default-off; no connected database migration, feature activation or deployment has been performed.
