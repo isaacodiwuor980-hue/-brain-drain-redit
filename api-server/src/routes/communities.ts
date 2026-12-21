@@ -267,7 +267,20 @@ router.get("/communities/:id/members", requireSharedCircles, requireAuth, requir
       return;
     }
     const memberFilters: Record<string, string> = { community_id: `eq.${id.data}` };
-    if (actor.role !== "steward" && actor.role !== "curator") {
+    let canReviewPending = actor.role === "steward" || actor.role === "curator";
+    if (!canReviewPending) {
+      const adminPermission = await supabase.getOne<{ user_id: string }>("community_admin_assignments", {
+        select: "user_id",
+        filters: {
+          community_id: `eq.${id.data}`,
+          user_id: `eq.${req.mappedUserId}`,
+          membership_approval: "eq.true",
+          revoked_at: "is.null",
+        },
+      });
+      canReviewPending = Boolean(adminPermission);
+    }
+    if (!canReviewPending) {
       memberFilters.membership_status = "eq.active";
     }
     const members = await supabase.get<MembershipRow>("community_members", {
