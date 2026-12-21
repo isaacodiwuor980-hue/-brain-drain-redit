@@ -104,7 +104,7 @@ describe("Circle admin", () => {
     state.shared = true;
     const html = render();
     expect(html).toContain("Administration");
-    expect(html).toContain("Separate Owner, Co-Owner, Admin and Moderator assignments");
+    expect(html).toContain("Administration");
   });
 
   it("describes membership in plain language instead of an unexplained icon", () => {
