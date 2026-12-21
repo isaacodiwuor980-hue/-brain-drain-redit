@@ -164,6 +164,32 @@ describe("separate Circle administration governance migration", () => {
     expect(audit.rows[0]).toEqual({ action: "role_revoked", admin_role: "moderator" });
   });
 
+  it("transfers Owner atomically without changing Circle stewardship", async () => {
+    await db.query(
+      "SELECT public.bootstrap_community_owner_v1($1,$2,$3)",
+      ["circle-a", steward, request(30)],
+    );
+    await assign(steward, coOwner, "co_owner", false, [true, true, true], request(31));
+
+    const transferred = await db.query<{ changed: boolean }>(
+      "SELECT public.transfer_community_owner_v1($1,$2,$3,$4) AS changed",
+      ["circle-a", steward, coOwner, request(32)],
+    );
+    expect(transferred.rows[0].changed).toBe(true);
+
+    const roles = await db.query<{ user_id: string; admin_role: string; revoked_at: string | null }>(
+      "SELECT user_id,admin_role,revoked_at FROM public.community_admin_assignments WHERE community_id='circle-a' ORDER BY assigned_at",
+    );
+    expect(roles.rows.find(row => row.user_id === steward)?.revoked_at).toBeTruthy();
+    expect(roles.find(row => row.user_id === coOwner)?.admin_role).toBe("owner");
+
+    const membership = await db.query<{ role: string }>(
+      "SELECT role FROM public.community_members WHERE community_id='circle-a' AND user_id=$1",
+      [steward],
+    );
+    expect(membership.rows[0].role).toBe("steward");
+  });
+
   it("keeps governance tables and RPCs inaccessible to browser roles", async () => {
     const grants = await db.query<{ anon: boolean; authenticated: boolean; service: boolean }>(`
       SELECT
