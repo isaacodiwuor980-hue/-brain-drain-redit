@@ -11,6 +11,8 @@ import {
   approveSharedCommunityMember, createSharedCommunity, isSharedCommunitiesFeatureDisabled,
   joinSharedCommunity, leaveSharedCommunity, listSharedCommunities, setSharedCommunityRole,
   transferSharedCommunityStewardship, updateSharedCommunityCharter,
+  listSharedCommunityAdmins, bootstrapSharedCommunityOwner, assignSharedCommunityAdmin,
+  revokeSharedCommunityAdmin, transferSharedCommunityOwner,
 } from "./communities";
 afterEach(() => vi.clearAllMocks());
 const circle = {
@@ -43,6 +45,40 @@ describe("shared Communities API client", () => {
       .mockResolvedValueOnce({ communityId: "circle-1", left: true });
     await expect(joinSharedCommunity("circle-1", "supabase-token")).resolves.toBe("pending");
     await expect(leaveSharedCommunity("circle-1", "supabase-token")).resolves.toBe(true);
+  });
+  it("uses write idempotency keys only for Circle governance mutations", async () => {
+    const requestId = "00000000-0000-4000-8000-000000000123";
+    mock.get.mockResolvedValue({
+      source: "supabase", admins: [], viewerRole: null, viewerCapabilities: null,
+    });
+    await listSharedCommunityAdmins("circle-1", "supabase-token");
+    expect(mock.get).toHaveBeenCalledWith(
+      "/api/communities/circle-1/admins",
+      expect.objectContaining({ headers: { Authorization: "Bearer supabase-token" } }),
+    );
+    mock.post.mockResolvedValueOnce({ bootstrapped: true, role: "owner" })
+      .mockResolvedValueOnce({ assigned: true, role: "admin" })
+      .mockResolvedValueOnce({ transferred: true });
+    mock.request.mockResolvedValueOnce({ revoked: true });
+    await bootstrapSharedCommunityOwner("circle-1", "supabase-token", requestId);
+    await assignSharedCommunityAdmin("circle-1", {
+      memberUsername: "member_one", role: "admin",
+      capabilities: { membershipApproval: false, roleAssignment: false, contentModeration: true },
+    }, "supabase-token", requestId);
+    await revokeSharedCommunityAdmin("circle-1", "member_one", "supabase-token", requestId);
+    await transferSharedCommunityOwner("circle-1", "member_two", "supabase-token", requestId);
+    const headers = [
+      mock.post.mock.calls[0][2].headers,
+      mock.post.mock.calls[1][2].headers,
+      mock.request.mock.calls[0][1].headers,
+      mock.post.mock.calls[2][2].headers,
+    ];
+    for (const value of headers) expect(value["Idempotency-Key"]).toBe(requestId);
+  });
+  it("rejects a malformed caller-supplied governance request ID", async () => {
+    await expect(bootstrapSharedCommunityOwner("circle-1", "supabase-token", "bad-id"))
+      .rejects.toThrow("Circle governance request ID must be a UUID");
+    expect(mock.post).not.toHaveBeenCalled();
   });
   it("uses authenticated admin endpoints for membership and charter changes", async () => {
     mock.post.mockResolvedValue({ approved: true });
