@@ -45,6 +45,17 @@ beforeAll(async () => {
   await db.exec(await readFile("supabase/migrations/20261221140000_circle_settings_rpc_v1.sql", "utf8"));
 }, 30_000);
 
+beforeEach(async () => {
+  await db.exec(`
+    TRUNCATE TABLE public.community_members, public.communities CASCADE;
+    INSERT INTO public.communities(id,name) VALUES ('circle-a','Original');
+    INSERT INTO public.community_members(community_id,user_id,role,membership_status) VALUES
+      ('circle-a','00000000-0000-4000-8000-000000000001','steward','active'),
+      ('circle-a','00000000-0000-4000-8000-000000000002','curator','active'),
+      ('circle-a','00000000-0000-4000-8000-000000000003','contributor','pending');
+  `);
+});
+
 afterAll(async () => {
   await db?.close();
 });
