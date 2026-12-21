@@ -110,7 +110,7 @@ describe("separate Circle administration governance migration", () => {
     expect(denied.rows[0].changed).toBe(false);
 
     await db.query(
-      "INSERT INTO public.community_admin_qualifications(community_id,user_id,badge_key,evidence_ref) VALUES ('circle-a',$1,'top_poster','verified-badge-receipt')",
+      "INSERT INTO public.community_admin_qualifications(community_id,user_id,badge_key,evidence_ref) VALUES ('circle-a',$1,'top_poster','verified-badge-receipt') ON CONFLICT (community_id,user_id,badge_key) DO UPDATE SET revoked_at=NULL,evidence_ref=excluded.evidence_ref",
       [admin],
     );
     const allowed = await assign(steward, admin, "admin", false, [true, false, true], request(8));
@@ -135,7 +135,7 @@ describe("separate Circle administration governance migration", () => {
   it("applies the membership-approval capability to the existing join-request flow", async () => {
     await db.query("SELECT public.bootstrap_community_owner_v1($1,$2,$3)", ["circle-a", steward, request(44)]);
     await db.query(
-      "INSERT INTO public.community_admin_qualifications(community_id,user_id,badge_key,evidence_ref) VALUES ('circle-a',$1,'top_poster','approval-badge-receipt')",
+      "INSERT INTO public.community_admin_qualifications(community_id,user_id,badge_key,evidence_ref) VALUES ('circle-a',$1,'top_poster','approval-badge-receipt') ON CONFLICT (community_id,user_id,badge_key) DO UPDATE SET revoked_at=NULL,evidence_ref=excluded.evidence_ref",
       [admin],
     );
     await assign(steward, admin, "admin", false, [true, false, true], request(45));
