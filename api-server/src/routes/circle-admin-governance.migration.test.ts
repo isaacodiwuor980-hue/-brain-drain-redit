@@ -181,7 +181,7 @@ describe("separate Circle administration governance migration", () => {
       "SELECT user_id,admin_role,revoked_at FROM public.community_admin_assignments WHERE community_id='circle-a' ORDER BY assigned_at",
     );
     expect(roles.rows.find(row => row.user_id === steward)?.revoked_at).toBeTruthy();
-    expect(roles.find(row => row.user_id === coOwner)?.admin_role).toBe("owner");
+    expect(roles.rows.find(row => row.user_id === coOwner)?.admin_role).toBe("owner");
 
     const membership = await db.query<{ role: string }>(
       "SELECT role FROM public.community_members WHERE community_id='circle-a' AND user_id=$1",
