@@ -23,6 +23,9 @@ function auth(token: string) {
   if (!token.trim()) throw new Error("Sign in before changing Circle membership.");
   return { Authorization: `Bearer ${token}` };
 }
+function idempotentAuth(token: string) {
+  return { ...auth(token), "Idempotency-Key": crypto.randomUUID() };
+}
 export interface SharedCircleMember {
   username: string;
   displayName: string;
@@ -229,7 +232,7 @@ export async function listSharedCommunityAdmins(
 ): Promise<SharedCircleAdminRoster> {
   const response = await api.get<unknown>(
     `/api/communities/${encodeURIComponent(communityId)}/admins`,
-    { cache: "no-store", retries: 0, headers: auth(token) },
+    { cache: "no-store", retries: 0, headers: idempotentAuth(token) },
   );
   if (!isRecord(response) || response.source !== "supabase" || !Array.isArray(response.admins)) {
     throw new Error("Invalid Circle admin list response.");
@@ -271,7 +274,7 @@ export async function listSharedCommunityAdmins(
 export async function bootstrapSharedCommunityOwner(communityId: string, token: string): Promise<void> {
   const response = await api.post<unknown>(
     `/api/communities/${encodeURIComponent(communityId)}/admin-owner/bootstrap`,
-    {}, { headers: auth(token) },
+    {}, { headers: idempotentAuth(token) },
   );
   if (!isRecord(response) || response.bootstrapped !== true || response.role !== "owner") {
     throw new Error("Circle Owner bootstrap was not confirmed.");
@@ -306,7 +309,7 @@ export async function revokeSharedCommunityAdmin(
 ): Promise<void> {
   const response = await api.request<unknown>(
     `/api/communities/${encodeURIComponent(communityId)}/admins/${encodeURIComponent(memberUsername)}`,
-    { method: "DELETE", headers: auth(token) },
+    { method: "DELETE", headers: idempotentAuth(token) },
   );
   if (!isRecord(response) || response.revoked !== true) {
     throw new Error("Circle admin revocation was not confirmed.");
@@ -321,7 +324,7 @@ export async function transferSharedCommunityOwner(
   const response = await api.post<unknown>(
     `/api/communities/${encodeURIComponent(communityId)}/admin-owner/transfer`,
     { memberUsername },
-    { headers: auth(token) },
+    { headers: idempotentAuth(token) },
   );
   if (!isRecord(response) || response.transferred !== true) {
     throw new Error("Circle Owner transfer was not confirmed.");
