@@ -968,7 +968,8 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                         <div className="space-y-2">
                           {adminRoster.admins.map((item) => {
                             const canRevoke = (adminRoster.viewerRole === "owner" && item.role !== "owner") ||
-                              (adminRoster.viewerRole === "co_owner" && (item.role === "admin" || item.role === "moderator") && adminRoster.viewerCapabilities?.roleAssignment);
+                              (adminRoster.viewerRole === "co_owner" && (item.role === "admin" || item.role === "moderator") && adminRoster.viewerCapabilities?.roleAssignment) ||
+                              (adminRoster.viewerRole === "admin" && item.role === "moderator" && adminRoster.viewerCapabilities?.roleAssignment);
                             return (
                               <div key={item.username} className="flex items-center justify-between gap-3 rounded-lg border p-3">
                                 <div className="min-w-0">
@@ -989,7 +990,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                     )}
 
                     {adminRoster && (adminRoster.viewerRole === "owner" ||
-                      (adminRoster.viewerRole === "co_owner" && adminRoster.viewerCapabilities?.roleAssignment)) && (
+                      ((adminRoster.viewerRole === "co_owner" || adminRoster.viewerRole === "admin") && adminRoster.viewerCapabilities?.roleAssignment)) && (
                       <section className="space-y-3 border-t pt-4">
                         <h4 className="text-sm font-semibold">Assign administration role</h4>
                         <div className="space-y-1.5">
@@ -1000,7 +1001,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                           <Label htmlFor="circle-admin-role">Role</Label>
                           <select id="circle-admin-role" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={adminRoleDraft} onChange={(event) => setAdminRoleDraft(event.target.value as Exclude<SharedCircleAdminRole, "owner">)}>
                             <option value="co_owner" disabled={adminRoster.viewerRole !== "owner"}>Co-Owner</option>
-                            <option value="admin">Admin (verified Top Poster required)</option>
+                            <option value="admin" disabled={adminRoster.viewerRole === "admin"}>Admin (verified Top Poster required)</option>
                             <option value="moderator">Moderator</option>
                           </select>
                         </div>
