@@ -176,7 +176,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
   }, [open, isShared, communityId, fetchMembers]);
 
   useEffect(() => {
-    if (!open || !isShared) return;
+    if (!open || !isShared || typeof fetchAdmins !== "function") return;
     let active = true;
     void fetchAdmins(communityId)
       .then((roster) => {
