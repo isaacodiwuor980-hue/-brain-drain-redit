@@ -212,6 +212,11 @@ export interface SharedCircleAdminAssignment {
   capabilities: SharedCircleAdminCapabilities;
   assignedAt: number;
 }
+export interface SharedCircleAdminRoster {
+  admins: SharedCircleAdminAssignment[];
+  viewerRole: SharedCircleAdminRole | null;
+  viewerCapabilities: SharedCircleAdminCapabilities | null;
+}
 export interface SharedCircleAdminInput {
   memberUsername: string;
   role: Exclude<SharedCircleAdminRole, "owner">;
@@ -221,7 +226,7 @@ export interface SharedCircleAdminInput {
 export async function listSharedCommunityAdmins(
   communityId: string,
   token: string,
-): Promise<SharedCircleAdminAssignment[]> {
+): Promise<SharedCircleAdminRoster> {
   const response = await api.get<unknown>(
     `/api/communities/${encodeURIComponent(communityId)}/admins`,
     { cache: "no-store", retries: 0, headers: auth(token) },
@@ -229,7 +234,21 @@ export async function listSharedCommunityAdmins(
   if (!isRecord(response) || response.source !== "supabase" || !Array.isArray(response.admins)) {
     throw new Error("Invalid Circle admin list response.");
   }
-  return response.admins.map((raw) => {
+  if (response.viewerRole !== null &&
+      !["owner", "co_owner", "admin", "moderator"].includes(String(response.viewerRole))) {
+    throw new Error("Invalid Circle viewer admin role.");
+  }
+  let viewerCapabilities: SharedCircleAdminCapabilities | null = null;
+  if (response.viewerCapabilities !== null) {
+    if (!isRecord(response.viewerCapabilities) ||
+        typeof response.viewerCapabilities.membershipApproval !== "boolean" ||
+        typeof response.viewerCapabilities.roleAssignment !== "boolean" ||
+        typeof response.viewerCapabilities.contentModeration !== "boolean") {
+      throw new Error("Invalid Circle viewer capabilities.");
+    }
+    viewerCapabilities = response.viewerCapabilities as unknown as SharedCircleAdminCapabilities;
+  }
+  const admins = response.admins.map((raw) => {
     if (!isRecord(raw) || typeof raw.username !== "string" ||
         typeof raw.displayName !== "string" ||
         !["owner", "co_owner", "admin", "moderator"].includes(String(raw.role)) ||
@@ -242,6 +261,11 @@ export async function listSharedCommunityAdmins(
     }
     return raw as unknown as SharedCircleAdminAssignment;
   });
+  return {
+    admins,
+    viewerRole: response.viewerRole as SharedCircleAdminRole | null,
+    viewerCapabilities,
+  };
 }
 
 export async function bootstrapSharedCommunityOwner(communityId: string, token: string): Promise<void> {
