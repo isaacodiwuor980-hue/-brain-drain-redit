@@ -123,6 +123,46 @@ describe("separate Circle administration governance migration", () => {
     expect(replayAfterStewardshipChange.rows[0].changed).toBe(true);
   });
 
+  it("records a receipt when the existing Owner repeats bootstrap with a new request ID", async () => {
+    const first = await db.query<{ changed: boolean }>(
+      "SELECT public.bootstrap_community_owner_v1($1,$2,$3) AS changed",
+      ["circle-a", steward, request(1)],
+    );
+    expect(first.rows[0].changed).toBe(true);
+
+    const second = await db.query<{ changed: boolean }>(
+      "SELECT public.bootstrap_community_owner_v1($1,$2,$3) AS changed",
+      ["circle-a", steward, request(2)],
+    );
+    expect(second.rows[0].changed).toBe(true);
+
+    await db.query(
+      "UPDATE public.community_members SET role='contributor' WHERE community_id='circle-a' AND user_id=$1",
+      [steward],
+    );
+    const replay = await db.query<{ changed: boolean }>(
+      "SELECT public.bootstrap_community_owner_v1($1,$2,$3) AS changed",
+      ["circle-a", steward, request(2)],
+    );
+    expect(replay.rows[0].changed).toBe(true);
+    const receipts = await db.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM public.community_admin_audit WHERE action='owner_bootstrapped' AND request_id IN ($1,$2)",
+      [request(1), request(2)],
+    );
+    expect(receipts.rows[0].count).toBe("2");
+  });
+
+  it("rejects reuse of an assignment request ID when capability inputs differ", async () => {
+    await db.query("SELECT public.bootstrap_community_owner_v1($1,$2,$3)", ["circle-a", steward, request(3)]);
+    const requestId = request(4);
+    const first = await assign(steward, moderator, "moderator", false, [false, false, true], requestId);
+    expect(first.rows[0].changed).toBe(true);
+
+    await expect(
+      assign(steward, moderator, "moderator", false, [false, true, true], requestId),
+    ).rejects.toMatchObject({ code: "23505" });
+  });
+
   it("replays an admin assignment after the actor transfers ownership", async () => {
     await db.query("SELECT public.bootstrap_community_owner_v1($1,$2,$3)", ["circle-a", steward, request(48)]);
     const assignment = await assign(steward, moderator, "moderator", false, [false, false, true], request(49));
