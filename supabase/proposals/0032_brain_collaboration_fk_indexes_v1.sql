@@ -1,4 +1,4 @@
--- Proposal only: close the 22 FK-index findings observed on the staging
+-- Proposal only: close the 24 FK-index findings observed on the staging
 -- Brain collaboration schema on 2026-12-21.
 -- This is intentionally under supabase/proposals, not migrations: no connected
 -- database is modified by this file. It is safe to re-run and skips any FK
@@ -33,7 +33,9 @@ BEGIN
       ('brain_collaboration_events', 'grant_id', 'idx_brain_collaboration_events_grant_fk'),
       ('brain_collaboration_grants', 'expert_id', 'idx_brain_collaboration_grants_expert_fk'),
       ('brain_collaboration_review_comments', 'author_id', 'idx_brain_collaboration_review_comments_author_fk'),
-      ('brain_sync_state', 'owner_id', 'idx_brain_sync_state_owner_fk')
+      ('brain_sync_state', 'owner_id', 'idx_brain_sync_state_owner_fk'),
+      ('post_moderation_state', 'decided_by', 'idx_post_moderation_state_decided_by_fk'),
+      ('tsrg_domain_evidence_events', 'verified_by', 'idx_tsrg_domain_evidence_events_verified_by_fk')
     ) AS x(table_name, column_name, index_name)
   LOOP
     table_oid := to_regclass(format('public.%I', item.table_name));
