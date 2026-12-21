@@ -377,3 +377,11 @@ This addendum supersedes older connected-service counts above where they conflic
 - [ ] Resolve PR #121's stale integration base: GitHub reports it dirty/non-mergeable, with 3 commits ahead and 70 behind Arena, across 118 changed files. Do not force-merge or force-update its branch; port/rebase only after conflict-aware source review and exact-head CI.
 - [x] Compare PR #121's 118 changed paths with the 74 Arena commits since its base: 17 paths overlap, including Circle admin, post rendering/composer, AppShell, profile/settings and feature-smoke files. It requires deliberate conflict-aware porting; do not overwrite current Arena implementations.
 - [ ] Keep PR #141 draft until primary/staging schema reconciliation, Auth security, primary-derived database/Auth/Storage restore, and signed-JWT two-account acceptance are complete.
+
+
+## Circle governance idempotency hardening — 21 December 2026
+
+- [x] Extend admin-assignment replay receipts to compare the full capability payload (`membership_approval`, `role_assignment`, `content_moderation`) as well as actor, target, action and role. Reusing one UUID for a different capability payload now raises a unique/idempotency conflict instead of falsely replaying success.
+- [x] Ensure a successful Owner-bootstrap no-op for an already established Owner writes a durable receipt for its new request UUID, so later retries remain replayable after the steward membership role changes.
+- [x] Add PGlite cases for both invariants in `api-server/src/routes/circle-admin-governance.migration.test.ts`.
+- [ ] Exact-head push and pull-request CI for the amended migration/test and synchronized Arena base must pass before PR #141 is treated as source-validated.
