@@ -332,3 +332,14 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [ ] Complete Circle-scoped moderation/reporting, enforcement, alerts, scheduled posts, audit and insights.
 - [ ] Complete settings/media/rules, Guides/Units/files/pins, in-Circle search, topic chat, welcome/vetting, badges, marketplace and event registration.
 - [ ] Run full regression, two-account security, staging migration/backup/restore and release acceptance. All shared Circle gates remain default-off; no connected database migration, feature activation or deployment has been performed.
+
+
+## 21 December 2026 — connected schema and CI follow-up
+
+- [x] Updated Circle governance PR #141 exact-head CI passed on `f4776dbea979699fce27d15668ecf14bb58abe4a`: push run `50816912445` and pull-request run `50816923771`; both completed successfully, including the six-job pull-request workflow.
+- [x] Updated Arena README to record the successful PR #141 exact-head CI. Arena documentation commit `8bf83aa8aa1fa120c6d427a398ee04cacf517dff` is awaiting its own push workflow.
+- [x] Read-only verbose catalog comparison found Project A has 52 public tables and Project B has 73; 25 tables are only in B, 4 only in A, and 15 shared tables have column/type/default/check/comment differences. Detailed inventory and migration-safe sequence are in `docs/SCHEMA_RECONCILIATION_2026-12-21.md`.
+- [x] Record material incompatible contracts: `habits.completion_log` is JSONB in A and text[] in B; `skills.reviewer_id` is UUID in A and text in B; `user_follows` uses different ID types and column names; `community_members` role models and `posts`/`reactions` visibility/target contracts differ.
+- [ ] Complete catalog-level comparison of all RPCs, function definitions/owners/search_path/execute grants, RLS policies, triggers, indexes, enums/domains, and Storage policies. Table metadata alone is not complete schema acceptance.
+- [ ] Resolve PR #121's stale integration base: GitHub reports it dirty/non-mergeable, with 3 commits ahead and 70 behind Arena, across 118 changed files. Do not force-merge or force-update its branch; port/rebase only after conflict-aware source review and exact-head CI.
+- [ ] Keep PR #141 draft until primary/staging schema reconciliation, Auth security, primary-derived database/Auth/Storage restore, and signed-JWT two-account acceptance are complete.
