@@ -36,7 +36,7 @@ BEGIN
   IF p_tags IS NOT NULL THEN
     IF cardinality(p_tags) > 2
        OR array_position(p_tags, NULL) IS NOT NULL
-       OR cardinality(ARRAY(SELECT DISTINCT tag FROM unnest(p_tags) AS tag)) <> cardinality(p_tags)
+       OR (SELECT count(DISTINCT tag_value) FROM unnest(p_tags) AS tags(tag_value)) <> cardinality(p_tags)
        OR EXISTS (
          SELECT 1
          FROM unnest(p_tags) AS tag
