@@ -109,8 +109,32 @@ describe("separate Circle administration governance migration", () => {
 
     const replay = await db.query<{ changed: boolean }>(
       "SELECT public.bootstrap_community_owner_v1($1,$2,$3) AS changed",
-      ["circle-a", steward, request(2)],
+      ["circle-a", steward, request(1)],
     );
+    expect(replay.rows[0].changed).toBe(true);
+    await db.query(
+      "UPDATE public.community_members SET role='contributor' WHERE community_id='circle-a' AND user_id=$1",
+      [steward],
+    );
+    const replayAfterStewardshipChange = await db.query<{ changed: boolean }>(
+      "SELECT public.bootstrap_community_owner_v1($1,$2,$3) AS changed",
+      ["circle-a", steward, request(1)],
+    );
+    expect(replayAfterStewardshipChange.rows[0].changed).toBe(true);
+  });
+
+  it("replays an admin assignment after the actor transfers ownership", async () => {
+    await db.query("SELECT public.bootstrap_community_owner_v1($1,$2,$3)", ["circle-a", steward, request(48)]);
+    const assignment = await assign(steward, moderator, "moderator", false, [false, false, true], request(49));
+    expect(assignment.rows[0].changed).toBe(true);
+
+    const transfer = await db.query<{ changed: boolean }>(
+      "SELECT public.transfer_community_owner_v1($1,$2,$3,$4) AS changed",
+      ["circle-a", steward, coOwner, request(50)],
+    );
+    expect(transfer.rows[0].changed).toBe(true);
+
+    const replay = await assign(steward, moderator, "moderator", false, [false, false, true], request(49));
     expect(replay.rows[0].changed).toBe(true);
   });
 
