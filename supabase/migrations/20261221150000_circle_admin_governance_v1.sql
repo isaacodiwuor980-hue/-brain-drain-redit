@@ -156,6 +156,9 @@ DECLARE
   v_actor_role text;
   v_actor_can_assign boolean;
   v_target_role text;
+  v_existing_action text;
+  v_existing_target uuid;
+  v_existing_role text;
   v_changed integer;
 BEGIN
   IF p_community_id IS NULL OR p_community_id !~ '^[A-Za-z0-9_-]{1,120}$'
@@ -197,7 +200,22 @@ BEGIN
     RETURN false;
   END IF;
 
-  IF NOT EXISTS (
+  SELECT action,target_user_id,admin_role
+    INTO v_existing_action,v_existing_target,v_existing_role
+  FROM public.community_admin_audit
+  WHERE community_id = p_community_id
+    AND actor_id = p_actor_id
+    AND request_id = p_request_id;
+  IF FOUND THEN
+    IF v_existing_target = p_target_user_id
+       AND v_existing_action = CASE WHEN p_revoke THEN 'role_revoked' ELSE 'role_assigned' END
+       AND (p_revoke OR v_existing_role = p_admin_role) THEN
+      RETURN true;
+    END IF;
+    RAISE EXCEPTION 'Circle admin request ID reused with different input' USING ERRCODE = '23505';
+  END IF;
+
+  IF NOT p_revoke AND NOT EXISTS (
     SELECT 1 FROM public.community_members
     WHERE community_id = p_community_id
       AND user_id = p_target_user_id
