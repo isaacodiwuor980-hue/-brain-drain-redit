@@ -7,6 +7,11 @@
 
 BEGIN;
 
+-- The original communities table predates updated_at; add it explicitly so
+-- this RPC is valid on databases upgraded through the supported migration chain.
+ALTER TABLE public.communities
+  ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+
 CREATE OR REPLACE FUNCTION public.update_community_admin_v1(
   p_community_id text,
   p_actor_id uuid,
