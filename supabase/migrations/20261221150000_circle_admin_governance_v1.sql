@@ -185,7 +185,7 @@ BEGIN
     AND revoked_at IS NULL
   FOR UPDATE;
 
-  IF v_actor_role IS NULL OR v_actor_role NOT IN ('owner','co_owner') THEN
+  IF v_actor_role IS NULL OR v_actor_role NOT IN ('owner','co_owner','admin') THEN
     RETURN false;
   END IF;
   IF NOT EXISTS (
@@ -196,7 +196,7 @@ BEGIN
   ) THEN
     RETURN false;
   END IF;
-  IF v_actor_role = 'co_owner' AND v_actor_can_assign IS NOT TRUE THEN
+  IF v_actor_role IN ('co_owner','admin') AND v_actor_can_assign IS NOT TRUE THEN
     RETURN false;
   END IF;
 
@@ -236,6 +236,14 @@ BEGIN
   IF v_target_role = 'owner' THEN RETURN false; END IF;
   IF v_actor_role = 'co_owner' AND v_target_role = 'co_owner' THEN RETURN false; END IF;
   IF v_actor_role = 'co_owner' AND NOT p_revoke AND p_admin_role = 'co_owner' THEN RETURN false; END IF;
+  -- An Admin with the explicit role-assignment capability may manage only
+  -- Moderator assignments; it cannot appoint or revoke Admins or Co-Owners.
+  IF v_actor_role = 'admin' AND (
+    (p_revoke AND v_target_role <> 'moderator') OR
+    (NOT p_revoke AND p_admin_role <> 'moderator')
+  ) THEN
+    RETURN false;
+  END IF;
 
   IF p_revoke THEN
     UPDATE public.community_admin_assignments
