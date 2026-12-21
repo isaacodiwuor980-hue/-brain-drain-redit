@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 
 const proposal = await readFile("supabase/proposals/0032_brain_collaboration_fk_indexes_v1.sql", "utf8");
 
-describe("Brain collaboration foreign-key index proposal", () => {
+describe("Staging foreign-key index proposal", () => {
   it("adds all 24 staging-observed missing FK indexes and is safe to replay", async () => {
     const db = new PGlite();
     try {
