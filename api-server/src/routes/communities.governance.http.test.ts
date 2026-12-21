@@ -151,7 +151,7 @@ describe("Circle admin governance API", () => {
       p_admin_role: "moderator",
       p_revoke: false,
       p_content_moderation: true,
-      p_request_id: expect.any(String),
+      p_request_id: "00000000-0000-4000-8000-000000000099",
     }));
   });
 
@@ -173,6 +173,7 @@ describe("Circle admin governance API", () => {
       p_target_user_id: state.targetId,
       p_admin_role: null,
       p_revoke: true,
+      p_request_id: "00000000-0000-4000-8000-000000000099",
     }));
   });
 
