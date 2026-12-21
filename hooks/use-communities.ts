@@ -19,7 +19,7 @@ import {
   setSharedCommunityRole, transferSharedCommunityStewardship, updateSharedCommunityCharter,
   listSharedCommunityAdmins, bootstrapSharedCommunityOwner, assignSharedCommunityAdmin,
   revokeSharedCommunityAdmin, transferSharedCommunityOwner,
-  type SharedCircleAdminAssignment, type SharedCircleAdminInput, type SharedCircleMember,
+  type SharedCircleAdminRoster, type SharedCircleAdminInput, type SharedCircleMember,
 } from "@/lib/api/communities";
 
 const STORE = "communities";
@@ -48,7 +48,7 @@ export function useCommunities() {
     return listSharedCommunityMembers(communityId, await authToken());
   }, [sharedMode, authToken]);
 
-  const fetchAdmins = useCallback(async (communityId: string): Promise<SharedCircleAdminAssignment[]> => {
+  const fetchAdmins = useCallback(async (communityId: string): Promise<SharedCircleAdminRoster> => {
     if (!sharedMode) throw new Error("Circle administration is temporarily unavailable.");
     return listSharedCommunityAdmins(communityId, await authToken());
   }, [sharedMode, authToken]);
