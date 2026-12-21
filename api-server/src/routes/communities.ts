@@ -442,7 +442,7 @@ router.post("/communities/:id/members/:username/approve", requireSharedCircles, 
       p_member_id: target.id,
     });
     if (approved !== true) {
-      res.status(403).json({ error: "Only an active steward or curator can approve pending members" });
+      res.status(403).json({ error: "Only an authorized Circle member or administrator can approve pending members" });
       return;
     }
     res.json({ communityId: id.data, username: target.username, approved: true, source: "supabase" });
@@ -542,7 +542,7 @@ router.patch("/communities/:id/settings", requireSharedCircles, requireAuth, req
       p_privacy: body.data.privacy ?? null,
     });
     if (updated !== true) {
-      res.status(403).json({ error: "Only the active steward can change Circle settings" });
+      res.status(403).json({ error: "Only the active steward, Owner or Co-Owner can change Circle settings" });
       return;
     }
     const community = await supabase.getOne<CircleRow>("communities", {
@@ -578,7 +578,7 @@ router.patch("/communities/:id/charter", requireSharedCircles, requireAuth, requ
       p_scope: body.data.scope,
     });
     if (updated !== true) {
-      res.status(403).json({ error: "Only the active steward can change the Circle charter" });
+      res.status(403).json({ error: "Only the active steward, Owner or Co-Owner can change the Circle charter" });
       return;
     }
     res.json({ communityId: id.data, charter: body.data, source: "supabase" });
