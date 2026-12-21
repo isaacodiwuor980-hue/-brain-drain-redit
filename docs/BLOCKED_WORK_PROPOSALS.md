@@ -167,3 +167,10 @@ refused, idempotent replay, already-removed → 23514, cascade, no client grants
 **Proposal (written):** `supabase/proposals/0032_brain_collaboration_fk_indexes_v1.sql` adds only the 22 missing B-tree indexes. It skips absent tables/columns and any FK column already covered by a valid leading-column index, so it is safe to replay against the reviewed schema. It does not alter data, constraints, RLS or grants.
 
 **Acceptance test (written):** `lib/brain-collaboration-fk-indexes.migration.test.ts` applies the proposal twice to a synthetic schema and asserts that exactly 22 indexes exist. The proposal is not applied to staging or primary until the schema-reconciliation and backup/restore gates are approved.
+
+
+### Staging security-advisor interpretation (2026-12-21)
+
+The same staging advisor snapshot reports 17 `rls_enabled_no_policy` findings at INFO level. A read-only catalog/grant query confirmed that none of those 17 tables grants privileges to `anon` or `authenticated`. The tables are either service-role-only or have no service-role table grants and are intended to be accessed through narrowly granted SECURITY DEFINER RPCs. Do not add blanket RLS policies: that would widen access and defeat the API-only model. Preserve the current no-browser-grants posture and verify RPC EXECUTE grants as part of the connected acceptance pass.
+
+The only staging security WARNING is `auth_leaked_password_protection`: compromised-password protection is disabled. This is an Auth Dashboard setting, and the connected Supabase tools expose no supported in-chat action to change it. It remains a manual security task before release; enable it in Supabase Auth settings and verify signup/password-update behavior.
