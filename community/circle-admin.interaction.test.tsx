@@ -17,6 +17,7 @@ const {
   updateCirclePrivacy,
   promoteSpy,
   makeObserverSpy,
+  fetchAdminsSpy,
 } = vi.hoisted(() => ({
   toastSpy: vi.fn(),
   updateCircleTags: vi.fn(async () => undefined),
@@ -24,6 +25,7 @@ const {
   updateCirclePrivacy: vi.fn(async () => undefined),
   promoteSpy: vi.fn(async () => undefined),
   makeObserverSpy: vi.fn(async () => undefined),
+  fetchAdminsSpy: vi.fn(async () => ({ admins: [], viewerRole: null, viewerCapabilities: null })),
 }));
 
 // Radix portals need layout primitives happy-dom does not provide, so the sheet
@@ -121,7 +123,7 @@ vi.mock("@/hooks/use-communities", () => ({
     makeObserver: makeObserverSpy,
     approveJoinRequest: vi.fn(async () => undefined),
     fetchMembers: vi.fn(async () => state.members),
-    fetchAdmins: vi.fn(async () => ({ admins: [], viewerRole: null, viewerCapabilities: null })),
+    fetchAdmins: fetchAdminsSpy,
     bootstrapOwner: vi.fn(async () => undefined),
     assignAdmin: vi.fn(async () => undefined),
     revokeAdmin: vi.fn(async () => undefined),
@@ -147,6 +149,7 @@ beforeEach(() => {
   updateCirclePrivacy.mockClear();
   promoteSpy.mockClear();
   makeObserverSpy.mockClear();
+  fetchAdminsSpy.mockClear();
   state.communities = [community];
   state.shared = false;
   state.members = [];
