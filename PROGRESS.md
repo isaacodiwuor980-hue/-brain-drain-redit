@@ -385,3 +385,14 @@ This addendum supersedes older connected-service counts above where they conflic
 - [x] Ensure a successful Owner-bootstrap no-op for an already established Owner writes a durable receipt for its new request UUID, so later retries remain replayable after the steward membership role changes.
 - [x] Add PGlite cases for both invariants in `api-server/src/routes/circle-admin-governance.migration.test.ts`.
 - [ ] Exact-head push and pull-request CI for the amended migration/test and synchronized Arena base must pass before PR #141 is treated as source-validated.
+
+
+## 21 December 2026 — RPC and policy contract comparison
+
+- [x] Compare focused Circle/TSRG/Stories/weighted-vote RPC signatures across both connected projects: 13 matching-name functions in Project A and 22 in Project B; 2 Project-A-only functions, 11 Project-B-only functions, and 3 shared signatures with body-hash differences. Two shared functions also have differing configured search paths.
+- [x] Verify the proposed Circle Owner/admin governance RPCs are absent from both connected projects; the source migration remains unapplied. Project B alone has `approve_community_member_v1`, SECURITY DEFINER with service_role execute and an `auth`-inclusive search path; Project A has no matching RPC.
+- [x] Compare focused RLS policies on communities, community_members, posts, comments, stories, story_views, reactions and profiles: Project A has 14 and Project B has 8. Project B's `users can join communities` policy checks only the authenticated user's own ID and does not check Circle privacy or eligibility; keep direct browser grants closed.
+- [x] Record function, RLS, Storage and live Circle RPC findings in `docs/SCHEMA_RECONCILIATION_2026-12-21.md`. No connected database or Storage policy was modified.
+- [ ] Finish full RPC/function-body/ACL and policy-expression inventory across all public objects; the focused subset is not a complete catalog diff.
+- [ ] Complete the verified Top Poster qualification pipeline and Circle moderation/report queues, scheduled publication, media/files, events, activity history and the other unimplemented Facebook Groups parity surfaces.
+- [ ] Exact-head CI for the Circle governance idempotency edge-case fixes is running on PR branch head `40308f46c6416a520f80735d5ed9609486bb70df` (push `50824656110`, pull request `50824641175`). Do not treat prior green runs as validation of this newer head.

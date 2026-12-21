@@ -95,3 +95,36 @@ A second read-only SQL catalog pass returned these counts:
 Both projects expose the same two bucket definitions in the catalog: public `profile-media` (2 MiB, JPEG/PNG/WebP) and private `stories-media` (10 MiB, JPEG/PNG/WebP/GIF/MP4/WebM/PDF). However, Project A returned no Storage policies, while Project B returned four `authenticated` profile-media object policies (SELECT/INSERT/UPDATE/DELETE). The private Stories bucket has no listed client Storage policy in either project. This is not proof of an access defect by itself: the API may mediate writes through service-role credentials. The API implementation and live signed-JWT upload/download/delete paths must be verified before changing policy. Do not add broad `storage.objects` policies.
 
 The counts are inventory signals, not quality scores. Policy count alone does not establish safer authorization; compare each policy expression, target roles, grants, function owner, and the API's service-role boundary. Function count alone does not establish RPC parity; compare exact identity arguments, return types, function body hashes, `SECURITY DEFINER`, fixed `search_path`, ownership and execute ACLs. Trigger/index count differences must be mapped to their owning table and migration intent before any DDL.
+
+
+## High-risk policy-expression differences found in the focused RLS comparison
+
+The focused policy inventory for `communities`, `community_members`, `posts`, `comments`, `stories`, `story_views`, `reactions`, and `profiles` returned 14 policies in Project A and 8 in Project B. Several Project B self-service policies target the `public` role rather than `authenticated`.
+
+Most importantly, Project B's `community_members` INSERT policy named `users can join communities` checks only that `auth.uid() = user_id`. It does not check Circle privacy, active status, screening, ban/suspension state, or invite eligibility. Project A's corresponding `users can join public communities` policy also checks that the target community has `is_private = false` (or that the actor is an admin). If direct table grants are later added to Project B, the current insert policy is insufficient for private/restricted Circle membership. Keep direct browser table grants closed and route membership changes through the authenticated server/RPC authorization path until this is corrected.
+
+Other differences include Project A having owner-update policies for comments and community-admin policies for community/member management that are absent or differently expressed in Project B; Project B's posts/comments/profile self-service policies use the `public` role and some lack matching `WITH CHECK` clauses. Policy names are not proof of equivalent behavior: compare each expression and the table grants together.
+
+The separate read-only grant query found no direct grants to `anon` or `authenticated` on the inspected public tables in either project. That reduces current direct PostgREST exposure but does not make the policy drift acceptable. Any future grant change must be preceded by corrected policies and two-account signed-JWT tests. Do not copy Project A or B policies wholesale; reconcile them against the current server-mediated access model and least-privilege grants.
+
+
+## Focused Circle / TSRG RPC fingerprint differences
+
+A read-only comparison of public function signatures matching Circle/community, Stories, TSRG, weighted-vote, post-moderation, and post-visibility names found:
+
+- Project A: 13 matching functions.
+- Project B: 22 matching functions.
+- Present only in Project A: `handle_new_community()`, `sync_community_member_count()`.
+- Present only in Project B: `approve_community_member_v1`, `create_community_v1`, `join_community_v1`, `set_community_member_role_v1`, `update_community_charter_v1`, the TSRG snapshot/candidate/page/cleanup functions, and `seed_post_moderation_state_v1` (full signatures are in the live catalog and must be inventoried before migration).
+- Three shared signatures have different function-body hashes: `leave_community_v1`, `queue_unpublished_story_media_delete_v1`, and `transfer_community_stewardship_v1`. The first and third also differ in configured `search_path`; Project B includes `auth` while Project A does not.
+
+These differences mean the two projects do not expose the same Circle/TSRG RPC contract. Do not assume that a frontend/API RPC call verified against one project exists or behaves identically on the other. Compare full definitions, ownership, execute grants, and explicit schema qualification. In particular, remove unnecessary schemas from SECURITY DEFINER search paths only through reviewed function replacements and regression tests; this report does not declare the current functions exploitable.
+
+The focused RLS comparison for eight key tables found 14 policies in Project A and 8 in Project B. Project B's `community_members` INSERT policy `users can join communities` checks only `auth.uid() = user_id`, unlike Project A's policy that also checks public Circle status or admin authority. Project B's self-service policies target `public` in several cases; Project A uses `authenticated`. The independent grant query found no direct `anon` or `authenticated` table grants in either project at the time of inspection. Keep those grants closed until policy expressions are corrected and real two-account acceptance passes.
+
+
+## Current live Circle governance RPC presence
+
+A narrower exact-name catalog query found no `bootstrap_community_owner_v1`, `set_community_admin_assignment_v1`, `transfer_community_owner_v1`, `list_community_admin_assignments_v1`, or `update_community_admin_v1` function in either connected project. The proposed `20261221150000_circle_admin_governance_v1.sql` migration therefore remains unapplied to both projects, as intended.
+
+Project B alone has `approve_community_member_v1(p_community_id text, p_actor_id uuid, p_member_id uuid)`; it is SECURITY DEFINER, owned by `postgres`, and its observed execute ACL is `postgres` plus `service_role`. Its configured search path includes `auth`. Project A has no matching approval RPC. The source API must not assume the same RPC contract is live in both projects until migration reconciliation and acceptance are complete.
