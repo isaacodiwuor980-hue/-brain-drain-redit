@@ -167,6 +167,7 @@ BEGIN
      OR p_revoke IS NULL
      OR (p_revoke IS FALSE AND (p_admin_role IS NULL OR p_admin_role NOT IN ('co_owner','admin','moderator')))
      OR (p_revoke IS TRUE AND p_admin_role IS NOT NULL)
+     OR (p_revoke IS FALSE AND p_admin_role = 'moderator' AND p_role_assignment IS TRUE)
      OR p_membership_approval IS NULL OR p_role_assignment IS NULL
      OR p_content_moderation IS NULL THEN
     RAISE EXCEPTION 'Invalid Circle admin assignment request' USING ERRCODE = '22023';
