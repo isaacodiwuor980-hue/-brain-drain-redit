@@ -80,6 +80,8 @@ SET search_path = pg_catalog,public
 AS $bootstrap$
 DECLARE
   v_existing_owner uuid;
+  v_existing_action text;
+  v_existing_target uuid;
 BEGIN
   IF p_community_id IS NULL OR p_community_id !~ '^[A-Za-z0-9_-]{1,120}$'
      OR p_actor_id IS NULL OR p_request_id IS NULL THEN
@@ -90,6 +92,18 @@ BEGIN
   WHERE id = p_community_id AND is_active = true
   FOR UPDATE;
   IF NOT FOUND THEN RETURN false; END IF;
+
+  -- A completed request must replay even if stewardship changed after the
+  -- original commit. The actor and request ID are both part of the receipt key.
+  SELECT action,target_user_id INTO v_existing_action,v_existing_target
+  FROM public.community_admin_audit
+  WHERE community_id = p_community_id AND actor_id = p_actor_id AND request_id = p_request_id;
+  IF FOUND THEN
+    IF v_existing_action = 'owner_bootstrapped' AND v_existing_target = p_actor_id THEN
+      RETURN true;
+    END IF;
+    RAISE EXCEPTION 'Circle Owner bootstrap request ID reused with different input' USING ERRCODE = '23505';
+  END IF;
 
   IF NOT EXISTS (
     SELECT 1 FROM public.community_members
@@ -161,18 +175,8 @@ BEGIN
   FOR UPDATE;
   IF NOT FOUND THEN RETURN false; END IF;
 
-  SELECT admin_role,role_assignment INTO v_actor_role,v_actor_can_assign
-  FROM public.community_admin_assignments
-  WHERE community_id = p_community_id AND user_id = p_actor_id AND revoked_at IS NULL
-  FOR UPDATE;
-
-  IF v_actor_role IS NULL OR v_actor_role NOT IN ('owner','co_owner','admin') THEN RETURN false; END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM public.community_members
-    WHERE community_id = p_community_id AND user_id = p_actor_id AND membership_status = 'active'
-  ) THEN RETURN false; END IF;
-  IF v_actor_role IN ('co_owner','admin') AND v_actor_can_assign IS NOT TRUE THEN RETURN false; END IF;
-
+  -- Idempotent replay is checked before current-role authorization: a request
+  -- that committed before an admin transfer/revocation must remain replayable.
   SELECT action,target_user_id,admin_role
     INTO v_existing_action,v_existing_target,v_existing_role
   FROM public.community_admin_audit
@@ -188,6 +192,19 @@ BEGIN
     END IF;
     RAISE EXCEPTION 'Circle admin request ID reused with different input' USING ERRCODE = '23505';
   END IF;
+
+  SELECT admin_role,role_assignment INTO v_actor_role,v_actor_can_assign
+  FROM public.community_admin_assignments
+  WHERE community_id = p_community_id AND user_id = p_actor_id AND revoked_at IS NULL
+  FOR UPDATE;
+
+  IF v_actor_role IS NULL OR v_actor_role NOT IN ('owner','co_owner','admin') THEN RETURN false; END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.community_members
+    WHERE community_id = p_community_id AND user_id = p_actor_id AND membership_status = 'active'
+  ) THEN RETURN false; END IF;
+  IF v_actor_role IN ('co_owner','admin') AND v_actor_can_assign IS NOT TRUE THEN RETURN false; END IF;
+
 
   IF NOT p_revoke AND NOT EXISTS (
     SELECT 1 FROM public.community_members
