@@ -179,8 +179,11 @@ BEGIN
   WHERE community_id = p_community_id AND actor_id = p_actor_id AND request_id = p_request_id;
   IF FOUND THEN
     IF v_existing_target = p_target_user_id
-       AND v_existing_action = CASE WHEN p_revoke THEN 'role_revoked' ELSE 'role_assigned' END
-       AND (p_revoke OR v_existing_role = p_admin_role) THEN
+       AND (
+         (p_revoke AND v_existing_action = 'role_revoked')
+         OR
+         (NOT p_revoke AND v_existing_action = 'role_assigned' AND v_existing_role = p_admin_role)
+       ) THEN
       RETURN true;
     END IF;
     RAISE EXCEPTION 'Circle admin request ID reused with different input' USING ERRCODE = '23505';
