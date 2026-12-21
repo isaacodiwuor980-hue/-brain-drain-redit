@@ -27,7 +27,7 @@ import {
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useCommunities } from "@/hooks/use-communities";
-import type { SharedCircleAdminRoster, SharedCircleAdminRole, SharedCircleCapabilities, SharedCircleAdminInput, SharedCircleMember } from "@/lib/api/communities";
+import type { SharedCircleAdminRoster, SharedCircleAdminRole, SharedCircleAdminInput, SharedCircleMember } from "@/lib/api/communities";
 import { CircleMemberList } from "./CircleMemberList";
 import {
   CURATED_CIRCLE_TAGS,
