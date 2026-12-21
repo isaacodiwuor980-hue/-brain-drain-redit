@@ -101,6 +101,13 @@ describe("Circle admin tabs", () => {
     expect(steward.find((tab) => tab.id === "governance")?.lockedReason).toBeUndefined();
   });
 
+  it.each(["owner", "co_owner"] as const)("allows %s to manage settings without changing membership role", (adminRole) => {
+    const tabs = circleAdminTabs({ role: "contributor", isShared: true, hasAdminAccess: true, adminRole });
+    expect(tabs.find((tab) => tab.id === "settings")?.lockedReason).toBeUndefined();
+    expect(tabs.find((tab) => tab.id === "tags")?.lockedReason).toBeUndefined();
+    expect(tabs.map((tab) => tab.id)).toContain("governance");
+  });
+
   it("exposes governance to an assigned admin even when their membership role is not manager", () => {
     const admin = circleAdminTabs({ role: "contributor", isShared: true, hasAdminAccess: true });
     expect(admin.map((tab) => tab.id)).toContain("governance");
