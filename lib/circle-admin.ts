@@ -197,13 +197,13 @@ export function circleAdminTabs({
       id: "settings",
       label: "Circle settings",
       description: "Basic info, charter, membership and discussion settings.",
-      lockedReason: canEditSettings ? undefined : "Only the Circle steward, Owner or Co-Owner can change these settings.",
+      lockedReason: canEditSettings ? undefined : "Only the Circle steward can change these settings. Owner and Co-Owner access is granted through the separate administration hierarchy.",
     });
     tabs.push({
       id: "tags",
       label: "Tags",
       description: `Up to ${MAX_CIRCLE_TAGS} curated tags so members can find this Circle.`,
-      lockedReason: canEditSettings ? undefined : "Only the Circle steward, Owner or Co-Owner can change tags.",
+      lockedReason: canEditSettings ? undefined : "Only the Circle steward can change tags. Owner and Co-Owner access is granted through the separate administration hierarchy.",
     });
   } else if (role) {
     // Members see the People tab in the reference layout, read-only.
