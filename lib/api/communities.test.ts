@@ -75,6 +75,20 @@ describe("shared Communities API client", () => {
     ];
     for (const value of headers) expect(value["Idempotency-Key"]).toBe(requestId);
   });
+  it("reuses a generated governance request ID after an ambiguous failure, then rotates after success", async () => {
+    mock.post.mockRejectedValueOnce(new Error("connection reset"))
+      .mockResolvedValueOnce({ bootstrapped: true, role: "owner" })
+      .mockResolvedValueOnce({ bootstrapped: true, role: "owner" });
+    await expect(bootstrapSharedCommunityOwner("circle-retry", "supabase-token"))
+      .rejects.toThrow("connection reset");
+    await expect(bootstrapSharedCommunityOwner("circle-retry", "supabase-token"))
+      .resolves.toBeUndefined();
+    await expect(bootstrapSharedCommunityOwner("circle-retry", "supabase-token"))
+      .resolves.toBeUndefined();
+    const keys = mock.post.mock.calls.map((call) => call[2].headers["Idempotency-Key"]);
+    expect(keys[0]).toBe(keys[1]);
+    expect(keys[2]).not.toBe(keys[1]);
+  });
   it("rejects a malformed caller-supplied governance request ID", async () => {
     await expect(bootstrapSharedCommunityOwner("circle-1", "supabase-token", "bad-id"))
       .rejects.toThrow("Circle governance request ID must be a UUID");
