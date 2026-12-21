@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 
 const steward = "00000000-0000-4000-8000-000000000001";
@@ -50,6 +50,7 @@ beforeAll(async () => {
       user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
       role text NOT NULL,
       membership_status text NOT NULL DEFAULT 'active',
+      joined_at timestamptz NOT NULL DEFAULT now(),
       PRIMARY KEY (community_id,user_id)
     );
     INSERT INTO auth.users(id) VALUES
@@ -71,6 +72,21 @@ beforeAll(async () => {
   await db.exec(await readFile("supabase/migrations/20261221140000_circle_settings_rpc_v1.sql", "utf8"));
   await db.exec(await readFile("supabase/migrations/20261221150000_circle_admin_governance_v1.sql", "utf8"));
 }, 30_000);
+
+beforeEach(async () => {
+  await db.exec(`
+    TRUNCATE TABLE public.community_admin_audit, public.community_admin_assignments,
+      public.community_admin_qualifications, public.community_members, public.communities CASCADE;
+    INSERT INTO public.communities(id,name) VALUES ('circle-a','Governance test');
+    INSERT INTO public.community_members(community_id,user_id,role,membership_status) VALUES
+      ('circle-a','00000000-0000-4000-8000-000000000001','steward','active'),
+      ('circle-a','00000000-0000-4000-8000-000000000002','contributor','active'),
+      ('circle-a','00000000-0000-4000-8000-000000000003','contributor','active'),
+      ('circle-a','00000000-0000-4000-8000-000000000004','contributor','active'),
+      ('circle-a','00000000-0000-4000-8000-000000000005','contributor','pending'),
+      ('circle-a','00000000-0000-4000-8000-000000000006','contributor','active');
+  `);
+});
 
 afterAll(async () => {
   await db?.close();
@@ -122,7 +138,7 @@ describe("separate Circle administration governance migration", () => {
   it("lets an Admin with role-assignment capability manage only Moderators", async () => {
     await db.query("SELECT public.bootstrap_community_owner_v1($1,$2,$3)", ["circle-a", steward, request(40)]);
     await db.query(
-      "INSERT INTO public.community_admin_qualifications(community_id,user_id,badge_key,evidence_ref) VALUES ('circle-a',$1,'top_poster','verified-badge-receipt')",
+      "INSERT INTO public.community_admin_qualifications(community_id,user_id,badge_key,evidence_ref) VALUES ('circle-a',$1,'top_poster','verified-badge-receipt') ON CONFLICT (community_id,user_id,badge_key) DO UPDATE SET revoked_at=NULL,evidence_ref=excluded.evidence_ref",
       [admin],
     );
     await assign(steward, admin, "admin", false, [true, true, true], request(41));
