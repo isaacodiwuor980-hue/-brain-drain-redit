@@ -76,10 +76,10 @@ beforeEach(() => {
   state.getOne.mockResolvedValue({ id: state.targetId, username: "target_user" });
 });
 
-const request = (path: string, method: string, body?: unknown) =>
+const request = (path: string, method: string, body?: unknown, extraHeaders: Record<string, string> = { "Idempotency-Key": "00000000-0000-4000-8000-000000000099" }) =>
   fetch(`${baseUrl}/api/communities/circle-1${path}`, {
     method,
-    headers: { "content-type": "application/json", authorization: "Bearer test-token" },
+    headers: { "content-type": "application/json", authorization: "Bearer test-token", ...extraHeaders },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 
@@ -91,6 +91,14 @@ describe("Circle admin governance API", () => {
     expect(state.rpc).not.toHaveBeenCalled();
   });
 
+  it("rejects missing or malformed idempotency keys before governance RPC calls", async () => {
+    const missing = await request("/admin-owner/bootstrap", "POST", {}, {});
+    const malformed = await request("/admin-owner/bootstrap", "POST", {}, { "Idempotency-Key": "not-a-uuid" });
+    expect(missing.status).toBe(400);
+    expect(malformed.status).toBe(400);
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
   it("bootstraps the existing active steward without changing membership roles", async () => {
     state.rpc.mockResolvedValueOnce(true);
     const response = await request("/admin-owner/bootstrap", "POST", {});
@@ -98,7 +106,7 @@ describe("Circle admin governance API", () => {
     expect(state.rpc).toHaveBeenCalledWith("bootstrap_community_owner_v1", expect.objectContaining({
       p_community_id: "circle-1",
       p_actor_id: state.mappedId,
-      p_request_id: expect.any(String),
+      p_request_id: "00000000-0000-4000-8000-000000000099",
     }));
   });
 
