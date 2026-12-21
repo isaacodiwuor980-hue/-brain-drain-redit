@@ -162,11 +162,11 @@ refused, idempotent replay, already-removed → 23514, cascade, no client grants
 
 ## Q. Brain collaboration foreign-key indexes (staging performance finding)
 
-**Observed 2026-12-21:** Supabase's staging performance advisor reports 22 unindexed foreign keys across Brain collaboration tables and `brain_sync_state`. A read-only catalog query confirmed the exact child columns and that no valid leading-column index currently covers them. Existing PK/unique indexes were excluded where they already cover the FK column.
+**Observed 2026-12-21:** Supabase's staging performance advisor reports 24 unindexed foreign keys: 22 across Brain collaboration tables and `brain_sync_state`, plus `post_moderation_state.decided_by` and `tsrg_domain_evidence_events.verified_by`. A read-only catalog query confirmed the exact child columns and that no valid leading-column index currently covers them. Existing PK/unique indexes were excluded where they already cover the FK column.
 
-**Proposal (written):** `supabase/proposals/0032_brain_collaboration_fk_indexes_v1.sql` adds only the 22 missing B-tree indexes. It skips absent tables/columns and any FK column already covered by a valid leading-column index, so it is safe to replay against the reviewed schema. It does not alter data, constraints, RLS or grants.
+**Proposal (written):** `supabase/proposals/0032_brain_collaboration_fk_indexes_v1.sql` adds all 24 currently observed missing B-tree indexes. It skips absent tables/columns and any FK column already covered by a valid leading-column index, so it is safe to replay against the reviewed schema. It does not alter data, constraints, RLS or grants.
 
-**Acceptance test (written):** `lib/brain-collaboration-fk-indexes.migration.test.ts` applies the proposal twice to a synthetic schema and asserts that exactly 22 indexes exist. The proposal is not applied to staging or primary until the schema-reconciliation and backup/restore gates are approved.
+**Acceptance test (written):** `lib/brain-collaboration-fk-indexes.migration.test.ts` applies the proposal twice to a synthetic schema and asserts that exactly 24 indexes exist. The proposal is not applied to staging or primary until the schema-reconciliation and backup/restore gates are approved.
 
 
 ### Staging security-advisor interpretation (2026-12-21)
