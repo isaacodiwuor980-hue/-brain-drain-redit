@@ -364,3 +364,16 @@ This addendum supersedes older connected-service counts above where they conflic
 - [ ] Complete catalog-level comparison of all RPCs, function definitions/owners/search_path/execute grants, RLS policies, triggers, indexes, enums/domains, and Storage policies. Table metadata alone is not complete schema acceptance.
 - [ ] Resolve PR #121's stale integration base: GitHub reports it dirty/non-mergeable, with 3 commits ahead and 70 behind Arena, across 118 changed files. Do not force-merge or force-update its branch; port/rebase only after conflict-aware source review and exact-head CI.
 - [ ] Keep PR #141 draft until primary/staging schema reconciliation, Auth security, primary-derived database/Auth/Storage restore, and signed-JWT two-account acceptance are complete.
+
+
+## 21 December 2026 — connected schema and CI follow-up
+
+- [x] Updated Circle governance PR #141 exact-head CI passed on `f4776dbea979699fce27d15668ecf14bb58abe4a`: push run `50816912445` and pull-request run `50816923771`; both completed successfully, including the six-job pull-request workflow.
+- [x] Updated Arena README and schema reconciliation documents. Latest Arena documentation/catalog head is `e782443e7a4891a854b66cc5a0abb69d88f4de54`; its push workflow `50823804692` is pending.
+- [x] Read-only verbose catalog comparison found Project A has 52 public tables and Project B has 73; 25 tables are only in B, 4 only in A, and 15 shared tables have column/type/default/check/comment differences. Detailed inventory and migration-safe sequence are in `docs/SCHEMA_RECONCILIATION_2026-12-21.md`.
+- [x] Record material incompatible contracts: `habits.completion_log` is JSONB in A and text[] in B; `skills.reviewer_id` is UUID in A and text in B; `user_follows` uses different ID types and column names; `community_members` role models and `posts`/`reactions` visibility/target contracts differ.
+- [ ] Complete catalog-level comparison of all RPCs, function definitions/owners/search_path/execute grants, RLS policies, triggers, indexes, enums/domains, and Storage policies. Table metadata alone is not complete schema acceptance.
+- [x] Synchronize PR #141 with current Arena head using two-parent merge commit `ad5a009460fb1a86bc8e970324dfe05cdd796f92`; GitHub now reports it clean/mergeable and 0 commits behind Arena. Exact-head CI run `50824024708` is in progress; PR remains draft pending connected-service acceptance.
+- [ ] Resolve PR #121's stale integration base: GitHub reports it dirty/non-mergeable, with 3 commits ahead and 70 behind Arena, across 118 changed files. Do not force-merge or force-update its branch; port/rebase only after conflict-aware source review and exact-head CI.
+- [x] Compare PR #121's 118 changed paths with the 74 Arena commits since its base: 17 paths overlap, including Circle admin, post rendering/composer, AppShell, profile/settings and feature-smoke files. It requires deliberate conflict-aware porting; do not overwrite current Arena implementations.
+- [ ] Keep PR #141 draft until primary/staging schema reconciliation, Auth security, primary-derived database/Auth/Storage restore, and signed-JWT two-account acceptance are complete.
