@@ -54,6 +54,10 @@ beforeAll(async () => {
     "supabase/migrations/0065_queue_unpublished_story_media_deletes.sql",
     "utf8",
   ));
+  await db.exec(await readFile(
+    "supabase/migrations/20261222120000_story_media_path_regex_hardening_v1.sql",
+    "utf8",
+  ));
 }, 30_000);
 
 beforeEach(async () => {
@@ -116,6 +120,13 @@ describe("Story unpublished-media deletion RPC (synthetic PGlite only)", () => {
       [objectPath],
     );
     expect(registry.rows).toHaveLength(1);
+    expect(jobs.rows).toHaveLength(0);
+  });
+
+  it("rejects a non-literal extension separator in a media object path", async () => {
+    const invalidPath = `${ownerId}/${objectId}Xjpg`;
+    await expect(queue(ownerId, [invalidPath])).rejects.toMatchObject({ code: "22023" });
+    const jobs = await db.query("SELECT job_id FROM public.story_media_cleanup_jobs");
     expect(jobs.rows).toHaveLength(0);
   });
 
