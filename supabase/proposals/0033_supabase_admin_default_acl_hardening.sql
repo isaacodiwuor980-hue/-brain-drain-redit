@@ -2,8 +2,8 @@
 -- maintenance window, privileged-role preflight, backup and signed-JWT acceptance.
 --
 -- Remove browser-role privileges from future objects created by supabase_admin.
--- This does not revoke grants on existing objects; current catalog checks found
--- no direct anon/authenticated public table grants, but did find unsafe defaults.
+-- This does not revoke grants on existing objects. The read-only catalog survey
+-- found browser-role defaults in public, graphql_public and graphql.
 --
 -- Execute as supabase_admin or a database administrator that can alter defaults
 -- for supabase_admin. Abort rather than silently applying only part of the fix.
@@ -23,7 +23,7 @@ BEGIN
 END
 $$;
 
-DO $
+DO $$
 DECLARE
   target_schema text;
 BEGIN
@@ -45,7 +45,7 @@ BEGIN
     );
   END LOOP;
 END
-$;
+$$;
 
 DO $$
 DECLARE
@@ -57,7 +57,7 @@ BEGIN
     JOIN pg_namespace n ON n.oid = d.defaclnamespace
     CROSS JOIN LATERAL aclexplode(d.defaclacl) x
     JOIN pg_roles grantee ON grantee.oid = x.grantee
-   WHERE n.nspname = 'public'
+   WHERE n.nspname IN ('public', 'graphql_public', 'graphql')
      AND d.defaclrole = (SELECT oid FROM pg_roles WHERE rolname = 'supabase_admin')
      AND grantee.rolname IN ('anon', 'authenticated')
      AND d.defaclobjtype IN ('r', 'S', 'f');
