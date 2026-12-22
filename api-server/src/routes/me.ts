@@ -39,7 +39,7 @@ const audience = z.enum(["public", "only_me"]).optional();
 
 /** Profile links are rendered into href attributes; reject executable URL schemes. */
 const profileLink = z.string().trim().max(2000).refine(
-  (value) => /^https?:\\/\\/[^\\s]+$/i.test(value),
+  (value) => /^https?:\/\/[^\s]+$/i.test(value),
   "Profile links must use HTTP or HTTPS",
 );
 
