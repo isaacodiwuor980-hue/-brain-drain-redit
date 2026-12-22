@@ -32,8 +32,8 @@ function requireHttpsOrigin(value, variableName) {
   return url.origin;
 }
 
-const PRIVATE_ASSET_NAME = /^(?:\\.env(?:\\..*)?|\\.dev\\.vars|\\.npmrc|\\.wrangler|\\.git)$/i;
-const PRIVATE_ASSET_EXTENSION = /\\.(?:pem|key|p12|pfx|crt)$/i;
+const PRIVATE_ASSET_NAME = /^(?:\.env(?:\..*)?|\.dev\.vars|\.npmrc|\.wrangler|\.git)$/i;
+const PRIVATE_ASSET_EXTENSION = /\.(?:pem|key|p12|pfx|crt)$/i;
 
 async function assertSafeAssetTree(directory, relative = "") {
   const entries = await readdir(directory, { withFileTypes: true });
@@ -82,7 +82,11 @@ export async function prepareCloudflareAssets({
   // bundle, source maps, or other CJS files through the public asset binding.
   await writeFile(
     path.join(distDir, ".assetsignore"),
-    ["server.cjs", "server.cjs.map", "*.cjs", "*.map"].join("\n") + "\n",
+    [
+      "server.cjs", "server.cjs.map", "*.cjs", "*.map",
+      ".env", ".env.*", ".dev.vars", ".npmrc", ".wrangler", ".git",
+      "*.pem", "*.key", "*.p12", "*.pfx", "*.crt",
+    ].join("\n") + "\n",
     "utf8",
   );
 
