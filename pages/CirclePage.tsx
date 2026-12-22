@@ -26,7 +26,7 @@ import { CircleMemberList } from "@/components/community/CircleMemberList";
 import { CircleOverflowMenu } from "@/components/community/CircleOverflowMenu";
 import { CircleRootAdmin } from "@/components/community/CircleRootAdmin";
 import { MembershipButton } from "@/components/community/MembershipButton";
-import type { SharedCircleMember } from "@/lib/api/communities";
+import type { SharedCircleMember, SharedCircleInvitationPreview } from "@/lib/api/communities";
 import { privacyExplanation, rolePresentation } from "@/lib/circle-admin";
 import {
   CIRCLE_DISCUSSION_EMPTY,
@@ -81,10 +81,13 @@ export default function CirclePage() {
   // Keying the view on the id remounts it when the reader moves between Circles,
   // so a tab, draft, member list or error from the previous Circle can never be
   // shown against the new one.
-  return <CircleView key={circleId || "none"} circleId={circleId} />;
+  const inviteToken = typeof window !== "undefined"
+    ? new URLSearchParams(window.location.search).get("invite")
+    : null;
+  return <CircleView key={circleId || "none"} circleId={circleId} inviteToken={inviteToken} />;
 }
 
-function CircleView({ circleId }: { circleId: string }) {
+function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: string | null }) {
   const {
     communities,
     isLoading,
@@ -95,6 +98,8 @@ function CircleView({ circleId }: { circleId: string }) {
     isLeaving,
     isCancelling,
     fetchMembers,
+    previewInvitation,
+    acceptInvitation,
     isShared,
     promoteToCurator,
     demoteToContributor,
@@ -118,6 +123,11 @@ function CircleView({ circleId }: { circleId: string }) {
   const [librarySummary, setLibrarySummary] = useState("");
   const [libraryDissent, setLibraryDissent] = useState("");
   const [libraryDepositIds, setLibraryDepositIds] = useState("");
+  const [invitationPreview, setInvitationPreview] = useState<SharedCircleInvitationPreview | null>(null);
+  const [invitationPreviewError, setInvitationPreviewError] = useState<string | null>(null);
+  const [isLoadingInvitationPreview, setIsLoadingInvitationPreview] = useState(false);
+  const [isAcceptingInvitation, setIsAcceptingInvitation] = useState(false);
+  const [invitationAccepted, setInvitationAccepted] = useState(false);
 
   const currentUserId = userIdOr(user);
   const currentDisplayName = displayNameOr(user);
@@ -148,6 +158,60 @@ function CircleView({ circleId }: { circleId: string }) {
       active = false;
     };
   }, [circleId, isShared, communityExists, fetchMembers]);
+
+  useEffect(() => {
+    if (!inviteToken) {
+      setInvitationPreview(null);
+      setInvitationPreviewError(null);
+      return;
+    }
+    // Remove the bearer token from browser history/address bar immediately;
+    // the in-memory token is sent only in no-store POST bodies.
+    const cleanUrl = new URL(window.location.href);
+    cleanUrl.searchParams.delete("invite");
+    window.history.replaceState({}, "", cleanUrl.toString());
+    let active = true;
+    setIsLoadingInvitationPreview(true);
+    void previewInvitation(circleId, inviteToken)
+      .then((preview) => {
+        if (!active) return;
+        setInvitationPreview(preview);
+        setInvitationPreviewError(null);
+      })
+      .catch((error) => {
+        if (!active) return;
+        setInvitationPreviewError(error instanceof Error ? error.message : "This invitation is invalid or unavailable.");
+      })
+      .finally(() => {
+        if (active) setIsLoadingInvitationPreview(false);
+      });
+    return () => { active = false; };
+  }, [circleId, inviteToken, previewInvitation]);
+
+  const acceptInvite = async () => {
+    if (!inviteToken || isAcceptingInvitation) return;
+    setIsAcceptingInvitation(true);
+    try {
+      const result = await acceptInvitation({
+        communityId: circleId,
+        invitationToken: inviteToken,
+        requestId: crypto.randomUUID(),
+      });
+      setInvitationAccepted(true);
+      toast({
+        title: result.alreadyMember ? "Already a Circle member" : "Invitation accepted",
+        description: result.alreadyMember ? "This account already belongs to the Circle." : "The Circle is now available in your list.",
+      });
+    } catch (error) {
+      toast({
+        title: "Invitation could not be accepted",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsAcceptingInvitation(false);
+    }
+  };
 
   const circleCheckins = checkins
     .filter((checkin) => checkin.circleId === circleId)
@@ -269,6 +333,38 @@ function CircleView({ circleId }: { circleId: string }) {
   };
 
   if (!community) {
+    if (inviteToken) {
+      return (
+        <div className="mx-auto max-w-xl space-y-5 px-6 py-16">
+          <div className="space-y-2 text-center">
+            <h1 className="text-2xl font-bold">Circle invitation</h1>
+            <p className="text-sm text-muted-foreground">Review the Circle details before joining. The invitation token is not retained in the address bar.</p>
+          </div>
+          {isLoadingInvitationPreview && <p className="text-center text-sm text-muted-foreground">Checking invitation…</p>}
+          {invitationPreviewError && <p role="alert" className="rounded-xl border border-destructive/40 p-4 text-sm text-destructive">{invitationPreviewError}</p>}
+          {invitationPreview && (
+            <div className="space-y-3 rounded-2xl border p-5">
+              <h2 className="text-xl font-semibold">{invitationPreview.community.name}</h2>
+              <p className="text-sm text-muted-foreground">{invitationPreview.community.description}</p>
+              <p className="text-xs text-muted-foreground">
+                {invitationPreview.community.memberCount} members · {privacyExplanation(invitationPreview.community.privacy).label} ·
+                {" "}{invitationPreview.maxUses - invitationPreview.useCount} invitation uses remaining
+              </p>
+              {invitationAccepted ? (
+                <p role="status" className="text-sm font-medium text-primary">Invitation accepted. Refreshing your Circle list…</p>
+              ) : (
+                <Button className="w-full" disabled={isAcceptingInvitation} onClick={() => void acceptInvite()}>
+                  {isAcceptingInvitation ? "Accepting…" : "Accept invitation"}
+                </Button>
+              )}
+            </div>
+          )}
+          <div className="text-center">
+            <Button asChild variant="outline"><Link href="/community">Back to Circles</Link></Button>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="mx-auto max-w-2xl space-y-4 px-6 py-16 text-center">
         <h1 className="text-2xl font-bold">
@@ -303,6 +399,27 @@ function CircleView({ circleId }: { circleId: string }) {
         </Link>
         <CircleRootAdmin communityId={community.id} communityName={community.name} />
       </div>
+
+      {inviteToken && (
+        <section className="mx-6 mt-5 space-y-3 rounded-2xl border p-4 md:mx-10" aria-label="Circle invitation">
+          <div className="space-y-1">
+            <h2 className="font-semibold">You have a Circle invitation</h2>
+            <p className="text-sm text-muted-foreground">
+              {invitationPreview
+                ? `Join ${invitationPreview.community.name}. This link has ${Math.max(invitationPreview.maxUses - invitationPreview.useCount, 0)} uses remaining.`
+                : isLoadingInvitationPreview ? "Checking invitation…" : invitationPreviewError ?? "Invitation unavailable."}
+            </p>
+          </div>
+          {invitationPreviewError && <p role="alert" className="text-sm text-destructive">{invitationPreviewError}</p>}
+          {invitationAccepted ? (
+            <p role="status" className="text-sm font-medium text-primary">Invitation accepted. Circle access has been refreshed.</p>
+          ) : invitationPreview && (
+            <Button size="sm" disabled={isAcceptingInvitation} onClick={() => void acceptInvite()}>
+              {isAcceptingInvitation ? "Accepting…" : "Accept invitation"}
+            </Button>
+          )}
+        </section>
+      )}
 
       {/* Group header: cover, overlapping avatar, name, privacy · members · role. */}
       <div className="relative mt-4">
