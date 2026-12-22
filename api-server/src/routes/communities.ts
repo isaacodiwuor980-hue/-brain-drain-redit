@@ -58,6 +58,26 @@ const RoleSchema = z.object({
   role: z.enum(["curator", "contributor", "observer"]),
 }).strict();
 
+const EventIdSchema = z.string().uuid();
+const CircleEventInputSchema = z.object({
+  title: z.string().trim().min(3).max(120),
+  description: z.string().max(3000).default(""),
+  location: z.string().trim().max(200).default(""),
+  startsAt: z.string().datetime({ offset: true }),
+  endsAt: z.string().datetime({ offset: true }),
+}).strict().superRefine((event, context) => {
+  const start = Date.parse(event.startsAt);
+  const end = Date.parse(event.endsAt);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["endsAt"], message: "Event end must be after its start." });
+  } else if (end - start > 7 * 24 * 60 * 60 * 1000) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["endsAt"], message: "Circle events cannot exceed seven days." });
+  }
+});
+const CircleEventRsvpSchema = z.object({
+  status: z.enum(["going", "interested", "not_going"]),
+}).strict();
+
 const InvitationTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const CreateInvitationSchema = z.object({
   targetUsername: UsernameSchema.optional().nullable(),
@@ -74,6 +94,35 @@ const CreateInvitationSchema = z.object({
 });
 const InvitationTokenBodySchema = z.object({ token: InvitationTokenSchema }).strict();
 const InvitationIdSchema = z.string().uuid();
+
+interface CommunityEventRow {
+  event_id: string;
+  community_id: string;
+  title: string;
+  description: string;
+  location: string;
+  starts_at: string;
+  ends_at: string;
+  status: "scheduled" | "cancelled";
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  going_count: number;
+  interested_count: number;
+  viewer_rsvp: "going" | "interested" | null;
+}
+interface CommunityEventWriteRow {
+  event_id: string;
+  title: string;
+  description: string;
+  location: string;
+  starts_at: string;
+  ends_at: string;
+  status: "scheduled" | "cancelled";
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
 
 interface CommunityInvitationRow {
   invitation_id: string;
@@ -206,6 +255,14 @@ function requireSharedCircles(_req: Request, res: Response, next: NextFunction) 
     return;
   }
   return requireServerFeature("shared_communities_v1")(_req, res, next);
+}
+function requireCircleEvents(_req: Request, res: Response, next: NextFunction) {
+  res.setHeader("Cache-Control", "no-store");
+  if (!CONTENT_RELEASE_GATES.sharedCircleEvents || !config.features.sharedCircleEventsEnabled) {
+    res.status(404).json({ error: "Circle events are disabled", code: "FEATURE_DISABLED" });
+    return;
+  }
+  return requireServerFeature("shared_community_events_v1")(_req, res, next);
 }
 function requireCircleInvitations(_req: Request, res: Response, next: NextFunction) {
   res.setHeader("Cache-Control", "no-store");
