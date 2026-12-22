@@ -18,7 +18,7 @@ The existing Cloudflare implementation is the basis to finish, not a greenfield 
 - Durable Objects provide shared rate-limit counters.
 - Supabase remains the only application database and authentication provider.
 
-The CI workflow currently still performs legacy Netlify artifact/function compatibility checks in addition to Cloudflare validation. Those checks are not a production deployment. They should be retired or clearly isolated after the Cloudflare build/runtime path is independently green, so the release process has one authoritative host.
+The CI workflow now validates the Cloudflare Worker bundle and local runtime only; legacy Netlify artifact and Function packaging steps have been removed from the release pipeline. Historical Netlify configuration files are not part of the production path and should be retired only after a repository-wide reference check.
 
 ## 2. Hard constraints
 
@@ -115,7 +115,7 @@ This is a manual, credentialed gate; source changes alone do not complete it.
 - Cloudflare Free-plan capacity needs representative measurements; local smoke is not capacity proof.
 - Durable Object expired-row cleanup now runs once per 256 requests per instance and removes at most 16 expired rows per cleanup; representative Free-plan row-write/concurrency measurements are still required.
 - The Circle invitation implementation is a gated candidate; private Circle content authorization is incomplete, so its source gate must stay false.
-- Current CI has legacy Netlify packaging steps and should be simplified to a Cloudflare-first release path after a green Worker pipeline.
+- CI's Netlify artifact and Function packaging steps have been removed. The Cloudflare dry-run and local Worker smoke remain mandatory. Historical Netlify config files still need a safe reference/retirement audit.
 - No production Cloudflare deployment has been performed in this task.
 
 ## 5. Execution order
@@ -126,7 +126,7 @@ This is a manual, credentialed gate; source changes alone do not complete it.
 4. Reconcile Supabase migrations and complete DB/Auth/Storage backup + isolated restore.
 5. Complete two-account JWT/RLS/RPC security acceptance.
 6. Finish private Circle content authorization and remaining Circle lifecycle features.
-7. Remove or quarantine legacy Netlify release steps and make Cloudflare the only release path.
+7. Confirm CI is Cloudflare-only, audit and retire any dead Netlify deployment configuration, and keep Cloudflare as the only release path.
 8. Configure Cloudflare secrets/domain with the authorized account owner.
 9. Deploy preview, test, promote, smoke-test, and document rollback.
 10. Only after all gates pass, merge the approved integration into GitHub `main` and change the repository default branch.
