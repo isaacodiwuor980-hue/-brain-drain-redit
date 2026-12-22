@@ -9,6 +9,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { useToast } from "@/hooks/use-toast";
 import { trackEvent } from "@/lib/analytics";
 import { triggerHaptic } from "@/lib/device";
+import { useTimeout } from "@/hooks/use-timeout";
 
 interface BrainChatRuntimeProps {
   brain: Brain | null;
@@ -21,6 +22,7 @@ export function BrainChatRuntime({ brain, isOpen, onClose }: BrainChatRuntimePro
   const [currentNodeId, setCurrentNodeId] = useState<string | null>(null);
   const [path, setPath] = useState<{ node: Node; decision?: boolean }[]>([]);
   const [isCopied, setIsCopied] = useState(false);
+  const { schedule: scheduleCopiedReset } = useTimeout();
   const { toast } = useToast();
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -356,7 +358,7 @@ export function BrainChatRuntime({ brain, isOpen, onClose }: BrainChatRuntimePro
                       await navigator.clipboard.writeText(shareText);
                     }
                     setIsCopied(true);
-                    setTimeout(() => setIsCopied(false), 2500);
+                    scheduleCopiedReset(() => setIsCopied(false), 2500);
                     toast({
                       title: "Result Copied to Clipboard! 📋",
                       description: "Your diagnostic conclusion and next steps are copied.",
@@ -388,7 +390,7 @@ export function BrainChatRuntime({ brain, isOpen, onClose }: BrainChatRuntimePro
                       return;
                     } catch {}
                   }
-                  window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(window.location.origin)}`, "_blank");
+                  window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(window.location.origin)}`, "_blank", "noopener,noreferrer");
                 }}
               >
                 <Share2 className="w-3.5 h-3.5" />
