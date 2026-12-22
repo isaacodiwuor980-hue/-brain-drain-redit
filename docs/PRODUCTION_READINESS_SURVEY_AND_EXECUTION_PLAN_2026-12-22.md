@@ -381,3 +381,22 @@ Official references:
 - Static Assets billing and limitations: https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/
 - Workers pricing and Durable Objects free allowance: https://developers.cloudflare.com/workers/platform/pricing/
 - Durable Objects limits: https://developers.cloudflare.com/durable-objects/platform/limits/
+
+
+### Cloudflare Durable Objects quota correction and actual MindSpool rate-limit budget
+
+The current Cloudflare documentation (Workers pricing last updated 21 December 2026; Durable Objects limits last updated 13 November 2026) adds important constraints that must be included in the release model:
+
+- Workers Free: 100,000 inbound Worker requests/day, 10 ms CPU per invocation, 128 MB memory and 50 external subrequests per invocation. Static Asset requests are free and unlimited.
+- Durable Objects Free: SQLite backend only; 100,000 DO requests/day; 13,000 GB-s duration/day; 5 GB total SQLite storage per account, with a 1 GB per-object ceiling; 5 million SQLite rows read/day and 100,000 rows written/day.
+- The current rate limiter's `createWorkerRateLimitStore.consume()` makes one Durable Object request and one counter upsert per limiter invocation. The Express app applies both `authLimiter` to `/api/communities` and `readLimiter` to all `/api` requests. Therefore a Circle API request currently consumes at least two DO requests and two row writes, before cleanup deletes or other middleware. The theoretical ceiling is consequently at most about 50,000 Circle API requests/day if the entire account quota were available to MindSpool; actual capacity is lower because other authenticated API routes and Workers share the account quota.
+- `RateLimitCounter.fetch()` currently runs an unbounded expired-row `DELETE` on every consume. A cleanup pass can add many row writes in one invocation. This must be bounded/optimized before relying on the free-tier write allowance.
+- Static routes listed in `assets.run_worker_first` (including `/api/*`, sitemap, llms and data-quality) invoke the Worker and consume Worker request/CPU budget; ordinary static assets that bypass the Worker do not.
+
+**New mandatory Cloudflare gate:** optimize or bound Durable Object cleanup; test the actual two-tier middleware call count; measure row writes, row reads, DO requests, CPU and storage under representative concurrency; and prove the Express adapter stays within the 10 ms Free CPU ceiling. Do not assume the nominal 100,000 Worker requests/day is the effective API capacity. No paid upgrade is authorized.
+
+Official references:
+- https://developers.cloudflare.com/workers/platform/limits/
+- https://developers.cloudflare.com/workers/platform/pricing/
+- https://developers.cloudflare.com/durable-objects/platform/limits/
+- https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/
