@@ -365,3 +365,12 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [ ] Exact-head CI for the new Arena commits `5e19e8ca709843718c4cd07115d2efd90f0f2417` and `7ed2c15081f8cf5626504b31ccb7dd1006f4cf45` is queued as run `51005606838`; do not mark this port validated until the run completes successfully.
 - [ ] This migration is repository work only. Do not apply it to either connected Supabase project until the primary/staging schema mismatch is reconciled; the primary's observed follow table contract is not yet proven compatible with the UUID-native `public.user_follows` dependency.
 - [x] Latest Arena CI before this port passed on `6c2421f96f657294fe0425b7869da70e006d7c55`; latest Circle governance PR #141 exact-head CI passed on `447beb2c943ed3d7caaf86d0c5c0d6dd66ea6f0d` for lint/typecheck/tests/audit/build, browser E2E, PostgreSQL TSRG and vote concurrency, encrypted backup/restore, and Docker runtime smoke.
+
+
+## 22 December 2026 — People discovery and follow safety
+
+- [x] Ported the follow/unfollow gate correction: positive follows remain disabled when the Following feature gate is closed, but unfollow (relationship erasure) remains available through the server-authoritative endpoint.
+- [x] Added a cancellable 300 ms debounce and explicit 3-character minimum to People search; requests use the configured API base URL, disable retries, validate response shape, and surface outages as errors instead of false empty results.
+- [x] Added regression tests for follow/unfollow gate behavior, debouncing, API base URL resolution, minimum length, malformed responses, and search outages.
+- [x] Made the People tab reachable in Search, included discoverable people in the unified search count/results, surfaced People search failures separately from empty results, and wired the Follow action to the gated server mutation.
+- [ ] Exact-head validation of the new Arena work is still required. An earlier CI run (51005606838) was cancelled while additional commits were landing; rerun validation against the final branch head before accepting these changes.
