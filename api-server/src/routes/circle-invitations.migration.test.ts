@@ -242,7 +242,7 @@ describe("Circle invitation lifecycle migration", () => {
     expect(bannedResult.rows[0].status).toBe("banned");
 
     const expiring = await createInvitation({ tokenHash: hash(6), requestId: request(8) });
-    await db.query("UPDATE public.community_invitations SET expires_at=now()-interval '1 second' WHERE id=$1", [expiring.rows[0].invitation_id]);
+    await db.query("UPDATE public.community_invitations SET created_at=now()-interval '2 seconds', expires_at=now()-interval '1 second' WHERE id=$1", [expiring.rows[0].invitation_id]);
     const expiredPreview = await db.query("SELECT * FROM public.preview_community_invitation_v1('circle-a',$1,NULL)", [hash(6)]);
     expect(expiredPreview.rows).toHaveLength(0);
 
