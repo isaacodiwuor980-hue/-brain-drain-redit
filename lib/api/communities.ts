@@ -165,7 +165,7 @@ export interface SharedCircleSettings {
   name?: string;
   description?: string;
   tags?: string[];
-  privacy?: "public" | "restricted";
+  privacy?: "public" | "restricted" | "private";
 }
 
 export async function updateSharedCommunitySettings(
@@ -197,6 +197,146 @@ export async function updateSharedCommunitySettings(
     if (expected !== actual) throw new Error("Circle tags change was not confirmed.");
   }
   return community;
+}
+
+export type SharedCircleInvitationStatus = "active" | "used" | "expired" | "revoked";
+export interface SharedCircleInvitation {
+  id: string;
+  createdByUsername: string;
+  targetUsername: string | null;
+  maxUses: number;
+  useCount: number;
+  expiresAt: string;
+  revokedAt: string | null;
+  createdAt: string;
+  status: SharedCircleInvitationStatus;
+}
+export interface CreatedSharedCircleInvitation {
+  invitation: {
+    id: string;
+    expiresAt: string;
+    maxUses: number;
+    useCount: number;
+    revokedAt: string | null;
+    status: SharedCircleInvitationStatus;
+  };
+  token: string;
+}
+export interface SharedCircleInvitationPreview {
+  community: Pick<Community, "id" | "name" | "description" | "memberCount" | "privacy"> & {
+    icon?: string;
+    image?: string;
+  };
+  expiresAt: string;
+  maxUses: number;
+  useCount: number;
+}
+
+export async function createSharedCommunityInvitation(
+  communityId: string,
+  input: { targetUsername?: string | null; maxUses: number; expiresInDays: number },
+  token: string,
+  requestId: string,
+): Promise<CreatedSharedCircleInvitation> {
+  const response = await api.post<unknown>(
+    `/api/communities/${encodeURIComponent(communityId)}/invitations`,
+    input,
+    { headers: idempotentAuth(token, requestId), timeoutMs: 15_000 },
+  );
+  if (!isRecord(response) || response.source !== "supabase" || !isRecord(response.invitation) ||
+      typeof response.invitation.id !== "string" ||
+      typeof response.invitation.expiresAt !== "string" ||
+      typeof response.invitation.maxUses !== "number" ||
+      typeof response.invitation.useCount !== "number" ||
+      !(response.invitation.revokedAt === null || typeof response.invitation.revokedAt === "string") ||
+      !["active", "used", "expired", "revoked"].includes(String(response.invitation.status)) ||
+      typeof response.token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(response.token)) {
+    throw new Error("Invalid Circle invitation creation response.");
+  }
+  return response as unknown as CreatedSharedCircleInvitation;
+}
+
+export async function listSharedCommunityInvitations(
+  communityId: string,
+  token: string,
+): Promise<SharedCircleInvitation[]> {
+  const response = await api.get<unknown>(
+    `/api/communities/${encodeURIComponent(communityId)}/invitations`,
+    { cache: "no-store", retries: 0, headers: auth(token) },
+  );
+  if (!isRecord(response) || response.source !== "supabase" ||
+      !Array.isArray(response.invitations) || response.invitations.length > 50) {
+    throw new Error("Invalid Circle invitation list response.");
+  }
+  return response.invitations.map((raw) => {
+    if (!isRecord(raw) || typeof raw.id !== "string" ||
+        typeof raw.createdByUsername !== "string" ||
+        !(raw.targetUsername === null || typeof raw.targetUsername === "string") ||
+        typeof raw.maxUses !== "number" || typeof raw.useCount !== "number" ||
+        typeof raw.expiresAt !== "string" ||
+        !(raw.revokedAt === null || typeof raw.revokedAt === "string") ||
+        typeof raw.createdAt !== "string" ||
+        !["active", "used", "expired", "revoked"].includes(String(raw.status))) {
+      throw new Error("Invalid Circle invitation record.");
+    }
+    return raw as unknown as SharedCircleInvitation;
+  });
+}
+
+export async function revokeSharedCommunityInvitation(
+  communityId: string,
+  invitationId: string,
+  token: string,
+  requestId: string,
+): Promise<void> {
+  const response = await api.request<unknown>(
+    `/api/communities/${encodeURIComponent(communityId)}/invitations/${encodeURIComponent(invitationId)}`,
+    { method: "DELETE", headers: idempotentAuth(token, requestId) },
+  );
+  if (!isRecord(response) || response.revoked !== true || response.invitationId !== invitationId) {
+    throw new Error("Circle invitation revocation was not confirmed.");
+  }
+}
+
+export async function previewSharedCommunityInvitation(
+  communityId: string,
+  invitationToken: string,
+): Promise<SharedCircleInvitationPreview> {
+  const response = await api.post<unknown>(
+    `/api/communities/${encodeURIComponent(communityId)}/invitations/preview`,
+    { token: invitationToken },
+    { cache: "no-store", retries: 0 },
+  );
+  if (!isRecord(response) || response.source !== "supabase" || !isRecord(response.community) ||
+      response.community.id !== communityId ||
+      typeof response.community.name !== "string" ||
+      typeof response.community.description !== "string" ||
+      typeof response.community.memberCount !== "number" ||
+      !["public", "restricted", "private"].includes(String(response.community.privacy)) ||
+      typeof response.expiresAt !== "string" ||
+      typeof response.maxUses !== "number" || typeof response.useCount !== "number") {
+    throw new Error("Invalid Circle invitation preview response.");
+  }
+  return response as unknown as SharedCircleInvitationPreview;
+}
+
+export async function acceptSharedCommunityInvitation(
+  communityId: string,
+  invitationToken: string,
+  token: string,
+  requestId: string,
+): Promise<{ joinStatus: "member"; alreadyMember: boolean }> {
+  const response = await api.post<unknown>(
+    `/api/communities/${encodeURIComponent(communityId)}/invitations/accept`,
+    { token: invitationToken },
+    { headers: idempotentAuth(token, requestId), timeoutMs: 15_000 },
+  );
+  if (!isRecord(response) || response.source !== "supabase" ||
+      response.communityId !== communityId || response.joinStatus !== "member" ||
+      typeof response.alreadyMember !== "boolean") {
+    throw new Error("Circle invitation acceptance was not confirmed.");
+  }
+  return { joinStatus: "member", alreadyMember: response.alreadyMember };
 }
 
 export async function updateSharedCommunityCharter(
