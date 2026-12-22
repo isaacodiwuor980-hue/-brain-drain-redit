@@ -437,3 +437,16 @@ The ledgers remain materially different. Neither connected ledger includes the n
 ### Consequences for PR #146
 
 The Circle invitation migration remains repository-only. Its PGlite contract tests validate the proposed schema and RPC behavior in isolation; they do not establish that the migration can be applied to either connected project. The feature remains disabled in source, Worker environment, and database defaults. Private Circle creation and invitation acceptance remain unavailable until the canonical migration chain, full DB/Auth/Storage backup and isolated restore, and signed-JWT two-account authorization checks are accepted.
+
+
+## Circle Events implementation update — repository-only
+
+A gated Circle Events increment has been added after the invitation lifecycle:
+
+- Migration `20261222210000_circle_events_v1.sql` creates private event, RSVP and audit tables; enables RLS; revokes direct table grants; and exposes only service-role RPCs.
+- The API repeats source, server and database feature gates and maps the signed-in user to the Supabase identity. SQL repeats active Circle membership and creator/moderator authorization checks.
+- Members can create events, list upcoming events, RSVP Going/Interested/Not going, and view aggregate RSVP counts. The creator or a member with the server-side `content_moderation` capability can update/cancel.
+- The group-style Circle page now has an Events tab. The browser flag, API flag, source gate and database flag all default off.
+- PGlite migration and API/UI tests have been added; this increment is awaiting its own exact-head CI run. No connected migration or feature flag has been changed.
+
+Remaining Circle gaps are still material: shared Discussion posts, Circle photo/media storage, files and pinned resources, full Activity log, scheduled posts, Circle chat, Circle-scoped search, event reminders/calendar export and event attendee roster. Circle check-ins remain device-local. Events are not production-enabled merely because their repository tests pass.
