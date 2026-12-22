@@ -54,11 +54,14 @@ describe("supabase_admin default ACL hardening proposal (PGlite only)", () => {
 
     const result = await db.query(`
       SELECT
-        (SELECT count(*) FROM pg_default_acl d JOIN pg_namespace n ON n.oid = d.defaclnamespace
-          CROSS JOIN LATERAL aclexplode(d.defaclacl) x JOIN pg_roles g ON g.oid = x.grantee
+        (SELECT count(*) FROM pg_default_acl d
+          LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace
+          CROSS JOIN LATERAL aclexplode(d.defaclacl) x
+          LEFT JOIN pg_roles g ON g.oid = x.grantee
           WHERE d.defaclrole = (SELECT oid FROM pg_roles WHERE rolname = 'supabase_admin')
-            AND n.nspname IN ('public', 'graphql_public', 'graphql')
-            AND g.rolname IN ('anon', 'authenticated')) AS leaked_defaults,
+            AND ((n.nspname IN ('public', 'graphql_public', 'graphql')
+                  AND g.rolname IN ('anon', 'authenticated'))
+              OR (d.defaclobjtype = 'f' AND x.grantee = 0 AND x.privilege_type = 'EXECUTE'))) AS leaked_defaults,
         has_table_privilege('anon', 'public.acl_probe', 'SELECT') AS anon_table,
         has_table_privilege('authenticated', 'graphql_public.acl_probe', 'SELECT') AS authenticated_table,
         has_table_privilege('service_role', 'graphql.acl_probe', 'SELECT') AS service_table,
