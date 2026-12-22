@@ -20,7 +20,7 @@ Both projects are ACTIVE_HEALTHY on PostgreSQL 17.12. The inactive legacy projec
 
 ## 2. Migration provenance — do not run a blind database push
 
-The active repository migration directory contains **93 SQL files**. The primary-history directory now contains **12 exact, reference-only SQL archives** recovered from the primary migration ledger.
+The active repository migration directory contains **92 SQL files**. The primary-history directory now contains **12 exact, reference-only SQL archives** recovered from the primary migration ledger.
 
 | Classification | Primary | Staging |
 |---|---:|---:|

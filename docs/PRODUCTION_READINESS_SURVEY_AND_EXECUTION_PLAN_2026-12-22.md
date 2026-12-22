@@ -48,7 +48,7 @@ There are 25 staging-only tables, 4 primary-only tables and 15 shared tables wit
 
 ### 2.3 Migration provenance
 
-The active repository migration directory contains 93 SQL files. The primary-history reference archive contains 12 exact historical SQL statements recovered from the primary ledger. The offline audit classifies the primary ledger as 7 exact active matches, 17 name/version drifts, 12 archive matches and 1 unmatched historical record. Staging has 0 exact active matches, 22 name/version drifts and 61 ledger-only records.
+The active repository migration directory contains 92 SQL files. The primary-history reference archive contains 12 exact historical SQL statements recovered from the primary ledger. The offline audit classifies the primary ledger as 7 exact active matches, 17 name/version drifts, 12 archive matches and 1 unmatched historical record. Staging has 0 exact active matches, 22 name/version drifts and 61 ledger-only records.
 
 This is not a common replayable chain. Do not use `supabase db push`, bulk migration repair or staging-to-primary replay until the ledgers and schema effects have been reconciled independently.
 
@@ -204,7 +204,7 @@ Repository-side proposals, tests and runbooks must be ready before each owner ac
 | Date | Evidence | Result |
 |---|---|---|
 | 2026-12-22 | Supabase catalog | Primary 37 migrations / 52 tables / 58 functions; staging 83 / 73 / 77 |
-| 2026-12-22 | Migration provenance | 93 active source files; primary 7 exact + 17 name/version drift + 12 archive matches + 1 unmatched; staging 0 exact + 22 name/version drift + 61 ledger-only |
+| 2026-12-22 | Migration provenance | 92 active source files; primary 7 exact + 17 name/version drift + 12 archive matches + 1 unmatched; staging 0 exact + 22 name/version drift + 61 ledger-only |
 | 2026-12-22 | Default ACL | 72 explicit browser-role defaults per project across 3 schemas, plus global PUBLIC function execution default |
 | 2026-12-22 | Direct table grants and feature flags | 0 direct browser grants; 0 of 27 flags enabled in each project |
 | 2026-12-22 | RPC inventory | Primary TSRG 0 / staging 5; primary weighted-vote 1 legacy function / staging 4; Circle 4 / 7; Brain collaboration 20 matching functions |
