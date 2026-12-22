@@ -1207,4 +1207,254 @@ router.delete("/communities/:id/bans/:username", requireSharedCircles, requireAu
   }
 });
 
+
+
+// Circle invitation links are bearer credentials. Only the HMAC-derived
+// token is returned at creation time; the database stores its SHA-256 hash.
+router.post("/communities/:id/invitations/preview", requireSharedCircles, requireCircleInvitations, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const id = IdSchema.safeParse(req.params.id);
+  const body = InvitationTokenBodySchema.safeParse(req.body);
+  if (!id.success || !body.success) {
+    res.status(400).json({ error: "Invalid Circle invitation", code: "INVALID_INVITATION" });
+    return;
+  }
+  try {
+    const rows = await supabase.rpc<CommunityInvitationPreviewRow[]>("preview_community_invitation_v1", {
+      p_community_id: id.data,
+      p_token_hash: hashCommunityInvitationToken(body.data.token),
+    });
+    const preview = Array.isArray(rows) ? rows[0] : undefined;
+    if (!preview) {
+      res.status(404).json({ error: "Invitation is invalid or no longer available", code: "INVITE_INVALID" });
+      return;
+    }
+    res.json({
+      community: {
+        id: preview.community_id,
+        name: preview.name,
+        description: preview.description,
+        icon: preview.icon ?? undefined,
+        image: preview.image ?? undefined,
+        memberCount: preview.member_count,
+        privacy: preview.privacy,
+      },
+      expiresAt: preview.expires_at,
+      maxUses: preview.max_uses,
+      useCount: preview.use_count,
+      source: "supabase",
+    });
+  } catch {
+    handleUnavailable(res);
+  }
+});
+
+router.post("/communities/:id/invitations", requireSharedCircles, requireCircleInvitations, requireAuth, requireMappedIdentity, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const id = IdSchema.safeParse(req.params.id);
+  const body = CreateInvitationSchema.safeParse(req.body);
+  const requestId = readIdempotencyKey(req, res);
+  if (!id.success || !body.success || !requestId) {
+    if (!res.headersSent) res.status(400).json({ error: "Invalid Circle invitation request", code: "INVALID_INVITATION" });
+    return;
+  }
+
+  try {
+    let targetUserId: string | null = null;
+    if (body.data.targetUsername) {
+      const target = await supabase.getOne<{ id: string; username: string }>("profiles", {
+        select: "id,username",
+        filters: { username: \`eq.\${body.data.targetUsername.toLowerCase()}\` },
+      });
+      if (!target?.id) {
+        res.status(404).json({ error: "Invitation recipient not found", code: "INVITE_TARGET_NOT_FOUND" });
+        return;
+      }
+      targetUserId = target.id;
+    }
+
+    let token: string;
+    try {
+      token = deriveCommunityInvitationToken(id.data, req.mappedUserId!, requestId);
+    } catch {
+      res.status(503).json({ error: "Circle invitation service is not configured", code: "INVITATIONS_UNAVAILABLE" });
+      return;
+    }
+    const expiresAt = new Date(Date.now() + body.data.expiresInDays * 24 * 60 * 60 * 1000).toISOString();
+    const rows = await supabase.rpc<CommunityInvitationCreateRow[]>("create_community_invitation_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_token_hash: hashCommunityInvitationToken(token),
+      p_target_user_id: targetUserId,
+      p_max_uses: body.data.maxUses,
+      p_expires_at: expiresAt,
+      p_request_id: requestId,
+    });
+    const invitation = Array.isArray(rows) ? rows[0] : undefined;
+    if (!invitation) {
+      handleUnavailable(res);
+      return;
+    }
+    res.status(201).json({
+      invitation: {
+        id: invitation.invitation_id,
+        expiresAt: invitation.expires_at,
+        maxUses: invitation.max_uses,
+        useCount: invitation.use_count,
+        revokedAt: invitation.revoked_at,
+        status: invitationStatus({
+          expires_at: invitation.expires_at,
+          max_uses: invitation.max_uses,
+          use_count: invitation.use_count,
+          revoked_at: invitation.revoked_at,
+        }),
+      },
+      token,
+      source: "supabase",
+    });
+  } catch (error) {
+    const code = databaseErrorCode(error);
+    if (code === "42501") {
+      res.status(403).json({ error: "Circle invitation capability required", code: "INVITATION_FORBIDDEN" });
+      return;
+    }
+    if (code === "23505") {
+      res.status(409).json({ error: "Invitation request conflicts with an earlier request", code: "IDEMPOTENCY_CONFLICT" });
+      return;
+    }
+    if (code === "P0002") {
+      res.status(404).json({ error: "Circle not found", code: "CIRCLE_NOT_FOUND" });
+      return;
+    }
+    handleUnavailable(res);
+  }
+});
+
+router.get("/communities/:id/invitations", requireSharedCircles, requireCircleInvitations, requireAuth, requireMappedIdentity, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const id = IdSchema.safeParse(req.params.id);
+  if (!id.success) {
+    res.status(400).json({ error: "Invalid Circle ID" });
+    return;
+  }
+  try {
+    const rows = await supabase.rpc<CommunityInvitationRow[]>("list_community_invitations_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_limit: 50,
+    });
+    if (!Array.isArray(rows) || rows.length > 50) {
+      handleUnavailable(res);
+      return;
+    }
+    const profileIds = [...new Set(rows.flatMap((row) => [row.created_by, row.target_user_id]).filter((value): value is string => Boolean(value)))];
+    const profiles = profileIds.length
+      ? await supabase.get<{ id: string; username: string; display_name: string | null }>("profiles", {
+          select: "id,username,display_name",
+          filters: { id: inFilter(profileIds) },
+          limit: profileIds.length,
+        })
+      : [];
+    const profileById = new Map(profiles.map((profile) => [profile.id, profile]));
+    res.json({
+      invitations: rows.map((row) => ({
+        id: row.invitation_id,
+        createdByUsername: row.created_by ? profileById.get(row.created_by)?.username ?? "deleted-member" : "deleted-member",
+        targetUsername: row.target_user_id ? profileById.get(row.target_user_id)?.username ?? "deleted-member" : null,
+        maxUses: row.max_uses,
+        useCount: row.use_count,
+        expiresAt: row.expires_at,
+        revokedAt: row.revoked_at,
+        createdAt: row.created_at,
+        status: invitationStatus(row),
+      })),
+      source: "supabase",
+    });
+  } catch (error) {
+    if (databaseErrorCode(error) === "42501") {
+      res.status(403).json({ error: "Circle invitation capability required", code: "INVITATION_FORBIDDEN" });
+      return;
+    }
+    handleUnavailable(res);
+  }
+});
+
+router.delete("/communities/:id/invitations/:invitationId", requireSharedCircles, requireCircleInvitations, requireAuth, requireMappedIdentity, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const id = IdSchema.safeParse(req.params.id);
+  const invitationId = InvitationIdSchema.safeParse(req.params.invitationId);
+  const requestId = readIdempotencyKey(req, res);
+  if (!id.success || !invitationId.success || !requestId) {
+    if (!res.headersSent) res.status(400).json({ error: "Invalid Circle invitation revocation", code: "INVALID_INVITATION" });
+    return;
+  }
+  try {
+    const revoked = await supabase.rpc<boolean>("revoke_community_invitation_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_invitation_id: invitationId.data,
+      p_request_id: requestId,
+    });
+    if (!revoked) {
+      res.status(404).json({ error: "Invitation not found", code: "INVITE_NOT_FOUND" });
+      return;
+    }
+    res.json({ invitationId: invitationId.data, revoked: true, source: "supabase" });
+  } catch (error) {
+    if (databaseErrorCode(error) === "42501") {
+      res.status(403).json({ error: "Circle invitation capability required", code: "INVITATION_FORBIDDEN" });
+      return;
+    }
+    handleUnavailable(res);
+  }
+});
+
+router.post("/communities/:id/invitations/accept", requireSharedCircles, requireCircleInvitations, requireAuth, requireMappedIdentity, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const id = IdSchema.safeParse(req.params.id);
+  const body = InvitationTokenBodySchema.safeParse(req.body);
+  const requestId = readIdempotencyKey(req, res);
+  if (!id.success || !body.success || !requestId) {
+    if (!res.headersSent) res.status(400).json({ error: "Invalid Circle invitation acceptance", code: "INVALID_INVITATION" });
+    return;
+  }
+  try {
+    const status = await supabase.rpc<string>("accept_community_invitation_v1", {
+      p_community_id: id.data,
+      p_user_id: req.mappedUserId!,
+      p_token_hash: hashCommunityInvitationToken(body.data.token),
+      p_request_id: requestId,
+    });
+    if (status === "active" || status === "already_member") {
+      res.status(200).json({
+        communityId: id.data,
+        joinStatus: "member",
+        accepted: status === "active",
+        alreadyMember: status === "already_member",
+        source: "supabase",
+      });
+      return;
+    }
+    if (status === "already_accepted") {
+      res.status(409).json({ error: "This invitation was already used by this account", code: "INVITE_ALREADY_USED" });
+      return;
+    }
+    if (status === "banned") {
+      res.status(403).json({ error: "This invitation is not available to this account", code: "INVITE_INVALID" });
+      return;
+    }
+    if (status === "invalid") {
+      res.status(404).json({ error: "Invitation is invalid or no longer available", code: "INVITE_INVALID" });
+      return;
+    }
+    handleUnavailable(res);
+  } catch (error) {
+    if (databaseErrorCode(error) === "42501") {
+      res.status(404).json({ error: "Circle invitations are disabled", code: "FEATURE_DISABLED" });
+      return;
+    }
+    handleUnavailable(res);
+  }
+});
+
 export default router;
