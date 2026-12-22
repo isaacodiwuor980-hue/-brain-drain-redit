@@ -443,6 +443,35 @@ export function SearchPage() {
                   </div>
                 )}
 
+                {matchingPeople.length > 0 && (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+                        <Users className="w-3.5 h-3.5 text-primary" /> People ({matchingPeople.length})
+                      </h3>
+                      <Button variant="link" size="sm" onClick={() => setActiveTab("people")} className="text-xs text-primary p-0 h-auto">
+                        View all
+                      </Button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {matchingPeople.slice(0, 4).map((person) => (
+                        <div key={person.id} className="flex items-center gap-3 min-w-0 p-3 rounded-2xl bg-card/40 border border-border/40">
+                          <Avatar className="w-9 h-9 shrink-0">
+                            <AvatarImage src={person.avatarUrl ?? undefined} alt={person.displayName} />
+                            <AvatarFallback className="text-xs bg-primary/10 text-primary font-bold">
+                              {(person.displayName || "?").slice(0, 2).toUpperCase()}
+                            </AvatarFallback>
+                          </Avatar>
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold truncate">{person.displayName}</p>
+                            <p className="text-xs text-muted-foreground truncate">@{person.username}</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
               </TabsContent>
 
               {/* BRAINS TAB */}
