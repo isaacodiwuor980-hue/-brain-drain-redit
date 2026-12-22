@@ -282,6 +282,7 @@ BEGIN
      OR p_actor_id IS NULL OR p_request_id IS NULL
      OR p_token_hash IS NULL OR p_token_hash !~ '^[a-f0-9]{64}$'
      OR p_max_uses IS NULL OR p_max_uses NOT BETWEEN 1 AND 50
+     OR (p_target_user_id IS NOT NULL AND p_max_uses <> 1)
      OR p_expires_at IS NULL OR p_expires_at <= now()
      OR p_expires_at > now() + interval '90 days' THEN
     RAISE EXCEPTION 'Invalid Circle invitation' USING ERRCODE = '22023';
@@ -455,7 +456,8 @@ $revoke_invite$;
 
 CREATE OR REPLACE FUNCTION public.preview_community_invitation_v1(
   p_community_id text,
-  p_token_hash text
+  p_token_hash text,
+  p_user_id uuid DEFAULT NULL
 )
 RETURNS TABLE (
   community_id text,
@@ -491,6 +493,7 @@ BEGIN
   JOIN public.communities AS circle ON circle.id = invitation.community_id
   WHERE invitation.community_id = p_community_id
     AND invitation.token_hash = p_token_hash
+    AND (invitation.target_user_id IS NULL OR invitation.target_user_id = p_user_id)
     AND invitation.revoked_at IS NULL
     AND invitation.expires_at > now()
     AND invitation.use_count < invitation.max_uses
@@ -644,7 +647,7 @@ REVOKE ALL ON FUNCTION public.list_community_invitations_v1(text, uuid, integer)
   FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.revoke_community_invitation_v1(text, uuid, uuid, uuid)
   FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.preview_community_invitation_v1(text, text)
+REVOKE ALL ON FUNCTION public.preview_community_invitation_v1(text, text, uuid)
   FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.accept_community_invitation_v1(text, uuid, text, uuid)
   FROM PUBLIC, anon, authenticated;
@@ -655,7 +658,7 @@ GRANT EXECUTE ON FUNCTION public.list_community_invitations_v1(text, uuid, integ
   TO service_role;
 GRANT EXECUTE ON FUNCTION public.revoke_community_invitation_v1(text, uuid, uuid, uuid)
   TO service_role;
-GRANT EXECUTE ON FUNCTION public.preview_community_invitation_v1(text, text)
+GRANT EXECUTE ON FUNCTION public.preview_community_invitation_v1(text, text, uuid)
   TO service_role;
 GRANT EXECUTE ON FUNCTION public.accept_community_invitation_v1(text, uuid, text, uuid)
   TO service_role;
