@@ -4,6 +4,7 @@ import { z } from "zod";
 import { config } from "../lib/config";
 import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { supabase, SupabaseError } from "../lib/supabase";
+import { parseSupabaseErrorBody } from "../lib/http-errors";
 import { requireAuth, optionalAuth } from "../middleware/auth";
 import { requireMappedIdentity, lookupMappedIdentity } from "../middleware/identity-map";
 
@@ -81,16 +82,8 @@ function sendUnavailable(res: Response, status = 503) {
 }
 
 function postgresErrorCode(error: unknown): string | null {
-  if (!(error instanceof SupabaseError) || typeof error.body !== "string") return null;
-  try {
-    const body: unknown = JSON.parse(error.body);
-    return body && typeof body === "object" && !Array.isArray(body) &&
-      typeof (body as Record<string, unknown>).code === "string"
-      ? (body as Record<string, string>).code
-      : null;
-  } catch {
-    return null;
-  }
+  const { code } = parseSupabaseErrorBody(error);
+  return code === "" ? null : code;
 }
 
 async function requireSharedStories(_req: Request, res: Response, next: () => void) {

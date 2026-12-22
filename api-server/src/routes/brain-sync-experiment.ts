@@ -3,7 +3,8 @@ import { z } from "zod";
 import { requireAuth } from "../middleware/auth";
 import { requireMappedIdentity } from "../middleware/identity-map";
 import { requireServerFeature } from "../middleware/server-feature-flag";
-import { supabase, SupabaseError } from "../lib/supabase";
+import { supabase } from "../lib/supabase";
+import { parseSupabaseErrorBody } from "../lib/http-errors";
 
 // Experimental endpoint. Not for enabling against existing brain data: the
 // backing SQL is local-only, and all ordinary/privileged writers must first
@@ -39,10 +40,7 @@ router.post("/experimental/brain-sync", (_req, res, next) => {
     }
     res.json({revision: result.revision, replayed: result.replayed});
   } catch (error) {
-    let code: unknown;
-    if (error instanceof SupabaseError && typeof error.body === "string") {
-      try { code = (JSON.parse(error.body) as {code?: unknown}).code; } catch { /* hide upstream details */ }
-    }
+    const { code } = parseSupabaseErrorBody(error);
     if (code === "40001") { res.status(409).json({error:"Brain version conflict"}); return; }
     if (code === "22023") { res.status(400).json({error:"Sync request rejected"}); return; }
     // An error or timeout may mean the write committed. Preserve the pending
