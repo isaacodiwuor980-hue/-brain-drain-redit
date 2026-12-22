@@ -69,7 +69,7 @@ describe("supabase_admin default ACL hardening proposal (PGlite only)", () => {
       "supabase/proposals/0033_supabase_admin_default_acl_hardening.sql",
       "utf8",
     );
-    await expect(db.exec(sql)).resolves.toBeDefined();
+    await db.exec(sql);
 
     const isolated = new PGlite();
     try {
