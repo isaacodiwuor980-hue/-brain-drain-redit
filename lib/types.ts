@@ -309,6 +309,8 @@ export interface Post {
   id: string;
   /** Device-local owner; legacy unowned drafts remain stored but hidden. */
   localOwnerId?: string;
+  /** True only while publication is explicitly device-only or unconfirmed. */
+  localOnly?: boolean;
   userId: string;
   topicId: string;
   title?: string; // Add title for Reddit-style posts
