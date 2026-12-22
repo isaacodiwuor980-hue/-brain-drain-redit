@@ -183,14 +183,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setProfile(remoteProfile);
           return;
         }
-        clearPendingSignup();
         try {
           const response = await api.request<{ profile: UserProfile }>("/api/me/profile", {
             method: "PATCH",
             headers: { Authorization: `Bearer ${session.access_token}` },
-            json: buildSignupProfilePatch(pending, remoteProfile.personalDetails),
+            json: buildSignupProfilePatch(pending, remoteProfile.personalDetails, {
+              fillMissingOnly: true,
+              existingDisplayName: remoteProfile.displayName,
+            }),
             timeoutMs: 10_000,
           });
+          // Keep the local draft until the server confirms the write. A failed
+          // request must be retryable on the next sign-in without overwriting
+          // profile values the user may have edited in the meantime.
+          clearPendingSignup();
           if (!mounted || authGenerationRef.current !== generation) return;
           setProfile(response.profile);
         } catch (pendingError) {
@@ -199,7 +205,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setProfile(remoteProfile);
           toast({
             title: "Some details were not saved",
-            description: "Add your birthday and contact details in Edit profile.",
+            description: "Your birthday and contact details will be added the next time you sign in, or you can add them in Edit profile.",
             variant: "destructive",
           });
         }
