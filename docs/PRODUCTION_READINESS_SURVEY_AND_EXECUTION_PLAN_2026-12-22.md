@@ -1,7 +1,7 @@
 # MindSpool Production Readiness — Survey and Execution Plan
 
 **Updated:** 22 December 2026  
-**Working branch:** `arena/10f21561-brain-drain-redit`  
+**Working branch:** `work/circle-invitations-v1` (PR #146, based on `arena/10f21561-brain-drain-redit`)  
 **Production target:** `main`  
 **Deployment target:** Cloudflare Workers + Static Assets. Production deployment remains deferred until release gates pass; Netlify is not the target.
 
@@ -361,7 +361,7 @@ The deployment target is Cloudflare, not Netlify. The existing repository alread
 - [ ] Verify logging/observability, alerting, version rollback and data-preservation behavior.
 - [ ] Complete the production deployment only after explicit owner authorization.
 
-Netlify-specific build artifacts may remain temporarily in CI as compatibility checks, but no Netlify site, deploy, DNS or production configuration is part of this release plan. They should be removed from the critical CI path once the Cloudflare-only validation path is confirmed stable.
+The Netlify build artifacts, Function adapter and deployment configuration have now been retired in PR #146. Cloudflare dry-run and local Worker runtime checks are the only hosting checks in CI; no Netlify site, deploy, DNS or production configuration is part of this release plan.
 
 
 ### Verified free-tier constraints to include in capacity planning
