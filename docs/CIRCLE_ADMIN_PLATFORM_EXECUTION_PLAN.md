@@ -144,7 +144,7 @@ No feature is considered “ready working” solely because a UI, helper, propos
 
 ## 2026-12-22 implementation status — member lifecycle slice
 
-Draft PR [#144](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/pull/144) is implementing the first server-authoritative member moderation slice on a branch from the existing Arena implementation. It is **not merged, not deployed, and its exact-head CI is still pending**.
+PR [#144](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/pull/144) implementing the first server-authoritative member moderation slice was merged into the existing Arena branch at `2d927f044b48d56a667e2ea3628981875f3a6a84`. Exact-head CI run `51058855565` passed all configured jobs, including unit/integration tests, Cloudflare dry-run/local smoke, browser E2E, PostgreSQL concurrency, encrypted PostgreSQL backup/restore and Docker build/runtime smoke. The code is integrated into Arena but **not deployed, not applied to connected Supabase projects, and not production-released**.
 
 Included in that source slice:
 - Decline pending membership requests.
