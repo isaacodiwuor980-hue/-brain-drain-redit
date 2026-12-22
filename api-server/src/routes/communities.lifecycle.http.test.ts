@@ -96,6 +96,69 @@ describe("Circle member lifecycle API", () => {
     expect(state.rpc).not.toHaveBeenCalled();
   });
 
+  it("returns a no-store ban roster with profile names from the authorized RPC", async () => {
+    state.rpc.mockResolvedValueOnce([{
+      user_id: state.targetId,
+      reason_code: "spam",
+      created_at: "2026-12-22T10:00:00.000Z",
+      expires_at: null,
+      created_by: state.mappedId,
+    }]);
+    state.get.mockResolvedValueOnce([
+      { id: state.targetId, username: "target_user", display_name: "Target User" },
+      { id: state.mappedId, username: "moderator_user", display_name: "Moderator User" },
+    ]);
+    const response = await fetch(`${baseUrl}/api/communities/circle-1/bans`, { headers: { authorization: "Bearer test-token" } });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toMatchObject({
+      bans: [{
+        username: "target_user",
+        displayName: "Target User",
+        reasonCode: "spam",
+        createdByUsername: "moderator_user",
+        expiresAt: null,
+      }],
+    });
+    expect(state.rpc).toHaveBeenCalledWith("list_community_member_bans_v1", {
+      p_community_id: "circle-1",
+      p_actor_id: state.mappedId,
+    });
+  });
+
+  it("returns a bounded moderation audit with actor and target identities", async () => {
+    state.rpc.mockResolvedValueOnce([{
+      id: "50000000-0000-4000-8000-000000000001",
+      actor_id: state.mappedId,
+      target_user_id: state.targetId,
+      action: "member_removed",
+      reason_code: "spam",
+      metadata: { previous_status: "active" },
+      created_at: "2026-12-22T10:00:00.000Z",
+    }]);
+    state.get.mockResolvedValueOnce([
+      { id: state.mappedId, username: "moderator_user", display_name: "Moderator User" },
+      { id: state.targetId, username: "target_user", display_name: "Target User" },
+    ]);
+    const response = await fetch(`${baseUrl}/api/communities/circle-1/moderation/audit`, {
+      headers: { authorization: "Bearer test-token" },
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      events: [{
+        actorUsername: "moderator_user",
+        targetUsername: "target_user",
+        action: "member_removed",
+        reasonCode: "spam",
+      }],
+    });
+    expect(state.rpc).toHaveBeenCalledWith("list_community_member_moderation_audit_v1", {
+      p_community_id: "circle-1",
+      p_actor_id: state.mappedId,
+      p_limit: 50,
+    });
+  });
+
   it("requires an idempotency key before resolving the target or calling the database", async () => {
     const response = await fetch(`${baseUrl}/api/communities/circle-1/members/target_user/decline`, {
       method: "POST", headers: { authorization: "Bearer test-token" },
