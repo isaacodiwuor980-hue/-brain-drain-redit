@@ -19,7 +19,7 @@ const CreateCircleSchema = z.object({
   icon: z.string().max(60).nullable().optional(),
   image: z.string().url().max(2000).nullable().optional(),
   weeklyGoal: z.string().max(160).nullable().optional(),
-  privacy: z.enum(["public", "restricted"]).default("public"),
+  privacy: z.enum(["public", "restricted", "private"]).default("public"),
   category: z.string().max(80).nullable().optional(),
   // Same curated taxonomy and cap the app enforces (lib/circle-admin.ts), so a
   // Circle can never be created with tags its own editor would drop.
@@ -35,11 +35,7 @@ const CreateCircleSchema = z.object({
   allowMature: z.boolean().default(false),
 }).strict();
 
-/**
- * Circle settings write surface. `private` is deliberately absent: creation
- * rejects it too, because invite-only access needs a verified invitation
- * workflow that does not exist yet.
- */
+/** Circle settings write surface. Private privacy is separately hard-gated by the invitation release interlock. */
 const CircleSettingsSchema = z.object({
   name: z.string().trim().min(3).max(60).optional(),
   description: z.string().max(2000).optional(),
@@ -50,7 +46,7 @@ const CircleSettingsSchema = z.object({
       "Unknown Circle tag",
     )
     .optional(),
-  privacy: z.enum(["public", "restricted"]).optional(),
+  privacy: z.enum(["public", "restricted", "private"]).optional(),
 }).strict().refine((body) => Object.keys(body).length > 0, "No Circle settings supplied");
 
 const CharterSchema = z.object({
@@ -144,6 +140,18 @@ function requireSharedCircles(_req: Request, res: Response, next: NextFunction) 
     return;
   }
   return requireServerFeature("shared_communities_v1")(_req, res, next);
+}
+function requireCircleInvitations(_req: Request, res: Response, next: NextFunction) {
+  res.setHeader("Cache-Control", "no-store");
+  if (!CONTENT_RELEASE_GATES.sharedCircleInvitations || !config.features.sharedCircleInvitationsEnabled) {
+    res.status(404).json({ error: "Circle invitations are disabled", code: "FEATURE_DISABLED" });
+    return;
+  }
+  return requireServerFeature("shared_community_invitations_v1")(_req, res, next);
+}
+function requirePrivateCircleInvitations(req: Request, res: Response, next: NextFunction) {
+  if (req.body?.privacy !== "private") return next();
+  return requireCircleInvitations(req, res, next);
 }
 function inFilter(values: string[]) {
   return `in.(${values.map((value) => `"${value}"`).join(",")})`;
@@ -334,7 +342,7 @@ router.get("/communities/:id/members", requireSharedCircles, requireAuth, requir
   }
 });
 
-router.post("/communities", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+router.post("/communities", requireSharedCircles, requireAuth, requireMappedIdentity, requirePrivateCircleInvitations, async (req, res) => {
   const parsed = CreateCircleSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid Circle", details: parsed.error.flatten() });
@@ -555,7 +563,7 @@ router.post("/communities/:id/transfer-stewardship", (_req, res, next) => {
  * optional but at least one is required; the RPC re-checks stewardship itself so
  * this endpoint cannot be used to write another steward's Circle.
  */
-router.patch("/communities/:id/settings", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+router.patch("/communities/:id/settings", requireSharedCircles, requireAuth, requireMappedIdentity, requirePrivateCircleInvitations, async (req, res) => {
   const id = IdSchema.safeParse(req.params.id);
   const body = CircleSettingsSchema.safeParse(req.body);
   if (!id.success || !body.success) {
