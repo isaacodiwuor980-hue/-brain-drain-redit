@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { Community } from "@/lib/types";
+import type { SharedCircleBan, SharedCircleModerationEvent } from "@/lib/api/communities";
 
 /**
  * Interaction coverage for the Circle admin tabs: the tab switch works with the
@@ -18,6 +19,12 @@ const {
   promoteSpy,
   makeObserverSpy,
   fetchAdminsSpy,
+  fetchBansSpy,
+  fetchModerationAuditSpy,
+  declineMemberSpy,
+  removeMemberSpy,
+  banMemberSpy,
+  unbanMemberSpy,
 } = vi.hoisted(() => ({
   toastSpy: vi.fn(),
   updateCircleTags: vi.fn(async () => undefined),
@@ -26,6 +33,12 @@ const {
   promoteSpy: vi.fn(async () => undefined),
   makeObserverSpy: vi.fn(async () => undefined),
   fetchAdminsSpy: vi.fn(async () => ({ admins: [], viewerRole: null, viewerCapabilities: null })),
+  fetchBansSpy: vi.fn(async (): Promise<SharedCircleBan[]> => []),
+  fetchModerationAuditSpy: vi.fn(async (): Promise<SharedCircleModerationEvent[]> => []),
+  declineMemberSpy: vi.fn(async () => undefined),
+  removeMemberSpy: vi.fn(async () => undefined),
+  banMemberSpy: vi.fn(async () => undefined),
+  unbanMemberSpy: vi.fn(async () => undefined),
 }));
 
 // Radix portals need layout primitives happy-dom does not provide, so the sheet
@@ -122,8 +135,14 @@ vi.mock("@/hooks/use-communities", () => ({
     demoteToContributor: vi.fn(async () => undefined),
     makeObserver: makeObserverSpy,
     approveJoinRequest: vi.fn(async () => undefined),
+    declineMemberRequest: declineMemberSpy,
+    removeMember: removeMemberSpy,
+    banMember: banMemberSpy,
+    unbanMember: unbanMemberSpy,
     fetchMembers: vi.fn(async () => state.members),
     fetchAdmins: fetchAdminsSpy,
+    fetchBans: fetchBansSpy,
+    fetchModerationAudit: fetchModerationAuditSpy,
     bootstrapOwner: vi.fn(async () => undefined),
     assignAdmin: vi.fn(async () => undefined),
     revokeAdmin: vi.fn(async () => undefined),
@@ -150,6 +169,12 @@ beforeEach(() => {
   promoteSpy.mockClear();
   makeObserverSpy.mockClear();
   fetchAdminsSpy.mockClear();
+  fetchBansSpy.mockClear();
+  fetchModerationAuditSpy.mockClear();
+  declineMemberSpy.mockClear();
+  removeMemberSpy.mockClear();
+  banMemberSpy.mockClear();
+  unbanMemberSpy.mockClear();
   state.communities = [community];
   state.shared = false;
   state.members = [];
@@ -309,6 +334,71 @@ describe("Circle admin tabs", () => {
     expect(text).toContain("1"); // one pending request
     expect(text).toContain("Reported content");
     expect(text).toContain("would be invented");
+  });
+
+  it("lets curators review requests but does not grant member moderation", async () => {
+    state.shared = true;
+    state.communities = [{ ...community, role: "curator" }];
+    state.members = sharedMembers;
+    await mount();
+    clickTab("Members");
+
+    expect(document.body.textContent).toContain("Join requests");
+    expect(document.querySelector('button[aria-label="Remove @sam from Circle"]')).toBeNull();
+    expect(document.querySelector('button[aria-label="Ban @sam from Circle"]')).toBeNull();
+    expect(fetchBansSpy).not.toHaveBeenCalled();
+    expect(fetchModerationAuditSpy).not.toHaveBeenCalled();
+    expect(buttonByText("Decline")).not.toBeNull();
+  });
+
+  it("supports decline, remove, ban and unban actions with refreshed audit data", async () => {
+    state.shared = true;
+    state.members = sharedMembers;
+    fetchBansSpy.mockResolvedValue([{
+      username: "banned",
+      displayName: "Banned Person",
+      reasonCode: "spam",
+      createdAt: 1,
+      expiresAt: null,
+      createdByUsername: "isaac",
+    }]);
+    fetchModerationAuditSpy.mockResolvedValue([{
+      id: "event-1",
+      actorUsername: "isaac",
+      targetUsername: "sam",
+      action: "member_removed",
+      reasonCode: "spam",
+      metadata: {},
+      createdAt: 1,
+    }]);
+    const originalConfirm = Object.getOwnPropertyDescriptor(window, "confirm");
+    Object.defineProperty(window, "confirm", {
+      configurable: true,
+      writable: true,
+      value: vi.fn(() => true),
+    });
+    await mount();
+    clickTab("Members");
+    expect(document.body.textContent).toContain("Banned Person");
+    expect(document.body.textContent).toContain("Recent moderation activity");
+
+    await act(async () => {
+      buttonByText("Decline").click();
+    });
+    expect(declineMemberSpy).toHaveBeenCalledWith("circle-1", "newbie");
+
+    const remove = document.querySelector('button[aria-label="Remove @sam from Circle"]') as HTMLButtonElement;
+    const ban = document.querySelector('button[aria-label="Ban @sam from Circle"]') as HTMLButtonElement;
+    expect(remove).not.toBeNull();
+    expect(ban).not.toBeNull();
+    await act(async () => { remove.click(); });
+    await act(async () => { ban.click(); });
+    await act(async () => { buttonByText("Unban").click(); });
+    expect(removeMemberSpy).toHaveBeenCalledWith("circle-1", "sam", "other");
+    expect(banMemberSpy).toHaveBeenCalledWith("circle-1", "sam", "other", 7);
+    expect(unbanMemberSpy).toHaveBeenCalledWith("circle-1", "banned");
+    if (originalConfirm) Object.defineProperty(window, "confirm", originalConfirm);
+    else Reflect.deleteProperty(window, "confirm");
   });
 
   it("changes a member's role from their labelled row", async () => {
