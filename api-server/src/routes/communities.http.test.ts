@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   get: vi.fn(),
   getOne: vi.fn(),
   mappedId: "00000000-0000-4000-8000-000000000001",
+  authEnabled: false,
 }));
 vi.mock("../lib/content-release-gates", () => ({
   CONTENT_RELEASE_GATES: {
@@ -31,7 +32,10 @@ vi.mock("../middleware/auth", () => ({
     req.auth = { uid: state.mappedId, displayName: "Circle Creator" };
     next();
   },
-  optionalAuth(req: express.Request, _res: express.Response, next: express.NextFunction) { next(); },
+  optionalAuth(req: express.Request, _res: express.Response, next: express.NextFunction) {
+    if (state.authEnabled) req.auth = { uid: state.mappedId, displayName: "Circle Creator" };
+    next();
+  },
 }));
 vi.mock("../middleware/identity-map", () => ({
   lookupMappedIdentity: vi.fn().mockResolvedValue(state.mappedId),
@@ -69,6 +73,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.enabled = true;
   state.dbFlagEnabled = true;
+  state.authEnabled = false;
 });
 
 describe("shared Circle API", () => {
@@ -186,6 +191,80 @@ describe("shared Circle API", () => {
     expect(state.rpc).toHaveBeenCalledWith("create_community_v1", expect.objectContaining({
       p_user_id: state.mappedId,
       p_privacy: "public",
+    }));
+  });
+
+  it("hides a private Circle detail from anonymous and non-member accounts", async () => {
+    const privateCircle = {
+      id: "private-circle", name: "Private Research", description: "Members only",
+      image: null, icon: "lock", member_count: 3, weekly_goal: null,
+      created_at: "2026-12-22T10:00:00.000Z", created_by: "00000000-0000-4000-8000-000000000002",
+      privacy: "private", category: null, tags: [], language: null,
+      location: null, allow_mature: false, cover_image: null,
+      charter_mission: null, charter_scope: null, is_active: true,
+    };
+    state.getOne.mockResolvedValueOnce(privateCircle);
+    let response = await fetch(`${baseUrl}/api/communities/private-circle`);
+    expect(response.status).toBe(404);
+    expect(state.getOne).toHaveBeenCalledTimes(1);
+
+    state.authEnabled = true;
+    state.getOne.mockReset();
+    state.getOne.mockResolvedValueOnce(privateCircle).mockResolvedValueOnce({
+      community_id: "private-circle", user_id: state.mappedId, role: "contributor",
+      membership_status: "pending", joined_at: "2026-12-22T10:00:00.000Z",
+    });
+    response = await fetch(`${baseUrl}/api/communities/private-circle`);
+    expect(response.status).toBe(404);
+    expect(state.getOne).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns private Circle details only to an active member", async () => {
+    state.authEnabled = true;
+    state.getOne
+      .mockResolvedValueOnce({
+        id: "private-circle", name: "Private Research", description: "Members only",
+        image: null, icon: "lock", member_count: 3, weekly_goal: null,
+        created_at: "2026-12-22T10:00:00.000Z", created_by: state.mappedId,
+        privacy: "private", category: null, tags: [], language: null,
+        location: null, allow_mature: false, cover_image: null,
+        charter_mission: null, charter_scope: null, is_active: true,
+      })
+      .mockResolvedValueOnce({
+        community_id: "private-circle", user_id: state.mappedId, role: "contributor",
+        membership_status: "active", joined_at: "2026-12-22T10:00:00.000Z",
+      });
+    const response = await fetch(`${baseUrl}/api/communities/private-circle`);
+    expect(response.status).toBe(200);
+    expect((await response.json()).community).toMatchObject({
+      id: "private-circle", privacy: "private", isJoined: true,
+    });
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("lists only active-member private Circles and never exposes pending private Circles", async () => {
+    state.authEnabled = true;
+    const privateCircle = (id: string) => ({
+      id, name: id, description: "Members only",
+      image: null, icon: "lock", member_count: 2, weekly_goal: null,
+      created_at: "2026-12-22T10:00:00.000Z", created_by: state.mappedId,
+      privacy: "private", category: null, tags: [], language: null,
+      location: null, allow_mature: false, cover_image: null,
+      charter_mission: null, charter_scope: null, is_active: true,
+    });
+    state.get
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { community_id: "private-active", user_id: state.mappedId, role: "contributor", membership_status: "active", joined_at: "2026-12-22T10:00:00.000Z" },
+        { community_id: "private-pending", user_id: state.mappedId, role: "contributor", membership_status: "pending", joined_at: "2026-12-22T10:00:00.000Z" },
+      ])
+      .mockResolvedValueOnce([privateCircle("private-active")]);
+    const response = await fetch(`${baseUrl}/api/communities`);
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.communities.map((circle: { id: string }) => circle.id)).toEqual(["private-active"]);
+    expect(state.get).toHaveBeenNthCalledWith(3, "communities", expect.objectContaining({
+      filters: expect.objectContaining({ privacy: "eq.private" }),
     }));
   });
 
