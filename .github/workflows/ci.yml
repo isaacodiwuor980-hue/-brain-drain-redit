@@ -183,7 +183,7 @@ jobs:
           done
           echo "Cloudflare Worker local runtime smoke test passed. No deployment occurred."
       - name: Upload Cloudflare static asset artifact
-        if: steps.build.outcome == 'success'
+        if: success()
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: cloudflare-static-assets
