@@ -160,15 +160,12 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
   }, [circleId, isShared, communityExists, fetchMembers]);
 
   useEffect(() => {
-    if (!inviteToken) {
-      setInvitationPreview(null);
-      setInvitationPreviewError(null);
-      return;
-    }
+    if (!inviteToken) return;
     // Remove the bearer token from browser history/address bar immediately;
     // the in-memory token is sent only in no-store POST bodies.
     window.history.replaceState({}, "", `${window.location.pathname}${window.location.search}`);
     let active = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reflect the active invitation preview request.
     setIsLoadingInvitationPreview(true);
     void previewInvitation(circleId, inviteToken)
       .then((preview) => {
