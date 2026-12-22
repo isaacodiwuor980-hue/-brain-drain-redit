@@ -10,7 +10,10 @@ vi.mock("@/lib/local-search", () => ({ loadLocalSearchRecords: mocks.loadLocalSe
 vi.mock("@/lib/analytics", () => ({ trackEvent: vi.fn() }));
 vi.mock("@/components/auth/AuthContext", () => ({ useAuth: () => ({ user: { uid: "account-a" } }) }));
 vi.mock("@/hooks/use-communities", () => ({ useCommunities: () => ({ communities: [], isLoading: false }) }));
-vi.mock("@/hooks/use-discover", () => ({ useUserSearch: () => ({ data: [], isLoading: false }) }));
+vi.mock("@/hooks/use-discover", () => ({
+  useUserSearch: () => ({ data: [], isLoading: false }),
+  useFollowUser: () => ({ isFeatureEnabled: false, isPending: false, mutate: vi.fn() }),
+}));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock("@/components/RuntimeEngine", () => ({ RuntimeEngine: () => null }));
 vi.mock("@/components/BrainDrawer", () => ({ BrainDrawer: () => null }));
