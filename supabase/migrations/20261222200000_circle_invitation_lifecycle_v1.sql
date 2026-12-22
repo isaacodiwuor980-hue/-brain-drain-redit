@@ -2,7 +2,7 @@ BEGIN;
 
 INSERT INTO public.server_feature_flags(name, enabled)
 VALUES ('shared_community_invitations_v1', false)
-ON CONFLICT (name) DO NOTHING;
+ON CONFLICT (name) DO UPDATE SET enabled = false;
 
 CREATE TABLE IF NOT EXISTS public.community_invitations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
