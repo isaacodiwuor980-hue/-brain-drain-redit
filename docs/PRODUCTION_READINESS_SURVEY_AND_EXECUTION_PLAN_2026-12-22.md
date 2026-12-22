@@ -20,7 +20,7 @@
 ### 2.1 Repository and CI
 
 - GitHub default branch is `main`; branch protection is currently off.
-- Arena remains separate from `main`. No production merge or deployment has occurred.
+- The Arena line is integrated into `main` (merge commit `5e4ae82`, 22 December 2026; verified by post-merge `main` CI run 51080859123 with all seven jobs green). No production deployment has occurred.
 - Circle governance idempotency and the 24-index proposal from PR #141 have been ported into Arena.
 - People discovery entry points and the local-only post lifecycle changes from PR #143 have been ported into Arena.
 - The hardcoded synthetic PostCard identity was replaced with the authenticated profile ID. Publication now requires a matching server post ID before the local-only marker is cleared; the latest local record is preserved during that update.
@@ -78,7 +78,7 @@ This is not a common replayable chain. Do not use `supabase db push`, bulk migra
 - [x] Port Circle governance idempotency tests and the foreign-key index proposal.
 - [x] Add Story media cleanup regex regression coverage.
 - [x] Bind PostCard sharing identity to the authenticated profile.
-- [ ] Run full CI on the latest exact Arena head, including Docker through a PR validation event.
+- [x] Run full CI on the latest exact Arena head, including Docker through a PR validation event: exact-head PR validation run 51076355238 passed all seven jobs, and post-merge `main` run 51080859123 passed all seven.
 
 **Acceptance:** exact latest SHA has lint, typecheck, all tests, audit, build, all PostgreSQL concurrency jobs, browser E2E and Docker smoke green.
 
