@@ -1,4 +1,4 @@
-import { access, writeFile } from "node:fs/promises";
+import { access, lstat, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -32,6 +32,29 @@ function requireHttpsOrigin(value, variableName) {
   return url.origin;
 }
 
+const PRIVATE_ASSET_NAME = /^(?:\\.env(?:\\..*)?|\\.dev\\.vars|\\.npmrc|\\.wrangler|\\.git)$/i;
+const PRIVATE_ASSET_EXTENSION = /\\.(?:pem|key|p12|pfx|crt)$/i;
+
+async function assertSafeAssetTree(directory, relative = "") {
+  const entries = await readdir(directory, { withFileTypes: true });
+  for (const entry of entries) {
+    const childRelative = relative ? path.posix.join(relative, entry.name) : entry.name;
+    const childPath = path.join(directory, entry.name);
+    const details = await lstat(childPath);
+    if (details.isSymbolicLink()) {
+      throw new Error(`Cloudflare asset directory contains a symbolic link: ${childRelative}`);
+    }
+    if (PRIVATE_ASSET_NAME.test(entry.name) || PRIVATE_ASSET_EXTENSION.test(entry.name)) {
+      throw new Error(`Cloudflare asset directory contains a private configuration or key file: ${childRelative}`);
+    }
+    if (details.isDirectory()) {
+      await assertSafeAssetTree(childPath, childRelative);
+    } else if (!details.isFile()) {
+      throw new Error(`Cloudflare asset directory contains an unsupported filesystem entry: ${childRelative}`);
+    }
+  }
+}
+
 export async function prepareCloudflareAssets({
   distDir = path.join(ROOT, "dist"),
   env = process.env,
@@ -47,8 +70,13 @@ export async function prepareCloudflareAssets({
   }
 
   const supabaseOrigin = requireHttpsOrigin(env.VITE_SUPABASE_URL, "VITE_SUPABASE_URL");
+  const distDetails = await lstat(distDir);
+  if (distDetails.isSymbolicLink() || !distDetails.isDirectory()) {
+    throw new Error("Cloudflare asset directory must be a real directory, not a symbolic link.");
+  }
   await access(path.join(distDir, "index.html"));
   await access(path.join(distDir, "server.cjs"));
+  await assertSafeAssetTree(distDir);
 
   // Vite and the existing Node build share dist/. Never expose the Node server
   // bundle, source maps, or other CJS files through the public asset binding.
