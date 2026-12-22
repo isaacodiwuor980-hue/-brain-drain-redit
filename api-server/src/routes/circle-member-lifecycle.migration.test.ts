@@ -264,6 +264,28 @@ describe("Circle member lifecycle migration", () => {
     )).rejects.toMatchObject({ code: "42501" });
   });
 
+  it("does not block account erasure when a banned target deletes their account", async () => {
+    await makeModerator();
+    const expiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+    await db.query(
+      "SELECT public.ban_community_member_v1($1,$2,$3,$4,$5,$6)",
+      ["circle-a", moderator, member, "spam", expiry, request(12)],
+    );
+
+    await db.query("DELETE FROM auth.users WHERE id=$1", [member]);
+    const audit = await db.query<{ target_user_id: string | null }>(
+      "SELECT target_user_id FROM public.community_member_moderation_audit WHERE request_id=$1",
+      [request(12)],
+    );
+    expect(audit.rows[0].target_user_id).toBeNull();
+
+    const bans = await db.query(
+      "SELECT 1 FROM public.community_member_bans WHERE community_id='circle-a' AND user_id=$1",
+      [member],
+    );
+    expect(bans.rows).toHaveLength(0);
+  });
+
   it("keeps moderation tables server-only and grants only the required RPCs", async () => {
     const privileges = await db.query<{
       anon_select: boolean;
