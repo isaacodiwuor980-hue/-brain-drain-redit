@@ -108,5 +108,7 @@ $func$;
 
 REVOKE ALL ON FUNCTION public.queue_unpublished_story_media_delete_v1(uuid, text[])
   FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.queue_unpublished_story_media_delete_v1(uuid, text[])
+  TO service_role;
 
 COMMIT;
