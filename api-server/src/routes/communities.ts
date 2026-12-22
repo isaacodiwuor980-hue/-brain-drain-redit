@@ -835,7 +835,7 @@ const ModerationReasonSchema = z.enum([
 ]);
 const BanInputSchema = z.object({
   reasonCode: ModerationReasonSchema,
-  durationDays: z.union([z.literal(1), z.literal(7), z.literal(30), z.literal(90), z.literal(365), z.null()]).default(7),
+  expiresAt: z.string().datetime().nullable(),
 }).strict();
 const RemoveMemberInputSchema = z.object({
   reasonCode: ModerationReasonSchema,
@@ -940,9 +940,13 @@ router.post("/communities/:id/members/:username/ban", requireSharedCircles, requ
   try {
     const target = await findCircleTarget(username.data, res);
     if (!target) return;
-    const expiresAt = body.data.durationDays === null
-      ? null
-      : new Date(Date.now() + body.data.durationDays * 24 * 60 * 60 * 1000).toISOString();
+    const expiresAt = body.data.expiresAt;
+    const expiryMs = expiresAt === null ? null : Date.parse(expiresAt);
+    if (expiryMs !== null && (!Number.isFinite(expiryMs) ||
+        expiryMs <= Date.now() || expiryMs > Date.now() + 365 * 24 * 60 * 60 * 1000)) {
+      res.status(400).json({ error: "Ban expiry must be in the future and no more than 365 days away." });
+      return;
+    }
     const banned = await supabase.rpc<boolean>("ban_community_member_v1", {
       p_community_id: id.data,
       p_actor_id: req.mappedUserId!,
