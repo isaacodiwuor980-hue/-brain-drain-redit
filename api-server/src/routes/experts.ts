@@ -24,7 +24,6 @@ import { requireAuth, optionalAuth } from "../middleware/auth";
 import { requireMappedIdentity } from "../middleware/identity-map";
 import { requireRecentAuthentication } from "../middleware/recent-auth";
 import { escapePostgRESTLikePattern } from "../lib/validators";
-import { escapePostgRESTLikePattern } from "../lib/validators";
 
 const router: IRouter = Router();
 router.use("/experts", (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); });
