@@ -281,3 +281,31 @@ The primary project's Supabase development-branch listing still reports its defa
 - The full backup must include Auth and Storage, not only PostgreSQL, before any connected migration or branch recovery.
 
 This status is a release blocker. It remains unresolved and no database branch operation was performed.
+
+
+## 10. Circle authorization contract recheck (2026-12-22)
+
+The live policy inventory confirms the two connected projects do not expose equivalent Circle authorization surfaces:
+
+| Relation | Primary policies | Staging policies |
+|---|---|---|
+| `communities` | authenticated create; admin update; owner delete | none reported |
+| `community_members` | admin/member update; admin-or-self delete; public join | users join; users leave |
+
+This is a meaningful difference. In particular, staging's `community_members` INSERT policy must not be treated as sufficient privacy enforcement for restricted or invite-only Circles. The API currently rejects invite-only join requests because no verified invitation system exists; keep that behavior.
+
+### Required corrective design
+
+- Keep sensitive Circle writes behind mapped-identity API routes and atomic service-role RPCs.
+- Preserve separate membership roles and admin assignments; do not collapse Owner/Admin into `steward/curator/contributor/observer`.
+- Add explicit decline/remove/ban/unban/invite operations as service-only RPCs with durable idempotency receipts and append-only audit events.
+- Require all member state transitions to lock the Circle and target membership row, validate current membership and admin capability, then commit state plus audit event in one transaction.
+- Treat invitation tokens as high-entropy, hashed-at-rest, single-use or bounded-use, expiry-bound, Circle-bound, revocable and non-enumerable. Do not add invite-only UI until that workflow is complete.
+- Reports must snapshot the target object and reporter identity, enforce one active report per reporter/target/reason window, and never expose reporter identity to the reported user.
+- Moderation actions must record actor, target, object, reason code, prior/new state, request ID, timestamp and appeal/reversal linkage. A moderation queue must not be client-editable.
+- Keep RLS enabled with no direct browser grants on service-only tables. Add narrowly scoped read policies only if the product needs direct browser reads; API-only is acceptable when documented and tested.
+- Before any feature flag opens, run two distinct signed JWTs through PostgREST and API paths, including unauthorized reads/writes, stale membership, revoked admin, banned user, expired/replayed invitation and privacy-mode transitions.
+
+### Evidence boundary
+
+No Circle migration, policy, RPC, feature flag or connected project was changed in this pass. The current migration ledger and policy difference mean a source-only feature implementation cannot yet be called deployed or safe for activation. The Circle parity workstream remains open.
