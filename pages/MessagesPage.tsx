@@ -11,6 +11,8 @@ import { Send, MessageSquare, MessageSquarePlus, ArrowLeft, BrainCircuit } from 
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Conversation, Message } from "@/lib/types";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/components/auth/AuthContext";
+import { exceedsMessageContentLimit, isOwnMessage, localParticipantIds, otherParticipantId, participantInitials, selfSenderId, MAX_MESSAGE_CONTENT_LENGTH } from "@/lib/message-identity";
 
 // ── Brain-attachment markup ─────────────────────────────────────
 // Messages can embed a brain reference using the compact markup
@@ -23,26 +25,27 @@ import { useToast } from "@/hooks/use-toast";
 const BRAIN_MARKUP_RE = /\[brain:([a-f0-9-]{36})\|([^\]]+)\]/g;
 
 function renderMessageContent(content: string, onOpenBrain?: (brainId: string) => void) {
-  const parts: Array<{ type: "text" | "brain"; text: string; brainId?: string }> = [];
+  const parts: Array<{ type: "text" | "brain"; text: string; brainId?: string; at: number }> = [];
   let lastIndex = 0;
   BRAIN_MARKUP_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = BRAIN_MARKUP_RE.exec(content)) !== null) {
     if (match.index > lastIndex) {
-      parts.push({ type: "text", text: content.slice(lastIndex, match.index) });
+      parts.push({ type: "text", text: content.slice(lastIndex, match.index), at: lastIndex });
     }
-    parts.push({ type: "brain", text: match[2], brainId: match[1] });
+    parts.push({ type: "brain", text: match[2], brainId: match[1], at: match.index });
     lastIndex = match.index + match[0].length;
   }
   if (lastIndex < content.length) {
-    parts.push({ type: "text", text: content.slice(lastIndex) });
+    parts.push({ type: "text", text: content.slice(lastIndex), at: lastIndex });
   }
   if (parts.length === 0) return content;
-  return parts.map((p, i) => {
+  return parts.map((p) => {
+    const partKey = `${p.type}-${p.at}`;
     if (p.type === "brain") {
       return (
         <button
-          key={i}
+          key={partKey}
           type="button"
           onClick={(e) => {
             e.stopPropagation();
@@ -83,6 +86,8 @@ export function MessagesPage() {
   const [isSending, setIsSending] = useState(false);
   const { toast } = useToast();
   const [, setLocation] = useLocation();
+  const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
 
   // Open a conversation automatically when navigated here with ?conversationId=...
   // (PostCard's "Send to followers" and CommunityPage's Invite/Message buttons
@@ -136,13 +141,11 @@ export function MessagesPage() {
           toast({ title: "Image too large", description: "Please choose an image under 1MB.", variant: "destructive" });
           return;
         }
-        const reader = new FileReader();
-        reader.onload = () => {
-          const dataUrl = reader.result as string;
-          setNewMessage(prev => prev + (prev ? " " : "") + dataUrl);
-          toast({ title: "Image attached", description: "The image will be sent as a link in your message." });
-        };
-        reader.readAsDataURL(file);
+        toast({
+          title: "Photo attachments aren't supported yet",
+          description: "Messages are limited to text (up to 5,000 characters). Secure media delivery is not enabled.",
+          variant: "destructive",
+        });
       };
       input.click();
     } else {
@@ -153,6 +156,10 @@ export function MessagesPage() {
   const handleSend = async () => {
     if (!newMessage.trim() || !activeId) return;
     if (isBrainChat) return; // Cannot send to brain chats
+    if (exceedsMessageContentLimit(newMessage.trim())) {
+      toast({ title: "Message too long", description: `Messages are limited to ${MAX_MESSAGE_CONTENT_LENGTH.toLocaleString()} characters.`, variant: "destructive" });
+      return;
+    }
     // Send guard — prevents duplicate messages on rapid Enter pressing.
     if (isSending) return;
     setIsSending(true);
@@ -160,7 +167,7 @@ export function MessagesPage() {
       await addMessage({
         id: crypto.randomUUID(),
         conversationId: activeId,
-        senderId: "me", // Assuming current user is "me"
+        senderId: selfSenderId(ownerId),
         content: newMessage.trim(),
         createdAt: Date.now(),
       });
@@ -182,7 +189,7 @@ export function MessagesPage() {
         ? await addConversation({ recipientUsername: participantId })
         : await addConversation({
             id: `new-conv-${crypto.randomUUID()}`,
-            participantIds: ["me", participantId],
+            participantIds: localParticipantIds(ownerId, participantId),
             lastMessage: "",
             lastMessageAt: Date.now(),
             unreadCount: 0,
@@ -269,12 +276,12 @@ export function MessagesPage() {
                   }`}
                 >
                   <Avatar className={isBrain ? "bg-primary/20 text-primary" : ""}>
-                    {isBrain ? <BrainCircuit className="w-5 h-5 m-auto" /> : <AvatarFallback>{conv.participantIds.find(id => id !== "me")?.substring(0, 2).toUpperCase() || "??"}</AvatarFallback>}
+                    {isBrain ? <BrainCircuit className="w-5 h-5 m-auto" /> : <AvatarFallback>{participantInitials(conv.participantIds, ownerId)}</AvatarFallback>}
                   </Avatar>
                   <div className="flex-1 overflow-hidden">
                     <div className="flex justify-between items-baseline mb-1">
                       <span className="font-semibold text-sm truncate flex items-center gap-1">
-                        {conv.participantIds.find((id: string) => id !== "me") || "User"}
+                        {otherParticipantId(conv.participantIds, ownerId) || "User"}
                         {isBrain && <span className="text-[10px] text-primary uppercase font-mono tracking-tighter">System Push</span>}
                       </span>
                       <span className="text-[10px] text-muted-foreground whitespace-nowrap ml-2">
@@ -304,9 +311,9 @@ export function MessagesPage() {
                  <ArrowLeft className="w-5 h-5" />
               </Button>
               <Avatar className={`w-8 h-8 ${isBrainChat ? 'bg-primary/20 text-primary' : ''}`}>
-                 {isBrainChat ? <BrainCircuit className="w-4 h-4 m-auto" /> : <AvatarFallback>{activeConversation?.participantIds.find((id: string) => id !== "me")?.substring(0, 2).toUpperCase() || "??"}</AvatarFallback>}
+                 {isBrainChat ? <BrainCircuit className="w-4 h-4 m-auto" /> : <AvatarFallback>{participantInitials(activeConversation?.participantIds, ownerId)}</AvatarFallback>}
               </Avatar>
-              <span className="font-semibold">{activeConversation?.participantIds.find((id: string) => id !== "me") || (activeId.startsWith('new-conv') ? "New User" : "User")}</span>
+              <span className="font-semibold">{otherParticipantId(activeConversation?.participantIds, ownerId) || (activeId.startsWith('new-conv') ? "New User" : "User")}</span>
               {isBrainChat && <span className="text-[10px] bg-primary/10 text-primary px-2 py-1 rounded-md font-mono uppercase tracking-widest ml-2">Brain Push Channel</span>}
             </div>
 
@@ -355,7 +362,7 @@ export function MessagesPage() {
                   </div>
                 )}
                 {messages.map((msg) => {
-                  const isMe = msg.isOwn ?? msg.senderId === "me";
+                  const isMe = isOwnMessage(msg, ownerId);
                   return (
                     <div key={msg.id} className={`flex ${isMe ? "justify-end" : "justify-start"}`}>
                       <div
@@ -393,7 +400,7 @@ export function MessagesPage() {
                   </Button>
                   <Input 
                     placeholder={isShared ? "Write a message..." : "Type a local note..."}
-                    maxLength={5000} 
+                    maxLength={MAX_MESSAGE_CONTENT_LENGTH} 
                     value={newMessage}
                     onChange={(e) => setNewMessage(e.target.value)}
                     className="flex-1"
