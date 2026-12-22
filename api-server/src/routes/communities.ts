@@ -889,12 +889,12 @@ router.get("/communities/:id/bans", requireSharedCircles, requireAuth, requireMa
       !["spam", "harassment", "safety", "off_topic", "repeated_disruption", "other"].includes(row.reason_code) ||
       typeof row.created_at !== "string" || !Number.isFinite(Date.parse(row.created_at)) ||
       (row.expires_at !== null && (typeof row.expires_at !== "string" || !Number.isFinite(Date.parse(row.expires_at)))) ||
-      typeof row.created_by !== "string"
+      (row.created_by !== null && typeof row.created_by !== "string")
     )) {
       handleUnavailable(res);
       return;
     }
-    const profileIds = [...new Set(rows.flatMap((row) => [row.user_id, row.created_by]))];
+    const profileIds = [...new Set(rows.flatMap((row) => [row.user_id, row.created_by].filter((value): value is string => typeof value === "string")))];
     const profiles = profileIds.length ? await supabase.get<{
       id: string; username: string; display_name: string;
     }>("profiles", {
@@ -905,15 +905,15 @@ router.get("/communities/:id/bans", requireSharedCircles, requireAuth, requireMa
     const byId = new Map(profiles.map((profile) => [profile.id, profile]));
     const bans = rows.flatMap((row) => {
       const profile = byId.get(row.user_id);
-      const actor = byId.get(row.created_by);
-      if (!profile?.username || !actor?.username) return [];
+      const actor = row.created_by ? byId.get(row.created_by) : undefined;
+      if (!profile?.username) return [];
       return [{
         username: profile.username,
         displayName: profile.display_name?.trim() || profile.username,
         reasonCode: row.reason_code,
         createdAt: Date.parse(row.created_at),
         expiresAt: row.expires_at ? Date.parse(row.expires_at) : null,
-        createdByUsername: actor.username,
+        createdByUsername: actor?.username ?? "deleted_account",
       }];
     });
     res.json({ communityId: id.data, bans, source: "supabase" });
@@ -940,8 +940,10 @@ router.get("/communities/:id/moderation/audit", requireSharedCircles, requireAut
     });
     const allowedActions = ["membership_declined", "member_removed", "member_banned", "member_unbanned"];
     if (!Array.isArray(rows) || rows.length > 50 || rows.some((row) =>
-      !row || typeof row.id !== "string" || typeof row.actor_id !== "string" ||
-      typeof row.target_user_id !== "string" || !allowedActions.includes(row.action) ||
+      !row || typeof row.id !== "string" ||
+      (row.actor_id !== null && typeof row.actor_id !== "string") ||
+      (row.target_user_id !== null && typeof row.target_user_id !== "string") ||
+      !allowedActions.includes(row.action) ||
       (row.reason_code !== null && !["spam", "harassment", "safety", "off_topic", "repeated_disruption", "other"].includes(row.reason_code)) ||
       !row.metadata || typeof row.metadata !== "object" || Array.isArray(row.metadata) ||
       typeof row.created_at !== "string" || !Number.isFinite(Date.parse(row.created_at))
@@ -949,7 +951,7 @@ router.get("/communities/:id/moderation/audit", requireSharedCircles, requireAut
       handleUnavailable(res);
       return;
     }
-    const profileIds = [...new Set(rows.flatMap((row) => [row.actor_id, row.target_user_id]))];
+    const profileIds = [...new Set(rows.flatMap((row) => [row.actor_id, row.target_user_id].filter((value): value is string => typeof value === "string")))];
     const profiles = profileIds.length ? await supabase.get<{
       id: string; username: string; display_name: string;
     }>("profiles", {
@@ -959,13 +961,12 @@ router.get("/communities/:id/moderation/audit", requireSharedCircles, requireAut
     }) : [];
     const byId = new Map(profiles.map((profile) => [profile.id, profile]));
     const events = rows.flatMap((row) => {
-      const actor = byId.get(row.actor_id);
-      const target = byId.get(row.target_user_id);
-      if (!actor?.username || !target?.username) return [];
+      const actor = row.actor_id ? byId.get(row.actor_id) : undefined;
+      const target = row.target_user_id ? byId.get(row.target_user_id) : undefined;
       return [{
         id: row.id,
-        actorUsername: actor.username,
-        targetUsername: target.username,
+        actorUsername: actor?.username ?? "deleted_account",
+        targetUsername: target?.username ?? "deleted_account",
         action: row.action,
         reasonCode: row.reason_code,
         metadata: row.metadata,
