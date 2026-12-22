@@ -49,6 +49,7 @@ vi.mock("../middleware/server-feature-flag", () => ({
   },
 }));
 
+import { SupabaseError } from "../lib/supabase";
 import router from "./communities";
 
 let server: Server;
@@ -124,6 +125,17 @@ describe("Circle member lifecycle API", () => {
       p_community_id: "circle-1",
       p_actor_id: state.mappedId,
     });
+  });
+
+  it("maps missing moderation capability to forbidden instead of an outage", async () => {
+    const denied = new SupabaseError("denied");
+    denied.body = JSON.stringify({ code: "42501" });
+    state.rpc.mockRejectedValueOnce(denied);
+    const response = await fetch(`${baseUrl}/api/communities/circle-1/bans`, {
+      headers: { authorization: "Bearer test-token" },
+    });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ code: "MODERATION_FORBIDDEN" });
   });
 
   it("returns a bounded moderation audit with actor and target identities", async () => {
