@@ -69,20 +69,38 @@ function page(overrides: Record<string, unknown> = {}) {
         bucket: "top",
         id: "post-1",
         userId: "30000000-0000-4000-8000-000000000001",
-        topicId: "topic-1",
+        topicId: "topic-tsrg-example",
         content: "Synthetic post one",
         tags: ["test"],
         postType: "post",
+        event: null,
+        mediaUrls: null,
+        brainId: "brain-tsrg-example",
+        repostCount: 0,
+        createdAt: new Date().toISOString(),
+        commentCount: 0,
+        topicName: "Test topic",
+        authorDisplayName: "Synthetic author",
+        authorAvatarUrl: null,
       },
       {
         position: 1,
         bucket: "top",
         id: "post-2",
         userId: "30000000-0000-4000-8000-000000000002",
-        topicId: "topic-1",
+        topicId: "topic-tsrg-example",
         content: "Synthetic post two",
         tags: ["test"],
         postType: "post",
+        event: null,
+        mediaUrls: null,
+        brainId: null,
+        repostCount: 0,
+        createdAt: new Date().toISOString(),
+        commentCount: 0,
+        topicName: "Test topic",
+        authorDisplayName: "Synthetic author",
+        authorAvatarUrl: null,
       },
     ],
     nextPosition: 1,
@@ -90,7 +108,6 @@ function page(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
-
 async function request(body: unknown = {}, headers: Record<string, string> = {}) {
   return fetch(`${baseUrl}/api/feed/snapshots/candidates-v1`, {
     method: "POST",
@@ -274,6 +291,40 @@ describe("persisted TSRG candidate snapshot transport", () => {
       p_after_position: -1,
       p_limit: 2,
     });
+  });
+
+  it("fails closed rather than forwarding unexpected database fields", async () => {
+    enableFeature();
+    state.rpc.mockImplementation(async (name: string) => {
+      if (name === "find_tsrg_feed_snapshot_v1") return SNAPSHOT;
+      if (name === "read_tsrg_feed_snapshot_page_v1") {
+        const result = page();
+        (result.items[0] as Record<string, unknown>).internalModerationNotes = "must not leak";
+        return result;
+      }
+      throw new Error(`Unexpected RPC: ${name}`);
+    });
+
+    const response = await request({}, { "idempotency-key": IDEMPOTENCY_KEY });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: "SNAPSHOT_PAGE_UNCONFIRMED" });
+  });
+
+  it("rejects non-monotonic page positions before returning a continuation cursor", async () => {
+    enableFeature();
+    state.rpc.mockImplementation(async (name: string) => {
+      if (name === "find_tsrg_feed_snapshot_v1") return SNAPSHOT;
+      if (name === "read_tsrg_feed_snapshot_page_v1") {
+        const result = page();
+        result.items.reverse();
+        return result;
+      }
+      throw new Error(`Unexpected RPC: ${name}`);
+    });
+
+    const response = await request({}, { "idempotency-key": IDEMPOTENCY_KEY });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: "SNAPSHOT_PAGE_UNCONFIRMED" });
   });
 
   it("replays an existing snapshot before querying current candidates", async () => {
