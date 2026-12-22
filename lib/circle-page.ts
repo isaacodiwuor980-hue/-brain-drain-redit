@@ -9,7 +9,7 @@ import { memberInitials, privacyExplanation } from "@/lib/circle-admin";
  * rendering React.
  */
 
-export type CirclePageTabId = "discussion" | "people" | "about" | "files";
+export type CirclePageTabId = "discussion" | "events" | "people" | "about" | "files";
 
 export interface CirclePageTab {
   id: CirclePageTabId;
@@ -19,6 +19,7 @@ export interface CirclePageTab {
 /** Reference group tab order; the real tabs first, the honest gap last. */
 export const CIRCLE_PAGE_TABS: readonly CirclePageTab[] = [
   { id: "discussion", label: "Discussion" },
+  { id: "events", label: "Events" },
   { id: "people", label: "People" },
   { id: "about", label: "About" },
   { id: "files", label: "Files" },
@@ -95,11 +96,6 @@ export const CIRCLE_PAGE_UNAVAILABLE: readonly UnavailableFeature[] = [
     label: "Files",
     reason:
       "Circles have no file store. Uploads would need new storage, quotas and access rules, so nothing can be listed here.",
-  },
-  {
-    label: "Events",
-    reason:
-      "No event records exist for Circles, so there are no dates, attendees or reminders to show.",
   },
   {
     label: "Photos",
