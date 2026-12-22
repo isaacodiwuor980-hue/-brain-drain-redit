@@ -286,7 +286,7 @@ BEGIN
      OR (p_target_user_id IS NOT NULL AND p_max_uses <> 1)
      OR p_expires_at IS NULL OR p_expires_at <= now()
      OR p_expires_at > now() + interval '90 days'
-     OR p_request_fingerprint IS NULL OR p_request_fingerprint !~ '^[a-f0-9]{64}
+     OR p_request_fingerprint IS NULL OR p_request_fingerprint !~ '^[a-f0-9]{64}$' THEN
     RAISE EXCEPTION 'Invalid Circle invitation' USING ERRCODE = '22023';
   END IF;
 
