@@ -40,7 +40,7 @@ async function createInvitation(options: {
     use_count: number;
     revoked_at: string | null;
   }>(
-    \`SELECT * FROM public.create_community_invitation_v1($1,$2,$3,$4,$5,$6,$7)\`,
+    \`SELECT * FROM public.create_community_invitation_v1($1,$2,$3,$4,$5,$6,$7,$8)\`,
     [
       "circle-a",
       owner,
