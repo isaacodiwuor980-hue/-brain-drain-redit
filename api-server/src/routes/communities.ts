@@ -1453,8 +1453,13 @@ router.post("/communities/:id/invitations/accept", requireSharedCircles, require
     }
     handleUnavailable(res);
   } catch (error) {
-    if (databaseErrorCode(error) === "42501") {
+    const code = databaseErrorCode(error);
+    if (code === "42501") {
       res.status(404).json({ error: "Circle invitations are disabled", code: "FEATURE_DISABLED" });
+      return;
+    }
+    if (code === "23505") {
+      res.status(409).json({ error: "Invitation acceptance request conflicts with an earlier account request", code: "IDEMPOTENCY_CONFLICT" });
       return;
     }
     handleUnavailable(res);
