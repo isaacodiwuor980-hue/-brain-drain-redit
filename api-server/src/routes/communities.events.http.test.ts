@@ -91,7 +91,7 @@ beforeAll(async () => {
   await new Promise<void>((resolve) => { server = app.listen(0, "127.0.0.1", resolve); });
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("No test server port");
-  baseUrl = \`http://127.0.0.1:\${address.port}\`;
+  baseUrl = `http://127.0.0.1:${address.port}`;
 });
 
 afterAll(async () => {
@@ -108,20 +108,20 @@ beforeEach(() => {
 describe("Circle Events API", () => {
   it("fails closed unless source, server and database release gates are enabled", async () => {
     state.sourceEnabled = false;
-    const sourceDisabled = await fetch(\`\${baseUrl}/api/communities/circle-1/events\`, { headers });
+    const sourceDisabled = await fetch(`${baseUrl}/api/communities/circle-1/events`, { headers });
     state.sourceEnabled = true;
     state.serverEnabled = false;
-    const serverDisabled = await fetch(\`\${baseUrl}/api/communities/circle-1/events\`, { headers });
+    const serverDisabled = await fetch(`${baseUrl}/api/communities/circle-1/events`, { headers });
     state.serverEnabled = true;
     state.dbEnabled = false;
-    const dbDisabled = await fetch(\`\${baseUrl}/api/communities/circle-1/events\`, { headers });
+    const dbDisabled = await fetch(`${baseUrl}/api/communities/circle-1/events`, { headers });
     expect([sourceDisabled.status, serverDisabled.status, dbDisabled.status]).toEqual([404, 404, 404]);
     expect(state.rpc).not.toHaveBeenCalled();
   });
 
   it("lists only the server-authorized event records with RSVP counts and no-store headers", async () => {
     state.rpc.mockResolvedValueOnce([eventRow]);
-    const response = await fetch(\`\${baseUrl}/api/communities/circle-1/events\`, { headers });
+    const response = await fetch(`${baseUrl}/api/communities/circle-1/events`, { headers });
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(await response.json()).toMatchObject({
@@ -156,7 +156,7 @@ describe("Circle Events API", () => {
       created_at: eventRow.created_at,
       updated_at: eventRow.updated_at,
     }]);
-    const response = await fetch(\`\${baseUrl}/api/communities/circle-1/events\`, {
+    const response = await fetch(`${baseUrl}/api/communities/circle-1/events`, {
       method: "POST", headers, body: JSON.stringify(eventInput()),
     });
     expect(response.status).toBe(201);
@@ -175,7 +175,7 @@ describe("Circle Events API", () => {
   it("rejects invalid event date ranges before calling the database", async () => {
     const input = eventInput();
     input.endsAt = input.startsAt;
-    const response = await fetch(\`\${baseUrl}/api/communities/circle-1/events\`, {
+    const response = await fetch(`${baseUrl}/api/communities/circle-1/events`, {
       method: "POST", headers, body: JSON.stringify(input),
     });
     expect(response.status).toBe(400);
@@ -184,7 +184,7 @@ describe("Circle Events API", () => {
 
   it("maps closed RSVP state and authorization failures to safe responses", async () => {
     state.rpc.mockResolvedValueOnce("closed");
-    const closed = await fetch(\`\${baseUrl}/api/communities/circle-1/events/\${eventRow.event_id}/rsvp\`, {
+    const closed = await fetch(`${baseUrl}/api/communities/circle-1/events/${eventRow.event_id}/rsvp`, {
       method: "PUT", headers, body: JSON.stringify({ status: "going" }),
     });
     expect(closed.status).toBe(409);
