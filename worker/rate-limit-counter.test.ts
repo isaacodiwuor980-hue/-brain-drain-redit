@@ -43,18 +43,18 @@ describe("Cloudflare Durable Object fixed-window counter", () => {
       blockConcurrencyWhile: <T,>(callback: () => Promise<T> | T): Promise<T> => Promise.resolve(callback()),
     };
     const counter = new RateLimitCounter(ctx);
-    const makeRequest = () => new Request("https://counter.test/consume", {
+    const makeRequest = (index: number) => new Request("https://counter.test/consume", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ key: "a".repeat(64), windowMs: 60_000, max: 10 }),
+      body: JSON.stringify({ key: index.toString(16).padStart(64, "0"), windowMs: 60_000, max: 10 }),
     });
 
     for (let index = 0; index < CLEANUP_EVERY_REQUESTS - 1; index += 1) {
-      expect((await counter.fetch(makeRequest())).status).toBe(200);
+      expect((await counter.fetch(makeRequest(index))).status).toBe(200);
     }
     expect(statements.some(({ query }) => query.includes("DELETE FROM rate_limit_counters"))).toBe(false);
 
-    expect((await counter.fetch(makeRequest())).status).toBe(200);
+    expect((await counter.fetch(makeRequest(CLEANUP_EVERY_REQUESTS))).status).toBe(200);
     const cleanups = statements.filter(({ query }) => query.includes("DELETE FROM rate_limit_counters"));
     expect(cleanups).toHaveLength(1);
     expect(cleanups[0].query).toContain("ORDER BY reset_at_ms ASC");
