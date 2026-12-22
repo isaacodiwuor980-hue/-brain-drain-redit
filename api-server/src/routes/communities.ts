@@ -398,6 +398,10 @@ router.post("/communities/:id/join", requireSharedCircles, requireAuth, requireM
       res.status(403).json({ error: "This Circle is invite-only", code: "INVITE_REQUIRED" });
       return;
     }
+    if (status === "banned") {
+      res.status(403).json({ error: "You cannot join this Circle", code: "CIRCLE_BANNED" });
+      return;
+    }
     if (status !== "active" && status !== "pending") {
       handleUnavailable(res);
       return;
