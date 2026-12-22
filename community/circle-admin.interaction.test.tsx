@@ -336,6 +336,21 @@ describe("Circle admin tabs", () => {
     expect(text).toContain("would be invented");
   });
 
+  it("lets curators review requests but does not grant member moderation", async () => {
+    state.shared = true;
+    state.communities = [{ ...community, role: "curator" }];
+    state.members = sharedMembers;
+    await mount();
+    clickTab("Members");
+
+    expect(document.body.textContent).toContain("Join requests");
+    expect(document.querySelector('button[aria-label="Remove @sam from Circle"]')).toBeNull();
+    expect(document.querySelector('button[aria-label="Ban @sam from Circle"]')).toBeNull();
+    expect(fetchBansSpy).not.toHaveBeenCalled();
+    expect(fetchModerationAuditSpy).not.toHaveBeenCalled();
+    expect(buttonByText("Decline")).not.toBeNull();
+  });
+
   it("supports decline, remove, ban and unban actions with refreshed audit data", async () => {
     state.shared = true;
     state.members = sharedMembers;
