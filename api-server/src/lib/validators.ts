@@ -36,9 +36,9 @@ export function validateSlug(raw: unknown, maxLen = 120): string | null {
 /** Standard 400 response body for invalid params. */
 export const INVALID_ID_BODY = { error: "Invalid id" } as const;
 
-/** Escape SQL LIKE wildcards and PostgREST's `*` alias for literal matching. */
+/** Escape SQL LIKE wildcards and PostgREST's star alias for literal matching. */
 export function escapePostgRESTLikePattern(value: string): string {
-  return value.replace(/[\\\\%_*]/g, (match) => `\\\\${match}`);
+  return value.replace(/[\\%_*]/g, (match) => "\\" + match);
 }
 
 /** Remove control characters and edge whitespace from equality operands. */
