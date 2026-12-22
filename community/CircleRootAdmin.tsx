@@ -27,7 +27,10 @@ import {
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useCommunities } from "@/hooks/use-communities";
-import type { SharedCircleAdminRoster, SharedCircleAdminRole, SharedCircleAdminInput, SharedCircleMember } from "@/lib/api/communities";
+import type {
+  SharedCircleAdminRoster, SharedCircleAdminRole, SharedCircleAdminInput, SharedCircleMember,
+  SharedCircleBan, SharedCircleModerationEvent, CircleModerationReason, CircleBanDurationDays,
+} from "@/lib/api/communities";
 import { CircleMemberList } from "./CircleMemberList";
 import {
   CURATED_CIRCLE_TAGS,
@@ -84,7 +87,13 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
     demoteToContributor,
     makeObserver,
     approveJoinRequest,
+    declineMemberRequest,
+    removeMember,
+    banMember,
+    unbanMember,
     fetchMembers,
+    fetchBans,
+    fetchModerationAudit,
     fetchAdmins,
     bootstrapOwner,
     assignAdmin,
@@ -97,6 +106,11 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
   const [memberDirectoryError, setMemberDirectoryError] = useState<string | null>(null);
   const [adminRoster, setAdminRoster] = useState<SharedCircleAdminRoster | null>(null);
   const [adminDirectoryError, setAdminDirectoryError] = useState<string | null>(null);
+  const [bannedMembers, setBannedMembers] = useState<SharedCircleBan[]>([]);
+  const [moderationEvents, setModerationEvents] = useState<SharedCircleModerationEvent[]>([]);
+  const [moderationDirectoryError, setModerationDirectoryError] = useState<string | null>(null);
+  const [moderationReason, setModerationReason] = useState<CircleModerationReason>("other");
+  const [banDurationDays, setBanDurationDays] = useState<CircleBanDurationDays>(7);
   const [adminUsernameDraft, setAdminUsernameDraft] = useState("");
   const [adminRoleDraft, setAdminRoleDraft] = useState<Exclude<SharedCircleAdminRole, "owner">>("moderator");
   const [adminCapabilitiesDraft, setAdminCapabilitiesDraft] = useState({
@@ -115,6 +129,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
   const activeTabMeta = tabs.find((tab) => tab.id === activeTab) ?? tabs[0];
   const canManageMembers = role === "steward";
   const canApproveMembers = role === "steward" || role === "curator" || adminRoster?.viewerCapabilities?.membershipApproval === true;
+  const canModerateMembers = role === "steward" || role === "curator" || adminRoster?.viewerCapabilities?.contentModeration === true;
   const privacy = privacyExplanation(community?.privacy);
 
   // Charter + basic-info drafts, seeded from the live record.
@@ -192,6 +207,28 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
     return () => { active = false; };
   }, [open, isShared, communityId, fetchAdmins]);
 
+  useEffect(() => {
+    if (!open || !isShared || !canModerateMembers) {
+      setBannedMembers([]);
+      setModerationEvents([]);
+      setModerationDirectoryError(null);
+      return;
+    }
+    let active = true;
+    void Promise.all([fetchBans(communityId), fetchModerationAudit(communityId)])
+      .then(([bans, events]) => {
+        if (!active) return;
+        setBannedMembers(bans);
+        setModerationEvents(events);
+        setModerationDirectoryError(null);
+      })
+      .catch((error) => {
+        if (!active) return;
+        setModerationDirectoryError(error instanceof Error ? error.message : "Could not load Circle moderation data.");
+      });
+    return () => { active = false; };
+  }, [open, isShared, canModerateMembers, communityId, fetchBans, fetchModerationAudit]);
+
   const queue = reviewQueue(circleMembers);
   const counts = dashboardCounts(circleMembers);
 
@@ -207,6 +244,65 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
       setCircleMembers(await fetchMembers(communityId));
     } catch (error) {
       showError("Couldn't refresh members", error, "Please try again.");
+    }
+  };
+
+  const refreshModeration = async () => {
+    if (!canModerateMembers) return;
+    try {
+      const [bans, events] = await Promise.all([fetchBans(communityId), fetchModerationAudit(communityId)]);
+      setBannedMembers(bans);
+      setModerationEvents(events);
+      setModerationDirectoryError(null);
+    } catch (error) {
+      setModerationDirectoryError(error instanceof Error ? error.message : "Could not refresh Circle moderation data.");
+    }
+  };
+
+  const declinePendingMember = async (username: string) => {
+    try {
+      await declineMemberRequest(communityId, username);
+      toast({ title: "Join request declined", description: `@${username} was not admitted to this Circle.` });
+      await refreshMembers();
+      await refreshModeration();
+    } catch (error) {
+      showError("Decline failed", error, "Please try again.");
+    }
+  };
+
+  const removeCircleMember = async (username: string) => {
+    if (!window.confirm(`Remove @${username} from this Circle? This does not ban future join requests.`)) return;
+    try {
+      await removeMember(communityId, username, moderationReason);
+      toast({ title: "Member removed", description: `@${username} was removed from this Circle.` });
+      await refreshMembers();
+      await refreshModeration();
+    } catch (error) {
+      showError("Member removal failed", error, "Please check the member's role and your moderation capability.");
+    }
+  };
+
+  const banCircleMember = async (username: string) => {
+    const durationLabel = banDurationDays === null ? "permanently" : `for ${banDurationDays} days`;
+    if (!window.confirm(`Ban @${username} ${durationLabel}? They will be blocked from rejoining until the ban expires or is revoked.`)) return;
+    try {
+      await banMember(communityId, username, moderationReason, banDurationDays);
+      toast({ title: "Member banned", description: `@${username} can no longer join this Circle.` });
+      await refreshMembers();
+      await refreshModeration();
+    } catch (error) {
+      showError("Member ban failed", error, "Please check the member's role and your moderation capability.");
+    }
+  };
+
+  const unbanCircleMember = async (username: string) => {
+    if (!window.confirm(`Revoke @${username}'s Circle ban?`)) return;
+    try {
+      await unbanMember(communityId, username);
+      toast({ title: "Ban revoked", description: `@${username} may request to join again.` });
+      await refreshModeration();
+    } catch (error) {
+      showError("Unban failed", error, "Please try again.");
     }
   };
 
