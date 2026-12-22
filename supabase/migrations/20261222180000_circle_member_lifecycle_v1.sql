@@ -85,7 +85,7 @@ SECURITY DEFINER
 SET search_path = pg_catalog,public
 AS $permission$
 BEGIN
-  IF p_community_id IS NULL OR p_actor_id IS NULL
+  IF p_community_id IS NULL OR p_actor_id IS NULL OR p_capability IS NULL
      OR p_capability NOT IN ('membership_approval','content_moderation') THEN
     RETURN false;
   END IF;
