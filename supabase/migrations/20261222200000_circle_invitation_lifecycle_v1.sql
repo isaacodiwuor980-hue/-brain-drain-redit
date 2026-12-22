@@ -311,7 +311,9 @@ BEGIN
   FOR UPDATE;
 
   IF FOUND THEN
-    IF v_invitation.token_hash <> p_token_hash THEN
+    IF v_invitation.token_hash <> p_token_hash
+       OR v_invitation.target_user_id IS DISTINCT FROM p_target_user_id
+       OR v_invitation.max_uses <> p_max_uses THEN
       RAISE EXCEPTION 'Invitation idempotency key conflict' USING ERRCODE = '23505';
     END IF;
     RETURN QUERY SELECT v_invitation.id, v_invitation.expires_at, v_invitation.max_uses,
