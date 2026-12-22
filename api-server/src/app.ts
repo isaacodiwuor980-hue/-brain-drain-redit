@@ -5,7 +5,9 @@ import type {} from "pino-http";
 import router from "./routes/index";
 import { logger } from "./lib/logger";
 import { config } from "./lib/config";
-import { createRateLimiter } from "./lib/rate-limit";
+import { createInMemoryLimiter, createRateLimiter, type RateLimiter } from "./lib/rate-limit";
+import { requestLogHooks } from "./lib/request-logging";
+import { metrics, routeLabel } from "./lib/latency-metrics";
 
 const app: Express = express();
 const isCloudflareWorker = process.env.WORKER_RUNTIME === "cloudflare";
@@ -78,6 +80,9 @@ if (pinoHttpMiddleware) {
   app.use(
     pinoHttpMiddleware({
       logger,
+      // L-1: deliberate fail-closed 503 contracts log at warn without a
+      // synthetic stack; genuine 5xx and thrown errors stay error-level.
+      ...requestLogHooks,
       // PERF (20k-user scale): health probes are executed every few seconds by
       // the load balancer, and a 200 on /api/healthz carries no diagnostic
       // value. Logging them flooded stdout — and synchronous log writes are a
@@ -140,6 +145,18 @@ if (pinoHttpMiddleware) {
     next();
   });
 }
+
+// E2: per-route latency/outcome aggregation (p50/p95/p99, bounded rings,
+// identity-free — see lib/latency-metrics.ts). This instrumentation adds no
+// cache to the feed path and no per-user history (E2 guardrails).
+app.use((req, res, next) => {
+  const start = process.hrtime.bigint();
+  res.on("finish", () => {
+    const ms = Number(process.hrtime.bigint() - start) / 1e6;
+    metrics.recordRoute(routeLabel(req.method, req.originalUrl || req.url || ""), ms, res.statusCode < 500);
+  });
+  next();
+});
 
 const allowedOrigins = config.corsOrigins;
 
@@ -319,10 +336,29 @@ app.use("/api", (_req, res, next) => {
   next();
 });
 
+// CSP violation telemetry (M-2/E7) must keep working exactly when the app is
+// degraded — it is the evidence loop for the report-only → enforce decision,
+// and it never touches user data or identity (32kb body cap, summarized
+// logging, no persistence). Give it an independent small in-memory budget so
+// observability is never blind when Redis is absent, while staying bounded.
+// Every other /api route keeps the fail-closed limiter below (deep-debug
+// 2026-12-18: valid reports were silently 503'd in prod-no-Redis).
+const cspReportLimiter = createInMemoryLimiter({
+  windowMs: config.rateLimit.windowMs,
+  max: 60,
+});
+app.use("/api/csp-report", cspReportLimiter);
+
 // Feed responses can include the current viewer's reaction state. Keep the
 // API-wide no-store policy even in private browser caches across account
 // switching; server-side caching separately personalizes each response.
-app.use("/api", readLimiter);
+const readLimiterExceptTelemetry: RateLimiter = (req, res, next) => {
+  // Mount-relative path here is "/csp-report" — it already got its own
+  // bounded budget above; never fail telemetry closed twice.
+  if (req.path === "/csp-report") return next();
+  return readLimiter(req, res, next);
+};
+app.use("/api", readLimiterExceptTelemetry);
 
 // Sensitive account and workflow endpoints receive the shared auth-tier
 // budget. Register only the protected methods so public catalogue/search

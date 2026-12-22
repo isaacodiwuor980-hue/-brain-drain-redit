@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useCallback, useState } from "react";
 import { format, formatDistanceToNow } from "date-fns";
 import {
   ArrowBigDown,
@@ -50,7 +50,8 @@ import { useLocation } from "wouter";
 import { useProfile } from "@/hooks/use-profile";
 import { useBoards } from "@/hooks/use-boards";
 import { useSavedPosts } from "@/hooks/use-saved-posts";
-import { triggerHaptic } from "@/lib/device";
+import { triggerHaptic, confettiSuppressed } from "@/lib/device";
+import { rollVoteRewardTier } from "@/lib/vote-reward";
 import { useSocial } from "@/hooks/use-social";
 import { useCommunities } from "@/hooks/use-communities";
 import { useMessages } from "@/hooks/use-messages";
@@ -107,6 +108,42 @@ export function PostCard({
   const offline = useOnlineStatus() === "offline";
   const weightedVote = useWeightedPostVote(post.id);
   const votesEnabled = weightedVote.isAvailable && !weightedVote.isFetching && !offline;
+
+  // LEVER 1 variable-reward roll, applied only after the server confirms an
+  // upvote activation (see lib/vote-reward.ts for the tier contract). The
+  // confetti module is loaded lazily and only for the 5% top tiers.
+  const applyVoteReward = useCallback(async (clientX: number, clientY: number) => {
+    const tier = rollVoteRewardTier();
+    const suppressed = confettiSuppressed();
+    if (tier === "celebration" || tier === "jackpot") {
+      if (!suppressed) {
+        try {
+          const confetti = await import("@/lib/confetti");
+          if (tier === "jackpot") {
+            confetti.spawnJackpotBurst(clientX, clientY);
+          } else {
+            confetti.spawnCelebrationBurst(clientX, clientY);
+          }
+        } catch {
+          // The burst is a bonus — the haptic and toast below still reward.
+        }
+      }
+      triggerHaptic(suppressed ? "heavy" : "success");
+      toast(
+        tier === "jackpot"
+          ? { title: "Jackpot!", description: "A rare one — share the moment if it made you smile." }
+          : { title: "Celebration!", description: "That vote deserved a little sparkle." },
+      );
+      return;
+    }
+    if (tier === "success") {
+      triggerHaptic("success");
+      return;
+    }
+    // LIGHT tier: when confetti-style effects are suppressed, upgrade the
+    // haptic so the reward is never zero-feeling.
+    triggerHaptic(suppressed ? "medium" : "light");
+  }, [toast]);
   const [, setLocation] = useLocation();
   const { profile } = useProfile();
   // Never synthesize an identity for a share/repost mutation. Wait for the
@@ -466,6 +503,7 @@ export function PostCard({
                   <Button
                     variant="ghost"
                     size="icon"
+                    aria-label="Post options"
                     className="w-7 h-7 rounded-full shrink-0 text-muted-foreground hover:text-foreground hover:bg-muted/50"
                   >
                     <MoreHorizontal className="w-4 h-4" />
@@ -947,15 +985,17 @@ export function PostCard({
                   className="w-full h-auto justify-between py-3"
                   variant="outline"
                   disabled={!votesEnabled || weightedVote.isSubmitting}
-                  onClick={async () => {
+                  onClick={async (e) => {
                     if (!pendingVoteDirection) return;
+                    const activating = pendingVoteDirection;
+                    const { clientX, clientY } = e;
                     try {
                       await weightedVote.submit({
                         direction: pendingVoteDirection,
                         tier: tier as WeightedVoteTier,
                       });
-                      if (pendingVoteDirection === "upvote") {
-                        triggerHaptic("success");
+                      if (activating === "upvote") {
+                        void applyVoteReward(clientX, clientY);
                       } else {
                         triggerHaptic("light");
                       }
@@ -1053,6 +1093,7 @@ export function PostCard({
                 <Button
                   variant="ghost"
                   size="icon"
+                  aria-label="Open share link"
                   className="w-8 h-8 rounded-full"
                   onClick={() => void handleSharePost()}
                 >
@@ -1106,6 +1147,7 @@ export function PostCard({
               <Button
                 variant="outline"
                 size="icon"
+                aria-label="Copy post link"
                 className="rounded-full w-12 h-12"
                 onClick={() => void handleCopyPostLink()}
               >

@@ -1,65 +1,60 @@
 /**
  * lib/related.ts — tag-based related content discovery.
  *
- * Product spec: "Tags should suggest related content and Brains by default."
- * This utility finds brains and posts that share tags with the given item.
- * It's a simple set-intersection on the `tags` field — no AI, no external
- * services. Runs against local IDB so it's instant.
+ * This utility finds related local content by tag intersection. All reads
+ * are scoped to an explicit, verified local owner because IndexedDB is shared
+ * by every account using this browser origin.
  */
 import { idb } from "@/lib/db";
-import { Brain, Post } from "@/lib/types";
-import { isOwnedLocalBrain } from "@/lib/local-search";
+import type { Brain, Post } from "@/lib/types";
+import { isOwnedLocalBrain } from "@/lib/brain-connections-access";
 
 /**
- * Returns brains that share at least one tag with the given tags.
- * Excludes the brain with the given ID (self-exclusion).
- * Returns at most `limit` results, sorted by the number of shared tags
- * (most relevant first).
+ * Returns owned local Brains that share at least one tag.
+ * Unowned legacy records and cloud metadata-only stubs are excluded.
  */
 export async function getRelatedBrains(
   tags: string[],
+  ownerId: string | null | undefined,
   excludeBrainId?: string,
   limit = 5,
-  ownerId?: string | null,
 ): Promise<Brain[]> {
-  if (!tags || tags.length === 0 || !ownerId) return [];
-  const allBrains = await idb.getAllStrict<Brain & { __cloudMetadataOnly?: boolean }>("brains");
-  const tagSet = new Set(tags.map((t) => t.toLowerCase()));
+  if (!ownerId || !tags || tags.length === 0) return [];
+  const allBrains = await idb.getAllStrict<Brain>("brains");
+  const tagSet = new Set(tags.map((tag) => tag.toLowerCase()));
   return allBrains
-    .filter((b) => isOwnedLocalBrain(b, ownerId))
-    .filter((b) => b.id !== excludeBrainId)
-    .map((b) => ({
-      brain: b,
-      sharedCount: (b.tags || []).filter((t) => tagSet.has(t.toLowerCase())).length,
+    .filter((brain) => isOwnedLocalBrain(brain, ownerId) && brain.id !== excludeBrainId)
+    .map((brain) => ({
+      brain,
+      sharedCount: (brain.tags ?? []).filter((tag) => tagSet.has(tag.toLowerCase())).length,
     }))
-    .filter((x) => x.sharedCount > 0)
+    .filter((item) => item.sharedCount > 0)
     .sort((a, b) => b.sharedCount - a.sharedCount)
-    .slice(0, limit)
-    .map((x) => x.brain);
+    .slice(0, Math.max(0, limit))
+    .map((item) => item.brain);
 }
 
 /**
- * Returns posts that share at least one tag with the given tags.
- * Excludes the post with the given ID (self-exclusion).
+ * Returns only the active account's locally owned posts that share at least
+ * one tag. The owner argument is mandatory; there is no unscoped fallback.
  */
 export async function getRelatedPosts(
   tags: string[],
+  ownerId: string | null | undefined,
   excludePostId?: string,
   limit = 5,
-  ownerId?: string | null,
 ): Promise<Post[]> {
-  if (!tags || tags.length === 0 || !ownerId) return [];
+  if (!ownerId || !tags || tags.length === 0) return [];
   const allPosts = await idb.getAllStrict<Post>("posts");
-  const tagSet = new Set(tags.map((t) => t.toLowerCase()));
+  const tagSet = new Set(tags.map((tag) => tag.toLowerCase()));
   return allPosts
-    .filter((p) => p.localOwnerId === ownerId)
-    .filter((p) => p.id !== excludePostId)
-    .map((p) => ({
-      post: p,
-      sharedCount: (p.tags || []).filter((t) => tagSet.has(t.toLowerCase())).length,
+    .filter((post) => post.localOwnerId === ownerId && post.id !== excludePostId)
+    .map((post) => ({
+      post,
+      sharedCount: (post.tags ?? []).filter((tag) => tagSet.has(tag.toLowerCase())).length,
     }))
-    .filter((x) => x.sharedCount > 0)
+    .filter((item) => item.sharedCount > 0)
     .sort((a, b) => b.sharedCount - a.sharedCount)
-    .slice(0, limit)
-    .map((x) => x.post);
+    .slice(0, Math.max(0, limit))
+    .map((item) => item.post);
 }

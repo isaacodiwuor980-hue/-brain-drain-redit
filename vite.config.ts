@@ -1,7 +1,29 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
+import { execSync } from "node:child_process";
+import { resolveBuildVersion, stampBuildVersion } from "./lib/build-version";
+
+// L-2: stamp the `build-version` meta at build time instead of maintaining a
+// hand-edited literal that goes stale. Commit identity: RENDER_GIT_COMMIT →
+// COMMIT_REF → SOURCE_COMMIT → `git rev-parse --short HEAD` → "unknown".
+function buildVersionPlugin(): Plugin {
+  return {
+    name: "mindspool-build-version",
+    transformIndexHtml(html) {
+      let gitSha: string | null;
+      try {
+        gitSha = execSync("git rev-parse --short HEAD", { stdio: ["ignore", "pipe", "ignore"] })
+          .toString()
+          .trim();
+      } catch {
+        gitSha = null;
+      }
+      return stampBuildVersion(html, resolveBuildVersion(process.env, gitSha));
+    },
+  };
+}
 
 const rawPort = process.env.PORT;
 
@@ -29,7 +51,11 @@ const allowedDevHosts = [".e2b.app", ...(process.env.ALLOWED_DEV_HOSTS ?? "").sp
 
 export default defineConfig({
   base: basePath,
-  plugins: [react(), tailwindcss()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    buildVersionPlugin(),
+  ],
   resolve: {
     alias: {
       "@/components": path.resolve(import.meta.dirname),
@@ -48,9 +74,18 @@ export default defineConfig({
     chunkSizeWarningLimit: 900,
     rolldownOptions: {
       output: {
-        // PERF (Vite 8 / Rolldown): use native codeSplitting groups rather than
-        // deprecated Rollup manualChunks. Claim the React runtime before Radix
-        // so ReactDOM cannot be duplicated in a lazy vendor chunk.
+        // PERF (Vite 8 / Rolldown): chunk grouping uses the native
+        // `codeSplitting.groups` (renamed from `advancedChunks`, which the
+        // build warns is deprecated). Verified history: the emulated
+        // `manualChunks` LEAKED react + react-dom into the `radix-lazy`
+        // chunk (a second React runtime shipped to clients) because ReactDOM
+        // entered an earlier group before the vendor rule matched. Native
+        // groups are evaluated in order and only on modules not already
+        // claimed, so listing the React runtime FIRST makes the vendor chunk
+        // authoritative. Claiming React before Radix keeps ReactDOM out of a
+        // lazy vendor chunk. The old `manualChunks` fallback was removed in
+        // the 2026-12-18 conflict cleanup: Rolldown ignored it outright and
+        // its presence only produced warnings implying two competing strategies.
         codeSplitting: {
           groups: [
             {
@@ -92,7 +127,6 @@ export default defineConfig({
             },
           ],
         },
-
       },
     },
   },
@@ -100,9 +134,9 @@ export default defineConfig({
     port,
     strictPort: true,
     host: "0.0.0.0",
-    // Keep hostname validation. Do not set allowedHosts:true: DNS rebinding can
-    // otherwise expose source files to arbitrary websites. See the allowlist
-    // above for the preview-domain exception.
+    // Keep hostname validation. Do not set allowedHosts:true — DNS rebinding
+    // can otherwise expose source files to arbitrary websites. See the
+    // allowlist above for the preview-domain exception.
     allowedHosts: allowedDevHosts,
     hmr: process.env.DISABLE_HMR !== "true",
     watch: process.env.DISABLE_HMR === "true" ? null : {},
@@ -113,6 +147,7 @@ export default defineConfig({
   preview: {
     port,
     host: "0.0.0.0",
-    // preview.allowedHosts inherits the secure server default.
+    // Same scoped preview-host allowlist as `server` above.
+    allowedHosts: [".e2b.app"],
   },
 });

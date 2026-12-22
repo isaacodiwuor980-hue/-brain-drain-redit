@@ -1,9 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Request as ExpressRequest, Response as ExpressResponse, NextFunction } from "express";
 
+const rateLimitWarn = vi.hoisted(() => vi.fn(() => false));
 vi.mock("../api-server/src/lib/rate-limit", () => ({
   createRateLimiter: () => (_req: ExpressRequest, _res: ExpressResponse, next: NextFunction) => next(),
+  createInMemoryLimiter: () => (_req: ExpressRequest, _res: ExpressResponse, next: NextFunction) => next(),
   checkRateLimitStore: vi.fn(async () => false),
+  warnIfRateLimitStoreMissing: rateLimitWarn,
 }));
 
 import { config as functionConfig, handler, toGatewayV2Event } from "../netlify/functions/api.mts";
@@ -56,6 +59,7 @@ describe("Netlify Express API Function adapter", () => {
     expect(response.headers.get("strict-transport-security")).toContain("max-age=31536000");
     expect(process.env.NODE_ENV).toBe("production");
     expect(process.env.TRUST_PROXY).toBe("false");
+    expect(rateLimitWarn).toHaveBeenCalled();
   });
 
   it("uses trusted Netlify IP and not client-supplied forwarding headers", async () => {

@@ -13,7 +13,6 @@ import { useLocation } from "wouter";
 import { trackEvent } from "@/lib/analytics";
 import { useAuth } from "@/components/auth/AuthContext";
 import { userIdOr, displayNameOr } from "@/lib/user-data";
-import type { FeedMode } from "@/lib/recommendations";
 import { selectChronologicalHomePosts } from "@/lib/home-feed-chronological";
 import { selectRankedHomePosts } from "@/lib/home-feed-ranked";
 import { triggerHaptic } from "@/lib/device";
@@ -32,6 +31,7 @@ import {
   shouldShowColdStartBanner,
   dismissColdStartBanner,
 } from "@/lib/cold-start-content";
+import { resolveHomeFeedEmptyState, type HomeFeedMode } from "@/lib/home-feed-state";
 
 // PERF: StoriesBar imports framer-motion (~125 KB / ~40 KB gzip). Lazy-load
 // it so framer-motion stays off the critical path — it loads after first
@@ -48,7 +48,7 @@ const FEATURED_BRAIN =
 export function HomeFeed() {
   // B3: activeFeed must live ABOVE useSocial — the Following tab now drives
   // a real server query (mode=following) instead of only re-ranking locally.
-  const [activeFeed, setActiveFeed] = useState<FeedMode>("foryou");
+  const [activeFeed, setActiveFeed] = useState<HomeFeedMode>("foryou");
   const { posts, isLoading, addPost, reactToPost, feedFailed, refetchFeed, fetchNextPage, hasNextPage, isFetchingNextPage, ranking: serverRanking } = useSocial(activeFeed, null);
   const { communities } = useCommunities();
   const [location, setLocation] = useLocation();
@@ -90,8 +90,7 @@ export function HomeFeed() {
   // under Following). Keyed on feed EMPTINESS, not auth: guests may carry a
   // local guest session (user non-null), and signed-in users with no follows
   // need the same message.
-  const isFollowingEmpty = activeFeed === "following" && !isLoading && posts.length === 0;
-  
+
   const featuredBrainConfidence = useMemo(
     () => computeConfidence(FEATURED_BRAIN.brain, FEATURED_BRAIN.nodes),
     [],
@@ -171,7 +170,7 @@ export function HomeFeed() {
 
   const handleFeedChange = (value: string) => {
     triggerHaptic("selection");
-    const nextFeed = value as FeedMode;
+    const nextFeed = value as HomeFeedMode;
     setActiveFeed(nextFeed);
     void trackEvent("feed_mode_selected", { mode: nextFeed });
   };
@@ -219,7 +218,7 @@ export function HomeFeed() {
   };
 
   const handleCreatePost = useCallback(async (post: Post) => {
-    await addPost(post);
+    return addPost(post);
   }, [addPost]);
 
   // This is ordering only, not a proof of visibility or topic authorization.
@@ -238,6 +237,11 @@ export function HomeFeed() {
       ? selectRankedHomePosts(visiblePosts, null, postId, displayLimit)
       : selectChronologicalHomePosts(visiblePosts, null, postId, displayLimit);
   }, [posts, displayLimit, location, serverRanking]);
+  const homeFeedEmptyState = resolveHomeFeedEmptyState({
+    mode: activeFeed,
+    postCount: displayedPosts.length,
+    feedFailed,
+  });
 
   if (isLoading) {
     // PHASE 1/3 — the old loading state was a wall of skeletons: on Slow 3G
@@ -324,7 +328,7 @@ export function HomeFeed() {
       )}
 
       {/* Phase 5 — Cold-start banner (dismissible) */}
-      {showColdStartBanner && (
+      {showColdStartBanner && !feedFailed && (
         <div className="mx-3 mt-3 rounded-xl border border-primary/30 bg-primary/5 p-3">
           <div className="flex items-start gap-3">
             <div className="flex-1">
@@ -488,7 +492,20 @@ export function HomeFeed() {
               </div>
             )}
           </>
-        ) : isFollowingEmpty ? (
+        ) : homeFeedEmptyState === "server-unavailable" ? (
+          <div className="p-8 text-center" role="status">
+            <div className="max-w-md mx-auto space-y-3">
+              <div className="w-16 h-16 rounded-full bg-muted text-muted-foreground flex items-center justify-center mx-auto">
+                <BrainCircuit className="w-8 h-8" />
+              </div>
+              <h3 className="font-bold text-lg text-foreground">Shared feed unavailable</h3>
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                MindSpool could not verify the shared feed. This does not mean your feed is empty.
+                Shared posts stay hidden until the server can confirm their visibility. Use Retry above to check again.
+              </p>
+            </div>
+          </div>
+        ) : homeFeedEmptyState === "following-unavailable" ? (
           <div className="p-8 text-center">
             {/* Do not present the paused feed as an empty follow graph. */}
             <div className="max-w-md mx-auto space-y-4">

@@ -21,12 +21,22 @@ describe("message identity (F10)", () => {
     expect(isSelfId("alice", null)).toBe(false);
   });
 
-  it("stamps locally authored records with the account id, never a hardcoded me", () => {
+  it("stamps locally authored records with the account id and requires an owner", () => {
     expect(selfSenderId("alice")).toBe("alice");
-    expect(selfSenderId(null)).toBe("me");
+    expect(selfSenderId("guest-123")).toBe("guest-123");
     expect(localParticipantIds("alice", "bob")).toEqual(["alice", "bob"]);
-    // The legacy sentinel is accepted for a signed-out local record.
-    expect(localParticipantIds(undefined, "bob")).toEqual(["me", "bob"]);
+    expect(localParticipantIds("guest-123", "Workshop notes")).toEqual(["guest-123", "Workshop notes"]);
+    // Never fall back to the shared legacy "me" literal for a write.
+    expect(() => selfSenderId(null)).toThrow(/owner/i);
+    expect(() => localParticipantIds(null, "Workshop notes")).toThrow(/owner/i);
+  });
+
+  it("recognizes the current owner while preserving old local messages", () => {
+    expect(isOwnMessage({ senderId: "user-a" }, "user-a")).toBe(true);
+    expect(isOwnMessage({ senderId: "me" }, "user-a")).toBe(true);
+    expect(isOwnMessage({ senderId: "user-b" }, "user-a")).toBe(false);
+    expect(isOwnMessage({ senderId: "user-a", isOwn: false }, "user-a")).toBe(false);
+    expect(isOwnMessage({ senderId: "user-b", isOwn: true }, "user-a")).toBe(true);
   });
 
   it("finds the other participant without mistaking the owner for a peer", () => {

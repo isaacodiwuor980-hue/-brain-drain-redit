@@ -15,6 +15,7 @@ export interface BrainIssue {
     | "dead-end"
     | "unreachable"
     | "self-reference"
+    | "cycle"
     | "missing-branch";
   message: string;
 }
@@ -119,25 +120,36 @@ export function validateBrain(brain: Brain, nodes: Node[]): BrainIssue[] {
     }
   }
 
-  // Reachability: walk from the root and flag anything not visited.
+  // Reachability + cycle detection: colored DFS from the root. Anything not
+  // visited is unreachable; an answer path that leads back to a question
+  // already on the current path is a loop the runner would walk forever.
   if (brain.root_node_id && byId.has(brain.root_node_id)) {
     const visited = new Set<string>();
-    const stack = [brain.root_node_id];
-    while (stack.length) {
-      const id = stack.pop()!;
-      if (visited.has(id)) continue;
-      visited.add(id);
+    const onPath = new Set<string>();
+    const visit = (id: string): void => {
+      if (visited.has(id)) return;
+      if (onPath.has(id)) {
+        issues.push({
+          level: "error",
+          nodeId: id,
+          code: "cycle",
+          message:
+            "This question is part of a loop: an answer path leads back to it. Break the loop so every path ends in an outcome.",
+        });
+        return;
+      }
+      onPath.add(id);
       const node = byId.get(id);
-      if (!node) continue;
-      if (node.node_type === "question") {
-        if (node.if_true_node_id && byId.has(node.if_true_node_id)) {
-          stack.push(node.if_true_node_id);
-        }
-        if (node.if_false_node_id && byId.has(node.if_false_node_id)) {
-          stack.push(node.if_false_node_id);
+      if (node?.node_type === "question") {
+        for (const next of [node.if_true_node_id, node.if_false_node_id]) {
+          // Self-loops are already reported as "self-reference".
+          if (next && byId.has(next) && next !== id) visit(next);
         }
       }
-    }
+      onPath.delete(id);
+      visited.add(id);
+    };
+    visit(brain.root_node_id);
     for (const n of nodes) {
       if (!visited.has(n.id)) {
         issues.push({

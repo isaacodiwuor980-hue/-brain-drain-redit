@@ -139,8 +139,12 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
       idb.get<Brain>("brains", session.brainId).then((b) => {
         if (b) {
           setBrain(b);
-          idb.getAllByIndex<Node>("nodes", "brain_id", b.id).then((n) => setNodes(n));
+          idb.getAllByIndex<Node>("nodes", "brain_id", b.id).then((n) => setNodes(n))
+            .catch(() => setNodes([]));
         }
+      }).catch(() => {
+        // Brain unavailable on this device — session view stays brain-free
+        // instead of surfacing an unhandled rejection (deep-debug 2026-12-18).
       });
     }
     // BUG FIX: removed joinSession from deps. joinSession is recreated every

@@ -26,7 +26,7 @@ try {
   await first.evaluate(() => window.privacyHarness.setLocalAnalyticsEnabled(false));
   await second.waitForFunction(count => window.privacyStorageNotifications > count, prior);
   await second.evaluate(() => window.privacyHarness.trackEvent("topic_selected", {topicId:"synthetic-2"}));
-  assert.deepEqual(await second.evaluate(() => window.privacyHarness.getAnalyticsEvents()), []);
+  assert.deepEqual(await second.evaluate(() => window.privacyHarness.getVisibleAnalyticsEvents()), []);
   assert.equal((await second.evaluate(() => window.privacyHarness.getStored())).length, 1);
   await second.evaluate(() => window.privacyHarness.flushAnalyticsEvents());
   assert.equal(posts, 0, "queued events must not be sent after off");

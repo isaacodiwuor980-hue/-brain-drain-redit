@@ -15,8 +15,6 @@ import { useToast } from "@/hooks/use-toast";
 import NotFound from "@/pages/not-found";
 import { reportError } from "@/lib/error-monitor";
 import { safeStorage } from "@/lib/safe-storage";
-import { unregisterStaleServiceWorkers } from "@/lib/sw-cleanup";
-import { setQueryClientRef } from "@/lib/analytics";
 
 const QUERY_RETRY_ATTEMPTS = 1;
 
@@ -347,36 +345,10 @@ function Router() {
 }
 
 function App() {
-  useEffect(() => {
-    // PERF: register the global QueryClient ref so trackEvent() can
-    // invalidate the analytics_events query without the old 30s polling
-    // refetch. This keeps the feed fresh after user actions without
-    // burning CPU on a timer.
-    setQueryClientRef(queryClient);
-    return () => setQueryClientRef(null);
-  }, []);
 
   // PREVIEW FIX: Do NOT register a service worker when running inside an
-  // iframe (the space-z.ai preview environment embeds the app in an
-  // iframe). A stale SW from a previous broken session can intercept
-  // the iframe's navigation and serve cached dev-mode HTML (with
-  // /@vite/client) that 404s in production → blank preview. SW is only
-  // useful when the app is standalone (installed PWA / direct visit).
-  // When in an iframe, UNREGISTER any existing SW to clear stale caches.
-  // PREVIEW FIX (PERMANENT): Always unregister any service worker. The SW's
-  // cache-first strategy for static assets serves STALE JS chunks from a
-  // previous build after a new deploy. New index.html references new chunk
-  // hashes, but the SW serves old chunks from cache → chunk-load failure →
-  // ErrorBoundary → "home feed failed to render". The Express server already
-  // sets proper cache headers (maxAge=1y, immutable) on content-addressed
-  // chunks, so the browser's HTTP cache is sufficient — no SW needed.
-  useEffect(() => {
-    // Sandbox-safe: reading navigator.serviceWorker itself throws in
-    // opaque-origin iframes (sandbox without allow-same-origin) — an
-    // unguarded read here unmounted the whole React tree (blank home
-    // screen, zero /api/feed calls). lib/sw-cleanup guards the access.
-    unregisterStaleServiceWorkers();
-  }, []);
+  // Legacy /sw.js cleanup runs once from the external head script.
+  // Do not repeat service-worker teardown from React on every app mount.
 
   return (
     <QueryClientProvider client={queryClient}>

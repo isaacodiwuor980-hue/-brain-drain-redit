@@ -1,5 +1,6 @@
 import type { Brain } from "./types";
 
+/** Keep Search and Library on the same local sample-visibility rule. */
 const LEGACY_DEVELOPMENT_BRAIN_TITLES = new Set([
   "Solar Panel Installation Expert",
   "Medical Triage - Fever Pathway",

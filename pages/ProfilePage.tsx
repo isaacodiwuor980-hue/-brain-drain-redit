@@ -12,12 +12,9 @@ import {
   BellOff,
   Calendar,
   AtSign,
-  QrCode,
-  Link as LinkIcon,
-  ExternalLink,
   UserPlus,
-  Share2,
   Camera,
+  Loader2,
 } from "lucide-react";
 import { useProfile } from "@/hooks/use-profile";
 import { useMissions } from "@/hooks/use-missions";
@@ -75,6 +72,8 @@ export function ProfilePage() {
   // Task 13: refs for the hidden file inputs (avatar + cover upload).
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
+  const uploadInFlightRef = useRef(false);
+  const [uploadingKind, setUploadingKind] = useState<"avatar" | "cover" | null>(null);
   const latestUserIdRef = useRef(user?.uid ?? null);
   useEffect(() => {
     latestUserIdRef.current = user?.uid ?? null;
@@ -83,6 +82,9 @@ export function ProfilePage() {
   // Profile images are uploaded through the authenticated API to Supabase
   // Storage. The Supabase profile record stores the resulting HTTPS URL.
   const handleImageUpload = async (file: File, kind: "avatar" | "cover") => {
+    if (uploadInFlightRef.current) return;
+    uploadInFlightRef.current = true;
+    setUploadingKind(kind);
     try {
       if (!profile || !user || isGuestUser(user)) {
         throw new Error("Sign in with a permanent account before uploading profile images.");
@@ -109,13 +111,20 @@ export function ProfilePage() {
             : "Could not upload your profile image. Please try again.",
         variant: "destructive",
       });
+    } finally {
+      uploadInFlightRef.current = false;
+      setUploadingKind(null);
     }
   };
 
-  const [isShareModalOpen, setIsShareModalOpen] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
-  const [statusEmoji, setStatusEmoji] = useState("😎");
-  const [statusMessage, setStatusMessage] = useState("Building things");
+  // No stored status exists yet, so the editor starts empty and nothing is
+  // rendered on the profile until the owner previews one.
+  const [statusEmoji, setStatusEmoji] = useState("🙂");
+  const [statusMessage, setStatusMessage] = useState("");
+
+  const canUploadProfileImages = Boolean(profile && user && !isGuestUser(user));
+  const isUploadingProfileImage = uploadingKind !== null;
 
   const searchParams = new URLSearchParams(window.location.search);
   const targetUserId = searchParams.get("userId");
@@ -190,15 +199,6 @@ export function ProfilePage() {
   const currentProfile = profile;
   const activeMissions = missions.filter((mission) => mission.status === "active");
 
-  const handleShare = async () => {
-    toast({
-      title: "Public profile sharing unavailable",
-      description: "This app build does not yet provide public profile lookup for other users.",
-    });
-  };
-
-  const handleExternalShare = handleShare;
-
   return (
     <div className="max-w-4xl mx-auto border-x border-border/40 min-h-screen bg-background">
       {/* Sticky Profile Back Navigation */}
@@ -229,27 +229,38 @@ export function ProfilePage() {
         )}
         <div className="absolute inset-0 opacity-10 bg-[radial-gradient(#000_1px,transparent_1px)] dark:bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:16px_16px]" />
         {/* Task 13: edit-cover camera icon (current user only) */}
-        {isCurrentUser && (
+        {isCurrentUser && canUploadProfileImages && (
           <button
             type="button"
-            aria-label="Change cover photo"
+            aria-label={uploadingKind === "cover" ? "Uploading cover photo" : "Change cover photo"}
+            aria-busy={uploadingKind === "cover"}
+            disabled={isUploadingProfileImage}
             onClick={() => coverInputRef.current?.click()}
-            className="absolute bottom-3 right-3 z-10 w-9 h-9 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80 active:scale-95 transition-all cursor-pointer backdrop-blur-sm"
+            className="absolute bottom-3 right-3 z-10 w-9 h-9 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80 active:scale-95 transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 backdrop-blur-sm"
           >
-            <Camera className="w-4 h-4" />
+            {uploadingKind === "cover" ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Camera className="w-4 h-4" />
+            )}
           </button>
         )}
         {/* Hidden file input for cover upload */}
-        <input
-          ref={coverInputRef}
-          type="file"
-          accept="image/*"
-          className="hidden"
-          onChange={(e) => {
-            const f = (e.target as HTMLInputElement).files?.[0];
-            if (f) void handleImageUpload(f, "cover");
-          }}
-        />
+        {canUploadProfileImages && (
+          <input
+            ref={coverInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            className="hidden"
+            disabled={isUploadingProfileImage}
+            onChange={(e) => {
+              const input = e.currentTarget;
+              const selectedFile = input.files?.[0];
+              input.value = "";
+              if (selectedFile) void handleImageUpload(selectedFile, "cover");
+            }}
+          />
+        )}
       </div>
 
       {/* Header Info */}
@@ -271,27 +282,40 @@ export function ProfilePage() {
               )}
             </Avatar>
             {/* Task 13: edit-avatar camera icon (current user only) */}
-            {isCurrentUser && (
+            {isCurrentUser && canUploadProfileImages && (
               <button
                 type="button"
-                aria-label="Change profile picture"
+                aria-label={
+                  uploadingKind === "avatar" ? "Uploading profile picture" : "Change profile picture"
+                }
+                aria-busy={uploadingKind === "avatar"}
+                disabled={isUploadingProfileImage}
                 onClick={() => avatarInputRef.current?.click()}
-                className="absolute bottom-1 right-1 z-10 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-primary text-primary-foreground flex items-center justify-center hover:bg-primary/90 active:scale-95 transition-all cursor-pointer shadow-md ring-2 ring-background"
+                className="absolute bottom-1 right-1 z-10 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-primary text-primary-foreground flex items-center justify-center hover:bg-primary/90 active:scale-95 transition-all cursor-pointer shadow-md ring-2 ring-background disabled:cursor-not-allowed disabled:opacity-60"
               >
-                <Camera className="w-4 h-4" />
+                {uploadingKind === "avatar" ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Camera className="w-4 h-4" />
+                )}
               </button>
             )}
             {/* Hidden file input for avatar upload */}
-            <input
-              ref={avatarInputRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => {
-                const f = (e.target as HTMLInputElement).files?.[0];
-                if (f) void handleImageUpload(f, "avatar");
-              }}
-            />
+            {canUploadProfileImages && (
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="hidden"
+                disabled={isUploadingProfileImage}
+                onChange={(e) => {
+                  const input = e.currentTarget;
+                  const selectedFile = input.files?.[0];
+                  input.value = "";
+                  if (selectedFile) void handleImageUpload(selectedFile, "avatar");
+                }}
+              />
+            )}
             <ProfileNote />
           </div>
 
@@ -491,13 +515,6 @@ export function ProfilePage() {
             )}
 
             <Button
-              className="font-semibold rounded-full gap-2 text-xs h-8 cursor-pointer"
-              variant="outline"
-              onClick={() => setIsShareModalOpen(true)}
-            >
-              <Share2 className="w-3.5 h-3.5" /> Share Profile
-            </Button>
-            <Button
               variant="outline"
               size="icon"
               className="rounded-full shrink-0 w-8 h-8 cursor-pointer"
@@ -515,50 +532,6 @@ export function ProfilePage() {
         profile={currentProfile as UserProfile}
         onSave={updateProfile}
       />
-
-      <Dialog open={isShareModalOpen} onOpenChange={setIsShareModalOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Share Profile</DialogTitle>
-          </DialogHeader>
-          <div className="flex flex-col items-center justify-center space-y-6 pt-4">
-            <div className="bg-white p-4 rounded-[16px] border-4 border-muted">
-              <QrCode className="w-48 h-48 text-black" />
-            </div>
-            <p className="text-sm text-muted-foreground text-center">
-              Scan QR code to view profile
-            </p>
-
-            <div className="w-full relative py-2">
-              <div className="absolute inset-0 flex items-center">
-                <span className="w-full border-t" />
-              </div>
-              <div className="relative flex justify-center text-xs uppercase">
-                <span className="bg-background px-2 text-muted-foreground">Or share via</span>
-              </div>
-            </div>
-
-            <div className="flex gap-4 justify-center w-full">
-              <Button
-                variant="outline"
-                size="icon"
-                className="rounded-full w-12 h-12"
-                onClick={() => void handleShare()}
-              >
-                <LinkIcon className="w-5 h-5" />
-              </Button>
-              <Button
-                variant="outline"
-                size="icon"
-                className="rounded-full w-12 h-12"
-                onClick={() => void handleExternalShare()}
-              >
-                <ExternalLink className="w-5 h-5" />
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
 
       {/* Shared browser records have no verified account ownership. */}
       <div className="bg-card border rounded-[16px] p-6 mb-8 shadow-sm">
@@ -1025,6 +998,9 @@ export function ProfilePage() {
         <TabsContent value="mentions" className="p-0 m-0">
           <div className="p-12 text-center text-muted-foreground border-b" role="status">
             <AtSign className="w-12 h-12 mx-auto mb-4 opacity-50 text-primary" />
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1">
+              Mentions unavailable
+            </p>
             <h3 className="text-lg font-medium text-foreground mb-2">Mentions are not delivered</h3>
             <p className="max-w-xl mx-auto">
               Mentions would need a server-side mention index and cross-account delivery. Neither
@@ -1106,6 +1082,9 @@ export function ProfilePage() {
               button that only raised a toast. */}
           <div className="p-12 text-center text-muted-foreground border-b" role="status">
             <Star className="w-12 h-12 mx-auto mb-4 opacity-50 text-primary" />
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1">
+              Saved items unavailable
+            </p>
             <h3 className="text-lg font-medium text-foreground mb-2">
               Favourites are not a separate list
             </h3>

@@ -37,7 +37,7 @@ function post(overrides: Partial<Post> = {}): Post {
 
 beforeEach(() => vi.clearAllMocks());
 
-describe("owner-scoped local search reader (F1)", () => {
+describe("owner-scoped local search reader", () => {
   it("returns only records explicitly owned by the active account", async () => {
     db.getAllStrict.mockImplementation(async (store: string) =>
       store === "brains"
@@ -49,16 +49,7 @@ describe("owner-scoped local search reader (F1)", () => {
     expect(records.posts.map((p) => p.id)).toEqual(["p-mine"]);
   });
 
-  it("never returns another account's records or unowned legacy rows", async () => {
-    db.getAllStrict.mockResolvedValue([
-      brain({ id: "theirs", localOwnerId: OTHER }),
-      brain({ id: "legacy", localOwnerId: undefined }),
-    ]);
-    const records = await loadLocalSearchRecords(OWNER);
-    expect(records.brains).toEqual([]);
-  });
-
-  it("drops cloud metadata stubs and refuses records owned by someone else", () => {
+  it("drops cloud metadata stubs and records owned by another account", () => {
     expect(isOwnedLocalBrain(brain({ __cloudMetadataOnly: true }), OWNER)).toBe(false);
     expect(isOwnedLocalBrain(brain({ localOwnerId: OTHER }), OWNER)).toBe(false);
     expect(isOwnedLocalBrain(brain({ localOwnerId: undefined }), OWNER)).toBe(false);
@@ -68,11 +59,8 @@ describe("owner-scoped local search reader (F1)", () => {
     expect(isOwnedLocalPost(post({ localOwnerId: undefined }), OWNER)).toBe(false);
   });
 
-  it("applies the same preview-sample rule as the Library list", async () => {
+  it("uses the same preview-sample rule as the Library list", async () => {
     const { isVisibleLocalBrain } = await import("./local-brain-visibility");
-    // Whether a sample is hidden depends on the build mode (DEV keeps them),
-    // so assert the invariant the search reader relies on: the reader and the
-    // Library call the same shared predicate.
     const sample = brain({ isDevelopmentSample: true });
     expect(isOwnedLocalBrain(sample, OWNER)).toBe(isVisibleLocalBrain(sample));
   });
@@ -92,7 +80,7 @@ describe("owner-scoped local search reader (F1)", () => {
     expect(db.getAllStrict).not.toHaveBeenCalled();
   });
 
-  it("propagates a storage failure instead of returning a false empty result", async () => {
+  it("propagates storage failure instead of returning a false empty result", async () => {
     db.getAllStrict.mockRejectedValue(new Error("blocked"));
     await expect(loadLocalSearchRecords(OWNER)).rejects.toThrow("blocked");
   });

@@ -4,8 +4,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
-import { appendLocalBugReport } from "@/lib/bug-report-storage";
 import { useTimeout } from "@/hooks/use-timeout";
+import { appendLocalBugReport } from "@/lib/bug-report-storage";
 import {
   Dialog,
   DialogContent,
@@ -42,7 +42,7 @@ export function ReportBugModal({ trigger, defaultError = "", isOpen: controlledI
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   const { toast } = useToast();
-  const { schedule } = useTimeout();
+  const { schedule: scheduleSuccessReset } = useTimeout();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -78,7 +78,7 @@ export function ReportBugModal({ trigger, defaultError = "", isOpen: controlledI
         description: "The report is stored locally. It has not been sent to support.",
       });
 
-      schedule(() => {
+      scheduleSuccessReset(() => {
         setIsSuccess(false);
         setDescription("");
         setEmail("");
@@ -117,7 +117,7 @@ export function ReportBugModal({ trigger, defaultError = "", isOpen: controlledI
             <div>
               <DialogTitle className="text-lg font-bold">Report an Issue</DialogTitle>
               <DialogDescription className="text-xs">
-                Save a report on this device so you can describe or copy it. Nothing is sent to support from this build.
+                Help us improve MindSpool by reporting errors or unexpected behavior.
               </DialogDescription>
             </div>
           </div>
@@ -197,7 +197,7 @@ export function ReportBugModal({ trigger, defaultError = "", isOpen: controlledI
                     <span>Saving...</span>
                   </>
                 ) : (
-                  <span>Save on this device</span>
+                  <span>Save Report</span>
                 )}
               </Button>
             </DialogFooter>

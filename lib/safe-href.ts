@@ -1,15 +1,24 @@
 /**
- * Defense-in-depth guard for user-supplied profile links.
- * Only HTTP(S) destinations become clickable links; unsafe or malformed values
- * remain visible as text rather than becoming active hrefs.
+ * Normalize a profile link to a safe HTTP(S) URL.
+ * Bare domains are upgraded to HTTPS; explicit non-web schemes and
+ * protocol-relative URLs are rejected instead of being made clickable.
  */
-export function safeHref(raw: string): string | null {
-  const value = raw.trim();
-  if (!value) return null;
-  // eslint-disable-next-line no-control-regex
-  if (/[\s\u0000-\u001f\u007f]/.test(value)) return null;
-  if (/^https?:\/\//i.test(value)) return value;
-  if (/^[a-z][a-z0-9+.-]*:/i.test(value)) return null;
-  if (/^[/\\]/.test(value)) return null;
-  return "https://" + value;
+export function safeHref(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 2048 || trimmed.startsWith("//")) return null;
+  for (const character of trimmed) {
+    const code = character.charCodeAt(0);
+    if (code <= 0x1f || code === 0x7f) return null;
+  }
+  const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(trimmed);
+  const candidate = hasScheme ? trimmed : "https://" + trimmed;
+  try {
+    const url = new URL(candidate);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    if (!url.hostname || url.username || url.password) return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
 }

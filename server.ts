@@ -8,13 +8,21 @@ import compression from "compression";
 import apiApp from "./api-server/src/app";
 import { config } from "./api-server/src/lib/config";
 import { renderDataQualityPage } from "./lib/data-quality-page";
+import { buildCsp, buildCspReportOnly, createCspNonce, injectStyleNonces } from "./lib/csp";
 import { isPrivateBuildArtifact } from "./lib/static-artifact-policy";
+import { isMissingAssetRequest } from "./lib/static-fallback-policy";
+import { safeRequestOrigin } from "./lib/request-origin";
+
+// Operator-configured canonical origin (OWASP host-header hardening). When set
+// (production), it wins over the request Host for all canonical/SEO output.
+const CANONICAL_ORIGIN = (process.env.CANONICAL_ORIGIN ?? "").replace(/\/+$/, "");
 import { initSentry, captureException, sentryRequestHandler, sentryErrorHandler } from "./api-server/src/lib/sentry";
 import { warnIfRateLimitStoreMissing } from "./api-server/src/lib/rate-limit";
 
 async function startServer() {
   // Phase 8 — Sentry error tracking (no-op when SENTRY_DSN is unset).
   initSentry();
+  // Warn once when production has no shared rate-limit store; requests remain fail-closed.
   warnIfRateLimitStoreMissing();
 
   const app = express();
@@ -61,10 +69,19 @@ async function startServer() {
     }
     res.setHeader("Referrer-Policy", "no-referrer");
     const frameAncestors = config.frameAncestors.join(" ");
+    // M-2/E7 style-CSP migration: enforcement is byte-for-byte unchanged
+    // (`buildCsp`, pinned by tests) while the hardened nonce-based style
+    // policy ships as Report-Only and reports to /api/csp-report. Enforce
+    // after a clean release by swapping the two headers' contents
+    // (style-src-elem nonce + documented style-src-attr residual).
+    const nonce = createCspNonce();
+    res.locals.cspNonce = nonce;
+    res.setHeader("Content-Security-Policy", buildCsp({ supabaseAuthOrigin, frameAncestors }));
     res.setHeader(
-      "Content-Security-Policy",
-      `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; media-src 'self' blob: data: https:; connect-src 'self' ${supabaseAuthOrigin}; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors ${frameAncestors};`,
+      "Content-Security-Policy-Report-Only",
+      buildCspReportOnly({ nonce, supabaseAuthOrigin, frameAncestors }),
     );
+    res.setHeader("Reporting-Endpoints", 'csp-endpoint="/api/csp-report"');
     res.removeHeader("X-Powered-By");
     next();
   });
@@ -117,7 +134,9 @@ async function startServer() {
 
   // SSR routes
   app.get("/sitemap.xml", (_req, res) => {
-    const origin = `${_req.protocol}://${_req.get("host")}`;
+    // Host-header hardening (deep-debug 2026-12-18): never interpolate a raw
+    // Host into XML — poisoned hosts fall back to empty origin.
+    const origin = safeRequestOrigin(_req.protocol, _req.get("host"), "", CANONICAL_ORIGIN);
     const now = new Date().toISOString().slice(0, 10);
     const urls = [
       { loc: "/", priority: "1.0", changefreq: "hourly", lastmod: now },
@@ -136,12 +155,12 @@ ${urls.map((u) => `  <url>\n    <loc>${origin}${u.loc}</loc>\n    <lastmod>${u.l
     // verify/provenance API routers were removed entirely in Phase 3, not
     // merely stubbed). Advertising them in llms.txt pointed LLMs/crawlers
     // at 404s. Only list real pages.
-    const origin = `${_req.protocol}://${_req.get("host")}`;
+    const origin = safeRequestOrigin(_req.protocol, _req.get("host"), "", CANONICAL_ORIGIN);
     res.type("text/plain").send(`# MindSpool\n\n> A social intelligence network for sharing ideas, asking questions, and building practical knowledge together.\n\n## Crawlable pages\n- ${origin}/\n- ${origin}/data-quality\n`);
   });
 
   app.get("/data-quality", (_req, res) => {
-    const origin = `${_req.protocol}://${_req.get("host")}`;
+    const origin = safeRequestOrigin(_req.protocol, _req.get("host"), "", CANONICAL_ORIGIN);
     res.type("html").send(renderDataQualityPage({ origin }));
   });
 
@@ -178,6 +197,14 @@ ${urls.map((u) => `  <url>\n    <loc>${origin}${u.loc}</loc>\n    <lastmod>${u.l
           'Run "npm run build" before "npm start", or use "npm run dev" for live development.',
       );
     }
+    // Cached at boot (the build never changes while this process runs).
+    // Served through injectStyleNonces so inline <style> blocks always carry
+    // the per-request CSP nonce (M-2/E7).
+    const indexHtmlContent = fs.readFileSync(indexHtml, "utf8");
+    const sendIndexHtml: express.RequestHandler = (_req, res) => {
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+      res.send(injectStyleNonces(indexHtmlContent, String(res.locals.cspNonce ?? "")));
+    };
     // dotfiles: "allow" — required so /.well-known/assetlinks.json is served
     // (Express defaults to "ignore" for dotfiles, which would 404 and fall
     // through to the SPA catch-all, breaking TWA verification).
@@ -218,10 +245,7 @@ ${urls.map((u) => `  <url>\n    <loc>${origin}${u.loc}</loc>\n    <lastmod>${u.l
       }),
     );
     // HTML must never be cached (fresh preview)
-    app.get("/", (_req, res) => {
-      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-      res.sendFile(path.join(distPath, "index.html"));
-    });
+    app.get("/", sendIndexHtml);
     // B-7 fix: unmatched /api/* paths used to fall through to the SPA
     // catch-all below and return index.html (200 HTML), which broke API
     // clients expecting JSON. Now we 404 with a JSON body BEFORE the SPA
@@ -229,11 +253,20 @@ ${urls.map((u) => `  <url>\n    <loc>${origin}${u.loc}</loc>\n    <lastmod>${u.l
     app.use("/api", (_req, res) => {
       res.status(404).json({ error: "Not found" });
     });
-    // SPA catch-all (Express 5 needs named wildcard)
-    app.use((_req, res) => {
-      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-      res.sendFile(path.join(distPath, "index.html"));
+    // Deep-debug 2026-12-18: missing STATIC ASSETS must 404, never the HTML
+    // shell. A stale client requesting a deleted hashed chunk after a deploy
+    // gets a clean 404 it can recover from (reload) instead of a 200 HTML
+    // body that fails as "Unexpected token '<'". Routes still get the SPA.
+    // Real files never reach here — express.static served them already.
+    app.use((req, res, next) => {
+      if ((req.method === "GET" || req.method === "HEAD") && isMissingAssetRequest(req.path)) {
+        res.setHeader("Cache-Control", "no-store");
+        return res.status(404).type("text/plain").send("Not found");
+      }
+      return next();
     });
+    // SPA catch-all (Express 5 needs named wildcard)
+    app.use(sendIndexHtml);
   }
 
   // Sentry error capture — registered LAST (express error-middleware
@@ -243,12 +276,11 @@ ${urls.map((u) => `  <url>\n    <loc>${origin}${u.loc}</loc>\n    <lastmod>${u.l
   // Graceful shutdown
   const server = app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
-    // PERF: pre-warm the in-memory feed cache. The feed route's SWR cache
-    // lives in module memory, so it is wiped on every restart — and the
-    // container recycles (restarting the server) constantly. Without warmup,
-    // the first visitor after every recycle paid the full cold-cache cost
-    // (~2.4s: two sequential Supabase round trips for posts + reactions).
-    // Warming both feed modes here means that visitor gets a HIT (~1ms).
+    // Boot-time feed self-check. The feed route's earlier in-memory SWR cache
+    // was removed with the privacy redesign (responses are personalized and
+    // "not stored in a shared cache"), so this no longer warms a cache — it
+    // exercises both feed modes at startup (surfacing early route/backend
+    // failures in the log) and pre-warms the upstream HTTP connection.
     // Fire-and-forget: must NEVER block startup or crash the server if
     // Supabase is briefly unavailable. Verified 2026-11-14.
     for (const mode of ["foryou", "following"] as const) {

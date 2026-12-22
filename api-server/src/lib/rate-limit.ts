@@ -42,9 +42,9 @@ export function hasConfiguredRateLimitStore(): boolean {
 let warnedMissingRateLimitStore = false;
 
 /**
- * Production without a shared limiter fails closed. Announce the missing
- * dependency once at startup so operators do not discover it only as 503s.
- * This is warn-only and never changes limiter behaviour.
+ * Production fails closed (503 on /api/*) when neither an injected shared
+ * store nor REDIS_URL is available. Announce this operational dependency once
+ * at startup without changing the fail-closed request behavior.
  */
 export function warnIfRateLimitStoreMissing(): boolean {
   if (!config.isProduction || hasConfiguredRateLimitStore()) return false;
@@ -52,8 +52,8 @@ export function warnIfRateLimitStoreMissing(): boolean {
   warnedMissingRateLimitStore = true;
   console.warn(
     "[rate-limit] REDIS_URL is not set and no shared rate-limit store was configured. " +
-      "Production /api/* requests will fail closed with 503 until a shared store is configured; " +
-      "/api/ready reports checks.redis=fail.",
+      "Production rate limiting is failing closed: /api/* requests will return 503 until REDIS_URL is provided " +
+      "(health endpoints /api/healthz and /api/ready are exempt; /api/ready reports checks.redis=fail).",
   );
   return true;
 }

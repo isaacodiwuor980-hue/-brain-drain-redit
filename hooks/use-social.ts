@@ -9,6 +9,7 @@ import type { InfiniteData } from "@tanstack/react-query";
 import { idb } from "../lib/db";
 import { trackEvent } from "../lib/analytics";
 import { Post } from "../lib/types";
+import type { PostPublicationOutcome } from "../lib/post-publication";
 import { togglePostReaction } from "../lib/post-votes";
 import {
   createPost as createPostApi,
@@ -88,10 +89,45 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
     queryFn: async ({ pageParam, signal }) => {
       const cursor = pageParam as FeedCursor | null;
 
-      // apiEnabled: empty base URL means SAME-ORIGIN (production serves /api
-      // from this host) — see lib/env.ts. Local-only builds set VITE_LOCAL_ONLY=1.
-      if (!env.apiEnabled) {
-        return { posts: [], hasMore: false, ranking: "chronological" as const };
+      // When shared posting is disabled (or this is an explicit local-only
+      // build), show only this owner's posts that were explicitly marked as
+      // device-only. Never surface unowned legacy rows or another account's
+      // cached data, and never pretend a local draft is a shared feed result.
+      if (!env.apiEnabled || !env.features.sharedPosts) {
+        if (mode === "following" || !ownerId) {
+          return { posts: [], hasMore: false, ranking: "chronological" as const };
+        }
+        const stored = await idb.getAll<Post>("posts");
+        const ownedLocalPosts = stored
+          .filter((post) =>
+            post.localOwnerId === ownerId &&
+            post.localOnly === true &&
+            (!topicId || post.topicId === topicId) &&
+            typeof post.id === "string" &&
+            /^[A-Za-z0-9_-]{1,120}$/.test(post.id) &&
+            typeof post.content === "string" &&
+            Number.isFinite(post.createdAt) &&
+            Number.isFinite(new Date(post.createdAt).getTime()),
+          )
+          .sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id));
+        const cursorIndex = cursor
+          ? ownedLocalPosts.findIndex((post) =>
+              post.id === cursor.id && new Date(post.createdAt).toISOString() === cursor.createdAt,
+            )
+          : -1;
+        const startIndex = cursor ? (cursorIndex >= 0 ? cursorIndex + 1 : ownedLocalPosts.length) : 0;
+        const pagePosts = ownedLocalPosts.slice(startIndex, startIndex + PAGE_SIZE)
+          .map((post) => ({ ...post, localOnly: true }));
+        const lastPost = pagePosts[pagePosts.length - 1];
+        const hasMore = startIndex + pagePosts.length < ownedLocalPosts.length;
+        return {
+          posts: pagePosts,
+          hasMore,
+          nextCursor: hasMore && lastPost
+            ? { createdAt: new Date(lastPost.createdAt).toISOString(), id: lastPost.id }
+            : null,
+          ranking: "chronological" as const,
+        };
       }
 
       // Reset failure flag at the start of each attempt.
@@ -140,7 +176,8 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
   // Flatten fetched pages into a deduped list; offline visibility is unknown.
   const posts = useMemo(() => {
     const data = query.data;
-    if (!data || onlineStatus === "offline") return [];
+    const localFeedOnly = !env.apiEnabled || !env.features.sharedPosts;
+    if (!data || (onlineStatus === "offline" && !localFeedOnly)) return [];
     const seen = new Set<string>();
     const out: Post[] = [];
     for (const page of data.pages) {
@@ -159,13 +196,15 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
   }, [query.data, onlineStatus]);
 
   const addPostMutation = useMutation({
-    // Do not insert unverified local drafts into a shared feed cache.
-    mutationFn: async (post: Post) => {
+    // A local IndexedDB write is not proof that the server accepted a post.
+    // Return an explicit outcome so the composer cannot mistake a held draft
+    // for a successful publication.
+    mutationFn: async (post: Post): Promise<PostPublicationOutcome> => {
       if (!ownerId) throw new Error("Sign in or continue as a guest before creating a local post.");
-      // A draft must be bound to the session that is active at its creation.
-      // It is kept out of shared feed caches until the server confirms publication.
-      // A draft starts device-only: mark it so no sharing handler can forward
-      // it before the server confirms publication (see PostCard guards).
+
+      // Until the API confirms publication, this record is a device-only draft.
+      // A successful server response flips the marker below; uncertain outcomes
+      // remain local and visible only in the owner's local feed.
       const ownedPost = { ...post, localOwnerId: ownerId, localOnly: true };
       await idb.putStrict("posts", ownedPost);
       void trackEvent("post_created", {
@@ -178,34 +217,35 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
         contentLength: post.content.length,
       }).catch(() => undefined);
 
-      // Same-origin API when VITE_API_BASE_URL is empty — see lib/env.ts.
-      if (!env.apiEnabled) return;
+      if (!env.apiEnabled) {
+        return { status: "saved-locally", postId: post.id, reason: "local-only-build", reviewQueued: false };
+      }
 
-      const holdPostForReview = (ownerId: string) => {
-        const queued = queueOfflineAction("create_post", { postId: post.id }, ownerId);
-        if (!queued) {
-          toast({ title: "Review storage unavailable", description: "The post remains on this device, but its review entry could not be saved. Do not clear browser data.", variant: "destructive" });
-        }
-      };
-      const session = await getAuthSession();
-      // Do not attribute a saved local draft to whichever account happens to
-      // be active after the preceding asynchronous storage/analytics work.
-      if (!session || session.uid !== post.userId || post.userId === "me" || post.userId.startsWith("guest-")) {
-        toast({ title: "Post not published", description: "This item remains on this device and needs review.", variant: "destructive" });
-        return;
+      const holdPostForReview = (userId: string): boolean =>
+        queueOfflineAction("create_post", { postId: post.id }, userId);
+
+      // A guest identity is intentionally device-local and has no Supabase
+      // UUID to authorize a shared post.
+      if (ownerId.startsWith("guest-") || post.userId.startsWith("guest-") || post.userId === "me") {
+        return { status: "saved-locally", postId: post.id, reason: "guest-session", reviewQueued: false };
       }
+
+      const session = await getAuthSession().catch(() => null);
+      if (!session) {
+        const reviewQueued = holdPostForReview(ownerId);
+        return { status: "needs-review", postId: post.id, reason: "identity-unavailable", reviewQueued };
+      }
+      if (session.uid !== ownerId || session.uid !== post.userId) {
+        return { status: "needs-review", postId: post.id, reason: "identity-changed", reviewQueued: false };
+      }
+
       if (!env.features.sharedPosts) {
-        holdPostForReview(session.uid);
-        toast({
-          title: "Saved on this device",
-          description: "Shared post publishing is disabled for this release. Your post was not sent to other people.",
-          variant: "destructive",
-        });
-        return;
+        const reviewQueued = holdPostForReview(session.uid);
+        return { status: "saved-locally", postId: post.id, reason: "shared-posts-disabled", reviewQueued };
       }
-      // These fields or audience semantics are not represented/verified by the
-      // create API. Preserve the complete draft rather than publishing a
-      // different, possibly public post with omitted information.
+
+      // Never silently drop fields that the current server contract cannot
+      // represent. Extend the API and database contract before enabling these.
       if ((post.mediaUrls?.length ?? 0) > 0 || post.postType === "note" ||
           post.postType === "answer" || (post.noteAttachments?.length ?? 0) > 0 ||
           post.depositType || post.depositFields || post.provenance || post.title ||
@@ -213,63 +253,70 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
           post.answeredQuestionAuthor || post.communityId || post.communityName ||
           post.roomId || post.event?.communityId || post.event?.communityName ||
           (post.editPolicy && post.editPolicy !== "me-only")) {
-        holdPostForReview(session.uid);
-        toast({ title: "Post not published", description: "Some post fields or audience settings need review. The complete draft remains on this device.", variant: "destructive" });
-        return;
+        const reviewQueued = holdPostForReview(session.uid);
+        return { status: "saved-locally", postId: post.id, reason: "unsupported-content", reviewQueued };
       }
-      // Offline posts are drafts for explicit review, not automatic sends.
-      // Recheck navigator before sending too, since connectivity can change
-      // while token acquisition is pending.
-      if (!session.token || onlineStatus === "offline" || (typeof navigator !== "undefined" && navigator.onLine === false)) {
-        holdPostForReview(session.uid);
-        toast({ title: "Post not published", description: "This item remains on this device and needs review.", variant: "destructive" });
-        return;
+
+      if (!session.token) {
+        const reviewQueued = holdPostForReview(session.uid);
+        return { status: "needs-review", postId: post.id, reason: "identity-unavailable", reviewQueued };
       }
-      const active = await getAuthSession();
-      if (!maySendPostAs(post.userId, active)) {
-        toast({ title: "Post not published", description: "This item remains on this device and needs review.", variant: "destructive" });
-        return;
+      if (onlineStatus === "offline" || (typeof navigator !== "undefined" && navigator.onLine === false)) {
+        const reviewQueued = holdPostForReview(session.uid);
+        return { status: "saved-locally", postId: post.id, reason: "offline", reviewQueued };
+      }
+
+      const active = await getAuthSession().catch(() => null);
+      if (!active) {
+        const reviewQueued = holdPostForReview(session.uid);
+        return { status: "needs-review", postId: post.id, reason: "identity-unavailable", reviewQueued };
+      }
+      if (!maySendPostAs(post.userId, active) || active.uid !== session.uid) {
+        return { status: "needs-review", postId: post.id, reason: "identity-changed", reviewQueued: false };
       }
       if (typeof navigator !== "undefined" && navigator.onLine === false) {
-        holdPostForReview(session.uid);
-        toast({ title: "Post not published", description: "This item remains on this device and needs review.", variant: "destructive" });
-        return;
+        const reviewQueued = holdPostForReview(session.uid);
+        return { status: "saved-locally", postId: post.id, reason: "offline", reviewQueued };
       }
+
       try {
-        const saved = await createPostApi(
-          toCreatePostInput(post),
-          active!.token,
-        );
+        const saved = await createPostApi(toCreatePostInput(post), active.token);
         if (!saved?.post || saved.post.id !== post.id) {
-          holdPostForReview(session.uid);
-          toast({
-            title: "Post not published",
-            description: "The server did not confirm this post. It remains device-only until reviewed.",
-            variant: "destructive",
-          });
-          return;
+          const reviewQueued = holdPostForReview(session.uid);
+          return { status: "needs-review", postId: post.id, reason: "publication-unconfirmed", reviewQueued };
         }
-        // Preserve edits/reactions made while the request was in flight. Only
-        // clear the device-only marker on the latest record owned by this user.
+        // Preserve any local reactions or edits that occurred while the
+        // request was in flight; only change the local publication marker.
         try {
           const latest = await idb.get<Post>("posts", post.id);
           if (latest?.localOwnerId === ownerId) {
             await idb.putStrict("posts", { ...latest, localOnly: false });
           }
         } catch {
-          // The server response is authoritative; a failed local marker update
-          // is a safe false-negative because the record remains non-shareable.
+          // The server response is authoritative. A cache-marker failure must
+          // not turn a confirmed publication into an uncertain send.
           console.warn("[feed] Could not update the local publication marker.");
         }
-      } catch {
-        // Keep the local copy for review; save status may be unknown.
-        holdPostForReview(session.uid);
-        console.warn("Post cloud status needs review.");
+        return { status: "published", postId: post.id };
+      } catch (error) {
+        const reviewQueued = holdPostForReview(session.uid);
+        // A deterministic 4xx response means the API rejected the request.
+        // Timeouts, 408/429 and 5xx may happen after server-side work began,
+        // so keep those in the explicit uncertain-result state.
+        const status = error instanceof ApiError ? error.status : 0;
+        if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
+          return { status: "saved-locally", postId: post.id, reason: "server-rejected", reviewQueued };
+        }
+        return { status: "needs-review", postId: post.id, reason: "publication-unconfirmed", reviewQueued };
       }
     },
-    onSuccess: () => {
-      // Refetch in the background to reconcile with the server's view.
-      void queryClient.invalidateQueries({ queryKey: ["posts"] });
+    onSuccess: (outcome) => {
+      const localFeedOnly = !env.apiEnabled || !env.features.sharedPosts;
+      // Refresh the owner-scoped local feed when a draft is retained locally;
+      // otherwise only server-confirmed publications may refresh shared posts.
+      if (outcome.status === "published" || localFeedOnly) {
+        void queryClient.invalidateQueries({ queryKey: ["posts"] });
+      }
     },
   });
 

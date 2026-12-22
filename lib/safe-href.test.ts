@@ -2,19 +2,27 @@ import { describe, expect, it } from "vitest";
 import { safeHref } from "./safe-href";
 
 describe("safeHref", () => {
-  it("keeps HTTP(S) URLs and upgrades bare hostnames to HTTPS", () => {
+  it("accepts HTTP and HTTPS links", () => {
     expect(safeHref("https://example.com/path")).toBe("https://example.com/path");
-    expect(safeHref("HTTP://example.com")).toBe("HTTP://example.com");
-    expect(safeHref("example.com/profile")).toBe("https://example.com/profile");
+    expect(safeHref("http://example.com")).toBe("http://example.com/");
   });
-
-  it("rejects executable schemes, relative URLs and whitespace/control characters", () => {
-    expect(safeHref("javascript:alert(1)")).toBeNull();
-    expect(safeHref("data:text/html,hello")).toBeNull();
-    expect(safeHref("ftp://example.com")).toBeNull();
-    expect(safeHref("//example.com")).toBeNull();
-    expect(safeHref("/profile")).toBeNull();
-    expect(safeHref("https://example.com\n.evil")).toBeNull();
-    expect(safeHref("")).toBeNull();
+  it("upgrades bare domains to HTTPS", () => {
+    expect(safeHref("example.com/about")).toBe("https://example.com/about");
+  });
+  it.each([
+    "javascript:alert(1)",
+    "data:text/html,<script>alert(1)</script>",
+    "ftp://example.com/file",
+    "mailto:user@example.com",
+    "//example.com/path",
+    "https://user:password@example.com",
+    "",
+    "   ",
+  ])("rejects unsafe or non-web link %s", (value) => {
+    expect(safeHref(value)).toBeNull();
+  });
+  it("rejects control characters and oversized values", () => {
+    expect(safeHref("https://example.com/\nheader")).toBeNull();
+    expect(safeHref("https://example.com/" + "x".repeat(2050))).toBeNull();
   });
 });
