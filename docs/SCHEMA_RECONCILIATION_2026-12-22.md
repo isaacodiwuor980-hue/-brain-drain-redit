@@ -96,7 +96,8 @@ The following user-facing capabilities remain incomplete or unavailable: full me
 
 - Primary leaked-password protection is disabled and needs an owner-controlled Auth setting change.
 - Staging has no Auth users; the two-account acceptance harness needs two disposable staging identities.
-- The repository's encrypted PostgreSQL backup/isolated restore CI test passed, but this is not a primary-derived Supabase restore. A full recovery drill must include database/Auth records, Storage object bytes and digests, and project-level Auth settings.
+- The repository's encrypted PostgreSQL backup/isolated restore CI test passed, but this is not a primary-derived Supabase restore. `scripts/backup-supabase.sh` is PostgreSQL-only; it does not include Storage object bytes, Edge Functions, project settings or secrets. A full recovery drill must include database/Auth records, Storage object bytes and digests, and project-level Auth settings.
+- A staging-only two-account harness is available as `npm run test:supabase:staging-auth-smoke`. It creates and removes two disposable Auth users, verifies API ownership, denies direct PostgREST reads across 28 sensitive public tables, and denies direct listing of the private Stories bucket. It has not yet been run because staging API environment/credentials are not verified.
 - The current source CI has passed lint, typecheck, unit/integration, audit, build, PostgreSQL concurrency, browser E2E and synthetic backup/restore on the validated commit. Docker passed on a PR validation commit, but not yet on the latest exact Arena head.
 - Netlify has not been configured or deployed. Production Redis, CORS and API environment acceptance remain outstanding.
 

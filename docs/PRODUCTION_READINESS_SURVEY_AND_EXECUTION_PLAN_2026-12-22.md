@@ -136,8 +136,9 @@ This is not a common replayable chain. Do not use `supabase db push`, bulk migra
 
 - [ ] Enable leaked-password protection in primary and verify staging/primary Auth configuration.
 - [ ] Review site URL, redirect allow-list, email confirmation, SMTP, rate limits and session policies.
-- [ ] Provision two disposable staging test identities.
-- [ ] Run signed-JWT positive and negative tests for posts, follow/unfollow, comments, weighted votes, Brain collaboration, messaging, Stories and Circles.
+- [x] Add a staging-only two-account acceptance harness that creates/cleans two disposable users, checks ownership, denies direct PostgREST reads on 28 sensitive public tables and denies direct listing of the private Stories bucket.
+- [ ] Provision/verify staging API environment and run the harness with staging-only credentials.
+- [ ] Run feature-specific signed-JWT positive and negative tests for posts, follow/unfollow, comments, weighted votes, Brain collaboration, messaging, Stories and Circles.
 - [ ] Verify account deletion, session changes and revocation.
 
 **Acceptance:** all account-bound operations prove positive and negative outcomes using Supabase-issued JWTs.
@@ -145,7 +146,7 @@ This is not a common replayable chain. Do not use `supabase db push`, bulk migra
 ### W6 — Backup and restore
 
 - [x] Pass encrypted PostgreSQL backup and isolated restore round-trip in CI.
-- [ ] Produce a primary-derived backup including database/Auth records, Storage object bytes/digests and project Auth settings.
+- [ ] Produce a primary-derived backup including database/Auth records, Storage object bytes/digests and project Auth settings. The current `backup-supabase.sh` is PostgreSQL-only and is not sufficient by itself.
 - [ ] Restore into an isolated project without production traffic.
 - [ ] Verify row counts, object hashes, Auth login, RLS, RPCs, media access and migration ledger.
 - [ ] Record timed RPO/RTO and restore evidence.
@@ -210,6 +211,7 @@ Repository-side proposals, tests and runbooks must be ready before each owner ac
 | 2026-12-22 | RPC inventory | Primary TSRG 0 / staging 5; primary weighted-vote 1 legacy function / staging 4; Circle 4 / 7; Brain collaboration 20 matching functions |
 | 2026-12-22 | Story media | Private bucket, server-mediated signed URL design; one cleanup RPC regex body differs |
 | 2026-12-22 | Follow graph | Primary empty text-key table; staging UUID-key table; proposal 0034 is PGlite-tested and preserves non-empty legacy data by aborting |
+| 2026-12-22 | Staging Auth harness | Added a staging-only two-account script covering ownership, 28 direct PostgREST table denials and private Stories Storage listing denial; not yet run against live staging |
 | 2026-12-22 | CI run 51023625751 | Completed success on Arena head before latest local-only confirmation commit; Docker skipped on push |
 | 2026-12-22 | PR validation run 51022048755 | All seven jobs, including Docker, passed on an earlier merge ref; not current-head proof |
 
