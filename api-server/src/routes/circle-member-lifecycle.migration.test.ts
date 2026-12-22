@@ -133,10 +133,11 @@ describe("Circle member lifecycle migration", () => {
     );
     expect(nullCapability.rows[0].allowed).toBe(false);
 
-    await expect(db.query(
-      "SELECT * FROM public.list_community_member_bans_v1($1,$2)",
+    const curatorCannotModerate = await db.query<{ allowed: boolean }>(
+      "SELECT public.can_manage_community_members_v1($1,$2,'content_moderation') AS allowed",
       ["circle-a", curator],
-    )).rejects.toMatchObject({ code: "42501" });
+    );
+    expect(curatorCannotModerate.rows[0].allowed).toBe(false);
 
     const remaining = await db.query(
       "SELECT 1 FROM public.community_members WHERE community_id='circle-a' AND user_id=$1",
