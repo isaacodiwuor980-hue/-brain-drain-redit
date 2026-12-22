@@ -32,7 +32,7 @@ BEGIN
   WHERE ban.community_id = p_community_id AND ban.revoked_at IS NULL
     AND (ban.expires_at IS NULL OR ban.expires_at > now())
   ORDER BY ban.created_at DESC,ban.user_id
-  LIMIT 200;
+  LIMIT 100;
 END;
 $list_bans$;
 
