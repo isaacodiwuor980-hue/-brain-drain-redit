@@ -23,14 +23,29 @@ BEGIN
 END
 $$;
 
-ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public
-  REVOKE ALL PRIVILEGES ON TABLES FROM anon, authenticated;
-
-ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public
-  REVOKE ALL PRIVILEGES ON SEQUENCES FROM anon, authenticated;
-
-ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public
-  REVOKE EXECUTE ON FUNCTIONS FROM anon, authenticated;
+DO $
+DECLARE
+  target_schema text;
+BEGIN
+  FOREACH target_schema IN ARRAY ARRAY['public', 'graphql_public', 'graphql'] LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = target_schema) THEN
+      RAISE EXCEPTION 'ACL preflight failed: required schema % does not exist', target_schema;
+    END IF;
+    EXECUTE format(
+      'ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA %I REVOKE ALL PRIVILEGES ON TABLES FROM anon, authenticated',
+      target_schema
+    );
+    EXECUTE format(
+      'ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA %I REVOKE ALL PRIVILEGES ON SEQUENCES FROM anon, authenticated',
+      target_schema
+    );
+    EXECUTE format(
+      'ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA %I REVOKE EXECUTE ON FUNCTIONS FROM anon, authenticated',
+      target_schema
+    );
+  END LOOP;
+END
+$;
 
 DO $$
 DECLARE
