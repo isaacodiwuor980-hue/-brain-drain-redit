@@ -1169,6 +1169,7 @@ router.post("/communities/:id/members/:username/ban", requireSharedCircles, requ
       p_reason_code: body.data.reasonCode,
       p_expires_at: expiresAt,
       p_request_id: requestId,
+      p_request_fingerprint: requestFingerprint,
     });
     if (banned !== true) {
       res.status(403).json({ error: "Your Circle role cannot ban this member. Protected administrators cannot be banned through member moderation." });
@@ -1300,6 +1301,12 @@ router.post("/communities/:id/invitations", requireSharedCircles, requireCircleI
       return;
     }
     const expiresAt = new Date(Date.now() + body.data.expiresInDays * 24 * 60 * 60 * 1000).toISOString();
+    const requestFingerprint = createHash("sha256").update(JSON.stringify({
+      communityId: id.data,
+      targetUserId,
+      maxUses: body.data.maxUses,
+      expiresInDays: body.data.expiresInDays,
+    }), "utf8").digest("hex");
     const rows = await supabase.rpc<CommunityInvitationCreateRow[]>("create_community_invitation_v1", {
       p_community_id: id.data,
       p_actor_id: req.mappedUserId!,
