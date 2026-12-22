@@ -6,17 +6,17 @@ import { PGlite } from "@electric-sql/pglite";
 const owner = "00000000-0000-4000-8000-000000000001";
 const member = "00000000-0000-4000-8000-000000000002";
 const banned = "00000000-0000-4000-8000-000000000003";
-const request = (n: number) => \`40000000-0000-4000-8000-\${String(n).padStart(12, "0")}\`;
+const request = (n: number) => `40000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const hash = (n: number) => n.toString(16).padStart(64, "0");
 
 let db: PGlite;
 
 async function enableInvitations() {
-  await db.exec(\`
+  await db.exec(`
     INSERT INTO public.server_feature_flags(name,enabled)
     VALUES ('shared_communities_v1',true),('shared_community_invitations_v1',true)
     ON CONFLICT (name) DO UPDATE SET enabled=true;
-  \`);
+  `);
 }
 
 async function createInvitation(options: {
@@ -40,7 +40,7 @@ async function createInvitation(options: {
     use_count: number;
     revoked_at: string | null;
   }>(
-    \`SELECT * FROM public.create_community_invitation_v1($1,$2,$3,$4,$5,$6,$7,$8)\`,
+    `SELECT * FROM public.create_community_invitation_v1($1,$2,$3,$4,$5,$6,$7,$8)`,
     [
       "circle-a",
       owner,
@@ -56,7 +56,7 @@ async function createInvitation(options: {
 
 beforeAll(async () => {
   db = new PGlite();
-  await db.exec(\`
+  await db.exec(`
     CREATE ROLE anon;
     CREATE ROLE authenticated;
     CREATE ROLE service_role;
@@ -102,12 +102,12 @@ beforeAll(async () => {
           AND role='steward' AND membership_status='active'
       )
     $fn$;
-  \`);
+  `);
   await db.exec(await readFile("supabase/migrations/20261222200000_circle_invitation_lifecycle_v1.sql", "utf8"));
 }, 30_000);
 
 beforeEach(async () => {
-  await db.exec(\`
+  await db.exec(`
     UPDATE public.server_feature_flags SET enabled=false;
     DELETE FROM public.community_invitation_audit;
     DELETE FROM public.community_invitation_acceptances;
@@ -116,7 +116,7 @@ beforeEach(async () => {
     DELETE FROM public.community_members WHERE user_id <> '00000000-0000-4000-8000-000000000001';
     UPDATE public.community_members SET membership_status='active' WHERE user_id='00000000-0000-4000-8000-000000000001';
     UPDATE public.communities SET privacy='public',member_count=1 WHERE id='circle-a';
-  \`);
+  `);
 });
 
 afterAll(async () => { await db?.close(); });
@@ -131,14 +131,14 @@ describe("Circle invitation lifecycle migration", () => {
     const privileges = await db.query<{
       anon_read: boolean; authenticated_read: boolean; service_read: boolean;
       service_create_rpc: boolean; anon_create_rpc: boolean;
-    }>(\`
+    }>(`
       SELECT
         has_table_privilege('anon','public.community_invitations','SELECT') AS anon_read,
         has_table_privilege('authenticated','public.community_invitations','SELECT') AS authenticated_read,
         has_table_privilege('service_role','public.community_invitations','SELECT') AS service_read,
         has_function_privilege('service_role','public.create_community_invitation_v1(text,uuid,text,uuid,integer,timestamp with time zone,uuid,text)','EXECUTE') AS service_create_rpc,
         has_function_privilege('anon','public.create_community_invitation_v1(text,uuid,text,uuid,integer,timestamp with time zone,uuid,text)','EXECUTE') AS anon_create_rpc
-    \`);
+    `);
     expect(privileges.rows[0]).toEqual({
       anon_read: false, authenticated_read: false, service_read: false,
       service_create_rpc: true, anon_create_rpc: false,
@@ -147,13 +147,13 @@ describe("Circle invitation lifecycle migration", () => {
 
   it("requires both database release flags before private Circle creation or invitation writes", async () => {
     await expect(db.query(
-      \`SELECT public.create_community_v1('private-1',$1,'Private Circle','Members only',NULL,NULL,NULL,'private',NULL,'{}',NULL,NULL,false)\`,
+      `SELECT public.create_community_v1('private-1',$1,'Private Circle','Members only',NULL,NULL,NULL,'private',NULL,'{}',NULL,NULL,false)`,
       [owner],
     )).rejects.toMatchObject({ code: "42501" });
 
     await enableInvitations();
     const created = await db.query<{ result: unknown }>(
-      \`SELECT public.create_community_v1('private-1',$1,'Private Circle','Members only',NULL,NULL,NULL,'private',NULL,'{}',NULL,NULL,false) AS result\`,
+      `SELECT public.create_community_v1('private-1',$1,'Private Circle','Members only',NULL,NULL,NULL,'private',NULL,'{}',NULL,NULL,false) AS result`,
       [owner],
     );
     expect(created.rows[0].result).toMatchObject({ id: "private-1", privacy: "private" });
@@ -214,12 +214,12 @@ describe("Circle invitation lifecycle migration", () => {
       [member],
     );
     expect(membership.rows[0].membership_status).toBe("active");
-    const uses = await db.query<{ use_count: number; member_count: number }>(\`
+    const uses = await db.query<{ use_count: number; member_count: number }>(`
       SELECT invitation.use_count,circle.member_count
       FROM public.community_invitations AS invitation
       JOIN public.communities AS circle ON circle.id=invitation.community_id
       WHERE invitation.id=$1
-    \`, [invitation.rows[0].invitation_id]);
+    `, [invitation.rows[0].invitation_id]);
     expect(uses.rows[0]).toEqual({ use_count: 1, member_count: 2 });
     const audit = await db.query<{ action: string }>(
       "SELECT action FROM public.community_invitation_audit WHERE invitation_id=$1 ORDER BY created_at",
