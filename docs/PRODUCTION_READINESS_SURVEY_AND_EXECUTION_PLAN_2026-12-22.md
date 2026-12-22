@@ -220,3 +220,44 @@ Repository-side proposals, tests and runbooks must be ready before each owner ac
 MindSpool is not production-ready until all workstreams W0–W8 have evidence, all owner-controlled dependencies have been executed and re-verified, every feature flag remains off until its individual acceptance gate passes, and the final protected `main` commit has green required checks.
 
 Do not state that everything is addressed until this definition is met.
+
+
+## 8. Fresh connected-project advisor and authorization survey (2026-12-22)
+
+A new read-only survey was run against the currently connected projects. Both now report `ACTIVE_HEALTHY` (this does not imply schema parity or authorize mutations).
+
+| Finding | Primary `reemwkxwtchqsjjmtjuh` | Staging `gscuwaoyipuujkbvdefr` |
+|---|---:|---:|
+| Leaked-password protection disabled | 1 warning | Not reported |
+| RLS enabled with no policy | 17 tables | 49 tables |
+| Unindexed foreign keys | 22 | 24 |
+| Unused indexes reported by advisor | 100 (advisor cap) | 62 |
+
+### Interpretation and required handling
+
+- The 17/49 RLS-without-policy findings are **not automatically vulnerabilities**. Some are intentionally server-only tables accessed through the API with service-role credentials. Do not add permissive browser policies just to silence the advisor.
+- The no-policy inventory includes sensitive server-managed objects such as `server_feature_flags`, Story media registries/cleanup jobs, identity mapping, Brain collaboration receipts and private workflow state. These must remain inaccessible to anon/authenticated direct table access unless a specific audited policy is designed and tested.
+- The staging finding also includes `communities`; its shared Circle data path must be treated as server-mediated until a policy and signed-JWT test prove the intended public/restricted visibility semantics.
+- The primary warning for leaked-password protection remains open and requires an Auth Dashboard owner action. No setting was changed.
+- The unindexed-FK findings align with proposal 0032's 24-index staging inventory. Index additions must be checked against current definitions and query plans before applying; advisor-reported unused indexes are not candidates for automatic deletion, especially on a low-traffic or recently migrated project.
+- Both projects' selected high-risk tables have RLS enabled and `FORCE ROW LEVEL SECURITY` disabled. That is not by itself a leak: the decisive checks are table grants, policy predicates, function ownership/ACLs and actual PostgREST behavior under anon and two distinct signed JWTs.
+- A focused policy catalog query confirmed primary has policies for Circle updates/member updates, while staging's Circle policy surface is materially different. Do not infer that the two projects have equivalent Circle access just because both enable RLS.
+
+### New evidence
+
+- Current project listing: primary and staging both `ACTIVE_HEALTHY`; no pause/resume action was taken.
+- Current Supabase advisor: primary `auth_leaked_password_protection` warning; primary 17 and staging 49 RLS-enabled/no-policy findings; 22 and 24 unindexed-FK findings respectively.
+- Current table catalog: both projects have RLS enabled on `communities`, `community_members`, and Story media tables; staging additionally has the TSRG snapshot tables in the current public catalog.
+- No connected migration, policy, ACL, feature-flag, Auth-setting, or Storage mutation was performed.
+
+### Updated immediate order
+
+1. Classify every RLS-no-policy table as server-only or policy-required; verify grants and service-role-only RPC execution. Never add blanket policies.
+2. Resolve Circle primary/staging policy and function differences against actual application call paths, then add signed-JWT positive/negative tests.
+3. Reconcile migration provenance and apply proposal 0032/0033/0034 only to an isolated primary-derived database first.
+4. Complete the Circle server-side lifecycle and moderation features before exposing corresponding UI controls.
+5. Run the staging-only two-account harness with disposable staging credentials; record output without copying secrets into GitHub.
+6. Complete Auth, Storage and full primary-derived restore acceptance.
+7. Re-run Supabase advisors after verified remediation; classify residual unused-index notices rather than deleting indexes blindly.
+
+This addendum supersedes older assumptions that the primary project was paused. It does not supersede the requirement for a primary-derived restore or authorize production changes.
