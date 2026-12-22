@@ -3,8 +3,9 @@
 # Every branch and pull request is checked. The repository's default branch
 # is discovered from the GitHub event payload; do not hard-code "main".
 #
-# CI verifies source, tests and the Netlify Function bundle but never deploys.
-# Site settings, runtime secrets and production publication remain owner-controlled.
+# Cloudflare Workers + Static Assets is the single intended hosting target.
+# CI builds and smoke-tests locally; it never deploys or mutates production.
+# Cloudflare account secrets, DNS and release promotion remain owner-controlled.
 
 name: CI
 
@@ -61,22 +62,6 @@ jobs:
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
           VITE_LOCAL_ONLY: "false"
         run: npm run build
-      - name: Prepare Netlify-safe static publish artifact
-        if: steps.build.outcome == 'success'
-        env:
-          # Fixture Supabase browser values only; /api is same-origin.
-          # Never deploy this CI artifact.
-          VITE_API_BASE_URL: ""
-          VITE_SUPABASE_URL: https://supabase.example.invalid
-          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
-          VITE_LOCAL_ONLY: "false"
-        run: node scripts/prepare-netlify-site.mjs
-      - name: Bundle Netlify API Function
-        id: netlify_function
-        if: steps.build.outcome == 'success'
-        run: |
-          npx esbuild netlify/functions/api.mts --bundle --platform=node --target=node22 --format=esm --external:express --outfile=/tmp/mindspool-netlify-api.mjs
-          node --check /tmp/mindspool-netlify-api.mjs
       - name: Bundle and validate Cloudflare Worker (dry-run only)
         if: steps.build.outcome == 'success'
         env:
@@ -197,18 +182,11 @@ jobs:
             fi
           done
           echo "Cloudflare Worker local runtime smoke test passed. No deployment occurred."
-      - name: Upload Netlify publish artifact
-        if: steps.netlify_function.outcome == 'success'
+      - name: Upload Cloudflare static asset artifact
+        if: steps.build.outcome == 'success'
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
-          name: netlify-site
-          path: dist-netlify/
-          retention-days: 7
-      - name: Upload build artifact
-        if: steps.netlify_function.outcome == 'success'
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
-        with:
-          name: dist
+          name: cloudflare-static-assets
           path: dist/
           retention-days: 7
 
