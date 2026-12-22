@@ -879,7 +879,7 @@ router.get("/communities/:id/bans", requireSharedCircles, requireAuth, requireMa
   }
   try {
     const rows = await supabase.rpc<Array<{
-      user_id: string; reason_code: string; created_at: string; expires_at: string | null; created_by: string;
+      user_id: string; reason_code: string; created_at: string; expires_at: string | null; created_by: string | null;
     }>>("list_community_member_bans_v1", {
       p_community_id: id.data,
       p_actor_id: req.mappedUserId!,
@@ -931,7 +931,7 @@ router.get("/communities/:id/moderation/audit", requireSharedCircles, requireAut
   }
   try {
     const rows = await supabase.rpc<Array<{
-      id: string; actor_id: string; target_user_id: string; action: string;
+      id: string; actor_id: string | null; target_user_id: string | null; action: string;
       reason_code: string | null; metadata: Record<string, unknown>; created_at: string;
     }>>("list_community_member_moderation_audit_v1", {
       p_community_id: id.data,
