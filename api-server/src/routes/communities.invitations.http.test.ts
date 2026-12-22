@@ -132,6 +132,7 @@ describe("shared Circle invitation API", () => {
       p_actor_id: state.mappedId,
       p_max_uses: 3,
       p_request_id: requestId,
+      p_request_fingerprint: expect.stringMatching(/^[a-f0-9]{64}$/),
     }));
   });
 
