@@ -1439,6 +1439,10 @@ router.post("/communities/:id/invitations/accept", requireSharedCircles, require
       res.status(409).json({ error: "This invitation was already used by this account", code: "INVITE_ALREADY_USED" });
       return;
     }
+    if (status === "not_eligible") {
+      res.status(409).json({ error: "This account's previous Circle membership must be resolved before accepting an invitation", code: "INVITE_MEMBERSHIP_CONFLICT" });
+      return;
+    }
     if (status === "banned") {
       res.status(403).json({ error: "This invitation is not available to this account", code: "INVITE_INVALID" });
       return;
