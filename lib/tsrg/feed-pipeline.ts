@@ -80,7 +80,7 @@ export type DiversityCaps = Readonly<{ windowSize: number; author: number; topic
  * fits all caps, the highest-ranked remaining item is kept rather than lost;
  * caps are therefore best effort, not guaranteed. No exploration quota,
  * eligibility enforcement, pagination or live integration is provided.
- * Complexity is quadratic in candidates and proportional to window size.
+ * Complexity is quadratic in candidate count; window-count updates are constant time.
  */
 export function diversifyOffline(
   ranked: readonly FeedCandidate[],
