@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS public.community_member_bans (
   reason_code text NOT NULL CHECK (
     reason_code IN ('spam','harassment','safety','off_topic','repeated_disruption','other')
   ),
-  created_by uuid NOT NULL REFERENCES auth.users(id) ON DELETE RESTRICT,
+  created_by uuid REFERENCES auth.users(id) ON DELETE SET NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   expires_at timestamptz,
   revoked_by uuid REFERENCES auth.users(id) ON DELETE SET NULL,
@@ -33,8 +33,8 @@ CREATE INDEX IF NOT EXISTS community_member_bans_expiry_v1
 CREATE TABLE IF NOT EXISTS public.community_member_moderation_audit (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   community_id text NOT NULL REFERENCES public.communities(id) ON DELETE CASCADE,
-  actor_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE RESTRICT,
-  target_user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE RESTRICT,
+  actor_id uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  target_user_id uuid REFERENCES auth.users(id) ON DELETE SET NULL,
   action text NOT NULL CHECK (
     action IN ('membership_declined','member_removed','member_banned','member_unbanned')
   ),
