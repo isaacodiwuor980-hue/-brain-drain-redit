@@ -884,7 +884,7 @@ router.get("/communities/:id/bans", requireSharedCircles, requireAuth, requireMa
       p_community_id: id.data,
       p_actor_id: req.mappedUserId!,
     });
-    if (!Array.isArray(rows) || rows.length > 200 || rows.some((row) =>
+    if (!Array.isArray(rows) || rows.length > 100 || rows.some((row) =>
       !row || typeof row.user_id !== "string" ||
       !["spam", "harassment", "safety", "off_topic", "repeated_disruption", "other"].includes(row.reason_code) ||
       typeof row.created_at !== "string" || !Number.isFinite(Date.parse(row.created_at)) ||
