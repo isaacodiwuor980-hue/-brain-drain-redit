@@ -4,6 +4,7 @@ import { PGlite } from "@electric-sql/pglite";
 
 const steward = "00000000-0000-4000-8000-000000000001";
 const moderator = "00000000-0000-4000-8000-000000000002";
+const curator = "00000000-0000-4000-8000-000000000006";
 const pending = "00000000-0000-4000-8000-000000000003";
 const member = "00000000-0000-4000-8000-000000000004";
 const outsider = "00000000-0000-4000-8000-000000000005";
@@ -52,7 +53,7 @@ beforeAll(async () => {
       PRIMARY KEY (community_id,user_id)
     );
     INSERT INTO auth.users(id) VALUES
-      ('${steward}'),('${moderator}'),('${pending}'),('${member}'),('${outsider}');
+      ('${steward}'),('${moderator}'),('${pending}'),('${member}'),('${outsider}'),('${curator}');
     INSERT INTO public.communities(id,name,member_count) VALUES ('circle-a','Lifecycle test',4);
     INSERT INTO public.community_members(community_id,user_id,role,membership_status) VALUES
       ('circle-a','${steward}','steward','active'),
@@ -70,7 +71,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await db.exec(`
     INSERT INTO auth.users(id) VALUES
-      ('${steward}'),('${moderator}'),('${pending}'),('${member}'),('${outsider}')
+      ('${steward}'),('${moderator}'),('${pending}'),('${member}'),('${outsider}'),('${curator}')
     ON CONFLICT (id) DO NOTHING;
     TRUNCATE TABLE public.community_member_moderation_audit,
       public.community_member_bans,
@@ -103,17 +104,33 @@ describe("Circle member lifecycle migration", () => {
     );
     expect(denied.rows[0].changed).toBe(false);
 
-    const declined = await db.query<{ changed: boolean }>(
-      "SELECT public.decline_community_member_v1($1,$2,$3,$4) AS changed",
-      ["circle-a", steward, pending, request(2)],
+    await db.query(
+      "INSERT INTO public.community_members(community_id,user_id,role,membership_status) VALUES ('circle-a',$1,'curator','active')",
+      [curator],
     );
-    expect(declined.rows[0].changed).toBe(true);
+    const curatorDeclined = await db.query<{ changed: boolean }>(
+      "SELECT public.decline_community_member_v1($1,$2,$3,$4) AS changed",
+      ["circle-a", curator, pending, request(2)],
+    );
+    expect(curatorDeclined.rows[0].changed).toBe(true);
 
     const replay = await db.query<{ changed: boolean }>(
       "SELECT public.decline_community_member_v1($1,$2,$3,$4) AS changed",
-      ["circle-a", steward, pending, request(2)],
+      ["circle-a", curator, pending, request(2)],
     );
     expect(replay.rows[0].changed).toBe(true);
+
+    const expiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+    const curatorBan = await db.query<{ changed: boolean }>(
+      "SELECT public.ban_community_member_v1($1,$2,$3,$4,$5,$6) AS changed",
+      ["circle-a", curator, member, "spam", expiry, request(13)],
+    );
+    expect(curatorBan.rows[0].changed).toBe(false);
+
+    await expect(db.query(
+      "SELECT * FROM public.list_community_member_bans_v1($1,$2)",
+      ["circle-a", curator],
+    )).rejects.toMatchObject({ code: "42501" });
 
     const remaining = await db.query(
       "SELECT 1 FROM public.community_members WHERE community_id='circle-a' AND user_id=$1",
