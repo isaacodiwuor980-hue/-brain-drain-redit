@@ -171,6 +171,7 @@ export const config = {
     sharedHabitsEnabled: readBoolean("SUPABASE_SHARED_HABITS_ENABLED", false),
     sharedCommunitiesEnabled: readBoolean("SUPABASE_SHARED_COMMUNITIES_ENABLED", false),
     sharedCircleInvitationsEnabled: readBoolean("SUPABASE_SHARED_CIRCLE_INVITATIONS_ENABLED", false),
+    sharedCircleEventsEnabled: readBoolean("SUPABASE_SHARED_CIRCLE_EVENTS_ENABLED", false),
     mentorshipEnabled: readBoolean("SUPABASE_MENTORSHIP_ENABLED", false),
     brainCollaborationEnabled: readBoolean("SUPABASE_BRAIN_COLLABORATION_ENABLED", false),
     brainSnapshotCasEnabled: readBoolean("SUPABASE_BRAIN_SNAPSHOT_CAS_ENABLED", false),
