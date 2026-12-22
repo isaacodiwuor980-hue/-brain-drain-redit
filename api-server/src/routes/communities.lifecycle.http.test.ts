@@ -87,7 +87,7 @@ describe("Circle member lifecycle API", () => {
       method: "DELETE", headers, body: JSON.stringify({ reasonCode: "spam" }),
     });
     const ban = await fetch(`${baseUrl}/api/communities/circle-1/members/target_user/ban`, {
-      method: "POST", headers, body: JSON.stringify({ reasonCode: "spam", durationDays: 7 }),
+      method: "POST", headers, body: JSON.stringify({ reasonCode: "spam", expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString() }),
     });
     const unban = await fetch(`${baseUrl}/api/communities/circle-1/bans/target_user`, {
       method: "DELETE", headers,
@@ -144,7 +144,7 @@ describe("Circle member lifecycle API", () => {
     const timed = await fetch(`${baseUrl}/api/communities/circle-1/members/target_user/ban`, {
       method: "POST",
       headers: { ...headers, "content-type": "application/json" },
-      body: JSON.stringify({ reasonCode: "spam", durationDays: 7 }),
+      body: JSON.stringify({ reasonCode: "spam", expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString() }),
     });
     expect(timed.status).toBe(200);
     expect(state.rpc).toHaveBeenNthCalledWith(1, "ban_community_member_v1", expect.objectContaining({
@@ -159,7 +159,7 @@ describe("Circle member lifecycle API", () => {
     const permanent = await fetch(`${baseUrl}/api/communities/circle-1/members/target_user/ban`, {
       method: "POST",
       headers: { ...headers, "content-type": "application/json", "Idempotency-Key": "40000000-0000-4000-8000-000000000002" },
-      body: JSON.stringify({ reasonCode: "safety", durationDays: null }),
+      body: JSON.stringify({ reasonCode: "safety", expiresAt: null }),
     });
     expect(permanent.status).toBe(200);
     expect(state.rpc).toHaveBeenNthCalledWith(2, "ban_community_member_v1", expect.objectContaining({
@@ -187,7 +187,7 @@ describe("Circle member lifecycle API", () => {
     const response = await fetch(`${baseUrl}/api/communities/circle-1/members/target_user/ban`, {
       method: "POST",
       headers: { ...headers, "content-type": "application/json" },
-      body: JSON.stringify({ reasonCode: "whatever", durationDays: 7 }),
+      body: JSON.stringify({ reasonCode: "whatever", expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString() }),
     });
     expect(response.status).toBe(400);
     expect(state.rpc).not.toHaveBeenCalled();
