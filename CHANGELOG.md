@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Mutual matching — two-account PostgreSQL acceptance runner — 2026-12-18
+
+- Added `scripts/test/mutual-match-handshake-postgres.ts` (`npm run test:postgres:mutual-match-handshake`): the missing "real signed-JWT/PostgREST two-account acceptance" prep item, following the established `PG_TEST_URL` dedicated-database contract (refuses any database that is not brand-new and empty, builds roles/auth/profiles/user_blocks itself, applies all three mutual-match migrations in order on **real PostgreSQL 17** — not just PGlite), then asserts: initiate → other-side confirm moves trust `+0.05` each side exactly once with `confirmed_at` set; repeat clicks never bump; **concurrent** confirm vs. re-click resolves to exactly `{confirmed, already_confirmed}` with both trusts at 0.55 (row-lock exactly-once proof against a real lock scheduler); bilateral blocks write nothing; the 1.0 cap holds; self-handshakes raise; browser roles hold zero grants on `mutual_handshakes`/tag columns, RLS on with zero policies, RPC service-role only, `mutual_match_v1` still default-off.
+- Wired a new CI job **PostgreSQL 17 Mutual Match Two-Account Handshake Acceptance** (`.github/workflows/ci.yml`, `postgres:17-alpine` service) mirroring the follow-counts job, so the acceptance executes on every push/PR — this closes the runner gap for the standing two-account item; the live signed-JWT/Supabase-Auth portion still runs only in the owner's staging window (runbook §2).
+
 ### Mutual matching — production-readiness hardening (shipped dark) — 2026-12-18
 
 - Mounted `/api/matches` on the **auth-tier rate limiter** in `api-server/src/app.ts` (default 20 req/min/IP) — every matches route verifies a Supabase access token and the write routes hit PostgREST, exactly the budget the auth tier exists for; abuse now gets cheap 429s before any database work instead of consuming the public-read allowance.

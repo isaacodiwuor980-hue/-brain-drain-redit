@@ -292,7 +292,7 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [x] Verify Netlify project inventory: mindspool exists but has zero deploys and zero site variables; team SSO login is required for all project deploys. The legacy brain-drain-redit site has one failed production build and no successful current deploy.
 - [ ] Deploy the static MindSpool frontend only after a real Express API HTTPS origin and shared Redis are available; configure only reviewed public frontend variables. Keep service-role and Redis secrets on the API host.
 - [ ] Do not publish a local-only build as production and do not point cloud-enabled frontend code at a placeholder/non-routable API origin.
-- [ ] Change GitHub default branch from arena/7af7488e-brain-drain-redit to main in repository settings; the connected GitHub write tools do not expose this repository property.
+- [x] Default branch verified `main` via `gh repo view` (2026-12-18) — the migration away from arena/7af7488e-brain-drain-redit already happened.
 - [ ] Enable leaked-password protection through Supabase Auth project settings and re-run security advisor; the connected Supabase toolset has no Auth-config setter.
 
 ## 15 December 2026 — weighted-vote database boundary hardening (source-only)
@@ -348,7 +348,7 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [x] Client: lib/env.ts features.mutualMatch (VITE_ENABLE_MUTUAL_MATCH, default off); hooks/use-matches.ts useDailyMatches (query parked with zero fetches when API/flag/signed-in-owner gates are off; server 404 → dark []) + useConfirmMutualHelp (validates outcome, invalidates the daily list). feed/DailyTopMatches.tsx module mounted bare in HomeFeed after DailyChallenges (component owns its chrome → no empty bordered box when hidden): reasons, matched tags, % score, distance, and the four handshake states on the Confirm Mutual Help control (Request sent / confirmed badge), destructive toast on error. Strict ship-dark for undefined/empty lists.
 - [x] Gates: npm run lint (eslint + typecheck) exit 0; npm test 361 files / 1907 tests passed; npm run security:audit 0 vulnerabilities; npm run build passed (dist + server.cjs). npm run test:e2e attempted again and NOT runnable in this sandbox — Playwright browsers absent (`~/.cache/ms-playwright` missing) and the browser-download CDN is not on the allowlist; recorded honestly, CI remains the e2e authority.
 - [ ] Keep all three mutual-match migrations unapplied until the owner's reviewed migration window per AGENTS.md §2; keep the source/env/DB gates closed until then.
-- [ ] Reconcile the workspace re-clone that reset local HEAD to ce88a68 mid-segment: recovered by mixed-reset to origin's 93dcf74 (remote branch had both Phase 1/2 commits); Phase 3 committed on top.
+- [x] Reconciled workspace re-clones: local HEAD was reset to the base commit twice (Phase 3 segment and the hardening segment). Both recovered by mixed-reset onto the pushed origin history with tree-delta verification (only intended files differed), then fast-forward pushed; remote always held the real commits (`8f32780` → `93dcf74` → `658654a` → PR #147).
 
 ## 18 December 2026 — mutual matching production-readiness hardening (shipped dark)
 
@@ -360,6 +360,14 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [x] Env + runbook: .env.example gains the two flags with sync/rollout comments; MUTUAL_MATCH_ENABLEMENT_RUNBOOK_2026-12-18.md documents the four-gate model, ordered apply + verification SQL, staged enablement, reverse-order rollback and the verified-here/owner-window split.
 - [x] Gates: npm run lint exit 0; npm test 362 files / 1912 tests passed; npm run security:audit 0 vulnerabilities; npm run build passed. npm run test:e2e attempted — still blocked locally (Playwright browser binaries absent, download CDN not allowlisted); CI e2e job (dist/server.cjs + 3 engines) is the authority.
 - [ ] Owner window: apply the three migrations on staging then primary (runbook §2–3), real signed-JWT two-account acceptance, then the staged enablement (runbook §4–5). All four gates stay closed until then.
+
+## 18 December 2026 — mutual matching remaining-task completion (acceptance runner + PR CI)
+
+- [x] Two-account acceptance runner: scripts/test/mutual-match-handshake-postgres.ts (+ `npm run test:postgres:mutual-match-handshake`) on the house PG_TEST_URL empty-dedicated-database contract — applies the three migrations in order on real PostgreSQL 17, then proves lifecycle exactly-once trust, the concurrent confirm/re-click race (exactly {confirmed, already_confirmed}, both trusts 0.55), block refusal before writes, the 1.0 cap, self-handshake rejection, browser-role denial (table, tag columns, RPC), RLS-on/zero-policies, and mutual_match_v1 default-off. Loads clean under tsx (fails fast without PG_TEST_URL); executes for real in CI.
+- [x] CI job `postgres-mutual-match-handshake` added (postgres:17-alpine service, same shape as the follow-counts job); workflow YAML validated.
+- [x] Stale PROGRESS items closed with evidence: default branch verified `main` via gh; both workspace re-clone incidents reconciled (remote history was authoritative both times).
+- [x] Local gates: lint + typecheck 0, full vitest suite, audit, build (evidence in the commit).
+- [ ] Live portion still owner-run: signed-JWT two-account flow and migration application in the staging window (runbook §2), then staged enablement (§4) — all four gates remain closed until then.
 
 ## Circle administration platform — execution started (2026-12-21)
 
