@@ -68,7 +68,7 @@ beforeAll(async () => {
   await new Promise<void>((resolve) => { server = app.listen(0, "127.0.0.1", resolve); });
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("No test server port");
-  baseUrl = \`http://127.0.0.1:\${address.port}\`;
+  baseUrl = `http://127.0.0.1:${address.port}`;
 });
 afterAll(async () => {
   await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
@@ -87,13 +87,13 @@ const invitationId = "00000000-0000-4000-8000-000000000088";
 describe("shared Circle invitation API", () => {
   it("fails closed unless both source, server, and database invitation gates are enabled", async () => {
     state.invitationsEnabled = false;
-    let response = await fetch(\`\${baseUrl}/api/communities/circle-1/invitations/preview\`, {
+    let response = await fetch(`${baseUrl}/api/communities/circle-1/invitations/preview`, {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }),
     });
     expect(response.status).toBe(404);
     state.invitationsEnabled = true;
     state.dbFlagEnabled = false;
-    response = await fetch(\`\${baseUrl}/api/communities/circle-1/invitations/preview\`, {
+    response = await fetch(`${baseUrl}/api/communities/circle-1/invitations/preview`, {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }),
     });
     expect(response.status).toBe(404);
@@ -108,7 +108,7 @@ describe("shared Circle invitation API", () => {
       use_count: 0,
       revoked_at: null,
     }]);
-    const response = await fetch(\`\${baseUrl}/api/communities/circle-1/invitations\`, {
+    const response = await fetch(`${baseUrl}/api/communities/circle-1/invitations`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -143,7 +143,7 @@ describe("shared Circle invitation API", () => {
       max_uses: 1,
       use_count: 0,
     }]);
-    const response = await fetch(\`\${baseUrl}/api/communities/circle-1/invitations/preview\`, {
+    const response = await fetch(`${baseUrl}/api/communities/circle-1/invitations/preview`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ token }),
@@ -170,7 +170,7 @@ describe("shared Circle invitation API", () => {
       created_at: "2026-12-22T12:00:00.000Z",
     }]);
     state.get.mockResolvedValueOnce([{ id: state.mappedId, username: "circle_admin", display_name: "Admin" }]);
-    const response = await fetch(\`\${baseUrl}/api/communities/circle-1/invitations\`, {
+    const response = await fetch(`${baseUrl}/api/communities/circle-1/invitations`, {
       headers: { authorization: "Bearer supabase-token" },
     });
     expect(response.status).toBe(200);
@@ -184,7 +184,7 @@ describe("shared Circle invitation API", () => {
 
   it("revokes invitations with an idempotent audited RPC", async () => {
     state.rpc.mockResolvedValueOnce(true);
-    const response = await fetch(\`\${baseUrl}/api/communities/circle-1/invitations/\${invitationId}\`, {
+    const response = await fetch(`${baseUrl}/api/communities/circle-1/invitations/${invitationId}`, {
       method: "DELETE",
       headers: { authorization: "Bearer supabase-token", "idempotency-key": requestId },
     });
@@ -200,7 +200,7 @@ describe("shared Circle invitation API", () => {
 
   it("accepts an invitation only for the authenticated mapped account", async () => {
     state.rpc.mockResolvedValueOnce("active");
-    const response = await fetch(\`\${baseUrl}/api/communities/circle-1/invitations/accept\`, {
+    const response = await fetch(`${baseUrl}/api/communities/circle-1/invitations/accept`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -220,7 +220,7 @@ describe("shared Circle invitation API", () => {
 
   it("does not leak a distinction between a missing, revoked, expired, or exhausted invitation", async () => {
     state.rpc.mockResolvedValueOnce("invalid");
-    const response = await fetch(\`\${baseUrl}/api/communities/circle-1/invitations/accept\`, {
+    const response = await fetch(`${baseUrl}/api/communities/circle-1/invitations/accept`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -234,10 +234,10 @@ describe("shared Circle invitation API", () => {
   });
 
   it("rejects malformed tokens and missing idempotency keys before database calls", async () => {
-    const malformed = await fetch(\`\${baseUrl}/api/communities/circle-1/invitations/preview\`, {
+    const malformed = await fetch(`${baseUrl}/api/communities/circle-1/invitations/preview`, {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: "bad" }),
     });
-    const missingKey = await fetch(\`\${baseUrl}/api/communities/circle-1/invitations/accept\`, {
+    const missingKey = await fetch(`${baseUrl}/api/communities/circle-1/invitations/accept`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer supabase-token" },
       body: JSON.stringify({ token }),
