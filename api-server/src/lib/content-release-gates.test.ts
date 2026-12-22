@@ -13,6 +13,7 @@ describe("source-owned release interlocks", () => {
       sharedComments: false,
       sharedStories: false,
       sharedCircles: false,
+      sharedCircleInvitations: false,
       following: false,
       legacyTopicDiscovery: false,
       weightedVotes: false,
