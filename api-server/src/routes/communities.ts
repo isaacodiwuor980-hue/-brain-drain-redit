@@ -1169,7 +1169,6 @@ router.post("/communities/:id/members/:username/ban", requireSharedCircles, requ
       p_reason_code: body.data.reasonCode,
       p_expires_at: expiresAt,
       p_request_id: requestId,
-      p_request_fingerprint: requestFingerprint,
     });
     if (banned !== true) {
       res.status(403).json({ error: "Your Circle role cannot ban this member. Protected administrators cannot be banned through member moderation." });
@@ -1315,6 +1314,7 @@ router.post("/communities/:id/invitations", requireSharedCircles, requireCircleI
       p_max_uses: body.data.maxUses,
       p_expires_at: expiresAt,
       p_request_id: requestId,
+      p_request_fingerprint: requestFingerprint,
     });
     const invitation = Array.isArray(rows) ? rows[0] : undefined;
     if (!invitation) {
