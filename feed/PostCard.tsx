@@ -56,6 +56,7 @@ import { useCommunities } from "@/hooks/use-communities";
 import { useMessages } from "@/hooks/use-messages";
 import { useOnlineStatus } from "@/hooks/use-online-status";
 import { useWeightedPostVote } from "@/hooks/use-weighted-post-vote";
+import { postVoteActionCopy } from "@/lib/post-vote-action-copy";
 import type { WeightedVoteDirection, WeightedVoteTier } from "@/lib/api/weighted-votes";
 
 // Duplicate-post/Room and direct-message delivery are not verified.
@@ -116,6 +117,22 @@ export function PostCard({
   const { addConversation, addMessage } = useMessages();
   const isUpvoted = weightedVote.state?.reaction?.direction === "upvote";
   const isDownvoted = weightedVote.state?.reaction?.direction === "downvote";
+  const upvoteActionCopy = postVoteActionCopy("upvote", {
+    offline,
+    checking: weightedVote.isFetching,
+    available: weightedVote.isAvailable,
+    requiresAuthentication: weightedVote.requiresAuthentication,
+    configured: weightedVote.isConfigured,
+    serviceError: weightedVote.hasServiceError,
+  });
+  const downvoteActionCopy = postVoteActionCopy("downvote", {
+    offline,
+    checking: weightedVote.isFetching,
+    available: weightedVote.isAvailable,
+    requiresAuthentication: weightedVote.requiresAuthentication,
+    configured: weightedVote.isConfigured,
+    serviceError: weightedVote.hasServiceError,
+  });
 
   const isBookmarked = isSaved(post.id);
 
@@ -727,22 +744,10 @@ export function PostCard({
               <Button
                 variant="ghost"
                 size="sm"
-                aria-label={
-                  !votesEnabled
-                    ? "Voting temporarily unavailable"
-                    : offline
-                      ? "Upvote requires internet"
-                      : "Upvote"
-                }
+                aria-label={upvoteActionCopy.label}
                 aria-pressed={isUpvoted}
                 disabled={!votesEnabled || offline}
-                title={
-                  !votesEnabled
-                    ? "Voting temporarily unavailable"
-                    : offline
-                      ? "Connect to vote"
-                      : undefined
-                }
+                title={upvoteActionCopy.title}
                 className={`gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation ${isUpvoted ? "text-rose-500 bg-rose-500/10" : "text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10"}`}
                 onClick={() => {
                   setPendingVoteDirection("upvote");
@@ -754,22 +759,10 @@ export function PostCard({
               <Button
                 variant="ghost"
                 size="sm"
-                aria-label={
-                  !votesEnabled
-                    ? "Voting temporarily unavailable"
-                    : offline
-                      ? "Downvote requires internet"
-                      : "Downvote"
-                }
+                aria-label={downvoteActionCopy.label}
                 aria-pressed={isDownvoted}
                 disabled={!votesEnabled || offline}
-                title={
-                  !votesEnabled
-                    ? "Voting temporarily unavailable"
-                    : offline
-                      ? "Connect to vote"
-                      : undefined
-                }
+                title={downvoteActionCopy.title}
                 className={`gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation ${isDownvoted ? "text-red-400 bg-red-400/10" : "text-muted-foreground hover:text-red-400 hover:bg-red-400/10"}`}
                 onClick={() => {
                   setPendingVoteDirection("downvote");
