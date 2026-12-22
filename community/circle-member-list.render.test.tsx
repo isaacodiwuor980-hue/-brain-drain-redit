@@ -101,6 +101,29 @@ describe("labelled Circle member list", () => {
     expect(withTransfer).toContain("Make steward");
   });
 
+  it("shows moderation actions only for active, unprotected members with capability", () => {
+    const withoutCapability = render({ onRemoveMember: vi.fn(), onBanMember: vi.fn() });
+    expect(withoutCapability).not.toContain('aria-label="Remove @sam from Circle"');
+    expect(withoutCapability).not.toContain('aria-label="Ban @sam from Circle"');
+
+    const withCapability = render({
+      canModerateMembers: true,
+      onRemoveMember: vi.fn(),
+      onBanMember: vi.fn(),
+    });
+    expect(withCapability).toContain('aria-label="Remove @sam from Circle"');
+    expect(withCapability).toContain('aria-label="Ban @sam from Circle"');
+    expect(withCapability).not.toContain('aria-label="Remove @isaac from Circle"');
+
+    const protectedAdmin = render({
+      canModerateMembers: true,
+      protectedUsernames: ["sam"],
+      onRemoveMember: vi.fn(),
+      onBanMember: vi.fn(),
+    });
+    expect(protectedAdmin).not.toContain('aria-label="Remove @sam from Circle"');
+  });
+
   it("shows the supplied empty message when there is nobody to list", () => {
     const html = renderToStaticMarkup(
       <CircleMemberList members={[members[4]]} emptyMessage="Nobody has joined this Circle yet." />,

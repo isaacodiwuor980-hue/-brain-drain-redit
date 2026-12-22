@@ -18,6 +18,11 @@ interface Props {
   canChangeRoles?: boolean;
   onChangeRole?: (username: string, role: "curator" | "contributor" | "observer") => void;
   onTransferStewardship?: (username: string) => void;
+  /** Circle-scoped moderation actions; the server remains the authority. */
+  canModerateMembers?: boolean;
+  protectedUsernames?: readonly string[];
+  onRemoveMember?: (username: string) => void;
+  onBanMember?: (username: string) => void;
   /** Shown when the directory is empty or unreachable. */
   emptyMessage?: string;
 }
@@ -27,6 +32,10 @@ export function CircleMemberList({
   canChangeRoles = false,
   onChangeRole,
   onTransferStewardship,
+  canModerateMembers = false,
+  protectedUsernames = [],
+  onRemoveMember,
+  onBanMember,
   emptyMessage = "No members to list yet.",
 }: Props) {
   const groups = labelledMemberGroups(members);
@@ -58,6 +67,7 @@ export function CircleMemberList({
             {group.members.map((member) => {
               const presentation = rolePresentation(member.role);
               const isSteward = presentation.label === "Steward";
+              const isProtected = isSteward || protectedUsernames.includes(member.username);
               return (
                 <li key={member.username} className="flex items-center gap-3 p-3">
                   <span
@@ -75,6 +85,30 @@ export function CircleMemberList({
                   >
                     {presentation.label}
                   </span>
+                  {canModerateMembers && member.membershipStatus === "active" && !isProtected && (
+                    <div className="flex shrink-0 items-center gap-1">
+                      {onRemoveMember && (
+                        <button
+                          type="button"
+                          className="rounded-md border px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-muted"
+                          aria-label={`Remove @${member.username} from Circle`}
+                          onClick={() => onRemoveMember(member.username)}
+                        >
+                          Remove
+                        </button>
+                      )}
+                      {onBanMember && (
+                        <button
+                          type="button"
+                          className="rounded-md border border-destructive/30 px-2 py-1 text-[11px] font-medium text-destructive hover:bg-destructive/5"
+                          aria-label={`Ban @${member.username} from Circle`}
+                          onClick={() => onBanMember(member.username)}
+                        >
+                          Ban
+                        </button>
+                      )}
+                    </div>
+                  )}
                   {canChangeRoles && onChangeRole && !isSteward && (
                     <select
                       aria-label={`Role for @${member.username}`}

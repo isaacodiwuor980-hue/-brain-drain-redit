@@ -400,3 +400,16 @@ Official references:
 - https://developers.cloudflare.com/workers/platform/pricing/
 - https://developers.cloudflare.com/durable-objects/platform/limits/
 - https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/
+
+
+### 2026-12-22 verified implementation update — Circle member lifecycle
+
+- PR #144 was merged into `arena/10f21561-brain-drain-redit` at `2d927f044b48d56a667e2ea3628981875f3a6a84`.
+- Exact-head PR CI run `51058855565` passed all configured jobs: lint, TypeScript, 2,031+ unit/integration tests, dependency audit, production build, Cloudflare Worker dry-run and local runtime smoke, Chromium/Firefox/WebKit E2E, PostgreSQL follow-counter/TSRG snapshot/binary comment-vote concurrency, encrypted PostgreSQL backup/isolated restore, and Docker build/runtime smoke.
+- The source slice now supports request decline, member removal, timed/permanent bans, unban, join-time ban enforcement, capability-checked active-ban/audit reads, idempotent mutations and Circle admin UI controls. Curators are limited to request review; moderation requires stewardship or an explicit admin content-moderation capability.
+- The new migration files remain proposals in the repository. No connected Supabase migration was applied, no feature flag was enabled, no Auth setting was changed, and no deployment occurred.
+- This CI backup test covers PostgreSQL only. It does not prove Supabase Auth and Storage recovery, production signed-JWT isolation, or the full backup/restore gate.
+
+Remaining Circle implementation includes secure invitation lifecycle and invite-only access, suspensions/mutes/appeals, reported-content queue and post/comment moderation, events/RSVP, photos/albums, files/resources, scheduled posts, Circle chat, and Circle-scoped search. These are not production-complete.
+
+The PR merge is an Arena source integration only. It does not authorize merge to GitHub `main`, changing the default branch, applying migrations to primary/staging, or deploying. Those remain gated by migration provenance reconciliation, complete DB/Auth/Storage backup and isolated restore, two-account signed-JWT security acceptance, and Cloudflare Free-plan capacity/runtime acceptance.

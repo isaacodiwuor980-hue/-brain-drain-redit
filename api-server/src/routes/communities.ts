@@ -398,6 +398,10 @@ router.post("/communities/:id/join", requireSharedCircles, requireAuth, requireM
       res.status(403).json({ error: "This Circle is invite-only", code: "INVITE_REQUIRED" });
       return;
     }
+    if (status === "banned") {
+      res.status(403).json({ error: "You cannot join this Circle", code: "CIRCLE_BANNED" });
+      return;
+    }
     if (status !== "active" && status !== "pending") {
       handleUnavailable(res);
       return;
@@ -826,6 +830,290 @@ router.post("/communities/:id/admin-owner/transfer", requireSharedCircles, requi
     res.json({ communityId: id.data, username: target.username, transferred: true, source: "supabase" });
   } catch {
     handleUnavailable(res);
+  }
+});
+
+
+const ModerationReasonSchema = z.enum([
+  "spam", "harassment", "safety", "off_topic", "repeated_disruption", "other",
+]);
+const BanInputSchema = z.object({
+  reasonCode: ModerationReasonSchema,
+  expiresAt: z.string().datetime().nullable(),
+}).strict();
+const RemoveMemberInputSchema = z.object({
+  reasonCode: ModerationReasonSchema,
+}).strict();
+
+async function findCircleTarget(username: string, res: Response) {
+  const target = await supabase.getOne<{ id: string; username: string }>("profiles", {
+    select: "id,username",
+    filters: { username: `eq.${username.toLowerCase()}` },
+  });
+  if (!target) {
+    res.status(404).json({ error: "Circle member not found" });
+    return null;
+  }
+  return target;
+}
+
+function handleCircleLifecycleError(error: unknown, res: Response) {
+  const code = databaseErrorCode(error);
+  if (code === "23505") {
+    res.status(409).json({ error: "This Circle action request ID was already used for a different operation.", code: "IDEMPOTENCY_CONFLICT" });
+    return;
+  }
+  if (code === "22023") {
+    res.status(400).json({ error: "Invalid Circle member lifecycle request", code: "INVALID_MEMBER_ACTION" });
+    return;
+  }
+  if (code === "42501") {
+    res.status(403).json({ error: "Circle moderation access required", code: "MODERATION_FORBIDDEN" });
+    return;
+  }
+  handleUnavailable(res);
+}
+
+router.get("/communities/:id/bans", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const id = IdSchema.safeParse(req.params.id);
+  if (!id.success) {
+    res.status(400).json({ error: "Invalid Circle ID" });
+    return;
+  }
+  try {
+    const rows = await supabase.rpc<Array<{
+      user_id: string; reason_code: string; created_at: string; expires_at: string | null; created_by: string | null;
+    }>>("list_community_member_bans_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+    });
+    if (!Array.isArray(rows) || rows.length > 100 || rows.some((row) =>
+      !row || typeof row.user_id !== "string" ||
+      !["spam", "harassment", "safety", "off_topic", "repeated_disruption", "other"].includes(row.reason_code) ||
+      typeof row.created_at !== "string" || !Number.isFinite(Date.parse(row.created_at)) ||
+      (row.expires_at !== null && (typeof row.expires_at !== "string" || !Number.isFinite(Date.parse(row.expires_at)))) ||
+      (row.created_by !== null && typeof row.created_by !== "string")
+    )) {
+      handleUnavailable(res);
+      return;
+    }
+    const profileIds = [...new Set(rows.flatMap((row) => [row.user_id, row.created_by].filter((value): value is string => typeof value === "string")))];
+    const profiles = profileIds.length ? await supabase.get<{
+      id: string; username: string; display_name: string;
+    }>("profiles", {
+      select: "id,username,display_name",
+      filters: { id: inFilter(profileIds) },
+      limit: profileIds.length,
+    }) : [];
+    const byId = new Map(profiles.map((profile) => [profile.id, profile]));
+    const bans = rows.flatMap((row) => {
+      const profile = byId.get(row.user_id);
+      const actor = row.created_by ? byId.get(row.created_by) : undefined;
+      if (!profile?.username) return [];
+      return [{
+        username: profile.username,
+        displayName: profile.display_name?.trim() || profile.username,
+        reasonCode: row.reason_code,
+        createdAt: Date.parse(row.created_at),
+        expiresAt: row.expires_at ? Date.parse(row.expires_at) : null,
+        createdByUsername: actor?.username ?? "deleted_account",
+      }];
+    });
+    res.json({ communityId: id.data, bans, source: "supabase" });
+  } catch (error) {
+    handleCircleLifecycleError(error, res);
+  }
+});
+
+router.get("/communities/:id/moderation/audit", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const id = IdSchema.safeParse(req.params.id);
+  if (!id.success) {
+    res.status(400).json({ error: "Invalid Circle ID" });
+    return;
+  }
+  try {
+    const rows = await supabase.rpc<Array<{
+      id: string; actor_id: string | null; target_user_id: string | null; action: string;
+      reason_code: string | null; metadata: Record<string, unknown>; created_at: string;
+    }>>("list_community_member_moderation_audit_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_limit: 50,
+    });
+    const allowedActions = ["membership_declined", "member_removed", "member_banned", "member_unbanned"];
+    if (!Array.isArray(rows) || rows.length > 50 || rows.some((row) =>
+      !row || typeof row.id !== "string" ||
+      (row.actor_id !== null && typeof row.actor_id !== "string") ||
+      (row.target_user_id !== null && typeof row.target_user_id !== "string") ||
+      !allowedActions.includes(row.action) ||
+      (row.reason_code !== null && !["spam", "harassment", "safety", "off_topic", "repeated_disruption", "other"].includes(row.reason_code)) ||
+      !row.metadata || typeof row.metadata !== "object" || Array.isArray(row.metadata) ||
+      typeof row.created_at !== "string" || !Number.isFinite(Date.parse(row.created_at))
+    )) {
+      handleUnavailable(res);
+      return;
+    }
+    const profileIds = [...new Set(rows.flatMap((row) => [row.actor_id, row.target_user_id].filter((value): value is string => typeof value === "string")))];
+    const profiles = profileIds.length ? await supabase.get<{
+      id: string; username: string; display_name: string;
+    }>("profiles", {
+      select: "id,username,display_name",
+      filters: { id: inFilter(profileIds) },
+      limit: profileIds.length,
+    }) : [];
+    const byId = new Map(profiles.map((profile) => [profile.id, profile]));
+    const events = rows.flatMap((row) => {
+      const actor = row.actor_id ? byId.get(row.actor_id) : undefined;
+      const target = row.target_user_id ? byId.get(row.target_user_id) : undefined;
+      return [{
+        id: row.id,
+        actorUsername: actor?.username ?? "deleted_account",
+        targetUsername: target?.username ?? "deleted_account",
+        action: row.action,
+        reasonCode: row.reason_code,
+        metadata: row.metadata,
+        createdAt: Date.parse(row.created_at),
+      }];
+    });
+    res.json({ communityId: id.data, events, source: "supabase" });
+  } catch (error) {
+    handleCircleLifecycleError(error, res);
+  }
+});
+
+router.post("/communities/:id/members/:username/decline", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const id = IdSchema.safeParse(req.params.id);
+  const username = UsernameSchema.safeParse(req.params.username);
+  if (!id.success || !username.success || !z.object({}).strict().safeParse(req.body ?? {}).success) {
+    res.status(400).json({ error: "Invalid membership decline request" });
+    return;
+  }
+  const requestId = readIdempotencyKey(req, res);
+  if (!requestId) return;
+  try {
+    const target = await findCircleTarget(username.data, res);
+    if (!target) return;
+    const declined = await supabase.rpc<boolean>("decline_community_member_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_member_id: target.id,
+      p_request_id: requestId,
+    });
+    if (declined !== true) {
+      res.status(403).json({ error: "Your Circle role cannot decline this pending membership request." });
+      return;
+    }
+    res.json({ communityId: id.data, username: target.username, declined: true, source: "supabase" });
+  } catch (error) {
+    handleCircleLifecycleError(error, res);
+  }
+});
+
+router.delete("/communities/:id/members/:username", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const id = IdSchema.safeParse(req.params.id);
+  const username = UsernameSchema.safeParse(req.params.username);
+  const body = RemoveMemberInputSchema.safeParse(req.body);
+  if (!id.success || !username.success || !body.success) {
+    res.status(400).json({ error: "Invalid Circle member removal request" });
+    return;
+  }
+  const requestId = readIdempotencyKey(req, res);
+  if (!requestId) return;
+  try {
+    const target = await findCircleTarget(username.data, res);
+    if (!target) return;
+    const removed = await supabase.rpc<boolean>("remove_community_member_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_member_id: target.id,
+      p_reason_code: body.data.reasonCode,
+      p_request_id: requestId,
+    });
+    if (removed !== true) {
+      res.status(403).json({ error: "Your Circle role cannot remove this member. Protected administrators must be revoked separately first." });
+      return;
+    }
+    res.json({ communityId: id.data, username: target.username, removed: true, source: "supabase" });
+  } catch (error) {
+    handleCircleLifecycleError(error, res);
+  }
+});
+
+router.post("/communities/:id/members/:username/ban", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const id = IdSchema.safeParse(req.params.id);
+  const username = UsernameSchema.safeParse(req.params.username);
+  const body = BanInputSchema.safeParse(req.body);
+  if (!id.success || !username.success || !body.success) {
+    res.status(400).json({ error: "Invalid Circle member ban request", details: body.success ? undefined : body.error.flatten() });
+    return;
+  }
+  const requestId = readIdempotencyKey(req, res);
+  if (!requestId) return;
+  try {
+    const target = await findCircleTarget(username.data, res);
+    if (!target) return;
+    const expiresAt = body.data.expiresAt;
+    const expiryMs = expiresAt === null ? null : Date.parse(expiresAt);
+    if (expiryMs !== null && (!Number.isFinite(expiryMs) ||
+        expiryMs <= Date.now() || expiryMs > Date.now() + 365 * 24 * 60 * 60 * 1000)) {
+      res.status(400).json({ error: "Ban expiry must be in the future and no more than 365 days away." });
+      return;
+    }
+    const banned = await supabase.rpc<boolean>("ban_community_member_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_member_id: target.id,
+      p_reason_code: body.data.reasonCode,
+      p_expires_at: expiresAt,
+      p_request_id: requestId,
+    });
+    if (banned !== true) {
+      res.status(403).json({ error: "Your Circle role cannot ban this member. Protected administrators cannot be banned through member moderation." });
+      return;
+    }
+    res.json({
+      communityId: id.data,
+      username: target.username,
+      banned: true,
+      expiresAt,
+      source: "supabase",
+    });
+  } catch (error) {
+    handleCircleLifecycleError(error, res);
+  }
+});
+
+router.delete("/communities/:id/bans/:username", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const id = IdSchema.safeParse(req.params.id);
+  const username = UsernameSchema.safeParse(req.params.username);
+  if (!id.success || !username.success || !z.object({}).strict().safeParse(req.body ?? {}).success) {
+    res.status(400).json({ error: "Invalid Circle unban request" });
+    return;
+  }
+  const requestId = readIdempotencyKey(req, res);
+  if (!requestId) return;
+  try {
+    const target = await findCircleTarget(username.data, res);
+    if (!target) return;
+    const unbanned = await supabase.rpc<boolean>("unban_community_member_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_member_id: target.id,
+      p_request_id: requestId,
+    });
+    if (unbanned !== true) {
+      res.status(403).json({ error: "Your Circle role cannot revoke this member ban." });
+      return;
+    }
+    res.json({ communityId: id.data, username: target.username, unbanned: true, source: "supabase" });
+  } catch (error) {
+    handleCircleLifecycleError(error, res);
   }
 });
 
