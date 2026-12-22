@@ -1,4 +1,5 @@
 -- Circle settings RPC used by PATCH /api/communities/:id/settings.
+-- Authorization accepts the active steward or an active Owner/Co-Owner assignment.
 -- Forward-only migration. The shared Circle release gates remain default-off;
 -- this migration does not enable the feature or modify connected databases.
 --
@@ -27,6 +28,7 @@ SET search_path = pg_catalog, public
 AS $circle_settings$
 DECLARE
   v_changed integer;
+  v_admin_allowed boolean := false;
 BEGIN
   IF p_community_id IS NULL
      OR p_community_id !~ '^[A-Za-z0-9_-]{1,120}$'
@@ -78,7 +80,31 @@ BEGIN
       AND membership.membership_status = 'active'
       AND membership.role = 'steward'
   ) THEN
-    RETURN false;
+    -- The governance table is introduced by the immediately following
+    -- migration. Keep this migration independently executable: before that
+    -- table exists, only the existing active steward is authorized.
+    IF to_regclass('public.community_admin_assignments') IS NOT NULL THEN
+      EXECUTE $admin_check$
+        SELECT EXISTS (
+          SELECT 1
+          FROM public.community_admin_assignments AS assignment
+          JOIN public.community_members AS membership
+            ON membership.community_id = assignment.community_id
+           AND membership.user_id = assignment.user_id
+           AND membership.membership_status = 'active'
+          WHERE assignment.community_id = $1
+            AND assignment.user_id = $2
+            AND assignment.admin_role IN ('owner', 'co_owner')
+            AND assignment.revoked_at IS NULL
+        )
+      $admin_check$
+      INTO v_admin_allowed
+      USING p_community_id, p_actor_id;
+    END IF;
+
+    IF NOT v_admin_allowed THEN
+      RETURN false;
+    END IF;
   END IF;
 
   UPDATE public.communities
