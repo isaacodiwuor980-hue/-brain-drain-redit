@@ -484,8 +484,8 @@ BEGIN
   IF p_community_id IS NULL OR p_token_hash IS NULL OR p_token_hash !~ '^[a-f0-9]{64}$' THEN
     RETURN;
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM public.server_feature_flags WHERE name = 'shared_communities_v1' AND enabled = true)
-     OR NOT EXISTS (SELECT 1 FROM public.server_feature_flags WHERE name = 'shared_community_invitations_v1' AND enabled = true) THEN
+  IF NOT EXISTS (SELECT 1 FROM public.server_feature_flags AS flags WHERE flags.name = 'shared_communities_v1' AND enabled = true)
+     OR NOT EXISTS (SELECT 1 FROM public.server_feature_flags AS flags WHERE flags.name = 'shared_community_invitations_v1' AND enabled = true) THEN
     RETURN;
   END IF;
 
