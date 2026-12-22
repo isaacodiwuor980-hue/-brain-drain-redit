@@ -121,9 +121,9 @@ BEGIN
     RAISE EXCEPTION 'Invalid Circle data' USING ERRCODE = '22023';
   END IF;
 
-  IF p_privacy = 'private' AND NOT EXISTS (
-    SELECT 1 FROM public.server_feature_flags
-    WHERE name = 'shared_community_invitations_v1' AND enabled = true
+  IF p_privacy = 'private' AND (
+    NOT EXISTS (SELECT 1 FROM public.server_feature_flags WHERE name = 'shared_communities_v1' AND enabled = true)
+    OR NOT EXISTS (SELECT 1 FROM public.server_feature_flags WHERE name = 'shared_community_invitations_v1' AND enabled = true)
   ) THEN
     RAISE EXCEPTION 'Invite-only Circles are disabled' USING ERRCODE = '42501';
   END IF;
@@ -178,9 +178,9 @@ BEGIN
     RAISE EXCEPTION 'Invalid Circle settings' USING ERRCODE = '22023';
   END IF;
 
-  IF p_privacy = 'private' AND NOT EXISTS (
-    SELECT 1 FROM public.server_feature_flags
-    WHERE name = 'shared_community_invitations_v1' AND enabled = true
+  IF p_privacy = 'private' AND (
+    NOT EXISTS (SELECT 1 FROM public.server_feature_flags WHERE name = 'shared_communities_v1' AND enabled = true)
+    OR NOT EXISTS (SELECT 1 FROM public.server_feature_flags WHERE name = 'shared_community_invitations_v1' AND enabled = true)
   ) THEN
     RAISE EXCEPTION 'Invite-only Circles are disabled' USING ERRCODE = '42501';
   END IF;
@@ -276,10 +276,8 @@ BEGIN
     RAISE EXCEPTION 'Invalid Circle invitation' USING ERRCODE = '22023';
   END IF;
 
-  IF NOT EXISTS (
-    SELECT 1 FROM public.server_feature_flags
-    WHERE name = 'shared_community_invitations_v1' AND enabled = true
-  ) THEN
+  IF NOT EXISTS (SELECT 1 FROM public.server_feature_flags WHERE name = 'shared_communities_v1' AND enabled = true)
+     OR NOT EXISTS (SELECT 1 FROM public.server_feature_flags WHERE name = 'shared_community_invitations_v1' AND enabled = true) THEN
     RAISE EXCEPTION 'Circle invitations are disabled' USING ERRCODE = '42501';
   END IF;
 
@@ -358,10 +356,8 @@ BEGIN
   IF p_community_id IS NULL OR p_actor_id IS NULL THEN
     RAISE EXCEPTION 'Invalid Circle invitation query' USING ERRCODE = '22023';
   END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM public.server_feature_flags
-    WHERE name = 'shared_community_invitations_v1' AND enabled = true
-  ) THEN
+  IF NOT EXISTS (SELECT 1 FROM public.server_feature_flags WHERE name = 'shared_communities_v1' AND enabled = true)
+     OR NOT EXISTS (SELECT 1 FROM public.server_feature_flags WHERE name = 'shared_community_invitations_v1' AND enabled = true) THEN
     RAISE EXCEPTION 'Circle invitations are disabled' USING ERRCODE = '42501';
   END IF;
   IF NOT public.can_manage_community_members_v1(p_community_id, p_actor_id, 'membership_approval') THEN
@@ -397,10 +393,8 @@ BEGIN
   IF p_community_id IS NULL OR p_actor_id IS NULL OR p_invitation_id IS NULL OR p_request_id IS NULL THEN
     RAISE EXCEPTION 'Invalid Circle invitation revocation' USING ERRCODE = '22023';
   END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM public.server_feature_flags
-    WHERE name = 'shared_community_invitations_v1' AND enabled = true
-  ) THEN
+  IF NOT EXISTS (SELECT 1 FROM public.server_feature_flags WHERE name = 'shared_communities_v1' AND enabled = true)
+     OR NOT EXISTS (SELECT 1 FROM public.server_feature_flags WHERE name = 'shared_community_invitations_v1' AND enabled = true) THEN
     RAISE EXCEPTION 'Circle invitations are disabled' USING ERRCODE = '42501';
   END IF;
 
@@ -471,10 +465,8 @@ BEGIN
   IF p_community_id IS NULL OR p_token_hash IS NULL OR p_token_hash !~ '^[a-f0-9]{64}$' THEN
     RETURN;
   END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM public.server_feature_flags
-    WHERE name = 'shared_community_invitations_v1' AND enabled = true
-  ) THEN
+  IF NOT EXISTS (SELECT 1 FROM public.server_feature_flags WHERE name = 'shared_communities_v1' AND enabled = true)
+     OR NOT EXISTS (SELECT 1 FROM public.server_feature_flags WHERE name = 'shared_community_invitations_v1' AND enabled = true) THEN
     RETURN;
   END IF;
 
@@ -514,10 +506,8 @@ BEGIN
      OR p_token_hash IS NULL OR p_token_hash !~ '^[a-f0-9]{64}$' THEN
     RAISE EXCEPTION 'Invalid Circle invitation acceptance' USING ERRCODE = '22023';
   END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM public.server_feature_flags
-    WHERE name = 'shared_community_invitations_v1' AND enabled = true
-  ) THEN
+  IF NOT EXISTS (SELECT 1 FROM public.server_feature_flags WHERE name = 'shared_communities_v1' AND enabled = true)
+     OR NOT EXISTS (SELECT 1 FROM public.server_feature_flags WHERE name = 'shared_community_invitations_v1' AND enabled = true) THEN
     RAISE EXCEPTION 'Circle invitations are disabled' USING ERRCODE = '42501';
   END IF;
 
