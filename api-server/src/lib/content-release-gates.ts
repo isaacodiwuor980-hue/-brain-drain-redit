@@ -15,6 +15,7 @@ export const CONTENT_RELEASE_GATES = Object.freeze({
   sharedComments: false,
   sharedStories: false,
   sharedCircles: false,
+  sharedCircleInvitations: false,
   following: false,
   legacyTopicDiscovery: false,
   weightedVotes: false,
