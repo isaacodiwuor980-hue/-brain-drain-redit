@@ -394,3 +394,11 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [x] Made `/search?tab=people` useful before typing: with no query the People deep link now renders a "Find people" prompt explaining the 3-character minimum and the paused follow gates, instead of only "Recent Searches". Pinned in `pages/search-people-tab.test.tsx`.
 - [x] Restored `/search` and `/search?tab=people` to the Playwright core-route list in `tests/e2e/routes.spec.ts` (the route renders a heading in its empty state). Not executed locally — needs the live Playwright stack.
 - [x] Gates on this continuation: `npx vitest run --config vitest.config.ts` **390 files / 1972 tests passed**; `npx eslint .` 0 errors (1 pre-existing BrainDrawer warning); `npx tsc -p tsconfig.json --noEmit` clean; `npm run build` green. No gate, shared surface, DB flag or connected Supabase project changed.
+
+
+## 22 December 2026 — fix the localOnly typecheck break on the Arena base
+
+- [x] Fixed the typecheck failure introduced by the Arena base commits `e0c18a7`/`85b7e8a`: `feed/PostCard.tsx` guarded share handlers and menu items with `post.localOnly === true`, but the `Post` type never declared `localOnly`, so `npm run typecheck` (and the PR #143 CI Typecheck job, and the base's own push run `51014322626`) failed with TS2339.
+- [x] Added `localOnly?: boolean` to `Post` (`lib/types.ts`) and stamped it honestly: `useSocial.addPost` writes a new draft as `localOnly: true` (so the PostCard share guards actually block device-only records) and clears it to `false` only after `createPostApi` confirms publication. A failed send keeps the marker. Pinned in `hooks/use-social-post-owner.test.tsx` (2 new cases; existing exact-payload pins updated to include `localOnly: true`).
+- [x] Merged the updated Arena head (`85b7e8a`) into `arena/a54b5754-brain-drain-redit`; PR #143 remains the open PR against `arena/10f21561-brain-drain-redit`.
+- [x] Gates: `npx vitest run --config vitest.config.ts` **393 files / 1990 tests passed**; `npx eslint .` 0 errors (1 pre-existing BrainDrawer warning); `npx tsc -p tsconfig.json --noEmit` clean; `npm run build` green. No release gate, shared surface, DB flag or connected Supabase project changed.

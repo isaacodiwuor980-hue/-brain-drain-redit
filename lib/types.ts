@@ -309,6 +309,13 @@ export interface Post {
   id: string;
   /** Device-local owner; legacy unowned drafts remain stored but hidden. */
   localOwnerId?: string;
+  /**
+   * True while this post exists ONLY on this device. Set when a draft is
+   * written locally and cleared only after the server confirms publication.
+   * Device-only records must never be forwarded to another account or a
+   * shared surface (see `UNSAFE_POST_SHARING_ENABLED` guards in PostCard).
+   */
+  localOnly?: boolean;
   userId: string;
   topicId: string;
   title?: string; // Add title for Reddit-style posts

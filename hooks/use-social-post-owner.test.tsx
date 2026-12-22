@@ -86,7 +86,7 @@ describe("post sending on account change",()=>{
     m.session.mockResolvedValue({uid:"a",token:"token-a"});
     const withImage={...post,mediaUrls:["data:image/png;base64,c3ludGhldGlj"]};
     await act(async()=>{await api.addPost(withImage);});
-    expect(m.putStrict).toHaveBeenCalledWith("posts",{...withImage,localOwnerId:"a"});
+    expect(m.putStrict).toHaveBeenCalledWith("posts",{...withImage,localOwnerId:"a",localOnly:true});
     expect(m.create).not.toHaveBeenCalled();
     expect(m.queue).toHaveBeenCalledWith("create_post",{postId:"p"},"a");
     expect(m.toast).toHaveBeenCalledWith(expect.objectContaining({title:"Post not published"}));
@@ -95,7 +95,7 @@ describe("post sending on account change",()=>{
     m.session.mockResolvedValue({uid:"a",token:"token-a"});
     const note={...post,postType:"note" as const,noteAttachments:[{type:"text" as const,data:"synthetic"}]};
     await act(async()=>{await api.addPost(note);});
-    expect(m.putStrict).toHaveBeenCalledWith("posts",{...note,localOwnerId:"a"});
+    expect(m.putStrict).toHaveBeenCalledWith("posts",{...note,localOwnerId:"a",localOnly:true});
     expect(m.create).not.toHaveBeenCalled();
     expect(m.queue).toHaveBeenCalledWith("create_post",{postId:"p"},"a");
   });
@@ -103,7 +103,7 @@ describe("post sending on account change",()=>{
     m.session.mockResolvedValue({uid:"a",token:"token-a"});
     const deposit={...post,depositType:"procedure" as const,depositFields:{steps:"synthetic steps"}};
     await act(async()=>{await api.addPost(deposit);});
-    expect(m.putStrict).toHaveBeenCalledWith("posts",{...deposit,localOwnerId:"a"});
+    expect(m.putStrict).toHaveBeenCalledWith("posts",{...deposit,localOwnerId:"a",localOnly:true});
     expect(m.create).not.toHaveBeenCalled();
     expect(m.queue).toHaveBeenCalledWith("create_post",{postId:"p"},"a");
   });
@@ -119,9 +119,25 @@ describe("post sending on account change",()=>{
     m.session.mockResolvedValue({uid:"a",token:"token-a"});
     const full={...post,...fields};
     await act(async()=>{await api.addPost(full);});
-    expect(m.putStrict).toHaveBeenCalledWith("posts",{...full,localOwnerId:"a"});
+    expect(m.putStrict).toHaveBeenCalledWith("posts",{...full,localOwnerId:"a",localOnly:true});
     expect(m.create).not.toHaveBeenCalled();
     expect(m.queue).toHaveBeenCalledWith("create_post",{postId:"p"},"a");
+  });
+  it("marks a draft device-only until the server confirms publication",async()=>{
+    m.session.mockResolvedValue({uid:"a",token:"token-a"});
+    await act(async()=>{await api.addPost(post);});
+    expect(m.putStrict).toHaveBeenCalledWith("posts",{...post,localOwnerId:"a",localOnly:true});
+    // A confirmed publication clears the device-only marker so the post's own
+    // account can share it where release gates allow.
+    expect(m.putStrict).toHaveBeenLastCalledWith("posts",{...post,localOwnerId:"a",localOnly:false});
+    expect(m.create).toHaveBeenCalledTimes(1);
+  });
+  it("keeps the device-only marker when publication fails",async()=>{
+    m.session.mockResolvedValue({uid:"a",token:"token-a"});
+    m.create.mockRejectedValueOnce(new Error("lost response"));
+    await act(async()=>{await api.addPost(post);});
+    expect(m.putStrict).toHaveBeenCalledTimes(1);
+    expect(m.putStrict).toHaveBeenCalledWith("posts",{...post,localOwnerId:"a",localOnly:true});
   });
   it("sends only when both checks match the post owner",async()=>{
     m.session.mockResolvedValue({uid:"a",token:"token-a"});
