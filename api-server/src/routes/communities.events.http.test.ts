@@ -182,6 +182,33 @@ describe("Circle Events API", () => {
     expect(state.rpc).not.toHaveBeenCalled();
   });
 
+  it("updates an event through the idempotent creator/moderator RPC", async () => {
+    state.rpc.mockResolvedValueOnce(true);
+    const response = await fetch(`${baseUrl}/api/communities/circle-1/events/${eventRow.event_id}`, {
+      method: "PATCH", headers, body: JSON.stringify(eventInput()),
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ eventId: eventRow.event_id, updated: true });
+    expect(state.rpc).toHaveBeenCalledWith("update_community_event_v1", expect.objectContaining({
+      p_event_id: eventRow.event_id,
+      p_actor_id: state.mappedId,
+      p_request_fingerprint: expect.stringMatching(/^[a-f0-9]{64}$/),
+    }));
+  });
+
+  it("cancels an event through the authorized cancellation RPC", async () => {
+    state.rpc.mockResolvedValueOnce(true);
+    const response = await fetch(`${baseUrl}/api/communities/circle-1/events/${eventRow.event_id}/cancel`, {
+      method: "POST", headers, body: JSON.stringify({}),
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ eventId: eventRow.event_id, cancelled: true });
+    expect(state.rpc).toHaveBeenCalledWith("cancel_community_event_v1", expect.objectContaining({
+      p_event_id: eventRow.event_id,
+      p_request_fingerprint: expect.stringMatching(/^[a-f0-9]{64}$/),
+    }));
+  });
+
   it("maps closed RSVP state and authorization failures to safe responses", async () => {
     state.rpc.mockResolvedValueOnce("closed");
     const closed = await fetch(`${baseUrl}/api/communities/circle-1/events/${eventRow.event_id}/rsvp`, {
