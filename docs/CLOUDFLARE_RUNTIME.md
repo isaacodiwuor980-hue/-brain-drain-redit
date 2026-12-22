@@ -120,7 +120,7 @@ Static Asset requests that bypass the Worker are free and unlimited. Requests ma
 - Each call to `createWorkerRateLimitStore.consume()` performs one Durable Object request, one SQLite lookup and one SQLite upsert.
 - `api-server/src/app.ts` applies both the auth-tier limiter to `/api/communities` and the global read-tier limiter to all `/api` requests. Circle API calls therefore consume at least two Durable Object requests and two row writes apiece.
 - The nominal free quota therefore gives a theoretical ceiling of about 50,000 Circle API requests/day before other API traffic, account-wide Worker usage, expired-row cleanup writes or other Workers consume quota.
-- `worker/rate-limit-counter.ts` currently deletes all expired rows on every counter request. This unbounded cleanup can consume extra SQLite row writes and must be changed to bounded maintenance before production.
+- `worker/rate-limit-counter.ts` now deletes at most 64 expired rows per request using the expiry index. The bounded batch is covered by a unit test; production acceptance still needs representative row-write and concurrency measurements.
 
 A passing local Wrangler smoke test is not proof of Free-plan capacity. Production acceptance requires representative concurrency measurements for CPU time, DO request count, SQLite row reads/writes, object/account storage, subrequests and fail-closed behavior. No paid plan is authorized under the zero-budget constraint.
 
