@@ -386,3 +386,11 @@ This checklist records verified repository work and remaining acceptance gates. 
   - `pages/search-people-tab.test.tsx`: `/search?tab=people` deep-link case; restored `pages/profile-follower-counts.test.ts`.
 - [x] Gates on the reconciled tree: `npx vitest run --config vitest.config.ts` **390 files / 1970 tests passed**; `npx eslint .` 0 errors (1 pre-existing BrainDrawer `set-state-in-effect` warning); `npx tsc -p tsconfig.json --noEmit` clean; `npm run build` green. No release gate, shared surface, DB flag or connected Supabase project was changed; no migration was applied.
 - [ ] Remaining external gates are unchanged: apply the pending migrations (incl. `20261217090000_user_follows_count_sync_v1.sql`) only after primary/staging schema reconciliation and backup/restore, real signed-JWT two-account acceptance, and connected staging/primary verification.
+
+
+## 22 December 2026 — people discovery entry points (continuation after PR #121 reconciliation)
+
+- [x] Gave the Discover rail a real "Find people" entry: the new `Find people` card in `layout/DiscoverRail.tsx` links to `/search?tab=people` and states that following stays paused until its release gates open. Pinned in `layout/discover-rail.render.test.tsx` (new case asserting the `/search?tab=people` navigation).
+- [x] Made `/search?tab=people` useful before typing: with no query the People deep link now renders a "Find people" prompt explaining the 3-character minimum and the paused follow gates, instead of only "Recent Searches". Pinned in `pages/search-people-tab.test.tsx`.
+- [x] Restored `/search` and `/search?tab=people` to the Playwright core-route list in `tests/e2e/routes.spec.ts` (the route renders a heading in its empty state). Not executed locally — needs the live Playwright stack.
+- [x] Gates on this continuation: `npx vitest run --config vitest.config.ts` **390 files / 1972 tests passed**; `npx eslint .` 0 errors (1 pre-existing BrainDrawer warning); `npx tsc -p tsconfig.json --noEmit` clean; `npm run build` green. No gate, shared surface, DB flag or connected Supabase project changed.

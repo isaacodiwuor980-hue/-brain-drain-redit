@@ -87,6 +87,13 @@ describe("DiscoverRail", () => {
     expect(mock.navigate).toHaveBeenCalledWith("/library");
   });
 
+  it("links to reachable people discovery at /search?tab=people", async () => {
+    await render();
+
+    await act(async () => clickByText("Search people"));
+    expect(mock.navigate).toHaveBeenCalledWith("/search?tab=people");
+  });
+
   it("navigates to Circles and opens the command palette", async () => {
     await render();
 

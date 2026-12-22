@@ -244,6 +244,17 @@ export function SearchPage() {
 
       {!query ? (
         <div className="mt-4">
+          {routeTab === "people" && (
+            <div className="mb-6 rounded-2xl border border-border/40 bg-card/40 p-5">
+              <h2 className="text-base font-bold text-foreground flex items-center gap-2">
+                <Users className="w-4 h-4 text-primary" aria-hidden /> Find people
+              </h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Type at least 3 characters to search public profiles that opted into discovery.
+                Following stays paused until its release gates open.
+              </p>
+            </div>
+          )}
           <div className="flex justify-between items-center mb-4">
             <h2 className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Recent Searches</h2>
             {recentSearches.length > 0 && (

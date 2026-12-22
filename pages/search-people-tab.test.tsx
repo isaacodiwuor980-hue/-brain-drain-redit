@@ -150,4 +150,13 @@ describe("Search page People discovery", () => {
     expect(selected?.textContent).toContain("People");
     expect(document.body.textContent).toContain("Discoverable User");
   });
+
+  it("shows a people-search prompt on /search?tab=people before any query is typed", async () => {
+    window.history.replaceState({}, "", "/search?tab=people");
+    await act(async () => { root.render(<SearchPage />); });
+    await act(async () => { await Promise.resolve(); });
+
+    expect(document.body.textContent).toContain("Find people");
+    expect(document.body.textContent).toContain("Type at least 3 characters to search public profiles");
+  });
 });
