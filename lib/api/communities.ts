@@ -706,10 +706,11 @@ export async function listSharedCommunityEvents(
   communityId: string,
   token: string,
   includePast = false,
+  signal?: AbortSignal,
 ): Promise<SharedCircleEvent[]> {
   const response = await api.get<unknown>(
     \`/api/communities/\${encodeURIComponent(communityId)}/events?includePast=\${includePast ? "true" : "false"}\`,
-    { cache: "no-store", retries: 0, headers: auth(token) },
+    { cache: "no-store", retries: 0, signal, headers: auth(token) },
   );
   if (!isRecord(response) || response.source !== "supabase" ||
       !Array.isArray(response.events) || response.events.length > 50) {
