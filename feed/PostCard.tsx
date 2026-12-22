@@ -58,6 +58,7 @@ import { useMessages } from "@/hooks/use-messages";
 import { useOnlineStatus } from "@/hooks/use-online-status";
 import { useWeightedPostVote } from "@/hooks/use-weighted-post-vote";
 import { postVoteActionCopy } from "@/lib/post-vote-action-copy";
+import { hidePostLocally, reportPostLocally } from "@/lib/local-post-prefs";
 import type { WeightedVoteDirection, WeightedVoteTier } from "@/lib/api/weighted-votes";
 
 // Duplicate-post/Room and direct-message delivery are not verified.
@@ -234,48 +235,22 @@ export function PostCard({
     triggerHaptic("warning");
     void trackEvent("post_moderation_waiting", { postId: post.id, action });
     if (action === "Hide Post") {
-      // Hide post locally — remove from the user's feed by marking it hidden.
-      try {
-        const hiddenIds = JSON.parse(
-          localStorage.getItem("brainDrain_hiddenPosts") || "[]",
-        ) as string[];
-        if (!hiddenIds.includes(post.id)) {
-          hiddenIds.push(post.id);
-          localStorage.setItem("brainDrain_hiddenPosts", JSON.stringify(hiddenIds));
-        }
-        toast({
-          title: "Post hidden",
-          description: "This post will no longer appear in your feed.",
-        });
-      } catch {
-        toast({
-          title: "Couldn't hide post",
-          description: "Please try again.",
-          variant: "destructive",
-        });
+      // Hide post locally — remove from the user's feed immediately and persist on this device.
+      const result = hidePostLocally(post.id);
+      if (result.ok) {
+        toast({ title: "Post hidden", description: "This post will no longer appear in your feed." });
+      } else {
+        toast({ title: "Couldn't hide post", description: "Please try again.", variant: "destructive" });
       }
     } else {
       // Report post — store the report locally for now.
-      try {
-        const reports = JSON.parse(
-          localStorage.getItem("brainDrain_reportedPosts") || "[]",
-        ) as string[];
-        if (!reports.includes(post.id)) {
-          reports.push(post.id);
-          localStorage.setItem("brainDrain_reportedPosts", JSON.stringify(reports));
-          toast({
-            title: "Saved on this device",
-            description: "This report was not sent to a moderation team.",
-          });
-        } else {
-          toast({ title: "Already reported", description: "You've already reported this post." });
-        }
-      } catch {
-        toast({
-          title: "Couldn't report post",
-          description: "Please try again.",
-          variant: "destructive",
-        });
+      const result = reportPostLocally(post.id);
+      if (!result.ok) {
+        toast({ title: "Couldn't report post", description: "Please try again.", variant: "destructive" });
+      } else if (result.added) {
+        toast({ title: "Saved on this device", description: "This report was not sent to a moderation team." });
+      } else {
+        toast({ title: "Already reported", description: "You've already reported this post." });
       }
     }
   };

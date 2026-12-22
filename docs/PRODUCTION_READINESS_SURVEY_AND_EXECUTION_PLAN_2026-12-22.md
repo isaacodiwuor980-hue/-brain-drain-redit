@@ -22,7 +22,7 @@
 - GitHub default branch is `main`; branch protection is currently off.
 - The Arena line is integrated into `main` (merge commit `5e4ae82`, 22 December 2026; verified by post-merge `main` CI run 51080859123 with all seven jobs green). No production deployment has occurred.
 - Circle governance idempotency and the 24-index proposal from PR #141 have been ported into Arena.
-- People discovery entry points and the local-only post lifecycle changes from PR #143 have been ported into Arena.
+- People discovery entry points and the local-only post lifecycle changes from PR #143 have been ported into Arena. PR #140's remaining hardening — safe local-storage parsing for hidden/reported post ids (`lib/local-post-prefs.ts`), `.assetsignore` widening plus `CSP_FRAME_ANCESTORS` validation in `scripts/prepare-cloudflare-assets.mjs`, and their tests — is now on `main` as well (port landed on the integration branch after #149).
 - The hardcoded synthetic PostCard identity was replaced with the authenticated profile ID. Publication now requires a matching server post ID before the local-only marker is cleared; the latest local record is preserved during that update.
 - Story media cleanup path validation was tightened with a forward migration using an explicit literal-dot expression.
 - The most recent completed exact Arena validation before the latest local-only confirmation commit passed lint, typecheck, unit/integration tests, audit, build, PostgreSQL concurrency tests, backup/restore test and all three browser suites. Docker was skipped on that push event.
@@ -87,8 +87,8 @@ This is not a common replayable chain. Do not use `supabase db push`, bulk migra
 - [x] Port Circle admin governance idempotency and durable replay handling.
 - [x] Add PGlite coverage for governance replay and payload mismatch.
 - [x] Add proposal 0032 for the 24 staging foreign-key indexes.
-- [ ] Complete member request/approve/decline/remove/ban/unban/invite/leave lifecycle.
-- [ ] Complete Circle-scoped reports, moderation queue, enforcement, alerts and audit history.
+- [ ] Complete member request/approve/decline/remove/ban/unban/invite/leave lifecycle. Merged in `5e4ae82` (PR #148): request/approve/decline/remove/ban (timed + permanent)/unban and leave are server-enforced with idempotent mutations and PGlite replay coverage. `invite` is not yet in `main` — it lives in open PR #146 (`work/circle-invitations-v1`).
+- [ ] Complete Circle-scoped reports, moderation queue, enforcement, alerts and audit history. Merged in `5e4ae82`: capability-checked ban roster and moderation audit reads, plus join-time ban enforcement. Reports, the moderation queue, alerts and broader enforcement remain open.
 - [ ] Implement Events/RSVPs, Photos/albums/media, Files/pins, scheduled posts and activity history.
 - [ ] Implement Circle chat and in-Circle search with server-side audience scoping.
 - [ ] Connect badges only to verified qualification evidence.
@@ -167,7 +167,7 @@ This is not a common replayable chain. Do not use `supabase db push`, bulk migra
 
 - [ ] Enable branch protection for `main` with required checks.
 - [ ] Require review for database/security-sensitive changes.
-- [ ] Reconcile final Arena history against `main` without force-pushing.
+- [x] Reconcile final Arena history against `main` without force-pushing: PR #145 (`67faee0`) and PR #148 (`5e4ae82`) were fast-forward/merge only; no force-push was used.
 - [ ] Merge only after all W0–W7 gates pass.
 - [ ] Verify the exact `main` SHA and required checks.
 - [ ] Keep deployment separate and deferred.
