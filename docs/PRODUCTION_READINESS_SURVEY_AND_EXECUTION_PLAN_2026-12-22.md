@@ -114,7 +114,7 @@ This is not a common replayable chain. Do not use `supabase db push`, bulk migra
 - [x] Add offline provenance audit and primary-history reference archive.
 - [x] Inventory high-impact Story, Circle, TSRG, weighted-vote and Brain RPC differences.
 - [ ] Resolve all 17/22 active migration name/version drifts and primary/staging ledger-only records.
-- [ ] Prepare a fail-closed primary follow-graph reconciliation proposal for the empty text-key table.
+- [x] Add proposal 0034 and PGlite tests for empty-primary text-table archival, non-empty fail-closed behavior and staging UUID compatibility.
 - [ ] Build a common clean-install and primary-upgrade sequence with explicit preflight/postflight checks.
 - [ ] Test the full sequence against a primary-derived isolated restore before any connected migration.
 
@@ -209,7 +209,7 @@ Repository-side proposals, tests and runbooks must be ready before each owner ac
 | 2026-12-22 | Direct table grants and feature flags | 0 direct browser grants; 0 of 27 flags enabled in each project |
 | 2026-12-22 | RPC inventory | Primary TSRG 0 / staging 5; primary weighted-vote 1 legacy function / staging 4; Circle 4 / 7; Brain collaboration 20 matching functions |
 | 2026-12-22 | Story media | Private bucket, server-mediated signed URL design; one cleanup RPC regex body differs |
-| 2026-12-22 | Follow graph | Primary empty text-key table; staging UUID-key table; count-sync migration requires UUID contract |
+| 2026-12-22 | Follow graph | Primary empty text-key table; staging UUID-key table; proposal 0034 is PGlite-tested and preserves non-empty legacy data by aborting |
 | 2026-12-22 | CI run 51023625751 | Completed success on Arena head before latest local-only confirmation commit; Docker skipped on push |
 | 2026-12-22 | PR validation run 51022048755 | All seven jobs, including Docker, passed on an earlier merge ref; not current-head proof |
 

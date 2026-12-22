@@ -52,12 +52,12 @@ Primary has an empty `public.user_follows` table with text `follower_id` and tex
 
 Staging has the UUID-native `follower_id` / `following_id` contract. The timestamped follow-count migration explicitly requires the UUID-native table and will fail against the primary's current text schema. The older UUID migration uses `CREATE TABLE IF NOT EXISTS`, which does not convert an existing text table.
 
-The safe source-side approach is to prepare a proposal-only upgrade that:
+Proposal `supabase/proposals/0034_uuid_native_follow_graph_primary_reconciliation.sql` and its PGlite test are now in Arena. The proposal:
 - aborts if the primary text table contains rows or has unexpected dependencies;
 - preserves the empty legacy table in the private schema for audit;
 - creates the UUID-native table and service-role-only RPC;
 - leaves the follow feature flag disabled;
-- is tested against both the primary's empty text schema and staging's existing UUID schema.
+- tests the empty primary text schema, non-empty fail-closed behavior and already-UUID staging schema.
 
 Do not apply it until the migration ledger is reconciled and a primary-derived restore has passed.
 
