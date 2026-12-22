@@ -184,7 +184,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
   ]);
 
   useEffect(() => {
-    if (!open || !isShared || !env.features.sharedCircleInvitations || !canManageSettings || activeTab !== "settings") return;
+    if (!open || !isShared || !env.features.sharedCircleInvitations || !canApproveMembers || activeTab !== "settings") return;
     let active = true;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- loading state reflects the active invitation-list request.
     setIsLoadingInvitations(true);
@@ -202,7 +202,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
         if (active) setIsLoadingInvitations(false);
       });
     return () => { active = false; };
-  }, [open, isShared, canManageSettings, activeTab, communityId, fetchInvitations]);
+  }, [open, isShared, canApproveMembers, activeTab, communityId, fetchInvitations]);
 
   useEffect(() => {
     if (!open || !isShared) return;
@@ -804,7 +804,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                                 : "Invitation management is implemented but remains unavailable until its server, database, and security release gates are approved."}
                             </p>
                           </div>
-                          {env.features.sharedCircleInvitations && canManageSettings && (
+                          {env.features.sharedCircleInvitations && canApproveMembers && (
                             <>
                               <div className="grid gap-2 sm:grid-cols-3">
                                 <div className="space-y-1">
