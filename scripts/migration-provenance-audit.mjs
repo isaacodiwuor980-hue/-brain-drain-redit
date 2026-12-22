@@ -65,7 +65,7 @@ async function readPrimaryHistoryArchive() {
   const names = (await readdir(PRIMARY_HISTORY_DIR)).filter((name) => name.endsWith(".sql")).sort();
   const files = [];
   for (const filename of names) {
-    const match = /^(\\d{4,20})_(.+)\\.sql$/.exec(filename);
+    const match = /^(\d{4,20})_(.+)\.sql$/.exec(filename);
     if (!match) {
       files.push({ filename, version: null, name: null, sha256: null, issue: "unparseable_filename" });
       continue;
