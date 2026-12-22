@@ -711,7 +711,7 @@ export async function listSharedCommunityEvents(
   signal?: AbortSignal,
 ): Promise<SharedCircleEvent[]> {
   const response = await api.get<unknown>(
-    \`/api/communities/\${encodeURIComponent(communityId)}/events?includePast=\${includePast ? "true" : "false"}\`,
+    `/api/communities/${encodeURIComponent(communityId)}/events?includePast=${includePast ? "true" : "false"}`,
     { cache: "no-store", retries: 0, signal, headers: auth(token) },
   );
   if (!isRecord(response) || response.source !== "supabase" ||
@@ -730,10 +730,10 @@ export async function createSharedCommunityEvent(
   input: SharedCircleEventInput,
   token: string,
 ): Promise<SharedCircleEvent> {
-  const operation = \`create-event:\${communityId}:\${input.title}:\${input.startsAt}:\${input.endsAt}\`;
+  const operation = `create-event:${communityId}:${input.title}:${input.description}:${input.location}:${input.startsAt}:${input.endsAt}`;
   const requestId = governanceRequestId(operation);
   const response = await api.post<unknown>(
-    \`/api/communities/\${encodeURIComponent(communityId)}/events\`,
+    `/api/communities/${encodeURIComponent(communityId)}/events`,
     input,
     { headers: idempotentAuth(token, requestId), timeoutMs: 15_000 },
   );
@@ -773,10 +773,10 @@ export async function updateSharedCommunityEvent(
   input: SharedCircleEventInput,
   token: string,
 ): Promise<void> {
-  const operation = \`update-event:\${communityId}:\${eventId}:\${input.title}:\${input.startsAt}:\${input.endsAt}\`;
+  const operation = `update-event:${communityId}:${eventId}:${input.title}:${input.description}:${input.location}:${input.startsAt}:${input.endsAt}`;
   const requestId = governanceRequestId(operation);
   const response = await api.request<unknown>(
-    \`/api/communities/\${encodeURIComponent(communityId)}/events/\${encodeURIComponent(eventId)}\`,
+    `/api/communities/${encodeURIComponent(communityId)}/events/${encodeURIComponent(eventId)}`,
     { method: "PATCH", body: input, headers: idempotentAuth(token, requestId) },
   );
   if (!isRecord(response) || response.updated !== true || response.eventId !== eventId) {
@@ -790,10 +790,10 @@ export async function cancelSharedCommunityEvent(
   eventId: string,
   token: string,
 ): Promise<void> {
-  const operation = \`cancel-event:\${communityId}:\${eventId}\`;
+  const operation = `cancel-event:${communityId}:${eventId}`;
   const requestId = governanceRequestId(operation);
   const response = await api.post<unknown>(
-    \`/api/communities/\${encodeURIComponent(communityId)}/events/\${encodeURIComponent(eventId)}/cancel\`,
+    `/api/communities/${encodeURIComponent(communityId)}/events/${encodeURIComponent(eventId)}/cancel`,
     {},
     { headers: idempotentAuth(token, requestId) },
   );
@@ -809,10 +809,10 @@ export async function setSharedCommunityEventRsvp(
   status: SharedCircleRsvpStatus,
   token: string,
 ): Promise<SharedCircleRsvpStatus> {
-  const operation = \`event-rsvp:\${communityId}:\${eventId}:\${status}\`;
+  const operation = `event-rsvp:${communityId}:${eventId}:${status}`;
   const requestId = governanceRequestId(operation);
   const response = await api.request<unknown>(
-    \`/api/communities/\${encodeURIComponent(communityId)}/events/\${encodeURIComponent(eventId)}/rsvp\`,
+    `/api/communities/${encodeURIComponent(communityId)}/events/${encodeURIComponent(eventId)}/rsvp`,
     { method: "PUT", body: { status }, headers: idempotentAuth(token, requestId) },
   );
   if (!isRecord(response) || response.source !== "supabase" ||
