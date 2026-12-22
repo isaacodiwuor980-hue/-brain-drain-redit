@@ -69,7 +69,7 @@ function useSetFollowState(following: boolean) {
   });
   return {
     ...mutation,
-    isFeatureEnabled: env.apiEnabled && env.features.followingFeed,
+    isFeatureEnabled: !guest && env.apiEnabled && env.features.followingFeed,
   };
 }
 
