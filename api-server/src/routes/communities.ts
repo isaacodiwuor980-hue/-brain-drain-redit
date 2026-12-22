@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { z } from "zod";
 import { SupabaseError, supabase } from "../lib/supabase";
@@ -57,6 +57,64 @@ const CharterSchema = z.object({
 const RoleSchema = z.object({
   role: z.enum(["curator", "contributor", "observer"]),
 }).strict();
+
+const InvitationTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+const CreateInvitationSchema = z.object({
+  targetUsername: UsernameSchema.optional().nullable(),
+  maxUses: z.number().int().min(1).max(50).default(1),
+  expiresInDays: z.number().int().min(1).max(90).default(7),
+}).strict();
+const InvitationTokenBodySchema = z.object({ token: InvitationTokenSchema }).strict();
+const InvitationIdSchema = z.string().uuid();
+
+interface CommunityInvitationRow {
+  invitation_id: string;
+  created_by: string | null;
+  target_user_id: string | null;
+  max_uses: number;
+  use_count: number;
+  expires_at: string;
+  revoked_at: string | null;
+  created_at: string;
+}
+interface CommunityInvitationPreviewRow {
+  community_id: string;
+  name: string;
+  description: string;
+  icon: string | null;
+  image: string | null;
+  member_count: number;
+  privacy: "public" | "restricted" | "private";
+  expires_at: string;
+  max_uses: number;
+  use_count: number;
+}
+interface CommunityInvitationCreateRow {
+  invitation_id: string;
+  expires_at: string;
+  max_uses: number;
+  use_count: number;
+  revoked_at: string | null;
+}
+
+function hashCommunityInvitationToken(token: string): string {
+  return createHash("sha256").update(token, "utf8").digest("hex");
+}
+function deriveCommunityInvitationToken(communityId: string, actorId: string, requestId: string): string {
+  const secret = config.circleInvitations.tokenSecret;
+  if (new TextEncoder().encode(secret).byteLength < 32) {
+    throw new Error("Circle invitation token secret is not configured");
+  }
+  return createHmac("sha256", secret)
+    .update(`mindspool-circle-invitation:v1\n${communityId}\n${actorId}\n${requestId}`, "utf8")
+    .digest("base64url");
+}
+function invitationStatus(row: Pick<CommunityInvitationRow, "expires_at" | "max_uses" | "use_count" | "revoked_at">): "active" | "used" | "expired" | "revoked" {
+  if (row.revoked_at) return "revoked";
+  if (Date.parse(row.expires_at) <= Date.now()) return "expired";
+  if (row.use_count >= row.max_uses) return "used";
+  return "active";
+}
 
 const RequestIdSchema = z.string().uuid();
 function readIdempotencyKey(req: Request, res: Response): string | null {
