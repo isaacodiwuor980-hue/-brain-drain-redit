@@ -63,7 +63,15 @@ const CreateInvitationSchema = z.object({
   targetUsername: UsernameSchema.optional().nullable(),
   maxUses: z.number().int().min(1).max(50).default(1),
   expiresInDays: z.number().int().min(1).max(90).default(7),
-}).strict();
+}).strict().superRefine((input, context) => {
+  if (input.targetUsername && input.maxUses !== 1) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["maxUses"],
+      message: "Targeted invitations must be single-use.",
+    });
+  }
+});
 const InvitationTokenBodySchema = z.object({ token: InvitationTokenSchema }).strict();
 const InvitationIdSchema = z.string().uuid();
 
@@ -1211,7 +1219,7 @@ router.delete("/communities/:id/bans/:username", requireSharedCircles, requireAu
 
 // Circle invitation links are bearer credentials. Only the HMAC-derived
 // token is returned at creation time; the database stores its SHA-256 hash.
-router.post("/communities/:id/invitations/preview", requireSharedCircles, requireCircleInvitations, async (req, res) => {
+router.post("/communities/:id/invitations/preview", requireSharedCircles, requireCircleInvitations, optionalAuth, async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   const id = IdSchema.safeParse(req.params.id);
   const body = InvitationTokenBodySchema.safeParse(req.body);
@@ -1220,9 +1228,20 @@ router.post("/communities/:id/invitations/preview", requireSharedCircles, requir
     return;
   }
   try {
+    // A target-bound link must not disclose private Circle metadata to anyone
+    // other than the intended account, even before the acceptance step.
+    let previewUserId: string | null = null;
+    if (req.auth?.uid) {
+      try {
+        previewUserId = await lookupMappedIdentity(req.auth.uid);
+      } catch {
+        previewUserId = null;
+      }
+    }
     const rows = await supabase.rpc<CommunityInvitationPreviewRow[]>("preview_community_invitation_v1", {
       p_community_id: id.data,
       p_token_hash: hashCommunityInvitationToken(body.data.token),
+      p_user_id: previewUserId,
     });
     const preview = Array.isArray(rows) ? rows[0] : undefined;
     if (!preview) {
