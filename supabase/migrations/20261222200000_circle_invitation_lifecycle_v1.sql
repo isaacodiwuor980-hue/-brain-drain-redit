@@ -558,6 +558,20 @@ BEGIN
 
   SELECT * INTO v_acceptance
   FROM public.community_invitation_acceptances
+  WHERE invitation_id = v_invitation.id AND request_id = p_request_id;
+  IF FOUND AND v_acceptance.user_id <> p_user_id THEN
+    RAISE EXCEPTION 'Invitation acceptance idempotency key belongs to another account' USING ERRCODE = '23505';
+  END IF;
+  IF FOUND THEN
+    SELECT * INTO v_membership
+    FROM public.community_members
+    WHERE community_id = p_community_id AND user_id = p_user_id;
+    IF FOUND AND v_membership.membership_status = 'active' THEN RETURN 'active'; END IF;
+    RETURN 'already_accepted';
+  END IF;
+
+  SELECT * INTO v_acceptance
+  FROM public.community_invitation_acceptances
   WHERE invitation_id = v_invitation.id AND user_id = p_user_id;
   IF FOUND THEN
     SELECT * INTO v_membership
