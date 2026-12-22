@@ -1264,7 +1264,7 @@ router.post("/communities/:id/invitations", requireSharedCircles, requireCircleI
     if (body.data.targetUsername) {
       const target = await supabase.getOne<{ id: string; username: string }>("profiles", {
         select: "id,username",
-        filters: { username: \`eq.\${body.data.targetUsername.toLowerCase()}\` },
+        filters: { username: `eq.${body.data.targetUsername.toLowerCase()}` },
       });
       if (!target?.id) {
         res.status(404).json({ error: "Invitation recipient not found", code: "INVITE_TARGET_NOT_FOUND" });
