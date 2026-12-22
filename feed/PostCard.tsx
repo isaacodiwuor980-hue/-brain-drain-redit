@@ -243,7 +243,7 @@ export function PostCard({
 
   // Task 4a: "Share as post" = real repost on the user's own feed (visible to followers).
   const handleShareAsPost = async () => {
-    if (!UNSAFE_POST_SHARING_ENABLED) return;
+    if (!UNSAFE_POST_SHARING_ENABLED || !currentUserId || post.localOnly === true) return;
     triggerHaptic("medium");
     try {
       const repost: Post = {
@@ -277,7 +277,7 @@ export function PostCard({
 
   // Task 4b: "Share to" = send to a circle/community OR directly to a follower (DM).
   const handleShareToCircle = async (communityId: string, communityName: string) => {
-    if (!UNSAFE_POST_SHARING_ENABLED) return;
+    if (!UNSAFE_POST_SHARING_ENABLED || !currentUserId || post.localOnly === true) return;
     triggerHaptic("medium");
     try {
       const shared: Post = {
@@ -317,7 +317,7 @@ export function PostCard({
   };
 
   const handleShareToFollower = async () => {
-    if (!UNSAFE_POST_SHARING_ENABLED) return;
+    if (!UNSAFE_POST_SHARING_ENABLED || !currentUserId || post.localOnly === true) return;
     const recipient = shareToRecipient.trim();
     if (!recipient) {
       toast({
@@ -854,13 +854,13 @@ export function PostCard({
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="rounded-xl border-border/50">
                   <DropdownMenuItem
-                    disabled={!UNSAFE_POST_SHARING_ENABLED}
+                    disabled={!UNSAFE_POST_SHARING_ENABLED || post.localOnly === true}
                     onClick={() => void handleShareAsPost()}
                   >
                     <Share className="w-4 h-4 mr-2" /> Share as post
                   </DropdownMenuItem>
                   <DropdownMenuItem
-                    disabled={!UNSAFE_POST_SHARING_ENABLED}
+                    disabled={!UNSAFE_POST_SHARING_ENABLED || post.localOnly === true}
                     onClick={() => {
                       triggerHaptic("selection");
                       setIsShareToOpen(true);
