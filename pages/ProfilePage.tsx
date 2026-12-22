@@ -599,12 +599,14 @@ export function ProfilePage() {
           >
             Brains
           </TabsTrigger>
-          <TabsTrigger
-            value="posts"
-            className="h-full rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-extrabold data-[state=active]:border-b-[3px] data-[state=active]:border-primary px-5 text-[14px] sm:text-[15px] font-semibold text-muted-foreground hover:bg-muted/10 transition-all cursor-pointer"
-          >
-            Posts
-          </TabsTrigger>
+          {isCurrentUser && (
+            <TabsTrigger
+              value="posts"
+              className="h-full rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-extrabold data-[state=active]:border-b-[3px] data-[state=active]:border-primary px-5 text-[14px] sm:text-[15px] font-semibold text-muted-foreground hover:bg-muted/10 transition-all cursor-pointer"
+            >
+              Posts
+            </TabsTrigger>
+          )}
           <TabsTrigger
             value="activity"
             className="h-full rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-extrabold data-[state=active]:border-b-[3px] data-[state=active]:border-primary px-5 text-[14px] sm:text-[15px] font-semibold text-muted-foreground hover:bg-muted/10 transition-all cursor-pointer"
@@ -1037,7 +1039,8 @@ export function ProfilePage() {
           </div>
         </TabsContent>
 
-        <TabsContent value="posts" className="p-6 m-0 space-y-4">
+        {isCurrentUser && (
+          <TabsContent value="posts" className="p-6 m-0 space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div>
               <h3 className="text-lg font-semibold">Posts on this device</h3>
