@@ -424,6 +424,9 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
         if (!nextOpen) {
           setCircleMembers([]);
           setAdminRoster(null);
+          setBannedMembers([]);
+          setModerationEvents([]);
+          setModerationDirectoryError(null);
         }
       }}
     >
@@ -960,8 +963,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                         </span>
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        {rolePresentation(role).capability}. Stewards manage membership and transfer
-                        stewardship; curators can approve join requests and cannot change roles.
+                        {rolePresentation(role).capability}. Stewards and curators can manage member requests; moderators need the explicit server-side content-moderation capability. Stewardship and admin assignments remain separate.
                       </p>
                       {!isShared && (
                         <p className="text-[11px] text-muted-foreground/70">
@@ -1050,9 +1052,15 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                             />
                           </>
                         )}
+                        <Row
+                          label="Member moderation"
+                          hint="Remove, ban, unban and review the member-action audit"
+                          action="Open"
+                          onClick={() => setActiveTabState("members")}
+                        />
                         <UnavailableRow
-                          label="Moderation tools"
-                          reason="Removing posts or members needs server-enforced moderation operations, which are gate-frozen."
+                          label="Reported content queue"
+                          reason="Post/comment reports and Circle-scoped content decisions are not implemented yet."
                         />
                         <UnavailableRow
                           label="Activity log"
