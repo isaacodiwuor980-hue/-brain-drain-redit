@@ -1,0 +1,155 @@
+{
+  "project": "primary",
+  "project_ref": "reemwkxwtchqsjjmtjuh",
+  "captured_on": "2026-12-22",
+  "migrations": [
+    {
+      "version": "20261105081821",
+      "name": "01_security_and_rls_fixes"
+    },
+    {
+      "version": "20261105081844",
+      "name": "02_data_integrity_and_missing_objects"
+    },
+    {
+      "version": "20261105081903",
+      "name": "03_counters_notifications_search"
+    },
+    {
+      "version": "20261105081918",
+      "name": "04_performance_indexes"
+    },
+    {
+      "version": "20261105081946",
+      "name": "05_rpc_api_layer"
+    },
+    {
+      "version": "20261105082111",
+      "name": "06_diagnostics_retention_and_fixes"
+    },
+    {
+      "version": "20261105082128",
+      "name": "07_fix_diagnostics_fk_index_detection"
+    },
+    {
+      "version": "20261105082142",
+      "name": "08_remaining_fk_indexes"
+    },
+    {
+      "version": "20261125230547",
+      "name": "personality_tests_enable_rls"
+    },
+    {
+      "version": "20261125231050",
+      "name": "revoke_public_browser_truncate"
+    },
+    {
+      "version": "20261125231121",
+      "name": "user_follows_follower_write_policy"
+    },
+    {
+      "version": "20261125232116",
+      "name": "identity_map_storage"
+    },
+    {
+      "version": "20261125232907",
+      "name": "brain_detail_snapshot"
+    },
+    {
+      "version": "20261213121445",
+      "name": "revoke_legacy_security_definer_execute"
+    },
+    {
+      "version": "20261213121553",
+      "name": "move_policy_helpers_to_private_schema"
+    },
+    {
+      "version": "20261213121710",
+      "name": "move_pg_trgm_to_extensions"
+    },
+    {
+      "version": "20261213122237",
+      "name": "restrict_direct_content_table_access"
+    },
+    {
+      "version": "20261213122553",
+      "name": "disable_legacy_firebase_identity_provisioner"
+    },
+    {
+      "version": "20261213123459",
+      "name": "create_server_feature_flags_default_off"
+    },
+    {
+      "version": "20261213124411",
+      "name": "legacy_circle_membership_exit_v1"
+    },
+    {
+      "version": "20261213131903",
+      "name": "revoke_app_admins_browser_grants"
+    },
+    {
+      "version": "20261213133026",
+      "name": "optimize_auth_rls_initplans"
+    },
+    {
+      "version": "20261213133157",
+      "name": "index_missing_fk_columns"
+    },
+    {
+      "version": "20261215121903",
+      "name": "api_only_public_schema_access_reassertion"
+    },
+    {
+      "version": "20261215123049",
+      "name": "brain_snapshot_cas_and_collaboration_v1"
+    },
+    {
+      "version": "20261215123311",
+      "name": "shared_stories_and_private_media"
+    },
+    {
+      "version": "20261215123317",
+      "name": "story_media_cleanup_outbox"
+    },
+    {
+      "version": "20261215123322",
+      "name": "story_owner_delete_cleanup_outbox"
+    },
+    {
+      "version": "20261215123329",
+      "name": "fix_story_owner_delete_media_path_regex"
+    },
+    {
+      "version": "20261215123336",
+      "name": "story_upload_registry_and_cleanup_leases"
+    },
+    {
+      "version": "20261215123343",
+      "name": "atomic_story_publication_consumes_uploads"
+    },
+    {
+      "version": "20261215123349",
+      "name": "story_brain_visibility_atomicity"
+    },
+    {
+      "version": "20261215123356",
+      "name": "queue_unpublished_story_media_deletes"
+    },
+    {
+      "version": "20261215125136",
+      "name": "profile_media_bucket"
+    },
+    {
+      "version": "20261215132150",
+      "name": "account_discoverability_v1"
+    },
+    {
+      "version": "20261215132156",
+      "name": "profile_cover_media_column_v1"
+    },
+    {
+      "version": "20261215143459",
+      "name": "consolidate_primary_rls_policy_overlaps_v1"
+    }
+  ]
+}
