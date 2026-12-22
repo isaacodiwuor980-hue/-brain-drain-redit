@@ -374,3 +374,8 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [x] Added regression tests for follow/unfollow gate behavior, debouncing, API base URL resolution, minimum length, malformed responses, and search outages.
 - [x] Made the People tab reachable in Search, included discoverable people in the unified search count/results, surfaced People search failures separately from empty results, and wired the Follow action to the gated server mutation.
 - [ ] Exact-head validation of the new Arena work is still required. An earlier CI run (51005606838) was cancelled while additional commits were landing; rerun validation against the final branch head before accepting these changes.
+
+
+## CI validation marker — final Arena tree, 22 December 2026
+
+This temporary branch tracks the latest Arena tree, including PostgreSQL follow-counter concurrency coverage. Documentation-only marker for full-tree GitHub Actions validation; not intended for merge.
