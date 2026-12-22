@@ -20,6 +20,7 @@ const state = vi.hoisted(() => ({
   get: vi.fn(),
   rpc: vi.fn(),
   updateMatchingIds: vi.fn(),
+  handshakes: [] as Record<string, unknown>[],
 }));
 
 vi.mock("../lib/content-release-gates", () => ({
@@ -182,6 +183,7 @@ beforeEach(() => {
   state.configured = true;
   state.mappedUser = me;
 
+  state.handshakes = [];
   state.getOne.mockImplementation(async (table: string) => {
     if (table === "profiles") return callerRow;
     if (table === "personality_results") return callerPersonality;
@@ -190,6 +192,7 @@ beforeEach(() => {
   state.get.mockImplementation(async (table: string) => {
     if (table === "profiles") return candidateRows;
     if (table === "personality_results") return candidatePersonalities;
+    if (table === "mutual_handshakes") return state.handshakes;
     return [];
   });
   state.rpc.mockImplementation(async (fn: string) => {
@@ -227,6 +230,8 @@ describe("gate chain", () => {
     expect((await get("/api/matches/daily")).status).toBe(404);
     expect((await post("/api/matches/geo", { lat: -1.28, lng: 36.81 })).status).toBe(404);
     expect((await post("/api/matches/activity", { hour: 9 })).status).toBe(404);
+    expect((await post("/api/matches/handshake", { userId: candidateA })).status).toBe(404);
+    expect(state.rpc).not.toHaveBeenCalled();
   });
 
   it("returns 404 when the server feature flag is off", async () => {
@@ -234,6 +239,8 @@ describe("gate chain", () => {
     expect((await get("/api/matches/daily")).status).toBe(404);
     expect((await post("/api/matches/geo", { lat: -1.28, lng: 36.81 })).status).toBe(404);
     expect((await post("/api/matches/activity", { hour: 9 })).status).toBe(404);
+    expect((await post("/api/matches/handshake", { userId: candidateA })).status).toBe(404);
+    expect(state.rpc).not.toHaveBeenCalled();
   });
 
   it("requires authentication before any handler work", async () => {
@@ -424,5 +431,143 @@ describe("POST /matches/activity", () => {
   it("maps RPC failures to 502", async () => {
     state.rpc.mockRejectedValue(new (await import("../lib/supabase")).SupabaseError("boom", 500));
     expect((await post("/api/matches/activity", { hour: 9 })).status).toBe(502);
+  });
+});
+
+describe("GET /matches/daily — handshake state", () => {
+  it("attaches per-candidate handshake states to every ranked item", async () => {
+    state.handshakes = [
+      { user_low_id: me, user_high_id: candidateA, initiated_by: me, status: "pending" },
+      { user_low_id: candidateB, user_high_id: me, initiated_by: candidateB, status: "pending" },
+      { user_low_id: me, user_high_id: candidateC, initiated_by: candidateC, status: "confirmed" },
+    ];
+    const payload = await (await get("/api/matches/daily?limit=3")).json();
+    expect(payload.matches).toHaveLength(3);
+    const byUser = Object.fromEntries(
+      payload.matches.map((m: { userId: string; handshake: string }) => [m.userId, m.handshake]),
+    );
+    expect(byUser[candidateA]).toBe("pending_mine");
+    expect(byUser[candidateB]).toBe("pending_theirs");
+    expect(byUser[candidateC]).toBe("confirmed");
+    // The bidirectional pair filter must be visible on the read.
+    const handshakeRead = state.get.mock.calls.find((call) => call[0] === "mutual_handshakes");
+    expect(handshakeRead).toBeTruthy();
+    expect(handshakeRead![1].filters.or).toContain(`user_low_id.eq.${me}`);
+    expect(handshakeRead![1].filters.or).toContain(`user_high_id.eq.${me}`);
+    // Trust never serializes — handshake state only.
+    expect(JSON.stringify(payload)).not.toContain("trust_score");
+  });
+
+  it("serves none for every item when no handshake rows exist", async () => {
+    const payload = await (await get("/api/matches/daily")).json();
+    expect(payload.matches.length).toBeGreaterThan(0);
+    expect(payload.matches.every((m: { handshake: string }) => m.handshake === "none")).toBe(true);
+  });
+
+  it("degrades to none on a handshake read failure instead of failing the ranking", async () => {
+    state.get.mockImplementation(async (table: string) => {
+      if (table === "profiles") return candidateRows;
+      if (table === "personality_results") return candidatePersonalities;
+      if (table === "mutual_handshakes") {
+        throw new (await import("../lib/supabase")).SupabaseError("boom", 500);
+      }
+      return [];
+    });
+    const response = await get("/api/matches/daily");
+    expect(response.status).toBe(200);
+    const payload = await response.json();
+    expect(payload.matches.length).toBeGreaterThan(0);
+    expect(payload.matches.every((m: { handshake: string }) => m.handshake === "none")).toBe(true);
+  });
+});
+
+describe("POST /matches/handshake", () => {
+  it("rejects invalid bodies and self-handshakes with 400", async () => {
+    for (const body of [{ userId: 123 }, {}, { userId: "not-a-uuid" }, { userId: me }, { userId: me.toUpperCase(), extra: 1 }]) {
+      const response = await post("/api/matches/handshake", body);
+      expect(response.status, JSON.stringify(body)).toBe(400);
+      expect((await response.json()).code).toBe("INVALID_HANDSHAKE");
+    }
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it("returns 401 without an auth subject", async () => {
+    const response = await post("/api/matches/handshake", { userId: candidateA }, { "x-firebase-subject": "" });
+    expect(response.status).toBe(401);
+  });
+
+  it("returns 503 when Supabase is unconfigured", async () => {
+    state.configured = false;
+    const response = await post("/api/matches/handshake", { userId: candidateA });
+    expect(response.status).toBe(503);
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it("returns 409 when the caller has no profile row", async () => {
+    state.getOne.mockImplementation(async (_table: string, options: { filters?: Record<string, string> }) => {
+      if (options.filters?.id === `eq.${me}`) return null;
+      return { id: candidateA };
+    });
+    const response = await post("/api/matches/handshake", { userId: candidateA });
+    expect(response.status).toBe(409);
+    expect((await response.json()).code).toBe("PROFILE_REQUIRED");
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it("returns 404 when the counterparty has no profile row", async () => {
+    state.getOne.mockImplementation(async (_table: string, options: { filters?: Record<string, string> }) => {
+      if (options.filters?.id === `eq.${candidateA}`) return null;
+      return callerRow;
+    });
+    const response = await post("/api/matches/handshake", { userId: candidateA });
+    expect(response.status).toBe(404);
+    expect((await response.json()).code).toBe("MATCH_NOT_FOUND");
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it("returns 403 HANDSHAKE_BLOCKED when either side blocks the other", async () => {
+    state.rpc.mockResolvedValue("blocked");
+    const response = await post("/api/matches/handshake", { userId: candidateA });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({
+      error: "Handshake unavailable for this account",
+      code: "HANDSHAKE_BLOCKED",
+    });
+  });
+
+  it("maps initiated and already_pending to status:initiated", async () => {
+    for (const outcome of ["initiated", "already_pending"]) {
+      state.rpc.mockResolvedValue(outcome);
+      const response = await post("/api/matches/handshake", { userId: candidateA });
+      expect(response.status, outcome).toBe(200);
+      expect(await response.json()).toEqual({ status: "initiated", source: "supabase" });
+    }
+    expect(state.rpc).toHaveBeenCalledWith("mutual_handshake_v1", {
+      p_caller: me,
+      p_other: candidateA,
+    });
+  });
+
+  it("returns confirmed / already_confirmed without any trust value", async () => {
+    for (const outcome of ["confirmed", "already_confirmed"]) {
+      state.rpc.mockResolvedValue(outcome);
+      const response = await post("/api/matches/handshake", { userId: candidateA });
+      expect(response.status, outcome).toBe(200);
+      const payload = await response.json();
+      expect(payload.status).toBe(outcome);
+      expect(JSON.stringify(payload)).not.toContain("trust");
+    }
+  });
+
+  it("502s on an unknown RPC outcome", async () => {
+    state.rpc.mockResolvedValue("sideways");
+    const response = await post("/api/matches/handshake", { userId: candidateA });
+    expect(response.status).toBe(502);
+    expect((await response.json()).error).toBe("Handshake could not be recorded");
+  });
+
+  it("maps Supabase failures to 502", async () => {
+    state.rpc.mockRejectedValue(new (await import("../lib/supabase")).SupabaseError("boom", 500));
+    expect((await post("/api/matches/handshake", { userId: candidateA })).status).toBe(502);
   });
 });

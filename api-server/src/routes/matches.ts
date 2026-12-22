@@ -69,6 +69,16 @@ const SIGNAL_COLUMNS =
 
 const GeoSchema = z.object({ lat: z.number(), lng: z.number() }).strict();
 const ActivitySchema = z.object({ hour: z.number().int().min(0).max(23) }).strict();
+const HandshakeSchema = z.object({ userId: z.string().regex(UUID, "invalid user id") }).strict();
+
+/**
+ * Per-candidate handshake state on daily results. Four values, no trust
+ * numbers: "none" offers Confirm, "pending_mine" is the caller's request
+ * awaiting the other side, "pending_theirs" is a request the other side
+ * already sent (the click that confirms), "confirmed" is settled (+0.05
+ * trust on both sides, already applied — never serialized here).
+ */
+export type HandshakeState = "none" | "pending_mine" | "pending_theirs" | "confirmed";
 
 interface SignalRow {
   id: string;
@@ -259,8 +269,21 @@ router.get(
         return a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0;
       });
 
+      const top = matches.slice(0, limit);
+      // Fail-soft by design: handshake read trouble degrades rows to "none"
+      // (button still offers Confirm) instead of failing the ranking. The
+      // Cache-Control: no-store set by requireMutualMatchRelease keeps this
+      // per-user state out of intermediate caches.
+      const handshakes = await fetchHandshakeStates(
+        me,
+        top.map((match) => match.userId),
+        req.log,
+      );
       res.json({
-        matches: matches.slice(0, limit),
+        matches: top.map((match) => ({
+          ...match,
+          handshake: handshakes.get(match.userId) ?? "none",
+        })),
         source: "supabase",
         generatedAt: new Date().toISOString(),
       });
@@ -299,6 +322,57 @@ async function fetchOceans(ids: string[]): Promise<Map<string, OceanTraits | nul
     }
   }
   return oceans;
+}
+
+interface HandshakeRow {
+  user_low_id: string;
+  user_high_id: string;
+  initiated_by: string;
+  status: string;
+}
+
+/**
+ * Handshake state per candidate for the daily list — bidirectional pair
+ * filter (the normalized row may store the caller on either side).
+ * Fail-soft: any read failure logs and returns an empty map, so every row
+ * degrades to "none" rather than taking the whole ranking response down.
+ */
+async function fetchHandshakeStates(
+  callerId: string,
+  candidateIds: string[],
+  log?: { error?: (obj: unknown, msg: string) => void } | null,
+): Promise<Map<string, HandshakeState>> {
+  const states = new Map<string, HandshakeState>();
+  if (candidateIds.length === 0) return states;
+  const inPart = inFilter(candidateIds);
+  try {
+    const rows = await supabase.get<HandshakeRow>("mutual_handshakes", {
+      select: "user_low_id,user_high_id,initiated_by,status",
+      filters: {
+        or:
+          `(and(user_low_id.eq.${callerId},user_high_id${inPart}),` +
+          `and(user_high_id.eq.${callerId},user_low_id${inPart}))`,
+      },
+      limit: candidateIds.length,
+    });
+    for (const row of rows) {
+      const otherId = row.user_low_id === callerId ? row.user_high_id
+        : row.user_high_id === callerId ? row.user_low_id
+        : null;
+      if (!otherId) continue;
+      if (row.status === "confirmed") {
+        states.set(otherId, "confirmed");
+      } else {
+        states.set(otherId, row.initiated_by === callerId ? "pending_mine" : "pending_theirs");
+      }
+    }
+  } catch (error) {
+    log?.error?.(
+      { err: error instanceof Error ? error.message : String(error) },
+      "Handshake state read failed; serving none",
+    );
+  }
+  return states;
 }
 
 /**
@@ -388,6 +462,100 @@ router.post(
       if (error instanceof SupabaseError) {
         req.log?.error?.({ status: error.status }, "Mutual-match activity write failed");
         res.status(502).json({ error: "Activity could not be recorded" });
+        return;
+      }
+      throw error;
+    }
+  },
+);
+
+/**
+ * POST /matches/handshake — bilateral "Confirm Mutual Help" (Phase 3).
+ *
+ * Gate chain mirrors the rest of the module (404 shippable-config first,
+ * so a gate-off deployment stays entirely dark), then maps the request
+ * through mutual_handshake_v1:
+ *   initiated / already_pending -> 200 {status:"initiated"}   (other side must click)
+ *   confirmed                   -> 200 {status:"confirmed"}   (trust moved +0.05 both sides, cap 1.0)
+ *   already_confirmed           -> 200 {status:"already_confirmed"} (idempotent)
+ *   blocked (either direction)  -> 403 {code:"HANDSHAKE_BLOCKED"}
+ * trust_score itself is never serialized — the delta lives only in profiles.
+ */
+router.post(
+  "/matches/handshake",
+  requireMutualMatchRelease,
+  requireAuth,
+  requireMappedIdentity,
+  requireMutualMatchServerFeature,
+  async (req, res) => {
+    const parsed = HandshakeSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Invalid handshake request", code: "INVALID_HANDSHAKE" });
+      return;
+    }
+    if (!supabase.isConfigured()) {
+      res.status(503).json({ error: "Matching service unavailable" });
+      return;
+    }
+
+    const me = req.mappedUserId!;
+    const { userId: otherId } = parsed.data;
+    if (otherId.toLowerCase() === me) {
+      res.status(400).json({ error: "Cannot confirm mutual help with yourself", code: "INVALID_HANDSHAKE" });
+      return;
+    }
+
+    try {
+      // Both profiles must exist: the caller needs one to reach the mapped
+      // identity, and the counterparty check keeps the RPC's FK asserts from
+      // ever firing (profiles.id references auth.users).
+      const [callerProfile, otherProfile] = await Promise.all([
+        supabase.getOne<{ id: string }>("profiles", {
+          select: "id",
+          filters: { id: `eq.${me}` },
+        }),
+        supabase.getOne<{ id: string }>("profiles", {
+          select: "id",
+          filters: { id: `eq.${otherId}` },
+        }),
+      ]);
+      if (!callerProfile) {
+        res.status(409).json({
+          error: "Complete your profile before confirming mutual help",
+          code: "PROFILE_REQUIRED",
+        });
+        return;
+      }
+      if (!otherProfile) {
+        res.status(404).json({ error: "Match not found", code: "MATCH_NOT_FOUND" });
+        return;
+      }
+
+      const outcome = await supabase.rpc<unknown>("mutual_handshake_v1", {
+        p_caller: me,
+        p_other: otherId,
+      });
+      switch (outcome) {
+        case "blocked":
+          res.status(403).json({ error: "Handshake unavailable for this account", code: "HANDSHAKE_BLOCKED" });
+          return;
+        case "initiated":
+        case "already_pending":
+          res.json({ status: "initiated", source: "supabase" });
+          return;
+        case "confirmed":
+        case "already_confirmed":
+          res.json({ status: outcome, source: "supabase" });
+          return;
+        default:
+          req.log?.error?.({ result: outcome }, "Unexpected mutual-handshake RPC result");
+          res.status(502).json({ error: "Handshake could not be recorded" });
+          return;
+      }
+    } catch (error) {
+      if (error instanceof SupabaseError) {
+        req.log?.error?.({ status: error.status }, "Mutual-match handshake failed");
+        res.status(502).json({ error: "Handshake could not be recorded" });
         return;
       }
       throw error;

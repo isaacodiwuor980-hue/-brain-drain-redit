@@ -27,6 +27,7 @@ import { computeConfidence } from "@/lib/reasoning-view";
 import { ViewErrorBoundary } from "@/components/ui/view-error-boundary";
 
 import { DailyChallengesSection } from "@/feed/DailyChallengesSection";
+import { DailyTopMatches } from "@/feed/DailyTopMatches";
 import { LiveSessionBanner } from "@/feed/LiveSessionBanner";
 import {
   shouldShowColdStartBanner,
@@ -380,6 +381,10 @@ export function HomeFeed() {
       <div className="p-4 border-b border-border/40">
         <DailyChallengesSection />
       </div>
+
+      {/* Phase 3 mutual matching — renders nothing when gates are off or the
+          daily ranked list is empty (component owns its own section chrome). */}
+      <DailyTopMatches />
 
       <div className="p-4 border-b border-border/40">
         <div
