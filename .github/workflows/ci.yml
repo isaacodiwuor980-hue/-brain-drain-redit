@@ -455,3 +455,36 @@ jobs:
           docker logs brain-drain-smoke
           docker logs brain-drain-redis
           exit 1
+
+
+  postgres-follow-counts:
+    name: PostgreSQL 17 UUID Follow Counter Concurrency
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: mindspool_follow_counts_contract
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d mindspool_follow_counts_contract"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run UUID follow counter concurrency and authorization tests
+        env:
+          PG_TEST_URL: postgres://postgres:postgres@127.0.0.1:5432/mindspool_follow_counts_contract
+        run: npm run test:postgres:follow-counts

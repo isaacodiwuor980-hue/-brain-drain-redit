@@ -35,3 +35,14 @@ export function validateSlug(raw: unknown, maxLen = 120): string | null {
 
 /** Standard 400 response body for invalid params. */
 export const INVALID_ID_BODY = { error: "Invalid id" } as const;
+
+/** Escape SQL LIKE wildcards and PostgREST's star alias for literal matching. */
+export function escapePostgRESTLikePattern(value: string): string {
+  return value.replace(/[\\%_*]/g, (match) => "\\" + match);
+}
+
+/** Remove control characters and edge whitespace from equality operands. */
+export function cleanPostgRESTEqualityValue(value: string): string {
+  // eslint-disable-next-line no-control-regex
+  return value.replace(/[\u0000-\u001f\u007f]/g, "").trim();
+}

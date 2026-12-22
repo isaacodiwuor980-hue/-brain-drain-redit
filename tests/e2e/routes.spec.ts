@@ -14,6 +14,10 @@ const ROUTES = [
   "/library",
   "/topics",
   "/settings",
+  // Discover: the People tab is reachable from the Discover rail's
+  // "/search?tab=people" action and the Profile Follow action.
+  "/search",
+  "/search?tab=people",
 ] as const;
 
 test.describe("Production security headers", () => {

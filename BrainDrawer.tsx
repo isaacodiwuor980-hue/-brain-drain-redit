@@ -20,6 +20,7 @@ import { preparePortableBrainShare } from "@/lib/prepare-brain-share";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/auth/AuthContext";
 import { useBrainRepo } from "@/hooks/use-brain-repo";
+import { isOwnedLocalBrain } from "@/lib/local-search";
 import { BrainChatRuntime } from "./runtime/BrainChatRuntime";
 import { BranchManagerSidebar } from "./BranchManagerSidebar";
 import { NodeEditor } from "./NodeEditor";
@@ -1100,7 +1101,7 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
 
           {/* Connections tab — link brains, add source refs, view related by tags */}
           <TabsContent value="connections" className="flex-1 overflow-y-auto m-0 p-6 space-y-6">
-            <ConnectionsTab brain={brain} onUpdated={onUpdated} />
+            <ConnectionsTab brain={brain} onUpdated={onUpdated} ownerId={ownerId} />
           </TabsContent>
 
           <TabsContent value="vc" className="flex-1 overflow-y-auto m-0 p-6 space-y-6">
@@ -1410,7 +1411,7 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
  * Connections tab — explicit brain-to-brain links, source references, and
  * tag-based related brain suggestions. All manual (no auto-linking).
  */
-function ConnectionsTab({ brain, onUpdated }: { brain: Brain; onUpdated?: () => void }) {
+function ConnectionsTab({ brain, onUpdated, ownerId }: { brain: Brain; onUpdated?: () => void; ownerId: string | null }) {
   const { toast } = useToast();
   const [allBrains, setAllBrains] = useState<Brain[]>([]);
   const [linkTarget, setLinkTarget] = useState("");
@@ -1419,16 +1420,30 @@ function ConnectionsTab({ brain, onUpdated }: { brain: Brain; onUpdated?: () => 
   const [relatedByTags, setRelatedByTags] = useState<Brain[]>([]);
 
   useEffect(() => {
-    idb.getAll<Brain>("brains").then((all) => {
-      setAllBrains(all.filter((b) => b.id !== brain.id));
+    let active = true;
+    if (!ownerId) {
+      setAllBrains([]);
+      setRelatedByTags([]);
+      return () => { active = false; };
+    }
+    void idb.getAllStrict<Brain & { __cloudMetadataOnly?: boolean }>("brains").then((all) => {
+      if (active) setAllBrains(all.filter((candidate) => candidate.id !== brain.id && isOwnedLocalBrain(candidate, ownerId)));
+    }).catch(() => {
+      if (active) setAllBrains([]);
     });
-    // Related by tag intersection
     if (brain.tags && brain.tags.length > 0) {
       import("@/lib/related").then(({ getRelatedBrains }) => {
-        getRelatedBrains(brain.tags, brain.id).then(setRelatedByTags);
+        return getRelatedBrains(brain.tags ?? [], brain.id, 5, ownerId);
+      }).then((related) => {
+        if (active) setRelatedByTags(related);
+      }).catch(() => {
+        if (active) setRelatedByTags([]);
       });
+    } else {
+      setRelatedByTags([]);
     }
-  }, [brain.id, brain.tags]);
+    return () => { active = false; };
+  }, [brain.id, brain.tags, ownerId]);
 
   const handleLinkBrain = async () => {
     if (!linkTarget) return;

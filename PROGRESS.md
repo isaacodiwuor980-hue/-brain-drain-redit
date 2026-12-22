@@ -360,3 +360,94 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [x] Env + runbook: .env.example gains the two flags with sync/rollout comments; MUTUAL_MATCH_ENABLEMENT_RUNBOOK_2026-12-18.md documents the four-gate model, ordered apply + verification SQL, staged enablement, reverse-order rollback and the verified-here/owner-window split.
 - [x] Gates: npm run lint exit 0; npm test 362 files / 1912 tests passed; npm run security:audit 0 vulnerabilities; npm run build passed. npm run test:e2e attempted — still blocked locally (Playwright browser binaries absent, download CDN not allowlisted); CI e2e job (dist/server.cjs + 3 engines) is the authority.
 - [ ] Owner window: apply the three migrations on staging then primary (runbook §2–3), real signed-JWT two-account acceptance, then the staged enablement (runbook §4–5). All four gates stay closed until then.
+
+## Circle administration platform — execution started (2026-12-21)
+
+- [x] Record the complete implementation sequence, architecture invariants, requirement-to-system map, security model and definition of done in `docs/CIRCLE_ADMIN_PLATFORM_EXECUTION_PLAN.md`.
+- [x] Keep `arena/10f21561-brain-drain-redit` as the implementation source of truth; extend the existing Circle page/admin workspace/hooks/API/migrations rather than building a replacement.
+- [x] Add `supabase/migrations/20261221140000_circle_settings_rpc_v1.sql` for the existing `PATCH /api/communities/:id/settings` RPC. The migration adds the missing `communities.updated_at` prerequisite, validates the existing curated two-tag taxonomy, serializes settings writes and rechecks active-steward authorization in the database.
+- [x] Add `api-server/src/routes/circle-settings.migration.test.ts` using disposable PGlite to test the migration's intended allow/deny cases and function grants.
+- [ ] Execute the new PGlite migration test and full CI on the exact Arena head. GitHub returned no push workflow run for the new commits; source has not been locally executed in this session.
+- [ ] Complete the separate four-tier admin role schema, capability RPCs, verified badge eligibility, API integration and UI wiring.
+- [ ] Complete Circle-scoped moderation/reporting, enforcement, alerts, scheduled posts, audit and insights.
+- [ ] Complete settings/media/rules, Guides/Units/files/pins, in-Circle search, topic chat, welcome/vetting, badges, marketplace and event registration.
+- [ ] Run full regression, two-account security, staging migration/backup/restore and release acceptance. All shared Circle gates remain default-off; no connected database migration, feature activation or deployment has been performed.
+
+
+## 21 December 2026 — connected schema and CI follow-up
+
+- [x] Updated Circle governance PR #141 exact-head CI passed on `f4776dbea979699fce27d15668ecf14bb58abe4a`: push run `50816912445` and pull-request run `50816923771`; both completed successfully, including the six-job pull-request workflow.
+- [x] Updated Arena README and schema reconciliation documents. Latest Arena documentation/catalog head is `e782443e7a4891a854b66cc5a0abb69d88f4de54`; its push workflow `50823804692` is pending.
+- [x] Read-only verbose catalog comparison found Project A has 52 public tables and Project B has 73; 25 tables are only in B, 4 only in A, and 15 shared tables have column/type/default/check/comment differences. Detailed inventory and migration-safe sequence are in `docs/SCHEMA_RECONCILIATION_2026-12-21.md`.
+- [x] Record material incompatible contracts: `habits.completion_log` is JSONB in A and text[] in B; `skills.reviewer_id` is UUID in A and text in B; `user_follows` uses different ID types and column names; `community_members` role models and `posts`/`reactions` visibility/target contracts differ.
+- [ ] Complete catalog-level comparison of all RPCs, function definitions/owners/search_path/execute grants, RLS policies, triggers, indexes, enums/domains, and Storage policies. Table metadata alone is not complete schema acceptance.
+- [x] Synchronize PR #141 with current Arena head using two-parent merge commit `ad5a009460fb1a86bc8e970324dfe05cdd796f92`; GitHub now reports it clean/mergeable and 0 commits behind Arena. Exact-head CI run `50824024708` is in progress; PR remains draft pending connected-service acceptance.
+- [ ] Resolve PR #121's stale integration base: GitHub reports it dirty/non-mergeable, with 3 commits ahead and 70 behind Arena, across 118 changed files. Do not force-merge or force-update its branch; port/rebase only after conflict-aware source review and exact-head CI.
+- [x] Compare PR #121's 118 changed paths with the 74 Arena commits since its base: 17 paths overlap, including Circle admin, post rendering/composer, AppShell, profile/settings and feature-smoke files. It requires deliberate conflict-aware porting; do not overwrite current Arena implementations.
+- [ ] Keep PR #141 draft until primary/staging schema reconciliation, Auth security, primary-derived database/Auth/Storage restore, and signed-JWT two-account acceptance are complete.
+
+
+## 21 December 2026 — RPC and policy contract comparison
+
+- [x] Compare focused Circle/TSRG/Stories/weighted-vote RPC signatures across both connected projects: 13 matching-name functions in Project A and 22 in Project B; 2 Project-A-only functions, 11 Project-B-only functions, and 3 shared signatures with body-hash differences. Two shared functions also have differing configured search paths.
+- [x] Verify the proposed Circle Owner/admin governance RPCs are absent from both connected projects; the source migration remains unapplied. Project B alone has `approve_community_member_v1`, SECURITY DEFINER with service_role execute and an `auth`-inclusive search path; Project A has no matching RPC.
+- [x] Compare focused RLS policies on communities, community_members, posts, comments, stories, story_views, reactions and profiles: Project A has 14 and Project B has 8. Project B's `users can join communities` policy checks only the authenticated user's own ID and does not check Circle privacy or eligibility; keep direct browser grants closed.
+- [x] Record function, RLS, Storage and live Circle RPC findings in `docs/SCHEMA_RECONCILIATION_2026-12-21.md`. No connected database or Storage policy was modified.
+- [ ] Finish full RPC/function-body/ACL and policy-expression inventory across all public objects; the focused subset is not a complete catalog diff.
+- [ ] Complete the verified Top Poster qualification pipeline and Circle moderation/report queues, scheduled publication, media/files, events, activity history and the other unimplemented Facebook Groups parity surfaces.
+- [ ] Exact-head CI for the Circle governance idempotency edge-case fixes is running on PR branch head `40308f46c6416a520f80735d5ed9609486bb70df` (push `50824656110`, pull request `50824641175`). Do not treat prior green runs as validation of this newer head.
+
+
+## 22 December 2026 — Follow counter consistency and validation
+
+- [x] Port the UUID-native follow counter synchronization migration from the reviewed PR #121 source into the active Arena branch as `supabase/migrations/20261217090000_user_follows_count_sync_v1.sql`. It backfills profile counters, maintains both endpoints after follow-edge insert/delete, serializes per-profile recounts with deterministic advisory-lock ordering, and revokes direct browser execution of its SECURITY DEFINER trigger function.
+- [x] Port its PGlite migration regression suite as `lib/user-follow-count-sync.migration.test.ts`, covering backfill, follow/unfollow idempotency, missing profile rows, function ACLs, feature-flag preservation, replay safety and deterministic locking.
+- [ ] Exact-head CI for the new Arena commits `5e19e8ca709843718c4cd07115d2efd90f0f2417` and `7ed2c15081f8cf5626504b31ccb7dd1006f4cf45` is queued as run `51005606838`; do not mark this port validated until the run completes successfully.
+- [ ] This migration is repository work only. Do not apply it to either connected Supabase project until the primary/staging schema mismatch is reconciled; the primary's observed follow table contract is not yet proven compatible with the UUID-native `public.user_follows` dependency.
+- [x] Latest Arena CI before this port passed on `6c2421f96f657294fe0425b7869da70e006d7c55`; latest Circle governance PR #141 exact-head CI passed on `447beb2c943ed3d7caaf86d0c5c0d6dd66ea6f0d` for lint/typecheck/tests/audit/build, browser E2E, PostgreSQL TSRG and vote concurrency, encrypted backup/restore, and Docker runtime smoke.
+
+
+## 22 December 2026 — People discovery and follow safety
+
+- [x] Ported the follow/unfollow gate correction: positive follows remain disabled when the Following feature gate is closed, but unfollow (relationship erasure) remains available through the server-authoritative endpoint.
+- [x] Added a cancellable 300 ms debounce and explicit 3-character minimum to People search; requests use the configured API base URL, disable retries, validate response shape, and surface outages as errors instead of false empty results.
+- [x] Added regression tests for follow/unfollow gate behavior, debouncing, API base URL resolution, minimum length, malformed responses, and search outages.
+- [x] Made the People tab reachable in Search, included discoverable people in the unified search count/results, surfaced People search failures separately from empty results, and wired the Follow action to the gated server mutation.
+- [ ] Exact-head validation of the new Arena work is still required. An earlier CI run (51005606838) was cancelled while additional commits were landing; rerun validation against the final branch head before accepting these changes.
+
+
+## 22 December 2026 — PR #121 reconciliation into the Arena line
+
+- [x] Reconciled the stale PR #121 branch (`arena/a54b5754-brain-drain-redit`, 3 commits ahead / 154 behind) onto the CI-green Arena head `68419f0` with a two-parent merge commit. Resolved all 34 conflicts by taking the Arena implementation as the base (`git read-tree` to the Arena tree) rather than replaying stale files; the earlier line's superseded copies (invented Discover rail, old shared-access copy, pre-debounce people search) are intentionally discarded.
+- [x] Ported the remaining PR #121 follower-discovery improvements that the Arena line still lacked on top of that base:
+  - `pages/SearchPage.tsx`: `?tab=people|brains|circles|posts|skills` deep-link support (`routeTab`/`tabDraft`/`activeSearchTab`/`selectTab`) so the Discover rail's "Find people" and the Profile follow action land on the People tab.
+  - `pages/ProfilePage.tsx`: real `followerCount`/`followingCount` from the synced profile (guests get an honest note instead of a fabricated 0), and the Follow / Following / Followers actions route to reachable `/search?tab=people` instead of the dead-end "needs a backend user system" toast.
+  - `api-server/src/routes/discover.follow-safety.http.test.ts`: wildcard-escaping pin, `PEOPLE_SEARCH_UNAVAILABLE` 503 pin, short/oversized query 400 pin and a projection pin proving no personal fields leak from people search.
+  - `pages/search-people-tab.test.tsx`: `/search?tab=people` deep-link case; restored `pages/profile-follower-counts.test.ts`.
+- [x] Gates on the reconciled tree: `npx vitest run --config vitest.config.ts` **390 files / 1970 tests passed**; `npx eslint .` 0 errors (1 pre-existing BrainDrawer `set-state-in-effect` warning); `npx tsc -p tsconfig.json --noEmit` clean; `npm run build` green. No release gate, shared surface, DB flag or connected Supabase project was changed; no migration was applied.
+- [ ] Remaining external gates are unchanged: apply the pending migrations (incl. `20261217090000_user_follows_count_sync_v1.sql`) only after primary/staging schema reconciliation and backup/restore, real signed-JWT two-account acceptance, and connected staging/primary verification.
+
+
+## 22 December 2026 — people discovery entry points (continuation after PR #121 reconciliation)
+
+- [x] Gave the Discover rail a real "Find people" entry: the new `Find people` card in `layout/DiscoverRail.tsx` links to `/search?tab=people` and states that following stays paused until its release gates open. Pinned in `layout/discover-rail.render.test.tsx` (new case asserting the `/search?tab=people` navigation).
+- [x] Made `/search?tab=people` useful before typing: with no query the People deep link now renders a "Find people" prompt explaining the 3-character minimum and the paused follow gates, instead of only "Recent Searches". Pinned in `pages/search-people-tab.test.tsx`.
+- [x] Restored `/search` and `/search?tab=people` to the Playwright core-route list in `tests/e2e/routes.spec.ts` (the route renders a heading in its empty state). Not executed locally — needs the live Playwright stack.
+- [x] Gates on this continuation: `npx vitest run --config vitest.config.ts` **390 files / 1972 tests passed**; `npx eslint .` 0 errors (1 pre-existing BrainDrawer warning); `npx tsc -p tsconfig.json --noEmit` clean; `npm run build` green. No gate, shared surface, DB flag or connected Supabase project changed.
+
+
+## 22 December 2026 — fix the localOnly typecheck break on the Arena base
+
+- [x] Fixed the typecheck failure introduced by the Arena base commits `e0c18a7`/`85b7e8a`: `feed/PostCard.tsx` guarded share handlers and menu items with `post.localOnly === true`, but the `Post` type never declared `localOnly`, so `npm run typecheck` (and the PR #143 CI Typecheck job, and the base's own push run `51014322626`) failed with TS2339.
+- [x] Added `localOnly?: boolean` to `Post` (`lib/types.ts`) and stamped it honestly: `useSocial.addPost` writes a new draft as `localOnly: true` (so the PostCard share guards actually block device-only records) and clears it to `false` only after `createPostApi` confirms publication. A failed send keeps the marker. Pinned in `hooks/use-social-post-owner.test.tsx` (2 new cases; existing exact-payload pins updated to include `localOnly: true`).
+- [x] Merged the updated Arena head (`85b7e8a`) into `arena/a54b5754-brain-drain-redit`; PR #143 remains the open PR against `arena/10f21561-brain-drain-redit`.
+- [x] Gates: `npx vitest run --config vitest.config.ts` **393 files / 1990 tests passed**; `npx eslint .` 0 errors (1 pre-existing BrainDrawer warning); `npx tsc -p tsconfig.json --noEmit` clean; `npm run build` green. No release gate, shared surface, DB flag or connected Supabase project changed.
+
+
+## 22 December 2026 (continued) — base advance, localOnly merge, broken base proposal SQL
+
+- [x] Merged two further Arena-base advances into `arena/a54b5754-brain-drain-redit` (`85b7e8a` → `7dda55f` → `79713d0`).
+- [x] Base `7e2ca30` independently added `Post.localOnly?: boolean`; resolved the one-line conflict in `lib/types.ts` keeping a single combined doc comment. My `useSocial.addPost` stamping (`localOnly: true` on draft write, cleared to `false` only after `createPostApi` confirms) and its pins remain intact.
+- [x] Base `e0c18a7`/`85b7e8a`/`7e2ca30` typecheck break: my PR #143 commit `0a4778d` already restored it; the base has now caught up.
+- [x] Base commit `fb7346a` ("security: revoke inherited PUBLIC function execution defaults") introduced an invalid delimiter `DO $` (single dollar) in `supabase/proposals/0033_supabase_admin_default_acl_hardening.sql`, breaking `lib/supabase-default-acl.migration.test.ts` (`syntax error at or near "$"`) on the base's own CI. Fixed to `DO $$` in the merged branch; test now 2/2 pass. (Proposal file only — never applied to any connected project.)
+- [x] Gates on the merged head: full vitest 394 files / 1992 tests (1990 pass, 2 pre-existing skips), eslint 0 errors, tsc clean, build green. No release gate, shared surface, DB flag or connected Supabase project changed.

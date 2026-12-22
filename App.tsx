@@ -44,6 +44,7 @@ const OnboardingFlow = lazy(() => import("@/components/onboarding/OnboardingFlow
 const MessagesPage = lazy(() => import("@/pages/MessagesPage").then(module => ({ default: module.MessagesPage })));
 const NotificationsPage = lazy(() => import("@/pages/NotificationsPage").then(module => ({ default: module.NotificationsPage })));
 const CommunityPage = lazy(() => import("@/pages/CommunityPage").then(module => ({ default: module.CommunityPage })));
+const CirclePage = lazy(() => import("@/pages/CirclePage"));
 const SavedPage = lazy(() => import("@/pages/SavedPage").then(module => ({ default: module.SavedPage })));
 // ShareBrainModal is lazy on purpose: unlike the other modals it now renders
 // the reasoning tree (the receiver gets a rich preview before forking), which
@@ -313,6 +314,7 @@ function Router() {
               <OnboardingFlow />
             </Route>
             <Route path="/community" component={CommunityPage} />
+            <Route path="/circles/:id" component={CirclePage} />
             <Route path="/saved" component={SavedPage} />
             <Route path="/messages" component={MessagesPage} />
             <Route path="/notifications" component={NotificationsPage} />

@@ -78,6 +78,7 @@ function render() {
 }
 
 function asRole(role: Community["role"]) {
+  state.shared = false;
   state.communities = [{ ...community, role }];
 }
 
@@ -96,6 +97,14 @@ describe("Circle admin", () => {
     ]) {
       expect(html, `missing tab ${tab}`).toContain(tab);
     }
+  });
+
+  it("shows the separate administration workspace for a shared Circle steward", () => {
+    asRole("steward");
+    state.shared = true;
+    const html = render();
+    expect(html).toContain("Administration");
+    expect(html).toContain("Administration");
   });
 
   it("describes membership in plain language instead of an unexplained icon", () => {

@@ -17,7 +17,13 @@ import {
   joinSharedCommunity, leaveSharedCommunity, listSharedCommunities, listSharedCommunityMembers,
   updateSharedCommunitySettings,
   setSharedCommunityRole, transferSharedCommunityStewardship, updateSharedCommunityCharter,
-  type SharedCircleMember,
+  listSharedCommunityAdmins, bootstrapSharedCommunityOwner, assignSharedCommunityAdmin,
+  revokeSharedCommunityAdmin, transferSharedCommunityOwner,
+  declineSharedCommunityMember, removeSharedCommunityMember, banSharedCommunityMember, unbanSharedCommunityMember,
+  listSharedCommunityBans, listSharedCommunityModerationAudit,
+  type SharedCircleAdminRoster, type SharedCircleAdminInput, type SharedCircleMember,
+  type CircleModerationReason, type CircleBanDurationDays,
+  type SharedCircleBan, type SharedCircleModerationEvent,
 } from "@/lib/api/communities";
 
 const STORE = "communities";
@@ -45,6 +51,32 @@ export function useCommunities() {
     if (!sharedMode) throw new Error("Circle member directory is temporarily unavailable.");
     return listSharedCommunityMembers(communityId, await authToken());
   }, [sharedMode, authToken]);
+
+  const fetchAdmins = useCallback(async (communityId: string): Promise<SharedCircleAdminRoster> => {
+    if (!sharedMode) throw new Error("Circle administration is temporarily unavailable.");
+    return listSharedCommunityAdmins(communityId, await authToken());
+  }, [sharedMode, authToken]);
+
+  const bootstrapOwner = useCallback(async (communityId: string): Promise<void> => {
+    if (!sharedMode) throw new Error("Circle administration is temporarily unavailable.");
+    await bootstrapSharedCommunityOwner(communityId, await authToken());
+  }, [sharedMode, authToken]);
+
+  const assignAdmin = useCallback(async (communityId: string, input: SharedCircleAdminInput): Promise<void> => {
+    if (!sharedMode) throw new Error("Circle administration is temporarily unavailable.");
+    await assignSharedCommunityAdmin(communityId, input, await authToken());
+  }, [sharedMode, authToken]);
+
+  const revokeAdmin = useCallback(async (communityId: string, memberUsername: string): Promise<void> => {
+    if (!sharedMode) throw new Error("Circle administration is temporarily unavailable.");
+    await revokeSharedCommunityAdmin(communityId, memberUsername, await authToken());
+  }, [sharedMode, authToken]);
+
+  const transferOwner = useCallback(async (communityId: string, memberUsername: string): Promise<void> => {
+    if (!sharedMode) throw new Error("Circle administration is temporarily unavailable.");
+    await transferSharedCommunityOwner(communityId, memberUsername, await authToken());
+  }, [sharedMode, authToken]);
+
 
   async function loadLocal(): Promise<Community[]> {
     if (!ownerId) return [];
@@ -153,6 +185,66 @@ export function useCommunities() {
     if (!memberUsername) return Promise.reject(new Error("Choose a pending member before approving the request."));
     return approveMember({ communityId, memberId: memberUsername });
   };
+
+  const fetchBans = useCallback(async (communityId: string): Promise<SharedCircleBan[]> => {
+    if (!sharedMode) throw new Error("Circle moderation is temporarily unavailable.");
+    return listSharedCommunityBans(communityId, await authToken());
+  }, [sharedMode, authToken]);
+
+  const fetchModerationAudit = useCallback(async (communityId: string): Promise<SharedCircleModerationEvent[]> => {
+    if (!sharedMode) throw new Error("Circle moderation history is temporarily unavailable.");
+    return listSharedCommunityModerationAudit(communityId, await authToken());
+  }, [sharedMode, authToken]);
+
+  const { mutateAsync: declineMemberMutation } = useMutation<void, Error, { communityId: string; username: string }>({
+    mutationFn: async ({ communityId, username }) => {
+      if (!sharedMode) throw new Error("Circle membership moderation is temporarily unavailable.");
+      await declineSharedCommunityMember(communityId, username, await authToken());
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
+  });
+  const declineMemberRequest = (communityId: string, username?: string) => {
+    if (!username) return Promise.reject(new Error("Choose a pending member before declining the request."));
+    return declineMemberMutation({ communityId, username });
+  };
+
+  const { mutateAsync: removeMemberMutation } = useMutation<void, Error, {
+    communityId: string; username: string; reasonCode: CircleModerationReason;
+  }>({
+    mutationFn: async ({ communityId, username, reasonCode }) => {
+      if (!sharedMode) throw new Error("Circle member moderation is temporarily unavailable.");
+      await removeSharedCommunityMember(communityId, username, reasonCode, await authToken());
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
+  });
+  const removeMember = (communityId: string, username: string, reasonCode: CircleModerationReason = "other") =>
+    removeMemberMutation({ communityId, username, reasonCode });
+
+  const { mutateAsync: banMemberMutation } = useMutation<void, Error, {
+    communityId: string; username: string; reasonCode: CircleModerationReason; durationDays: CircleBanDurationDays;
+  }>({
+    mutationFn: async ({ communityId, username, reasonCode, durationDays }) => {
+      if (!sharedMode) throw new Error("Circle member moderation is temporarily unavailable.");
+      await banSharedCommunityMember(communityId, username, reasonCode, durationDays, await authToken());
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
+  });
+  const banMember = (
+    communityId: string,
+    username: string,
+    reasonCode: CircleModerationReason = "other",
+    durationDays: CircleBanDurationDays = 7,
+  ) => banMemberMutation({ communityId, username, reasonCode, durationDays });
+
+  const { mutateAsync: unbanMemberMutation } = useMutation<void, Error, { communityId: string; username: string }>({
+    mutationFn: async ({ communityId, username }) => {
+      if (!sharedMode) throw new Error("Circle member moderation is temporarily unavailable.");
+      await unbanSharedCommunityMember(communityId, username, await authToken());
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey }),
+  });
+  const unbanMember = (communityId: string, username: string) =>
+    unbanMemberMutation({ communityId, username });
 
   const { mutateAsync: changeMemberRole, isPending: isSettingRole } = useMutation<void, Error, {
     communityId: string; memberId: string; role: "curator" | "contributor" | "observer";
@@ -311,6 +403,17 @@ export function useCommunities() {
     isLoading,
     error,
     fetchMembers,
+    fetchAdmins,
+    fetchBans,
+    fetchModerationAudit,
+    declineMemberRequest,
+    removeMember,
+    banMember,
+    unbanMember,
+    bootstrapOwner,
+    assignAdmin,
+    revokeAdmin,
+    transferOwner,
     isShared: sharedMode,
     addCommunity,
     joinCommunity,

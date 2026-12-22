@@ -164,7 +164,9 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
       if (!ownerId) throw new Error("Sign in or continue as a guest before creating a local post.");
       // A draft must be bound to the session that is active at its creation.
       // It is kept out of shared feed caches until the server confirms publication.
-      const ownedPost = { ...post, localOwnerId: ownerId };
+      // A draft starts device-only: mark it so no sharing handler can forward
+      // it before the server confirms publication (see PostCard guards).
+      const ownedPost = { ...post, localOwnerId: ownerId, localOnly: true };
       await idb.putStrict("posts", ownedPost);
       void trackEvent("post_created", {
         postId: post.id,
@@ -234,10 +236,31 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
         return;
       }
       try {
-        await createPostApi(
+        const saved = await createPostApi(
           toCreatePostInput(post),
           active!.token,
         );
+        if (!saved?.post || saved.post.id !== post.id) {
+          holdPostForReview(session.uid);
+          toast({
+            title: "Post not published",
+            description: "The server did not confirm this post. It remains device-only until reviewed.",
+            variant: "destructive",
+          });
+          return;
+        }
+        // Preserve edits/reactions made while the request was in flight. Only
+        // clear the device-only marker on the latest record owned by this user.
+        try {
+          const latest = await idb.get<Post>("posts", post.id);
+          if (latest?.localOwnerId === ownerId) {
+            await idb.putStrict("posts", { ...latest, localOnly: false });
+          }
+        } catch {
+          // The server response is authoritative; a failed local marker update
+          // is a safe false-negative because the record remains non-shareable.
+          console.warn("[feed] Could not update the local publication marker.");
+        }
       } catch {
         // Keep the local copy for review; save status may be unknown.
         holdPostForReview(session.uid);

@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useRef, useState, ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, ReactNode } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
 import { UserProfile } from "@/lib/types";
 import { AppUser, isGuestUser } from "@/lib/user-data";
 import { idb } from "@/lib/db";
@@ -109,6 +110,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     catch { return true; }
   });
   const { toast } = useToast();
+  const queryClient = useContext(QueryClientContext);
+  const purgeQueryCache = useCallback(() => {
+    try {
+      queryClient?.clear();
+    } catch {
+      // Cache teardown must never block authentication transitions.
+    }
+  }, [queryClient]);
 
   const finishOnboarding = () => {
     try { localStorage.setItem(ONBOARDED_KEY, "1"); } catch { /* storage is optional */ }
@@ -137,6 +146,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const applySession = async (session: SupabaseAuthSession | null) => {
       if (!mounted) return;
       const generation = ++authGenerationRef.current;
+      const previousUserId = currentUserIdRef.current;
+      const nextUserId = session?.user.id ?? null;
+      if (previousUserId !== nextUserId) purgeQueryCache();
       if (!session) {
         currentUserIdRef.current = null;
         setShowSignup(false);
@@ -171,14 +183,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setProfile(remoteProfile);
           return;
         }
-        clearPendingSignup();
         try {
           const response = await api.request<{ profile: UserProfile }>("/api/me/profile", {
             method: "PATCH",
             headers: { Authorization: `Bearer ${session.access_token}` },
-            json: buildSignupProfilePatch(pending, remoteProfile.personalDetails),
+            json: buildSignupProfilePatch(pending, remoteProfile.personalDetails, {
+              fillMissingOnly: true,
+              existingDisplayName: remoteProfile.displayName,
+            }),
             timeoutMs: 10_000,
           });
+          // Keep the local draft until the server confirms the write. A failed
+          // request must be retryable on the next sign-in without overwriting
+          // profile values the user may have edited in the meantime.
+          clearPendingSignup();
           if (!mounted || authGenerationRef.current !== generation) return;
           setProfile(response.profile);
         } catch (pendingError) {
@@ -187,7 +205,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setProfile(remoteProfile);
           toast({
             title: "Some details were not saved",
-            description: "Add your birthday and contact details in Edit profile.",
+            description: "Your birthday and contact details will be added the next time you sign in, or you can add them in Edit profile.",
             variant: "destructive",
           });
         }
@@ -252,7 +270,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       authGenerationRef.current += 1;
       unsubscribe();
     };
-  }, [toast]);
+  }, [toast, purgeQueryCache]);
 
   const signIn = async () => {
     if (!supabaseAuth.isConfigured()) {
@@ -386,6 +404,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     guestSessionActiveRef.current = false;
     try { localStorage.removeItem(GUEST_STORAGE_KEY); } catch { /* best-effort */ }
     if (user && isGuestUser(user)) {
+      currentUserIdRef.current = null;
+      purgeQueryCache();
       setUser(null);
       setProfile(null);
       setLoading(false);
@@ -393,6 +413,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     try {
       await supabaseAuth.signOut();
+      currentUserIdRef.current = null;
+      purgeQueryCache();
       setUser(null);
       setProfile(null);
       setPasswordRecoveryRequired(false);

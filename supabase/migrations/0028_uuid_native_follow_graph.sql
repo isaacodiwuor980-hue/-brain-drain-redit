@@ -1,6 +1,6 @@
 -- UUID-native follow graph for the Supabase application backend.
--- Firebase subjects are never stored as graph endpoints. The API resolves a
--- verified Firebase token through user_identity_map before invoking the RPC.
+-- Verified Supabase Auth user UUIDs are the canonical graph endpoints; the API
+-- validates the Supabase JWT and passes the authenticated UUID to this RPC.
 -- Existing device-only/legacy follows are not imported without proven owners.
 
 CREATE TABLE IF NOT EXISTS public.user_follows (

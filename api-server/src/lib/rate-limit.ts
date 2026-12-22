@@ -39,6 +39,25 @@ export function hasConfiguredRateLimitStore(): boolean {
   return sharedRateLimitStore !== null || Boolean(config.redis.url);
 }
 
+let warnedMissingRateLimitStore = false;
+
+/**
+ * Production without a shared limiter fails closed. Announce the missing
+ * dependency once at startup so operators do not discover it only as 503s.
+ * This is warn-only and never changes limiter behaviour.
+ */
+export function warnIfRateLimitStoreMissing(): boolean {
+  if (!config.isProduction || hasConfiguredRateLimitStore()) return false;
+  if (warnedMissingRateLimitStore) return true;
+  warnedMissingRateLimitStore = true;
+  console.warn(
+    "[rate-limit] REDIS_URL is not set and no shared rate-limit store was configured. " +
+      "Production /api/* requests will fail closed with 503 until a shared store is configured; " +
+      "/api/ready reports checks.redis=fail.",
+  );
+  return true;
+}
+
 export interface RedisLike {
   incr(key: string): Promise<number>;
   expire(key: string, seconds: number): Promise<number>;

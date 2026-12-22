@@ -280,6 +280,9 @@ export interface BrainData {
 
 export type PostType = "post" | "question" | "answer" | "note";
 
+/** Author-selected reading surface for a note (see lib/note-backgrounds.ts). */
+export type NoteBackground = "default" | "parchment" | "sage" | "dusk";
+
 /**
  * Task 1 (Part 2): Note attachments — inline-visible content in a feed card.
  * Photo (data URL), text, or HTML snippet. Rendered as a RECTANGULAR card
@@ -306,6 +309,13 @@ export interface Post {
   id: string;
   /** Device-local owner; legacy unowned drafts remain stored but hidden. */
   localOwnerId?: string;
+  /**
+   * True only while publication is explicitly device-only or unconfirmed.
+   * Set when a draft is written locally and cleared only after the server
+   * confirms publication; device-only records must never be forwarded to
+   * another account (see `UNSAFE_POST_SHARING_ENABLED` guards in PostCard).
+   */
+  localOnly?: boolean;
   userId: string;
   topicId: string;
   title?: string; // Add title for Reddit-style posts
@@ -346,6 +356,12 @@ export interface Post {
 
   /** Task 1 (Part 2): inline-visible attachments for "note" posts. */
   noteAttachments?: NoteAttachment[];
+
+  /**
+   * Note-only: the readable background the author chose for this note.
+   * Absent on legacy notes, which render with the default surface.
+   */
+  noteBackground?: NoteBackground;
 
   // ── Brain Question Integration (Phase 2) ────────────────────────
 
@@ -477,7 +493,15 @@ export interface Topic {
   category?: string;
 }
 
-export type MissionCategory = "Financial" | "Health" | "Learning" | "Business" | "Creativity" | "Discipline" | "Relationships" | "Other";
+export type MissionCategory =
+  | "Financial"
+  | "Health"
+  | "Learning"
+  | "Business"
+  | "Creativity"
+  | "Discipline"
+  | "Relationships"
+  | "Other";
 
 /** Attachment slot on a mission — either a brain or an external link. */
 export interface MissionAttachment {
@@ -582,7 +606,16 @@ export interface XPEvent {
   id: string;
   /** Device-local owner; legacy unowned events are withheld from accounts. */
   localOwnerId?: string;
-  type: "mission_created" | "milestone_completed" | "mission_completed" | "brain_created" | "check_in" | "post_created" | "comment" | "brain_shared" | "vote_bonus";
+  type:
+    | "mission_created"
+    | "milestone_completed"
+    | "mission_completed"
+    | "brain_created"
+    | "check_in"
+    | "post_created"
+    | "comment"
+    | "brain_shared"
+    | "vote_bonus";
   xpGained: number;
   description: string;
   createdAt: number;
@@ -738,7 +771,18 @@ export interface UserProfile {
   followerCount: number;
   followingCount: number;
   pinnedDetails?: string;
-  category?: "Blogger" | "Political Figure" | "Creator" | "Artist" | "Business" | "Developer" | "Student" | "Researcher" | "Public Figure" | "Personal" | "Other";
+  category?:
+    | "Blogger"
+    | "Political Figure"
+    | "Creator"
+    | "Artist"
+    | "Business"
+    | "Developer"
+    | "Student"
+    | "Researcher"
+    | "Public Figure"
+    | "Personal"
+    | "Other";
   personalDetails?: {
     location?: string;
     birthday?: string;
@@ -883,7 +927,7 @@ export interface LibraryBook {
   title: string;
   story: string;
   imageUrl?: string;
-  status: 'Draft' | 'Under Review' | 'Published';
+  status: "Draft" | "Under Review" | "Published";
   createdAt: number;
 }
 
@@ -1079,7 +1123,13 @@ export interface ImpactNode {
   toUserId?: string;
   type: "contributor" | "idea" | "decision" | "project" | "beneficiary";
   description: string;
-  evidenceType: "user_confirmation" | "project_record" | "deployment_record" | "community_confirmation" | "verified_artifact" | "system_activity";
+  evidenceType:
+    | "user_confirmation"
+    | "project_record"
+    | "deployment_record"
+    | "community_confirmation"
+    | "verified_artifact"
+    | "system_activity";
   evidenceId?: string;
   createdAt: number;
 }
@@ -1146,10 +1196,10 @@ export type VerificationTier = "anonymous" | "identity" | "credential";
 /** Supported human-proof checks. Each is independent; any one is sufficient. */
 export type IdentityProofType =
   | "device-attestation" // WebAuthn / Play Integrity / App Attest
-  | "phone-otp"          // SMS OTP (weakest, but lowest friction)
-  | "email-otp"          // Email OTP
-  | "webauthn-passkey"   // Strongest device-bound proof
-  | "persona-check";     // Liveness + government-ID via third party
+  | "phone-otp" // SMS OTP (weakest, but lowest friction)
+  | "email-otp" // Email OTP
+  | "webauthn-passkey" // Strongest device-bound proof
+  | "persona-check"; // Liveness + government-ID via third party
 
 /** A credential attached to a `credential`-tier verification. */
 export interface CredentialField {
@@ -1220,11 +1270,7 @@ export interface VerificationRecord {
 }
 
 /** Visible badge shown next to a contributor's name. Derived from tier. */
-export type VerificationBadgeKind =
-  | "anonymous"
-  | "identity-verified"
-  | "expert"
-  | "issue-curator"; // reserved for Phase 4 dispute curators
+export type VerificationBadgeKind = "anonymous" | "identity-verified" | "expert" | "issue-curator"; // reserved for Phase 4 dispute curators
 
 export interface VerificationBadge {
   kind: VerificationBadgeKind;
@@ -1274,10 +1320,7 @@ export type SkillTier = "beginner" | "professional" | "expert";
  *                   Tracked in Phase 3 (DrinkLog).
  */
 export type SkillValidationSource =
-  | "self-claimed"
-  | "peer-verified"
-  | "credential-linked"
-  | "outcome-proven";
+  "self-claimed" | "peer-verified" | "credential-linked" | "outcome-proven";
 
 export interface SkillValidation {
   source: SkillValidationSource;
@@ -1311,10 +1354,7 @@ export interface SkillValidation {
  *                       available to the next generation.
  */
 export type LegacyStatus =
-  | "alive"
-  | "deceased-unverified"
-  | "deceased-verified"
-  | "legacy-unlocked";
+  "alive" | "deceased-unverified" | "deceased-verified" | "legacy-unlocked";
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Part 2 — Skill Store + Habits
@@ -1512,12 +1552,7 @@ export interface DrainEntry {
  * `cc0`          — public domain. Anyone, including AI labs, can drink freely.
  * `apprentice-only` — drinkable only by users on an active apprenticeship path (Phase 3).
  */
-export type DrainLicense =
-  | "proprietary"
-  | "cc-by-nc"
-  | "cc-by-sa"
-  | "cc0"
-  | "apprentice-only";
+export type DrainLicense = "proprietary" | "cc-by-nc" | "cc-by-sa" | "cc0" | "apprentice-only";
 
 /**
  * A brain's will — what happens to the drained brain when the expert dies.
@@ -1636,12 +1671,7 @@ export interface BrainTimeline {
  * tamper-evident.
  */
 export type ProvenanceRecordKind =
-  | "drain-entry"
-  | "post"
-  | "comment"
-  | "brain-node"
-  | "brain-will"
-  | "verification-record";
+  "drain-entry" | "post" | "comment" | "brain-node" | "brain-will" | "verification-record";
 
 /**
  * One link in the provenance chain. Stored in `provenance_chain`. Each
@@ -1965,9 +1995,9 @@ export interface ModerationAction {
 }
 
 export type ModerationActionType =
-  | "filed"           // a dispute was filed
-  | "answered"        // the answerer responded
-  | "upheld"          // a moderator upheld the dispute
-  | "rejected"        // a moderator rejected the dispute
-  | "withdrawn"       // the filer withdrew
+  | "filed" // a dispute was filed
+  | "answered" // the answerer responded
+  | "upheld" // a moderator upheld the dispute
+  | "rejected" // a moderator rejected the dispute
+  | "withdrawn" // the filer withdrew
   | "correction-applied"; // the upheld correction was applied to the post
