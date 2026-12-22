@@ -4,6 +4,7 @@ import { z } from "zod";
 import { config } from "../lib/config";
 import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { SupabaseError, supabase } from "../lib/supabase";
+import { parseSupabaseErrorBody } from "../lib/http-errors";
 import { requireAuth } from "../middleware/auth";
 import { requireMappedIdentity } from "../middleware/identity-map";
 
@@ -173,13 +174,7 @@ async function mapConversationPayloads(rows: ConversationSummaryRow[], viewerId:
 }
 
 function databaseErrorCode(error: unknown): string {
-  if (!(error instanceof SupabaseError) || typeof error.body !== "string") return "";
-  try {
-    const body = JSON.parse(error.body) as { code?: unknown };
-    return typeof body.code === "string" ? body.code : "";
-  } catch {
-    return "";
-  }
+  return parseSupabaseErrorBody(error).code;
 }
 
 // Return only conversations where the mapped user is a verified participant.

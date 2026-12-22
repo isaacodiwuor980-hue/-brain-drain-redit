@@ -11,7 +11,8 @@ import { Router, type IRouter, type Request, type Response, type NextFunction } 
 import { z } from "zod";
 import { config } from "../lib/config";
 import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
-import { supabase, SupabaseError } from "../lib/supabase";
+import { supabase } from "../lib/supabase";
+import { parseSupabaseErrorBody } from "../lib/http-errors";
 import { requireAuth } from "../middleware/auth";
 import { requireMappedIdentity } from "../middleware/identity-map";
 import { requireRecentAuthentication } from "../middleware/recent-auth";
@@ -53,13 +54,7 @@ function featureGate(req: Request, res: Response, next: NextFunction): void {
 }
 
 function parseDatabaseError(error: unknown): { code: string } {
-  if (!(error instanceof SupabaseError) || typeof error.body !== "string") return { code: "" };
-  try {
-    const parsed = JSON.parse(error.body) as Record<string, unknown>;
-    return { code: typeof parsed.code === "string" ? parsed.code : "" };
-  } catch {
-    return { code: "" };
-  }
+  return { code: parseSupabaseErrorBody(error).code };
 }
 
 function fail(res: Response, error: unknown, fallback: string): void {

@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { z } from "zod";
-import { SupabaseError, supabase } from "../lib/supabase";
+import { supabase } from "../lib/supabase";
+import { parseSupabaseErrorBody } from "../lib/http-errors";
 import { config } from "../lib/config";
 import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { optionalAuth, requireAuth } from "../middleware/auth";
@@ -124,13 +125,7 @@ interface CircleAdminAssignmentRow {
 }
 
 function databaseErrorCode(error: unknown): string {
-  if (!(error instanceof SupabaseError) || typeof error.body !== "string") return "";
-  try {
-    const body = JSON.parse(error.body) as { code?: unknown };
-    return typeof body.code === "string" ? body.code : "";
-  } catch {
-    return "";
-  }
+  return parseSupabaseErrorBody(error).code;
 }
 
 function requireSharedCircles(_req: Request, res: Response, next: NextFunction) {
