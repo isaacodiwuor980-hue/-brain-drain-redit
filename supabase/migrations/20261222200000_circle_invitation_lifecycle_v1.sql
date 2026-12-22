@@ -222,6 +222,17 @@ BEGIN
       AND membership.user_id = p_actor_id
       AND membership.membership_status = 'active'
       AND membership.role = 'steward'
+  ) AND NOT EXISTS (
+    SELECT 1
+    FROM public.community_admin_assignments AS assignment
+    JOIN public.community_members AS membership
+      ON membership.community_id = assignment.community_id
+     AND membership.user_id = assignment.user_id
+     AND membership.membership_status = 'active'
+    WHERE assignment.community_id = p_community_id
+      AND assignment.user_id = p_actor_id
+      AND assignment.admin_role IN ('owner', 'co_owner')
+      AND assignment.revoked_at IS NULL
   ) THEN
     RETURN false;
   END IF;
