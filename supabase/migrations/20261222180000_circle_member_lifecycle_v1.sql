@@ -181,6 +181,7 @@ BEGIN
   IF p_community_id IS NULL OR p_community_id !~ '^[A-Za-z0-9_-]{1,120}$'
      OR p_actor_id IS NULL OR p_member_id IS NULL OR p_request_id IS NULL
      OR p_actor_id = p_member_id
+     OR p_reason_code IS NULL
      OR p_reason_code NOT IN ('spam','harassment','safety','off_topic','repeated_disruption','other') THEN
     RAISE EXCEPTION 'Invalid Circle member removal request' USING ERRCODE = '22023';
   END IF;
@@ -264,6 +265,7 @@ BEGIN
   IF p_community_id IS NULL OR p_community_id !~ '^[A-Za-z0-9_-]{1,120}$'
      OR p_actor_id IS NULL OR p_member_id IS NULL OR p_request_id IS NULL
      OR p_actor_id = p_member_id
+     OR p_reason_code IS NULL
      OR p_reason_code NOT IN ('spam','harassment','safety','off_topic','repeated_disruption','other')
      OR (p_expires_at IS NOT NULL AND (p_expires_at <= now() OR p_expires_at > now() + interval '365 days')) THEN
     RAISE EXCEPTION 'Invalid Circle member ban request' USING ERRCODE = '22023';
