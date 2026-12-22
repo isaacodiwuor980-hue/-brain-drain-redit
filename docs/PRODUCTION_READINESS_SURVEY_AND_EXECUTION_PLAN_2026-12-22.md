@@ -309,3 +309,16 @@ This is a meaningful difference. In particular, staging's `community_members` IN
 ### Evidence boundary
 
 No Circle migration, policy, RPC, feature flag or connected project was changed in this pass. The current migration ledger and policy difference mean a source-only feature implementation cannot yet be called deployed or safe for activation. The Circle parity workstream remains open.
+
+
+## 11. Supabase plan and Auth control feasibility (2026-12-22)
+
+The connected Supabase organization currently reports the **Free** plan. The current Auth advisor still reports leaked-password protection disabled on primary. The available connected Supabase actions expose project listing, database inspection/migration and project operations, but do not expose an Auth password-security settings update.
+
+Therefore:
+- This control cannot be marked fixed through repository changes or the current connector.
+- Do not upgrade the organization or create another paid project under the zero-budget constraint.
+- Keep the warning explicitly visible in release evidence. A client-side password-strength check is not equivalent to checking compromised-password lists and must not be represented as equivalent.
+- The owner must either accept the documented residual risk for a constrained pilot, or independently enable the control if/when the plan supports it. Full public production release should not claim this control is enabled while the advisor reports it disabled.
+
+No plan change, paid resource creation or Auth configuration mutation was performed.
