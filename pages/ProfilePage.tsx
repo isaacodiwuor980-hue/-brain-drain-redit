@@ -132,12 +132,10 @@ export function ProfilePage() {
       actionName === "Following List" ||
       actionName === "Followers List"
     ) {
-      toast({
-        title: actionName,
-        description:
-          "This feature needs a backend user system to follow real users. For now, explore the Community page to connect.",
-      });
-      setLocation("/community");
+      // People discovery is a real surface now (Discover -> People). Follow
+      // writes stay gated by the Following release flags, and the destination
+      // explains its own state instead of promising an unavailable follow.
+      setLocation("/search?tab=people");
       return;
     }
     if (actionName === "Invite Others") {
@@ -357,10 +355,20 @@ export function ProfilePage() {
             </div>
           )}
 
-          <p className="text-xs text-muted-foreground pt-1" role="status">
-            Follower and following counts are unavailable until the server profile directory is
-            enabled.
-          </p>
+          {/* Counts come from profiles.follower_count / following_count, kept in
+              sync with the UUID-native follow graph by the user_follows trigger. A
+              guest profile has no server counts, so say so rather than showing 0. */}
+          {isGuestUser(user) ? (
+            <p className="text-xs text-muted-foreground pt-1" role="status">
+              Follower and following counts are only available for a signed-in account.
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground pt-1" role="status">
+              {currentProfile.followerCount === 1 ? "1 follower" : `${currentProfile.followerCount} followers`}
+              {" · "}
+              {currentProfile.followingCount === 1 ? "1 following" : `${currentProfile.followingCount} following`}
+            </p>
+          )}
           <div className="flex flex-wrap gap-2 pt-1 items-center">
             {isCurrentUser ? (
               <>

@@ -374,3 +374,15 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [x] Added regression tests for follow/unfollow gate behavior, debouncing, API base URL resolution, minimum length, malformed responses, and search outages.
 - [x] Made the People tab reachable in Search, included discoverable people in the unified search count/results, surfaced People search failures separately from empty results, and wired the Follow action to the gated server mutation.
 - [ ] Exact-head validation of the new Arena work is still required. An earlier CI run (51005606838) was cancelled while additional commits were landing; rerun validation against the final branch head before accepting these changes.
+
+
+## 22 December 2026 — PR #121 reconciliation into the Arena line
+
+- [x] Reconciled the stale PR #121 branch (`arena/a54b5754-brain-drain-redit`, 3 commits ahead / 154 behind) onto the CI-green Arena head `68419f0` with a two-parent merge commit. Resolved all 34 conflicts by taking the Arena implementation as the base (`git read-tree` to the Arena tree) rather than replaying stale files; the earlier line's superseded copies (invented Discover rail, old shared-access copy, pre-debounce people search) are intentionally discarded.
+- [x] Ported the remaining PR #121 follower-discovery improvements that the Arena line still lacked on top of that base:
+  - `pages/SearchPage.tsx`: `?tab=people|brains|circles|posts|skills` deep-link support (`routeTab`/`tabDraft`/`activeSearchTab`/`selectTab`) so the Discover rail's "Find people" and the Profile follow action land on the People tab.
+  - `pages/ProfilePage.tsx`: real `followerCount`/`followingCount` from the synced profile (guests get an honest note instead of a fabricated 0), and the Follow / Following / Followers actions route to reachable `/search?tab=people` instead of the dead-end "needs a backend user system" toast.
+  - `api-server/src/routes/discover.follow-safety.http.test.ts`: wildcard-escaping pin, `PEOPLE_SEARCH_UNAVAILABLE` 503 pin, short/oversized query 400 pin and a projection pin proving no personal fields leak from people search.
+  - `pages/search-people-tab.test.tsx`: `/search?tab=people` deep-link case; restored `pages/profile-follower-counts.test.ts`.
+- [x] Gates on the reconciled tree: `npx vitest run --config vitest.config.ts` **390 files / 1970 tests passed**; `npx eslint .` 0 errors (1 pre-existing BrainDrawer `set-state-in-effect` warning); `npx tsc -p tsconfig.json --noEmit` clean; `npm run build` green. No release gate, shared surface, DB flag or connected Supabase project was changed; no migration was applied.
+- [ ] Remaining external gates are unchanged: apply the pending migrations (incl. `20261217090000_user_follows_count_sync_v1.sql`) only after primary/staging schema reconciliation and backup/restore, real signed-JWT two-account acceptance, and connected staging/primary verification.

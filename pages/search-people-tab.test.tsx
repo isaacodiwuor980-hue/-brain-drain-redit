@@ -140,4 +140,14 @@ describe("Search page People discovery", () => {
     await act(async () => { followButton?.click(); });
     expect(mutate).toHaveBeenCalledWith(person.id, expect.any(Object));
   });
+
+  it("opens the People tab from a /search?tab=people deep link", async () => {
+    window.history.replaceState({}, "", "/search?tab=people&q=discoverable");
+    await act(async () => { root.render(<SearchPage />); });
+    await act(async () => { await Promise.resolve(); });
+
+    const selected = document.querySelector('[role="tab"][aria-selected="true"], [role="tab"][data-state="active"]');
+    expect(selected?.textContent).toContain("People");
+    expect(document.body.textContent).toContain("Discoverable User");
+  });
 });

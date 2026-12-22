@@ -29,6 +29,16 @@ export function SearchPage() {
     try { return new URLSearchParams(search).get("q") ?? ""; }
     catch { return ""; }
   }, [search]);
+  // `?tab=people` opens the People tab on arrival (Discover rail "Find people").
+  // Unknown values fall back to the default All tab.
+  const routeTab = useMemo(() => {
+    try {
+      const value = new URLSearchParams(search).get("tab");
+      return value === "people" || value === "brains" || value === "circles" || value === "posts" || value === "skills"
+        ? value
+        : null;
+    } catch { return null; }
+  }, [search]);
   // Draft values are scoped to the current URL. Navigation to a new query
   // becomes authoritative without a synchronous state update in an effect.
   const [queryDraft, setQueryDraft] = useState<{ search: string; value: string } | null>(null);
@@ -45,7 +55,14 @@ export function SearchPage() {
     }
     return [];
   });
-  const [activeTab, setActiveTab] = useState("all");
+  const [activeTab, setActiveTab] = useState(routeTab ?? "all");
+  // A navigation that changes `?tab=` becomes authoritative for the tab.
+  const [tabDraft, setTabDraft] = useState<{ tab: string | null; value: string } | null>(null);
+  const activeSearchTab = tabDraft?.tab === routeTab ? tabDraft.value : (routeTab ?? activeTab);
+  const selectTab = (value: string) => {
+    setTabDraft({ tab: routeTab, value });
+    setActiveTab(value);
+  };
   const inputRef = useRef<HTMLInputElement>(null);
   const [, setLocation] = useLocation();
   const { toast } = useToast();
@@ -276,7 +293,7 @@ export function SearchPage() {
           </ScrollArea>
         </div>
       ) : (
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="mt-2">
+        <Tabs value={activeSearchTab} onValueChange={selectTab} className="mt-2">
           <TabsList aria-label="Search result type" className="w-full justify-start border-b border-border/40 rounded-none bg-transparent h-12 p-0 overflow-x-auto flex-nowrap scrollbar-none">
             <TabsTrigger value="all" className="rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold data-[state=active]:border-b-[3px] data-[state=active]:border-primary h-full px-5 text-sm text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
               All ({totalResults})
@@ -317,7 +334,7 @@ export function SearchPage() {
                         <BrainCircuit className="w-3.5 h-3.5 text-primary" /> Brains ({matchingBrains.length})
                       </h3>
                       {matchingBrains.length > 3 && (
-                        <Button variant="link" size="sm" onClick={() => setActiveTab("brains")} className="text-xs text-primary p-0 h-auto">
+                        <Button variant="link" size="sm" onClick={() => selectTab("brains")} className="text-xs text-primary p-0 h-auto">
                           View all
                         </Button>
                       )}
@@ -381,7 +398,7 @@ export function SearchPage() {
                       <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
                         <Users className="w-3.5 h-3.5 text-primary" /> Circles ({matchingCircles.length})
                       </h3>
-                      <Button variant="link" size="sm" onClick={() => setActiveTab("circles")} className="text-xs text-primary p-0 h-auto">
+                      <Button variant="link" size="sm" onClick={() => selectTab("circles")} className="text-xs text-primary p-0 h-auto">
                         View all
                       </Button>
                     </div>
@@ -408,7 +425,7 @@ export function SearchPage() {
                         <MessageSquare className="w-3.5 h-3.5 text-primary" /> Posts ({matchingPosts.length})
                       </h3>
                       {matchingPosts.length > 3 && (
-                        <Button variant="link" size="sm" onClick={() => setActiveTab("posts")} className="text-xs text-primary p-0 h-auto">
+                        <Button variant="link" size="sm" onClick={() => selectTab("posts")} className="text-xs text-primary p-0 h-auto">
                           View all
                         </Button>
                       )}
