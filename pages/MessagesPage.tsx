@@ -12,7 +12,15 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Conversation, Message } from "@/lib/types";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/auth/AuthContext";
-import { exceedsMessageContentLimit, isOwnMessage, localParticipantIds, otherParticipantId, participantInitials, selfSenderId, MAX_MESSAGE_CONTENT_LENGTH } from "@/lib/message-identity";
+import {
+  exceedsMessageContentLimit,
+  isOwnMessage,
+  localParticipantIds,
+  otherParticipantId,
+  participantInitials,
+  selfSenderId,
+  MAX_MESSAGE_CONTENT_LENGTH,
+} from "@/lib/message-identity";
 
 // ── Brain-attachment markup ─────────────────────────────────────
 // Messages can embed a brain reference using the compact markup
@@ -58,7 +66,7 @@ function renderMessageContent(content: string, onOpenBrain?: (brainId: string) =
         </button>
       );
     }
-    return <span key={i}>{p.text}</span>;
+    return <span key={partKey}>{p.text}</span>;
   });
 }
 
