@@ -715,7 +715,10 @@ export async function listSharedCommunityEvents(
       !Array.isArray(response.events) || response.events.length > 50) {
     throw new Error("Invalid Circle event list response.");
   }
-  response.events.forEach(assertCircleEvent);
+  response.events.forEach((event) => {
+    assertCircleEvent(event);
+    if (event.communityId !== communityId) throw new Error("Circle event belongs to a different Circle.");
+  });
   return response.events;
 }
 
