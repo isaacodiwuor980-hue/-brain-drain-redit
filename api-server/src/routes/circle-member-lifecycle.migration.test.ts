@@ -69,6 +69,9 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await db.exec(`
+    INSERT INTO auth.users(id) VALUES
+      ('${steward}'),('${moderator}'),('${pending}'),('${member}'),('${outsider}')
+    ON CONFLICT (id) DO NOTHING;
     TRUNCATE TABLE public.community_member_moderation_audit,
       public.community_member_bans,
       public.community_admin_audit,
