@@ -509,58 +509,6 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
               <>
                 {activeTab === "info" && (
                   <div className="space-y-5">
-                    {canModerateMembers && isShared && (
-                      <>
-                        <section className="rounded-[16px] border p-4 space-y-3">
-                          <div className="flex items-center justify-between gap-3">
-                            <h4 className="text-sm font-semibold">Active bans</h4>
-                            <Badge variant="secondary">{bannedMembers.length}</Badge>
-                          </div>
-                          {bannedMembers.length === 0 ? (
-                            <p className="text-xs text-muted-foreground">No active bans in this Circle.</p>
-                          ) : (
-                            <ul className="divide-y">
-                              {bannedMembers.map((item) => (
-                                <li key={item.username} className="flex items-center justify-between gap-3 py-2">
-                                  <div className="min-w-0">
-                                    <p className="truncate text-sm font-medium">{item.displayName} <span className="text-xs font-normal text-muted-foreground">@{item.username}</span></p>
-                                    <p className="text-xs text-muted-foreground">
-                                      {item.reasonCode.replaceAll("_", " ")} · {item.expiresAt === null ? "Permanent" : `Expires ${new Date(item.expiresAt).toLocaleDateString()}`}
-                                    </p>
-                                  </div>
-                                  <Button size="sm" variant="outline" onClick={() => void unbanCircleMember(item.username)}>Unban</Button>
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                        </section>
-                        <section className="rounded-[16px] border p-4 space-y-3">
-                          <h4 className="text-sm font-semibold">Recent moderation activity</h4>
-                          {moderationEvents.length === 0 ? (
-                            <p className="text-xs text-muted-foreground">No moderation actions recorded yet.</p>
-                          ) : (
-                            <ul className="divide-y">
-                              {moderationEvents.map((event) => (
-                                <li key={event.id} className="py-2">
-                                  <p className="text-sm">
-                                    <span className="font-medium">@{event.actorUsername}</span>{" "}
-                                    {event.action.replaceAll("_", " ")}{" "}
-                                    <span className="font-medium">@{event.targetUsername}</span>
-                                  </p>
-                                  <p className="text-xs text-muted-foreground">
-                                    {event.reasonCode ? event.reasonCode.replaceAll("_", " ") : "No reason code"} · {new Date(event.createdAt).toLocaleString()}
-                                  </p>
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                        </section>
-                      </>
-                    )}
-                    {moderationDirectoryError && (
-                      <p role="alert" className="text-xs text-destructive">{moderationDirectoryError}</p>
-                    )}
-
                     <div className="rounded-[16px] border p-4 space-y-1">
                       <div className="flex items-center gap-2">
                         <Badge variant={community?.privacy === "public" ? "secondary" : "outline"}>
@@ -949,6 +897,58 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                           : "Member names can't be listed on this device. Shared Circles are disabled in this build."
                       }
                     />
+
+                    {canModerateMembers && isShared && (
+                      <>
+                        <section className="rounded-[16px] border p-4 space-y-3">
+                          <div className="flex items-center justify-between gap-3">
+                            <h4 className="text-sm font-semibold">Active bans</h4>
+                            <Badge variant="secondary">{bannedMembers.length}</Badge>
+                          </div>
+                          {bannedMembers.length === 0 ? (
+                            <p className="text-xs text-muted-foreground">No active bans in this Circle.</p>
+                          ) : (
+                            <ul className="divide-y">
+                              {bannedMembers.map((item) => (
+                                <li key={item.username} className="flex items-center justify-between gap-3 py-2">
+                                  <div className="min-w-0">
+                                    <p className="truncate text-sm font-medium">{item.displayName} <span className="text-xs font-normal text-muted-foreground">@{item.username}</span></p>
+                                    <p className="text-xs text-muted-foreground">
+                                      {item.reasonCode.replaceAll("_", " ")} · {item.expiresAt === null ? "Permanent" : `Expires ${new Date(item.expiresAt).toLocaleDateString()}`}
+                                    </p>
+                                  </div>
+                                  <Button size="sm" variant="outline" onClick={() => void unbanCircleMember(item.username)}>Unban</Button>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </section>
+                        <section className="rounded-[16px] border p-4 space-y-3">
+                          <h4 className="text-sm font-semibold">Recent moderation activity</h4>
+                          {moderationEvents.length === 0 ? (
+                            <p className="text-xs text-muted-foreground">No moderation actions recorded yet.</p>
+                          ) : (
+                            <ul className="divide-y">
+                              {moderationEvents.map((event) => (
+                                <li key={event.id} className="py-2">
+                                  <p className="text-sm">
+                                    <span className="font-medium">@{event.actorUsername}</span>{" "}
+                                    {event.action.replaceAll("_", " ")}{" "}
+                                    <span className="font-medium">@{event.targetUsername}</span>
+                                  </p>
+                                  <p className="text-xs text-muted-foreground">
+                                    {event.reasonCode ? event.reasonCode.replaceAll("_", " ") : "No reason code"} · {new Date(event.createdAt).toLocaleString()}
+                                  </p>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </section>
+                      </>
+                    )}
+                    {moderationDirectoryError && (
+                      <p role="alert" className="text-xs text-destructive">{moderationDirectoryError}</p>
+                    )}
 
                     <div className="rounded-[16px] border p-4 space-y-1">
                       <div className="flex items-center justify-between">
