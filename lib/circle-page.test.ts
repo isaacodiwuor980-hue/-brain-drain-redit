@@ -29,12 +29,14 @@ describe("Circle page tabs", () => {
   it("keeps the reference order and ends with the honest gap", () => {
     expect(CIRCLE_PAGE_TABS.map((tab) => tab.id)).toEqual([
       "discussion",
+      "events",
       "people",
       "about",
       "files",
     ]);
     expect(CIRCLE_PAGE_TABS.map((tab) => tab.label)).toEqual([
       "Discussion",
+      "Events",
       "People",
       "About",
       "Files",
@@ -47,7 +49,6 @@ describe("Circle page tabs", () => {
     expect(gap.reason).toContain("no file store");
     expect(CIRCLE_PAGE_UNAVAILABLE.map((item) => item.label)).toEqual([
       "Files",
-      "Events",
       "Photos",
       "Activity log",
     ]);
