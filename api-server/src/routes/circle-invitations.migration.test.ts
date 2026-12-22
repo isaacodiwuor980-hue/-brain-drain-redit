@@ -175,6 +175,7 @@ describe("Circle invitation lifecycle migration", () => {
     const replay = await createInvitation({ uses: 3 });
     expect(replay.rows[0].invitation_id).toBe(created.rows[0].invitation_id);
     await expect(createInvitation({ uses: 2 })).rejects.toMatchObject({ code: "23505" });
+    await expect(createInvitation({ uses: 3, expiresInDays: 8 })).rejects.toMatchObject({ code: "23505" });
     await expect(createInvitation({ target: member, uses: 2, requestId: request(2), tokenHash: hash(2) }))
       .rejects.toMatchObject({ code: "22023" });
   });
