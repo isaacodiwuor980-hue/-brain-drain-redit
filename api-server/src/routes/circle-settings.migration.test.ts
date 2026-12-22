@@ -43,11 +43,12 @@ beforeAll(async () => {
       ('circle-a','00000000-0000-4000-8000-000000000003','contributor','pending');
   `);
   await db.exec(await readFile("supabase/migrations/20261221140000_circle_settings_rpc_v1.sql", "utf8"));
+  await db.exec(await readFile("supabase/migrations/20261221150000_circle_admin_governance_v1.sql", "utf8"));
 }, 30_000);
 
 beforeEach(async () => {
   await db.exec(`
-    TRUNCATE TABLE public.community_members, public.communities CASCADE;
+    TRUNCATE TABLE public.community_admin_audit, public.community_admin_assignments, public.community_admin_qualifications, public.community_members, public.communities CASCADE;
     INSERT INTO public.communities(id,name) VALUES ('circle-a','Original');
     INSERT INTO public.community_members(community_id,user_id,role,membership_status) VALUES
       ('circle-a','00000000-0000-4000-8000-000000000001','steward','active'),
@@ -91,6 +92,36 @@ describe("Circle settings RPC migration", () => {
     expect(result.rows[0].changed).toBe(false);
     const row = await db.query<{ name: string }>("SELECT name FROM public.communities WHERE id='circle-a'");
     expect(row.rows[0].name).toBe("Original");
+  });
+
+  it("allows active Owner and Co-Owner assignments to update settings without changing membership roles", async () => {
+    await db.query(
+      "SELECT public.bootstrap_community_owner_v1($1,$2,$3)",
+      ["circle-a", steward, "20000000-0000-4000-8000-000000000001"],
+    );
+    await db.query(
+      `INSERT INTO public.community_admin_assignments
+        (community_id,user_id,admin_role,membership_approval,role_assignment,content_moderation,assigned_by)
+       VALUES ('circle-a',$1,'co_owner',true,true,true,$2)`,
+      [curator, steward],
+    );
+
+    const owner = await db.query<{ changed: boolean }>(
+      "SELECT public.update_community_admin_v1($1,$2,$3,NULL,NULL,NULL) AS changed",
+      ["circle-a", steward, "Owner update"],
+    );
+    const coOwner = await db.query<{ changed: boolean }>(
+      "SELECT public.update_community_admin_v1($1,$2,$3,NULL,NULL,NULL) AS changed",
+      ["circle-a", curator, "Co-Owner update"],
+    );
+    expect(owner.rows[0].changed).toBe(true);
+    expect(coOwner.rows[0].changed).toBe(true);
+
+    const roles = await db.query<{ role: string }>(
+      "SELECT role FROM public.community_members WHERE community_id='circle-a' AND user_id=$1",
+      [curator],
+    );
+    expect(roles.rows[0].role).toBe("curator");
   });
 
   it("rejects unsupported tags, duplicate tags, private privacy and empty updates", async () => {

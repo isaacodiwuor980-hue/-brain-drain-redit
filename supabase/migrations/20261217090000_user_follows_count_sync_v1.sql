@@ -33,25 +33,72 @@
 BEGIN;
 
 DO $$
+DECLARE
+  v_table_owner text;
+  v_rls_enabled boolean;
+  v_follower_type oid;
+  v_following_type oid;
+  v_follower_count_type oid;
+  v_following_count_type oid;
+  v_rpc_is_definer boolean;
+  v_rpc_owner text;
 BEGIN
-  IF to_regclass('public.user_follows') IS NULL THEN
-    RAISE EXCEPTION 'user_follows_count_sync_v1 requires public.user_follows';
+  IF to_regclass('public.user_follows') IS NULL
+     OR to_regclass('public.profiles') IS NULL THEN
+    RAISE EXCEPTION 'user_follows_count_sync_v1 requires public.user_follows and public.profiles';
   END IF;
-  IF to_regclass('public.profiles') IS NULL THEN
-    RAISE EXCEPTION 'user_follows_count_sync_v1 requires public.profiles';
+
+  SELECT pg_get_userbyid(c.relowner), c.relrowsecurity
+    INTO v_table_owner, v_rls_enabled
+    FROM pg_class c
+   WHERE c.oid = 'public.user_follows'::regclass;
+  IF v_table_owner IS DISTINCT FROM 'postgres' OR v_rls_enabled IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'user_follows_count_sync_v1 requires a postgres-owned RLS-protected user_follows table';
   END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_attribute
-     WHERE attrelid = 'public.profiles'::regclass
-       AND attname = 'follower_count'
-       AND attnum > 0 AND NOT attisdropped
-  ) OR NOT EXISTS (
-    SELECT 1 FROM pg_attribute
-     WHERE attrelid = 'public.profiles'::regclass
-       AND attname = 'following_count'
-       AND attnum > 0 AND NOT attisdropped
+
+  SELECT a.atttypid INTO v_follower_type
+    FROM pg_attribute a
+   WHERE a.attrelid = 'public.user_follows'::regclass
+     AND a.attname = 'follower_id' AND a.attnum > 0 AND NOT a.attisdropped;
+  SELECT a.atttypid INTO v_following_type
+    FROM pg_attribute a
+   WHERE a.attrelid = 'public.user_follows'::regclass
+     AND a.attname = 'following_id' AND a.attnum > 0 AND NOT a.attisdropped;
+  IF v_follower_type IS DISTINCT FROM 'uuid'::regtype
+     OR v_following_type IS DISTINCT FROM 'uuid'::regtype THEN
+    RAISE EXCEPTION 'user_follows_count_sync_v1 requires UUID follower_id/following_id; legacy or differently shaped follow graphs must be reconciled separately';
+  END IF;
+
+  SELECT a.atttypid INTO v_follower_count_type
+    FROM pg_attribute a
+   WHERE a.attrelid = 'public.profiles'::regclass
+     AND a.attname = 'follower_count' AND a.attnum > 0 AND NOT a.attisdropped;
+  SELECT a.atttypid INTO v_following_count_type
+    FROM pg_attribute a
+   WHERE a.attrelid = 'public.profiles'::regclass
+     AND a.attname = 'following_count' AND a.attnum > 0 AND NOT a.attisdropped;
+  IF v_follower_count_type IS DISTINCT FROM 'integer'::regtype
+     OR v_following_count_type IS DISTINCT FROM 'integer'::regtype THEN
+    RAISE EXCEPTION 'user_follows_count_sync_v1 requires integer profile follower_count/following_count columns';
+  END IF;
+
+  SELECT p.prosecdef, pg_get_userbyid(p.proowner)
+    INTO v_rpc_is_definer, v_rpc_owner
+    FROM pg_proc p
+   WHERE p.oid = to_regprocedure('public.set_user_follow_v1(uuid,uuid,boolean)');
+  IF v_rpc_is_definer IS DISTINCT FROM true OR v_rpc_owner IS DISTINCT FROM 'postgres' THEN
+    RAISE EXCEPTION 'user_follows_count_sync_v1 requires the reviewed postgres-owned SECURITY DEFINER set_user_follow_v1 RPC';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+      FROM information_schema.role_table_grants
+     WHERE table_schema = 'public'
+       AND table_name = 'user_follows'
+       AND grantee IN ('anon', 'authenticated')
+       AND privilege_type IN ('SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER')
   ) THEN
-    RAISE EXCEPTION 'user_follows_count_sync_v1 requires profiles.follower_count and profiles.following_count';
+    RAISE EXCEPTION 'user_follows_count_sync_v1 refuses browser-role table grants on user_follows';
   END IF;
 END $$;
 
