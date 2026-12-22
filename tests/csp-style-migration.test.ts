@@ -32,6 +32,9 @@ describe("style-CSP migration behind report-only (M-2/E7)", () => {
     expect(ro).toContain("style-src-attr 'unsafe-inline'");
     expect(ro).toContain("report-uri /api/csp-report");
     expect(ro).toContain("script-src 'self'");
+    // frame-ancestors is ignored — and logged as a console error — in a
+    // report-only policy, so only the enforced header may carry it.
+    expect(ro).not.toContain("frame-ancestors");
     // The old combined directive must be gone from the target policy.
     expect(ro).not.toContain("style-src 'self' 'unsafe-inline'");
   });

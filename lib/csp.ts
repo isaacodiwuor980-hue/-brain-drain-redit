@@ -31,9 +31,15 @@ export function buildCsp(opts: Omit<CspOptions, "nonce">): string {
   return `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; media-src 'self' blob: data: https:; connect-src 'self' ${opts.supabaseAuthOrigin}; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors ${opts.frameAncestors};`;
 }
 
-/** The hardened target policy, measured via report-only before enforcement. */
+/**
+ * The hardened target policy, measured via report-only before enforcement.
+ *
+ * `frame-ancestors` is intentionally omitted: CSP requires it to be ignored in
+ * a report-only policy (browsers log a console error for it), and the enforced
+ * header already carries the authoritative value.
+ */
 export function buildCspReportOnly(opts: CspOptions): string {
-  return `default-src 'self'; script-src 'self'; style-src-elem 'self' 'nonce-${opts.nonce}' https://fonts.googleapis.com; style-src-attr 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; media-src 'self' blob: data: https:; connect-src 'self' ${opts.supabaseAuthOrigin}; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors ${opts.frameAncestors}; report-uri /api/csp-report;`;
+  return `default-src 'self'; script-src 'self'; style-src-elem 'self' 'nonce-${opts.nonce}' https://fonts.googleapis.com; style-src-attr 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; media-src 'self' blob: data: https:; connect-src 'self' ${opts.supabaseAuthOrigin}; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; report-uri /api/csp-report;`;
 }
 
 /**
