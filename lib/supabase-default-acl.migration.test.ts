@@ -6,7 +6,7 @@ let db: PGlite;
 
 beforeAll(async () => {
   db = new PGlite();
-  await db.exec(\`
+  await db.exec(`
     CREATE ROLE anon;
     CREATE ROLE authenticated;
     CREATE ROLE service_role;
@@ -26,7 +26,7 @@ beforeAll(async () => {
       END LOOP;
     END
     $$;
-  \`);
+  `);
   await db.exec(
     await readFile("supabase/proposals/0033_supabase_admin_default_acl_hardening.sql", "utf8"),
   );
@@ -38,7 +38,7 @@ afterAll(async () => {
 
 describe("supabase_admin default ACL hardening proposal (PGlite only)", () => {
   it("removes browser-role defaults for future tables, sequences and functions in all exposed schemas", async () => {
-    await db.exec(\`
+    await db.exec(`
       SET ROLE supabase_admin;
       CREATE TABLE public.acl_probe (id bigserial PRIMARY KEY);
       CREATE TABLE graphql_public.acl_probe (id bigserial PRIMARY KEY);
@@ -50,9 +50,9 @@ describe("supabase_admin default ACL hardening proposal (PGlite only)", () => {
       CREATE FUNCTION graphql.acl_probe_fn() RETURNS integer
         LANGUAGE sql AS $$ SELECT 1 $$;
       RESET ROLE;
-    \`);
+    `);
 
-    const result = await db.query(\`
+    const result = await db.query(`
       SELECT
         (SELECT count(*) FROM pg_default_acl d JOIN pg_namespace n ON n.oid = d.defaclnamespace
           CROSS JOIN LATERAL aclexplode(d.defaclacl) x JOIN pg_roles g ON g.oid = x.grantee
@@ -68,7 +68,7 @@ describe("supabase_admin default ACL hardening proposal (PGlite only)", () => {
         has_function_privilege('anon', 'public.acl_probe_fn()', 'EXECUTE') AS anon_function,
         has_function_privilege('authenticated', 'graphql_public.acl_probe_fn()', 'EXECUTE') AS authenticated_function,
         has_function_privilege('service_role', 'graphql.acl_probe_fn()', 'EXECUTE') AS service_function
-    \`);
+    `);
     expect(result.rows).toEqual([{
       leaked_defaults: 0,
       anon_table: false,
