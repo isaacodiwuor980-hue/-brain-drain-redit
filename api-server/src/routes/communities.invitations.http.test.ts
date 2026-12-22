@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   get: vi.fn(),
   getOne: vi.fn(),
   mappedId: "00000000-0000-4000-8000-000000000001",
+  authEnabled: false,
 }));
 
 vi.mock("../lib/content-release-gates", () => ({
@@ -38,7 +39,10 @@ vi.mock("../middleware/auth", () => ({
     req.auth = { uid: state.mappedId, displayName: "Circle Member" };
     next();
   },
-  optionalAuth(req: express.Request, _res: express.Response, next: express.NextFunction) { next(); },
+  optionalAuth(req: express.Request, _res: express.Response, next: express.NextFunction) {
+    if (state.authEnabled) req.auth = { uid: state.mappedId, displayName: "Circle Member" };
+    next();
+  },
 }));
 vi.mock("../middleware/identity-map", () => ({
   lookupMappedIdentity: vi.fn().mockResolvedValue(state.mappedId),
@@ -78,6 +82,7 @@ beforeEach(() => {
   state.circlesEnabled = true;
   state.invitationsEnabled = true;
   state.dbFlagEnabled = true;
+  state.authEnabled = false;
 });
 
 const requestId = "00000000-0000-4000-8000-000000000099";
@@ -128,6 +133,36 @@ describe("shared Circle invitation API", () => {
       p_max_uses: 3,
       p_request_id: requestId,
     }));
+  });
+
+  it("does not preview a target-bound invitation without the intended account identity", async () => {
+    state.authEnabled = true;
+    state.rpc.mockResolvedValueOnce([]);
+    const response = await fetch(`${baseUrl}/api/communities/circle-1/invitations/preview`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer supabase-token" },
+      body: JSON.stringify({ token }),
+    });
+    expect(response.status).toBe(404);
+    expect(state.rpc).toHaveBeenCalledWith("preview_community_invitation_v1", {
+      p_community_id: "circle-1",
+      p_token_hash: expect.any(String),
+      p_user_id: state.mappedId,
+    });
+  });
+
+  it("rejects multi-use invitations when they are targeted to one account", async () => {
+    const response = await fetch(`${baseUrl}/api/communities/circle-1/invitations`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer supabase-token",
+        "idempotency-key": requestId,
+      },
+      body: JSON.stringify({ targetUsername: "specific_user", maxUses: 2, expiresInDays: 7 }),
+    });
+    expect(response.status).toBe(400);
+    expect(state.rpc).not.toHaveBeenCalled();
   });
 
   it("previews only a valid invitation and never caches the response", async () => {
