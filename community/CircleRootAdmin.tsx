@@ -770,7 +770,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                       </div>
                       <p className="text-xs text-muted-foreground">
                         {isShared && !env.features.sharedCircleInvitations
-                          ? "Invite-only is unavailable until the secure invitation release gate is enabled."
+                          ? "Invite-only is not offered until the secure invitation release gate is enabled."
                           : "Invite-only access is enforced by single-use or bounded-use invitation links."}
                         {isShared
                           ? " Saving writes to the shared Circle through the gated Circle settings endpoint."
