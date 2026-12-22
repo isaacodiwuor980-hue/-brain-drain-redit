@@ -26,8 +26,9 @@ interface FixedWindowCounterState {
   resetAtMs: number;
 }
 
-/** Bound maintenance writes so a hot counter cannot trigger an unbounded table sweep. */
-export const MAX_EXPIRED_COUNTERS_PER_REQUEST = 64;
+/** Run cleanup infrequently and cap its writes to protect the Workers Free quota. */
+export const CLEANUP_EVERY_REQUESTS = 256;
+export const MAX_EXPIRED_COUNTERS_PER_CLEANUP = 16;
 
 /** Pure fixed-window transition, shared by the Durable Object and unit tests. */
 export function nextFixedWindowCounter(
@@ -49,6 +50,7 @@ export function nextFixedWindowCounter(
  */
 export class RateLimitCounter {
   private readonly ready: Promise<void>;
+  private requestsSinceCleanup = 0;
 
   constructor(private readonly ctx: DurableObjectState) {
     this.ready = ctx.blockConcurrencyWhile(() => {
@@ -109,17 +111,21 @@ export class RateLimitCounter {
 
     const nowMs = Date.now();
     const next = this.ctx.storage.transactionSync(() => {
-      this.ctx.storage.sql.exec(
-        `DELETE FROM rate_limit_counters
-         WHERE rowid IN (
-           SELECT rowid FROM rate_limit_counters
-           WHERE reset_at_ms <= ?
-           ORDER BY reset_at_ms ASC
-           LIMIT ?
-         )`,
-        nowMs,
-        MAX_EXPIRED_COUNTERS_PER_REQUEST,
-      );
+      this.requestsSinceCleanup += 1;
+      if (this.requestsSinceCleanup >= CLEANUP_EVERY_REQUESTS) {
+        this.requestsSinceCleanup = 0;
+        this.ctx.storage.sql.exec(
+          `DELETE FROM rate_limit_counters
+           WHERE rowid IN (
+             SELECT rowid FROM rate_limit_counters
+             WHERE reset_at_ms <= ?
+             ORDER BY reset_at_ms ASC
+             LIMIT ?
+           )`,
+          nowMs,
+          MAX_EXPIRED_COUNTERS_PER_CLEANUP,
+        );
+      }
 
       const existing = this.ctx.storage.sql
         .exec<CounterRow>(
