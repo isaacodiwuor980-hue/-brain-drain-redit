@@ -51,6 +51,7 @@ import { ProfileNote } from "@/profile/ProfileNote";
 import { UserProfile } from "@/lib/types";
 import { audienceFor } from "@/lib/profile-patch";
 import { safeHref } from "@/lib/safe-href";
+import { useMyPosts } from "@/hooks/use-my-posts";
 
 /**
  * Set Status limitations, kept as one literal so the wording cannot drift and so
@@ -63,6 +64,8 @@ const STATUS_LIMITS_COPY =
 export function ProfilePage() {
   const { profile, isLoading: profileLoading, updateProfile } = useProfile();
   const { user } = useAuth();
+  const localOwnerId = user?.uid ?? user?.id ?? null;
+  const myPosts = useMyPosts(localOwnerId);
   const { missions, isLoading: missionsLoading } = useMissions();
   const { toast } = useToast();
   const [, setLocation] = useLocation();
@@ -597,6 +600,12 @@ export function ProfilePage() {
             Brains
           </TabsTrigger>
           <TabsTrigger
+            value="posts"
+            className="h-full rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-extrabold data-[state=active]:border-b-[3px] data-[state=active]:border-primary px-5 text-[14px] sm:text-[15px] font-semibold text-muted-foreground hover:bg-muted/10 transition-all cursor-pointer"
+          >
+            Posts
+          </TabsTrigger>
+          <TabsTrigger
             value="activity"
             className="h-full rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-extrabold data-[state=active]:border-b-[3px] data-[state=active]:border-primary px-5 text-[14px] sm:text-[15px] font-semibold text-muted-foreground hover:bg-muted/10 transition-all cursor-pointer"
           >
@@ -1026,6 +1035,57 @@ export function ProfilePage() {
               <Button variant="outline">Go to Library</Button>
             </Link>
           </div>
+        </TabsContent>
+
+        <TabsContent value="posts" className="p-6 m-0 space-y-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h3 className="text-lg font-semibold">Posts on this device</h3>
+              <p className="text-sm text-muted-foreground">
+                Posts you created in this browser for the active account. They stay local until shared posting is available.
+              </p>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => void myPosts.refresh()} disabled={myPosts.isLoading}>
+              Refresh
+            </Button>
+          </div>
+          {myPosts.isLoading ? (
+            <p role="status" className="text-sm text-muted-foreground">Loading your on-device posts…</p>
+          ) : myPosts.posts.length === 0 ? (
+            <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground" role="status">
+              No posts on this device yet. Anything you compose while shared posting is paused will appear here.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {myPosts.posts.map((post) => (
+                <div key={post.id} className="rounded-[16px] border bg-card p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <span>{new Date(post.createdAt).toLocaleDateString()}</span>
+                    {post.communityName ? <span>c/{post.communityName}</span> : null}
+                  </div>
+                  {post.title ? <h4 className="text-sm font-semibold">{post.title}</h4> : null}
+                  <p className="text-sm text-foreground/90 whitespace-pre-wrap">{post.content}</p>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-destructive hover:text-destructive"
+                    onClick={() => {
+                      if (!window.confirm("Delete this post from this device? This cannot be undone.")) return;
+                      void myPosts.remove(post.id).catch((error) => {
+                        toast({
+                          title: "Post not deleted",
+                          description: error instanceof Error ? error.message : "Could not delete this post.",
+                          variant: "destructive",
+                        });
+                      });
+                    }}
+                  >
+                    Delete
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
         </TabsContent>
 
         <TabsContent value="favorites" className="p-0 m-0 bg-background/50">
