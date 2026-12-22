@@ -72,6 +72,13 @@ beforeAll(async () => {
       role text NOT NULL, membership_status text NOT NULL DEFAULT 'active',
       PRIMARY KEY (community_id,user_id)
     );
+    CREATE TABLE public.community_member_bans (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      community_id text NOT NULL REFERENCES public.communities(id) ON DELETE CASCADE,
+      user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+      expires_at timestamptz,
+      revoked_at timestamptz
+    );
     INSERT INTO auth.users(id) VALUES
       ('00000000-0000-4000-8000-000000000001'),
       ('00000000-0000-4000-8000-000000000002');
@@ -96,6 +103,7 @@ beforeEach(async () => {
   await db.exec(\`
     UPDATE public.server_feature_flags SET enabled=false;
     DELETE FROM public.community_event_audit;
+    DELETE FROM public.community_member_bans;
     DELETE FROM public.community_event_rsvps;
     DELETE FROM public.community_events;
     UPDATE public.community_members SET membership_status='active';
@@ -170,6 +178,25 @@ describe("Circle Events migration", () => {
       viewer_rsvp: "going",
       viewer_can_manage: false,
     });
+  });
+
+  it("denies event reads and writes to an actively banned member even if a stale membership row remains", async () => {
+    await enableEvents();
+    const event = await createEvent();
+    await db.query(
+      "INSERT INTO public.community_member_bans(community_id,user_id) VALUES ('circle-events',$1)",
+      [member],
+    );
+    await expect(db.query(
+      "SELECT * FROM public.list_community_events_v1('circle-events',$1,false,50)",
+      [member],
+    )).rejects.toMatchObject({ code: "42501" });
+    await expect(db.query(
+      "SELECT public.set_community_event_rsvp_v1($1,$2,$3,'going',$4,$5)",
+      ["circle-events", member, event.rows[0].event_id, request(9), fingerprint({ eventId: event.rows[0].event_id, status: "going" })],
+    )).rejects.toMatchObject({ code: "42501" });
+    await expect(createEvent({ actor: member, requestId: request(10) }))
+      .rejects.toMatchObject({ code: "42501" });
   });
 
   it("allows RSVP changes and safe replay, but closes RSVP after event start or cancellation", async () => {
