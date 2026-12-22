@@ -49,7 +49,7 @@ The CI workflow currently still performs legacy Netlify artifact/function compat
 - Verify Express startup, request/response streaming, body limits, trusted proxy handling, CORS, CSP, HSTS, request IDs, and structured error handling.
 - Verify static assets bypass Worker execution except paths explicitly listed in `run_worker_first`.
 - Verify cold start, memory, CPU time, subrequest count, and error behavior under representative concurrency.
-- Bound expired Durable Object rate-limit row cleanup; the implementation now caps each request to 64 expired rows, with a unit test. Keep the capacity measurement gate open.
+- Bound expired Durable Object rate-limit row cleanup; the implementation now runs cleanup once per 256 requests and caps each cleanup to 16 expired rows, with a unit test. Keep the capacity measurement gate open.
 - Verify rate-limit fail-closed behavior when the Durable Object is unavailable.
 - Measure the actual number of Durable Object requests and SQLite reads/writes per API call; avoid double-counting the same request across middleware.
 
@@ -113,7 +113,7 @@ This is a manual, credentialed gate; source changes alone do not complete it.
 - Signed-JWT two-account security acceptance is incomplete.
 - Supabase leaked-password protection is disabled on the current Free plan.
 - Cloudflare Free-plan capacity needs representative measurements; local smoke is not capacity proof.
-- Durable Object expired-row cleanup has been bounded to 64 expired rows per request; representative Free-plan row-write/concurrency measurements are still required.
+- Durable Object expired-row cleanup now runs once per 256 requests per instance and removes at most 16 expired rows per cleanup; representative Free-plan row-write/concurrency measurements are still required.
 - The Circle invitation implementation is a gated candidate; private Circle content authorization is incomplete, so its source gate must stay false.
 - Current CI has legacy Netlify packaging steps and should be simplified to a Cloudflare-first release path after a green Worker pipeline.
 - No production Cloudflare deployment has been performed in this task.
