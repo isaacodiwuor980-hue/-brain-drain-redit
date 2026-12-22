@@ -76,11 +76,10 @@ BEGIN
     RAISE EXCEPTION 'Follow graph preflight failed: legacy table has dependent objects';
   END IF;
 
-  REVOKE ALL ON TABLE public.user_follows FROM PUBLIC, anon, authenticated, service_role;
-  ALTER TABLE public.user_follows SET SCHEMA private;
-  ALTER TABLE private.user_follows RENAME TO user_follows_text_archive_20261222;
-  REVOKE ALL ON TABLE private.user_follows_text_archive_20261222
-    FROM PUBLIC, anon, authenticated, service_role;
+  EXECUTE 'REVOKE ALL ON TABLE public.user_follows FROM PUBLIC, anon, authenticated, service_role';
+  EXECUTE 'ALTER TABLE public.user_follows SET SCHEMA private';
+  EXECUTE 'ALTER TABLE private.user_follows RENAME TO user_follows_text_archive_20261222';
+  EXECUTE 'REVOKE ALL ON TABLE private.user_follows_text_archive_20261222 FROM PUBLIC, anon, authenticated, service_role';
 END
 $$;
 
