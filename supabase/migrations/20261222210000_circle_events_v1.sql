@@ -242,7 +242,7 @@ BEGIN
     (SELECT rsvp.status FROM public.community_event_rsvps AS rsvp
       WHERE rsvp.event_id=event.id AND rsvp.user_id=p_actor_id),
     (coalesce(event.created_by=p_actor_id,false)
-      OR public.can_manage_community_members_v1(p_community_id,p_actor_id,'content_moderation'))
+      OR coalesce(public.can_manage_community_members_v1(p_community_id,p_actor_id,'content_moderation'),false))
   FROM public.community_events AS event
   WHERE event.community_id=p_community_id
     AND (coalesce(p_include_past,false) OR event.starts_at >= now())
@@ -307,7 +307,7 @@ BEGIN
   IF NOT FOUND OR v_event.status <> 'scheduled' THEN RETURN false; END IF;
 
   IF v_event.created_by IS DISTINCT FROM p_actor_id
-     AND NOT public.can_manage_community_members_v1(p_community_id,p_actor_id,'content_moderation') THEN
+     AND NOT coalesce(public.can_manage_community_members_v1(p_community_id,p_actor_id,'content_moderation'),false) THEN
     RETURN false;
   END IF;
   IF NOT EXISTS (
@@ -387,7 +387,7 @@ BEGIN
       )
   ) THEN RETURN false; END IF;
   IF v_event.created_by IS DISTINCT FROM p_actor_id
-     AND NOT public.can_manage_community_members_v1(p_community_id,p_actor_id,'content_moderation') THEN
+     AND NOT coalesce(public.can_manage_community_members_v1(p_community_id,p_actor_id,'content_moderation'),false) THEN
     RETURN false;
   END IF;
   IF v_event.status='cancelled' THEN RETURN true; END IF;
