@@ -26,6 +26,7 @@ import {
   UsersRound,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { env } from "@/lib/env";
 import { useCommunities } from "@/hooks/use-communities";
 import type {
   SharedCircleAdminRoster, SharedCircleAdminRole, SharedCircleAdminInput, SharedCircleMember,
@@ -151,7 +152,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
   const savedDescription = community?.description ?? "";
   const savedTagsKey = (community?.tags ?? []).join(",");
   const savedPrivacy: EditableCirclePrivacy =
-    community?.privacy === "restricted" ? "restricted" : "public";
+    community?.privacy === "private" ? "private" : community?.privacy === "restricted" ? "restricted" : "public";
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- synchronize edit drafts when the selected persisted Circle changes; typing does not mutate the source record.
     setMissionDraft(savedMission);
@@ -709,7 +710,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                     <section className="space-y-3 border-t pt-5">
                       <h4 className="text-sm font-semibold">Who can join</h4>
                       <div className="space-y-2">
-                        {editableCirclePrivacies().map((option) => (
+                        {editableCirclePrivacies(!isShared || env.features.sharedCircleInvitations).map((option) => (
                           <label
                             key={option.value}
                             className={`flex cursor-pointer items-start gap-3 rounded-[16px] border p-3 text-sm ${
@@ -736,8 +737,9 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                         ))}
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        Invite-only is not offered: it needs a verified invitation workflow, so the
-                        server refuses it too.
+                        {isShared && !env.features.sharedCircleInvitations
+                          ? "Invite-only is unavailable until the secure invitation release gate is enabled."
+                          : "Invite-only access is enforced by single-use or bounded-use invitation links."}
                         {isShared
                           ? " Saving writes to the shared Circle through the gated Circle settings endpoint."
                           : " Saving keeps this on this device only."}
