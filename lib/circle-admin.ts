@@ -136,7 +136,7 @@ export function editableCirclePrivacies(includePrivate = false): Array<{
 export function validateCirclePrivacy(privacy: string, allowPrivate = false): string[] {
   if (privacy === "public" || privacy === "restricted" || (privacy === "private" && allowPrivate)) return [];
   return [
-    "Invite-only Circles require the secure invitation workflow to be enabled.",
+    "Choose Public or Approval required. Invite-only Circles require the secure invitation workflow to be enabled.",
   ];
 }
 
