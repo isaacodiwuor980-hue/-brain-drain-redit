@@ -1089,7 +1089,8 @@ export function ProfilePage() {
               ))}
             </div>
           )}
-        </TabsContent>
+          </TabsContent>
+        )}
 
         <TabsContent value="favorites" className="p-0 m-0 bg-background/50">
           {/* This panel used to show an invented saved brain with a fabricated
