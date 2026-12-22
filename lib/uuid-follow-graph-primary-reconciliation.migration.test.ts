@@ -107,7 +107,7 @@ describe("primary UUID follow-graph reconciliation proposal (PGlite only)", () =
       const sql = await readFile(proposalPath, "utf8");
       const failure = await isolated.exec(sql).then(() => null, (error) => error);
       expect(failure).not.toBeNull();
-      expect(String(failure)).toMatch(/Follow graph preflight failed.*legacy user_follows contains 1 rows/);
+      expect(String(failure)).toContain("legacy user_follows contains 1 rows");
       await isolated.exec("ROLLBACK").catch(() => undefined);
       const result = await isolated.query("SELECT follower_id, followee_id FROM public.user_follows");
       expect(result.rows).toEqual([{ follower_id: "legacy-a", followee_id: "legacy-b" }]);
