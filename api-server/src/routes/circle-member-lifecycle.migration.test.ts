@@ -206,7 +206,7 @@ describe("Circle member lifecycle migration", () => {
       ["circle-a", moderator, member, "spam", expiry, request(8)],
     );
     await db.query(
-      "UPDATE public.community_member_bans SET expires_at=now()-interval '1 second' WHERE community_id='circle-a' AND user_id=$1",
+      "UPDATE public.community_member_bans SET created_at=now()-interval '2 days',expires_at=now()-interval '1 second' WHERE community_id='circle-a' AND user_id=$1",
       [member],
     );
 
