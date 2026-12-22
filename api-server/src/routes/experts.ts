@@ -23,6 +23,7 @@ import { supabase, SupabaseError } from "../lib/supabase";
 import { requireAuth, optionalAuth } from "../middleware/auth";
 import { requireMappedIdentity } from "../middleware/identity-map";
 import { requireRecentAuthentication } from "../middleware/recent-auth";
+import { escapePostgRESTLikePattern } from "../lib/validators";
 
 const router: IRouter = Router();
 router.use("/experts", (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); });
@@ -235,7 +236,7 @@ router.get("/experts", optionalAuth, async (req, res) => {
     credential_status: "eq.verified",
   };
   if (typeof req.query.expertise === "string" && req.query.expertise.length <= 100) {
-    filters.expertise = `ilike.${req.query.expertise}`;
+    filters.expertise = `ilike.${escapePostgRESTLikePattern(req.query.expertise)}`;
   }
 
   try {
