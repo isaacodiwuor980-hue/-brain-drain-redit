@@ -18,7 +18,8 @@ describe("refreshLocalData", () => {
     clearOwnedLocalData.mockResolvedValue(removed);
 
     await expect(refreshLocalData("account-123")).resolves.toEqual(removed);
-    expect(clearOwnedLocalData).toHaveBeenCalledExactlyOnceWith("account-123");
+    expect(clearOwnedLocalData).toHaveBeenCalledTimes(1);
+    expect(clearOwnedLocalData).toHaveBeenCalledWith("account-123");
   });
 
   it("refuses to run without an account owner", async () => {
