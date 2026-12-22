@@ -764,6 +764,7 @@ export async function createSharedCommunityEvent(
     updatedAt: raw.updatedAt,
     rsvpCounts: { going: 0, interested: 0 },
     viewerRsvp: null,
+    viewerCanManage: true,
   };
 }
 
