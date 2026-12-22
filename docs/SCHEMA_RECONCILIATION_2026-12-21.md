@@ -128,3 +128,19 @@ The focused RLS comparison for eight key tables found 14 policies in Project A a
 A narrower exact-name catalog query found no `bootstrap_community_owner_v1`, `set_community_admin_assignment_v1`, `transfer_community_owner_v1`, `list_community_admin_assignments_v1`, or `update_community_admin_v1` function in either connected project. The proposed `20261221150000_circle_admin_governance_v1.sql` migration therefore remains unapplied to both projects, as intended.
 
 Project B alone has `approve_community_member_v1(p_community_id text, p_actor_id uuid, p_member_id uuid)`; it is SECURITY DEFINER, owned by `postgres`, and its observed execute ACL is `postgres` plus `service_role`. Its configured search path includes `auth`. Project A has no matching approval RPC. The source API must not assume the same RPC contract is live in both projects until migration reconciliation and acceptance are complete.
+
+
+## Re-check — 22 December 2026
+
+This update is a read-only follow-up; it does not supersede the detailed catalog findings above.
+
+- Both connected projects now report `ACTIVE_HEALTHY`: primary `reemwkxwtchqsjjmtjuh` and staging `gscuwaoyipuujkbvdefr`. The earlier primary paused/inactive condition is no longer current.
+- Primary migration ledger currently reports 37 entries; staging reports 83. The histories remain materially divergent. This is not permission to replay or bulk-apply migrations.
+- Current Supabase project issue checks completed for security, performance and health. Staging returned no issues at warning severity or higher. Primary returned one security warning: **Leaked Password Protection Disabled** (`auth_leaked_password_protection`). No other warning-or-higher issues were returned by this check.
+- The latest exact Arena-head GitHub CI run `51007736896` completed with conclusion `success` at commit `68419f0263ef91e6bf160be339d8339e61efa7f4`. Lint, typecheck, unit/integration tests, dependency audit, production build, PostgreSQL follow-counter concurrency, PostgreSQL binary comment-vote concurrency, PostgreSQL TSRG snapshot concurrency, encrypted backup/isolated restore, and Chromium/Firefox/WebKit browser E2E jobs all passed. The Docker build/runtime smoke job was skipped in this run and is not counted as passed.
+- The successful CI backup/restore job is a disposable PostgreSQL test fixture. It does **not** satisfy the missing primary-derived backup and isolated restore of the connected project's database, Auth configuration/users, and Storage object bytes.
+- The Circle governance migration remains source-only and unapplied. No connected migration, feature-flag change, Auth setting change, or deployment was performed during this re-check.
+
+### Updated gate interpretation
+
+The primary project is reachable again, so the remaining connected-service investigation can proceed without treating it as paused. However, the primary/staging migration histories, schema/RPC/RLS differences, absent Circle governance RPCs, missing Stories Storage policy evidence, and lack of real signed-JWT two-account acceptance remain release blockers. The primary leaked-password warning also remains open and requires an authorized Auth Dashboard setting change followed by a fresh security check. Keep all shared-content, Circle, and live TSRG feature flags disabled until the migration and authorization gates are independently accepted.
