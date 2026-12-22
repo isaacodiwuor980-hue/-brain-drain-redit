@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MIGRATIONS_DIR = path.join(ROOT, "supabase", "migrations");
+const PRIMARY_HISTORY_DIR = path.join(ROOT, "supabase", "primary-history");
 
 function validateLedger(input, label) {
   if (!input || !Array.isArray(input.migrations)) {
@@ -59,6 +60,28 @@ async function readRepositoryMigrations() {
   return migrations;
 }
 
+
+async function readPrimaryHistoryArchive() {
+  const names = (await readdir(PRIMARY_HISTORY_DIR)).filter((name) => name.endsWith(".sql")).sort();
+  const files = [];
+  for (const filename of names) {
+    const match = /^(\d{4,20})_(.+)\.sql$/.exec(filename);
+    if (!match) {
+      files.push({ filename, version: null, name: null, sha256: null, issue: "unparseable_filename" });
+      continue;
+    }
+    const sql = await readFile(path.join(PRIMARY_HISTORY_DIR, filename));
+    files.push({
+      filename,
+      version: match[1],
+      name: match[2],
+      sha256: createHash("sha256").update(sql).digest("hex"),
+      issue: null,
+    });
+  }
+  return files;
+}
+
 function duplicateValues(rows, key) {
   const counts = new Map();
   for (const row of rows) counts.set(row[key], (counts.get(row[key]) ?? 0) + 1);
@@ -68,13 +91,21 @@ function duplicateValues(rows, key) {
     .sort();
 }
 
-function compareLedger(repository, ledger) {
+
+function compareLedger(repository, ledger, primaryHistoryArchive = []) {
   const localByVersion = new Map(
     repository.filter((row) => row.version).map((row) => [row.version, row]),
   );
   const localByName = new Map(repository.filter((row) => row.name).map((row) => [row.name, row]));
+  const archiveByVersion = new Map(
+    primaryHistoryArchive.filter((row) => row.version).map((row) => [row.version, row]),
+  );
+  const archiveByName = new Map(
+    primaryHistoryArchive.filter((row) => row.name).map((row) => [row.name, row]),
+  );
   const ledgerByVersion = new Map(ledger.migrations.map((row) => [row.version, row]));
   const ledgerByName = new Map(ledger.migrations.map((row) => [row.name, row]));
+
   const entries = ledger.migrations.map((row) => {
     const localVersion = localByVersion.get(row.version);
     if (localVersion) {
@@ -95,8 +126,23 @@ function compareLedger(repository, ledger) {
         repositorySha256: localName.sha256,
       };
     }
+    const archivedVersion = archiveByVersion.get(row.version);
+    const archivedName = archiveByName.get(row.name);
+    if (
+      (archivedVersion && archivedVersion.name === row.name) ||
+      (archivedName && archivedName.version === row.version)
+    ) {
+      const archived = archivedVersion ?? archivedName;
+      return {
+        ...row,
+        status: "primary_history_archive_match",
+        archiveFilename: archived.filename,
+        archiveSha256: archived.sha256,
+      };
+    }
     return { ...row, status: "ledger_only", repositoryFilename: null, repositorySha256: null };
   });
+
   const repositoryOnly = repository
     .filter(
       (row) => row.version && !ledgerByVersion.has(row.version) && !ledgerByName.has(row.name),
@@ -107,39 +153,77 @@ function compareLedger(repository, ledger) {
       filename: row.filename,
       sha256: row.sha256,
     }));
+  const archiveOnly = primaryHistoryArchive
+    .filter(
+      (row) => row.version && !ledgerByVersion.has(row.version) && !ledgerByName.has(row.name),
+    )
+    .map((row) => ({
+      version: row.version,
+      name: row.name,
+      filename: row.filename,
+      sha256: row.sha256,
+    }));
+  const statuses = [
+    "exact_filename_match",
+    "version_name_drift",
+    "name_version_drift",
+    "primary_history_archive_match",
+    "ledger_only",
+  ];
   const counts = Object.fromEntries(
-    ["exact_filename_match", "version_name_drift", "name_version_drift", "ledger_only"].map(
-      (status) => [status, entries.filter((row) => row.status === status).length],
-    ),
+    statuses.map((status) => [status, entries.filter((row) => row.status === status).length]),
   );
   return {
     project: ledger.project,
     counts,
     duplicateLedgerVersions: duplicateValues(ledger.migrations, "version"),
     duplicateLedgerNames: duplicateValues(ledger.migrations, "name"),
+    duplicateRepositoryVersions: duplicateValues(repository.filter((row) => row.version), "version"),
+    duplicateRepositoryNames: duplicateValues(repository.filter((row) => row.name), "name"),
+    duplicateArchiveVersions: duplicateValues(primaryHistoryArchive.filter((row) => row.version), "version"),
     repositoryOnly,
+    archiveOnly,
     entries,
   };
 }
 
+
 export async function buildMigrationProvenanceReport(primary, staging) {
-  const repository = await readRepositoryMigrations();
+  const [repository, primaryHistoryArchive] = await Promise.all([
+    readRepositoryMigrations(),
+    readPrimaryHistoryArchive(),
+  ]);
   const parsedPrimary = validateLedger(primary, "primary");
   const parsedStaging = validateLedger(staging, "staging");
   return {
     generatedAt: new Date().toISOString(),
-    mode: "offline_filename_and_source_hash_comparison",
+    mode: "offline_active_migration_and_primary_archive_provenance_comparison",
     warning:
-      "A filename or local SHA-256 is not proof that identical SQL ran remotely. No database was contacted; no migration was applied, repaired, or marked as applied.",
+      "A filename or local SHA-256 is not proof that identical SQL ran remotely. The supplied ledgers are dated snapshots; no database was contacted and no migration was applied, repaired, or marked as applied.",
     repository: {
       migrationDirectory: "supabase/migrations",
       fileCount: repository.length,
+      duplicateVersions: duplicateValues(repository.filter((row) => row.version), "version"),
+      duplicateNames: duplicateValues(repository.filter((row) => row.name), "name"),
       unparseableFiles: repository
         .filter((row) => row.issue)
         .map(({ filename, issue }) => ({ filename, issue })),
       files: repository,
     },
-    projects: [compareLedger(repository, parsedPrimary), compareLedger(repository, parsedStaging)],
+    primaryHistoryArchive: {
+      directory: "supabase/primary-history",
+      referenceOnly: true,
+      fileCount: primaryHistoryArchive.length,
+      duplicateVersions: duplicateValues(primaryHistoryArchive.filter((row) => row.version), "version"),
+      unparseableFiles: primaryHistoryArchive
+        .filter((row) => row.issue)
+        .map(({ filename, issue }) => ({ filename, issue })),
+      files: primaryHistoryArchive,
+    },
+    projects: [
+      compareLedger(repository, parsedPrimary, primaryHistoryArchive),
+      compareLedger(repository, parsedStaging, primaryHistoryArchive),
+    ],
   };
 }
 

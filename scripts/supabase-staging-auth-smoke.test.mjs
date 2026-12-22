@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   runStagingAuthSmoke,
   STAGING_PROJECT_REF,
+  DIRECT_POSTGREST_DENY_TABLES,
   validateStagingConfig,
 } from "./supabase-staging-auth-smoke.mjs";
 
@@ -111,13 +112,23 @@ describe("staging Supabase Auth smoke", () => {
         profiles.delete(id);
         return new Response(null, { status: 204 });
       }
-      if (url.pathname === "/rest/v1/profiles" && method === "GET") {
+      if (url.pathname === "/storage/v1/object/list/stories-media" && method === "POST") {
+        const token = (init.headers?.Authorization ?? "").replace(/^Bearer\s+/, "");
+        return tokens.has(token)
+          ? jsonResponse({ code: "42501", message: "new row violates row-level security policy" }, 403)
+          : jsonResponse({ error: "Unauthorized" }, 401);
+      }
+
+      if (url.pathname.startsWith("/rest/v1/") && method === "GET") {
         const token = (init.headers?.Authorization ?? "").replace(/^Bearer\s+/, "");
         if (tokens.has(token)) {
           return jsonResponse({ code: "42501", message: "permission denied for schema public" }, 403);
         }
+        const tableName = url.pathname.split("/").pop();
         const id = url.searchParams.get("id")?.replace(/^eq\./, "");
-        return jsonResponse(id && profiles.has(id) ? [{ id }] : []);
+        return tableName === "profiles"
+          ? jsonResponse(id && profiles.has(id) ? [{ id }] : [])
+          : jsonResponse([]);
       }
 
       const deleteUser = url.pathname.match(/^\/auth\/v1\/admin\/users\/([^/]+)$/);
@@ -158,7 +169,11 @@ describe("staging Supabase Auth smoke", () => {
       expect(allLogs).not.toContain(credentials.password);
     }
     expect(allLogs).not.toContain("access-");
-    expect(allLogs).toContain("signed browser sessions are denied direct PostgREST profile access");
+    expect(allLogs).toContain(`signed browser sessions are denied direct PostgREST access to ${DIRECT_POSTGREST_DENY_TABLES.length} sensitive public tables`);
+    expect(allLogs).toContain("denied direct listing of the private Stories media bucket");
+    expect(DIRECT_POSTGREST_DENY_TABLES).toContain("community_members");
+    expect(DIRECT_POSTGREST_DENY_TABLES).toContain("brain_collaboration_grants");
+    expect(DIRECT_POSTGREST_DENY_TABLES).toContain("tsrg_feed_snapshots");
     expect(allLogs).toContain("cross-account identity override is rejected");
     expect(allLogs).toContain("global refresh-token sessions were revoked");
     const foreignProfileRead = requests.find(({ url, init }) =>

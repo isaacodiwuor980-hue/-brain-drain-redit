@@ -23,6 +23,21 @@ function auth(token: string) {
   if (!token.trim()) throw new Error("Sign in before changing Circle membership.");
   return { Authorization: `Bearer ${token}` };
 }
+const pendingGovernanceRequestIds = new Map<string, string>();
+function governanceRequestId(operation: string, supplied?: string): string {
+  const candidate = supplied ?? pendingGovernanceRequestIds.get(operation) ?? crypto.randomUUID();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(candidate)) {
+    throw new Error("Circle governance request ID must be a UUID.");
+  }
+  if (!supplied) pendingGovernanceRequestIds.set(operation, candidate);
+  return candidate;
+}
+function completeGovernanceRequest(operation: string, supplied?: string) {
+  if (!supplied) pendingGovernanceRequestIds.delete(operation);
+}
+function idempotentAuth(token: string, requestId: string) {
+  return { ...auth(token), "Idempotency-Key": requestId };
+}
 export interface SharedCircleMember {
   username: string;
   displayName: string;
@@ -268,21 +283,27 @@ export async function listSharedCommunityAdmins(
   };
 }
 
-export async function bootstrapSharedCommunityOwner(communityId: string, token: string): Promise<void> {
+export async function bootstrapSharedCommunityOwner(communityId: string, token: string, requestId?: string): Promise<void> {
+  const operation = `bootstrap:${communityId}`;
+  const stableRequestId = governanceRequestId(operation, requestId);
   const response = await api.post<unknown>(
     `/api/communities/${encodeURIComponent(communityId)}/admin-owner/bootstrap`,
-    {}, { headers: auth(token) },
+    {}, { headers: idempotentAuth(token, stableRequestId) },
   );
   if (!isRecord(response) || response.bootstrapped !== true || response.role !== "owner") {
     throw new Error("Circle Owner bootstrap was not confirmed.");
   }
+  completeGovernanceRequest(operation, requestId);
 }
 
 export async function assignSharedCommunityAdmin(
   communityId: string,
   input: SharedCircleAdminInput,
   token: string,
+  requestId?: string,
 ): Promise<void> {
+  const operation = `assign:${communityId}:${input.memberUsername.toLowerCase()}:${input.role}:${input.capabilities.membershipApproval}:${input.capabilities.roleAssignment}:${input.capabilities.contentModeration}`;
+  const stableRequestId = governanceRequestId(operation, requestId);
   const response = await api.post<unknown>(
     `/api/communities/${encodeURIComponent(communityId)}/admins`,
     {
@@ -292,38 +313,47 @@ export async function assignSharedCommunityAdmin(
       roleAssignment: input.capabilities.roleAssignment,
       contentModeration: input.capabilities.contentModeration,
     },
-    { headers: auth(token) },
+    { headers: idempotentAuth(token, stableRequestId) },
   );
   if (!isRecord(response) || response.assigned !== true || response.role !== input.role) {
     throw new Error("Circle admin assignment was not confirmed.");
   }
+  completeGovernanceRequest(operation, requestId);
 }
 
 export async function revokeSharedCommunityAdmin(
   communityId: string,
   memberUsername: string,
   token: string,
+  requestId?: string,
 ): Promise<void> {
+  const operation = `revoke:${communityId}:${memberUsername.toLowerCase()}`;
+  const stableRequestId = governanceRequestId(operation, requestId);
   const response = await api.request<unknown>(
     `/api/communities/${encodeURIComponent(communityId)}/admins/${encodeURIComponent(memberUsername)}`,
-    { method: "DELETE", headers: auth(token) },
+    { method: "DELETE", headers: idempotentAuth(token, stableRequestId) },
   );
   if (!isRecord(response) || response.revoked !== true) {
     throw new Error("Circle admin revocation was not confirmed.");
   }
+  completeGovernanceRequest(operation, requestId);
 }
 
 export async function transferSharedCommunityOwner(
   communityId: string,
   memberUsername: string,
   token: string,
+  requestId?: string,
 ): Promise<void> {
+  const operation = `transfer-owner:${communityId}:${memberUsername.toLowerCase()}`;
+  const stableRequestId = governanceRequestId(operation, requestId);
   const response = await api.post<unknown>(
     `/api/communities/${encodeURIComponent(communityId)}/admin-owner/transfer`,
     { memberUsername },
-    { headers: auth(token) },
+    { headers: idempotentAuth(token, stableRequestId) },
   );
   if (!isRecord(response) || response.transferred !== true) {
     throw new Error("Circle Owner transfer was not confirmed.");
   }
+  completeGovernanceRequest(operation, requestId);
 }

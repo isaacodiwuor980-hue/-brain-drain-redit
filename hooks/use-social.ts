@@ -236,13 +236,31 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
         return;
       }
       try {
-        await createPostApi(
+        const saved = await createPostApi(
           toCreatePostInput(post),
           active!.token,
         );
-        // The server confirmed publication. Clear the device-only marker so the
-        // post's own account can share it where the release gates allow.
-        await idb.putStrict("posts", { ...ownedPost, localOnly: false }).catch(() => undefined);
+        if (!saved?.post || saved.post.id !== post.id) {
+          holdPostForReview(session.uid);
+          toast({
+            title: "Post not published",
+            description: "The server did not confirm this post. It remains device-only until reviewed.",
+            variant: "destructive",
+          });
+          return;
+        }
+        // Preserve edits/reactions made while the request was in flight. Only
+        // clear the device-only marker on the latest record owned by this user.
+        try {
+          const latest = await idb.get<Post>("posts", post.id);
+          if (latest?.localOwnerId === ownerId) {
+            await idb.putStrict("posts", { ...latest, localOnly: false });
+          }
+        } catch {
+          // The server response is authoritative; a failed local marker update
+          // is a safe false-negative because the record remains non-shareable.
+          console.warn("[feed] Could not update the local publication marker.");
+        }
       } catch {
         // Keep the local copy for review; save status may be unknown.
         holdPostForReview(session.uid);

@@ -1,203 +1,324 @@
 # MindSpool Production Readiness — Survey and Execution Plan
 
-**Survey date:** 2026-12-22  
-**Implementation line:** `arena/10f21561-brain-drain-redit`  
-**Release target:** `main`  
-**Backend authority:** Supabase only  
-**Deployment boundary:** No Netlify or production deployment work in this phase.
-
-This is an evidence-led execution plan. A checkbox is not complete because code exists: it requires an exact-commit validation result and, for connected services, a read-only or explicitly approved acceptance result.
+**Updated:** 22 December 2026  
+**Working branch:** `arena/10f21561-brain-drain-redit`  
+**Production target:** `main`  
+**Deployment:** intentionally deferred; Netlify remains untouched.
 
 ## 1. Operating rules
 
-1. Extend the existing Arena application and its current Circle, feed, TSRG, auth, messaging and API architecture. Do not create parallel replacements.
-2. Preserve Supabase as the sole database and authentication authority.
-3. Keep release gates and database feature flags disabled until the matching server, schema, authorization and client paths are accepted together.
-4. Do not replay staging migrations wholesale into primary. Reconcile schema and data contracts first.
-5. Do not run production DDL, alter Auth security settings, change default ACLs, provision real accounts, or deploy without an approved maintenance window and verified recovery path.
-6. Do not mark a connected-service gate complete based on PGlite, mock tests or disposable CI PostgreSQL alone.
-7. Keep all changes zero-cost and avoid introducing a paid service dependency.
-8. Do not merge into `main` until the exact final integration commit passes the full required checks and the external gates are signed off.
+- Continue in the existing Arena implementation. Do not rebuild the application or replace working modules.
+- Supabase is the only intended backend and authentication authority.
+- Keep all new shared features and server feature flags disabled until their database, API, authorization, media and two-account acceptance gates pass.
+- Never run an unreviewed migration chain against primary or staging. Never infer a migration is safe from a green PGlite test alone.
+- Preserve all existing content and history. Legacy data with uncertain identity mapping must be retained or rejected, never silently reassigned.
+- Prefer free tooling and repository-side preparation. No paid service, production setting or deployment is to be assumed available.
+- Report validation only for the exact commit and exact workflow run that passed.
 
 ## 2. Current evidence baseline
 
 ### 2.1 Repository and CI
 
-- The GitHub default branch is `main`; it is currently not protected.
-- The Arena integration branch is separate from `main`.
-- The most recent Circle governance PR (#141) is still draft and unmerged.
-- PR #140 is a broad hardening and live Supabase RPC contract audit based on `main`; it remains draft. Its work must be reviewed and selectively reconciled, not blindly merged over Arena.
-- PR #143 adds Discover rail People-search entry points; it is open against Arena.
-- PR #137 contains UUID follow-counter migration work; PR #139 contains comment/vote availability UX work. Their exact relationship to the current Arena tree must be checked before any additional port.
-- The latest CI run on PR #143 (run `51016331778`, head `8683c6e38f78431725883b61bbfbfa4cfc19c3bf`) failed at TypeScript typecheck. The fetched job log reports five `Post.localOnly` type errors, while the PR head's fetched `PostCard.tsx` blob did not contain those references. This discrepancy must be resolved by checking the exact workflow checkout and log provenance rather than assuming the run corresponds to the current branch contents.
-- A corrective source commit `7e2ca30d6d881d411802391ce964c270486f47bf` adds the missing optional `Post.localOnly` field to the Arena `Post` type. It has not yet been validated by a completed exact-head CI run.
-- The latest failure log also shows 393 test files / 1,986 tests passing, dependency audit reporting zero vulnerabilities, and the production build completing. These successes do not override the failed TypeScript gate.
-- The PostgreSQL 17 UUID follow-counter concurrency job passed. Other dependent PostgreSQL, backup/restore, Docker and browser jobs were skipped after the quality job failed.
+- GitHub default branch is `main`; branch protection is currently off.
+- Arena remains separate from `main`. No production merge or deployment has occurred.
+- Circle governance idempotency and the 24-index proposal from PR #141 have been ported into Arena.
+- People discovery entry points and the local-only post lifecycle changes from PR #143 have been ported into Arena.
+- The hardcoded synthetic PostCard identity was replaced with the authenticated profile ID. Publication now requires a matching server post ID before the local-only marker is cleared; the latest local record is preserved during that update.
+- Story media cleanup path validation was tightened with a forward migration using an explicit literal-dot expression.
+- The most recent completed exact Arena validation before the latest local-only confirmation commit passed lint, typecheck, unit/integration tests, audit, build, PostgreSQL concurrency tests, backup/restore test and all three browser suites. Docker was skipped on that push event.
+- PR #143's separate validation run passed all seven jobs, including Docker, but its merge ref was based on an earlier Arena commit. It is not proof for the latest Arena head.
+- The current Arena head still needs a fresh exact-commit CI run after the most recent source changes.
 
 ### 2.2 Connected Supabase projects
 
-The current connected projects are both `ACTIVE_HEALTHY` on PostgreSQL 17.12:
+Both connected projects are ACTIVE_HEALTHY on PostgreSQL 17.12.
 
-| Role | Project | Migration records | Public tables | Public functions | SECURITY DEFINER functions |
-|---|---|---:|---:|---:|---:|
-| Primary | `reemwkxwtchqsjjmtjuh` | 37 | 52 | 58 | 50 |
-| Staging | `gscuwaoyipuujkbvdefr` | 83 | 73 | 77 | 70 |
+| Metric | Primary | Staging |
+|---|---:|---:|
+| Migration ledger records | 37 | 83 |
+| Public tables | 52 | 73 |
+| Public functions | 58 | 77 |
+| SECURITY DEFINER functions | 50 | 70 |
+| Auth users | 2 | 0 |
+| Server feature flags | 27 | 27 |
+| Enabled server feature flags | 0 | 0 |
+| Direct anon/authenticated grants on public tables | 0 | 0 |
 
-A separate project named `ISO BRAIN SOCIAL` is `INACTIVE`; it is not part of the current primary/staging pair and must not be resumed or modified as part of this work.
+There are 25 staging-only tables, 4 primary-only tables and 15 shared tables with schema differences. Full details are recorded in `docs/SCHEMA_RECONCILIATION_2026-12-22.md`.
 
-Observed drift from the latest schema inventory:
+### 2.3 Migration provenance
 
-- 25 tables exist only in staging.
-- 4 tables exist only in primary.
-- 15 shared tables have column, type, default, check or comment differences.
-- Known incompatible contracts include `habits.completion_log` (JSONB vs text[]), `skills.reviewer_id` (UUID vs text), differing `user_follows` identity/column contracts, and different Circle membership-role contracts.
-- The 19 December RPC inventory found 56 route-bound RPCs: 25 in both projects, 25 staging-only, 1 primary-only and 5 absent from both.
-- Staging-only RPCs include core TSRG snapshot operations, weighted-vote operations, Circle membership/settings operations, comments, messaging, habits, mentorship, onboarding and follow operations. Therefore a green source build does not prove primary runtime compatibility.
+The active repository migration directory contains 92 SQL files. The primary-history reference archive contains 12 exact historical SQL statements recovered from the primary ledger. The offline audit classifies the primary ledger as 7 exact active matches, 17 name/version drifts, 12 archive matches and 1 unmatched historical record. Staging has 0 exact active matches, 22 name/version drifts and 61 ledger-only records.
 
-### 2.3 Database security and storage
+This is not a common replayable chain. Do not use `supabase db push`, bulk migration repair or staging-to-primary replay until the ledgers and schema effects have been reconciled independently.
 
-A fresh read-only catalog query on both projects found:
+### 2.4 Security and feature contract findings
 
-- 0 direct `anon` or `authenticated` grants on public tables.
-- 24 default-ACL entries per project that grant `anon` and/or `authenticated` privileges for future objects created by `supabase_admin` in `public` (table, sequence and function classes). This is a default-privilege risk even though current direct browser table grants are zero.
-- 27 server feature flags on each project; 0 are enabled.
-- 17 RLS-enabled public tables with no policy in primary and 49 in staging. This is not automatically a vulnerability because direct browser grants are closed, but each table must be classified as service-only, RPC-only or requiring a policy. Do not add blanket policies.
-- Primary has 0 Storage object policies. Staging has 4 policies, all scoped to owner operations on `profile-media`.
-- Both projects have a private `stories-media` bucket with a 10 MiB object limit. Its private status is correct; the missing primary Storage policies mean a real authenticated upload/read/delete acceptance path is still required before shared Stories media can be enabled.
-- Primary Supabase Auth currently reports leaked-password protection disabled. Auth URL allow-list, production site URL, mailer auto-confirm and SMTP configuration require a fresh settings review before launch.
+- Explicit browser-role default ACLs exist for future `supabase_admin` objects in `public`, `graphql_public` and `graphql`: 24 entries per schema, 72 per project. PostgreSQL's global default also grants PUBLIC EXECUTE on new functions. Proposal 0033 and PGlite tests cover these defaults; no live ACL change was made.
+- Primary has 0 Storage object policies; staging has 4 profile-media policies. Stories media is intentionally server-mediated using the private bucket, service-role API operations, upload registry and short-lived signed URLs. Do not add broad direct browser Storage policies.
+- Both projects have 27 feature flags, all disabled.
+- Primary leaked-password protection is disabled. Auth settings require an owner-controlled change.
+- Primary exposes 0 TSRG functions; staging exposes 5.
+- Weighted-vote/reaction function inventory is 1 legacy notification function in primary versus 4 in staging.
+- Circle/community functions are 4 in primary and 7 in staging; the new admin governance RPC set is absent from both connected projects.
+- Twenty inspected Brain-collaboration functions have matching bodies across primary and staging, but real two-account authorization and revocation acceptance remains outstanding.
+- Nine Story functions exist in both projects; one cleanup RPC body differs. The staging version has a weaker extension-separator regex. The new forward correction is not applied.
+- Primary `user_follows` is an empty text-key table (`follower_id`, `followee_id`); staging has the UUID-key contract (`follower_id`, `following_id`). The follow-count migration requires the UUID contract and will fail on primary until the migration path is reconciled. The primary table is empty and has no dependent foreign keys, views, triggers or functions, but this does not authorize an automatic schema change.
+- Staging's direct `community_members` INSERT policy only checks that the inserted `user_id` equals `auth.uid()`; it does not independently enforce Circle privacy/screening/ban state. Current direct browser grants are zero. Keep membership writes behind server-authorized RPCs and reconcile the policy before any direct grants are introduced.
 
-### 2.4 Feature status
+## 3. Execution workstreams
 
-- **Circles:** existing Circle page/admin components and core API work are present. Remaining work includes the full member lifecycle, Circle-scoped moderation/reporting, event registration, photo albums, files/pins, scheduled posts, activity/audit history, in-Circle search, Circle chat and verified badge eligibility. Unsupported surfaces must remain clearly unavailable until their complete server-side paths exist.
-- **TSRG:** source ranking, candidate allocation and persistent snapshot work exist in the repository. Primary does not yet expose the complete snapshot RPC set. Production candidate freshness, allocation correctness, privacy filtering, cursor replay, revocation and retention must be verified against the target schema.
-- **Weighted voting/comments:** source and SQL contracts exist in different stages, but live primary/staging compatibility and two-account authorization remain unaccepted.
-- **Stories:** private bucket and cleanup/upload registry objects exist; primary policy and real account access tests are incomplete.
-- **Brain collaboration:** repository/API/migration work exists; real signed-JWT two-account permission and revocation tests are incomplete.
-- **API runtime:** source has Node/Express and worker/adapter hardening work. Production API hosting, Redis/rate-limit durability, CORS and secret configuration have not been accepted.
-- **Backup/restore:** disposable PostgreSQL encrypted backup/restore tests have passed on prior exact commits. A primary-derived restore that includes database, Auth configuration/users and Storage bytes is not yet evidenced.
-- **Release:** no production deployment has been performed; Netlify remains intentionally untouched.
+### W0 — Exact source and CI validation
 
-## 3. Execution workstreams and acceptance gates
+- [x] Correct the People-search TDZ and missing test mock.
+- [x] Add PostgreSQL 17 UUID follow-counter concurrency coverage.
+- [x] Add strict TSRG snapshot projection and cursor-order validation.
+- [x] Add synthetic TSRG scale/diversification regression coverage.
+- [x] Add default-ACL proposal tests, including the global PUBLIC function default.
+- [x] Port Circle governance idempotency tests and the foreign-key index proposal.
+- [x] Add Story media cleanup regex regression coverage.
+- [x] Bind PostCard sharing identity to the authenticated profile.
+- [ ] Run full CI on the latest exact Arena head, including Docker through a PR validation event.
 
-### W0 — Establish a trustworthy source and CI baseline
-- [ ] Confirm the exact current head SHA of the Arena integration branch and all open PR heads.
-- [ ] Resolve the mismatch between PR #143's TypeScript log and its fetched Git tree.
-- [ ] Validate the `Post.localOnly` type correction on the exact current branch.
-- [ ] Run lint, TypeScript, all unit/integration tests, dependency audit, production build and all independent PostgreSQL/browser/Docker jobs.
-- [ ] Ensure quality failure does not silently skip unrelated independent security/concurrency checks where the workflow can safely run them.
-- [ ] Reconcile PR #121/#143, #140, #141, #139 and #137 by path and commit ancestry; preserve Arena implementation and avoid stale overwrites.
-- **Done when:** exact integration head is green across all required CI jobs and PR state/ancestry is unambiguous.
+**Acceptance:** exact latest SHA has lint, typecheck, all tests, audit, build, all PostgreSQL concurrency jobs, browser E2E and Docker smoke green.
 
 ### W1 — Circle parity and governance
-- [ ] Audit the current CirclePage, CircleRootAdmin, CircleMemberList, hooks, API routes, RPCs, migration chain and tests against the Facebook Groups-like requirement.
-- [ ] Complete server-enforced member join/request/approve/decline/remove/ban/unban/leave flows, with privacy-aware access and audit records.
-- [ ] Complete owner/co-owner/admin/moderator capabilities and safe transfer/revocation; finish PR #141's idempotency and exact-head validation.
-- [ ] Implement Circle-scoped reports, moderation queue, enforcement, member alerts and audit history.
-- [ ] Implement Events and RSVP/registration, Photos/albums and media access, Files/pins, scheduled posts and Circle activity.
-- [ ] Implement Circle chat and in-Circle search only after access scoping and retention rules are specified and tested.
-- [ ] Connect badges to a verified qualification pipeline; do not grant badges from clicks or unverified counters.
-- [ ] Add PGlite migration replay/rollback tests, API tests, UI interaction tests and two-account access tests for each capability.
-- **Done when:** every visible Circle control has a real server-backed effect, every sensitive operation is server-authorized, and unauthorized access is denied in tests.
 
-### W2 — TSRG live ranking and feed snapshots
-- [ ] Reconcile the complete RPC/table contract required by the feed API between source, staging and primary.
-- [ ] Verify candidate-generation inputs, scorer/allocator versioning, fairness/discovery buckets, per-viewer isolation, request idempotency, cursor monotonicity, expiry and cleanup.
-- [ ] Verify that blocks, membership, moderation and visibility changes revoke access to previously issued snapshot items.
-- [ ] Verify that no hidden/private post, internal moderation field or cross-account record can leak through snapshot responses.
-- [ ] Add representative synthetic load and fairness tests; measure query plans and bounded work.
-- [ ] Keep the feed snapshot feature disabled on primary until migrations and signed-JWT tests pass.
-- **Done when:** the exact primary schema supports the full live pipeline and real-account concurrency/revocation tests pass.
+- [x] Port Circle admin governance idempotency and durable replay handling.
+- [x] Add PGlite coverage for governance replay and payload mismatch.
+- [x] Add proposal 0032 for the 24 staging foreign-key indexes.
+- [ ] Complete member request/approve/decline/remove/ban/unban/invite/leave lifecycle.
+- [ ] Complete Circle-scoped reports, moderation queue, enforcement, alerts and audit history.
+- [ ] Implement Events/RSVPs, Photos/albums/media, Files/pins, scheduled posts and activity history.
+- [ ] Implement Circle chat and in-Circle search with server-side audience scoping.
+- [ ] Connect badges only to verified qualification evidence.
+- [ ] Add real two-account authorization tests for every sensitive Circle action.
 
-### W3 — Schema and migration reconciliation
-- [ ] Build a complete inventory of tables, columns, types, defaults, constraints, indexes, triggers, enums, functions, owners, SECURITY DEFINER/search_path, execute grants, RLS policies and Storage policies.
-- [ ] Create a migration-by-migration dependency map from primary and staging. Identify divergent or semantically conflicting migrations.
-- [ ] Reconcile data types and identity contracts before adding dependent RPCs.
-- [ ] Resolve the primary Supabase development branch `main` migration failure without replaying staging wholesale.
-- [ ] Prepare forward-only, reviewed migrations and reversible data transformations with explicit preflight and postflight assertions.
-- [ ] Run every proposed migration against disposable PostgreSQL/PGlite and a disposable Supabase branch only if the quoted cost is zero and no production data is copied.
-- **Done when:** the same ordered migration chain can build a clean schema and safely upgrade a primary-derived clone with no unexplained drift.
+**Acceptance:** every visible Circle control has a durable server-backed effect; privacy, membership, role and moderation rules are enforced server-side.
 
-### W4 — Default ACL, RLS, function and Storage hardening
-- [ ] Prepare an owner-executable correction for `supabase_admin` default ACLs; verify future table/sequence/function defaults do not grant browser roles.
-- [ ] Confirm current object grants and SECURITY DEFINER function grants for every exposed function.
-- [ ] Classify every RLS-enabled/no-policy table and preserve service-only boundaries; add narrow policies only when direct client access is intentionally required.
-- [ ] Add private Stories Storage upload/read/delete authorization bound to account, story, Circle membership, expiry and moderation status.
-- [ ] Test object path traversal, cross-account reads/writes, deleted-story cleanup, expired upload leases and revocation.
-- **Done when:** catalog checks show least privilege, and two-account API/PostgREST/Storage tests prove isolation.
+### W2 — TSRG and persistent feed
+
+- [x] Add strict snapshot page schema and reject unexpected database fields.
+- [x] Validate monotonic cursor ordering and continuation bounds.
+- [x] Add synthetic scale/diversification tests.
+- [x] Add PostgreSQL 17 snapshot create/read/revocation concurrency CI.
+- [ ] Reconcile primary's missing TSRG tables/RPCs and staging's five-function pipeline.
+- [ ] Validate candidate freshness, fairness/discovery allocation, per-viewer isolation, visibility revocation, retention and cleanup on a primary-derived copy.
+- [ ] Run real signed-JWT two-account snapshot and privacy tests.
+
+**Acceptance:** exact primary schema supports the complete live pipeline and account-isolation/revocation tests pass.
+
+### W3 — Migration and schema reconciliation
+
+- [x] Capture primary and staging migration ledger snapshots.
+- [x] Add offline provenance audit and primary-history reference archive.
+- [x] Inventory high-impact Story, Circle, TSRG, weighted-vote and Brain RPC differences.
+- [ ] Resolve all 17/22 active migration name/version drifts and primary/staging ledger-only records.
+- [x] Add proposal 0034 and PGlite tests for empty-primary text-table archival, non-empty fail-closed behavior and staging UUID compatibility.
+- [ ] Build a common clean-install and primary-upgrade sequence with explicit preflight/postflight checks.
+- [ ] Test the full sequence against a primary-derived isolated restore before any connected migration.
+
+**Acceptance:** one documented, reproducible migration strategy builds a clean schema and upgrades a primary-derived copy without unexplained drift.
+
+### W4 — ACL, RLS and media security
+
+- [x] Add proposal 0033 to revoke global PUBLIC function execution and browser-role defaults in three schemas.
+- [x] Add PGlite tests proving future table/sequence/function privileges remain least-privilege.
+- [x] Add Story cleanup path regex forward migration and service-role grant preservation.
+- [ ] Apply ACL correction in an owner-authorized session after backup and verify catalog postconditions.
+- [ ] Classify all RLS-enabled/no-policy tables and reconcile stale broad policies.
+- [ ] Validate Story signed URL, upload, delete, expiry and revocation using two real JWTs.
+- [ ] Verify scheduled Story cleanup workflow variables and secret on the default branch.
+
+**Acceptance:** catalog and two-account API/PostgREST/Storage tests prove isolation; no broad direct browser grants.
 
 ### W5 — Auth and account security
-- [ ] Re-check primary/staging Auth configuration: leaked-password protection, site URL, redirect allow-list, email confirmation, SMTP, rate limits and password/session policies.
-- [ ] Produce a safe settings change list and owner-controlled application sequence.
-- [ ] Provision dedicated staging test accounts only after owner approval; never use real user credentials in CI.
-- [ ] Run two-account signed-JWT tests for private/public/Circle posts, follow/unfollow, comments, weighted votes, Brain collaboration, messaging, Stories and Storage.
-- [ ] Verify account deletion/revocation and session-change behavior.
-- **Done when:** all account-bound actions prove positive and negative access outcomes using real Supabase-issued JWTs.
 
-### W6 — Backup, restore and disaster recovery
-- [ ] Define recovery point and recovery time objectives for the initial release.
-- [ ] Create an encrypted primary-derived backup including database, Auth configuration/users, Storage object inventory and bytes, and required project settings.
-- [ ] Restore into an isolated project with no production traffic.
-- [ ] Verify row counts, object digests, Auth login, RLS, RPCs, media access and migration ledger after restore.
-- [ ] Document restore command sequence, key custody and rollback.
-- **Done when:** a timed isolated restore passes end-to-end and produces an auditable evidence record.
+- [ ] Enable leaked-password protection in primary and verify staging/primary Auth configuration.
+- [ ] Review site URL, redirect allow-list, email confirmation, SMTP, rate limits and session policies.
+- [x] Add a staging-only two-account acceptance harness that creates/cleans two disposable users, checks ownership, denies direct PostgREST reads on 28 sensitive public tables and denies direct listing of the private Stories bucket.
+- [ ] Provision/verify staging API environment and run the harness with staging-only credentials.
+- [ ] Run feature-specific signed-JWT positive and negative tests for posts, follow/unfollow, comments, weighted votes, Brain collaboration, messaging, Stories and Circles.
+- [ ] Verify account deletion, session changes and revocation.
 
-### W7 — API and runtime readiness (without deployment)
-- [ ] Verify Node/Express API route parity and the currently intended hosting adapter.
-- [ ] Verify Redis-backed rate limiting, startup fail-closed behavior, health/readiness endpoints, request IDs, body limits, CORS, trusted proxy/IP handling and graceful shutdown.
-- [ ] Inventory required secrets and confirm none are committed or exposed to browser bundles.
-- [ ] Verify production configuration using fixture secrets in CI and local runtime smoke tests.
-- [ ] Keep actual hosting configuration and deployment for a later authorized phase.
-- **Done when:** local production-mode and container/worker runtime checks pass with no production deployment required.
+**Acceptance:** all account-bound operations prove positive and negative outcomes using Supabase-issued JWTs.
 
-### W8 — Release governance and final merge
-- [ ] Enable GitHub branch protection for `main` with required quality, security, database and E2E checks.
-- [ ] Require review for schema/security-sensitive changes.
-- [ ] Reconcile the final Arena tree against `main`; preserve history and avoid force pushes.
-- [ ] Merge only the validated final integration PR after all gates are accepted.
-- [ ] Verify `main` commit, required status checks and release notes.
-- [ ] Leave deployment disabled until the separate hosting phase is approved.
-- **Done when:** `main` contains the verified integration commit and branch protection prevents unvalidated changes.
+### W6 — Backup and restore
 
-## 4. External owner-controlled dependencies
+- [x] Pass encrypted PostgreSQL backup and isolated restore round-trip in CI.
+- [ ] Produce a primary-derived backup including database/Auth records, Storage object bytes/digests and project Auth settings. The current `backup-supabase.sh` is PostgreSQL-only and is not sufficient by itself.
+- [ ] Restore into an isolated project without production traffic.
+- [ ] Verify row counts, object hashes, Auth login, RLS, RPCs, media access and migration ledger.
+- [ ] Record timed RPO/RTO and restore evidence.
 
-The following cannot be truthfully completed from repository code alone:
+**Acceptance:** an isolated primary-derived restore passes end-to-end.
 
-- Supabase Auth dashboard settings that require owner-level control.
-- Default ACL corrections requiring the correct database owner/administrator role.
-- Production migrations and release-flag activation.
-- Creation of staging test identities and real signed-JWT acceptance.
-- Primary-derived backup and restore where project backup/export permissions or Storage bytes are unavailable.
-- Branch-protection configuration if the connected GitHub identity lacks repository administration permission.
-- Production hosting secrets and deployment.
+### W7 — API and runtime readiness (no deployment)
 
-For each dependency, repository-side preparation, migration scripts, tests and runbooks should be completed first. The actual external operation must be explicitly authorized and verified after execution.
+- [x] Pass production build and Netlify function/Worker bundling checks.
+- [x] Pass local Worker runtime smoke in CI.
+- [ ] Verify Redis-backed rate-limit configuration and production fail-closed behavior with actual environment secrets.
+- [ ] Verify CORS, trusted proxy/IP, health/readiness, request IDs, body limits and graceful shutdown in the intended runtime.
+- [ ] Verify API hosting and secret configuration without deploying.
+
+**Acceptance:** production-mode runtime checks pass using fixture secrets; actual deployment remains deferred.
+
+### W8 — Final release governance
+
+- [ ] Enable branch protection for `main` with required checks.
+- [ ] Require review for database/security-sensitive changes.
+- [ ] Reconcile final Arena history against `main` without force-pushing.
+- [ ] Merge only after all W0–W7 gates pass.
+- [ ] Verify the exact `main` SHA and required checks.
+- [ ] Keep deployment separate and deferred.
+
+**Acceptance:** `main` contains the verified integration and cannot accept unvalidated changes.
+
+## 4. Owner-controlled dependencies
+
+These actions cannot be truthfully completed from repository source alone:
+
+- Supabase Auth dashboard settings and primary Auth hardening.
+- Default ACL correction requiring database-owner authority.
+- Primary/staging migration repair and connected migrations.
+- Disposable staging test users and real signed-JWT acceptance.
+- Primary-derived backup/restore including Storage bytes and project-level Auth settings.
+- GitHub branch protection if repository administration permission is unavailable.
+- Production Redis/API secrets and runtime configuration.
+- Production deployment; intentionally deferred.
+
+Repository-side proposals, tests and runbooks must be ready before each owner action. No production or connected-project mutation is authorized by this plan alone.
 
 ## 5. Current priority order
 
-1. W0 — exact source/CI baseline and PR reconciliation.
-2. W3 — full schema/migration contract map.
-3. W4 + W5 — authorization, ACL, Auth and Storage.
-4. W2 — primary-compatible TSRG and feed correctness.
-5. W1 — complete Circle server-backed feature set.
+1. W0 — exact-head validation after the latest source changes.
+2. W3 — migration provenance and primary follow-graph reconciliation.
+3. W4/W5 — owner ACL/Auth actions and two-account security acceptance.
+4. W2 — primary-compatible TSRG and weighted-vote contracts.
+5. W1 — complete Circle feature parity and security.
 6. W6 — primary-derived recovery acceptance.
-7. W7 — API runtime acceptance without deployment.
-8. W8 — protected final merge into `main`.
+7. W7 — runtime acceptance without deployment.
+8. W8 — protected merge into `main`.
 
 ## 6. Evidence log
 
 | Date | Evidence | Result |
 |---|---|---|
-| 2026-12-22 | Connected project status | Primary and staging both ACTIVE_HEALTHY; separate legacy project inactive |
-| 2026-12-22 | Supabase catalog counts | Primary 37 migrations / 52 tables / 58 functions; staging 83 / 73 / 77 |
-| 2026-12-22 | Default ACL and grants query | 24 browser-role default ACL entries on each project; 0 direct browser table grants |
-| 2026-12-22 | Feature flags | 0 of 27 enabled on each project |
-| 2026-12-22 | Storage policy query | Primary 0 object policies; staging 4 profile-media owner policies |
-| 2026-12-22 | Supabase Auth issue scan | Primary leaked-password protection disabled |
-| 2026-12-22 | GitHub Actions | Follow-counter PostgreSQL 17 job passed; quality job failed TypeScript; downstream jobs skipped |
-| 2026-12-22 | Source correction | Added optional `Post.localOnly` field to the Arena Post type; exact-head validation pending |
+| 2026-12-22 | Supabase catalog | Primary 37 migrations / 52 tables / 58 functions; staging 83 / 73 / 77 |
+| 2026-12-22 | Migration provenance | 92 active source files; primary 7 exact + 17 name/version drift + 12 archive matches + 1 unmatched; staging 0 exact + 22 name/version drift + 61 ledger-only |
+| 2026-12-22 | Default ACL | 72 explicit browser-role defaults per project across 3 schemas, plus global PUBLIC function execution default |
+| 2026-12-22 | Direct table grants and feature flags | 0 direct browser grants; 0 of 27 flags enabled in each project |
+| 2026-12-22 | RPC inventory | Primary TSRG 0 / staging 5; primary weighted-vote 1 legacy function / staging 4; Circle 4 / 7; Brain collaboration 20 matching functions |
+| 2026-12-22 | Story media | Private bucket, server-mediated signed URL design; one cleanup RPC regex body differs |
+| 2026-12-22 | Follow graph | Primary empty text-key table; staging UUID-key table; proposal 0034 is PGlite-tested and preserves non-empty legacy data by aborting |
+| 2026-12-22 | Staging Auth harness | Added a staging-only two-account script covering ownership, 28 direct PostgREST table denials and private Stories Storage listing denial; not yet run against live staging |
+| 2026-12-22 | CI run 51023625751 | Completed success on Arena head before latest local-only confirmation commit; Docker skipped on push |
+| 2026-12-22 | PR validation run 51022048755 | All seven jobs, including Docker, passed on an earlier merge ref; not current-head proof |
 
 ## 7. Final release definition
 
-MindSpool is not production-ready until all workstreams W0–W8 have evidence, all external dependencies have been executed and re-verified, all production feature flags remain off until their individual acceptance gates pass, and the final protected `main` commit has green required checks.
+MindSpool is not production-ready until all workstreams W0–W8 have evidence, all owner-controlled dependencies have been executed and re-verified, every feature flag remains off until its individual acceptance gate passes, and the final protected `main` commit has green required checks.
 
-No statement that “everything is addressed” is valid before that definition is met.
+Do not state that everything is addressed until this definition is met.
+
+
+## 8. Fresh connected-project advisor and authorization survey (2026-12-22)
+
+A new read-only survey was run against the currently connected projects. Both now report `ACTIVE_HEALTHY` (this does not imply schema parity or authorize mutations).
+
+| Finding | Primary `reemwkxwtchqsjjmtjuh` | Staging `gscuwaoyipuujkbvdefr` |
+|---|---:|---:|
+| Leaked-password protection disabled | 1 warning | Not reported |
+| RLS enabled with no policy | 17 tables | 49 tables |
+| Unindexed foreign keys | 22 | 24 |
+| Unused indexes reported by advisor | 100 (advisor cap) | 62 |
+
+### Interpretation and required handling
+
+- The 17/49 RLS-without-policy findings are **not automatically vulnerabilities**. Some are intentionally server-only tables accessed through the API with service-role credentials. Do not add permissive browser policies just to silence the advisor.
+- The no-policy inventory includes sensitive server-managed objects such as `server_feature_flags`, Story media registries/cleanup jobs, identity mapping, Brain collaboration receipts and private workflow state. These must remain inaccessible to anon/authenticated direct table access unless a specific audited policy is designed and tested.
+- The staging finding also includes `communities`; its shared Circle data path must be treated as server-mediated until a policy and signed-JWT test prove the intended public/restricted visibility semantics.
+- The primary warning for leaked-password protection remains open and requires an Auth Dashboard owner action. No setting was changed.
+- The unindexed-FK findings align with proposal 0032's 24-index staging inventory. Index additions must be checked against current definitions and query plans before applying; advisor-reported unused indexes are not candidates for automatic deletion, especially on a low-traffic or recently migrated project.
+- Both projects' selected high-risk tables have RLS enabled and `FORCE ROW LEVEL SECURITY` disabled. That is not by itself a leak: the decisive checks are table grants, policy predicates, function ownership/ACLs and actual PostgREST behavior under anon and two distinct signed JWTs.
+- A focused policy catalog query confirmed primary has policies for Circle updates/member updates, while staging's Circle policy surface is materially different. Do not infer that the two projects have equivalent Circle access just because both enable RLS.
+
+### New evidence
+
+- Current project listing: primary and staging both `ACTIVE_HEALTHY`; no pause/resume action was taken.
+- Current Supabase advisor: primary `auth_leaked_password_protection` warning; primary 17 and staging 49 RLS-enabled/no-policy findings; 22 and 24 unindexed-FK findings respectively.
+- Current table catalog: both projects have RLS enabled on `communities`, `community_members`, and Story media tables; staging additionally has the TSRG snapshot tables in the current public catalog.
+- No connected migration, policy, ACL, feature-flag, Auth-setting, or Storage mutation was performed.
+
+### Updated immediate order
+
+1. Classify every RLS-no-policy table as server-only or policy-required; verify grants and service-role-only RPC execution. Never add blanket policies.
+2. Resolve Circle primary/staging policy and function differences against actual application call paths, then add signed-JWT positive/negative tests.
+3. Reconcile migration provenance and apply proposal 0032/0033/0034 only to an isolated primary-derived database first.
+4. Complete the Circle server-side lifecycle and moderation features before exposing corresponding UI controls.
+5. Run the staging-only two-account harness with disposable staging credentials; record output without copying secrets into GitHub.
+6. Complete Auth, Storage and full primary-derived restore acceptance.
+7. Re-run Supabase advisors after verified remediation; classify residual unused-index notices rather than deleting indexes blindly.
+
+This addendum supersedes older assumptions that the primary project was paused. It does not supersede the requirement for a primary-derived restore or authorize production changes.
+
+
+## 9. Migration-ledger and Supabase branch recheck (2026-12-22)
+
+A fresh live read-only query confirms the migration ledgers remain:
+
+- Primary `reemwkxwtchqsjjmtjuh`: **37** recorded migrations; latest recorded version `20261215143459`.
+- Staging `gscuwaoyipuujkbvdefr`: **83** recorded migrations; latest recorded version `20261215135240`.
+
+The primary project's Supabase development-branch listing still reports its default `main` branch as **`MIGRATIONS_FAILED`**, even though the parent project reports `ACTIVE_HEALTHY`. This is a distinct status and cannot be ignored. Do not reset, rebase, merge, or delete this branch until its failure details and recovery path are inspected. Project health is not evidence that the branch migration chain is sound.
+
+### Consequences
+
+- The 22 December repository proposals and migrations are not present in either connected migration ledger.
+- The connected primary is not at the current repository migration head.
+- Staging's higher migration count is not proof that it is the canonical schema; its ledger contains a different migration history and additional schema objects.
+- The next safe database task is to export/inspect the branch failure details, compare every active migration version/name/hash against both ledgers, and rehearse the canonical upgrade from a primary-derived isolated restore. Do not use `db push` or `apply_migration` to try to repair the mismatch.
+- The full backup must include Auth and Storage, not only PostgreSQL, before any connected migration or branch recovery.
+
+This status is a release blocker. It remains unresolved and no database branch operation was performed.
+
+
+## 10. Circle authorization contract recheck (2026-12-22)
+
+The live policy inventory confirms the two connected projects do not expose equivalent Circle authorization surfaces:
+
+| Relation | Primary policies | Staging policies |
+|---|---|---|
+| `communities` | authenticated create; admin update; owner delete | none reported |
+| `community_members` | admin/member update; admin-or-self delete; public join | users join; users leave |
+
+This is a meaningful difference. In particular, staging's `community_members` INSERT policy must not be treated as sufficient privacy enforcement for restricted or invite-only Circles. The API currently rejects invite-only join requests because no verified invitation system exists; keep that behavior.
+
+### Required corrective design
+
+- Keep sensitive Circle writes behind mapped-identity API routes and atomic service-role RPCs.
+- Preserve separate membership roles and admin assignments; do not collapse Owner/Admin into `steward/curator/contributor/observer`.
+- Add explicit decline/remove/ban/unban/invite operations as service-only RPCs with durable idempotency receipts and append-only audit events.
+- Require all member state transitions to lock the Circle and target membership row, validate current membership and admin capability, then commit state plus audit event in one transaction.
+- Treat invitation tokens as high-entropy, hashed-at-rest, single-use or bounded-use, expiry-bound, Circle-bound, revocable and non-enumerable. Do not add invite-only UI until that workflow is complete.
+- Reports must snapshot the target object and reporter identity, enforce one active report per reporter/target/reason window, and never expose reporter identity to the reported user.
+- Moderation actions must record actor, target, object, reason code, prior/new state, request ID, timestamp and appeal/reversal linkage. A moderation queue must not be client-editable.
+- Keep RLS enabled with no direct browser grants on service-only tables. Add narrowly scoped read policies only if the product needs direct browser reads; API-only is acceptable when documented and tested.
+- Before any feature flag opens, run two distinct signed JWTs through PostgREST and API paths, including unauthorized reads/writes, stale membership, revoked admin, banned user, expired/replayed invitation and privacy-mode transitions.
+
+### Evidence boundary
+
+No Circle migration, policy, RPC, feature flag or connected project was changed in this pass. The current migration ledger and policy difference mean a source-only feature implementation cannot yet be called deployed or safe for activation. The Circle parity workstream remains open.
+
+
+## 11. Supabase plan and Auth control feasibility (2026-12-22)
+
+The connected Supabase organization currently reports the **Free** plan. The current Auth advisor still reports leaked-password protection disabled on primary. The available connected Supabase actions expose project listing, database inspection/migration and project operations, but do not expose an Auth password-security settings update.
+
+Therefore:
+- This control cannot be marked fixed through repository changes or the current connector.
+- Do not upgrade the organization or create another paid project under the zero-budget constraint.
+- Keep the warning explicitly visible in release evidence. A client-side password-strength check is not equivalent to checking compromised-password lists and must not be represented as equivalent.
+- The owner must either accept the documented residual risk for a constrained pilot, or independently enable the control if/when the plan supports it. Full public production release should not claim this control is enabled while the advisor reports it disabled.
+
+No plan change, paid resource creation or Auth configuration mutation was performed.

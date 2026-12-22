@@ -5,6 +5,8 @@ it("keeps duplicate-post and local-only direct sharing paused while link sharing
   const source = readFileSync(new URL("./PostCard.tsx", import.meta.url), "utf8");
   const compactSource = source.replace(/\s+/g, " ");
   expect(compactSource).toContain("const UNSAFE_POST_SHARING_ENABLED = false");
+  expect(compactSource).toContain("const currentUserId = profile?.id ?? null;");
+  expect(compactSource).not.toContain('const currentUserId = "me";');
 
   for (const handler of ["handleShareAsPost", "handleShareToCircle", "handleShareToFollower"]) {
     expect(source).toMatch(

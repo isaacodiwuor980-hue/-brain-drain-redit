@@ -62,6 +62,19 @@ const RoleSchema = z.object({
   role: z.enum(["curator", "contributor", "observer"]),
 }).strict();
 
+const RequestIdSchema = z.string().uuid();
+function readIdempotencyKey(req: Request, res: Response): string | null {
+  const parsed = RequestIdSchema.safeParse(req.header("Idempotency-Key"));
+  if (!parsed.success) {
+    res.status(400).json({
+      error: "A valid UUID Idempotency-Key header is required for Circle governance writes",
+      code: "INVALID_IDEMPOTENCY_KEY",
+    });
+    return null;
+  }
+  return parsed.data;
+}
+
 interface CircleRow {
   id: string;
   name: string;
@@ -612,11 +625,13 @@ router.post("/communities/:id/admin-owner/bootstrap", requireSharedCircles, requ
     res.status(400).json({ error: "Invalid Owner bootstrap request" });
     return;
   }
+  const requestId = readIdempotencyKey(req, res);
+  if (!requestId) return;
   try {
     const bootstrapped = await supabase.rpc<boolean>("bootstrap_community_owner_v1", {
       p_community_id: id.data,
       p_actor_id: req.mappedUserId!,
-      p_request_id: randomUUID(),
+      p_request_id: requestId,
     });
     if (bootstrapped !== true) {
       res.status(403).json({ error: "Only the active Circle steward can bootstrap the first Owner" });
@@ -701,6 +716,8 @@ router.post("/communities/:id/admins", requireSharedCircles, requireAuth, requir
     res.status(400).json({ error: "Invalid Circle admin assignment", details: body.success ? undefined : body.error.flatten() });
     return;
   }
+  const requestId = readIdempotencyKey(req, res);
+  if (!requestId) return;
   try {
     const target = await supabase.getOne<{ id: string; username: string }>("profiles", {
       select: "id,username",
@@ -719,7 +736,7 @@ router.post("/communities/:id/admins", requireSharedCircles, requireAuth, requir
       p_membership_approval: body.data.membershipApproval,
       p_role_assignment: body.data.roleAssignment,
       p_content_moderation: body.data.contentModeration,
-      p_request_id: randomUUID(),
+      p_request_id: requestId,
     });
     if (changed !== true) {
       res.status(403).json({
@@ -742,6 +759,8 @@ router.delete("/communities/:id/admins/:username", requireSharedCircles, require
     res.status(400).json({ error: "Invalid Circle admin revocation" });
     return;
   }
+  const requestId = readIdempotencyKey(req, res);
+  if (!requestId) return;
   try {
     const target = await supabase.getOne<{ id: string; username: string }>("profiles", {
       select: "id,username",
@@ -760,7 +779,7 @@ router.delete("/communities/:id/admins/:username", requireSharedCircles, require
       p_membership_approval: false,
       p_role_assignment: false,
       p_content_moderation: false,
-      p_request_id: randomUUID(),
+      p_request_id: requestId,
     });
     if (changed !== true) {
       res.status(403).json({ error: "Your Circle admin role does not permit this revocation" });
@@ -783,6 +802,8 @@ router.post("/communities/:id/admin-owner/transfer", requireSharedCircles, requi
     res.status(400).json({ error: "Invalid Owner transfer request" });
     return;
   }
+  const requestId = readIdempotencyKey(req, res);
+  if (!requestId) return;
   try {
     const target = await supabase.getOne<{ id: string; username: string }>("profiles", {
       select: "id,username",
@@ -796,7 +817,7 @@ router.post("/communities/:id/admin-owner/transfer", requireSharedCircles, requi
       p_community_id: id.data,
       p_actor_id: req.mappedUserId!,
       p_target_user_id: target.id,
-      p_request_id: randomUUID(),
+      p_request_id: requestId,
     });
     if (transferred !== true) {
       res.status(403).json({ error: "Only the active Owner can transfer ownership to an active Circle member" });

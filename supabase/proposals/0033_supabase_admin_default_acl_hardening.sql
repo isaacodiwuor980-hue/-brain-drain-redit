@@ -3,7 +3,8 @@
 --
 -- Remove browser-role privileges from future objects created by supabase_admin.
 -- This does not revoke grants on existing objects. The read-only catalog survey
--- found browser-role defaults in public, graphql_public and graphql.
+-- found browser-role defaults in public, graphql_public and graphql, plus the
+-- implicit PostgreSQL PUBLIC EXECUTE default for newly created functions.
 --
 -- Execute as supabase_admin or a database administrator that can alter defaults
 -- for supabase_admin. Abort rather than silently applying only part of the fix.
@@ -23,6 +24,8 @@ BEGIN
 END
 $$;
 
+-- PostgreSQL grants EXECUTE on new functions to PUBLIC by default. This is a
+-- global default and cannot be safely undone by a schema-only REVOKE.
 ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin
   REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
 
@@ -57,16 +60,19 @@ BEGIN
   SELECT count(*)
     INTO leaked
     FROM pg_default_acl d
-    JOIN pg_namespace n ON n.oid = d.defaclnamespace
+    LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace
     CROSS JOIN LATERAL aclexplode(d.defaclacl) x
     LEFT JOIN pg_roles grantee ON grantee.oid = x.grantee
    WHERE d.defaclrole = (SELECT oid FROM pg_roles WHERE rolname = 'supabase_admin')
-     AND ((n.nspname IN ('public', 'graphql_public', 'graphql') AND grantee.rolname IN ('anon', 'authenticated'))
-       OR (d.defaclobjtype = 'f' AND x.grantee = 0 AND x.privilege_type = 'EXECUTE'))
+     AND (
+       (n.nspname IN ('public', 'graphql_public', 'graphql')
+         AND grantee.rolname IN ('anon', 'authenticated'))
+       OR (d.defaclobjtype = 'f' AND x.grantee = 0 AND x.privilege_type = 'EXECUTE')
+     )
      AND d.defaclobjtype IN ('r', 'S', 'f');
 
   IF leaked <> 0 THEN
-    RAISE EXCEPTION 'ACL postflight failed: % browser-role default ACL entries remain', leaked;
+    RAISE EXCEPTION 'ACL postflight failed: % browser-role/PUBLIC default ACL entries remain', leaked;
   END IF;
 END
 $$;
