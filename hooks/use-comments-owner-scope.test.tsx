@@ -18,6 +18,7 @@ const mock = vi.hoisted(() => ({
 vi.mock("@/lib/db", () => ({ idb: mock }));
 vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ user: mock.user }) }));
 vi.mock("@/lib/analytics", () => ({ trackEvent: mock.trackEvent }));
+vi.mock("@/lib/env", () => ({ env: { apiEnabled: false, features: { sharedComments: false } } }));
 vi.mock("@/lib/hive-mind", () => ({ countSourceLinks: () => 0 }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: mock.toast }) }));
 
@@ -86,6 +87,14 @@ describe("local comment ownership", () => {
     mock.user = { id: "bob", uid: "bob", displayName: "Bob", email: null, photoURL: null };
     await renderHook();
     expect(api.comments.map((comment) => comment.id)).toEqual(["b1"]);
+  });
+
+  it("exposes failed comment reads and a retry function instead of treating them as empty", async () => {
+    mock.getAllStrict.mockRejectedValueOnce(new Error("local comment storage unavailable"));
+    await renderHook();
+    expect(api.isCommentsError).toBe(true);
+    expect(typeof api.refetchComments).toBe("function");
+    expect(api.comments).toEqual([]);
   });
 
   it("stores new comments with the current account owner", async () => {
