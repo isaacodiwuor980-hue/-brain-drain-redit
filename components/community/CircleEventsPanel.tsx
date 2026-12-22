@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from "react";
 import { CalendarDays, MapPin, Users } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import { Badge } from "@/ui/badge";
+import { Button } from "@/ui/button";
+import { Input } from "@/ui/input";
+import { Label } from "@/ui/label";
+import { Textarea } from "@/ui/textarea";
 import { useCircleEvents } from "@/hooks/use-circle-events";
 import type { SharedCircleEvent, SharedCircleEventInput, SharedCircleRsvpStatus } from "@/lib/api/communities";
 
