@@ -22,10 +22,11 @@ import {
   declineSharedCommunityMember, removeSharedCommunityMember, banSharedCommunityMember, unbanSharedCommunityMember,
   listSharedCommunityBans, listSharedCommunityModerationAudit,
   createSharedCommunityInvitation, listSharedCommunityInvitations, revokeSharedCommunityInvitation,
+  previewSharedCommunityInvitation, acceptSharedCommunityInvitation,
   type SharedCircleAdminRoster, type SharedCircleAdminInput, type SharedCircleMember,
   type CircleModerationReason, type CircleBanDurationDays,
   type SharedCircleBan, type SharedCircleModerationEvent,
-  type SharedCircleInvitation, type CreatedSharedCircleInvitation,
+  type SharedCircleInvitation, type CreatedSharedCircleInvitation, type SharedCircleInvitationPreview,
 } from "@/lib/api/communities";
 
 const STORE = "communities";
@@ -233,6 +234,26 @@ export function useCommunities() {
     },
     onSuccess: (_result, variables) => {
       void queryClient.invalidateQueries({ queryKey: ["circle-invitations", variables.communityId] });
+    },
+  });
+
+  const previewInvitation = useCallback(async (communityId: string, invitationToken: string): Promise<SharedCircleInvitationPreview> => {
+    if (!sharedMode) throw new Error("Shared Circle invitations are unavailable in local-only mode.");
+    return previewSharedCommunityInvitation(communityId, invitationToken);
+  }, [sharedMode]);
+
+  const { mutateAsync: acceptInvitation } = useMutation<
+    { joinStatus: "member"; alreadyMember: boolean },
+    Error,
+    { communityId: string; invitationToken: string; requestId: string }
+  >({
+    mutationFn: async ({ communityId, invitationToken, requestId }) => {
+      if (!sharedMode) throw new Error("Shared Circle invitations are unavailable in local-only mode.");
+      return acceptSharedCommunityInvitation(communityId, invitationToken, await authToken(), requestId);
+    },
+    onSuccess: (_result, variables) => {
+      void queryClient.invalidateQueries({ queryKey });
+      void queryClient.invalidateQueries({ queryKey: ["circle-members", variables.communityId] });
     },
   });
 
@@ -449,6 +470,8 @@ export function useCommunities() {
     fetchInvitations,
     createInvitation,
     revokeInvitation,
+    previewInvitation,
+    acceptInvitation,
     declineMemberRequest,
     removeMember,
     banMember,
