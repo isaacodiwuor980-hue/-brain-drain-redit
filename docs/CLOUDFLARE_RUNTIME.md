@@ -20,7 +20,7 @@ Cloudflare Durable Objects are used only for operational rate-limit counters. Th
 4. **Analytics:** `ANALYTICS_DISABLE_FILE_STORAGE=true` prevents the Worker from relying on a local filesystem. The current `POST /api/events` route deliberately returns HTTP 403 and does not ingest events. This hosting change does not turn analytics collection on. Any future ingestion change needs its own consent, retention, authorization and Supabase-only storage review; the Worker must keep file fallback disabled.
 5. **Static assets:** `scripts/prepare-cloudflare-assets.mjs` writes a `.assetsignore` file so `dist/server.cjs`, CJS bundles, and source maps are never public. It also generates Workers Static Assets `_headers` rules with the existing restrictive CSP, HSTS, and cache policy.
 6. **SSR routes:** `/sitemap.xml`, `/llms.txt`, and `/data-quality` are implemented as Worker routes. React client-side routes use the SPA fallback.
-7. **Release gates:** every Worker variable for shared feed, moderation, weighted agreement, following, messaging, communities, mentorship, and live TSRG is explicitly set to `false`.
+7. **Release gates:** every Worker variable for shared feed, moderation, weighted agreement, following, messaging, communities, Circle invitations, mentorship, and live TSRG is explicitly set to `false`.
 
 The Node server's Vite middleware, filesystem static server, Node Sentry bootstrap, and Netlify adapter are not part of the Worker entrypoint.
 
@@ -51,6 +51,7 @@ Set server-only values with Wrangler secrets; never put these values in `wrangle
 - `RATE_LIMIT_HASH_SECRET` (generate a random value with at least 32 characters, for example `openssl rand -hex 32`; used only to HMAC client-IP rate-limit keys)
 - `STORY_CLEANUP_SECRET`, only if the scheduled/internal cleanup route is used
 - `TSRG_CURSOR_SECRET`, only when snapshot cursor functionality is separately approved and configured
+- `CIRCLE_INVITATION_TOKEN_SECRET`, only when the separately gated Circle invitation workflow is approved; use a random value of at least 32 bytes and set it with `wrangler secret put CIRCLE_INVITATION_TOKEN_SECRET`
 
 Operational configuration such as CORS origins, log level, body limit, and rate-limit thresholds can be added as Worker variables. The committed configuration deliberately contains no credentials.
 
@@ -122,3 +123,8 @@ Static Asset requests that bypass the Worker are free and unlimited. Requests ma
 - `worker/rate-limit-counter.ts` currently deletes all expired rows on every counter request. This unbounded cleanup can consume extra SQLite row writes and must be changed to bounded maintenance before production.
 
 A passing local Wrangler smoke test is not proof of Free-plan capacity. Production acceptance requires representative concurrency measurements for CPU time, DO request count, SQLite row reads/writes, object/account storage, subrequests and fail-closed behavior. No paid plan is authorized under the zero-budget constraint.
+
+
+### Circle invitation secret and feature gate
+
+The Circle invitation token secret is server-only and is not committed in `wrangler.jsonc`. The invitation source gate, server environment flag and Supabase `server_feature_flags.shared_community_invitations_v1` row all default off. The browser visibility flag `VITE_ENABLE_SHARED_CIRCLE_INVITATIONS` also defaults false. Do not set any of them true until invitation acceptance, private-Circle authorization, two-account tests and Supabase migration/restore gates pass.
