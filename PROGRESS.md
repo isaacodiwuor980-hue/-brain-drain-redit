@@ -511,3 +511,10 @@ This section supersedes earlier dated status statements below where branch, data
 - [x] Merged the docs catch-up as PR #152 → `main` `37c29cd`; post-merge `main` CI run 51113947271 passed all seven jobs. README now states the last exact-verified baseline and that any later `main` merge carries its own post-merge run, so the note no longer goes stale after every documentation merge.
 - [ ] Two open PRs remain from other Arena sessions and are not touched here: #146 `work/circle-invitations-v1` (Circle invitation lifecycle; its latest head `9433439` is currently failing Lint+Typecheck+Test+Audit+Build, so it is mid-edit) and #147 `arena/02300caf-brain-drain-redit` (mutual match; 7 of 8 jobs pass, `PostgreSQL 17 Mutual Match Two-Account Handshake Acceptance` fails).
 - [ ] The five superseded PRs (#141, #140, #139, #137, #136) each carry a triage note; closing them is the owner's call.
+
+## 22 December 2026 (continued) — closing state of the integration
+
+- [x] `main` is now `6effabf` (PR #153). Post-merge `main` CI run 51117530157 is green on all seven jobs. The README baseline note is self-limiting from here on, so no further docs PR is needed merely because `main` advances.
+- [x] Merged docs PRs on this line since the integration: #149 (`62a8120`, run 51085188869), #152 (`37c29cd`, run 51113947271), #153 (`6effabf`, run 51117530157). Code PRs: #150 (`a93cb74`, run 51091278959), #151 (`5d59d25`, run 51109679809). All seven jobs passed on each post-merge run.
+- [ ] Still open, owned by other Arena sessions: #146 `work/circle-invitations-v1` (head `9433439`, currently failing Lint+Typecheck+Test+Audit+Build — mid-edit) and #147 `arena/02300caf-brain-drain-redit` (head `83f7f07`, 7 of 8 jobs pass, `PostgreSQL 17 Mutual Match Two-Account Handshake Acceptance` fails). Not touched here.
+- [ ] Owner-gated work remains blocked and must not be faked: Supabase Auth leaked-password protection, `supabase_admin` default-ACL correction, connected primary/staging migrations and ledger drift, signed-JWT two-account acceptance, primary-derived DB+Auth+Storage backup/restore, GitHub `main` branch protection, and Cloudflare/Netlify secrets and deployment.
