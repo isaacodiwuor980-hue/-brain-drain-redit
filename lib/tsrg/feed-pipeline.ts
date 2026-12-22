@@ -82,25 +82,74 @@ export type DiversityCaps = Readonly<{ windowSize: number; author: number; topic
  * eligibility enforcement, pagination or live integration is provided.
  * Complexity is quadratic in candidates and proportional to window size.
  */
-export function diversifyOffline(ranked: readonly FeedCandidate[], caps: DiversityCaps): FeedCandidate[] {
-  if (!Number.isSafeInteger(caps.windowSize) || caps.windowSize < 1 || [caps.author, caps.topic, caps.source].some(n => !Number.isSafeInteger(n) || n < 1 || n > caps.windowSize)) throw new RangeError("Invalid diversity caps");
+export function diversifyOffline(
+  ranked: readonly FeedCandidate[],
+  caps: DiversityCaps,
+): FeedCandidate[] {
+  if (
+    !Number.isSafeInteger(caps.windowSize) ||
+    caps.windowSize < 1 ||
+    [caps.author, caps.topic, caps.source].some(
+      (value) => !Number.isSafeInteger(value) || value < 1 || value > caps.windowSize,
+    )
+  ) {
+    throw new RangeError("Invalid diversity caps");
+  }
+
   const ids = new Set<string>();
   for (const candidate of ranked) {
-    if (!candidate || typeof candidate.id !== "string" || !candidate.id || ids.has(candidate.id) || typeof candidate.author !== "string" || !candidate.author || typeof candidate.topic !== "string" || !candidate.topic || typeof candidate.source !== "string" || !candidate.source) throw new RangeError("Invalid feed candidate");
+    if (
+      !candidate ||
+      typeof candidate.id !== "string" ||
+      !candidate.id ||
+      ids.has(candidate.id) ||
+      typeof candidate.author !== "string" ||
+      !candidate.author ||
+      typeof candidate.topic !== "string" ||
+      !candidate.topic ||
+      typeof candidate.source !== "string" ||
+      !candidate.source
+    ) {
+      throw new RangeError("Invalid feed candidate");
+    }
     ids.add(candidate.id);
   }
+
   const remaining = [...ranked];
   const result: FeedCandidate[] = [];
+  const authorCounts = new Map<string, number>();
+  const topicCounts = new Map<string, number>();
+  const sourceCounts = new Map<string, number>();
+  const adjustCount = (counts: Map<string, number>, key: string, delta: number) => {
+    const next = (counts.get(key) ?? 0) + delta;
+    if (next === 0) counts.delete(key);
+    else counts.set(key, next);
+  };
+
   while (remaining.length) {
-    const recent = result.slice(-Math.min(result.length, caps.windowSize - 1));
-    // slice(-0) returns the entire list, so explicitly handle a one-item window.
-    if (caps.windowSize === 1) recent.length = 0;
-    const eligible = remaining.findIndex(candidate =>
-      recent.filter(c => c.author === candidate.author).length < caps.author &&
-      recent.filter(c => c.topic === candidate.topic).length < caps.topic &&
-      recent.filter(c => c.source === candidate.source).length < caps.source,
+    // Counts mirror the last windowSize - 1 selected items. This preserves the
+    // prior rolling-cap semantics without rescanning that window per candidate.
+    const eligible = remaining.findIndex(
+      (candidate) =>
+        (authorCounts.get(candidate.author) ?? 0) < caps.author &&
+        (topicCounts.get(candidate.topic) ?? 0) < caps.topic &&
+        (sourceCounts.get(candidate.source) ?? 0) < caps.source,
     );
-    result.push(remaining.splice(eligible < 0 ? 0 : eligible, 1)[0]);
+    const selected = remaining.splice(eligible < 0 ? 0 : eligible, 1)[0];
+    result.push(selected);
+    adjustCount(authorCounts, selected.author, 1);
+    adjustCount(topicCounts, selected.topic, 1);
+    adjustCount(sourceCounts, selected.source, 1);
+
+    // Drop the item that just left the look-back window. For windowSize=1,
+    // this immediately clears the selected item, preserving the no-history rule.
+    if (result.length >= caps.windowSize) {
+      const expired = result[result.length - caps.windowSize];
+      adjustCount(authorCounts, expired.author, -1);
+      adjustCount(topicCounts, expired.topic, -1);
+      adjustCount(sourceCounts, expired.source, -1);
+    }
   }
+
   return result;
 }
