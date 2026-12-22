@@ -26,7 +26,7 @@ $$;
 ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin
   REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
 
-DO $
+DO $$
 DECLARE
   target_schema text;
 BEGIN
