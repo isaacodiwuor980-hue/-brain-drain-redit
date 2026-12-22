@@ -241,7 +241,7 @@ export async function listSharedCommunityBans(
     `/api/communities/${encodeURIComponent(communityId)}/bans`,
     { cache: "no-store", retries: 0, headers: auth(token) },
   );
-  if (!isRecord(response) || response.source !== "supabase" || !Array.isArray(response.bans) || response.bans.length > 200) {
+  if (!isRecord(response) || response.source !== "supabase" || !Array.isArray(response.bans) || response.bans.length > 100) {
     throw new Error("Invalid Circle ban roster response.");
   }
   return response.bans.map((raw) => {
