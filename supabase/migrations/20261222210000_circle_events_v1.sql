@@ -132,6 +132,11 @@ BEGIN
     WHERE membership.community_id=p_community_id
       AND membership.user_id=p_actor_id
       AND membership.membership_status='active'
+      AND NOT EXISTS (
+        SELECT 1 FROM public.community_member_bans AS ban
+        WHERE ban.community_id=p_community_id AND ban.user_id=p_actor_id
+          AND ban.revoked_at IS NULL AND (ban.expires_at IS NULL OR ban.expires_at > now())
+      )
   ) THEN
     RAISE EXCEPTION 'Active Circle membership required' USING ERRCODE = '42501';
   END IF;
@@ -218,6 +223,11 @@ BEGIN
     WHERE membership.community_id=p_community_id
       AND membership.user_id=p_actor_id
       AND membership.membership_status='active'
+      AND NOT EXISTS (
+        SELECT 1 FROM public.community_member_bans AS ban
+        WHERE ban.community_id=p_community_id AND ban.user_id=p_actor_id
+          AND ban.revoked_at IS NULL AND (ban.expires_at IS NULL OR ban.expires_at > now())
+      )
   ) THEN
     RAISE EXCEPTION 'Active Circle membership required' USING ERRCODE = '42501';
   END IF;
@@ -303,6 +313,11 @@ BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM public.community_members
     WHERE community_id=p_community_id AND user_id=p_actor_id AND membership_status='active'
+      AND NOT EXISTS (
+        SELECT 1 FROM public.community_member_bans AS ban
+        WHERE ban.community_id=p_community_id AND ban.user_id=p_actor_id
+          AND ban.revoked_at IS NULL AND (ban.expires_at IS NULL OR ban.expires_at > now())
+      )
   ) THEN RETURN false; END IF;
 
   UPDATE public.community_events
@@ -365,6 +380,11 @@ BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM public.community_members
     WHERE community_id=p_community_id AND user_id=p_actor_id AND membership_status='active'
+      AND NOT EXISTS (
+        SELECT 1 FROM public.community_member_bans AS ban
+        WHERE ban.community_id=p_community_id AND ban.user_id=p_actor_id
+          AND ban.revoked_at IS NULL AND (ban.expires_at IS NULL OR ban.expires_at > now())
+      )
   ) THEN RETURN false; END IF;
   IF v_event.created_by IS DISTINCT FROM p_actor_id
      AND NOT public.can_manage_community_members_v1(p_community_id,p_actor_id,'content_moderation') THEN
@@ -419,6 +439,11 @@ BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM public.community_members
     WHERE community_id=p_community_id AND user_id=p_actor_id AND membership_status='active'
+      AND NOT EXISTS (
+        SELECT 1 FROM public.community_member_bans AS ban
+        WHERE ban.community_id=p_community_id AND ban.user_id=p_actor_id
+          AND ban.revoked_at IS NULL AND (ban.expires_at IS NULL OR ban.expires_at > now())
+      )
   ) THEN
     RAISE EXCEPTION 'Active Circle membership required' USING ERRCODE = '42501';
   END IF;
