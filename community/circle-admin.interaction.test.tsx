@@ -356,7 +356,12 @@ describe("Circle admin tabs", () => {
       metadata: {},
       createdAt: 1,
     }]);
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const originalConfirm = Object.getOwnPropertyDescriptor(window, "confirm");
+    Object.defineProperty(window, "confirm", {
+      configurable: true,
+      writable: true,
+      value: vi.fn(() => true),
+    });
     await mount();
     clickTab("Members");
     expect(document.body.textContent).toContain("Banned Person");
@@ -377,7 +382,8 @@ describe("Circle admin tabs", () => {
     expect(removeMemberSpy).toHaveBeenCalledWith("circle-1", "sam", "other");
     expect(banMemberSpy).toHaveBeenCalledWith("circle-1", "sam", "other", 7);
     expect(unbanMemberSpy).toHaveBeenCalledWith("circle-1", "banned");
-    confirm.mockRestore();
+    if (originalConfirm) Object.defineProperty(window, "confirm", originalConfirm);
+    else Reflect.deleteProperty(window, "confirm");
   });
 
   it("changes a member's role from their labelled row", async () => {
