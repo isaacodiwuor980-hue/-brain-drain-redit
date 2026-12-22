@@ -18,6 +18,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/auth/AuthContext";
 import { displayNameOr, userIdOr } from "@/lib/user-data";
 import { creatorMembership } from "@/lib/circle-membership";
+import { env } from "@/lib/env";
 import {
   CURATED_CIRCLE_TAGS,
   MAX_CIRCLE_TAGS,
@@ -383,18 +384,22 @@ export function CreateCircleDialog() {
               </Card>
 
               <Card
-                className={`cursor-pointer transition-colors ${isShared ? "opacity-50" : ""} ${privacy === "private" ? "border-primary ring-1 ring-primary" : "hover:border-primary/50"}`}
+                className={`cursor-pointer transition-colors ${isShared && !env.features.sharedCircleInvitations ? "opacity-50" : ""} ${privacy === "private" ? "border-primary ring-1 ring-primary" : "hover:border-primary/50"}`}
                 onClick={() => {
-                  if (!isShared) setPrivacy("private");
+                  if (!isShared || env.features.sharedCircleInvitations) setPrivacy("private");
                 }}
-                aria-disabled={isShared}
+                aria-disabled={isShared && !env.features.sharedCircleInvitations}
               >
                 <CardHeader className="p-4">
                   <Lock className="w-6 h-6 mb-2 text-red-500" />
-                  <CardTitle className="text-base">Private · Device-only</CardTitle>
+                  <CardTitle className="text-base">
+                    {isShared ? "Private · Invite-only" : "Private · Device-only"}
+                  </CardTitle>
                   <CardDescription className="text-xs">
                     {isShared
-                      ? "Unavailable until secure invitation and private-access controls are implemented."
+                      ? env.features.sharedCircleInvitations
+                        ? "Only invited accounts can discover or join this Circle."
+                        : "Unavailable until the secure invitation release gate is enabled."
                       : "Saved on this device only. Not encrypted or shared; do not use for sensitive content."}
                   </CardDescription>
                 </CardHeader>
