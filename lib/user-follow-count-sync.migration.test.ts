@@ -58,6 +58,34 @@ async function counts(id: string) {
 }
 
 describe("user_follows count sync migration (synthetic PGlite only)", () => {
+  it("refuses a legacy text/followee_id graph instead of guessing a conversion", async () => {
+    const incompatible = new PGlite();
+    try {
+      await incompatible.exec(`
+        CREATE ROLE anon;
+        CREATE ROLE authenticated;
+        CREATE ROLE service_role BYPASSRLS;
+        CREATE TABLE public.profiles (
+          id uuid PRIMARY KEY,
+          follower_count integer NOT NULL DEFAULT 0,
+          following_count integer NOT NULL DEFAULT 0
+        );
+        CREATE TABLE public.user_follows (
+          follower_id text NOT NULL,
+          followee_id text NOT NULL
+        );
+        ALTER TABLE public.user_follows ENABLE ROW LEVEL SECURITY;
+      `);
+      const migrationSql = await readFile(
+        "supabase/migrations/20261217090000_user_follows_count_sync_v1.sql",
+        "utf8",
+      );
+      await expect(incompatible.exec(migrationSql)).rejects.toThrow(/requires UUID follower_id\/following_id/);
+    } finally {
+      await incompatible.close();
+    }
+  });
+
   it("backfills counts that drifted before the trigger existed", async () => {
     // beforeEach cleared the table, so re-assert the backfill contract directly
     // by inserting through the trigger and then re-running the recompute step.
