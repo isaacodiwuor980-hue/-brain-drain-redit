@@ -32,7 +32,7 @@
 
 BEGIN;
 
-DO $
+DO $$
 DECLARE
   v_table_owner text;
   v_rls_enabled boolean;
@@ -100,7 +100,7 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'user_follows_count_sync_v1 refuses browser-role table grants on user_follows';
   END IF;
-END $;
+END $$;
 
 -- Recompute both counters from the graph for every profile that exists in it.
 -- A profile may legitimately be missing for an auth user, so counts are only
