@@ -70,4 +70,26 @@ Static asset delivery is designed to use Workers Static Assets directly; only `/
 
 ## Not completed by this configuration
 
-This is a repository-side runtime adapter and build validation, not a completed production migration. No Cloudflare account secrets, deployment, custom domain, DNS, traffic cutover, Supabase schema migration, feature-flag change, or release-gate change has been performed. Keep the existing Netlify configuration intact as a rollback path until an owner-approved Cloudflare preview passes API, auth, upload, browser, rate-limit, and load tests.
+This is a repository-side runtime adapter and build validation, not a completed production migration. No Cloudflare account secrets, deployment, custom domain, DNS, traffic cutover, Supabase schema migration, feature-flag change, or release-gate change has been performed. Cloudflare is the selected deployment target. Netlify is not the target or the planned rollback platform; do not configure, deploy, or cut traffic to Netlify. A rollback must use a previously verified Cloudflare Worker version and preserve Supabase data.
+
+
+## Free-plan capacity gates (verified 22 December 2026)
+
+Cloudflare's official Workers documentation currently lists the following Workers Free limits:
+
+- 100,000 Worker requests per day across the account.
+- 10 ms CPU time per Worker invocation and 128 MB memory.
+- 50 subrequests per Worker invocation.
+- 64 Worker environment variables, each with a 5 KB size limit.
+- 20,000 static asset files per Worker version and 25 MiB maximum per asset file.
+- SQLite-backed Durable Objects are available on Workers Free; the documented allowance is 100,000 Durable Object requests per day, 13,000 GB-s duration per day, and 1 GB storage per object.
+
+Workers Static Asset requests are free and unlimited, but requests matching `run_worker_first` invoke the Worker and consume Worker request allowance. Therefore, keep ordinary hashed JS/CSS/image assets outside `run_worker_first`; only the API and dynamic routes should be routed through the Worker.
+
+**Release acceptance:** run representative API and media workloads on the Free plan and inspect actual CPU time, subrequest counts, Worker requests, Durable Object requests/duration and storage. The 10 ms CPU ceiling is a material risk for the Express compatibility adapter; a passing local smoke test does not prove that every production route fits. If a required route exceeds free limits, optimize it or defer that capability—do not silently incur a paid-plan charge.
+
+Official references:
+- https://developers.cloudflare.com/workers/platform/limits/
+- https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/
+- https://developers.cloudflare.com/workers/platform/pricing/
+- https://developers.cloudflare.com/durable-objects/platform/limits/
