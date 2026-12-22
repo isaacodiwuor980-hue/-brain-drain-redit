@@ -80,7 +80,7 @@ describe("Circle people list", () => {
       "Roles are stored only when shared Circles are enabled",
     );
     expect(CIRCLE_SHARED_PEOPLE_NOTICE).toContain("Pending requests stay in Admin tools");
-    expect(CIRCLE_DISCUSSION_EMPTY).toContain("kept on this device only");
+    expect(CIRCLE_DISCUSSION_EMPTY).toContain("not visible to other members");
   });
 });
 
