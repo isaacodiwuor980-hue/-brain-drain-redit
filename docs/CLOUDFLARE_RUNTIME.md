@@ -70,4 +70,55 @@ Static asset delivery is designed to use Workers Static Assets directly; only `/
 
 ## Not completed by this configuration
 
-This is a repository-side runtime adapter and build validation, not a completed production migration. No Cloudflare account secrets, deployment, custom domain, DNS, traffic cutover, Supabase schema migration, feature-flag change, or release-gate change has been performed. Keep the existing Netlify configuration intact as a rollback path until an owner-approved Cloudflare preview passes API, auth, upload, browser, rate-limit, and load tests.
+This is a repository-side runtime adapter and build validation, not a completed production migration. No Cloudflare account secrets, deployment, custom domain, DNS, traffic cutover, Supabase schema migration, feature-flag change, or release-gate change has been performed. Cloudflare is the selected deployment target. Netlify is not the target or the planned rollback platform; do not configure, deploy, or cut traffic to Netlify. A rollback must use a previously verified Cloudflare Worker version and preserve Supabase data.
+
+
+## Free-plan capacity gates (verified 22 December 2026)
+
+Cloudflare's official Workers documentation currently lists the following Workers Free limits:
+
+- 100,000 Worker requests per day across the account.
+- 10 ms CPU time per Worker invocation and 128 MB memory.
+- 50 subrequests per Worker invocation.
+- 64 Worker environment variables, each with a 5 KB size limit.
+- 20,000 static asset files per Worker version and 25 MiB maximum per asset file.
+- SQLite-backed Durable Objects are available on Workers Free; the documented allowance is 100,000 Durable Object requests per day, 13,000 GB-s duration per day, and 1 GB storage per object.
+
+Workers Static Asset requests are free and unlimited, but requests matching `run_worker_first` invoke the Worker and consume Worker request allowance. Therefore, keep ordinary hashed JS/CSS/image assets outside `run_worker_first`; only the API and dynamic routes should be routed through the Worker.
+
+**Release acceptance:** run representative API and media workloads on the Free plan and inspect actual CPU time, subrequest counts, Worker requests, Durable Object requests/duration and storage. The 10 ms CPU ceiling is a material risk for the Express compatibility adapter; a passing local smoke test does not prove that every production route fits. If a required route exceeds free limits, optimize it or defer that capability—do not silently incur a paid-plan charge.
+
+Official references:
+- https://developers.cloudflare.com/workers/platform/limits/
+- https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/
+- https://developers.cloudflare.com/workers/platform/pricing/
+- https://developers.cloudflare.com/durable-objects/platform/limits/
+
+
+## MindSpool-specific Free-plan capacity model (verified 22 December 2026)
+
+The current official Cloudflare limits are stricter than the headline Worker request allowance:
+
+| Resource | Workers Free allowance |
+|---|---:|
+| Worker inbound requests | 100,000/day |
+| Worker CPU | 10 ms/invocation |
+| Worker memory | 128 MB |
+| External subrequests | 50/invocation |
+| Durable Object requests | 100,000/day |
+| Durable Object duration | 13,000 GB-s/day |
+| SQLite Durable Object storage | 5 GB/account total; 1 GB/object |
+| SQLite rows read | 5 million/day |
+| SQLite rows written | 100,000/day |
+| Durable Object storage backend | SQLite only |
+
+Static Asset requests that bypass the Worker are free and unlimited. Requests matching `assets.run_worker_first` invoke the Worker and consume its request/CPU budget.
+
+### Rate-limit accounting in the current code
+
+- Each call to `createWorkerRateLimitStore.consume()` performs one Durable Object request, one SQLite lookup and one SQLite upsert.
+- `api-server/src/app.ts` applies both the auth-tier limiter to `/api/communities` and the global read-tier limiter to all `/api` requests. Circle API calls therefore consume at least two Durable Object requests and two row writes apiece.
+- The nominal free quota therefore gives a theoretical ceiling of about 50,000 Circle API requests/day before other API traffic, account-wide Worker usage, expired-row cleanup writes or other Workers consume quota.
+- `worker/rate-limit-counter.ts` currently deletes all expired rows on every counter request. This unbounded cleanup can consume extra SQLite row writes and must be changed to bounded maintenance before production.
+
+A passing local Wrangler smoke test is not proof of Free-plan capacity. Production acceptance requires representative concurrency measurements for CPU time, DO request count, SQLite row reads/writes, object/account storage, subrequests and fail-closed behavior. No paid plan is authorized under the zero-budget constraint.

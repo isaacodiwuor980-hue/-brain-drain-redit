@@ -3,7 +3,7 @@
 **Updated:** 22 December 2026  
 **Working branch:** `arena/10f21561-brain-drain-redit`  
 **Production target:** `main`  
-**Deployment:** intentionally deferred; Netlify remains untouched.
+**Deployment target:** Cloudflare Workers + Static Assets. Production deployment remains deferred until release gates pass; Netlify is not the target.
 
 ## 1. Operating rules
 
@@ -322,3 +322,81 @@ Therefore:
 - The owner must either accept the documented residual risk for a constrained pilot, or independently enable the control if/when the plan supports it. Full public production release should not claim this control is enabled while the advisor reports it disabled.
 
 No plan change, paid resource creation or Auth configuration mutation was performed.
+
+
+## 9. Cloudflare deployment target correction (2026-12-22)
+
+The deployment target is Cloudflare, not Netlify. The existing repository already contains a Cloudflare Workers + Static Assets implementation:
+
+- `wrangler.jsonc` binds the Worker entry point, static asset directory and SQLite-backed `RateLimitCounter` Durable Object.
+- `worker/index.ts` adapts the existing Express API through the Workers Node compatibility runtime and serves static assets through the Assets binding.
+- `worker/request-security.ts` discards caller-controlled forwarding headers and reconstructs the trusted proxy chain from the Cloudflare-provided client address.
+- `worker/rate-limit-store.ts` sends only keyed HMAC digests to the Durable Object; raw IP addresses are not persisted there.
+- `scripts/prepare-cloudflare-assets.mjs` validates same-origin API configuration and excludes Node bundles/source maps from public assets.
+- CI has a Wrangler dry-run and local Worker runtime smoke test. These are not a production deployment and do not validate production secrets, Cloudflare account entitlements, custom-domain routing or real Supabase access.
+
+### Cloudflare release sequence
+
+1. Complete all application, migration, authorization, recovery and security gates before enabling shared feature flags.
+2. Confirm the Cloudflare account's current Workers, Static Assets and Durable Objects quotas and free-plan eligibility. Do not assume an allowance or enable paid billing.
+3. Verify `wrangler.jsonc` compatibility date, Node compatibility flags, asset routing, Durable Object binding and migration tag against the exact Wrangler version pinned in CI.
+4. Build with production browser values, an empty `VITE_API_BASE_URL`, and `VITE_LOCAL_ONLY=false`; run `npm run cloudflare:check` and the local runtime smoke suite.
+5. Configure Worker secrets outside source control. At minimum, verify Supabase URL, service-role key, publishable key, rate-limit HMAC secret and any enabled cleanup/cursor secrets. Never place service-role or signing secrets in Vite-prefixed variables.
+6. Keep all shared feature flags disabled. Configure explicit CORS origins, CSP frame ancestors, request/body limits and production logging.
+7. Validate API health/readiness, SPA routing, Supabase Auth redirect/PKCE, server-side authorization, upload/signed-media flows, rate limiting, malformed-body handling and error responses against a non-production environment.
+8. Configure the custom domain and DNS only after the staging Worker passes. Verify TLS, origin routing, cache behavior, security headers and same-origin `/api/*` behavior.
+9. Run post-deployment smoke tests and observe logs/metrics. Keep a documented previous Worker version and verify the rollback procedure before any production cutover.
+10. Deploy only after the owner explicitly authorizes production publication and the release acceptance record is complete.
+
+### Cloudflare-specific acceptance gaps
+
+- [ ] Confirm account plan and live quotas for Workers, Static Assets, Durable Objects storage/requests and build/deploy operations.
+- [ ] Confirm the Durable Object SQLite migration and state persistence behavior on the target account.
+- [ ] Verify the Worker runtime with real staging Supabase credentials and two real test accounts.
+- [ ] Verify secrets are configured as Worker secrets, not committed vars or client-side build variables.
+- [ ] Verify CORS allow-list and custom-domain origin behavior.
+- [ ] Verify Auth redirect URLs and email links for the final domain.
+- [ ] Verify request-size limits, CPU/runtime limits, subrequest limits and timeout behavior for media and feed endpoints.
+- [ ] Verify production rate-limit behavior and fail-closed behavior if the Durable Object is unavailable.
+- [ ] Verify logging/observability, alerting, version rollback and data-preservation behavior.
+- [ ] Complete the production deployment only after explicit owner authorization.
+
+Netlify-specific build artifacts may remain temporarily in CI as compatibility checks, but no Netlify site, deploy, DNS or production configuration is part of this release plan. They should be removed from the critical CI path once the Cloudflare-only validation path is confirmed stable.
+
+
+### Verified free-tier constraints to include in capacity planning
+
+Cloudflare's current official documentation (checked 22 December 2026) states:
+
+- Workers Free includes **100,000 Worker requests per day**, a **10 ms CPU limit per invocation**, and **128 MB memory**.
+- Workers Static Assets are free and unlimited for static-asset requests. However, every path matched by `run_worker_first` invokes the Worker; when the free Worker request allowance is exceeded, those matching requests can return 429 rather than falling back to static assets.
+- SQLite-backed Durable Objects are available on Workers Free. The current free allowance includes **100,000 Durable Object requests per day**, **13,000 GB-s of duration per day**, and **1 GB storage per object**. The current repository binding uses SQLite storage, which is the compatible free-tier backend.
+- The Workers Free request budget and Durable Objects request budget are separate. Each API request that invokes the rate-limit Durable Object consumes Worker capacity and Durable Object capacity; capacity planning must account for both, including any additional Durable Object calls.
+- The current free-tier request body maximum for a proxied zone is documented as 100 MB, while outbound request bodies sent by a Durable Object are capped at 100 MiB by default. Application upload limits must remain lower and be validated end-to-end.
+
+**Implications for MindSpool:** keep ordinary hashed static assets outside `run_worker_first`; keep only API and genuinely dynamic endpoints on the Worker; measure CPU for representative API routes under the 10 ms ceiling; test the actual Durable Object request rate and storage growth; and retain the current 10 MiB Stories upload cap unless a separately tested requirement justifies a change. Do not enable a paid plan to work around an unmeasured bottleneck.
+
+Official references:
+- Workers limits: https://developers.cloudflare.com/workers/platform/limits/
+- Static Assets billing and limitations: https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/
+- Workers pricing and Durable Objects free allowance: https://developers.cloudflare.com/workers/platform/pricing/
+- Durable Objects limits: https://developers.cloudflare.com/durable-objects/platform/limits/
+
+
+### Cloudflare Durable Objects quota correction and actual MindSpool rate-limit budget
+
+The current Cloudflare documentation (Workers pricing last updated 21 December 2026; Durable Objects limits last updated 13 November 2026) adds important constraints that must be included in the release model:
+
+- Workers Free: 100,000 inbound Worker requests/day, 10 ms CPU per invocation, 128 MB memory and 50 external subrequests per invocation. Static Asset requests are free and unlimited.
+- Durable Objects Free: SQLite backend only; 100,000 DO requests/day; 13,000 GB-s duration/day; 5 GB total SQLite storage per account, with a 1 GB per-object ceiling; 5 million SQLite rows read/day and 100,000 rows written/day.
+- The current rate limiter's `createWorkerRateLimitStore.consume()` makes one Durable Object request and one counter upsert per limiter invocation. The Express app applies both `authLimiter` to `/api/communities` and `readLimiter` to all `/api` requests. Therefore a Circle API request currently consumes at least two DO requests and two row writes, before cleanup deletes or other middleware. The theoretical ceiling is consequently at most about 50,000 Circle API requests/day if the entire account quota were available to MindSpool; actual capacity is lower because other authenticated API routes and Workers share the account quota.
+- `RateLimitCounter.fetch()` currently runs an unbounded expired-row `DELETE` on every consume. A cleanup pass can add many row writes in one invocation. This must be bounded/optimized before relying on the free-tier write allowance.
+- Static routes listed in `assets.run_worker_first` (including `/api/*`, sitemap, llms and data-quality) invoke the Worker and consume Worker request/CPU budget; ordinary static assets that bypass the Worker do not.
+
+**New mandatory Cloudflare gate:** optimize or bound Durable Object cleanup; test the actual two-tier middleware call count; measure row writes, row reads, DO requests, CPU and storage under representative concurrency; and prove the Express adapter stays within the 10 ms Free CPU ceiling. Do not assume the nominal 100,000 Worker requests/day is the effective API capacity. No paid upgrade is authorized.
+
+Official references:
+- https://developers.cloudflare.com/workers/platform/limits/
+- https://developers.cloudflare.com/workers/platform/pricing/
+- https://developers.cloudflare.com/durable-objects/platform/limits/
+- https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/
