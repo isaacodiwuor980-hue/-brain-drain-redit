@@ -7,6 +7,8 @@ const owner = "00000000-0000-4000-8000-000000000001";
 const member = "00000000-0000-4000-8000-000000000002";
 const request = (n: number) => \`50000000-0000-4000-8000-\${String(n).padStart(12, "0")}\`;
 const iso = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+const defaultStartsAt = iso(60);
+const defaultEndsAt = iso(120);
 const fingerprint = (value: unknown) => createHash("sha256").update(JSON.stringify(value), "utf8").digest("hex");
 
 let db: PGlite;
@@ -33,8 +35,8 @@ async function createEvent(options: {
     title: options.title ?? "Weekly research session",
     description: options.description ?? "Bring one question.",
     location: options.location ?? "Online",
-    startsAt: options.startsAt ?? iso(60),
-    endsAt: options.endsAt ?? iso(120),
+    startsAt: options.startsAt ?? defaultStartsAt,
+    endsAt: options.endsAt ?? defaultEndsAt,
   };
   return db.query(
     "SELECT * FROM public.create_community_event_v1($1,$2,$3,$4,$5,$6,$7,$8,$9)",
