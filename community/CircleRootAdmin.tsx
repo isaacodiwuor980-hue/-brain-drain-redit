@@ -833,7 +833,8 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                                     requestId: crypto.randomUUID(),
                                   }).then((created) => {
                                     const url = new URL(`/circles/${encodeURIComponent(communityId)}`, window.location.origin);
-                                    url.searchParams.set("invite", created.token);
+                                    // URL fragments never reach the HTTP server or Referer header.
+                                    url.hash = new URLSearchParams({ invite: created.token }).toString();
                                     setCreatedInvitationUrl(url.toString());
                                     toast({ title: "Invitation created", description: "Copy and share this link. It is shown only once." });
                                     return fetchInvitations(communityId).then(setCircleInvitations);
