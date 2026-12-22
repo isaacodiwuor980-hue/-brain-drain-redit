@@ -386,3 +386,28 @@ This checklist records verified repository work and remaining acceptance gates. 
   - `pages/search-people-tab.test.tsx`: `/search?tab=people` deep-link case; restored `pages/profile-follower-counts.test.ts`.
 - [x] Gates on the reconciled tree: `npx vitest run --config vitest.config.ts` **390 files / 1970 tests passed**; `npx eslint .` 0 errors (1 pre-existing BrainDrawer `set-state-in-effect` warning); `npx tsc -p tsconfig.json --noEmit` clean; `npm run build` green. No release gate, shared surface, DB flag or connected Supabase project was changed; no migration was applied.
 - [ ] Remaining external gates are unchanged: apply the pending migrations (incl. `20261217090000_user_follows_count_sync_v1.sql`) only after primary/staging schema reconciliation and backup/restore, real signed-JWT two-account acceptance, and connected staging/primary verification.
+
+
+## 22 December 2026 — people discovery entry points (continuation after PR #121 reconciliation)
+
+- [x] Gave the Discover rail a real "Find people" entry: the new `Find people` card in `layout/DiscoverRail.tsx` links to `/search?tab=people` and states that following stays paused until its release gates open. Pinned in `layout/discover-rail.render.test.tsx` (new case asserting the `/search?tab=people` navigation).
+- [x] Made `/search?tab=people` useful before typing: with no query the People deep link now renders a "Find people" prompt explaining the 3-character minimum and the paused follow gates, instead of only "Recent Searches". Pinned in `pages/search-people-tab.test.tsx`.
+- [x] Restored `/search` and `/search?tab=people` to the Playwright core-route list in `tests/e2e/routes.spec.ts` (the route renders a heading in its empty state). Not executed locally — needs the live Playwright stack.
+- [x] Gates on this continuation: `npx vitest run --config vitest.config.ts` **390 files / 1972 tests passed**; `npx eslint .` 0 errors (1 pre-existing BrainDrawer warning); `npx tsc -p tsconfig.json --noEmit` clean; `npm run build` green. No gate, shared surface, DB flag or connected Supabase project changed.
+
+
+## 22 December 2026 — fix the localOnly typecheck break on the Arena base
+
+- [x] Fixed the typecheck failure introduced by the Arena base commits `e0c18a7`/`85b7e8a`: `feed/PostCard.tsx` guarded share handlers and menu items with `post.localOnly === true`, but the `Post` type never declared `localOnly`, so `npm run typecheck` (and the PR #143 CI Typecheck job, and the base's own push run `51014322626`) failed with TS2339.
+- [x] Added `localOnly?: boolean` to `Post` (`lib/types.ts`) and stamped it honestly: `useSocial.addPost` writes a new draft as `localOnly: true` (so the PostCard share guards actually block device-only records) and clears it to `false` only after `createPostApi` confirms publication. A failed send keeps the marker. Pinned in `hooks/use-social-post-owner.test.tsx` (2 new cases; existing exact-payload pins updated to include `localOnly: true`).
+- [x] Merged the updated Arena head (`85b7e8a`) into `arena/a54b5754-brain-drain-redit`; PR #143 remains the open PR against `arena/10f21561-brain-drain-redit`.
+- [x] Gates: `npx vitest run --config vitest.config.ts` **393 files / 1990 tests passed**; `npx eslint .` 0 errors (1 pre-existing BrainDrawer warning); `npx tsc -p tsconfig.json --noEmit` clean; `npm run build` green. No release gate, shared surface, DB flag or connected Supabase project changed.
+
+
+## 22 December 2026 (continued) — base advance, localOnly merge, broken base proposal SQL
+
+- [x] Merged two further Arena-base advances into `arena/a54b5754-brain-drain-redit` (`85b7e8a` → `7dda55f` → `79713d0`).
+- [x] Base `7e2ca30` independently added `Post.localOnly?: boolean`; resolved the one-line conflict in `lib/types.ts` keeping a single combined doc comment. My `useSocial.addPost` stamping (`localOnly: true` on draft write, cleared to `false` only after `createPostApi` confirms) and its pins remain intact.
+- [x] Base `e0c18a7`/`85b7e8a`/`7e2ca30` typecheck break: my PR #143 commit `0a4778d` already restored it; the base has now caught up.
+- [x] Base commit `fb7346a` ("security: revoke inherited PUBLIC function execution defaults") introduced an invalid delimiter `DO $` (single dollar) in `supabase/proposals/0033_supabase_admin_default_acl_hardening.sql`, breaking `lib/supabase-default-acl.migration.test.ts` (`syntax error at or near "$"`) on the base's own CI. Fixed to `DO $$` in the merged branch; test now 2/2 pass. (Proposal file only — never applied to any connected project.)
+- [x] Gates on the merged head: full vitest 394 files / 1992 tests (1990 pass, 2 pre-existing skips), eslint 0 errors, tsc clean, build green. No release gate, shared surface, DB flag or connected Supabase project changed.

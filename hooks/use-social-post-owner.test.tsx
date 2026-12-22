@@ -143,6 +143,14 @@ describe("post sending on account change",()=>{
     expect(m.toast).toHaveBeenCalledWith(expect.objectContaining({title:"Post not published"}));
   });
 
+  it("keeps the device-only marker when publication throws",async()=>{
+    m.session.mockResolvedValue({uid:"a",token:"token-a"});
+    m.create.mockRejectedValueOnce(new Error("lost response"));
+    await act(async()=>{await api.addPost(post);});
+    expect(m.putStrict).toHaveBeenCalledTimes(1);
+    expect(m.putStrict).toHaveBeenCalledWith("posts",{...post,localOwnerId:"a",localOnly:true});
+  });
+
   it("sends only when both checks match the post owner",async()=>{
     m.session.mockResolvedValue({uid:"a",token:"token-a"});
     await act(async()=>{await api.addPost(post);});
