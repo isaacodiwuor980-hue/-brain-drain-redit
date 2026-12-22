@@ -192,7 +192,7 @@ export function SearchPage() {
   }, [posts, q]);
 
 
-  const matchingPeople = Array.isArray(userSearch.data) ? userSearch.data : [];
+  const matchingPeople = peopleQueryReady && Array.isArray(userSearch.data) ? userSearch.data : [];
   const peopleQueryReady = query.trim().length >= 3;
   const totalResults = matchingCircles.length + matchingBrains.length + matchingPosts.length + matchingPeople.length;
   const isLoading = circlesLoading || userSearch.isLoading || localSearchPending;
