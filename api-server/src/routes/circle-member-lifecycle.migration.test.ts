@@ -127,6 +127,12 @@ describe("Circle member lifecycle migration", () => {
     );
     expect(curatorBan.rows[0].changed).toBe(false);
 
+    const nullCapability = await db.query<{ allowed: boolean }>(
+      "SELECT public.can_manage_community_members_v1($1,$2,NULL) AS allowed",
+      ["circle-a", steward],
+    );
+    expect(nullCapability.rows[0].allowed).toBe(false);
+
     await expect(db.query(
       "SELECT * FROM public.list_community_member_bans_v1($1,$2)",
       ["circle-a", curator],
