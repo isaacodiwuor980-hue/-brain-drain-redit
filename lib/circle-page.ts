@@ -26,7 +26,7 @@ export const CIRCLE_PAGE_TABS: readonly CirclePageTab[] = [
 ];
 
 export const CIRCLE_DISCUSSION_EMPTY =
-  "No check-ins in this Circle yet. Check-ins are kept on this device only until shared Circles are enabled.";
+  "Shared Circle discussion posts are not available yet. Check-ins remain on this device and are not visible to other members.";
 
 export const CIRCLE_LOCAL_PEOPLE_NOTICE =
   "This Circle records member names on this device only. Roles are stored only when shared Circles are enabled, so nobody is given a role label here.";
