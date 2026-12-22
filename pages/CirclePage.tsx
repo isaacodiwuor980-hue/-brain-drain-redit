@@ -81,6 +81,7 @@ export default function CirclePage() {
   // Keying the view on the id remounts it when the reader moves between Circles,
   // so a tab, draft, member list or error from the previous Circle can never be
   // shown against the new one.
+  // eslint-disable-next-line react-hooks/purity -- the URL fragment is an external navigation input, read once to bootstrap this route.
   const inviteToken = typeof window !== "undefined"
     ? new URLSearchParams(window.location.hash.slice(1)).get("invite")
     : null;
