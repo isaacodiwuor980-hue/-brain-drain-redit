@@ -154,6 +154,8 @@ Included in that source slice:
 - Expose a capability-checked active-ban roster and bounded moderation audit.
 - Keep moderation tables server-only, mutations idempotent, and admin assignments/stewardship protected.
 - Add admin workspace controls and UI/API/PGlite tests.
+- Enforce the role boundary: curator membership grants request review only, not member removal, bans, unbans or moderation-audit access. Stewardship or an active admin assignment with content-moderation capability is required for those actions.
+- Index the moderation tables' user, actor and target foreign keys and the active-ban roster order.
 
 Still outstanding for Circle parity:
 - Secure invite creation, delivery, revocation, acceptance and invite-only Circle access.
