@@ -10,7 +10,7 @@ Status: implementation candidate only; not enabled in production.
 - Server-owned invitation tables with RLS enabled and no direct browser/service-role table grants.
 - Security-definer RPCs that re-check Circle membership/admin capability, lock the Circle and invitation rows, and write audit receipts in the same transaction.
 - Private Circle catalogue and detail reads return a private Circle only to an active member.
-- Admin UI for issuing, listing, and revoking links; Circle page preview and acceptance flow.
+- Admin UI for issuing, listing, and revoking links; Circle page preview and acceptance flow. Bearer tokens are placed in URL fragments, removed from browser history immediately, and sent only in no-store POST bodies.
 - Cloudflare Worker secret plumbing for `CIRCLE_INVITATION_TOKEN_SECRET`.
 
 ## Hard-off interlocks
@@ -31,7 +31,7 @@ The committed defaults remain false. Do not enable a browser flag by itself.
 - Run PostgreSQL integration tests against the real migration chain, including concurrent acceptance at the last available use, duplicate idempotency requests, replay by another account, target-user mismatch, expired/revoked/exhausted links, banned users, and inactive prior memberships.
 - Run signed-JWT tests with two or more accounts for invitation creation, listing, revocation, acceptance, private Circle discovery, direct Circle reads, and member-list reads.
 - Verify Owner, Co-Owner, Admin, Moderator, Curator and Steward capability boundaries against the canonical governance migration. A role label alone must never grant invitation authority.
-- Verify invitation token redaction from logs, analytics, traces, error reports, browser history, and referrer headers.
+- Verify invitation token redaction from logs, analytics, traces, error reports, browser history, and referrer headers (the UI uses URL fragments to avoid HTTP request and Referer exposure).
 - Add and verify server-side membership enforcement for every private Circle content surface (posts, comments, files, media, events, chat, search, and notifications). The current Circle discussion/check-in/library paths are not a complete shared private-content implementation.
 - Confirm that revoked/expired invitations cannot be used to regain access after membership removal or ban.
 - Verify API rate limiting and abuse controls for invitation preview/accept endpoints.
