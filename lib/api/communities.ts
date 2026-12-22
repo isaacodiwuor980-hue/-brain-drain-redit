@@ -654,3 +654,166 @@ export async function transferSharedCommunityOwner(
   }
   completeGovernanceRequest(operation, requestId);
 }
+
+
+export type SharedCircleEventStatus = "scheduled" | "cancelled";
+export type SharedCircleRsvpStatus = "going" | "interested" | "not_going";
+export interface SharedCircleEvent {
+  id: string;
+  communityId: string;
+  title: string;
+  description: string;
+  location: string;
+  startsAt: string;
+  endsAt: string;
+  status: SharedCircleEventStatus;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+  rsvpCounts: { going: number; interested: number };
+  viewerRsvp: "going" | "interested" | null;
+}
+export interface SharedCircleEventInput {
+  title: string;
+  description: string;
+  location: string;
+  startsAt: string;
+  endsAt: string;
+}
+
+function assertCircleEvent(raw: unknown): asserts raw is SharedCircleEvent {
+  if (!isRecord(raw) ||
+      typeof raw.id !== "string" ||
+      typeof raw.communityId !== "string" ||
+      typeof raw.title !== "string" ||
+      typeof raw.description !== "string" ||
+      typeof raw.location !== "string" ||
+      typeof raw.startsAt !== "string" ||
+      typeof raw.endsAt !== "string" ||
+      !["scheduled", "cancelled"].includes(String(raw.status)) ||
+      !(raw.createdBy === null || typeof raw.createdBy === "string") ||
+      typeof raw.createdAt !== "string" ||
+      typeof raw.updatedAt !== "string" ||
+      !isRecord(raw.rsvpCounts) ||
+      typeof raw.rsvpCounts.going !== "number" ||
+      typeof raw.rsvpCounts.interested !== "number" ||
+      !(raw.viewerRsvp === null || raw.viewerRsvp === "going" || raw.viewerRsvp === "interested")) {
+    throw new Error("Invalid Circle event record.");
+  }
+}
+
+export async function listSharedCommunityEvents(
+  communityId: string,
+  token: string,
+  includePast = false,
+): Promise<SharedCircleEvent[]> {
+  const response = await api.get<unknown>(
+    \`/api/communities/\${encodeURIComponent(communityId)}/events?includePast=\${includePast ? "true" : "false"}\`,
+    { cache: "no-store", retries: 0, headers: auth(token) },
+  );
+  if (!isRecord(response) || response.source !== "supabase" ||
+      !Array.isArray(response.events) || response.events.length > 50) {
+    throw new Error("Invalid Circle event list response.");
+  }
+  response.events.forEach(assertCircleEvent);
+  return response.events;
+}
+
+export async function createSharedCommunityEvent(
+  communityId: string,
+  input: SharedCircleEventInput,
+  token: string,
+): Promise<SharedCircleEvent> {
+  const operation = \`create-event:\${communityId}:\${input.title}:\${input.startsAt}:\${input.endsAt}\`;
+  const requestId = governanceRequestId(operation);
+  const response = await api.post<unknown>(
+    \`/api/communities/\${encodeURIComponent(communityId)}/events\`,
+    input,
+    { headers: idempotentAuth(token, requestId), timeoutMs: 15_000 },
+  );
+  if (!isRecord(response) || response.source !== "supabase") {
+    throw new Error("Invalid Circle event creation response.");
+  }
+  const raw = response.event;
+  if (!isRecord(raw) || typeof raw.id !== "string" ||
+      typeof raw.title !== "string" || typeof raw.description !== "string" ||
+      typeof raw.location !== "string" || typeof raw.startsAt !== "string" ||
+      typeof raw.endsAt !== "string" || raw.status !== "scheduled" ||
+      !(raw.createdBy === null || typeof raw.createdBy === "string") ||
+      typeof raw.createdAt !== "string" || typeof raw.updatedAt !== "string") {
+    throw new Error("Invalid Circle event creation record.");
+  }
+  completeGovernanceRequest(operation);
+  return {
+    id: raw.id,
+    communityId,
+    title: raw.title,
+    description: raw.description,
+    location: raw.location,
+    startsAt: raw.startsAt,
+    endsAt: raw.endsAt,
+    status: "scheduled",
+    createdBy: raw.createdBy,
+    createdAt: raw.createdAt,
+    updatedAt: raw.updatedAt,
+    rsvpCounts: { going: 0, interested: 0 },
+    viewerRsvp: null,
+  };
+}
+
+export async function updateSharedCommunityEvent(
+  communityId: string,
+  eventId: string,
+  input: SharedCircleEventInput,
+  token: string,
+): Promise<void> {
+  const operation = \`update-event:\${communityId}:\${eventId}:\${input.title}:\${input.startsAt}:\${input.endsAt}\`;
+  const requestId = governanceRequestId(operation);
+  const response = await api.request<unknown>(
+    \`/api/communities/\${encodeURIComponent(communityId)}/events/\${encodeURIComponent(eventId)}\`,
+    { method: "PATCH", body: input, headers: idempotentAuth(token, requestId) },
+  );
+  if (!isRecord(response) || response.updated !== true || response.eventId !== eventId) {
+    throw new Error("Circle event update was not confirmed.");
+  }
+  completeGovernanceRequest(operation);
+}
+
+export async function cancelSharedCommunityEvent(
+  communityId: string,
+  eventId: string,
+  token: string,
+): Promise<void> {
+  const operation = \`cancel-event:\${communityId}:\${eventId}\`;
+  const requestId = governanceRequestId(operation);
+  const response = await api.post<unknown>(
+    \`/api/communities/\${encodeURIComponent(communityId)}/events/\${encodeURIComponent(eventId)}/cancel\`,
+    {},
+    { headers: idempotentAuth(token, requestId) },
+  );
+  if (!isRecord(response) || response.cancelled !== true || response.eventId !== eventId) {
+    throw new Error("Circle event cancellation was not confirmed.");
+  }
+  completeGovernanceRequest(operation);
+}
+
+export async function setSharedCommunityEventRsvp(
+  communityId: string,
+  eventId: string,
+  status: SharedCircleRsvpStatus,
+  token: string,
+): Promise<SharedCircleRsvpStatus> {
+  const operation = \`event-rsvp:\${communityId}:\${eventId}:\${status}\`;
+  const requestId = governanceRequestId(operation);
+  const response = await api.request<unknown>(
+    \`/api/communities/\${encodeURIComponent(communityId)}/events/\${encodeURIComponent(eventId)}/rsvp\`,
+    { method: "PUT", body: { status }, headers: idempotentAuth(token, requestId) },
+  );
+  if (!isRecord(response) || response.source !== "supabase" ||
+      response.eventId !== eventId ||
+      !["going", "interested", "not_going"].includes(String(response.status))) {
+    throw new Error("Circle event RSVP was not confirmed.");
+  }
+  completeGovernanceRequest(operation);
+  return response.status as SharedCircleRsvpStatus;
+}
