@@ -17,14 +17,6 @@ import type { UserProfile } from "./types";
 
 export type ProfileAudience = "public" | "only_me";
 
-/**
- * One bio limit, shared by the editor field cap, the draft validator and the
- * API schema. Three different numbers (250 in the UI, 1000 in the schema) meant
- * a value the editor accepted could still fail the PATCH, and a legacy longer
- * bio could block saving every other field.
- */
-export const PROFILE_BIO_MAX = 250;
-
 export type ProfileAudienceKey =
   | "location"
   | "birthday"
@@ -95,73 +87,21 @@ export function isValidHttpUrl(value: string): boolean {
   return HTTP_URL.test(value.trim());
 }
 
-function cleanUrls(values: unknown, maxCount = 20): string[] | undefined {
+function cleanUrls(values: unknown): string[] | undefined {
   if (!Array.isArray(values)) return undefined;
   return values
     .filter((value): value is string => typeof value === "string")
     .map((value) => value.trim())
     .filter((value) => isValidHttpUrl(value))
-    .slice(0, maxCount);
+    .slice(0, 20);
 }
 
-function cleanStrings(values: unknown, maxCount = 20, maxLength = 40): string[] | undefined {
+function cleanStrings(values: unknown): string[] | undefined {
   if (!Array.isArray(values)) return undefined;
   return values
     .filter((value): value is string => typeof value === "string")
-    .map((value) => value.trim().slice(0, maxLength))
-    .filter(Boolean)
-    .slice(0, maxCount);
-}
-
-function cleanAudience(value: unknown): ProfileAudience | undefined {
-  return value === "public" || value === "only_me" ? value : undefined;
-}
-
-function cleanLongString(value: unknown, maxLength: number): string | undefined {
-  return typeof value === "string" ? value.trim().slice(0, maxLength) : undefined;
-}
-
-/** Work rows: exact schema keys only, blank titles dropped, capped like the API. */
-function cleanWorkRows(value: unknown): UnknownRecord[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  return (value as UnknownRecord[])
-    .filter((entry) => entry && typeof entry.title === "string" && entry.title.trim().length > 0)
-    .slice(0, 10)
-    .map((entry) => ({
-      title: String(entry.title).trim().slice(0, 120),
-      ...(typeof entry.company === "string" && entry.company.trim()
-        ? { company: entry.company.trim().slice(0, 120) }
-        : {}),
-      ...(typeof entry.years === "string" && entry.years.trim()
-        ? { years: entry.years.trim().slice(0, 40) }
-        : {}),
-    }));
-}
-
-/** Education rows: exact schema keys only, blank schools dropped, capped like the API. */
-function cleanEducationRows(value: unknown): UnknownRecord[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  return (value as UnknownRecord[])
-    .filter((entry) => entry && typeof entry.school === "string" && entry.school.trim().length > 0)
-    .slice(0, 10)
-    .map((entry) => ({
-      school: String(entry.school).trim().slice(0, 120),
-      ...(typeof entry.year === "string" && entry.year.trim()
-        ? { year: entry.year.trim().slice(0, 40) }
-        : {}),
-    }));
-}
-
-/** Audience map: closed vocabulary, unknown keys and values dropped. */
-function cleanVisibility(source: unknown): Record<string, ProfileAudience> | undefined {
-  if (!source || typeof source !== "object") return undefined;
-  const record = source as UnknownRecord;
-  const output: Record<string, ProfileAudience> = {};
-  for (const key of PROFILE_AUDIENCE_KEYS) {
-    const value = cleanAudience(record[key]);
-    if (value) output[key] = value;
-  }
-  return output;
+    .map((value) => value.trim())
+    .filter(Boolean);
 }
 
 function pick(source: unknown, keys: readonly string[]): UnknownRecord | undefined {
@@ -193,84 +133,44 @@ export function buildProfilePatch(input: Partial<UserProfile>): Partial<UserProf
     if (patch[key] === "") patch[key] = null;
   }
   if (patch.category === "") patch.category = null;
-  // The editor caps typing at PROFILE_BIO_MAX; a value from any other caller
-  // is trimmed here so the whole PATCH can never be rejected over a long bio.
-  if (typeof patch.bio === "string" && patch.bio.length > PROFILE_BIO_MAX) {
-    patch.bio = patch.bio.slice(0, PROFILE_BIO_MAX);
-  }
 
   if (patch.personalDetails !== undefined) {
     const details = pick(patch.personalDetails, PERSONAL_DETAILS_KEYS);
     if (!details) {
       delete patch.personalDetails;
     } else {
-      if (typeof details.phone === "string") {
-        const phone = details.phone.trim().slice(0, 32);
-        if (phone.length < 7) delete details.phone;
-        else details.phone = phone;
-      }
-      // Every scalar cap below mirrors ProfilePatchSchema (`api-server/src/
-      // routes/me.ts`) so a value that passes the editor cannot make the whole
-      // PATCH 400. The schema is `.strict()`: an extra nested key would reject
-      // the entire profile save, not just the offending field.
-      for (const [key, max] of [
-        ["location", 160],
-        ["birthday", 40],
-        ["gender", 40],
-      ] as const) {
-        if (details[key] !== undefined) {
-          const cleaned = cleanLongString(details[key], max);
-          if (cleaned === undefined) delete details[key];
-          else details[key] = cleaned;
-        }
-      }
-      if (details.genderVisibility !== undefined) {
-        const audience = cleanAudience(details.genderVisibility);
-        if (audience) details.genderVisibility = audience;
-        else delete details.genderVisibility;
-      }
+      if (typeof details.phone === "string" && details.phone.trim().length < 7)
+        delete details.phone;
       if (details.languages !== undefined) details.languages = cleanStrings(details.languages);
-      // Caps mirror ProfilePatchSchema: 10 website links, 20 social links.
-      // A larger list used to pass here and then reject the whole save.
       if (details.websiteLinks !== undefined)
-        details.websiteLinks = cleanUrls(details.websiteLinks, 10);
-      if (details.socialLinks !== undefined) details.socialLinks = cleanUrls(details.socialLinks, 20);
+        details.websiteLinks = cleanUrls(details.websiteLinks);
+      if (details.socialLinks !== undefined) details.socialLinks = cleanUrls(details.socialLinks);
       if (details.hobbies !== undefined) details.hobbies = cleanStrings(details.hobbies);
-      if (details.places !== undefined) details.places = cleanStrings(details.places, 20, 80);
-      if (details.work !== undefined) {
-        const work = cleanWorkRows(details.work);
-        if (work) details.work = work;
-        else delete details.work;
+      if (details.places !== undefined) details.places = cleanStrings(details.places);
+      if (details.work !== undefined && Array.isArray(details.work)) {
+        details.work = (details.work as UnknownRecord[]).filter(
+          (entry) => typeof entry?.title === "string" && entry.title.trim().length > 0,
+        );
       }
-      if (details.education !== undefined) {
-        const education = cleanEducationRows(details.education);
-        if (education) details.education = education;
-        else delete details.education;
+      if (details.education !== undefined && Array.isArray(details.education)) {
+        details.education = (details.education as UnknownRecord[]).filter(
+          (entry) => typeof entry?.school === "string" && entry.school.trim().length > 0,
+        );
       }
       if (details.interests !== undefined) {
         const interests = pick(details.interests, INTEREST_KEYS);
         if (interests) {
           for (const key of INTEREST_KEYS) {
-            if (interests[key] !== undefined) interests[key] = cleanStrings(interests[key], 30, 40);
+            if (interests[key] !== undefined) interests[key] = cleanStrings(interests[key]);
           }
           details.interests = interests;
         } else {
           delete details.interests;
         }
       }
-      const visibility = cleanVisibility(details.visibility) ?? {};
-      // One key per decision (blueprint §4.1): the gender audience lives in
-      // `visibility.gender`. The sign-up wizard used to write the duplicate
-      // `genderVisibility` key, which the editor never read. Migrate a legacy
-      // document forward on its next save: move the legacy value into the
-      // canonical key, then drop it, so the document never carries two answers.
-      if (visibility.gender === undefined) {
-        const legacyGender = cleanAudience(details.genderVisibility);
-        if (legacyGender) visibility.gender = legacyGender;
-      }
-      delete details.genderVisibility;
-      if (Object.keys(visibility).length > 0) details.visibility = visibility;
-      else delete details.visibility;
+      details.visibility = pick(details.visibility, PROFILE_AUDIENCE_KEYS);
+      if (details.visibility && Object.keys(details.visibility).length === 0)
+        delete details.visibility;
       patch.personalDetails = details;
     }
   }
@@ -295,8 +195,7 @@ export function buildProfilePatch(input: Partial<UserProfile>): Partial<UserProf
 export function validateProfileDraft(profile: Partial<UserProfile>): string[] {
   const issues: string[] = [];
   if (!profile.displayName?.trim()) issues.push("Display name is required.");
-  if ((profile.bio ?? "").length > PROFILE_BIO_MAX)
-    issues.push(`Your bio must be ${PROFILE_BIO_MAX} characters or fewer.`);
+  if ((profile.bio ?? "").length > 250) issues.push("Your bio must be 250 characters or fewer.");
   for (const key of ["avatarUrl", "coverUrl"] as const) {
     const value = profile[key];
     if (value && !isValidHttpUrl(value))
@@ -322,27 +221,12 @@ export function isEmptyProfilePatch(patch: Partial<UserProfile>): boolean {
   return Object.keys(patch).length === 0;
 }
 
-/**
- * Audience for one field; missing metadata means public.
- *
- * `visibility[key]` is the only canonical storage. Accounts created by the
- * sign-up wizard before the two keys were unified carry `genderVisibility`
- * instead; it is read here as a fallback so an "Only me" choice made at
- * sign-up is never silently displayed as "Public". Writes always target
- * `visibility[key]`.
- */
+/** Audience for one field; missing metadata means public. */
 export function audienceFor(
   profile: UserProfile | null | undefined,
   key: ProfileAudienceKey,
 ): ProfileAudience {
-  const details = profile?.personalDetails;
-  const canonical = details?.visibility?.[key];
-  if (canonical === "public" || canonical === "only_me") return canonical;
-  if (key === "gender") {
-    const legacy = details?.genderVisibility;
-    if (legacy === "public" || legacy === "only_me") return legacy;
-  }
-  return "public";
+  return profile?.personalDetails?.visibility?.[key] ?? "public";
 }
 
 /** Splits a comma-separated input into a clean, bounded list. */

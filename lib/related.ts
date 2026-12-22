@@ -15,10 +15,6 @@ import { isOwnedLocalBrain } from "@/lib/local-search";
  * Excludes the brain with the given ID (self-exclusion).
  * Returns at most `limit` results, sorted by the number of shared tags
  * (most relevant first).
- *
- * Owner-scoped: only the active account's own Brains on this device are ever
- * returned. "Related" must never suggest (or expose the title of) another
- * account's Brain stored in the same browser.
  */
 export async function getRelatedBrains(
   tags: string[],

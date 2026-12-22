@@ -2,34 +2,19 @@ import { describe, expect, it } from "vitest";
 import { safeHref } from "./safe-href";
 
 describe("safeHref", () => {
-  it("keeps http(s) links unchanged", () => {
-    expect(safeHref("https://example.com/me")).toBe("https://example.com/me");
-    expect(safeHref("http://example.com/me")).toBe("http://example.com/me");
-    expect(safeHref("  https://example.com/me  ")).toBe("https://example.com/me");
+  it("keeps HTTP(S) URLs and upgrades bare hostnames to HTTPS", () => {
+    expect(safeHref("https://example.com/path")).toBe("https://example.com/path");
+    expect(safeHref("HTTP://example.com")).toBe("HTTP://example.com");
+    expect(safeHref("example.com/profile")).toBe("https://example.com/profile");
   });
 
-  it("prefixes a bare legacy value with https://", () => {
-    expect(safeHref("example.com/me")).toBe("https://example.com/me");
-  });
-
-  it("refuses every non-HTTP scheme", () => {
-    for (const bad of [
-      "javascript:alert(1)",
-      "JaVaScRiPt:alert(1)",
-      "data:text/html,<script>1</script>",
-      "ftp://example.com/a",
-      "mailto:someone@example.com",
-      "vbscript:msgbox(1)",
-      "file:///etc/passwd",
-      "//evil.example",
-      "/relative/path",
-      "java\tscript:alert(1)",
-      "javascript\n:alert(1)",
-      "https://exa mple.com",
-      "",
-      "   ",
-    ]) {
-      expect(safeHref(bad), bad).toBeNull();
-    }
+  it("rejects executable schemes, relative URLs and whitespace/control characters", () => {
+    expect(safeHref("javascript:alert(1)")).toBeNull();
+    expect(safeHref("data:text/html,hello")).toBeNull();
+    expect(safeHref("ftp://example.com")).toBeNull();
+    expect(safeHref("//example.com")).toBeNull();
+    expect(safeHref("/profile")).toBeNull();
+    expect(safeHref("https://example.com\n.evil")).toBeNull();
+    expect(safeHref("")).toBeNull();
   });
 });

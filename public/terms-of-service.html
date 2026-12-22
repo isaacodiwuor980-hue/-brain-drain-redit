@@ -1,132 +1,51 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="color-scheme" content="dark light" />
-  <title>Terms of Service — MindSpool</title>
-  <meta name="description" content="MindSpool Terms of Service (draft): accounts, local and cloud data, your content, feature gates, disclaimers and changes." />
-  <style>
-    :root { color-scheme: dark light; --bg:#0b0d12; --card:#12151d; --fg:#e8ebf2; --muted:#9aa3b2; --line:#232838; --accent:#7c9cff; }
-    @media (prefers-color-scheme: light) { :root { --bg:#f7f8fb; --card:#ffffff; --fg:#141821; --muted:#5a6474; --line:#e2e6ee; --accent:#3457d5; } }
-    * { box-sizing: border-box; }
-    body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
-    main { max-width: 820px; margin: 0 auto; padding: 32px 20px 80px; }
-    header { border-bottom: 1px solid var(--line); padding-bottom: 20px; margin-bottom: 28px; }
-    h1 { font-size: 30px; line-height:1.2; margin: 0 0 8px; letter-spacing:-0.02em; }
-    h2 { font-size: 20px; margin: 34px 0 10px; letter-spacing:-0.01em; }
-    h3 { font-size: 16px; margin: 22px 0 6px; }
-    .meta { color: var(--muted); font-size: 14px; }
-    .notice { background: var(--card); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 10px; padding: 14px 16px; margin: 18px 0; }
-    .notice strong { display:block; margin-bottom: 4px; }
-    nav.toc { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; margin: 22px 0; }
-    nav.toc ol { margin: 6px 0 0; padding-left: 20px; }
-    nav.toc a, a { color: var(--accent); }
-    ul, ol { padding-left: 22px; }
-    li { margin: 4px 0; }
-    code { font-family: ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size: 0.92em; }
-    footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
-    footer a { margin-right: 14px; }
-  </style>
-</head>
-<body>
-<main>
-  <header>
-    <h1>Terms of Service — Draft</h1>
-    <p class="meta">Last updated: 8 December 2026 · Applies to the MindSpool web application and installable PWA</p>
-  </header>
+# Terms of Service — Draft
 
-  <div class="notice">
-    <strong>Status: pre-release draft</strong>
-    <p>These Terms govern use of MindSpool. The service is under active development. Some features are experimental, disabled by server-side release gates, or limited to data stored in the current browser. Where this draft and the Privacy Policy differ on how data is handled, the Privacy Policy describes the implementation and controls; the operator must reconcile the two before launch.</p>
-  </div>
+_Last updated: December 8, 2026_
 
-  <nav class="toc" aria-label="Contents">
-    <strong>Contents</strong>
-    <ol>
-      <li><a href="#acceptance">Acceptance and eligibility</a></li>
-      <li><a href="#accounts">Accounts and authentication</a></li>
-      <li><a href="#data">Local and cloud data</a></li>
-      <li><a href="#content">Your content</a></li>
-      <li><a href="#conduct">Acceptable use</a></li>
-      <li><a href="#availability">Service availability and feature gates</a></li>
-      <li><a href="#disclaimers">Disclaimers</a></li>
-      <li><a href="#termination">Suspension and termination</a></li>
-      <li><a href="#changes">Changes</a></li>
-      <li><a href="#governing-law">Governing law and contact</a></li>
-    </ol>
-  </nav>
+These Terms govern use of MindSpool. The service is under active development. Some features are experimental, disabled by server-side release gates, or limited to data stored in the current browser.
 
-  <section id="acceptance">
-    <h2>1. Acceptance and eligibility</h2>
-    <p>By using the app, you agree to these Terms and the Privacy Policy. The current product policy states that users must be at least 13 years old. Applicable age, consent and child-safety requirements must be reviewed before launch in each jurisdiction where the app is offered.</p>
-    <p>If you use MindSpool on behalf of an organization, you confirm you are authorized to accept these Terms for that organization.</p>
-  </section>
+## 1. Acceptance and eligibility
 
-  <section id="accounts">
-    <h2>2. Accounts and authentication</h2>
-    <p>Supported sign-in is provided through Supabase Auth using email/password and Google OAuth when enabled for the project. Keep your credentials secure and notify the operator if you suspect unauthorized access. The API verifies Supabase access tokens and uses the verified Supabase user UUID as the canonical application identity. Firebase Authentication is not part of the active sign-in flow. Account provisioning and recovery remain subject to release controls and verification.</p>
-    <p>You are responsible for activity performed through your account and for the security of the email inbox and identity provider that sign-in depends on. You may also use the app as a guest without an account; guest data stays in that browser.</p>
-  </section>
+By using the app, you agree to these Terms and the Privacy Policy. The current product policy states that users must be at least 13 years old. Applicable age, consent and child-safety requirements must be reviewed before launch in each jurisdiction where the app is offered.
 
-  <section id="data">
-    <h2>3. Local and cloud data</h2>
-    <p>The app stores some records in browser IndexedDB. Guest data, drafts and other local records may remain only on that device. Supported cloud-backed features use the Supabase API and Supabase Storage. Not every screen or action is synchronized, and a local success indicator must not be treated as proof of a cloud backup unless the feature explicitly confirms a server response.</p>
-    <p>Settings provides a limited export of selected account-owned browser data. It is not a complete account export or backup. Clearing local browser data does not delete the account or cloud records.</p>
-    <p>A complete self-service cloud account deletion workflow is not currently available in Settings. The app does not promise deletion of all data within 30 days. Applicable requests, retention, legal holds, provider backups and service-level deletion procedures require a verified operator process.</p>
-    <p>If you switch accounts in the same browser tab, the app clears its in-memory query cache on sign-out so a different account does not see the previous account's cached data. Local records are tagged with the account that created them; records without an owner are withheld.</p>
-  </section>
+## 2. Accounts and authentication
 
-  <section id="content">
-    <h2>4. Your content</h2>
-    <p>You retain rights you hold in the content you submit. You authorize the operator to process and display that content only as necessary to provide the features you use and as otherwise described in a reviewed Privacy Policy. Additional licensing terms for any shared knowledge library must be explicitly shown and accepted; public visibility alone should not be treated as unlimited permission for AI training or other unrelated use.</p>
-    <p>You are responsible for ensuring that your content does not violate law or third-party rights. Do not post unlawful, threatening, abusive, harassing or infringing content, impersonate another person, or attempt to compromise the service.</p>
-    <p>Do not include secrets (passwords, access tokens, private keys, or identity documents) in Brains, posts, comments, messages, bug reports or profile fields.</p>
-  </section>
+Supported sign-in is provided through Supabase Auth using email/password and Google OAuth when enabled for the project. Keep your credentials secure and notify the operator if you suspect unauthorized access. The API verifies Supabase access tokens and uses the verified Supabase user UUID as the canonical application identity. Firebase Authentication is not part of the active sign-in flow. Account provisioning and recovery remain subject to release controls and verification.
 
-  <section id="conduct">
-    <h2>5. Acceptable use</h2>
-    <ul>
-      <li>Do not attempt to access another person's account, local browser profile or data.</li>
-      <li>Do not interfere with, overload or probe the service beyond ordinary use, or bypass a release gate or rate limit.</li>
-      <li>Do not upload malware or content that exploits the app's rendering or sharing surfaces.</li>
-      <li>Do not misrepresent AI-assisted or sample output as verified professional advice.</li>
-    </ul>
-    <p>Where reporting or moderation tooling is present, reports are stored locally on your device in this build and are not transmitted to an operator. A reviewed moderation workflow must be published before shared content is enabled.</p>
-  </section>
+## 3. Local and cloud data
 
-  <section id="availability">
-    <h2>6. Service availability and feature gates</h2>
-    <p>The app may pause or disable features for maintenance, security, privacy or validation. A feature visible in the interface may still be unavailable for cloud use. The operator may restrict access where necessary to protect users or service integrity.</p>
-    <p>Features that are paused are marked as such in the interface rather than shown with fabricated data. Local tooling (Brains, the runtime, local search and local drafts) remains usable when cloud features are disabled.</p>
-  </section>
+The app stores some records in browser IndexedDB. Guest data, drafts and other local records may remain only on that device. Supported cloud-backed features use the Supabase API and Supabase Storage. Not every screen or action is synchronized, and a local success indicator must not be treated as proof of a cloud backup unless the feature explicitly confirms a server response.
 
-  <section id="disclaimers">
-    <h2>7. Disclaimers</h2>
-    <p>The service is provided during development and may change. No uninterrupted availability, complete data synchronization, verified content accuracy, or lossless offline-to-cloud migration is guaranteed. The app is not a substitute for professional medical, legal, financial or other regulated advice.</p>
-    <p>Brains and their outcomes are user-authored decision aids. Confidence indicators describe structural completeness of a Brain, not the truth or accuracy of its advice.</p>
-  </section>
+Settings provides a limited export of selected account-owned browser data. It is not a complete account export or backup. Clearing local browser data does not delete the account or cloud records.
 
-  <section id="termination">
-    <h2>8. Suspension and termination</h2>
-    <p>The operator may restrict or suspend access for security, abuse or legal reasons. A complete account termination and data-erasure workflow must be published and made available before public launch. Do not rely on the browser-local clearing control as account termination.</p>
-  </section>
+A complete self-service cloud account deletion workflow is not currently available in Settings. The app does not promise deletion of all data within 30 days. Applicable requests, retention, legal holds, provider backups and service-level deletion procedures require a verified operator process.
 
-  <section id="changes">
-    <h2>9. Changes</h2>
-    <p>The operator may update these Terms. Material changes should be communicated through the app or another appropriate notice before they take effect.</p>
-  </section>
+## 4. Your content
 
-  <section id="governing-law">
-    <h2>10. Governing law and contact</h2>
-    <p>The earlier draft specified Kenyan law and listed a legal contact address. Both the applicable governing-law wording and the monitored legal contact must be confirmed by qualified counsel and the operator before publication.</p>
-  </section>
+You retain rights you hold in the content you submit. You authorize the operator to process and display that content only as necessary to provide the features you use and as otherwise described in a reviewed Privacy Policy. Additional licensing terms for any shared knowledge library must be explicitly shown and accepted; public visibility alone should not be treated as unlimited permission for AI training or other unrelated use.
 
-  <footer>
-    <p>This is a product-behavior draft for review. It is not legal advice, a certification, or a claim of compliance with GDPR, CCPA, the Kenya Data Protection Act or any other law.</p>
-    <a href="/">Back to MindSpool</a>
-    <a href="/privacy-policy.html">Privacy Policy</a>
-  </footer>
-</main>
-</body>
-</html>
+You are responsible for ensuring that your content does not violate law or third-party rights. Do not post unlawful, threatening, abusive, harassing or infringing content, impersonate another person, or attempt to compromise the service.
+
+## 5. Service availability and feature gates
+
+The app may pause or disable features for maintenance, security, privacy or validation. A feature visible in the interface may still be unavailable for cloud use. The operator may restrict access where necessary to protect users or service integrity.
+
+## 6. Disclaimers
+
+The service is provided during development and may change. No uninterrupted availability, complete data synchronization, verified content accuracy, or lossless offline-to-cloud migration is guaranteed. The app is not a substitute for professional medical, legal, financial or other regulated advice.
+
+## 7. Suspension and termination
+
+The operator may restrict or suspend access for security, abuse or legal reasons. A complete account termination and data-erasure workflow must be published and made available before public launch. Do not rely on the browser-local clearing control as account termination.
+
+## 8. Changes
+
+The operator may update these Terms. Material changes should be communicated through the app or another appropriate notice before they take effect.
+
+## 9. Governing law and contact
+
+The earlier draft specified Kenyan law and listed a legal contact address. Both the applicable governing-law wording and the monitored legal contact must be confirmed by qualified counsel and the operator before publication.
+
+---
+
+This is a product-behavior draft for review. It is not legal advice, a certification, or a claim of compliance with GDPR, CCPA, the Kenya Data Protection Act or any other law.

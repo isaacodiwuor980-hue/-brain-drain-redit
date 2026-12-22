@@ -17,7 +17,10 @@ describe("profile status dialog", () => {
 
   it("does not offer a live Busy Mode switch", () => {
     expect(source).toContain("Busy Mode not saved yet");
-    expect(source).toContain("have no storage yet, so they are disabled rather than");
+    // The sentence is a single literal; compare against the collapsed source so a
+    // formatter cannot break the guard.
+    const collapsed = source.replace(/\s+/g, " ");
+    expect(collapsed).toContain("have no storage yet, so they are disabled rather than");
   });
 
   it("labels the action as a preview, not a save", () => {

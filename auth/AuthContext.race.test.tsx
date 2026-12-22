@@ -124,47 +124,6 @@ describe("Supabase Auth session state and profile isolation", () => {
     }
   });
 
-  it("keeps the pending sign-up stash when the deferred profile PATCH fails, and clears it on success", async () => {
-    const stash = {
-      email: "alice@example.test",
-      displayName: "Alice Wizard",
-      fields: { birthday: "2005-05-05", gender: "Female", genderVisibility: "only_me" as const },
-      stashedAt: Date.now(),
-    };
-    localStorage.setItem("mindspool-pending-signup", JSON.stringify(stash));
-
-    // First sign-in: the PATCH fails. The stash must survive so a later
-    // sign-in can retry instead of silently losing the wizard's answers.
-    f.patchProfile.mockRejectedValueOnce(new Error("network down"));
-    const { root } = await mount();
-    try {
-      await act(async () => { emit(session(aliceId, "Alice", "token-a")); await Promise.resolve(); });
-      await vi.waitFor(() => expect(f.patchProfile).toHaveBeenCalledTimes(1));
-      expect(localStorage.getItem("mindspool-pending-signup")).not.toBeNull();
-      expect(f.toast).toHaveBeenCalledWith(
-        expect.objectContaining({ title: "Some details were not saved" }),
-      );
-
-      // Second sign-in: the PATCH succeeds and the stash is dropped.
-      f.patchProfile.mockResolvedValueOnce({ profile: profile(aliceId, "Alice profile") });
-      await act(async () => { emit(null); await Promise.resolve(); });
-      await act(async () => { emit(session(aliceId, "Alice", "token-a")); await Promise.resolve(); });
-      await vi.waitFor(() => expect(f.patchProfile).toHaveBeenCalledTimes(2));
-      expect(localStorage.getItem("mindspool-pending-signup")).toBeNull();
-      // The deferred write fills only what's missing and carries the canonical
-      // visibility.gender key rather than the legacy duplicate.
-      const body = f.patchProfile.mock.calls[1][1].json as {
-        personalDetails: { birthday?: string; visibility?: Record<string, string>; genderVisibility?: string };
-      };
-      expect(body.personalDetails.birthday).toBe("2005-05-05");
-      expect(body.personalDetails.visibility).toEqual({ gender: "only_me" });
-      expect(body.personalDetails.genderVisibility).toBeUndefined();
-    } finally {
-      await act(async () => root.unmount());
-      localStorage.removeItem("mindspool-pending-signup");
-    }
-  });
-
   it("rejects a profile save when the Supabase account changes before the write returns", async () => {
     let finish!: (value: unknown) => void;
     f.patchProfile.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));

@@ -58,12 +58,6 @@ router.get("/v1/search/skills", async (req, res) => {
     // These narrow the candidate set before the ranked layers run.
     // This route is public and the service-role client bypasses RLS.
     // Never request unpublished skills from the database.
-    // F4: top-level `eq.` operands are passed verbatim as bound SQL parameters
-    // by PostgREST (its parser does NOT strip surrounding quotes outside
-    // `in.(…)`/`and`/`or` trees — issue #1943), so quoting would match literal
-    // quote characters. Injection is prevented by construction: the operator
-    // prefix is a server constant, values are length-capped by the Zod schema,
-    // and URLSearchParams percent-encodes `&`, `=`, `,` and `.`.
     const filters: Record<string, string> = { status: "eq.published" };
     if (domain) filters.domain = `eq.${cleanPostgRESTEqualityValue(domain.toUpperCase())}`;
     if (make) filters.make = `eq.${cleanPostgRESTEqualityValue(make.toUpperCase())}`;
@@ -82,13 +76,7 @@ router.get("/v1/search/skills", async (req, res) => {
     const queryFilters: Record<string, string> = { ...filters };
     if (q && layers !== "rule_only") {
       // FTS on title — this is the BM25-style keyword layer.
-      // F4: `plfts` (plainto_tsquery) treats raw user text as plain terms
-      // rather than to_tsquery syntax (`&`, `|`, `!`, `(`, `)`, `:` would
-      // otherwise be interpreted and a stray operator is a 502). The operand
-      // is NOT double-quoted: PostgREST passes simple-operator operands
-      // verbatim (issue #1943), so embedded quotes would become literal
-      // search characters; verified against PostgreSQL that plainto_tsquery
-      // parses only `&`/`|`-style syntax, so there is no filter-tree escape.
+      // PostgREST maps `fts` to `to_tsvector @@ plainto_tsquery`.
       queryFilters.title = `plfts.${q}`;
     }
     const queryOptions: {

@@ -19,6 +19,7 @@
     "test:e2e": "playwright test",
     "test:postgres:comment-votes": "tsx scripts/test/comment-binary-votes-postgres.ts",
     "test:postgres:tsrg-snapshots": "tsx scripts/test/tsrg-snapshot-concurrency-postgres.ts",
+    "test:postgres:follow-counts": "tsx scripts/test/user-follow-counts-postgres.ts",
     "security:audit": "npm audit --audit-level=low",
     "build:netlify": "npm run build && node scripts/prepare-netlify-site.mjs",
     "cloudflare:prepare": "node scripts/prepare-cloudflare-assets.mjs",
@@ -59,15 +60,15 @@
     "pino-http": "^11.0.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "recharts": "^2.15.4",
+    "serverless-http": "^4.0.0",
     "tailwind-merge": "^2.6.0",
     "wouter": "^3.3.5",
-    "zod": "^4.4.3",
-    "serverless-http": "^4.0.0"
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.16",
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "1.57.0",
     "@tailwindcss/typography": "^0.5.15",
     "@tailwindcss/vite": "^4.3.3",
     "@types/compression": "^1.8.1",
@@ -95,8 +96,7 @@
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.72.2",
     "vite": "^8.3.8",
-    "vitest": "^4.1.10",
-    "@playwright/test": "1.57.0"
+    "vitest": "^4.1.10"
   },
   "overrides": {
     "@grpc/grpc-js": "^1.13.6",

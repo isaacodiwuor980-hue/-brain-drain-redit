@@ -370,7 +370,7 @@ export function SkillExtractModal({ brain, nodes, mode, isOpen, onClose }: Skill
                 ) : (
                   steps.map((step, idx) => (
                     <div
-                      key={`step-${step.order}`}
+                      key={idx}
                       className="rounded-lg border border-border/50 bg-card/40 p-3 space-y-2"
                     >
                       <div className="flex items-start gap-2">
@@ -516,7 +516,7 @@ export function SkillExtractModal({ brain, nodes, mode, isOpen, onClose }: Skill
                 </div>
                 <ol className="mt-4 space-y-2">
                   {steps.map((step, idx) => (
-                    <li key={`review-step-${step.order}`} className="flex gap-3">
+                    <li key={idx} className="flex gap-3">
                       <span className="flex-shrink-0 flex h-6 w-6 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">
                         {idx + 1}
                       </span>

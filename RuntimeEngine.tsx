@@ -516,7 +516,7 @@ export function RuntimeEngine({ brain, isOpen, snapshot, onClose }: RuntimeEngin
             </div>
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
               {path.map((step, idx) => (
-                <div key={`step-${step.node.id}`} className="relative">
+                <div key={idx} className="relative">
                   <div className="text-xs font-medium text-foreground/80 mb-1">{step.node.question_text}</div>
                   <div className={`text-[10px] font-mono uppercase tracking-wider inline-flex px-1.5 py-0.5 rounded ${step.decision ? "bg-secondary/20 text-secondary" : "bg-destructive/20 text-destructive"}`}>
                     Selected: {step.decision ? "YES" : "NO"}

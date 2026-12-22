@@ -342,10 +342,9 @@ app.post("/api/topics/follow", authLimiter);
 app.get("/api/discover/by-topics", authLimiter);
 app.get("/api/discover/follower-count", authLimiter);
 app.get("/api/discover/following", authLimiter);
-app.post("/api/discover/follow", authLimiter);
-// People search is an unauthenticated route that performs a PostgREST ilike
-// scan on profiles; keep it on the stricter budget like its /discover siblings.
+// Public people search scans profiles via PostgREST; keep it on the tighter budget.
 app.get("/api/discover/search-users", authLimiter);
+app.post("/api/discover/follow", authLimiter);
 app.post("/api/experts", authLimiter);
 app.get("/api/experts/me", authLimiter);
 app.post("/api/experts/:id/submit", authLimiter);

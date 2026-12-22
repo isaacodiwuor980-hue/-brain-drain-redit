@@ -117,8 +117,7 @@ export function ReportBugModal({ trigger, defaultError = "", isOpen: controlledI
             <div>
               <DialogTitle className="text-lg font-bold">Report an Issue</DialogTitle>
               <DialogDescription className="text-xs">
-                Save a report on this device so you can describe or copy it. There is no
-                support upload in this build — nothing is sent to a server.
+                Save a report on this device so you can describe or copy it. Nothing is sent to support from this build.
               </DialogDescription>
             </div>
           </div>

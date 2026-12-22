@@ -28,15 +28,6 @@ import { useAuth } from "@/components/auth/AuthContext";
 import { loadPersonalityTest, AppUser } from "@/lib/user-data";
 import { triggerHaptic } from "@/lib/device";
 
-interface DraftMilestone { id: number; text: string; }
-
-let nextDraftMilestoneId = 0;
-/** Stable editor-only id for a draft milestone row (never persisted). */
-function makeDraftMilestone(): DraftMilestone {
-  nextDraftMilestoneId += 1;
-  return { id: nextDraftMilestoneId, text: "" };
-}
-
 const CATEGORY_COLORS: Record<MissionCategory, string> = {
   Financial: "bg-emerald-500/10 text-emerald-700 border-emerald-500/20",
   Health: "bg-rose-500/10 text-rose-700 border-rose-500/20",
@@ -144,10 +135,7 @@ export function MissionsPage() {
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState<MissionCategory>("Learning");
   const [targetDate, setTargetDate] = useState("");
-  // Draft milestone inputs carry a stable id so React keys the rows by
-  // identity, not array position (F12: no index keys). Only the text is
-  // persisted by `createMission`.
-  const [newMilestones, setNewMilestones] = useState<DraftMilestone[]>(() => [makeDraftMilestone()]);
+  const [newMilestones, setNewMilestones] = useState<string[]>([""]);
 
   const filteredMissions = missions.filter(m => {
     if (filter === "active") return m.status === "active";
@@ -161,7 +149,7 @@ export function MissionsPage() {
 
   const handleCreate = async () => {
     if (!title.trim()) return;
-    const validMilestones = newMilestones.map(m => m.text).filter(m => m.trim() !== "");
+    const validMilestones = newMilestones.filter(m => m.trim() !== "");
     try {
       await createMission({
         title,
@@ -179,7 +167,7 @@ export function MissionsPage() {
       setDescription("");
       setCategory("Learning");
       setTargetDate("");
-      setNewMilestones([makeDraftMilestone()]);
+      setNewMilestones([""]);
       setRepeatsDaily(false);
       setAttachmentType("brain");
       setAttachedBrainId("");
@@ -325,18 +313,19 @@ export function MissionsPage() {
                 <div className="grid gap-2">
                   <Label>Milestones</Label>
                   {newMilestones.map((m, i) => (
-                    <div key={`milestone-${m.id}`} className="flex gap-2">
-                      <Input value={m.text} onChange={e => {
-                        const next = newMilestones.map(entry => entry.id === m.id ? { ...entry, text: e.target.value } : entry);
-                        setNewMilestones(next);
+                    <div key={i} className="flex gap-2">
+                      <Input value={m} onChange={e => {
+                        const newM = [...newMilestones];
+                        newM[i] = e.target.value;
+                        setNewMilestones(newM);
                       }} placeholder={`Milestone ${i + 1}`} />
-                      <Button variant="ghost" size="icon" aria-label="Remove milestone" onClick={() => setNewMilestones(newMilestones.filter((entry) => entry.id !== m.id))}>
+                      <Button variant="ghost" size="icon" aria-label="Remove milestone" onClick={() => setNewMilestones(newMilestones.filter((_, idx) => idx !== i))}>
                         <X className="w-4 h-4" />
                       </Button>
                     </div>
                   ))}
                   {newMilestones.length < 10 && (
-                    <Button variant="outline" size="sm" className="w-full mt-2 gap-2" onClick={() => setNewMilestones([...newMilestones, makeDraftMilestone()])}>
+                    <Button variant="outline" size="sm" className="w-full mt-2 gap-2" onClick={() => setNewMilestones([...newMilestones, ""])}>
                       <PlusCircle className="w-4 h-4" /> Add Milestone
                     </Button>
                   )}

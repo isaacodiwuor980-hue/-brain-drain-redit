@@ -53,9 +53,8 @@ async function probeTable(name: string) {
     }
     const data = await res.json();
     return { table: name, ok: true, status: res.status, elapsed, sampleCount: Array.isArray(data) ? data.length : null };
-  } catch (e) {
-    const err = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
-    return { table: name, ok: false, status: 0, elapsed: Date.now() - start, error: err.slice(0, 200) };
+  } catch (e: any) {
+    return { table: name, ok: false, status: 0, elapsed: Date.now() - start, error: `${e.name}: ${e.message}`.slice(0, 200) };
   }
 }
 
@@ -68,8 +67,8 @@ async function countRows(name: string) {
     if (!res.ok) return { table: name, count: null, status: res.status };
     const data = await res.json();
     return { table: name, count: Array.isArray(data) ? data.length : null, status: res.status };
-  } catch (e) {
-    return { table: name, count: null, error: e instanceof Error ? e.message : String(e) };
+  } catch (e: any) {
+    return { table: name, count: null, error: e.message };
   }
 }
 

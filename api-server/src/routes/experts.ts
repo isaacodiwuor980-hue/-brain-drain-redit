@@ -20,10 +20,10 @@ import { randomUUID } from "node:crypto";
 import { Router, type IRouter } from "express";
 import { z } from "zod";
 import { supabase, SupabaseError } from "../lib/supabase";
-import { escapePostgRESTLikePattern } from "../lib/validators";
 import { requireAuth, optionalAuth } from "../middleware/auth";
 import { requireMappedIdentity } from "../middleware/identity-map";
 import { requireRecentAuthentication } from "../middleware/recent-auth";
+import { escapePostgRESTLikePattern } from "../lib/validators";
 
 const router: IRouter = Router();
 router.use("/experts", (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); });
@@ -235,11 +235,6 @@ router.get("/experts", optionalAuth, async (req, res) => {
     is_public: "eq.true",
     credential_status: "eq.verified",
   };
-  // F3: escape SQL LIKE wildcards (`\`, `%`, `_`) and PostgREST's `*`→`%`
-  // alias so the term matches literally. Do NOT wrap in double quotes here:
-  // top-level simple-operator operands are passed verbatim (PostgREST does
-  // not strip quotes outside `in.(…)`/`and`/`or` trees — issue #1943), so
-  // quoting would search for literal `"` characters.
   if (typeof req.query.expertise === "string" && req.query.expertise.length <= 100) {
     filters.expertise = `ilike.${escapePostgRESTLikePattern(req.query.expertise)}`;
   }

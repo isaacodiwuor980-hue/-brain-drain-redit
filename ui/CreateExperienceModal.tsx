@@ -95,9 +95,9 @@ export function CreateExperienceModal({ isOpen, onClose, onCreatePost }: CreateE
             </div>
             
             <div className="grid grid-cols-2 gap-2 mt-4">
-              {popularIdeas.map((idea) => (
+              {popularIdeas.map((idea, i) => (
                 <button 
-                  key={`idea-${idea.title}`} 
+                  key={i} 
                   className="flex items-center gap-2 p-3 rounded-[16px] hover:bg-background/80 transition-colors text-sm font-medium text-left"
                   onClick={() => {
                     onClose();

@@ -197,3 +197,133 @@ export async function updateSharedCommunityCharter(
     throw new Error("Circle charter update was not confirmed.");
   }
 }
+
+export type SharedCircleAdminRole = "owner" | "co_owner" | "admin" | "moderator";
+export interface SharedCircleAdminCapabilities {
+  membershipApproval: boolean;
+  roleAssignment: boolean;
+  contentModeration: boolean;
+}
+export interface SharedCircleAdminAssignment {
+  username: string;
+  displayName: string;
+  avatarUrl?: string;
+  role: SharedCircleAdminRole;
+  capabilities: SharedCircleAdminCapabilities;
+  assignedAt: number;
+}
+export interface SharedCircleAdminRoster {
+  admins: SharedCircleAdminAssignment[];
+  viewerRole: SharedCircleAdminRole | null;
+  viewerCapabilities: SharedCircleAdminCapabilities | null;
+}
+export interface SharedCircleAdminInput {
+  memberUsername: string;
+  role: Exclude<SharedCircleAdminRole, "owner">;
+  capabilities: SharedCircleAdminCapabilities;
+}
+
+export async function listSharedCommunityAdmins(
+  communityId: string,
+  token: string,
+): Promise<SharedCircleAdminRoster> {
+  const response = await api.get<unknown>(
+    `/api/communities/${encodeURIComponent(communityId)}/admins`,
+    { cache: "no-store", retries: 0, headers: auth(token) },
+  );
+  if (!isRecord(response) || response.source !== "supabase" || !Array.isArray(response.admins)) {
+    throw new Error("Invalid Circle admin list response.");
+  }
+  if (response.viewerRole !== null &&
+      !["owner", "co_owner", "admin", "moderator"].includes(String(response.viewerRole))) {
+    throw new Error("Invalid Circle viewer admin role.");
+  }
+  let viewerCapabilities: SharedCircleAdminCapabilities | null = null;
+  if (response.viewerCapabilities !== null) {
+    if (!isRecord(response.viewerCapabilities) ||
+        typeof response.viewerCapabilities.membershipApproval !== "boolean" ||
+        typeof response.viewerCapabilities.roleAssignment !== "boolean" ||
+        typeof response.viewerCapabilities.contentModeration !== "boolean") {
+      throw new Error("Invalid Circle viewer capabilities.");
+    }
+    viewerCapabilities = response.viewerCapabilities as unknown as SharedCircleAdminCapabilities;
+  }
+  const admins = response.admins.map((raw) => {
+    if (!isRecord(raw) || typeof raw.username !== "string" ||
+        typeof raw.displayName !== "string" ||
+        !["owner", "co_owner", "admin", "moderator"].includes(String(raw.role)) ||
+        !isRecord(raw.capabilities) ||
+        typeof raw.capabilities.membershipApproval !== "boolean" ||
+        typeof raw.capabilities.roleAssignment !== "boolean" ||
+        typeof raw.capabilities.contentModeration !== "boolean" ||
+        typeof raw.assignedAt !== "number" || !Number.isFinite(raw.assignedAt)) {
+      throw new Error("Invalid Circle admin record.");
+    }
+    return raw as unknown as SharedCircleAdminAssignment;
+  });
+  return {
+    admins,
+    viewerRole: response.viewerRole as SharedCircleAdminRole | null,
+    viewerCapabilities,
+  };
+}
+
+export async function bootstrapSharedCommunityOwner(communityId: string, token: string): Promise<void> {
+  const response = await api.post<unknown>(
+    `/api/communities/${encodeURIComponent(communityId)}/admin-owner/bootstrap`,
+    {}, { headers: auth(token) },
+  );
+  if (!isRecord(response) || response.bootstrapped !== true || response.role !== "owner") {
+    throw new Error("Circle Owner bootstrap was not confirmed.");
+  }
+}
+
+export async function assignSharedCommunityAdmin(
+  communityId: string,
+  input: SharedCircleAdminInput,
+  token: string,
+): Promise<void> {
+  const response = await api.post<unknown>(
+    `/api/communities/${encodeURIComponent(communityId)}/admins`,
+    {
+      memberUsername: input.memberUsername,
+      role: input.role,
+      membershipApproval: input.capabilities.membershipApproval,
+      roleAssignment: input.capabilities.roleAssignment,
+      contentModeration: input.capabilities.contentModeration,
+    },
+    { headers: auth(token) },
+  );
+  if (!isRecord(response) || response.assigned !== true || response.role !== input.role) {
+    throw new Error("Circle admin assignment was not confirmed.");
+  }
+}
+
+export async function revokeSharedCommunityAdmin(
+  communityId: string,
+  memberUsername: string,
+  token: string,
+): Promise<void> {
+  const response = await api.request<unknown>(
+    `/api/communities/${encodeURIComponent(communityId)}/admins/${encodeURIComponent(memberUsername)}`,
+    { method: "DELETE", headers: auth(token) },
+  );
+  if (!isRecord(response) || response.revoked !== true) {
+    throw new Error("Circle admin revocation was not confirmed.");
+  }
+}
+
+export async function transferSharedCommunityOwner(
+  communityId: string,
+  memberUsername: string,
+  token: string,
+): Promise<void> {
+  const response = await api.post<unknown>(
+    `/api/communities/${encodeURIComponent(communityId)}/admin-owner/transfer`,
+    { memberUsername },
+    { headers: auth(token) },
+  );
+  if (!isRecord(response) || response.transferred !== true) {
+    throw new Error("Circle Owner transfer was not confirmed.");
+  }
+}

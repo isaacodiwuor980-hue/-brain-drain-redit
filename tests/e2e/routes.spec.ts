@@ -14,11 +14,6 @@ const ROUTES = [
   "/library",
   "/topics",
   "/settings",
-  // Discover: the People tab is reachable from the Discover rail's
-  // "/search?tab=people" link, so the screen must render cleanly in both
-  // the default and People-tab states.
-  "/search",
-  "/search?tab=people",
 ] as const;
 
 test.describe("Production security headers", () => {

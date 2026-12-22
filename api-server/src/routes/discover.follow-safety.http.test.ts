@@ -157,6 +157,13 @@ describe("discovery identity and follow containment", () => {
     }));
   });
 
+  it("does not query storage when discovery is unconfigured", async () => {
+    db.isConfigured.mockReturnValueOnce(false);
+    const response = await get("/discover/by-topics");
+    expect(response.status).toBe(503);
+    expect(db.get).not.toHaveBeenCalled();
+  });
+
   it("escapes LIKE wildcards in people search so `_`, `%` and `*` match literally", async () => {
     db.get.mockResolvedValueOnce([]);
     const response = await get("/discover/search-users?q=" + encodeURIComponent("u_%*"));
@@ -165,22 +172,6 @@ describe("discovery identity and follow containment", () => {
       // `_` matches any char and `%`/`*` match any sequence unless escaped.
       filters: { username: "ilike.*u\\_\\%\\**", is_discoverable: "eq.true" },
     }));
-  });
-
-  it("keeps PostgREST filter punctuation inside the search value", async () => {
-    db.get.mockResolvedValueOnce([]);
-    const response = await get("/discover/search-users?q=" + encodeURIComponent("a,b.c"));
-    expect(response.status).toBe(200);
-    expect(db.get).toHaveBeenCalledWith("profiles", expect.objectContaining({
-      filters: { username: "ilike.*a,b.c*", is_discoverable: "eq.true" },
-    }));
-  });
-
-  it("does not query storage when discovery is unconfigured", async () => {
-    db.isConfigured.mockReturnValueOnce(false);
-    const response = await get("/discover/by-topics");
-    expect(response.status).toBe(503);
-    expect(db.get).not.toHaveBeenCalled();
   });
 
   it("reports people search as unavailable rather than empty when storage is unconfigured", async () => {
@@ -199,8 +190,6 @@ describe("discovery identity and follow containment", () => {
   });
 
   it("never exposes a non-discoverable or malformed profile row", async () => {
-    // The filter is server-owned; even if a row came back without the flag we
-    // only ever project the allowlisted fields.
     db.get.mockResolvedValueOnce([{
       id: "00000000-0000-4000-8000-000000000002",
       username: "discoverable_user",

@@ -1,163 +1,54 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="color-scheme" content="dark light" />
-  <title>Privacy Policy — MindSpool</title>
-  <meta name="description" content="MindSpool Privacy Policy and Product Behavior Notice: what is stored on this device, what is sent to the API, and which features are gated." />
-  <style>
-    :root { color-scheme: dark light; --bg:#0b0d12; --card:#12151d; --fg:#e8ebf2; --muted:#9aa3b2; --line:#232838; --accent:#7c9cff; }
-    @media (prefers-color-scheme: light) { :root { --bg:#f7f8fb; --card:#ffffff; --fg:#141821; --muted:#5a6474; --line:#e2e6ee; --accent:#3457d5; } }
-    * { box-sizing: border-box; }
-    body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
-    main { max-width: 820px; margin: 0 auto; padding: 32px 20px 80px; }
-    header { border-bottom: 1px solid var(--line); padding-bottom: 20px; margin-bottom: 28px; }
-    h1 { font-size: 30px; line-height:1.2; margin: 0 0 8px; letter-spacing:-0.02em; }
-    h2 { font-size: 20px; margin: 34px 0 10px; letter-spacing:-0.01em; }
-    h3 { font-size: 16px; margin: 22px 0 6px; }
-    p, li { color: var(--fg); }
-    .meta { color: var(--muted); font-size: 14px; }
-    .notice { background: var(--card); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 10px; padding: 14px 16px; margin: 18px 0; }
-    .notice strong { display:block; margin-bottom: 4px; }
-    nav.toc { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; margin: 22px 0; }
-    nav.toc ol { margin: 6px 0 0; padding-left: 20px; }
-    nav.toc a, a { color: var(--accent); }
-    ul { padding-left: 22px; }
-    li { margin: 4px 0; }
-    table { width:100%; border-collapse: collapse; margin: 14px 0; font-size: 14px; }
-    th, td { text-align:left; border: 1px solid var(--line); padding: 8px 10px; vertical-align: top; }
-    th { background: var(--card); }
-    footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
-    footer a { margin-right: 14px; }
-  </style>
-</head>
-<body>
-<main>
-  <header>
-    <h1>Privacy Policy — Product Behavior Notice</h1>
-    <p class="meta">Last updated: 8 December 2026 · Applies to the MindSpool web application and installable PWA</p>
-  </header>
+# Privacy Policy — Product Behavior Notice
 
-  <div class="notice">
-    <strong>Plain-language summary</strong>
-    <p>MindSpool is a local-first application. Most of what you create lives in your browser's IndexedDB on this device. Cloud features are individually gated and may be disabled. This notice describes the current implementation and its limitations — it is not a claim that every feature is available or that every item saved in the browser is synchronized to the cloud.</p>
-  </div>
+_Last updated: December 8, 2026_
 
-  <nav class="toc" aria-label="Contents">
-    <strong>Contents</strong>
-    <ol>
-      <li><a href="#information-and-storage">Information and storage</a></li>
-      <li><a href="#activity">Activity and technical information</a></li>
-      <li><a href="#retention">Retention at a glance</a></li>
-      <li><a href="#access-export-deletion">Data access, export and deletion</a></li>
-      <li><a href="#your-choices">Your choices and controls</a></li>
-      <li><a href="#security">Security</a></li>
-      <li><a href="#service-providers">Service providers</a></li>
-      <li><a href="#children">Children</a></li>
-      <li><a href="#changes">Changes to this notice</a></li>
-      <li><a href="#contact">Contact and review status</a></li>
-    </ol>
-  </nav>
+MindSpool is a local-first application. This notice describes the current implementation and its limitations. Some features are still being tested or are disabled by server-side feature gates. It is not a statement that every feature is available or that every item saved in the browser is synchronized to the cloud.
 
-  <section id="information-and-storage">
-    <h2>1. Information and storage</h2>
+## Information and storage
 
-    <h3>Authentication</h3>
-    <p>Supabase Auth is the sole application authentication provider. Supported sign-in methods include email/password and Google OAuth when enabled for the project. The browser uses a Supabase Auth session and the API verifies its access token through Supabase Auth. The verified Supabase user UUID is the application identity. Phone and Gmail contact matching are currently paused. Any future contact-based discovery will require a separate permission and privacy-reviewed matching protocol; it will not replace or switch the MindSpool account.</p>
+### Authentication
+Supabase Auth is the sole application authentication provider. Supported sign-in methods include email/password and Google OAuth when enabled for the project. The browser uses a Supabase Auth session and the API verifies its access token through Supabase Auth. The verified Supabase user UUID is the application identity. Phone and Gmail contact matching are currently paused. Any future contact-based discovery will require a separate permission and privacy-reviewed matching protocol; it will not replace or switch the MindSpool account.
 
-    <h3>Application data</h3>
-    <p>Supabase Postgres and Supabase Storage are the application's cloud data services for supported features. Profile reads and updates use the authenticated API and a server-resolved Supabase identity. Profile avatar and cover images are uploaded through the API to the Supabase <code>profile-media</code> bucket. This bucket is public so profile image URLs can be retrieved without a signed-in session. Do not upload confidential, identity-document or otherwise private images as a profile photo.</p>
-    <p>Legacy Firebase integration code is no longer part of the active authentication or application-data request path. Historical migration records remain for audit until the production schema and data inventory are verified.</p>
+### Application data
+Supabase Postgres and Supabase Storage are the application's cloud data services for supported features. Profile reads and updates use the authenticated API and a server-resolved Supabase identity. Profile avatar and cover images are uploaded through the API to the Supabase `profile-media` bucket. This bucket is public so profile image URLs can be retrieved without a signed-in session. Do not upload confidential, identity-document or otherwise private images as a profile photo.
 
-    <h3>Browser-local data</h3>
-    <p>IndexedDB stores guest data, drafts, cached records and other supported device-local data. Local records are not necessarily synchronized to Supabase. Clearing browser-local data does not delete cloud records, close a Supabase Auth account or affect another device.</p>
-    <p>Local records that belong to an account carry an explicit owner field. Records written in earlier versions without an owner are withheld from every account rather than shown to whoever happens to open the browser.</p>
+Legacy Firebase integration code is no longer part of the active authentication or application-data request path. Historical migration records remain for audit until the production schema and data inventory are verified.
 
-    <h3>Feature availability</h3>
-    <p>Posts, comments, weighted voting, Stories, messaging, Circles, Following and other collaborative features have independent server-side release gates. A visible screen or a local draft does not prove that a cloud write has been enabled or completed.</p>
-  </section>
+### Browser-local data
+IndexedDB stores guest data, drafts, cached records and other supported device-local data. Local records are not necessarily synchronized to Supabase. Clearing browser-local data does not delete cloud records, close a Supabase Auth account or affect another device.
 
-  <section id="activity">
-    <h2>2. Activity and technical information</h2>
-    <p>The Settings activity control applies to activity stored and used by this browser. Clearing saved browser activity does not erase data already transmitted to a service, control other devices, or disable every operational or third-party log. Do not interpret it as a complete account-wide analytics opt-out.</p>
-    <p>Requests to the application API necessarily process technical request information (for example request path, timing and an authentication token for signed-in calls). The exact retention and access periods for logs, diagnostics, backups and provider-level records must be confirmed by the operator before public launch. Do not assume that all event payloads are anonymous.</p>
-    <p>Outbound activity events are only sent when the application is configured with analytics enabled. Query strings and referrer values are not included in the outbound payload; only a query length is recorded.</p>
-  </section>
+### Feature availability
+Posts, comments, weighted voting, Stories, messaging, Circles, Following and other collaborative features have independent server-side release gates. A visible screen or a local draft does not prove that a cloud write has been enabled or completed.
 
-  <section id="retention">
-    <h2>3. Retention at a glance</h2>
-    <table>
-      <thead>
-        <tr><th>Data</th><th>Where it lives</th><th>How it is removed</th></tr>
-      </thead>
-      <tbody>
-        <tr><td>Guest data and drafts</td><td>This browser (IndexedDB)</td><td>Clear local browser data, or clear site data in your browser</td></tr>
-        <tr><td>Account-owned local records (Brains, posts, saves, collections, missions, check-ins, …)</td><td>This browser (IndexedDB), tagged with the active account</td><td>Clear local browser data while signed in; other accounts' rows are kept</td></tr>
-        <tr><td>Local activity events</td><td>This browser (IndexedDB)</td><td>Settings activity control, or Clear local browser data</td></tr>
-        <tr><td>Profile details, avatar and cover</td><td>Supabase (via the authenticated API)</td><td>Edit the profile; account deletion is not yet self-service</td></tr>
-        <tr><td>Bug reports</td><td>This browser only (<code>brain_builder_bug_reports</code>)</td><td>Clear site data; nothing is sent to support in this build</td></tr>
-        <tr><td>Server logs and backups</td><td>Operator / provider infrastructure</td><td>Retention periods not yet confirmed — see Contact</td></tr>
-      </tbody>
-    </table>
-  </section>
+## Activity and technical information
 
-  <section id="access-export-deletion">
-    <h2>4. Data access, export and deletion</h2>
-    <p>Settings currently offers <strong>Export selected local data</strong>. That export includes only supported records explicitly marked as belonging to the active account on this browser. It excludes cloud data, unowned legacy records, other accounts, posts, private settings and unlisted stores. It is not a complete account export or backup.</p>
-    <p>Settings also offers <strong>Clear local browser data</strong>. This only clears qualifying records from the current browser. It does not delete the cloud account or cloud records.</p>
-    <p>A complete authenticated cloud-account export and account-deletion workflow is not currently available in Settings. No universal 30-day deletion guarantee is made by this notice. Before public release, the operator must publish a verified request channel, define the data and services covered, and document applicable retention, legal-hold, backup and deletion procedures.</p>
-  </section>
+The Settings activity control applies to activity stored and used by this browser. Clearing saved browser activity does not erase data already transmitted to a service, control other devices, or disable every operational or third-party log. Do not interpret it as a complete account-wide analytics opt-out.
 
-  <section id="your-choices">
-    <h2>5. Your choices and controls</h2>
-    <ul>
-      <li><strong>Run without an account.</strong> The local tool works as a guest; guest data stays in this browser.</li>
-      <li><strong>Clear this device's data.</strong> Settings → Clear local browser data removes the active account's local records only.</li>
-      <li><strong>Export a subset.</strong> Settings → Export selected local data produces a JSON file of account-owned local records.</li>
-      <li><strong>Activity control.</strong> Settings → activity lets you stop local activity recording and clear recorded events.</li>
-      <li><strong>Bug reports.</strong> Reports you save are stored locally on this device and are not transmitted anywhere in this build.</li>
-      <li><strong>Sign out.</strong> Signing out clears the in-memory query cache so a different account in the same tab does not see the previous account's cached data.</li>
-    </ul>
-  </section>
+Requests to the application API necessarily process technical request information. The exact retention and access periods for logs, diagnostics, backups and provider-level records must be confirmed by the operator before public launch. Do not assume that all event payloads are anonymous.
 
-  <section id="security">
-    <h2>6. Security</h2>
-    <p>Access tokens are verified server-side and are never treated as identity by the client alone. Local data is protected by your device and browser profile; anyone with access to this browser profile can read it. Do not store secrets in Brain content, posts, comments, profile fields or messages.</p>
-    <p>Several features are deliberately fail-closed: when a required server capability is not configured, the related endpoint refuses the request instead of accepting it. Reporting a vulnerability or a suspected data exposure should use the operator's verified security contact once one is published (see Contact).</p>
-  </section>
+## Data access, export and deletion
 
-  <section id="service-providers">
-    <h2>7. Service providers</h2>
-    <ul>
-      <li><strong>Supabase Auth</strong> — user sign-in, OAuth and session management.</li>
-      <li><strong>Supabase</strong> — Postgres application data, API access and supported object storage.</li>
-      <li><strong>Google People API</strong> — only for a separately authorized Contacts discovery feature, when enabled.</li>
-      <li><strong>Google Fonts</strong> — font delivery where enabled.</li>
-    </ul>
-    <p>Each provider processes information under its own service terms and privacy documentation. The application operator must confirm actual project settings, retention, access controls and any additional processors before launch.</p>
-  </section>
+Settings currently offers **Export selected local data**. That export includes only supported records explicitly marked as belonging to the active account on this browser. It excludes cloud data, unowned legacy records, other accounts, posts, private settings and unlisted stores. It is not a complete account export or backup.
 
-  <section id="children">
-    <h2>8. Children</h2>
-    <p>The current Terms of Service state a minimum age of 13. Age-verification and child-safety requirements have not been independently validated here. The app should not be made available to children in any jurisdiction without the required policy and legal review.</p>
-  </section>
+Settings also offers **Clear local browser data**. This only clears qualifying records from the current browser. It does not delete the cloud account or cloud records.
 
-  <section id="changes">
-    <h2>9. Changes to this notice</h2>
-    <p>This notice describes implementation limits as of the date above. When the implementation changes — for example when a new cloud feature is enabled or a provider is added — the operator must update this page and the "Last updated" date before that change reaches users. Where a change materially affects what is stored or shared, the operator should give notice in the app before it takes effect.</p>
-  </section>
+A complete authenticated cloud-account export and account-deletion workflow is not currently available in Settings. No universal 30-day deletion guarantee is made by this notice. Before public release, the operator must publish a verified request channel, define the data and services covered, and document applicable retention, legal-hold, backup and deletion procedures.
 
-  <section id="contact">
-    <h2>10. Contact and review status</h2>
-    <p>The contact address previously listed in this document has not been verified in this release review. The operator must confirm a monitored privacy contact before publishing this notice.</p>
-    <p>This document describes implementation limits; it is not a legal opinion, certification, or claim of compliance with GDPR, CCPA, the Kenya Data Protection Act or any other law. Obtain qualified privacy/legal review before public release.</p>
-  </section>
+## Service providers
 
-  <footer>
-    <a href="/">Back to MindSpool</a>
-    <a href="/terms-of-service.html">Terms of Service</a>
-  </footer>
-</main>
-</body>
-</html>
+- **Supabase Auth** — user sign-in, OAuth and session management.
+- **Supabase** — Postgres application data, API access and supported object storage.
+- **Google People API** — only for a separately authorized Contacts discovery feature, when enabled.
+- **Google Fonts** — font delivery where enabled.
+
+Each provider processes information under its own service terms and privacy documentation. The application operator must confirm actual project settings, retention, access controls and any additional processors before launch.
+
+## Children
+
+The current Terms of Service state a minimum age of 13. Age-verification and child-safety requirements have not been independently validated here. The app should not be made available to children in any jurisdiction without the required policy and legal review.
+
+## Contact and review status
+
+The contact address previously listed in this document has not been verified in this release review. The operator must confirm a monitored privacy contact before publishing this notice.
+
+This document describes implementation limits; it is not a legal opinion, certification, or claim of compliance with GDPR, CCPA, the Kenya Data Protection Act or any other law. Obtain qualified privacy/legal review before public release.

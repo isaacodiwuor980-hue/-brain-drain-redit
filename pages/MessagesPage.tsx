@@ -33,8 +33,6 @@ import {
 const BRAIN_MARKUP_RE = /\[brain:([a-f0-9-]{36})\|([^\]]+)\]/g;
 
 function renderMessageContent(content: string, onOpenBrain?: (brainId: string) => void) {
-  // Each part carries its character offset so the key is derived from the
-  // message content rather than the array index (F12: no index keys).
   const parts: Array<{ type: "text" | "brain"; text: string; brainId?: string; at: number }> = [];
   let lastIndex = 0;
   BRAIN_MARKUP_RE.lastIndex = 0;
@@ -151,13 +149,9 @@ export function MessagesPage() {
           toast({ title: "Image too large", description: "Please choose an image under 1MB.", variant: "destructive" });
           return;
         }
-        // Local conversations store the message as plain text and enforce the
-        // same 5 000-character cap as the shared server, so a base64 image can
-        // never be embedded in a message body. Say so instead of inserting a
-        // data URL that would silently truncate or bloats IndexedDB.
         toast({
           title: "Photo attachments aren't supported yet",
-          description: "Messages are limited to text (up to 5,000 characters). Sharing photos needs secure media delivery, which isn't enabled.",
+          description: "Messages are limited to text (up to 5,000 characters). Secure media delivery is not enabled.",
           variant: "destructive",
         });
       };
@@ -171,11 +165,7 @@ export function MessagesPage() {
     if (!newMessage.trim() || !activeId) return;
     if (isBrainChat) return; // Cannot send to brain chats
     if (exceedsMessageContentLimit(newMessage.trim())) {
-      toast({
-        title: "Message too long",
-        description: `Messages are limited to ${MAX_MESSAGE_CONTENT_LENGTH.toLocaleString()} characters.`,
-        variant: "destructive",
-      });
+      toast({ title: "Message too long", description: `Messages are limited to ${MAX_MESSAGE_CONTENT_LENGTH.toLocaleString()} characters.`, variant: "destructive" });
       return;
     }
     // Send guard — prevents duplicate messages on rapid Enter pressing.

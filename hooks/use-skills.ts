@@ -140,11 +140,6 @@ export function useSkills() {
         sourceBrainId: input.brainId,
         status: "private",
         createdAt: now,
-        // Owner comes from the source Brain: a skill is derived from a Brain
-        // the account owns, so "Clear local browser data" can remove it with
-        // the same owner rule as everything else. A legacy Brain without an
-        // owner leaves the skill unowned, and unowned rows are retained.
-        ...(brain?.localOwnerId ? { localOwnerId: brain.localOwnerId } : {}),
       };
       await idb.put(STORE, skill);
       return skill;

@@ -15,9 +15,6 @@ import { warnIfRateLimitStoreMissing } from "./api-server/src/lib/rate-limit";
 async function startServer() {
   // Phase 8 — Sentry error tracking (no-op when SENTRY_DSN is unset).
   initSentry();
-
-  // F5: announce a missing shared rate-limit dependency at boot instead of
-  // letting operators discover it through a wall of 503s. Warn-only.
   warnIfRateLimitStoreMissing();
 
   const app = express();

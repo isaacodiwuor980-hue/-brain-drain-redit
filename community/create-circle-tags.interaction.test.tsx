@@ -31,7 +31,10 @@ vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: toastSpy }) }));
 vi.mock("@/components/auth/AuthContext", () => ({
   useAuth: () => ({ user: { uid: "owner-1" } }),
 }));
-vi.mock("@/lib/user-data", () => ({ userIdOr: () => "owner-1" }));
+vi.mock("@/lib/user-data", () => ({
+  userIdOr: () => "owner-1",
+  displayNameOr: () => "Isaac Aura",
+}));
 vi.mock("@/hooks/use-communities", () => ({
   useCommunities: () => ({ addCommunity, isShared: false }),
 }));

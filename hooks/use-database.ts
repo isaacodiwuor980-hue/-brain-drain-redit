@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../auth/AuthContext";
+import { isVisibleLocalBrain } from "@/lib/local-brain-visibility";
 import { idb } from "@/lib/db";
 import { Brain, Node, BrainData } from "@/lib/types";
 import { env } from "@/lib/env";
@@ -10,7 +11,6 @@ import { loadBrainData } from "@/lib/load-brain-data";
 import { deleteBrainData } from "@/lib/delete-brain";
 import { useToast } from "@/hooks/use-toast";
 import { collectLocalBrainExport } from "@/lib/brain-local-export";
-import { isVisibleLocalBrain } from "@/lib/local-brain-visibility";
 
 const generateId = () => crypto.randomUUID();
 

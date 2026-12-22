@@ -20,7 +20,6 @@
 import type { RoomRole } from "./room-logic";
 import { getRoomRole } from "./room-logic";
 import type { SharedCircleMember } from "./api/communities";
-import { BADGE_AUTHORITY, CIRCLE_BADGE_TAB_DESCRIPTION } from "./badge-authority";
 
 export const MAX_CIRCLE_TAGS = 2;
 
@@ -55,7 +54,7 @@ export const CURATED_CIRCLE_TAGS = [
 ] as const;
 
 export type CircleAdminTabId =
-  "info" | "dashboard" | "members" | "settings" | "tags" | "badges" | "features";
+  "info" | "dashboard" | "members" | "settings" | "tags" | "governance" | "badges" | "features";
 
 export interface CircleAdminTab {
   id: CircleAdminTabId;
@@ -67,11 +66,6 @@ export interface CircleAdminTab {
    * is shown instead of disabled controls that look functional.
    */
   lockedReason?: string;
-  /**
-   * Present only on the Badges tab (blueprint §4.4): badges are recognition,
-   * never authority. Typed as the literal policy so no other tab can claim it.
-   */
-  badgeAuthority?: typeof BADGE_AUTHORITY;
 }
 
 export interface PrivacyExplanation {
@@ -163,12 +157,18 @@ export function canManageCircle(role: RoomRole | null): boolean {
 export function circleAdminTabs({
   role,
   isShared,
+  hasAdminAccess = false,
+  adminRole = null,
 }: {
   role: RoomRole | null;
   isShared: boolean;
+  hasAdminAccess?: boolean;
+  adminRole?: "owner" | "co_owner" | "admin" | "moderator" | null;
 }): CircleAdminTab[] {
-  const manager = canManageCircle(role);
+  const adminManager = adminRole === "owner" || adminRole === "co_owner";
+  const manager = canManageCircle(role) || adminManager;
   const steward = role === "steward";
+  const canEditSettings = steward || adminManager;
   const tabs: CircleAdminTab[] = [
     {
       id: "info",
@@ -197,13 +197,13 @@ export function circleAdminTabs({
       id: "settings",
       label: "Circle settings",
       description: "Basic info, charter, membership and discussion settings.",
-      lockedReason: steward ? undefined : "Only the Circle steward can change these settings.",
+      lockedReason: canEditSettings ? undefined : "Only the Circle steward can change these settings. Owner and Co-Owner access is granted through the separate administration hierarchy.",
     });
     tabs.push({
       id: "tags",
       label: "Tags",
       description: `Up to ${MAX_CIRCLE_TAGS} curated tags so members can find this Circle.`,
-      lockedReason: steward ? undefined : "Only the Circle steward can change tags.",
+      lockedReason: canEditSettings ? undefined : "Only the Circle steward can change tags. Owner and Co-Owner access is granted through the separate administration hierarchy.",
     });
   } else if (role) {
     // Members see the People tab in the reference layout, read-only.
@@ -217,11 +217,18 @@ export function circleAdminTabs({
     });
   }
 
+  if (isShared && (steward || hasAdminAccess)) {
+    tabs.push({
+      id: "governance",
+      label: "Administration",
+      description: "Separate Owner, Co-Owner, Admin and Moderator assignments and permissions.",
+    });
+  }
+
   tabs.push({
     id: "badges",
     label: "Badges",
-    description: CIRCLE_BADGE_TAB_DESCRIPTION,
-    badgeAuthority: BADGE_AUTHORITY,
+    description: "Badges are awarded by MindSpool, not assigned by admins.",
   });
   tabs.push({
     id: "features",

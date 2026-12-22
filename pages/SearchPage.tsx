@@ -29,8 +29,8 @@ export function SearchPage() {
     try { return new URLSearchParams(search).get("q") ?? ""; }
     catch { return ""; }
   }, [search]);
-  // `?tab=people` (used by the Discover rail's "Find people" action) opens the
-  // matching tab on arrival. Unknown values fall back to `all`.
+  // `?tab=people` opens the People tab on arrival (Discover rail "Find people").
+  // Unknown values fall back to the default All tab.
   const routeTab = useMemo(() => {
     try {
       const value = new URLSearchParams(search).get("tab");
@@ -70,13 +70,8 @@ export function SearchPage() {
   const ownerId = user?.uid ?? user?.id ?? null;
   const { communities, isLoading: circlesLoading } = useCommunities();
 
-  // F1/F9: owner-scoped local search. The active account's own Brains and
-  // posts are read from IndexedDB through lib/local-search (a read-only,
-  // owner-filtered reader — SearchPage never touches idb directly). The
-  // shared/unverified stores are still not loaded into results.
-  //
-  // The read result is tagged with the owner it was loaded for, so a result
-  // that arrives after an account switch is never shown for the new account.
+  // Search only the active account's explicitly owned on-device records.
+  // Tag each result with its owner so a late read cannot cross an account switch.
   const [localSearch, setLocalSearch] = useState<{
     ownerId: string | null;
     records: LocalSearchRecords;
@@ -98,12 +93,10 @@ export function SearchPage() {
   const brains = localSearchReady ? localSearch.records.brains : EMPTY_LOCAL_BRAINS;
   const posts = localSearchReady ? localSearch.records.posts : EMPTY_LOCAL_POSTS;
   const localSearchFailed = localSearchReady && localSearch.failed;
+  const localSearchPending = Boolean(ownerId) && !localSearchReady;
 
-  // Phase 4 — server-side user search (fires when query is 3+ chars).
+  // Phase 4 — server-side user search (3+ characters, debounced by the hook).
   const userSearch = useUserSearch(query);
-  // Follow writes are server-authoritative and stay gated: `isFeatureEnabled`
-  // is true only when the Following release gates are open, otherwise the row
-  // shows an honest "Follow paused" label instead of a dead button.
   const followUser = useFollowUser();
   const handleFollow = (userId: string) => {
     if (!followUser.isFeatureEnabled || followUser.isPending) return;
@@ -180,7 +173,7 @@ export function SearchPage() {
     if (!ownerId) throw new Error("Sign in or continue as a guest before deleting a Brain.");
     const result = await deleteBrainData(brainId, ownerId);
     setLocalSearch(prev => prev.ownerId === ownerId
-      ? { ...prev, records: { ...prev.records, brains: prev.records.brains.filter(b => b.id !== brainId) } }
+      ? { ...prev, records: { ...prev.records, brains: prev.records.brains.filter((brain) => brain.id !== brainId) } }
       : prev);
     return result;
   };
@@ -216,14 +209,10 @@ export function SearchPage() {
   }, [posts, q]);
 
 
-
-  // People results come from the server directory (`/discover/search-users`),
-  // which only returns accounts that opted into discoverability. The hook may
-  // be stubbed to `{}` in tests, so read the array defensively.
-  const matchingPeople = Array.isArray(userSearch.data) ? userSearch.data : [];
   const peopleQueryReady = query.trim().length >= 3;
+  const matchingPeople = peopleQueryReady && Array.isArray(userSearch.data) ? userSearch.data : [];
   const totalResults = matchingCircles.length + matchingBrains.length + matchingPosts.length + matchingPeople.length;
-  const isLoading = circlesLoading || userSearch.isLoading;
+  const isLoading = circlesLoading || userSearch.isLoading || localSearchPending;
 
   return (
     <div className="max-w-3xl mx-auto p-4 sm:p-6 min-h-screen">
@@ -250,10 +239,8 @@ export function SearchPage() {
         </form>
       </div>
 
-      <p role="status" className="mt-2 text-sm text-muted-foreground">Brain and post search is temporarily unavailable for shared content while privacy is reviewed. Your own on-device Brains and posts are searchable below. Skill search is also paused. Existing data is retained.</p>
-      {localSearchFailed && (
-        <p role="status" className="mt-2 text-sm text-destructive">Your on-device Brains and posts could not be read. No search results were hidden or deleted.</p>
-      )}
+      <p role="status" className="mt-2 text-sm text-muted-foreground">Brains and posts are searched on this device and only for the active account. Shared skill search remains paused.</p>
+      {localSearchFailed && <p role="alert" className="mt-2 text-sm text-destructive">Your local search data could not be read. Retry by reopening Search.</p>}
 
       {!query ? (
         <div className="mt-4">
@@ -321,7 +308,7 @@ export function SearchPage() {
               Posts ({matchingPosts.length})
             </TabsTrigger>
             <TabsTrigger value="people" className="rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold data-[state=active]:border-b-[3px] data-[state=active]:border-primary h-full px-5 text-sm text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
-              People ({userSearch.data?.length ?? 0})
+              People ({matchingPeople.length})
             </TabsTrigger>
             {/* Part 2 Task 6: Skills tab — searches the skill store (local IDB + server API) */}
             <TabsTrigger value="skills" className="rounded-none data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-foreground data-[state=active]:font-bold data-[state=active]:border-b-[3px] data-[state=active]:border-primary h-full px-5 text-sm text-muted-foreground hover:bg-muted/15 transition-all cursor-pointer">
@@ -332,11 +319,7 @@ export function SearchPage() {
           <div className="py-4 space-y-6">
               {/* TOP / ALL VIEW */}
               <TabsContent value="all" className="space-y-6 mt-0">
-                {/* The universal empty state lives INSIDE the All panel so the
-                    other tabs keep their own guidance (e.g. the People tab's
-                    3-character hint and people-search outage notice). Hiding
-                    every panel on zero results made those messages unreachable. */}
-                {totalResults === 0 && !isLoading && (
+                {totalResults === 0 && !isLoading && !userSearch.isError && (
                   <div className="py-16 text-center">
                     <SearchIcon className="w-12 h-12 mx-auto text-muted-foreground mb-4 opacity-30" />
                     <h3 className="text-lg font-bold mb-1">No results found for "{query}"</h3>
@@ -477,30 +460,27 @@ export function SearchPage() {
                   </div>
                 )}
 
-                {/* Matching People Section — only when a search has run */}
                 {matchingPeople.length > 0 && (
                   <div className="space-y-3">
                     <div className="flex items-center justify-between">
                       <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
                         <Users className="w-3.5 h-3.5 text-primary" /> People ({matchingPeople.length})
                       </h3>
-                      {matchingPeople.length > 4 && (
-                        <Button variant="link" size="sm" onClick={() => selectTab("people")} className="text-xs text-primary p-0 h-auto">
-                          View all
-                        </Button>
-                      )}
+                      <Button variant="link" size="sm" onClick={() => setActiveTab("people")} className="text-xs text-primary p-0 h-auto">
+                        View all
+                      </Button>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {matchingPeople.slice(0, 4).map((person) => (
-                        <div key={person.id} className="flex items-center gap-3 p-3 rounded-2xl bg-card/40 border border-border/40">
-                          <Avatar className="w-9 h-9">
+                        <div key={person.id} className="flex items-center gap-3 min-w-0 p-3 rounded-2xl bg-card/40 border border-border/40">
+                          <Avatar className="w-9 h-9 shrink-0">
                             <AvatarImage src={person.avatarUrl ?? undefined} alt={person.displayName} />
                             <AvatarFallback className="text-xs bg-primary/10 text-primary font-bold">
                               {(person.displayName || "?").slice(0, 2).toUpperCase()}
                             </AvatarFallback>
                           </Avatar>
-                          <div className="min-w-0 flex-1">
-                            <h4 className="text-sm font-bold text-foreground truncate">{person.displayName}</h4>
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold truncate">{person.displayName}</p>
                             <p className="text-xs text-muted-foreground truncate">@{person.username}</p>
                           </div>
                         </div>
@@ -621,9 +601,6 @@ export function SearchPage() {
 
               {/* PEOPLE TAB */}
               <TabsContent value="people" className="space-y-3 mt-0">
-                {/* Server-side people directory (3+ chars). Only accounts that
-                    opted into discoverability are returned; the Follow action
-                    itself stays paused until the Following release gates open. */}
                 {!peopleQueryReady ? (
                   <p role="status" className="py-8 text-center text-sm text-muted-foreground">
                     Type at least 3 characters to search people.
@@ -660,9 +637,7 @@ export function SearchPage() {
                               aria-label={`Follow ${person.displayName}`}
                               onClick={() => handleFollow(person.id)}
                             >
-                              {followUser.isPending && followUser.variables === person.id
-                                ? "Following…"
-                                : "Follow"}
+                              {followUser.isPending && followUser.variables === person.id ? "Following…" : "Follow"}
                             </Button>
                           ) : (
                             <Button
@@ -695,7 +670,7 @@ export function SearchPage() {
                   Skill search is paused until account ownership and public visibility can be verified.
                 </p>
               </TabsContent>
-            </div>
+          </div>
         </Tabs>
       )}
 

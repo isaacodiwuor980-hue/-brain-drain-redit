@@ -137,13 +137,7 @@ function toWebResponse(result: GatewayV2Response): Response {
 
 let expressHandlerPromise: Promise<ReturnType<typeof serverless>> | undefined;
 async function getExpressHandler(): Promise<ReturnType<typeof serverless>> {
-  expressHandlerPromise ??= import("../../api-server/src/app").then(async ({default: apiApp}) => {
-    // F5: one warn-only boot line when this runtime has no REDIS_URL; the
-    // limiter still fails closed on /api/* until one is configured.
-    const { warnIfRateLimitStoreMissing } = await import("../../api-server/src/lib/rate-limit");
-    warnIfRateLimitStoreMissing();
-    return serverless(apiApp);
-  });
+  expressHandlerPromise ??= import("../../api-server/src/app").then(({default: apiApp}) => serverless(apiApp));
   return expressHandlerPromise;
 }
 

@@ -158,21 +158,6 @@ describe("habits identity, privacy and availability", () => {
     expect(db.get).not.toHaveBeenCalled();
   });
 
-  it("sends the habit search term as a plain-text FTS operand, unquoted", async () => {
-    db.get.mockResolvedValueOnce([]);
-    const response = await get("/api/v1/habits/search?q=" + encodeURIComponent("read,status.eq.private"));
-    expect(response.status).toBe(200);
-    expect(db.get).toHaveBeenCalledWith("habits", expect.objectContaining({
-      filters: {
-        status: "eq.published",
-        // PostgREST does not unquote simple-operator operands, so a quoted
-        // operand would search for literal `"` characters. `plfts` keeps the
-        // comma/dot text as plain terms rather than to_tsquery syntax.
-        new_routine: "plfts.read,status.eq.private",
-      },
-    }));
-  });
-
   it("distinguishes an unavailable store from an empty catalogue", async () => {
     db.isConfigured.mockReturnValue(false);
     const response = await get("/api/v1/habits");

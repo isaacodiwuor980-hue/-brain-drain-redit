@@ -14,7 +14,6 @@ import { ReasoningTree } from "@/components/ui/reasoning-tree";
 import { ViewErrorBoundary } from "@/components/ui/view-error-boundary";
 import { trackEvent } from "@/lib/analytics";
 import { triggerHaptic } from "@/lib/device";
-import { useTimeout } from "@/hooks/use-timeout";
 
 /**
  * ShareBrainModal — the receiver side of a shared brain link.
@@ -61,7 +60,6 @@ export function ShareBrainModal() {
   const [showPreview, setShowPreview] = useState(false);
   const { toast } = useToast();
   const { user } = useAuth();
-  const { schedule: scheduleClose } = useTimeout();
 
   const confidence = useMemo(
     () => (decoded ? computeConfidence(decoded.brain, decoded.nodes) : null),
@@ -139,7 +137,7 @@ export function ShareBrainModal() {
 
       setImported(true);
       toast({ title: "Brain forked!", description: `"${newBrain.title}" is now yours to edit and improve.` });
-      scheduleClose(handleClose, 1800);
+      setTimeout(handleClose, 1800);
     } catch (error) {
       toast({
         title: "Import failed",
@@ -181,8 +179,8 @@ export function ShareBrainModal() {
         <div className="space-y-4 py-2">
           {tags.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
-              {tags.map((tag) => (
-                <Badge key={`tag-${tag}`} variant="outline" className="bg-secondary/10 text-secondary border-secondary/20 font-mono text-[10px] uppercase">
+              {tags.map((tag, i) => (
+                <Badge key={i} variant="outline" className="bg-secondary/10 text-secondary border-secondary/20 font-mono text-[10px] uppercase">
                   {tag}
                 </Badge>
               ))}

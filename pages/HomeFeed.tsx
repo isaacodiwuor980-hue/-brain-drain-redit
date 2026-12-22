@@ -13,7 +13,7 @@ import { useLocation } from "wouter";
 import { trackEvent } from "@/lib/analytics";
 import { useAuth } from "@/components/auth/AuthContext";
 import { userIdOr, displayNameOr } from "@/lib/user-data";
-import type { FeedMode } from "@/lib/types";
+import type { FeedMode } from "@/lib/recommendations";
 import { selectChronologicalHomePosts } from "@/lib/home-feed-chronological";
 import { selectRankedHomePosts } from "@/lib/home-feed-ranked";
 import { triggerHaptic } from "@/lib/device";
@@ -219,7 +219,7 @@ export function HomeFeed() {
   };
 
   const handleCreatePost = useCallback(async (post: Post) => {
-    return addPost(post);
+    await addPost(post);
   }, [addPost]);
 
   // This is ordering only, not a proof of visibility or topic authorization.
@@ -256,7 +256,7 @@ export function HomeFeed() {
           />
         </div>
         <div className="p-4 space-y-4" aria-busy="true" aria-label="Loading your feed">
-          {[1, 2, 3].map((placeholder) => <PostSkeleton key={`feed-skeleton-${placeholder}`} />)}
+          {[1, 2, 3].map((i) => <PostSkeleton key={i} />)}
         </div>
       </div>
     );

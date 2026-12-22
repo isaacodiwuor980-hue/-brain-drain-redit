@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { UserProfile } from "@/lib/types";
 import {
@@ -35,7 +35,6 @@ import {
   Users,
 } from "lucide-react";
 import {
-  PROFILE_BIO_MAX,
   audienceFor,
   formatList,
   parseList,
@@ -190,14 +189,14 @@ export function EditProfileModal({ isOpen, onClose, profile, onSave }: EditProfi
               </Field>
               <Field
                 label="Bio"
-                hint={`${editedProfile.bio?.length ?? 0} / ${PROFILE_BIO_MAX}`}
+                hint={`${editedProfile.bio?.length ?? 0} / 250`}
               >
                 <Textarea
                   value={editedProfile.bio}
                   rows={3}
                   className="resize-none"
                   onChange={(event) => {
-                    if (event.target.value.length <= PROFILE_BIO_MAX) {
+                    if (event.target.value.length <= 250) {
                       setEditedProfile({ ...editedProfile, bio: event.target.value });
                     }
                   }}
@@ -495,11 +494,10 @@ export function EditProfileModal({ isOpen, onClose, profile, onSave }: EditProfi
                   onChange={(event) => updatePersonal({ places: parseList(event.target.value, 20, 80) })}
                 />
               </Field>
-              <Field label="Family" hint="Spouse, parents, children, siblings">
+              <Field label="Family" hint="Spouse, parents, children, siblings — comma separated">
                 <Input
                   value={formatList(family.spouse ? [family.spouse] : [])}
                   placeholder="Spouse"
-                  maxLength={120}
                   onChange={(event) => updateFamily({ spouse: event.target.value })}
                 />
                 <Input
@@ -507,18 +505,6 @@ export function EditProfileModal({ isOpen, onClose, profile, onSave }: EditProfi
                   value={formatList(family.siblings)}
                   placeholder="Siblings"
                   onChange={(event) => updateFamily({ siblings: parseList(event.target.value, 30, 120) })}
-                />
-                <Input
-                  className="mt-2"
-                  value={formatList(family.parents)}
-                  placeholder="Parents"
-                  onChange={(event) => updateFamily({ parents: parseList(event.target.value, 10, 120) })}
-                />
-                <Input
-                  className="mt-2"
-                  value={formatList(family.children)}
-                  placeholder="Children"
-                  onChange={(event) => updateFamily({ children: parseList(event.target.value, 30, 120) })}
                 />
               </Field>
             </Section>
@@ -705,13 +691,6 @@ function Field({
   );
 }
 
-let nextRepeatableRowIdValue = 0;
-/** Stable editor-only id for a repeatable profile row (never persisted). */
-function nextRepeatableRowId(): number {
-  nextRepeatableRowIdValue += 1;
-  return nextRepeatableRowIdValue;
-}
-
 function RepeatableRows<T>({
   rows,
   addLabel,
@@ -727,30 +706,10 @@ function RepeatableRows<T>({
   onChange: (rows: T[]) => void;
   renderRow: (row: T, update: (row: T) => void) => React.ReactNode;
 }) {
-  // Rows are plain value objects recreated on every edit, so none of their
-  // fields is a stable identity. Keep a parallel list of editor ids: rows are
-  // keyed by that id rather than the array position (F12: no index keys).
-  const [rowIds, setRowIds] = useState<number[]>([]);
-  // Defensive: if the parent swaps the list in bulk (profile reload), pad/trim
-  // the id list so every row still has a key.
-  const ids = rowIds.length === rows.length
-    ? rowIds
-    : rows.map((_, position) => rowIds[position] ?? -(position + 1));
-
-  const addRow = () => {
-    const id = nextRepeatableRowId();
-    setRowIds([...ids, id]);
-    onChange([...rows, createRow()]);
-  };
-  const removeRow = (position: number) => {
-    setRowIds(ids.filter((_, candidate) => candidate !== position));
-    onChange(rows.filter((_, candidate) => candidate !== position));
-  };
-
   return (
     <div className="space-y-3">
       {rows.map((row, index) => (
-        <div key={`row-${ids[index]}`} className="space-y-2 rounded-lg border border-border/70 p-2.5">
+        <div key={index} className="space-y-2 rounded-lg border border-border/70 p-2.5">
           <div className="flex items-center justify-between">
             <span className="text-[11px] uppercase tracking-wide text-muted-foreground">
               Entry {index + 1}
@@ -760,7 +719,7 @@ function RepeatableRows<T>({
               size="icon"
               className="h-7 w-7 text-muted-foreground"
               aria-label={`Remove entry ${index + 1}`}
-              onClick={() => removeRow(index)}
+              onClick={() => onChange(rows.filter((_, position) => position !== index))}
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
             </Button>
@@ -771,7 +730,7 @@ function RepeatableRows<T>({
         </div>
       ))}
       {rows.length < max ? (
-        <Button variant="outline" size="sm" className="w-full gap-1" onClick={addRow}>
+        <Button variant="outline" size="sm" className="w-full gap-1" onClick={() => onChange([...rows, createRow()])}>
           <Plus className="h-3.5 w-3.5" aria-hidden="true" /> {addLabel}
         </Button>
       ) : null}

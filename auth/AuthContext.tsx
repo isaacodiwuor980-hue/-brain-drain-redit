@@ -110,24 +110,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     catch { return true; }
   });
   const { toast } = useToast();
-
-  // F7: read the QueryClient from context WITHOUT throwing when AuthProvider is
-  // mounted bare (auth/AuthContext.race.test.tsx does exactly that). In the app
-  // the provider sits under QueryClientProvider in App.tsx, so cache purge is
-  // active; without one there is no shared cache to clear.
   const queryClient = useContext(QueryClientContext);
-
-  /**
-   * Drop every cached query result. Owner-scoped keys already isolate most
-   * data, but non-owner-scoped keys (["discover"], ["user-search"], ["topics"])
-   * and any optimistic entries must not survive a sign-out or an account
-   * switch within the same tab (gcTime is 30 minutes).
-   */
   const purgeQueryCache = useCallback(() => {
     try {
       queryClient?.clear();
     } catch {
-      // Cache teardown is best-effort; it must never block sign-out.
+      // Cache teardown must never block authentication transitions.
     }
   }, [queryClient]);
 
@@ -160,8 +148,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const generation = ++authGenerationRef.current;
       const previousUserId = currentUserIdRef.current;
       const nextUserId = session?.user.id ?? null;
-      // F7: a different account (including sign-out observed through the auth
-      // listener) must never see the previous account's cached query results.
       if (previousUserId !== nextUserId) purgeQueryCache();
       if (!session) {
         currentUserIdRef.current = null;
@@ -201,18 +187,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const response = await api.request<{ profile: UserProfile }>("/api/me/profile", {
             method: "PATCH",
             headers: { Authorization: `Bearer ${session.access_token}` },
-            // Fill-only: the stash is never discarded before the write is
-            // confirmed, so a retry on a later sign-in must not overwrite
-            // anything the user has changed in Edit profile meanwhile.
             json: buildSignupProfilePatch(pending, remoteProfile.personalDetails, {
               fillMissingOnly: true,
               existingDisplayName: remoteProfile.displayName,
             }),
             timeoutMs: 10_000,
           });
-          // The write is confirmed. Only now drop the stash; keeping it on a
-          // failure is what lets the next sign-in retry instead of losing the
-          // wizard's answers for good.
+          // Keep the local draft until the server confirms the write. A failed
+          // request must be retryable on the next sign-in without overwriting
+          // profile values the user may have edited in the meantime.
           clearPendingSignup();
           if (!mounted || authGenerationRef.current !== generation) return;
           setProfile(response.profile);

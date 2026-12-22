@@ -20,6 +20,7 @@ import { preparePortableBrainShare } from "@/lib/prepare-brain-share";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/auth/AuthContext";
 import { useBrainRepo } from "@/hooks/use-brain-repo";
+import { isOwnedLocalBrain } from "@/lib/local-search";
 import { BrainChatRuntime } from "./runtime/BrainChatRuntime";
 import { BranchManagerSidebar } from "./BranchManagerSidebar";
 import { NodeEditor } from "./NodeEditor";
@@ -979,8 +980,8 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
             </div>
 
             <div className="flex flex-wrap gap-2">
-              {tags.map((tag) => (
-                <Badge key={`tag-${tag}`} variant="outline" className="bg-secondary/10 text-secondary border-secondary/20 font-mono text-[10px] uppercase">
+              {tags.map((tag, i) => (
+                <Badge key={i} variant="outline" className="bg-secondary/10 text-secondary border-secondary/20 font-mono text-[10px] uppercase">
                   {tag}
                 </Badge>
               ))}
@@ -1100,7 +1101,7 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
 
           {/* Connections tab — link brains, add source refs, view related by tags */}
           <TabsContent value="connections" className="flex-1 overflow-y-auto m-0 p-6 space-y-6">
-            <ConnectionsTab brain={brain} onUpdated={onUpdated} />
+            <ConnectionsTab brain={brain} onUpdated={onUpdated} ownerId={ownerId} />
           </TabsContent>
 
           <TabsContent value="vc" className="flex-1 overflow-y-auto m-0 p-6 space-y-6">
@@ -1410,53 +1411,39 @@ export function BrainDrawer({ brain, isOpen, onClose, onLaunch, onDelete, onExpo
  * Connections tab — explicit brain-to-brain links, source references, and
  * tag-based related brain suggestions. All manual (no auto-linking).
  */
-const EMPTY_BRAIN_ROWS: Brain[] = [];
-
-function ConnectionsTab({ brain, onUpdated }: { brain: Brain; onUpdated?: () => void }) {
+function ConnectionsTab({ brain, onUpdated, ownerId }: { brain: Brain; onUpdated?: () => void; ownerId: string | null }) {
   const { toast } = useToast();
-  const { user } = useAuth();
-  const ownerId = user?.uid ?? user?.id ?? null;
-  // Stored results are tagged with the owner they were read for, so a list
-  // that arrives after an account switch is never shown for the new account.
-  const [brainsFor, setBrainsFor] = useState<{ ownerId: string; rows: Brain[] }>({ ownerId: "", rows: [] });
+  const [allBrains, setAllBrains] = useState<Brain[]>([]);
   const [linkTarget, setLinkTarget] = useState("");
   const [sourceUrl, setSourceUrl] = useState("");
   const [sourceLabel, setSourceLabel] = useState("");
-  const [relatedFor, setRelatedFor] = useState<{ ownerId: string; rows: Brain[] }>({ ownerId: "", rows: [] });
+  const [relatedByTags, setRelatedByTags] = useState<Brain[]>([]);
 
   useEffect(() => {
-    let cancelled = false;
-    // Only the active account's own Brains may be linked or suggested; another
-    // account's records in the same browser must never appear here.
-    if (!ownerId) return;
-    import("@/lib/local-search").then(({ isOwnedLocalBrain }) =>
-      idb.getAllStrict<Brain & { __cloudMetadataOnly?: boolean }>("brains").then((all) => {
-        if (cancelled) return;
-        setBrainsFor({
-          ownerId,
-          rows: all.filter((b) => isOwnedLocalBrain(b, ownerId) && b.id !== brain.id),
-        });
-      }),
-    ).catch(() => {
-      if (!cancelled) setBrainsFor({ ownerId, rows: [] });
+    let active = true;
+    if (!ownerId) {
+      setAllBrains([]);
+      setRelatedByTags([]);
+      return () => { active = false; };
+    }
+    void idb.getAllStrict<Brain & { __cloudMetadataOnly?: boolean }>("brains").then((all) => {
+      if (active) setAllBrains(all.filter((candidate) => candidate.id !== brain.id && isOwnedLocalBrain(candidate, ownerId)));
+    }).catch(() => {
+      if (active) setAllBrains([]);
     });
-    // Related by tag intersection
     if (brain.tags && brain.tags.length > 0) {
       import("@/lib/related").then(({ getRelatedBrains }) => {
-        getRelatedBrains(brain.tags, brain.id, 5, ownerId).then((rows) => {
-          if (!cancelled) setRelatedFor({ ownerId, rows });
-        });
+        return getRelatedBrains(brain.tags ?? [], brain.id, 5, ownerId);
+      }).then((related) => {
+        if (active) setRelatedByTags(related);
+      }).catch(() => {
+        if (active) setRelatedByTags([]);
       });
+    } else {
+      setRelatedByTags([]);
     }
-    return () => { cancelled = true; };
+    return () => { active = false; };
   }, [brain.id, brain.tags, ownerId]);
-
-  const allBrains = ownerId && brainsFor.ownerId === ownerId ? brainsFor.rows : EMPTY_BRAIN_ROWS;
-  // A Brain with no tags has no tag suggestions, regardless of what was last read.
-  const relatedByTags =
-    ownerId && relatedFor.ownerId === ownerId && (brain.tags?.length ?? 0) > 0
-      ? relatedFor.rows
-      : EMPTY_BRAIN_ROWS;
 
   const handleLinkBrain = async () => {
     if (!linkTarget) return;
@@ -1545,7 +1532,7 @@ function ConnectionsTab({ brain, onUpdated }: { brain: Brain; onUpdated?: () => 
         {brain.source_refs && brain.source_refs.length > 0 && (
           <div className="space-y-2">
             {brain.source_refs.map((ref, idx) => (
-              <div key={`ref-${ref.type}-${ref.id}`} className="flex items-center justify-between p-2 border border-border/50 rounded-lg bg-card">
+              <div key={idx} className="flex items-center justify-between p-2 border border-border/50 rounded-lg bg-card">
                 <div className="min-w-0">
                   <p className="text-sm font-medium truncate">{ref.label || ref.id}</p>
                   <a href={ref.id} target="_blank" rel="noopener noreferrer" className="text-[10px] text-primary hover:underline truncate block">{ref.id}</a>

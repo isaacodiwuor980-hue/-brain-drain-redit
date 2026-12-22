@@ -305,15 +305,13 @@ router.get("/discover/search-users", async (req, res) => {
     return;
   }
   if (!supabase.isConfigured()) {
-    // An unavailable directory is NOT an empty result: returning `[]` here
-    // would tell the user "no people found" during an outage.
+    // An unavailable directory is not an empty result. Return an explicit
+    // failure so the UI does not mislead users into thinking nobody matched.
     res.status(503).json({ error: "User search unavailable", code: "PEOPLE_SEARCH_UNAVAILABLE" });
     return;
   }
   try {
-    // Escape SQL LIKE wildcards (`\`, `%`, `_`) and PostgREST's `*`→`%` alias
-    // so a username search matches literally. Without this, `_` matched any
-    // character (`u_` matched `u1x`) and `%` matched every username.
+    // Escape LIKE wildcards and PostgREST's star alias so user input is literal.
     const escaped = escapePostgRESTLikePattern(query);
     const rows = await supabase.get<{
       id: string; username: string; display_name: string;
