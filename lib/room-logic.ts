@@ -26,18 +26,24 @@ export function getRoomRole(community: { role?: string; joinStatus?: string }): 
 }
 
 /**
- * Derive Room visibility from the stored `visibility` when present, else from
- * the legacy `privacy` field:
+ * Derive Room visibility from the canonical `privacy` field:
  *   public     → open
  *   restricted → gated
  *   private    → sealed (label only — no crypto in Phases 1–7)
- * Defaults to "open" when neither is set.
+ *
+ * `privacy` is the single source of truth (blueprint §4.1). `visibility` is a
+ * *projection*, never a second decision: a stored `visibility` is only read when
+ * no `privacy` value exists at all, so a stale stored label can never contradict
+ * the setting a steward actually chose. Defaults to "open" when neither is set.
  */
 export function getRoomVisibility(
   community: { visibility?: string; privacy?: string },
 ): RoomVisibility {
-  if (community.visibility) return community.visibility as RoomVisibility;
   if (community.privacy === "restricted") return "gated";
   if (community.privacy === "private") return "sealed";
+  if (community.privacy === "public") return "open";
+  if (community.visibility === "gated" || community.visibility === "sealed" || community.visibility === "open") {
+    return community.visibility;
+  }
   return "open";
 }

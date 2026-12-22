@@ -12,7 +12,15 @@ import { Send, MessageSquare, MessageSquarePlus, ArrowLeft, BrainCircuit, ImageO
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Conversation, Message } from "@/lib/types";
 import { useToast } from "@/hooks/use-toast";
-import { isOwnMessage, localParticipantIds, MAX_MESSAGE_CONTENT_LENGTH, otherParticipantId, selfSenderId } from "@/lib/message-identity";
+import {
+  exceedsMessageContentLimit,
+  isOwnMessage,
+  localParticipantIds,
+  otherParticipantId,
+  participantInitials,
+  selfSenderId,
+  MAX_MESSAGE_CONTENT_LENGTH,
+} from "@/lib/message-identity";
 
 // ── Brain-attachment markup ─────────────────────────────────────
 // Messages can embed a brain reference using the compact markup
@@ -36,26 +44,27 @@ function renderMessageContent(content: string, onOpenBrain?: (brainId: string) =
   // Older local versions serialized photo data URIs into the text body.
   // Preserve the message while avoiding enormous, non-renderable base64 text.
   const displayContent = sanitizeLegacyImageDataUrls(content);
-  const parts: Array<{ type: "text" | "brain"; text: string; brainId?: string }> = [];
+  const parts: Array<{ type: "text" | "brain"; text: string; brainId?: string; at: number }> = [];
   let lastIndex = 0;
   BRAIN_MARKUP_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = BRAIN_MARKUP_RE.exec(displayContent)) !== null) {
     if (match.index > lastIndex) {
-      parts.push({ type: "text", text: displayContent.slice(lastIndex, match.index) });
+      parts.push({ type: "text", text: displayContent.slice(lastIndex, match.index), at: lastIndex });
     }
-    parts.push({ type: "brain", text: match[2], brainId: match[1] });
+    parts.push({ type: "brain", text: match[2], brainId: match[1], at: match.index });
     lastIndex = match.index + match[0].length;
   }
   if (lastIndex < displayContent.length) {
-    parts.push({ type: "text", text: displayContent.slice(lastIndex) });
+    parts.push({ type: "text", text: displayContent.slice(lastIndex), at: lastIndex });
   }
   if (parts.length === 0) return displayContent;
-  return parts.map((p, i) => {
+  return parts.map((p) => {
+    const partKey = `${p.type}-${p.at}`;
     if (p.type === "brain") {
       return (
         <button
-          key={i}
+          key={partKey}
           type="button"
           onClick={(e) => {
             e.stopPropagation();
@@ -68,7 +77,7 @@ function renderMessageContent(content: string, onOpenBrain?: (brainId: string) =
         </button>
       );
     }
-    return <span key={i}>{p.text}</span>;
+    return <span key={partKey}>{p.text}</span>;
   });
 }
 
@@ -154,7 +163,7 @@ export function MessagesPage() {
   const handleSend = async () => {
     const content = newMessage.trim();
     if (!content || !activeId || isBrainChat) return;
-    if (content.length > MAX_MESSAGE_CONTENT_LENGTH) {
+    if (exceedsMessageContentLimit(content)) {
       toast({ title: "Message too long", description: "Messages are limited to 5,000 characters.", variant: "destructive" });
       return;
     }
@@ -331,7 +340,7 @@ export function MessagesPage() {
                   }`}
                 >
                   <Avatar className={isBrain ? "bg-primary/20 text-primary" : ""}>
-                    {isBrain ? <BrainCircuit className="w-5 h-5 m-auto" /> : <AvatarFallback>{otherParticipantId(conv.participantIds, ownerId)?.substring(0, 2).toUpperCase() || "??"}</AvatarFallback>}
+                    {isBrain ? <BrainCircuit className="w-5 h-5 m-auto" /> : <AvatarFallback>{participantInitials(conv.participantIds, ownerId)}</AvatarFallback>}
                   </Avatar>
                   <div className="flex-1 overflow-hidden">
                     <div className="flex justify-between items-baseline mb-1">
@@ -366,7 +375,7 @@ export function MessagesPage() {
                  <ArrowLeft className="w-5 h-5" />
               </Button>
               <Avatar className={`w-8 h-8 ${isBrainChat ? 'bg-primary/20 text-primary' : ''}`}>
-                 {isBrainChat ? <BrainCircuit className="w-4 h-4 m-auto" /> : <AvatarFallback>{(activeConversation ? otherParticipantId(activeConversation.participantIds, ownerId) : null)?.substring(0, 2).toUpperCase() || "??"}</AvatarFallback>}
+                 {isBrainChat ? <BrainCircuit className="w-4 h-4 m-auto" /> : <AvatarFallback>{participantInitials(activeConversation?.participantIds, ownerId)}</AvatarFallback>}
               </Avatar>
               <span className="font-semibold">{(activeConversation ? otherParticipantId(activeConversation.participantIds, ownerId) : null) || (activeId.startsWith('new-conv') ? "New User" : "User")}</span>
               {isBrainChat && <span className="text-[10px] bg-primary/10 text-primary px-2 py-1 rounded-md font-mono uppercase tracking-widest ml-2">Brain Push Channel</span>}
@@ -464,13 +473,14 @@ export function MessagesPage() {
                     variant="ghost"
                     size="icon"
                     aria-label="Photo attachments unavailable"
-                    title="Photo attachments are unavailable until secure media storage and image rendering are implemented."
+                    title="Photo attachments aren't supported yet. Messages are limited to text (up to 5,000 characters)."
                     className="shrink-0"
                     disabled
                   >
                     <ImageOff className="w-5 h-5" />
                   </Button>
-                  <Input 
+                  <Input
+                    title="Photo attachments aren't supported yet. Messages are limited to text (up to 5,000 characters)."
                     placeholder={isShared ? "Write a message..." : "Type a local note..."}
                     maxLength={MAX_MESSAGE_CONTENT_LENGTH}
                     disabled={isSending}

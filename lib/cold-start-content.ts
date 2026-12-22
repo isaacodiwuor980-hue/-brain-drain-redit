@@ -1,11 +1,10 @@
 /**
- * cold-start-content.ts — dismissal state for the cold-start banner.
+ * cold-start-content.ts — first-run guidance for a brand-new account.
  *
- * The original Phase 5 module also exported a `COLD_START_POSTS` array of
- * fabricated starter posts. Nothing ever seeded it (the home feed's
- * `home-feed-no-auto-seed.test.ts` pins that the feed must not auto-seed),
- * so the array was dead code (F13) and has been removed. Only the banner
- * helpers below are live, consumed by `pages/HomeFeed.tsx`.
+ * The feed is never seeded with invented posts: this module now only carries the
+ * "join a few Circles" banner state. It previously also exported twelve starter
+ * posts with invented authors, upvote totals and comment counts, which were dead
+ * data after auto-seeding was removed.
  */
 
 const BANNER_DISMISSAL_KEY = "brain-drain-cold-start-banner-dismissed";

@@ -3,21 +3,29 @@
 The TSRG implementation is left unchanged. This document records work still needed; it is not evidence of a completed audit or production readiness.
 
 ## Implemented in this pass
+
 - Story notes accept text, HTTP(S) links, local image/PDF files and HTML displayed as escaped text. Notes are stored only in this browser; files are not uploaded. The viewer offers a pause control for reading attachments. Local storage failures are surfaced.
 - A local two-answer practice scenario can be created and scored. It is not shared and awards no XP. Attempt timing uses elapsed time and attempts are filtered by current user ID. This does not provide server-backed exams or cross-device sharing.
 - Search now observes wouter's search string separately from the path, so changing `?q=` while staying on the search page can update the query.
 
+## Completed in the fabrication cleanup (2026-12-17)
+
+- Quick search and the Discover sidebar: the invented "Suggested Networks" and "Active Contributors" entries are gone. The rail shows the signed-in account's own newest Brains from the device store, or states that there are none, and every control navigates (`layout/DiscoverRail.tsx`, covered by `layout/discover-rail.render.test.tsx`).
+- The Answer composer no longer offers a hard-coded bank of questions by invented authors; it lists real feed questions and shows an honest empty state.
+- The fabricated leaderboard seed table, the twelve invented "cold start" posts and five dead modules were deleted. `pages/fabricated-content-guards.test.ts` keeps the invented names out.
+
 ## Remaining requested work
-- Quick-search and discover sidebar: browser-test interactions; replace hard-coded popularity, network and contributor entries with real data and working destinations. The sidebar currently presents static examples as real data.
+
 - Replace topics with circles throughout navigation, feed, search, APIs and storage. Preserve existing user data, old links and migration/rollback; the requested permanent removal has not been performed.
 - Post composition: create a custom decision brain from an answer; configurable readable backgrounds for text notes; verify publishing and media persistence end-to-end.
-- Scenario creator: multiple questions, editing, answer explanations, moderated sharing, authoritative scoring and meaningful privacy/permissions.
+- Scenario creator: **multiple questions, per-answer explanations and field-level validation are implemented** (`lib/practice-scenario.ts`, 1–10 questions, local only). Still open: editing a saved scenario, moderated sharing, authoritative scoring and privacy/permissions — all need a server (see `docs/BLOCKED_WORK_PROPOSALS.md`).
 - Brain branches: atomic fork and graph/root remapping, isolated branch editor/runtime, authenticated author review and merge with conflict handling. Current branch storage is local and does not establish author authorization or cloud collaboration.
 - Pathways and real-human coordination: inspect and test user journeys and persistence; do not represent local-only collaboration as live multi-user coordination.
 - Circles: real circle detail routes, membership, content and moderation; full-screen three-panel live room with library, participants and controls. Existing sessions are local-only and need a real-time service, media permissions, recording consent and access control before claiming live operation.
-- Settings: research, design and implement accessibility, privacy, security, data portability and developer options with clear scope and safe defaults. Test across devices and keyboard/screen readers.
-- Dependency audit: `npm audit --omit=dev` reported no vulnerabilities; full audit reported 9 moderate findings. Evaluate safe upgrades and compatibility individually instead of forcing breaking updates.
+- Settings: **display and accessibility options are implemented** (reduce motion, larger text, higher contrast — device-local, applied at boot, `lib/display-preferences.ts`). Data portability exists as an explicitly scoped "selected local data" export. Still open: a full developer-options panel and a screen-reader pass on every route.
+- Dependency audit: `npm audit` (all levels) reports 0 vulnerabilities as of 2026-12-17; the unused `recharts` dependency was removed. Re-check before each release.
 
 ## Safety references
+
 - WCAG 2.2 keyboard operation and visible focus: https://www.w3.org/TR/WCAG22/
 - OWASP file-upload guidance: https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html. Current file checks are client-side usability checks, not sufficient security for a future upload service; server-side validation, safe storage and content handling are required.

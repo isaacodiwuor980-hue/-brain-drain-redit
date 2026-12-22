@@ -1,5 +1,5 @@
 const DB_NAME = "brainBuilder";
-const DB_VERSION = 21;
+const DB_VERSION = 22;
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -252,7 +252,10 @@ export function openDB(): Promise<IDBDatabase> {
         if (!db.objectStoreNames.contains("brain_contributions")) {
           db.createObjectStore("brain_contributions", { keyPath: "id" });
         }
-        // Phase 4: Bookmark collections
+        // Phase 4: Bookmark collections.
+        // DEPRECATED: nothing reads or writes this store. Collections ship as
+        // `boards` + `pins`, and the Saved screen uses `saved_posts` (v22).
+        // It is kept to avoid a destructive store-deletion upgrade.
         if (!db.objectStoreNames.contains("bookmark_collections")) {
           db.createObjectStore("bookmark_collections", { keyPath: "id" });
         }
@@ -464,6 +467,18 @@ export function openDB(): Promise<IDBDatabase> {
         if (!db.objectStoreNames.contains("library_entries")) {
           const libStore = db.createObjectStore("library_entries", { keyPath: "id" });
           libStore.createIndex("roomId", "roomId", { unique: false });
+        }
+      }
+      // v22: Saved posts. One row per (account, post) so the Saved screen can
+      // group by save time and filter by type without rewriting the whole
+      // profile document. `ownerId` scopes every read; `savedAt` backs the
+      // Today / Past Week / Past Month buckets. Purely additive: no existing
+      // store is renamed, removed or re-keyed.
+      if (oldVersion < 22) {
+        if (!db.objectStoreNames.contains("saved_posts")) {
+          const savedStore = db.createObjectStore("saved_posts", { keyPath: "id" });
+          savedStore.createIndex("ownerId", "ownerId", { unique: false });
+          savedStore.createIndex("savedAt", "savedAt", { unique: false });
         }
       }
     };

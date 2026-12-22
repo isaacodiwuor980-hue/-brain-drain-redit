@@ -4,6 +4,12 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+/**
+ * F7: signing out (or switching accounts in the same tab) must drop every
+ * cached query result. Without this, non-owner-scoped keys such as
+ * ["discover"] or ["user-search"] can outlive the account that fetched them
+ * for the QueryClient's 30-minute gcTime.
+ */
 const f = vi.hoisted(() => ({
   listener: null as null | ((event: string, session: unknown) => void),
   currentSession: null as { access_token: string; user: { id: string } } | null,
@@ -76,64 +82,70 @@ beforeEach(() => {
 });
 afterEach(() => { vi.clearAllMocks(); f.listener = null; f.currentSession = null; });
 
-async function mount(withQueryClient = true) {
+async function mountWithCache() {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   const element = document.createElement("div");
   document.body.append(element);
   const root = createRoot(element);
-  await act(async () => root.render(withQueryClient
-    ? <QueryClientProvider client={client}><AuthProvider><Probe /></AuthProvider></QueryClientProvider>
-    : <AuthProvider><Probe /></AuthProvider>));
+  await act(async () => root.render(<QueryClientProvider client={client}><AuthProvider><Probe /></AuthProvider></QueryClientProvider>));
   await vi.waitFor(() => expect(f.listener).not.toBeNull());
   return { element, root, client };
 }
-function emit(value: ReturnType<typeof session> | null) {
-  f.currentSession = value;
-  f.listener?.(value ? "SIGNED_IN" : "SIGNED_OUT", value);
+function emit(sessionValue: ReturnType<typeof session> | null) {
+  f.currentSession = sessionValue;
+  f.listener?.(sessionValue ? "SIGNED_IN" : "SIGNED_OUT", sessionValue);
 }
 
-describe("AuthProvider query-cache purge", () => {
-  it("clears non-owner-scoped query data on sign-out", async () => {
-    const { element, root, client } = await mount();
+describe("AuthProvider query-cache purge (F7)", () => {
+  it("clears cached queries when the user signs out", async () => {
+    const { element, root, client } = await mountWithCache();
     try {
       await act(async () => { emit(session(aliceId, "Alice", "token-a")); await Promise.resolve(); });
       await vi.waitFor(() => expect(element.textContent).toContain(aliceId));
       client.setQueryData(["discover"], [{ id: "alice-only" }]);
       client.setQueryData(["user-search", "isaac"], [{ id: "alice-only" }]);
+      expect(client.getQueryData(["discover"])).toBeDefined();
+
       await act(async () => { await logOut(); });
       expect(client.getQueryData(["discover"])).toBeUndefined();
       expect(client.getQueryData(["user-search", "isaac"])).toBeUndefined();
     } finally {
       await act(async () => root.unmount());
       element.remove();
-      client.clear();
     }
   });
 
-  it("clears cached results when the active Supabase account changes", async () => {
-    const { element, root, client } = await mount();
+  it("clears cached queries when the session switches to another account", async () => {
+    const { element, root, client } = await mountWithCache();
     try {
       await act(async () => { emit(session(aliceId, "Alice", "token-a")); await Promise.resolve(); });
       await vi.waitFor(() => expect(element.textContent).toContain(aliceId));
       client.setQueryData(["discover"], [{ id: "alice-only" }]);
+
       await act(async () => { emit(session(bobId, "Bob", "token-b")); await Promise.resolve(); });
       await vi.waitFor(() => expect(element.textContent).toContain(bobId));
       expect(client.getQueryData(["discover"])).toBeUndefined();
     } finally {
       await act(async () => root.unmount());
       element.remove();
-      client.clear();
     }
   });
 
-  it("does not throw if AuthProvider is mounted without a QueryClientProvider", async () => {
-    const { element, root } = await mount(false);
+  it("does not throw when AuthProvider is mounted without a QueryClientProvider", async () => {
+    (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const element = document.createElement("div");
+    document.body.append(element);
+    const root = createRoot(element);
     try {
+      await act(async () => root.render(<AuthProvider><Probe /></AuthProvider>));
+      await vi.waitFor(() => expect(f.listener).not.toBeNull());
       await act(async () => { emit(session(aliceId, "Alice", "token-a")); await Promise.resolve(); });
       await vi.waitFor(() => expect(element.textContent).toContain(aliceId));
+      // No QueryClientProvider above it — the purge must be a no-op, not a throw.
       await act(async () => { await logOut(); });
       expect(f.signOut).toHaveBeenCalled();
+      expect(element.textContent).toContain("Log in to MindSpool");
     } finally {
       await act(async () => root.unmount());
       element.remove();

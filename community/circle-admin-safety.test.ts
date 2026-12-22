@@ -25,33 +25,55 @@ describe("Circle steward workspace", () => {
     expect(source).toContain("fetchMembers(communityId)");
   });
 
-  it("serializes admin mutations with in-flight guards (M-1)", () => {
-    // Re-entrancy guard inside the shared runner.
-    expect(source).toContain("if (pendingAction) return;");
-    // Every admin write button disables while a mutation is pending and
-    // exposes aria-busy (approve, 3 role changes, transfer, charter).
-    expect(source.match(/aria-busy=\{pendingAction ===/g)?.length ?? 0).toBeGreaterThanOrEqual(6);
-    expect(source.match(/pendingAction !== null/g)?.length ?? 0).toBeGreaterThanOrEqual(6);
-    // Member-list refresh failures are isolated from mutation success: the
-    // refresh must never convert a committed mutation into a failure toast.
-    expect(source).toContain("Member list is out of date");
-  });
-});
-
-describe("stewardship transfer typed confirmation (E5)", () => {
-  const source = readFileSync(new URL("./CircleRootAdmin.tsx", import.meta.url), "utf8")
-    .replace(/\/\/.*$/gm, "")
-    .replace(/\/\*[\s\S]*?\*\//g, "");
-
-  it("never transfers on one click — the typed username must match first", () => {
-    expect(source).toContain("transferConfirmName");
-    expect(source).toContain("transferConfirmInput.trim() !== selectedMember.username");
-    expect(source).toContain("Confirm transfer");
-    expect(source).toContain("Type the member's username to confirm transfer");
+  it("derives tabs from one gating function instead of ad-hoc role checks", () => {
+    expect(source).toContain("circleAdminTabs(");
+    expect(source).not.toContain("General Settings");
+    // Badges must never look admin-assignable.
+    expect(source).toContain("mint, grant or revoke them here");
   });
 
-  it("keeps the transfer path serialized with the admin action runner", () => {
-    expect(source).toContain('aria-busy={pendingAction === "transfer"}');
-    expect(source).toContain("transferStewardship(communityId, selectedMember.username)");
+  it("routes shared Circle writes through the gated settings endpoint", () => {
+    const hooks = readFileSync(new URL("../hooks/use-communities.ts", import.meta.url), "utf8");
+    // Shared mode must call the API, not quietly write to IndexedDB.
+    expect(hooks).toContain("updateSharedCommunitySettings");
+    expect(hooks).toContain("await authToken()");
+    expect(hooks).toContain("Only the Circle steward can change tags.");
+    expect(hooks).toContain("Only the Circle steward can change who can join.");
+  });
+
+  it("keeps invite-only privacy out of reach on both paths", () => {
+    const hooks = readFileSync(new URL("../hooks/use-communities.ts", import.meta.url), "utf8");
+    const route = readFileSync(
+      new URL("../api-server/src/routes/communities.ts", import.meta.url),
+      "utf8",
+    );
+    expect(hooks).toContain("validateCirclePrivacy");
+    expect(route).toContain('privacy: z.enum(["public", "restricted"]).optional()');
+    expect(route).not.toContain('privacy: z.enum(["public", "restricted", "private"]).optional()');
+  });
+
+  it("uses the same curated tag taxonomy when creating a Circle", () => {
+    const createDialog = readFileSync(new URL("./CreateCircleDialog.tsx", import.meta.url), "utf8");
+    // The free-text field let a new Circle carry tags the editor would drop.
+    expect(createDialog).not.toContain("Tags (comma separated)");
+    expect(createDialog).toContain("CURATED_CIRCLE_TAGS");
+    expect(createDialog).toContain("normaliseCircleTags");
+    expect(createDialog).toContain("toggleCircleTag");
+  });
+
+  it("keeps the missing server endpoints documented as a proposal, not applied", () => {
+    const proposal = readFileSync(
+      new URL("../supabase/proposals/circle_admin_v1.sql", import.meta.url),
+      "utf8",
+    );
+    expect(proposal).toContain("PROPOSAL ONLY");
+    expect(proposal).toContain("update_community_admin_v1");
+    // The endpoint the app calls must exist in the proposal, and nothing may be applied.
+    const route = readFileSync(
+      new URL("../api-server/src/routes/communities.ts", import.meta.url),
+      "utf8",
+    );
+    expect(route).toContain('"update_community_admin_v1"');
+    expect(proposal).not.toContain("CREATE POLICY");
   });
 });

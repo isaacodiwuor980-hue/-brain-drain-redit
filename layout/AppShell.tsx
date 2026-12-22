@@ -16,6 +16,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   ArrowUp,
+  Bookmark,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -27,6 +28,7 @@ import { SyncAttentionNotice } from "./SyncAttentionNotice";
 import { triggerHaptic } from "@/lib/device";
 import { CreateMenu } from "@/components/CreateMenu";
 import { isNavActive } from "@/lib/navigation";
+import { DiscoverRail } from "./DiscoverRail";
 import { Loader2 } from "lucide-react";
 
 // The mobile bottom-sheet uses framer-motion; lazy-load it so the ~130kB
@@ -162,6 +164,7 @@ export function AppShell({ children }: AppShellProps) {
     "/library": () => import("@/pages/LibraryPage"),
     "/missions": () => import("@/pages/MissionsPage"),
     "/community": () => import("@/pages/CommunityPage"),
+    "/saved": () => import("@/pages/SavedPage"),
     "/messages": () => import("@/pages/MessagesPage"),
     "/notifications": () => import("@/pages/NotificationsPage"),
     "/profile": () => import("@/pages/ProfilePage"),
@@ -193,6 +196,7 @@ export function AppShell({ children }: AppShellProps) {
   // Secondary destinations — communication and account activity live in
   // the More sheet; topic discovery is handled inside Circles.
   const secondaryNav = [
+    { href: "/saved", icon: Bookmark, label: "Saved" },
     { href: "/messages", icon: MessageSquare, label: "Messages" },
     { href: "/notifications", icon: Bell, label: "Notifications" },
   ];
@@ -413,103 +417,8 @@ export function AppShell({ children }: AppShellProps) {
         </div>
       </main>
 
-      {/* Desktop Right Sidebar (Extra features distributed for large screens) */}
-      <aside aria-label="Discover" className="hidden xl:flex w-80 flex-col border-l border-border/50 bg-background sticky top-0 h-screen z-10 p-5 overflow-y-auto gap-5">
-        {/* Quick Search Shortcut Launcher */}
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic("selection");
-            // PHASE 3: open the command palette in place (search across
-            // brains/topics/pages) instead of dumping the user on an empty
-            // search page. The "/" and ⌘K shortcuts do the same.
-            window.dispatchEvent(new CustomEvent("bd:open-palette"));
-          }}
-          aria-keyshortcuts="Control+K Meta+K /"
-          aria-label="Quick search — Command K"
-          className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-full bg-card/60 hover:bg-card border border-border/50 hover:border-border text-muted-foreground hover:text-foreground text-xs transition-all shadow-none group cursor-pointer"
-        >
-          <div className="flex items-center gap-2.5">
-            <Search className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-colors" />
-            <span className="font-medium">Quick search...</span>
-          </div>
-          <div className="flex items-center gap-1">
-            <kbd className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-muted border border-border/40 text-muted-foreground group-hover:text-foreground">⌘K</kbd>
-            <kbd className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-muted border border-border/40 text-muted-foreground group-hover:text-foreground">/</kbd>
-          </div>
-        </button>
-
-        <div className="space-y-5">
-          <div className="bg-card/40 border border-border/40 p-4 rounded-[16px] space-y-4 hover:border-border/60 transition-colors">
-            <div className="space-y-1">
-              <h3 className="text-sm font-bold text-foreground tracking-tight">Explore Circles</h3>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                Join focused spaces for shared interests, knowledge and collaboration.
-              </p>
-            </div>
-            <Button
-              className="w-full justify-center gap-2"
-              variant="secondary"
-              onClick={() => navigate("/community")}
-            >
-              <Users className="w-4 h-4" />
-              Browse Circles
-            </Button>
-          </div>
-
-          <div className="bg-card/40 border border-border/40 p-4 rounded-[16px] space-y-4 hover:border-border/60 transition-colors">
-            <h3 className="text-sm font-bold text-foreground tracking-tight">Suggested Networks</h3>
-            <div className="space-y-3">
-              {[
-                { title: "Advanced TypeScript", author: "@alice_dev", color: "text-blue-500", bg: "bg-blue-500/10" },
-                { title: "Node.js Microservices", author: "@bob_builder", color: "text-emerald-500", bg: "bg-emerald-500/10" },
-                { title: "Quantum Computing", author: "@physics_fan", color: "text-purple-500", bg: "bg-purple-500/10" },
-              ].map((brain, i) => (
-                <button
-                  key={i}
-                  onClick={() => navigate("/library")}
-                  className="w-full text-left flex items-center gap-3 cursor-pointer group hover:bg-muted/40 focus-visible:bg-muted/40 p-2 -mx-2 rounded-xl transition-all outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98]"
-                >
-                  <div className={cn("w-9 h-9 rounded-xl flex items-center justify-center transition-colors shrink-0", brain.bg, brain.color)}>
-                    <BrainCircuit className="w-5 h-5" aria-hidden />
-                  </div>
-                  <div className="flex-1 overflow-hidden">
-                    <div className="text-sm font-semibold truncate group-hover:text-primary text-foreground">{brain.title}</div>
-                    <div className="text-xs text-muted-foreground truncate">{brain.author}</div>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
-          
-          <div className="bg-card/40 border border-border/40 p-4 rounded-[16px] space-y-4 hover:border-border/60 transition-colors">
-            <h3 className="text-sm font-bold text-foreground tracking-tight">Active Contributors</h3>
-            <div className="space-y-3">
-              {[
-                { name: "Sarah Connor", status: "online", role: "AI Researcher" },
-                { name: "John Smith", status: "offline", role: "Frontend Lead" },
-                { name: "Emma Watson", status: "online", role: "Data Scientist" },
-              ].map((user, i) => (
-                <button
-                  key={i}
-                  onClick={() => navigate(`/search?q=${encodeURIComponent(user.name)}`)}
-                  className="w-full text-left flex items-center gap-3 cursor-pointer group hover:bg-muted/40 focus-visible:bg-muted/40 p-2 -mx-2 rounded-xl transition-all outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98]"
-                >
-                  <div className="relative shrink-0">
-                    <div className="w-9 h-9 rounded-full bg-muted flex items-center justify-center">
-                      <User className="w-5 h-5 text-muted-foreground" aria-hidden />
-                    </div>
-                  </div>
-                  <div className="flex-1 overflow-hidden">
-                    <div className="text-sm font-semibold truncate group-hover:text-primary text-foreground">{user.name}</div>
-                    <div className="text-xs text-muted-foreground truncate">{user.role}</div>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      </aside>
+      {/* Desktop right rail: real destinations + real device data only. */}
+      <DiscoverRail onNavigate={navigate} />
 
       {/* Mobile Bottom Nav — primary destinations within thumb reach like Threads / X */}
       <nav

@@ -17,9 +17,14 @@ it("upgrades a synthetic v19 database without replacing old stores or records", 
   });
   old.close();
   const updated = await openDB();
-  expect(updated.version).toBe(21);
+  // Version-agnostic: additive stores keep landing in later versions, and this
+  // test is about preservation of old records, not a pinned schema number.
+  expect(updated.version).toBeGreaterThanOrEqual(21);
   expect(await idb.getAllStrict("brains")).toEqual([{ id: "synthetic", title: "Preserve me" }]);
   expect(await idb.getAllStrict("nodes")).toEqual([{ id: "node", brain_id: "synthetic" }]);
   expect(updated.objectStoreNames.contains("library_entries")).toBe(true);
   expect(updated.transaction("library_entries").objectStore("library_entries").indexNames.contains("roomId")).toBe(true);
+  // v22 added saved_posts without touching the v19 stores above.
+  expect(updated.objectStoreNames.contains("saved_posts")).toBe(true);
+  expect(updated.transaction("saved_posts").objectStore("saved_posts").indexNames.contains("ownerId")).toBe(true);
 });

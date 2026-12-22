@@ -21,20 +21,44 @@ describe("getRoomRole", () => {
 });
 
 describe("getRoomVisibility", () => {
-  it("prefers the stored visibility over legacy privacy", () => {
-    expect(getRoomVisibility({ visibility: "sealed", privacy: "public" })).toBe("sealed");
-    expect(getRoomVisibility({ visibility: "gated" })).toBe("gated");
-    expect(getRoomVisibility({ visibility: "open" })).toBe("open");
-  });
-
-  it("maps legacy privacy values to Room visibility", () => {
+  // Blueprint §4.1: privacy is canonical and visibility is a projection. Two
+  // settings for one decision is how a Circle ends up "public" and "sealed" at
+  // the same time.
+  it("maps privacy to Room visibility", () => {
     expect(getRoomVisibility({ privacy: "public" })).toBe("open");
     expect(getRoomVisibility({ privacy: "restricted" })).toBe("gated");
     expect(getRoomVisibility({ privacy: "private" })).toBe("sealed");
   });
 
+  it("never lets a stale stored visibility contradict privacy", () => {
+    expect(getRoomVisibility({ visibility: "sealed", privacy: "public" })).toBe("open");
+    expect(getRoomVisibility({ visibility: "open", privacy: "restricted" })).toBe("gated");
+    expect(getRoomVisibility({ visibility: "gated", privacy: "private" })).toBe("sealed");
+  });
+
+  it("still reads a stored visibility when no privacy value exists", () => {
+    expect(getRoomVisibility({ visibility: "gated" })).toBe("gated");
+    expect(getRoomVisibility({ visibility: "sealed" })).toBe("sealed");
+    expect(getRoomVisibility({ visibility: "open" })).toBe("open");
+    expect(getRoomVisibility({ visibility: "nonsense" })).toBe("open");
+  });
+
   it("defaults to open when neither is set", () => {
     expect(getRoomVisibility({})).toBe("open");
     expect(getRoomVisibility({ privacy: undefined, visibility: undefined })).toBe("open");
+  });
+
+  it("keeps privacy and visibility projections in step for every privacy value", () => {
+    const pairs: Array<[string, string]> = [
+      ["public", "open"],
+      ["restricted", "gated"],
+      ["private", "sealed"],
+    ];
+    for (const [privacy, expected] of pairs) {
+      // The projected label is the only thing any surface may render.
+      expect(getRoomVisibility({ privacy })).toBe(expected);
+      // A record that stores the projection back still agrees with itself.
+      expect(getRoomVisibility({ privacy, visibility: expected })).toBe(expected);
+    }
   });
 });

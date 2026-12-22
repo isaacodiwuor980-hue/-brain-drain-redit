@@ -1,6 +1,20 @@
-import type { Message } from "@/lib/types";
+import type { Conversation, Message } from "@/lib/types";
 
+export const LEGACY_SELF_ID = "me";
 export const MAX_MESSAGE_CONTENT_LENGTH = 5000;
+
+export function exceedsMessageContentLimit(content: string): boolean {
+  return content.length > MAX_MESSAGE_CONTENT_LENGTH;
+}
+
+function selfIds(ownerId: string | null | undefined): string[] {
+  const owner = ownerId?.trim();
+  return owner && owner !== LEGACY_SELF_ID ? [owner, LEGACY_SELF_ID] : [LEGACY_SELF_ID];
+}
+
+export function isSelfId(id: string, ownerId: string | null | undefined): boolean {
+  return selfIds(ownerId).includes(id);
+}
 
 /** Use the active local/Supabase account ID as the sender identity. */
 export function selfSenderId(ownerId: string | null | undefined): string {
@@ -18,14 +32,27 @@ export function localParticipantIds(ownerId: string | null | undefined, otherPar
 
 /** Resolve the peer in both current owner-ID and legacy "me" conversations. */
 export function otherParticipantId(
-  participantIds: readonly string[],
+  participantIds: readonly string[] | undefined,
   ownerId: string | null | undefined,
 ): string | null {
-  return participantIds.find((id) => id !== ownerId && id !== "me") ?? null;
+  if (!participantIds) return null;
+  return participantIds.find((id) => typeof id === "string" && id.trim() !== "" && !isSelfId(id, ownerId)) ?? null;
+}
+
+export function participantInitials(
+  participantIds: readonly string[] | undefined,
+  ownerId: string | null | undefined,
+): string {
+  const other = otherParticipantId(participantIds, ownerId);
+  return other ? other.substring(0, 2).toUpperCase() : "??";
 }
 
 /** Explicit server ownership wins; legacy local messages remain on the right. */
 export function isOwnMessage(message: Pick<Message, "senderId" | "isOwn">, ownerId: string | null | undefined): boolean {
   if (typeof message.isOwn === "boolean") return message.isOwn;
-  return Boolean(ownerId && message.senderId === ownerId) || message.senderId === "me";
+  return isSelfId(message.senderId, ownerId);
 }
+
+export type LocalConversationIdentity = {
+  participantIds: Conversation["participantIds"];
+};

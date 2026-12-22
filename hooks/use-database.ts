@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../auth/AuthContext";
+import { isVisibleLocalBrain } from "@/lib/local-brain-visibility";
 import { idb } from "@/lib/db";
 import { Brain, Node, BrainData } from "@/lib/types";
 import { env } from "@/lib/env";
@@ -18,14 +19,6 @@ const generateId = () => crypto.randomUUID();
 // Module-level guard so concurrent `useDatabase` mounts in the same JS
 // context don't both try to seed IDB at once.
 const seedInProgress = new Set<string>();
-const LEGACY_DEVELOPMENT_BRAIN_TITLES = new Set([
-  "Solar Panel Installation Expert",
-  "Medical Triage - Fever Pathway",
-]);
-function isVisibleLocalBrain(brain: Brain): boolean {
-  return import.meta.env.DEV ||
-    (brain.isDevelopmentSample !== true && !LEGACY_DEVELOPMENT_BRAIN_TITLES.has(brain.title));
-}
 
 export function useDatabase() {
   const queryClient = useQueryClient();

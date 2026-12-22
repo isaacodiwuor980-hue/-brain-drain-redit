@@ -5,6 +5,7 @@ import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { requireAuth } from "../middleware/auth";
 import { requireMappedIdentity } from "../middleware/identity-map";
 import { requireServerFeature } from "../middleware/server-feature-flag";
+import { escapePostgRESTLikePattern } from "../lib/validators";
 
 const router: IRouter = Router();
 
@@ -304,11 +305,14 @@ router.get("/discover/search-users", async (req, res) => {
     return;
   }
   if (!supabase.isConfigured()) {
-    res.json({ results: [], source: "local-only" });
+    // An unavailable directory is not an empty result. Return an explicit
+    // failure so the UI does not mislead users into thinking nobody matched.
+    res.status(503).json({ error: "User search unavailable", code: "PEOPLE_SEARCH_UNAVAILABLE" });
     return;
   }
   try {
-    const escaped = query.replace(/[.*+?^$()|[\]\\]/g, "\\$&");
+    // Escape LIKE wildcards and PostgREST's star alias so user input is literal.
+    const escaped = escapePostgRESTLikePattern(query);
     const rows = await supabase.get<{
       id: string; username: string; display_name: string;
       avatar_url: string | null; follower_count: number;

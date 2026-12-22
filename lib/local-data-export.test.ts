@@ -6,6 +6,21 @@ import { collectLocalExport, LOCAL_EXPORT_STORES } from "./local-data-export";
 afterEach(() => { resetDBConnection(); vi.unstubAllGlobals(); });
 
 describe("account-scoped local browser export", () => {
+  it("states the exclusions the Settings button implies", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    const result = await collectLocalExport("alice");
+
+    // "Export selected local data" must not read as a full backup: the payload
+    // itself names what it leaves out, including posts and private settings.
+    expect(result.scope).toBe("active-account-owned-local-records-only");
+    expect(result.notice).toMatch(/not a complete account export or backup/i);
+    expect(result.notice).toMatch(/excludes/i);
+    expect(result.notice).toMatch(/posts/i);
+    expect(result.notice).toMatch(/private settings/i);
+    expect(result.includedStores).not.toContain("posts");
+  });
+
+
   it("exports only explicitly owned records for the active account", async () => {
     vi.stubGlobal("indexedDB", new IDBFactory());
     await idb.saveBrainWithNodes({ id: "brain-a", title: "Alice", localOwnerId: "alice" }, [], "alice");

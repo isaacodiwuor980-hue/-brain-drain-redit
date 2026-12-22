@@ -40,13 +40,14 @@ import {
   FileText,
 } from "lucide-react";
 import { BrainData, Post, PostEvent, PostType, NoteAttachment } from "@/lib/types";
-import { describePostPublicationOutcome, getPostSubmissionIdentity, type PostPublicationNotice, type PostPublicationOutcome, type PostSubmissionIdentity } from "@/lib/post-publication";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { idb } from "@/lib/db";
 import { useToast } from "@/hooks/use-toast";
 import { triggerHaptic } from "@/lib/device";
 import { useAuth } from "@/components/auth/AuthContext";
 import { userIdOr, displayNameOr } from "@/lib/user-data";
+import { NOTE_BACKGROUNDS, isNoteBackground } from "@/lib/note-backgrounds";
+import { describePostPublicationOutcome, getPostSubmissionIdentity, type PostPublicationNotice, type PostPublicationOutcome, type PostSubmissionIdentity } from "@/lib/post-publication";
 
 const WizardModal = lazy(() =>
   import("@/components/WizardModal").then((module) => ({ default: module.WizardModal })),
@@ -80,8 +81,16 @@ const DEPOSIT_TYPE_FIELDS: Record<string, { key: string; label: string; placehol
     { key: "hypotheses", label: "Hypotheses", placeholder: "Candidate explanations" },
   ],
   synthesis: [
-    { key: "synthesizedFrom", label: "Synthesized From", placeholder: "Deposit IDs or sources combined" },
-    { key: "contradictions", label: "Contradictions", placeholder: "Points of disagreement to resolve" },
+    {
+      key: "synthesizedFrom",
+      label: "Synthesized From",
+      placeholder: "Deposit IDs or sources combined",
+    },
+    {
+      key: "contradictions",
+      label: "Contradictions",
+      placeholder: "Points of disagreement to resolve",
+    },
   ],
 };
 
@@ -111,55 +120,6 @@ interface PostCreatorProps {
   existingQuestions?: QuestionTarget[];
   initialSelectedQuestion?: QuestionTarget | null;
 }
-
-// Default community questions inspired by Quora and Reddit communities
-const DEFAULT_COMMUNITY_QUESTIONS: QuestionTarget[] = [
-  {
-    id: "q-react-state",
-    title: "How do you structure complex state transitions in large-scale React apps without over-engineering?",
-    details: "Looking for practical mental models on when to use reducer patterns, directed graphs, vs standard local hooks.",
-    authorName: "Alex Rivera",
-    communityName: "React / Frontend",
-    createdAt: Date.now() - 7200000,
-    answerCount: 4,
-  },
-  {
-    id: "q-diag-tree",
-    title: "What is the best mental model for distinguishing between correlation and causation in complex diagnostic trees?",
-    details: "In diagnostic scenarios where multiple symptoms co-occur with confounding factors, how do you verify causal pathways?",
-    authorName: "Dr. Sarah Chen",
-    communityName: "Medical Diagnosis",
-    createdAt: Date.now() - 14400000,
-    answerCount: 2,
-  },
-  {
-    id: "q-ai-safety",
-    title: "What are the most common failure modes when deploying multi-agent decision systems into production?",
-    details: "Focusing on feedback loops, reward hacking, and cascading failure containment strategies.",
-    authorName: "Elena Rostova",
-    communityName: "AI Safety",
-    createdAt: Date.now() - 28800000,
-    answerCount: 6,
-  },
-  {
-    id: "q-philosophy-eval",
-    title: "If a decision brain encodes heuristics from multiple experts with conflicting approaches, how should tie-breaking be modeled?",
-    details: "Comparing Bayesian updating, weighted epistemic confidence scores, and minimax regret models.",
-    authorName: "Marcus Vance",
-    communityName: "Philosophy",
-    createdAt: Date.now() - 43200000,
-    answerCount: 1,
-  },
-  {
-    id: "q-game-branching",
-    title: "How do narrative game designers prevent combinatorial explosion in deeply branching choice graphs?",
-    details: "Techniques for converging nodes, state tracking flags, and emotional illusion of choice without infinite work.",
-    authorName: "Kai Takahashi",
-    communityName: "Game Dev",
-    createdAt: Date.now() - 86400000,
-    answerCount: 3,
-  },
-];
 
 // Keep audience selection hidden until connected migration, two-account and
 // moderation acceptance are complete. The API defaults all legacy writes private.
@@ -205,16 +165,22 @@ export function PostCreator({
   // Edit policy — who can edit this post after it's published.
   // Default "me-only" is the safest choice; the author can always edit
   // their own post regardless. See Post.editPolicy in lib/types.ts.
-  const [editPolicy, setEditPolicy] = useState<"public" | "verified-experts" | "me-only">("me-only");
+  const [editPolicy, setEditPolicy] = useState<"public" | "verified-experts" | "me-only">(
+    "me-only",
+  );
 
   // Room migration (Phase 6): Typed Deposits. depositType is optional — when
   // "none" the post is a standard post/question/answer/note. depositFields is
   // a free-form key/value map rendered per deposit type.
-  const [depositType, setDepositType] = useState<"none" | "procedure" | "decision" | "evidence" | "case" | "question" | "synthesis">("none");
+  const [depositType, setDepositType] = useState<
+    "none" | "procedure" | "decision" | "evidence" | "case" | "question" | "synthesis"
+  >("none");
   const [depositFields, setDepositFields] = useState<Record<string, string>>({});
 
   // For answering questions
-  const [selectedQuestion, setSelectedQuestion] = useState<QuestionTarget | null>(initialSelectedQuestion);
+  const [selectedQuestion, setSelectedQuestion] = useState<QuestionTarget | null>(
+    initialSelectedQuestion,
+  );
   const [questionSearchQuery, setQuestionSearchQuery] = useState("");
   const [filterCommunity, setFilterCommunity] = useState<string>("all");
 
@@ -231,6 +197,7 @@ export function PostCreator({
 
   // Part 2 Task 1: Note attachments (photo/text/html) — inline-visible in feed.
   const [noteAttachments, setNoteAttachments] = useState<NoteAttachment[]>([]);
+  const [noteBackground, setNoteBackground] = useState<string>("default");
   const notePhotoInputRef = useRef<HTMLInputElement>(null);
   const addNoteAttachment = (type: "text" | "html") => {
     setNoteAttachments((prev) => [...prev, { type, data: "", caption: "" }]);
@@ -243,8 +210,6 @@ export function PostCreator({
       if (initialSelectedQuestion) {
         setSelectedQuestion(initialSelectedQuestion);
       }
-
-
     }
   }, [initialPostType, initialSelectedQuestion, isOpen]);
 
@@ -335,42 +300,33 @@ export function PostCreator({
     setLocalDraft(null);
   };
 
-  // Combine provided existing questions with curated community questions
-  const allAvailableQuestions = useMemo(() => {
-    const combined: QuestionTarget[] = [...existingQuestions];
-    const existingIds = new Set(combined.map((q) => q.id));
-
-    DEFAULT_COMMUNITY_QUESTIONS.forEach((q) => {
-      if (!existingIds.has(q.id)) {
-        combined.push(q);
-      }
-    });
-
-    return combined;
-  }, [existingQuestions]);
-
-  // Filter questions for the "Answer" browse stage
+  // The "Answer" browse stage lists only questions that really exist in the
+  // reader's feed. It used to merge in a hard-coded bank of fake questions with
+  // invented authors, Circles and answer counts; those are gone, so an empty
+  // feed shows the honest empty state instead of borrowed questions.
   const filteredQuestions = useMemo(() => {
-    return allAvailableQuestions.filter((q) => {
+    return existingQuestions.filter((q) => {
       const matchesSearch =
         !questionSearchQuery.trim() ||
         (q.title || "").toLowerCase().includes((questionSearchQuery || "").toLowerCase()) ||
-        (q.details && q.details.toLowerCase().includes((questionSearchQuery || "").toLowerCase())) ||
-        (q.communityName && q.communityName.toLowerCase().includes((questionSearchQuery || "").toLowerCase()));
+        (q.details &&
+          q.details.toLowerCase().includes((questionSearchQuery || "").toLowerCase())) ||
+        (q.communityName &&
+          q.communityName.toLowerCase().includes((questionSearchQuery || "").toLowerCase()));
 
       const matchesCommunity =
         filterCommunity === "all" ||
-        (q.communityName && q.communityName.toLowerCase().includes(filterCommunity.toLowerCase())) ||
+        (q.communityName &&
+          q.communityName.toLowerCase().includes(filterCommunity.toLowerCase())) ||
         (q.communityId && q.communityId === filterCommunity);
 
       return matchesSearch && matchesCommunity;
     });
-  }, [allAvailableQuestions, questionSearchQuery, filterCommunity]);
+  }, [existingQuestions, questionSearchQuery, filterCommunity]);
 
   const reset = () => {
-    submissionIdentityRef.current = null;
-    setPublicationNotice(null);
     setHasDeviceSavedDraft(false);
+    setPublicationNotice(null);
     setContent("");
     setPostTitle("");
     setPostTags([]);
@@ -381,6 +337,7 @@ export function PostCreator({
     setPostType("post");
     setMediaUrls([]);
     setNoteAttachments([]);
+    setNoteBackground("default");
     setAttachedBrainId(null);
     setSelectedQuestion(null);
     setQuestionSearchQuery("");
@@ -396,11 +353,25 @@ export function PostCreator({
 
   const handleClose = () => {
     const hasUnsavedContent = hasComposerUnsavedWork({
-      content, title: postTitle, tags: postTags, details: questionDetails,
-      media: mediaUrls, noteAttachments, brainId: attachedBrainId, isEventMode,
-      eventTitle, eventDate, eventTime, eventLocation, depositType, depositFields,
-      pendingTag: tagInput, communityId: selectedCommunityId,
-      questionId: selectedQuestion?.id, editPolicy, audience,
+      content,
+      title: postTitle,
+      tags: postTags,
+      details: questionDetails,
+      media: mediaUrls,
+      noteAttachments,
+      brainId: attachedBrainId,
+      isEventMode,
+      eventTitle,
+      eventDate,
+      eventTime,
+      eventLocation,
+      depositType,
+      depositFields,
+      pendingTag: tagInput,
+      communityId: selectedCommunityId,
+      questionId: selectedQuestion?.id,
+      editPolicy,
+      audience,
     });
     const textDraftKept = hasUnsavedContent && draftHasTextContent(draftFields);
     const attachmentsAtRisk = mediaUrls.length > 0 || noteAttachments.length > 0;
@@ -421,7 +392,8 @@ export function PostCreator({
   // Room migration (Phase 6): build the Deposit payload from the composer
   // state. Returns undefined when no depositType is selected, so standard
   // posts are unaffected. Only non-empty fields are included.
-  const buildDeposit = (): Pick<Post, "depositType" | "depositFields" | "provenance"> | undefined => {
+  const buildDeposit = ():
+    Pick<Post, "depositType" | "depositFields" | "provenance"> | undefined => {
     if (depositType === "none") return undefined;
     const fields: Record<string, string> = {};
     for (const f of DEPOSIT_TYPE_FIELDS[depositType] ?? []) {
@@ -466,11 +438,25 @@ export function PostCreator({
 
   const submitPost = async (post: Post) => {
     if (audience === "circle" && !post.communityId) {
-      toast({ title: "Choose a Circle", description: "Select a Circle before publishing to a Circle.", variant: "destructive" });
+      toast({
+        title: "Choose a Circle",
+        description: "Select a Circle before publishing to a Circle.",
+        variant: "destructive",
+      });
       return;
     }
-    const audienceLabel = audience === "private" ? "Private — only you can see it" : audience === "circle" ? "Circle — current members can see it after moderation" : "Public — anyone can see it after moderation";
-    if (!window.confirm(`Audience: ${audienceLabel}. New posts remain pending moderation until approved. Continue?`)) return;
+    const audienceLabel =
+      audience === "private"
+        ? "Private — only you can see it"
+        : audience === "circle"
+          ? "Circle — current members can see it after moderation"
+          : "Public — anyone can see it after moderation";
+    if (
+      !window.confirm(
+        `Audience: ${audienceLabel}. New posts remain pending moderation until approved. Continue?`,
+      )
+    )
+      return;
     setIsPublishing(true);
     try {
       // Retries of an unchanged draft reuse the same idempotency key. If
@@ -500,7 +486,11 @@ export function PostCreator({
       onClose();
     } catch {
       // Keep the editor open on local-storage or unexpected mutation errors.
-      toast({ title: "Could not save", description: "Keep this editor open and try again; local storage may be unavailable.", variant: "destructive" });
+      toast({
+        title: "Could not save",
+        description: "Keep this editor open and try again; local storage may be unavailable.",
+        variant: "destructive",
+      });
     } finally {
       setIsPublishing(false);
     }
@@ -573,7 +563,8 @@ export function PostCreator({
         answeredQuestionTitle: selectedQuestion?.title,
         answeredQuestionAuthor: selectedQuestion?.authorName,
         communityId: audience === "circle" ? selectedQuestion?.communityId || undefined : undefined,
-        communityName: audience === "circle" ? selectedQuestion?.communityName || undefined : undefined,
+        communityName:
+          audience === "circle" ? selectedQuestion?.communityName || undefined : undefined,
         mediaUrls: mediaUrls.length > 0 ? mediaUrls : undefined,
         brainId: attachedBrainId || undefined,
         editPolicy,
@@ -611,6 +602,7 @@ export function PostCreator({
         audience,
         postType: "note",
         noteAttachments: validAttachments,
+        noteBackground: isNoteBackground(noteBackground) ? noteBackground : undefined,
         reactions: { upvote: 0, downvote: 0 },
         commentCount: 0,
         createdAt: Date.now(),
@@ -633,8 +625,12 @@ export function PostCreator({
       return;
     }
 
-    if (postTags.length > 10 || postTags.some(tag => !tag.trim() || tag.trim().length > 40)) {
-      toast({ title: "Check your tags", description: "Use up to 10 tags, each no more than 40 characters.", variant: "destructive" });
+    if (postTags.length > 10 || postTags.some((tag) => !tag.trim() || tag.trim().length > 40)) {
+      toast({
+        title: "Check your tags",
+        description: "Use up to 10 tags, each no more than 40 characters.",
+        variant: "destructive",
+      });
       return;
     }
     const community = communities.find((c) => c.id === selectedCommunityId);
@@ -851,22 +847,44 @@ export function PostCreator({
 
           {/* Audience is explicit and private by default. Circle membership is rechecked server-side. */}
           {POST_AUDIENCE_UI_RELEASE_APPROVED && (
-          <div className="flex flex-col gap-2 border-b border-border/40 px-6 py-3 sm:flex-row sm:items-center">
-            <div className="min-w-0 flex-1">
-              <Label htmlFor="post-audience" className="text-xs font-semibold text-muted-foreground">Who can see this?</Label>
-              <p className="text-[11px] text-muted-foreground">New posts start private. Public and Circle posts wait for moderation.</p>
+            <div className="flex flex-col gap-2 border-b border-border/40 px-6 py-3 sm:flex-row sm:items-center">
+              <div className="min-w-0 flex-1">
+                <Label
+                  htmlFor="post-audience"
+                  className="text-xs font-semibold text-muted-foreground"
+                >
+                  Who can see this?
+                </Label>
+                <p className="text-[11px] text-muted-foreground">
+                  New posts start private. Public and Circle posts wait for moderation.
+                </p>
+              </div>
+              <Select
+                value={audience}
+                onValueChange={(value) => setAudience(value as "private" | "public" | "circle")}
+              >
+                <SelectTrigger id="post-audience" className="h-9 w-full rounded-xl sm:w-52">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="private">
+                    <span className="flex items-center gap-2">
+                      <Lock className="h-3.5 w-3.5" /> Private — only me
+                    </span>
+                  </SelectItem>
+                  <SelectItem value="public">
+                    <span className="flex items-center gap-2">
+                      <Users className="h-3.5 w-3.5" /> Public
+                    </span>
+                  </SelectItem>
+                  <SelectItem value="circle">
+                    <span className="flex items-center gap-2">
+                      <Users className="h-3.5 w-3.5" /> Circle members
+                    </span>
+                  </SelectItem>
+                </SelectContent>
+              </Select>
             </div>
-            <Select value={audience} onValueChange={(value) => setAudience(value as "private" | "public" | "circle")}>
-              <SelectTrigger id="post-audience" className="h-9 w-full rounded-xl sm:w-52">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="private"><span className="flex items-center gap-2"><Lock className="h-3.5 w-3.5" /> Private — only me</span></SelectItem>
-                <SelectItem value="public"><span className="flex items-center gap-2"><Users className="h-3.5 w-3.5" /> Public</span></SelectItem>
-                <SelectItem value="circle"><span className="flex items-center gap-2"><Users className="h-3.5 w-3.5" /> Circle members</span></SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
           )}
 
           {publicationNotice && (
@@ -886,28 +904,38 @@ export function PostCreator({
             {/* 1. QUESTION FORMAT (Quora / Reddit Style)                 */}
             {/* ======================================================== */}
             {postType === "question" && (
-              <div id="question-format-section" className="space-y-4 animate-in fade-in duration-200">
+              <div
+                id="question-format-section"
+                className="space-y-4 animate-in fade-in duration-200"
+              >
                 {/* Quora-style Tips Box */}
                 <div className="flex items-start gap-3 p-3.5 bg-amber-500/10 border border-amber-500/20 rounded-xl text-xs text-amber-900 dark:text-amber-200">
                   <Info className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                   <div className="space-y-0.5">
                     <p className="font-semibold">Tips for getting insightful answers:</p>
                     <p className="text-amber-800/90 dark:text-amber-300/90">
-                      Start with &ldquo;What&rdquo;, &ldquo;How&rdquo;, or &ldquo;Why&rdquo; • Make your question specific and clear • Add context or background details below.
+                      Start with &ldquo;What&rdquo;, &ldquo;How&rdquo;, or &ldquo;Why&rdquo; • Make
+                      your question specific and clear • Add context or background details below.
                     </p>
                   </div>
                 </div>
 
                 {/* Questions are published into a Circle; legacy topic IDs stay internal for older feed records. */}
                 <div className="space-y-1.5 max-w-md">
-                  <Label htmlFor="question-community" className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
+                  <Label
+                    htmlFor="question-community"
+                    className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5"
+                  >
                     <Users className="w-3.5 h-3.5" /> Target Circle
                   </Label>
                   <Select
                     value={selectedCommunityId || "general"}
                     onValueChange={(val) => setSelectedCommunityId(val === "general" ? "" : val)}
                   >
-                    <SelectTrigger id="question-community" className="h-9 text-xs rounded-xl border-border/60 bg-muted/20">
+                    <SelectTrigger
+                      id="question-community"
+                      className="h-9 text-xs rounded-xl border-border/60 bg-muted/20"
+                    >
                       <SelectValue placeholder="Select a Circle" />
                     </SelectTrigger>
                     <SelectContent>
@@ -919,16 +947,22 @@ export function PostCreator({
                       ))}
                     </SelectContent>
                   </Select>
-<p role="status" className="mt-1.5 text-[11px] text-muted-foreground">
-                    Shared Circle delivery is paused while cross-account membership and post access are verified. This selection is currently a local label.
+                  <p role="status" className="mt-1.5 text-[11px] text-muted-foreground">
+                    Shared Circle delivery is paused while cross-account membership and post access
+                    are verified. This selection is currently a local label.
                   </p>
                 </div>
 
                 {/* Question Title Input */}
                 <div className="space-y-1.5">
-                  <Label htmlFor="question-title-input" className="text-xs font-semibold text-foreground flex items-center justify-between">
+                  <Label
+                    htmlFor="question-title-input"
+                    className="text-xs font-semibold text-foreground flex items-center justify-between"
+                  >
                     <span>Question Prompt *</span>
-                    <span className="text-muted-foreground font-normal text-[11px]">{content.length}/300</span>
+                    <span className="text-muted-foreground font-normal text-[11px]">
+                      {content.length}/300
+                    </span>
                   </Label>
                   <Textarea
                     id="question-title-input"
@@ -942,7 +976,10 @@ export function PostCreator({
 
                 {/* Optional Question Context / Details */}
                 <div className="space-y-1.5">
-                  <Label htmlFor="question-details-input" className="text-xs font-semibold text-muted-foreground">
+                  <Label
+                    htmlFor="question-details-input"
+                    className="text-xs font-semibold text-muted-foreground"
+                  >
                     Additional Context or Details (Optional)
                   </Label>
                   <Textarea
@@ -972,7 +1009,9 @@ export function PostCreator({
                       variant="outline"
                       size="sm"
                       className={`rounded-full text-xs h-8 border-border/60 gap-1.5 ${
-                        attachedBrainId ? "bg-primary/15 text-primary border-primary/30" : "hover:bg-primary/10 hover:text-primary"
+                        attachedBrainId
+                          ? "bg-primary/15 text-primary border-primary/30"
+                          : "hover:bg-primary/10 hover:text-primary"
                       }`}
                       onClick={() => setIsWizardOpen(true)}
                     >
@@ -982,7 +1021,10 @@ export function PostCreator({
                     {/* Edit-policy selector — who can edit this post after publish.
                         Defaults to "me-only" (safest). The author can always edit
                         their own post regardless of this setting. */}
-                    <Select value={editPolicy} onValueChange={(v) => setEditPolicy(v as typeof editPolicy)}>
+                    <Select
+                      value={editPolicy}
+                      onValueChange={(v) => setEditPolicy(v as typeof editPolicy)}
+                    >
                       <SelectTrigger className="rounded-full text-xs h-8 border-border/60 gap-1.5 w-auto min-w-[150px]">
                         <Lock className="w-3.5 h-3.5 text-muted-foreground" />
                         <SelectValue />
@@ -991,19 +1033,25 @@ export function PostCreator({
                         <SelectItem value="me-only">
                           <div className="flex flex-col">
                             <span className="text-sm font-medium">Me only</span>
-                            <span className="text-[10px] text-muted-foreground">Only you can edit this post</span>
+                            <span className="text-[10px] text-muted-foreground">
+                              Only you can edit this post
+                            </span>
                           </div>
                         </SelectItem>
                         <SelectItem value="verified-experts">
                           <div className="flex flex-col">
                             <span className="text-sm font-medium">Expert proposals</span>
-                            <span className="text-[10px] text-muted-foreground">Expert proposals (review availability varies)</span>
+                            <span className="text-[10px] text-muted-foreground">
+                              Expert proposals (review availability varies)
+                            </span>
                           </div>
                         </SelectItem>
                         <SelectItem value="public">
                           <div className="flex flex-col">
                             <span className="text-sm font-medium">Public</span>
-                            <span className="text-[10px] text-muted-foreground">Anyone can propose edits (moderated)</span>
+                            <span className="text-[10px] text-muted-foreground">
+                              Anyone can propose edits (moderated)
+                            </span>
                           </div>
                         </SelectItem>
                       </SelectContent>
@@ -1017,7 +1065,13 @@ export function PostCreator({
                 <div className="p-3 rounded-xl border border-border/60 bg-muted/20 space-y-3">
                   <div className="flex items-center justify-between">
                     <Label className="text-sm font-medium">Deposit type (optional)</Label>
-                    <Select value={depositType} onValueChange={(v) => { setDepositType(v as typeof depositType); setDepositFields({}); }}>
+                    <Select
+                      value={depositType}
+                      onValueChange={(v) => {
+                        setDepositType(v as typeof depositType);
+                        setDepositFields({});
+                      }}
+                    >
                       <SelectTrigger className="rounded-full text-xs h-8 border-border/60 gap-1.5 w-auto min-w-[150px]">
                         <SelectValue placeholder="None — standard post" />
                       </SelectTrigger>
@@ -1039,7 +1093,9 @@ export function PostCreator({
                           <Label className="text-xs text-muted-foreground">{f.label}</Label>
                           <Input
                             value={depositFields[f.key] ?? ""}
-                            onChange={(e) => setDepositFields((prev) => ({ ...prev, [f.key]: e.target.value }))}
+                            onChange={(e) =>
+                              setDepositFields((prev) => ({ ...prev, [f.key]: e.target.value }))
+                            }
                             placeholder={f.placeholder}
                             className="h-8 text-sm"
                           />
@@ -1057,13 +1113,18 @@ export function PostCreator({
                         <BrainCircuit className="w-4 h-4" />
                       </div>
                       <div>
-                        <p className="text-xs font-semibold text-foreground">Interactive Decision Brain Attached</p>
-                        <p className="text-[11px] text-muted-foreground">Readers can simulate logic branches.</p>
+                        <p className="text-xs font-semibold text-foreground">
+                          Interactive Decision Brain Attached
+                        </p>
+                        <p className="text-[11px] text-muted-foreground">
+                          Readers can simulate logic branches.
+                        </p>
                       </div>
                     </div>
                     <Button
                       variant="ghost"
-                      size="icon" aria-label="Upload image"
+                      size="icon"
+                      aria-label="Upload image"
                       className="h-6 w-6 text-muted-foreground hover:text-destructive"
                       onClick={() => setAttachedBrainId(null)}
                     >
@@ -1075,11 +1136,21 @@ export function PostCreator({
                 {mediaUrls.length > 0 && (
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {mediaUrls.map((url, index) => (
-                      <div key={index} className="relative group rounded-xl overflow-hidden aspect-video border border-border/50">
-                        <img src={url} alt="Attached" loading="lazy" decoding="async" className="w-full h-full object-cover" />
+                      <div
+                        key={index}
+                        className="relative group rounded-xl overflow-hidden aspect-video border border-border/50"
+                      >
+                        <img
+                          src={url}
+                          alt="Attached"
+                          loading="lazy"
+                          decoding="async"
+                          className="w-full h-full object-cover"
+                        />
                         <Button
                           variant="destructive"
-                          size="icon" aria-label="Remove image"
+                          size="icon"
+                          aria-label="Remove image"
                           className="absolute top-1 right-1 h-5 w-5 opacity-80 group-hover:opacity-100 transition-opacity rounded-full"
                           onClick={() => setMediaUrls((urls) => urls.filter((_, i) => i !== index))}
                         >
@@ -1105,7 +1176,8 @@ export function PostCreator({
                         Questions for you to answer
                       </h3>
                       <p className="text-xs text-muted-foreground">
-                        Select a question from your communities to share your insights, reasoning, or mental models.
+                        Select a question from your communities to share your insights, reasoning,
+                        or mental models.
                       </p>
                     </div>
 
@@ -1153,9 +1225,15 @@ export function PostCreator({
                       {filteredQuestions.length === 0 ? (
                         <div className="text-center py-8 px-4 border border-dashed border-border/60 rounded-2xl space-y-2">
                           <CircleHelp className="w-8 h-8 text-muted-foreground mx-auto" />
-                          <p className="text-sm font-semibold text-foreground">No questions found</p>
+                          <p className="text-sm font-semibold text-foreground">
+                            {existingQuestions.length === 0
+                              ? "No questions to answer yet"
+                              : "No questions match that search"}
+                          </p>
                           <p className="text-xs text-muted-foreground max-w-xs mx-auto">
-                            Try a different search or be the first to ask a question!
+                            {existingQuestions.length === 0
+                              ? "Questions appear here once someone in your feed asks one. Ask the first one yourself."
+                              : "Try a different search or Circle, or ask a question of your own."}
                           </p>
                           <Button
                             type="button"
@@ -1181,11 +1259,16 @@ export function PostCreator({
                             <div className="flex items-center justify-between gap-2">
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 {q.communityName && (
-                                  <Badge variant="secondary" className="bg-sky-500/10 text-sky-600 dark:text-sky-400 border-none text-[10px] font-semibold h-4.5 px-2 rounded-full">
+                                  <Badge
+                                    variant="secondary"
+                                    className="bg-sky-500/10 text-sky-600 dark:text-sky-400 border-none text-[10px] font-semibold h-4.5 px-2 rounded-full"
+                                  >
                                     c/{q.communityName}
                                   </Badge>
                                 )}
-                                <span className="text-[11px] text-muted-foreground/60">• Asked by {q.authorName || "Community Member"}</span>
+                                <span className="text-[11px] text-muted-foreground/60">
+                                  • Asked by {q.authorName || "Community Member"}
+                                </span>
                               </div>
                               <span className="text-[10px] text-muted-foreground flex items-center gap-1 shrink-0">
                                 <MessageCircle className="w-3 h-3" />
@@ -1242,7 +1325,10 @@ export function PostCreator({
                           Answering Question
                         </span>
                         {selectedQuestion.communityName && (
-                          <Badge variant="outline" className="text-[10px] h-4.5 px-2 rounded-full border-sky-500/30 text-sky-600 dark:text-sky-300">
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] h-4.5 px-2 rounded-full border-sky-500/30 text-sky-600 dark:text-sky-300"
+                          >
                             c/{selectedQuestion.communityName}
                           </Badge>
                         )}
@@ -1264,7 +1350,9 @@ export function PostCreator({
                     <div className="space-y-2">
                       <div className="flex items-center gap-2">
                         <Avatar className="w-6 h-6 ring-1 ring-border/50">
-                          <AvatarFallback className="bg-sky-500/20 text-sky-600 font-bold text-[10px]">ME</AvatarFallback>
+                          <AvatarFallback className="bg-sky-500/20 text-sky-600 font-bold text-[10px]">
+                            ME
+                          </AvatarFallback>
                         </Avatar>
                         <span className="text-xs font-semibold text-foreground">Your Answer</span>
                       </div>
@@ -1297,7 +1385,9 @@ export function PostCreator({
                           variant="outline"
                           size="sm"
                           className={`rounded-full text-xs h-8 border-border/60 gap-1.5 ${
-                            attachedBrainId ? "bg-primary/15 text-primary border-primary/30" : "hover:bg-primary/10 hover:text-primary"
+                            attachedBrainId
+                              ? "bg-primary/15 text-primary border-primary/30"
+                              : "hover:bg-primary/10 hover:text-primary"
                           }`}
                           onClick={() => setIsWizardOpen(true)}
                         >
@@ -1314,13 +1404,18 @@ export function PostCreator({
                             <BrainCircuit className="w-4 h-4" />
                           </div>
                           <div>
-                            <p className="text-xs font-semibold text-foreground">Interactive Decision Brain Attached</p>
-                            <p className="text-[11px] text-muted-foreground">Supports your answer with interactive decision pathways.</p>
+                            <p className="text-xs font-semibold text-foreground">
+                              Interactive Decision Brain Attached
+                            </p>
+                            <p className="text-[11px] text-muted-foreground">
+                              Supports your answer with interactive decision pathways.
+                            </p>
                           </div>
                         </div>
                         <Button
                           variant="ghost"
-                          size="icon" aria-label="Remove tag"
+                          size="icon"
+                          aria-label="Remove tag"
                           className="h-6 w-6 text-muted-foreground hover:text-destructive"
                           onClick={() => setAttachedBrainId(null)}
                         >
@@ -1332,13 +1427,25 @@ export function PostCreator({
                     {mediaUrls.length > 0 && (
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                         {mediaUrls.map((url, index) => (
-                          <div key={index} className="relative group rounded-xl overflow-hidden aspect-video border border-border/50">
-                            <img src={url} alt="Attached" loading="lazy" decoding="async" className="w-full h-full object-cover" />
+                          <div
+                            key={index}
+                            className="relative group rounded-xl overflow-hidden aspect-video border border-border/50"
+                          >
+                            <img
+                              src={url}
+                              alt="Attached"
+                              loading="lazy"
+                              decoding="async"
+                              className="w-full h-full object-cover"
+                            />
                             <Button
                               variant="destructive"
-                              size="icon" aria-label="Remove tag"
+                              size="icon"
+                              aria-label="Remove tag"
                               className="absolute top-1 right-1 h-5 w-5 opacity-80 group-hover:opacity-100 transition-opacity rounded-full"
-                              onClick={() => setMediaUrls((urls) => urls.filter((_, i) => i !== index))}
+                              onClick={() =>
+                                setMediaUrls((urls) => urls.filter((_, i) => i !== index))
+                              }
                             >
                               <X className="w-3 h-3" />
                             </Button>
@@ -1361,42 +1468,111 @@ export function PostCreator({
                   <div className="space-y-0.5">
                     <p className="font-semibold">Note — inline content card</p>
                     <p className="text-emerald-800/90 dark:text-emerald-300/90">
-                      Attach a photo, text snippet, or HTML. The content shows inline in the feed — no tap needed.
+                      Attach a photo, text snippet, or HTML. The content shows inline in the feed —
+                      no tap needed.
                     </p>
                   </div>
                 </div>
 
+                <div className="space-y-2">
+                  <span
+                    className="text-xs font-semibold text-muted-foreground"
+                    id="note-background-label"
+                  >
+                    Reading background
+                  </span>
+                  <div
+                    role="group"
+                    aria-labelledby="note-background-label"
+                    className="flex flex-wrap gap-2"
+                  >
+                    {NOTE_BACKGROUNDS.map((option) => {
+                      const active = noteBackground === option.key;
+                      return (
+                        <button
+                          key={option.key}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setNoteBackground(option.key)}
+                          className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs transition-colors ${
+                            active
+                              ? "border-primary bg-primary/5 font-semibold"
+                              : "border-border/60 hover:bg-muted/40"
+                          }`}
+                        >
+                          <span
+                            className={`h-4 w-4 rounded-full ${option.swatchClass}`}
+                            aria-hidden="true"
+                          />
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    Only changes how this note reads in the feed. It is stored with the note on this
+                    device.
+                  </p>
+                </div>
+
                 <div className="max-w-md">
-                  <Label htmlFor="note-community" className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                  <Label
+                    htmlFor="note-community"
+                    className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-muted-foreground"
+                  >
                     <Users className="h-3.5 w-3.5" /> Target Circle
                   </Label>
                   <Select
                     value={selectedCommunityId || "general"}
                     onValueChange={(val) => setSelectedCommunityId(val === "general" ? "" : val)}
                   >
-                    <SelectTrigger id="note-community" className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs">
+                    <SelectTrigger
+                      id="note-community"
+                      className="h-9 rounded-xl border-border/60 bg-muted/20 text-xs"
+                    >
                       <SelectValue placeholder="Choose a Circle" />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="general">🌍 General Feed</SelectItem>
                       {communities.map((circle) => (
-                        <SelectItem key={circle.id} value={circle.id}>c/{circle.name}</SelectItem>
+                        <SelectItem key={circle.id} value={circle.id}>
+                          c/{circle.name}
+                        </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
-<p role="status" className="mt-1.5 text-[11px] text-muted-foreground">
-                    Shared Circle delivery is paused while cross-account membership and post access are verified. This selection is currently a local label.
+                  <p role="status" className="mt-1.5 text-[11px] text-muted-foreground">
+                    Shared Circle delivery is paused while cross-account membership and post access
+                    are verified. This selection is currently a local label.
                   </p>
                 </div>
 
                 <div className="flex gap-2">
-                  <Button type="button" variant="outline" size="sm" className="gap-2" onClick={() => notePhotoInputRef.current?.click()}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="gap-2"
+                    onClick={() => notePhotoInputRef.current?.click()}
+                  >
                     <ImageIcon className="w-4 h-4" /> Add Photo
                   </Button>
-                  <Button type="button" variant="outline" size="sm" className="gap-2" onClick={() => addNoteAttachment("text")}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="gap-2"
+                    onClick={() => addNoteAttachment("text")}
+                  >
                     <FileText className="w-4 h-4" /> Add Text
                   </Button>
-                  <Button type="button" variant="outline" size="sm" className="gap-2" onClick={() => addNoteAttachment("html")}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="gap-2"
+                    onClick={() => addNoteAttachment("html")}
+                  >
                     <Code className="w-4 h-4" /> Add HTML
                   </Button>
                 </div>
@@ -1410,12 +1586,19 @@ export function PostCreator({
                     const f = (e.target as HTMLInputElement).files?.[0];
                     if (!f) return;
                     if (f.size > 1024 * 1024) {
-                      toast({ title: "Image too large", description: "Please choose an image under 1MB.", variant: "destructive" });
+                      toast({
+                        title: "Image too large",
+                        description: "Please choose an image under 1MB.",
+                        variant: "destructive",
+                      });
                       return;
                     }
                     const reader = new FileReader();
                     reader.onload = () => {
-                      setNoteAttachments((prev) => [...prev, { type: "photo", data: reader.result as string, caption: "" }]);
+                      setNoteAttachments((prev) => [
+                        ...prev,
+                        { type: "photo", data: reader.result as string, caption: "" },
+                      ]);
                     };
                     reader.readAsDataURL(f);
                   }}
@@ -1423,28 +1606,45 @@ export function PostCreator({
 
                 {/* Render existing attachments — preview exactly how they'll appear in the feed */}
                 {noteAttachments.length === 0 ? (
-                  <p className="text-sm text-muted-foreground italic">No attachments yet. Add a photo, text snippet, or HTML above.</p>
+                  <p className="text-sm text-muted-foreground italic">
+                    No attachments yet. Add a photo, text snippet, or HTML above.
+                  </p>
                 ) : (
                   <div className="space-y-3">
                     {noteAttachments.map((att, i) => (
-                      <div key={i} className="relative border border-border/50 rounded-[16px] overflow-hidden bg-card">
+                      <div
+                        key={i}
+                        className="relative border border-border/50 rounded-[16px] overflow-hidden bg-card"
+                      >
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon"
                           aria-label="Remove attachment"
                           className="absolute top-2 right-2 z-10 h-7 w-7 rounded-full bg-background/80 hover:bg-background"
-                          onClick={() => setNoteAttachments((prev) => prev.filter((_, idx) => idx !== i))}
+                          onClick={() =>
+                            setNoteAttachments((prev) => prev.filter((_, idx) => idx !== i))
+                          }
                         >
                           <X className="w-3.5 h-3.5" />
                         </Button>
                         {att.type === "photo" && (
-                          <img src={att.data} alt="Note attachment" className="w-full max-h-80 object-cover" />
+                          <img
+                            src={att.data}
+                            alt="Note attachment"
+                            className="w-full max-h-80 object-cover"
+                          />
                         )}
                         {att.type === "text" && (
                           <Textarea
                             value={att.data}
-                            onChange={(e) => setNoteAttachments((prev) => prev.map((a, idx) => idx === i ? { ...a, data: e.target.value } : a))}
+                            onChange={(e) =>
+                              setNoteAttachments((prev) =>
+                                prev.map((a, idx) =>
+                                  idx === i ? { ...a, data: e.target.value } : a,
+                                ),
+                              )
+                            }
                             placeholder="Type your text note…"
                             className="border-0 rounded-none min-h-[120px] resize-none focus-visible:ring-0"
                           />
@@ -1452,14 +1652,26 @@ export function PostCreator({
                         {att.type === "html" && (
                           <Textarea
                             value={att.data}
-                            onChange={(e) => setNoteAttachments((prev) => prev.map((a, idx) => idx === i ? { ...a, data: e.target.value } : a))}
+                            onChange={(e) =>
+                              setNoteAttachments((prev) =>
+                                prev.map((a, idx) =>
+                                  idx === i ? { ...a, data: e.target.value } : a,
+                                ),
+                              )
+                            }
                             placeholder="<div>Your HTML here</div>"
                             className="border-0 rounded-none min-h-[120px] resize-none font-mono text-xs focus-visible:ring-0"
                           />
                         )}
                         <Input
                           value={att.caption ?? ""}
-                          onChange={(e) => setNoteAttachments((prev) => prev.map((a, idx) => idx === i ? { ...a, caption: e.target.value } : a))}
+                          onChange={(e) =>
+                            setNoteAttachments((prev) =>
+                              prev.map((a, idx) =>
+                                idx === i ? { ...a, caption: e.target.value } : a,
+                              ),
+                            )
+                          }
                           placeholder="Caption (optional)"
                           className="border-0 border-t border-border/50 rounded-none text-xs"
                         />
@@ -1476,19 +1688,24 @@ export function PostCreator({
             {postType === "post" && (
               <div id="standard-post-section" className="space-y-4 animate-in fade-in duration-200">
                 {/* Reddit Style Post Format */}
-                
+
                 {/* 1. Circle selection — topic IDs stay hidden legacy metadata for older records. */}
                 <div className="mb-2 max-w-md">
                   <Select
                     value={selectedCommunityId || "general"}
                     onValueChange={(val) => setSelectedCommunityId(val === "general" ? "" : val)}
                   >
-                    <SelectTrigger id="post-community" className="h-10 text-sm font-semibold rounded-full border-border/60 bg-muted/20 hover:bg-muted/40 transition-colors w-full focus:ring-0">
+                    <SelectTrigger
+                      id="post-community"
+                      className="h-10 text-sm font-semibold rounded-full border-border/60 bg-muted/20 hover:bg-muted/40 transition-colors w-full focus:ring-0"
+                    >
                       <SelectValue placeholder="Choose a Circle" />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="general" className="font-semibold">
-                        <span className="flex items-center gap-2"><Users className="w-4 h-4 text-muted-foreground"/> 🌍 General Feed</span>
+                        <span className="flex items-center gap-2">
+                          <Users className="w-4 h-4 text-muted-foreground" /> 🌍 General Feed
+                        </span>
                       </SelectItem>
                       {communities.map((c) => (
                         <SelectItem key={c.id} value={c.id} className="font-semibold">
@@ -1497,8 +1714,9 @@ export function PostCreator({
                       ))}
                     </SelectContent>
                   </Select>
-<p role="status" className="mt-1.5 text-[11px] text-muted-foreground">
-                    Shared Circle delivery is paused while cross-account membership and post access are verified. This selection is currently a local label.
+                  <p role="status" className="mt-1.5 text-[11px] text-muted-foreground">
+                    Shared Circle delivery is paused while cross-account membership and post access
+                    are verified. This selection is currently a local label.
                   </p>
                 </div>
 
@@ -1515,10 +1733,17 @@ export function PostCreator({
 
                 {/* 3. Tags/Flair Input */}
                 <div className="flex flex-wrap gap-2 items-center px-1">
-                  {postTags.map(tag => (
-                    <Badge key={tag} variant="secondary" className="bg-muted text-foreground text-xs rounded-full px-3 py-1 flex items-center gap-1">
+                  {postTags.map((tag) => (
+                    <Badge
+                      key={tag}
+                      variant="secondary"
+                      className="bg-muted text-foreground text-xs rounded-full px-3 py-1 flex items-center gap-1"
+                    >
                       {tag}
-                      <X className="w-3 h-3 cursor-pointer hover:text-destructive" onClick={() => setPostTags(postTags.filter(t => t !== tag))} />
+                      <X
+                        className="w-3 h-3 cursor-pointer hover:text-destructive"
+                        onClick={() => setPostTags(postTags.filter((t) => t !== tag))}
+                      />
                     </Badge>
                   ))}
                   <div className="flex items-center bg-muted/20 rounded-full px-3 py-1 border border-border/50 focus-within:border-primary/50 transition-colors">
@@ -1531,11 +1756,15 @@ export function PostCreator({
                       value={tagInput}
                       onChange={(e) => setTagInput(e.target.value)}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter' && tagInput.trim()) {
+                        if (e.key === "Enter" && tagInput.trim()) {
                           e.preventDefault();
                           if (!postTags.includes(tagInput.trim())) {
                             if (postTags.length >= 10) {
-                              toast({ title: "Tag limit reached", description: "Use up to 10 tags per post.", variant: "destructive" });
+                              toast({
+                                title: "Tag limit reached",
+                                description: "Use up to 10 tags per post.",
+                                variant: "destructive",
+                              });
                               return;
                             }
                             setPostTags([...postTags, tagInput.trim()]);
@@ -1557,13 +1786,15 @@ export function PostCreator({
                     className="min-h-[140px] text-sm resize-none border-none focus-visible:ring-0 px-4 py-3 leading-relaxed shadow-none bg-transparent"
                     autoFocus
                   />
-                  
+
                   {/* Rich Text / Markdown Toolbar — FRAGMENT 7: removed 7 dead
                       buttons (Link, Spoiler, Quote, Inline Code, Code Block,
                       Table, Markdown Mode) that had no onClick handlers. The
                       toolbar area is kept as a visual separator. */}
                   <div className="flex items-center gap-1 p-2 bg-muted/30 border-t border-border/40 overflow-x-auto scrollbar-none">
-                    <span className="text-[10px] text-muted-foreground/60 font-medium px-1">Plain text — supports line breaks and URLs</span>
+                    <span className="text-[10px] text-muted-foreground/60 font-medium px-1">
+                      Plain text — supports line breaks and URLs
+                    </span>
                   </div>
                 </div>
 
@@ -1588,7 +1819,9 @@ export function PostCreator({
 
                     <div className="grid gap-3 sm:grid-cols-2">
                       <div className="space-y-1 sm:col-span-2">
-                        <Label htmlFor="event-title-input" className="text-xs">Event Title *</Label>
+                        <Label htmlFor="event-title-input" className="text-xs">
+                          Event Title *
+                        </Label>
                         <Input
                           id="event-title-input"
                           value={eventTitle}
@@ -1598,7 +1831,9 @@ export function PostCreator({
                         />
                       </div>
                       <div className="space-y-1">
-                        <Label htmlFor="event-date-input" className="text-xs">Date *</Label>
+                        <Label htmlFor="event-date-input" className="text-xs">
+                          Date *
+                        </Label>
                         <Input
                           id="event-date-input"
                           type="date"
@@ -1608,7 +1843,9 @@ export function PostCreator({
                         />
                       </div>
                       <div className="space-y-1">
-                        <Label htmlFor="event-time-input" className="text-xs">Start Time *</Label>
+                        <Label htmlFor="event-time-input" className="text-xs">
+                          Start Time *
+                        </Label>
                         <Input
                           id="event-time-input"
                           type="time"
@@ -1618,7 +1855,9 @@ export function PostCreator({
                         />
                       </div>
                       <div className="space-y-1 sm:col-span-2">
-                        <Label htmlFor="event-location-input" className="text-xs">Location / Link</Label>
+                        <Label htmlFor="event-location-input" className="text-xs">
+                          Location / Link
+                        </Label>
                         <Input
                           id="event-location-input"
                           value={eventLocation}
@@ -1649,7 +1888,9 @@ export function PostCreator({
                       variant="outline"
                       size="sm"
                       className={`rounded-full text-xs h-8 border-border/60 gap-1.5 ${
-                        attachedBrainId ? "bg-primary/15 text-primary border-primary/30" : "hover:bg-muted/40"
+                        attachedBrainId
+                          ? "bg-primary/15 text-primary border-primary/30"
+                          : "hover:bg-muted/40"
                       }`}
                       onClick={() => setIsWizardOpen(true)}
                     >
@@ -1676,13 +1917,18 @@ export function PostCreator({
                         <BrainCircuit className="w-4 h-4" />
                       </div>
                       <div>
-                        <p className="text-xs font-semibold text-foreground">Interactive Decision Brain Attached</p>
-                        <p className="text-[11px] text-muted-foreground">Connected decision engine module.</p>
+                        <p className="text-xs font-semibold text-foreground">
+                          Interactive Decision Brain Attached
+                        </p>
+                        <p className="text-[11px] text-muted-foreground">
+                          Connected decision engine module.
+                        </p>
                       </div>
                     </div>
                     <Button
                       variant="ghost"
-                      size="icon" aria-label="Close"
+                      size="icon"
+                      aria-label="Close"
                       className="h-6 w-6 text-muted-foreground hover:text-destructive"
                       onClick={() => setAttachedBrainId(null)}
                     >
@@ -1694,11 +1940,21 @@ export function PostCreator({
                 {mediaUrls.length > 0 && (
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {mediaUrls.map((url, index) => (
-                      <div key={index} className="relative group rounded-xl overflow-hidden aspect-video border border-border/50">
-                        <img src={url} alt="Attached" loading="lazy" decoding="async" className="w-full h-full object-cover" />
+                      <div
+                        key={index}
+                        className="relative group rounded-xl overflow-hidden aspect-video border border-border/50"
+                      >
+                        <img
+                          src={url}
+                          alt="Attached"
+                          loading="lazy"
+                          decoding="async"
+                          className="w-full h-full object-cover"
+                        />
                         <Button
                           variant="destructive"
-                          size="icon" aria-label="Close"
+                          size="icon"
+                          aria-label="Close"
                           className="absolute top-1 right-1 h-5 w-5 opacity-80 group-hover:opacity-100 transition-opacity rounded-full"
                           onClick={() => setMediaUrls((urls) => urls.filter((_, i) => i !== index))}
                         >
@@ -1713,7 +1969,8 @@ export function PostCreator({
           </div>
 
           <p className="px-4 pb-2 text-xs text-muted-foreground" role="status">
-            Automatic editor draft saving is paused. Keep this editor open until you save. Some fields and Room or image posts are held on this device for review, not published.
+            Automatic editor draft saving is paused. Keep this editor open until you save. Some
+            fields and Room or image posts are held on this device for review, not published.
           </p>
 
           {/* Hidden File Input — single shared picker for all post types.
@@ -1756,8 +2013,8 @@ export function PostCreator({
                 </Button>
               )}
 
-              {postType === "answer" && (
-                selectedQuestion ? (
+              {postType === "answer" &&
+                (selectedQuestion ? (
                   <Button
                     type="button"
                     id="btn-submit-answer"
@@ -1772,8 +2029,7 @@ export function PostCreator({
                   <p className="text-xs text-muted-foreground italic">
                     Select a question to answer
                   </p>
-                )
-              )}
+                ))}
 
               {postType === "post" && (
                 <Button

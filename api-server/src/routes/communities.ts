@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { z } from "zod";
-import { supabase } from "../lib/supabase";
+import { SupabaseError, supabase } from "../lib/supabase";
 import { config } from "../lib/config";
 import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { optionalAuth, requireAuth } from "../middleware/auth";
 import { lookupMappedIdentity, requireMappedIdentity } from "../middleware/identity-map";
 import { requireServerFeature } from "../middleware/server-feature-flag";
+import { CURATED_CIRCLE_TAGS, MAX_CIRCLE_TAGS } from "../../../lib/circle-admin";
 
 const router: IRouter = Router();
 const IdSchema = z.string().min(1).max(120).regex(/^[A-Za-z0-9_-]+$/);
@@ -20,11 +21,37 @@ const CreateCircleSchema = z.object({
   weeklyGoal: z.string().max(160).nullable().optional(),
   privacy: z.enum(["public", "restricted"]).default("public"),
   category: z.string().max(80).nullable().optional(),
-  tags: z.array(z.string().trim().min(1).max(40)).max(30).default([]),
+  // Same curated taxonomy and cap the app enforces (lib/circle-admin.ts), so a
+  // Circle can never be created with tags its own editor would drop.
+  tags: z.array(z.string().trim().toLowerCase()).max(MAX_CIRCLE_TAGS)
+    .refine((tags) => new Set(tags).size === tags.length, "Tags must be unique")
+    .refine(
+      (tags) => tags.every((tag) => (CURATED_CIRCLE_TAGS as readonly string[]).includes(tag)),
+      "Unknown Circle tag",
+    )
+    .default([]),
   language: z.string().max(24).nullable().optional(),
   location: z.string().max(160).nullable().optional(),
   allowMature: z.boolean().default(false),
 }).strict();
+
+/**
+ * Circle settings write surface. `private` is deliberately absent: creation
+ * rejects it too, because invite-only access needs a verified invitation
+ * workflow that does not exist yet.
+ */
+const CircleSettingsSchema = z.object({
+  name: z.string().trim().min(3).max(60).optional(),
+  description: z.string().max(2000).optional(),
+  tags: z.array(z.string().trim().toLowerCase()).max(MAX_CIRCLE_TAGS)
+    .refine((tags) => new Set(tags).size === tags.length, "Tags must be unique")
+    .refine(
+      (tags) => tags.every((tag) => (CURATED_CIRCLE_TAGS as readonly string[]).includes(tag)),
+      "Unknown Circle tag",
+    )
+    .optional(),
+  privacy: z.enum(["public", "restricted"]).optional(),
+}).strict().refine((body) => Object.keys(body).length > 0, "No Circle settings supplied");
 
 const CharterSchema = z.object({
   mission: z.string().trim().min(1).max(240),
@@ -34,6 +61,19 @@ const CharterSchema = z.object({
 const RoleSchema = z.object({
   role: z.enum(["curator", "contributor", "observer"]),
 }).strict();
+
+const RequestIdSchema = z.string().uuid();
+function readIdempotencyKey(req: Request, res: Response): string | null {
+  const parsed = RequestIdSchema.safeParse(req.header("Idempotency-Key"));
+  if (!parsed.success) {
+    res.status(400).json({
+      error: "A valid UUID Idempotency-Key header is required for Circle governance writes",
+      code: "INVALID_IDEMPOTENCY_KEY",
+    });
+    return null;
+  }
+  return parsed.data;
+}
 
 interface CircleRow {
   id: string;
@@ -62,6 +102,35 @@ interface MembershipRow {
   role: string;
   membership_status: "active" | "pending";
   joined_at: string;
+}
+
+
+const AdminRoleSchema = z.enum(["co_owner", "admin", "moderator"]);
+const AdminAssignmentSchema = z.object({
+  memberUsername: UsernameSchema,
+  role: AdminRoleSchema,
+  membershipApproval: z.boolean().default(false),
+  roleAssignment: z.boolean().default(false),
+  contentModeration: z.boolean().default(false),
+}).strict();
+
+interface CircleAdminAssignmentRow {
+  user_id: string;
+  admin_role: "owner" | "co_owner" | "admin" | "moderator";
+  membership_approval: boolean;
+  role_assignment: boolean;
+  content_moderation: boolean;
+  assigned_at: string;
+}
+
+function databaseErrorCode(error: unknown): string {
+  if (!(error instanceof SupabaseError) || typeof error.body !== "string") return "";
+  try {
+    const body = JSON.parse(error.body) as { code?: unknown };
+    return typeof body.code === "string" ? body.code : "";
+  } catch {
+    return "";
+  }
 }
 
 function requireSharedCircles(_req: Request, res: Response, next: NextFunction) {
@@ -211,7 +280,20 @@ router.get("/communities/:id/members", requireSharedCircles, requireAuth, requir
       return;
     }
     const memberFilters: Record<string, string> = { community_id: `eq.${id.data}` };
-    if (actor.role !== "steward" && actor.role !== "curator") {
+    let canReviewPending = actor.role === "steward" || actor.role === "curator";
+    if (!canReviewPending) {
+      const adminPermission = await supabase.getOne<{ user_id: string }>("community_admin_assignments", {
+        select: "user_id",
+        filters: {
+          community_id: `eq.${id.data}`,
+          user_id: `eq.${req.mappedUserId}`,
+          membership_approval: "eq.true",
+          revoked_at: "is.null",
+        },
+      });
+      canReviewPending = Boolean(adminPermission);
+    }
+    if (!canReviewPending) {
       memberFilters.membership_status = "eq.active";
     }
     const members = await supabase.get<MembershipRow>("community_members", {
@@ -386,7 +468,7 @@ router.post("/communities/:id/members/:username/approve", requireSharedCircles, 
       p_member_id: target.id,
     });
     if (approved !== true) {
-      res.status(403).json({ error: "Only an active steward or curator can approve pending members" });
+      res.status(403).json({ error: "Only an authorized Circle member or administrator can approve pending members" });
       return;
     }
     res.json({ communityId: id.data, username: target.username, approved: true, source: "supabase" });
@@ -464,6 +546,49 @@ router.post("/communities/:id/transfer-stewardship", (_req, res, next) => {
   }
 });
 
+/**
+ * Rename / re-describe / retag / re-scope a shared Circle. Every field is
+ * optional but at least one is required; the RPC re-checks stewardship itself so
+ * this endpoint cannot be used to write another steward's Circle.
+ */
+router.patch("/communities/:id/settings", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+  const id = IdSchema.safeParse(req.params.id);
+  const body = CircleSettingsSchema.safeParse(req.body);
+  if (!id.success || !body.success) {
+    res.status(400).json({ error: "Invalid Circle settings", details: body.success ? undefined : body.error.flatten() });
+    return;
+  }
+  try {
+    const updated = await supabase.rpc<boolean>("update_community_admin_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_name: body.data.name ?? null,
+      p_description: body.data.description ?? null,
+      p_tags: body.data.tags ?? null,
+      p_privacy: body.data.privacy ?? null,
+    });
+    if (updated !== true) {
+      res.status(403).json({ error: "Only the active steward, Owner or Co-Owner can change Circle settings" });
+      return;
+    }
+    const community = await supabase.getOne<CircleRow>("communities", {
+      select: "id,name,description,image,icon,member_count,weekly_goal,created_at,created_by,privacy,category,tags,language,location,allow_mature,cover_image,charter_mission,charter_scope,is_active",
+      filters: { id: `eq.${id.data}` },
+    });
+    if (!community) {
+      handleUnavailable(res);
+      return;
+    }
+    const membership = await supabase.getOne<MembershipRow>("community_members", {
+      select: "community_id,user_id,role,membership_status,joined_at",
+      filters: { community_id: `eq.${id.data}`, user_id: `eq.${req.mappedUserId}` },
+    });
+    res.json({ community: mapCircle(community, membership ?? undefined), source: "supabase" });
+  } catch {
+    handleUnavailable(res);
+  }
+});
+
 router.patch("/communities/:id/charter", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
   const id = IdSchema.safeParse(req.params.id);
   const body = CharterSchema.safeParse(req.body);
@@ -479,10 +604,226 @@ router.patch("/communities/:id/charter", requireSharedCircles, requireAuth, requ
       p_scope: body.data.scope,
     });
     if (updated !== true) {
-      res.status(403).json({ error: "Only the active steward can change the Circle charter" });
+      res.status(403).json({ error: "Only the active steward, Owner or Co-Owner can change the Circle charter" });
       return;
     }
     res.json({ communityId: id.data, charter: body.data, source: "supabase" });
+  } catch {
+    handleUnavailable(res);
+  }
+});
+
+
+/**
+ * The administration hierarchy is deliberately separate from Circle membership
+ * roles. Bootstrap is an explicit operation by the active steward and does not
+ * rewrite stewardship or the existing membership role.
+ */
+router.post("/communities/:id/admin-owner/bootstrap", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+  const id = IdSchema.safeParse(req.params.id);
+  if (!id.success || !z.object({}).strict().safeParse(req.body ?? {}).success) {
+    res.status(400).json({ error: "Invalid Owner bootstrap request" });
+    return;
+  }
+  const requestId = readIdempotencyKey(req, res);
+  if (!requestId) return;
+  try {
+    const bootstrapped = await supabase.rpc<boolean>("bootstrap_community_owner_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_request_id: requestId,
+    });
+    if (bootstrapped !== true) {
+      res.status(403).json({ error: "Only the active Circle steward can bootstrap the first Owner" });
+      return;
+    }
+    res.status(201).json({ communityId: id.data, role: "owner", bootstrapped: true, source: "supabase" });
+  } catch {
+    handleUnavailable(res);
+  }
+});
+
+router.get("/communities/:id/admins", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+  const id = IdSchema.safeParse(req.params.id);
+  if (!id.success) {
+    res.status(400).json({ error: "Invalid Circle ID" });
+    return;
+  }
+  try {
+    const rows = await supabase.rpc<CircleAdminAssignmentRow[]>("list_community_admin_assignments_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+    });
+    if (!Array.isArray(rows) || rows.length > 100 || rows.some((row) =>
+      !row || typeof row.user_id !== "string" ||
+      !["owner", "co_owner", "admin", "moderator"].includes(row.admin_role) ||
+      typeof row.membership_approval !== "boolean" ||
+      typeof row.role_assignment !== "boolean" ||
+      typeof row.content_moderation !== "boolean" ||
+      typeof row.assigned_at !== "string" || !Number.isFinite(Date.parse(row.assigned_at))
+    )) {
+      handleUnavailable(res);
+      return;
+    }
+    const ids = [...new Set(rows.map((row) => row.user_id))];
+    const profiles = ids.length ? await supabase.get<{ id: string; username: string; display_name: string; avatar_url: string | null }>("profiles", {
+      select: "id,username,display_name,avatar_url",
+      filters: { id: inFilter(ids) },
+      limit: ids.length,
+    }) : [];
+    const byId = new Map(profiles.map((profile) => [profile.id, profile]));
+    const admins = rows.flatMap((row) => {
+      const profile = byId.get(row.user_id);
+      if (!profile?.username) return [];
+      return [{
+        username: profile.username,
+        displayName: profile.display_name?.trim() || profile.username,
+        avatarUrl: profile.avatar_url ?? undefined,
+        role: row.admin_role,
+        capabilities: {
+          membershipApproval: row.membership_approval,
+          roleAssignment: row.role_assignment,
+          contentModeration: row.content_moderation,
+        },
+        assignedAt: Date.parse(row.assigned_at),
+      }];
+    });
+    res.setHeader("Cache-Control", "no-store");
+    const viewer = rows.find((row) => row.user_id === req.mappedUserId);
+    res.json({
+      admins,
+      viewerRole: viewer?.admin_role ?? null,
+      viewerCapabilities: viewer ? {
+        membershipApproval: viewer.membership_approval,
+        roleAssignment: viewer.role_assignment,
+        contentModeration: viewer.content_moderation,
+      } : null,
+      source: "supabase",
+    });
+  } catch (error) {
+    if (databaseErrorCode(error) === "42501") {
+      res.status(403).json({ error: "Circle administration access required" });
+      return;
+    }
+    handleUnavailable(res);
+  }
+});
+
+router.post("/communities/:id/admins", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+  const id = IdSchema.safeParse(req.params.id);
+  const body = AdminAssignmentSchema.safeParse(req.body);
+  if (!id.success || !body.success) {
+    res.status(400).json({ error: "Invalid Circle admin assignment", details: body.success ? undefined : body.error.flatten() });
+    return;
+  }
+  const requestId = readIdempotencyKey(req, res);
+  if (!requestId) return;
+  try {
+    const target = await supabase.getOne<{ id: string; username: string }>("profiles", {
+      select: "id,username",
+      filters: { username: `eq.${body.data.memberUsername.toLowerCase()}` },
+    });
+    if (!target) {
+      res.status(404).json({ error: "Circle member not found" });
+      return;
+    }
+    const changed = await supabase.rpc<boolean>("set_community_admin_assignment_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_target_user_id: target.id,
+      p_admin_role: body.data.role,
+      p_revoke: false,
+      p_membership_approval: body.data.membershipApproval,
+      p_role_assignment: body.data.roleAssignment,
+      p_content_moderation: body.data.contentModeration,
+      p_request_id: requestId,
+    });
+    if (changed !== true) {
+      res.status(403).json({
+        error: body.data.role === "admin"
+          ? "Assignment denied: an active qualifying Top Poster badge and sufficient authority are required"
+          : "Your Circle admin role does not permit this assignment",
+      });
+      return;
+    }
+    res.status(201).json({ communityId: id.data, username: target.username, role: body.data.role, assigned: true, source: "supabase" });
+  } catch {
+    handleUnavailable(res);
+  }
+});
+
+router.delete("/communities/:id/admins/:username", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+  const id = IdSchema.safeParse(req.params.id);
+  const username = UsernameSchema.safeParse(req.params.username);
+  if (!id.success || !username.success) {
+    res.status(400).json({ error: "Invalid Circle admin revocation" });
+    return;
+  }
+  const requestId = readIdempotencyKey(req, res);
+  if (!requestId) return;
+  try {
+    const target = await supabase.getOne<{ id: string; username: string }>("profiles", {
+      select: "id,username",
+      filters: { username: `eq.${username.data.toLowerCase()}` },
+    });
+    if (!target) {
+      res.status(404).json({ error: "Circle member not found" });
+      return;
+    }
+    const changed = await supabase.rpc<boolean>("set_community_admin_assignment_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_target_user_id: target.id,
+      p_admin_role: null,
+      p_revoke: true,
+      p_membership_approval: false,
+      p_role_assignment: false,
+      p_content_moderation: false,
+      p_request_id: requestId,
+    });
+    if (changed !== true) {
+      res.status(403).json({ error: "Your Circle admin role does not permit this revocation" });
+      return;
+    }
+    res.json({ communityId: id.data, username: target.username, revoked: true, source: "supabase" });
+  } catch (error) {
+    if (databaseErrorCode(error) === "22023") {
+      res.status(400).json({ error: "An Owner cannot revoke their own protected assignment" });
+      return;
+    }
+    handleUnavailable(res);
+  }
+});
+
+router.post("/communities/:id/admin-owner/transfer", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+  const id = IdSchema.safeParse(req.params.id);
+  const body = z.object({ memberUsername: UsernameSchema }).strict().safeParse(req.body);
+  if (!id.success || !body.success) {
+    res.status(400).json({ error: "Invalid Owner transfer request" });
+    return;
+  }
+  const requestId = readIdempotencyKey(req, res);
+  if (!requestId) return;
+  try {
+    const target = await supabase.getOne<{ id: string; username: string }>("profiles", {
+      select: "id,username",
+      filters: { username: `eq.${body.data.memberUsername.toLowerCase()}` },
+    });
+    if (!target) {
+      res.status(404).json({ error: "Circle member not found" });
+      return;
+    }
+    const transferred = await supabase.rpc<boolean>("transfer_community_owner_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_target_user_id: target.id,
+      p_request_id: requestId,
+    });
+    if (transferred !== true) {
+      res.status(403).json({ error: "Only the active Owner can transfer ownership to an active Circle member" });
+      return;
+    }
+    res.json({ communityId: id.data, username: target.username, transferred: true, source: "supabase" });
   } catch {
     handleUnavailable(res);
   }

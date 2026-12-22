@@ -7,6 +7,7 @@ vi.mock("./routes/index", async () => {
   const router = Router(); router.get("/feed", (_req, res) => res.json({ posts: [] }));
   router.post("/feed/snapshots/candidates-v1", (_req, res) => res.json({ ok: true }));
   router.get("/search", (_req, res) => res.json({ results: [] }));
+  router.get("/discover/search-users", (_req, res) => res.json({ results: [] }));
   router.post("/posts", (_req, res) => res.json({ saved: true }));
   router.patch("/me/profile", (_req, res) => res.json({ saved: true }));
   router.post("/me/profile-image/:kind", (_req, res) => res.json({ uploaded: true }));
@@ -51,6 +52,18 @@ it("counts each search request once against the general read budget", async () =
   }
 });
 
+
+it("applies the stricter auth budget to public people search", async () => {
+  const statuses: number[] = [];
+  for (let index = 0; index < 21; index += 1) {
+    const response = await fetch(`${base}/api/discover/search-users?q=alice`, {
+      headers: { "x-forwarded-for": "203.0.113.20" },
+    });
+    statuses.push(response.status);
+  }
+  expect(statuses.slice(0, 20).every((status) => status === 200)).toBe(true);
+  expect(statuses[20]).toBe(429);
+});
 
 it("applies the stricter auth budget to post writes", async () => {
   const statuses: number[] = [];

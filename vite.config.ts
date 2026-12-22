@@ -35,6 +35,20 @@ if (Number.isNaN(port) || port <= 0) {
 
 const basePath = process.env.BASE_PATH || "/";
 
+/**
+ * Development/preview host allowlist.
+ *
+ * The default allowlist only covers localhost and IP addresses, which 403s the
+ * hosted preview URL. `allowedHosts: true` is NOT an option: it disables the
+ * Host check entirely and re-opens DNS-rebinding reads of source files.
+ * Instead we allow the platform's preview domain (only *.e2b.app subdomains,
+ * which the platform owns) plus any extra hosts supplied explicitly through
+ * ALLOWED_DEV_HOSTS, and nothing else.
+ */
+const allowedDevHosts = [".e2b.app", ...(process.env.ALLOWED_DEV_HOSTS ?? "").split(",")]
+  .map((host) => host.trim())
+  .filter(Boolean);
+
 export default defineConfig({
   base: basePath,
   plugins: [
@@ -58,7 +72,7 @@ export default defineConfig({
     // syntax. The Vite default target skips devices the product cares about.
     target: "es2020",
     chunkSizeWarningLimit: 900,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
         // PERF (Vite 8 / Rolldown): chunk grouping uses the native
         // `codeSplitting.groups` (renamed from `advancedChunks`, which the
@@ -68,9 +82,10 @@ export default defineConfig({
         // entered an earlier group before the vendor rule matched. Native
         // groups are evaluated in order and only on modules not already
         // claimed, so listing the React runtime FIRST makes the vendor chunk
-        // authoritative. The old `manualChunks` fallback was removed in the
-        // 2026-12-18 conflict cleanup: Rolldown ignored it outright and its
-        // presence only produced warnings implying two competing strategies.
+        // authoritative. Claiming React before Radix keeps ReactDOM out of a
+        // lazy vendor chunk. The old `manualChunks` fallback was removed in
+        // the 2026-12-18 conflict cleanup: Rolldown ignored it outright and
+        // its presence only produced warnings implying two competing strategies.
         codeSplitting: {
           groups: [
             {
@@ -100,7 +115,9 @@ export default defineConfig({
             {
               name: "radix-shell",
               test: (id: string) =>
-                /node_modules[\\/]@radix-ui[\\/](react-(tooltip|alert-dialog|dialog|dropdown-menu|label|toast))[\\/]/.test(id),
+                /node_modules[\\/]@radix-ui[\\/](react-(tooltip|alert-dialog|dialog|dropdown-menu|label|toast))[\\/]/.test(
+                  id,
+                ),
               priority: 40,
             },
             {
@@ -117,11 +134,10 @@ export default defineConfig({
     port,
     strictPort: true,
     host: "0.0.0.0",
-    // Sandbox/preview environments serve the dev server under a
-    // <port>-<sandbox>.e2b.app hostname; allow that suffix explicitly.
-    // Do NOT set allowedHosts:true — DNS rebinding can otherwise expose
-    // source files to arbitrary websites (see lib/vite-security-config.test.ts).
-    allowedHosts: [".e2b.app"],
+    // Keep hostname validation. Do not set allowedHosts:true — DNS rebinding
+    // can otherwise expose source files to arbitrary websites. See the
+    // allowlist above for the preview-domain exception.
+    allowedHosts: allowedDevHosts,
     hmr: process.env.DISABLE_HMR !== "true",
     watch: process.env.DISABLE_HMR === "true" ? null : {},
     fs: {

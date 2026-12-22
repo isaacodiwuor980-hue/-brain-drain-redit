@@ -104,6 +104,8 @@ export function CommentThread({
   const {
     comments,
     isLoadingComments,
+    isCommentsError,
+    refetchComments,
     hasMoreComments,
     isLoadingMoreComments,
     loadMoreComments,
@@ -489,9 +491,21 @@ export function CommentThread({
         </div>
       </form>
 
+      {isCommentsError && (
+        <div
+          role="alert"
+          className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm"
+        >
+          <span>Comments couldn’t be loaded. Check your connection and try again.</span>
+          <Button type="button" size="sm" variant="outline" onClick={() => void refetchComments()}>
+            Retry
+          </Button>
+        </div>
+      )}
+
       {/* Unified thread — roots sorted per sortMode, children keep their
           buildCommentTree order (pinned-first, newest). */}
-      {tree.length === 0 ? (
+      {tree.length === 0 && !isCommentsError ? (
         <p className="text-[13px] text-muted-foreground/60 text-center py-6 italic">
           No replies yet — start the thread.
         </p>
