@@ -863,8 +863,120 @@ function handleCircleLifecycleError(error: unknown, res: Response) {
     res.status(400).json({ error: "Invalid Circle member lifecycle request", code: "INVALID_MEMBER_ACTION" });
     return;
   }
+  if (code === "42501") {
+    res.status(403).json({ error: "Circle moderation access required", code: "MODERATION_FORBIDDEN" });
+    return;
+  }
   handleUnavailable(res);
 }
+
+router.get("/communities/:id/bans", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const id = IdSchema.safeParse(req.params.id);
+  if (!id.success) {
+    res.status(400).json({ error: "Invalid Circle ID" });
+    return;
+  }
+  try {
+    const rows = await supabase.rpc<Array<{
+      user_id: string; reason_code: string; created_at: string; expires_at: string | null; created_by: string;
+    }>>("list_community_member_bans_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+    });
+    if (!Array.isArray(rows) || rows.length > 200 || rows.some((row) =>
+      !row || typeof row.user_id !== "string" ||
+      !["spam", "harassment", "safety", "off_topic", "repeated_disruption", "other"].includes(row.reason_code) ||
+      typeof row.created_at !== "string" || !Number.isFinite(Date.parse(row.created_at)) ||
+      (row.expires_at !== null && (typeof row.expires_at !== "string" || !Number.isFinite(Date.parse(row.expires_at)))) ||
+      typeof row.created_by !== "string"
+    )) {
+      handleUnavailable(res);
+      return;
+    }
+    const profileIds = [...new Set(rows.flatMap((row) => [row.user_id, row.created_by]))];
+    const profiles = profileIds.length ? await supabase.get<{
+      id: string; username: string; display_name: string;
+    }>("profiles", {
+      select: "id,username,display_name",
+      filters: { id: inFilter(profileIds) },
+      limit: profileIds.length,
+    }) : [];
+    const byId = new Map(profiles.map((profile) => [profile.id, profile]));
+    const bans = rows.flatMap((row) => {
+      const profile = byId.get(row.user_id);
+      const actor = byId.get(row.created_by);
+      if (!profile?.username || !actor?.username) return [];
+      return [{
+        username: profile.username,
+        displayName: profile.display_name?.trim() || profile.username,
+        reasonCode: row.reason_code,
+        createdAt: Date.parse(row.created_at),
+        expiresAt: row.expires_at ? Date.parse(row.expires_at) : null,
+        createdByUsername: actor.username,
+      }];
+    });
+    res.json({ communityId: id.data, bans, source: "supabase" });
+  } catch (error) {
+    handleCircleLifecycleError(error, res);
+  }
+});
+
+router.get("/communities/:id/moderation/audit", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const id = IdSchema.safeParse(req.params.id);
+  if (!id.success) {
+    res.status(400).json({ error: "Invalid Circle ID" });
+    return;
+  }
+  try {
+    const rows = await supabase.rpc<Array<{
+      id: string; actor_id: string; target_user_id: string; action: string;
+      reason_code: string | null; metadata: Record<string, unknown>; created_at: string;
+    }>>("list_community_member_moderation_audit_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_limit: 50,
+    });
+    const allowedActions = ["membership_declined", "member_removed", "member_banned", "member_unbanned"];
+    if (!Array.isArray(rows) || rows.length > 50 || rows.some((row) =>
+      !row || typeof row.id !== "string" || typeof row.actor_id !== "string" ||
+      typeof row.target_user_id !== "string" || !allowedActions.includes(row.action) ||
+      (row.reason_code !== null && !["spam", "harassment", "safety", "off_topic", "repeated_disruption", "other"].includes(row.reason_code)) ||
+      !row.metadata || typeof row.metadata !== "object" || Array.isArray(row.metadata) ||
+      typeof row.created_at !== "string" || !Number.isFinite(Date.parse(row.created_at))
+    )) {
+      handleUnavailable(res);
+      return;
+    }
+    const profileIds = [...new Set(rows.flatMap((row) => [row.actor_id, row.target_user_id]))];
+    const profiles = profileIds.length ? await supabase.get<{
+      id: string; username: string; display_name: string;
+    }>("profiles", {
+      select: "id,username,display_name",
+      filters: { id: inFilter(profileIds) },
+      limit: profileIds.length,
+    }) : [];
+    const byId = new Map(profiles.map((profile) => [profile.id, profile]));
+    const events = rows.flatMap((row) => {
+      const actor = byId.get(row.actor_id);
+      const target = byId.get(row.target_user_id);
+      if (!actor?.username || !target?.username) return [];
+      return [{
+        id: row.id,
+        actorUsername: actor.username,
+        targetUsername: target.username,
+        action: row.action,
+        reasonCode: row.reason_code,
+        metadata: row.metadata,
+        createdAt: Date.parse(row.created_at),
+      }];
+    });
+    res.json({ communityId: id.data, events, source: "supabase" });
+  } catch (error) {
+    handleCircleLifecycleError(error, res);
+  }
+});
 
 router.post("/communities/:id/members/:username/decline", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
