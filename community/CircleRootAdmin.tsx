@@ -184,12 +184,9 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
   ]);
 
   useEffect(() => {
-    if (!open || !isShared || !env.features.sharedCircleInvitations || !canManageSettings || activeTab !== "settings") {
-      setCircleInvitations([]);
-      setInvitationDirectoryError(null);
-      return;
-    }
+    if (!open || !isShared || !env.features.sharedCircleInvitations || !canManageSettings || activeTab !== "settings") return;
     let active = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- loading state reflects the active invitation-list request.
     setIsLoadingInvitations(true);
     void fetchInvitations(communityId)
       .then((items) => {
