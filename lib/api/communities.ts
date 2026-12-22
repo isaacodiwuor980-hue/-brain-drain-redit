@@ -672,6 +672,7 @@ export interface SharedCircleEvent {
   updatedAt: string;
   rsvpCounts: { going: number; interested: number };
   viewerRsvp: "going" | "interested" | null;
+  viewerCanManage: boolean;
 }
 export interface SharedCircleEventInput {
   title: string;
@@ -697,7 +698,8 @@ function assertCircleEvent(raw: unknown): asserts raw is SharedCircleEvent {
       !isRecord(raw.rsvpCounts) ||
       typeof raw.rsvpCounts.going !== "number" ||
       typeof raw.rsvpCounts.interested !== "number" ||
-      !(raw.viewerRsvp === null || raw.viewerRsvp === "going" || raw.viewerRsvp === "interested")) {
+      !(raw.viewerRsvp === null || raw.viewerRsvp === "going" || raw.viewerRsvp === "interested") ||
+      typeof raw.viewerCanManage !== "boolean") {
     throw new Error("Invalid Circle event record.");
   }
 }
