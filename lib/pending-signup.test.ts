@@ -6,6 +6,8 @@ import {
   stashPendingSignup,
   type PendingSignup,
 } from "./pending-signup";
+import { audienceFor } from "./profile-patch";
+import { ProfilePatchSchema } from "../api-server/src/routes/me";
 
 /** Minimal in-memory Storage so the module runs under the node test env. */
 function installStorage() {
@@ -128,9 +130,88 @@ describe("buildSignupProfilePatch", () => {
       languages: ["English"],
       birthday: "2005-05-05",
       gender: "Male",
-      genderVisibility: "only_me",
+      // The audience is written to the one canonical key the editor reads.
+      visibility: { gender: "only_me" },
       phone: "+254101194573",
     });
+  });
+
+  it("writes the gender audience to visibility.gender, never the legacy duplicate key", () => {
+    // Regression: the wizard used to store `genderVisibility`, which neither
+    // the edit-profile accordion nor the profile page reads (they call
+    // audienceFor → personalDetails.visibility.gender). A sign-up choice of
+    // "Only me" therefore showed as "Public" on the very next screen.
+    const patch = buildSignupProfilePatch(
+      { displayName: "Isaac Aura", fields: draft.fields },
+      { location: "Nairobi", visibility: { location: "only_me" } },
+    );
+    const details = patch.personalDetails!;
+    expect(details.visibility).toEqual({ location: "only_me", gender: "only_me" });
+    expect(details).not.toHaveProperty("genderVisibility");
+    // Preserves an existing audience map instead of replacing it.
+    expect(Object.keys(details.visibility ?? {}).sort()).toEqual(["gender", "location"]);
+  });
+
+  it("leaves the audience untouched when the user's gender is skipped", () => {
+    const patch = buildSignupProfilePatch(
+      { displayName: "Isaac Aura", fields: { birthday: "2005-05-05" } },
+      { visibility: { location: "only_me" } },
+    );
+    expect(patch.personalDetails?.visibility).toEqual({ location: "only_me" });
+  });
+
+  it("fills only missing fields when retrying a deferred draft", () => {
+    // A stash that failed to apply stays on the device and is retried on the
+    // next sign-in. By then the user may have edited their profile, so the
+    // retry must never revert a newer value or a name they chose.
+    const patch = buildSignupProfilePatch(
+      { displayName: "Wizard Name", fields: draft.fields },
+      {
+        birthday: "1990-01-01",
+        gender: "Female",
+        phone: "+254700000000",
+        visibility: { gender: "public", location: "only_me" },
+      },
+      { fillMissingOnly: true, existingDisplayName: "Edited Name" },
+    );
+    expect(patch.displayName).toBe("Edited Name");
+    expect(patch.personalDetails).toEqual({
+      birthday: "1990-01-01",
+      gender: "Female",
+      phone: "+254700000000",
+      visibility: { gender: "public", location: "only_me" },
+    });
+  });
+
+  it("still fills empty fields on a deferred retry", () => {
+    const patch = buildSignupProfilePatch(
+      { displayName: "Wizard Name", fields: draft.fields },
+      { visibility: { location: "only_me" } },
+      { fillMissingOnly: true },
+    );
+    expect(patch.personalDetails?.birthday).toBe("2005-05-05");
+    expect(patch.personalDetails?.gender).toBe("Male");
+    expect(patch.personalDetails?.phone).toBe("+254101194573");
+    expect(patch.personalDetails?.visibility).toEqual({ location: "only_me", gender: "only_me" });
+  });
+
+  it("a wizard Only-me choice is what the editor and profile page read back", () => {
+    // End-to-end of the original defect: the draft stored its audience under a
+    // key the reader never looked at, so "Only me" rendered as "Public" on the
+    // very next screen. This drives the same path the app does.
+    const patch = buildSignupProfilePatch({ displayName: "Isaac Aura", fields: draft.fields });
+    const profile = {
+      id: "u1",
+      username: "isaac",
+      displayName: "Isaac Aura",
+      bio: "",
+      followerCount: 0,
+      followingCount: 0,
+      personalDetails: patch.personalDetails,
+    };
+    expect(audienceFor(profile, "gender")).toBe("only_me");
+    // And the patch is valid against the strict API schema.
+    expect(ProfilePatchSchema.safeParse(patch).success).toBe(true);
   });
 
   it("omits optional fields the user skipped", () => {

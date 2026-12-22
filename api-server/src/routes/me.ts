@@ -37,6 +37,12 @@ const interestList = z.array(z.string().trim().min(1).max(40)).max(30).optional(
 /** Audience vocabulary MindSpool can actually enforce. */
 const audience = z.enum(["public", "only_me"]).optional();
 
+/** Profile links are rendered into href attributes; reject executable URL schemes. */
+const profileLink = z.string().trim().max(2000).refine(
+  (value) => /^https?:\/\/[^\s]+$/i.test(value),
+  "Profile links must use HTTP or HTTPS",
+);
+
 /** Exported so tests can pin the exact contract `buildProfilePatch` must mirror. */
 export const ProfilePatchSchema = z.object({
   username: z.string().trim().min(3).max(32).regex(/^[A-Za-z0-9_]+$/).optional(),
@@ -58,8 +64,8 @@ export const ProfilePatchSchema = z.object({
     // no SMS verification channel in this product yet.
     phone: z.string().trim().min(7).max(32).optional(),
     languages: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
-    websiteLinks: z.array(z.string().url().max(2000)).max(10).optional(),
-    socialLinks: z.array(z.string().url().max(2000)).max(20).optional(),
+    websiteLinks: z.array(profileLink).max(10).optional(),
+    socialLinks: z.array(profileLink).max(20).optional(),
     // Edit-profile sections added in Phase 3. All live in the existing
     // personal_details jsonb — no DDL, no migration.
     hobbies: z.array(z.string().trim().min(1).max(40)).max(20).optional(),

@@ -78,6 +78,17 @@ describe("PATCH /api/me/profile schema", () => {
     }
   });
 
+
+  it("accepts only HTTP(S) profile links", () => {
+    for (const value of ["https://example.com", "http://example.com/path"]) {
+      expect(ProfilePatchSchema.safeParse({ personalDetails: { socialLinks: [value] } }).success).toBe(true);
+    }
+    for (const value of ["javascript:alert(1)", "data:text/html,hello", "ftp://example.com"]) {
+      expect(ProfilePatchSchema.safeParse({ personalDetails: { socialLinks: [value] } }).success).toBe(false);
+      expect(ProfilePatchSchema.safeParse({ personalDetails: { websiteLinks: [value] } }).success).toBe(false);
+    }
+  });
+
   it("requires at least one field", () => {
     expect(ProfilePatchSchema.safeParse({}).success).toBe(false);
   });

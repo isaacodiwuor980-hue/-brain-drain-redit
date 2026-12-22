@@ -188,12 +188,25 @@ export function SettingsPage() {
   }, [profile, user?.displayName, privacySettingsId]);
 
   const handleRefreshData = async () => {
+    const ownerId = user?.uid ?? user?.id;
+    if (!ownerId) {
+      toast({
+        title: "Sign in first",
+        description: "Account-scoped refresh requires an active account.",
+        variant: "destructive",
+      });
+      setIsRefreshOpen(false);
+      return;
+    }
     setIsRefreshing(true);
     try {
-      await refreshLocalData();
+      const removed = await refreshLocalData(ownerId);
+      const count = Object.values(removed).reduce((sum, value) => sum + value, 0);
       toast({
-        title: "Data refreshed",
-        description: "Local content has been reset. Reloading…",
+        title: "Account data refreshed",
+        description: count
+          ? `${count} locally owned records were cleared. Other accounts, unowned records and shared settings were preserved. Reloading…`
+          : "No locally owned records were found. Other accounts and shared settings were preserved. Reloading…",
       });
       // Reload after a brief beat so the toast is visible and seeding re-runs.
       window.setTimeout(() => window.location.reload(), 600);
@@ -808,7 +821,7 @@ export function SettingsPage() {
           if (!isRefreshing) setIsRefreshOpen(open);
         }}
         title="Refresh local data"
-        description="This clears locally stored brains, posts, missions, messages and other content, then reloads the app with fresh starter data. Your profile, appearance and privacy settings are kept. This cannot be undone."
+        description="This clears only local records explicitly owned by the active account. Other accounts, unowned legacy records, shared settings and cloud data are preserved. This cannot be undone."
         confirmLabel="Refresh data & reload"
         busy={isRefreshing}
         onConfirm={handleRefreshData}

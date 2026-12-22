@@ -141,7 +141,7 @@ router.get("/v1/habits/search", requireSharedHabits, optionalAuth, async (req, r
   try {
     const rows = await supabase.get<HabitRow>("habits", {
       select: "id,new_routine,anchor_habit,timing,reward,topic,target_streak,author_name,status,created_at",
-      filters: { status: "eq.published", new_routine: "fts." + query },
+      filters: { status: "eq.published", new_routine: "plfts." + query },
       order: { column: "published_at", ascending: false },
       limit,
     });

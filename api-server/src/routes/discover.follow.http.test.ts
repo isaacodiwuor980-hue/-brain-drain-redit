@@ -4,6 +4,7 @@ import type { Server } from "node:http";
 
 const state = vi.hoisted(() => ({
   followingEnabled: true,
+  configured: true,
   featureEnabled: true,
   mappedUser: "00000000-0000-4000-8000-000000000001",
   rpc: vi.fn(),
@@ -25,7 +26,7 @@ vi.mock("../lib/config", () => ({
 }));
 
 vi.mock("../lib/supabase", () => ({
-  supabase: { isConfigured: () => true, rpc: state.rpc, get: state.get },
+  supabase: { isConfigured: () => state.configured, rpc: state.rpc, get: state.get },
   SupabaseError: class SupabaseError extends Error {
     constructor(message: string, public status: number, public body?: unknown) {
       super(message);
@@ -91,6 +92,7 @@ afterAll(async () => {
 beforeEach(() => {
   vi.clearAllMocks();
   state.followingEnabled = true;
+  state.configured = true;
   state.featureEnabled = true;
   state.mappedUser = mappedUser;
   state.rpc.mockResolvedValue({ followerId: mappedUser, followingId: targetUser, isFollowing: true });
@@ -116,6 +118,19 @@ async function request(headers: Record<string,string>, body: unknown) {
 }
 
 describe("UUID-native follow API", () => {
+  it("escapes people-search wildcards and returns an explicit unavailable response", async () => {
+    const response = await fetch(`${baseUrl}/api/discover/search-users?q=ab_%*`);
+    expect(response.status).toBe(200);
+    expect(state.get).toHaveBeenCalledWith("profiles", expect.objectContaining({
+      filters: { username: "ilike.*ab\\_\\%\\**", is_discoverable: "eq.true" },
+    }));
+
+    state.configured = false;
+    const unavailable = await fetch(`${baseUrl}/api/discover/search-users?q=alice`);
+    expect(unavailable.status).toBe(503);
+    expect(await unavailable.json()).toMatchObject({ code: "PEOPLE_SEARCH_UNAVAILABLE" });
+  });
+
   it("requires both the deployment and database feature gates", async () => {
     state.followingEnabled = false;
     expect((await request({ "x-firebase-subject": "alice" }, { userId: targetUser })).status).toBe(404);
