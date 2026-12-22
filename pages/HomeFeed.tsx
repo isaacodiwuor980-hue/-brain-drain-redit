@@ -32,6 +32,11 @@ import {
   dismissColdStartBanner,
 } from "@/lib/cold-start-content";
 import { resolveHomeFeedEmptyState, type HomeFeedMode } from "@/lib/home-feed-state";
+import {
+  HIDDEN_POSTS_CHANGED_EVENT,
+  HIDDEN_POSTS_STORAGE_KEY,
+  readHiddenPostIds,
+} from "@/lib/local-post-prefs";
 
 // PERF: StoriesBar imports framer-motion (~125 KB / ~40 KB gzip). Lazy-load
 // it so framer-motion stays off the critical path — it loads after first
@@ -222,21 +227,36 @@ export function HomeFeed() {
   }, [addPost]);
 
   // This is ordering only, not a proof of visibility or topic authorization.
+  const [hiddenPostsRevision, setHiddenPostsRevision] = useState(0);
+  useEffect(() => {
+    const refreshHiddenPosts = () => setHiddenPostsRevision((n) => n + 1);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === HIDDEN_POSTS_STORAGE_KEY) refreshHiddenPosts();
+    };
+    window.addEventListener(HIDDEN_POSTS_CHANGED_EVENT, refreshHiddenPosts);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(HIDDEN_POSTS_CHANGED_EVENT, refreshHiddenPosts);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
+
+  // Re-read local hidden ids whenever a hide/report writes storage (or another
+  // tab does), so the feed drops a post immediately instead of on next mount.
+  const hiddenIds = useMemo(() => {
+    void hiddenPostsRevision;
+    return readHiddenPostIds();
+  }, [hiddenPostsRevision]);
   const displayedPosts = useMemo(() => {
     const searchParams = new URLSearchParams(
       typeof location === "string" && location.includes("?") ? location.split("?")[1] ?? "" : ""
     );
     const postId = searchParams.get("postId");
-    let hiddenIds: string[] = [];
-    try {
-      const raw = localStorage.getItem("brainDrain_hiddenPosts");
-      if (raw) hiddenIds = JSON.parse(raw) as string[];
-    } catch { /* ignore */ }
-    const visiblePosts = hiddenIds.length > 0 ? posts.filter(p => !hiddenIds.includes(p.id)) : posts;
+    const visiblePosts = hiddenIds.size > 0 ? posts.filter(p => !hiddenIds.has(p.id)) : posts;
     return serverRanking === "tsrg_live_v1"
       ? selectRankedHomePosts(visiblePosts, null, postId, displayLimit)
       : selectChronologicalHomePosts(visiblePosts, null, postId, displayLimit);
-  }, [posts, displayLimit, location, serverRanking]);
+  }, [posts, displayLimit, location, serverRanking, hiddenIds]);
   const homeFeedEmptyState = resolveHomeFeedEmptyState({
     mode: activeFeed,
     postCount: displayedPosts.length,
