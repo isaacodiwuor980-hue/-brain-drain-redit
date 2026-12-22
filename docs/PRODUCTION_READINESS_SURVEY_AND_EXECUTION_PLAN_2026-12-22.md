@@ -20,7 +20,7 @@
 ### 2.1 Repository and CI
 
 - GitHub default branch is `main`; branch protection is currently off.
-- The Arena line is integrated into `main` (merge commit `5e4ae82`, 22 December 2026; verified by post-merge `main` CI run 51080859123 with all seven jobs green). No production deployment has occurred.
+- The Arena line is integrated into `main` via PR #145 (`67faee0`), PR #148 (`5e4ae82`), PR #149 (`62a8120`), PR #150 (`a93cb74`) and PR #151 (`5d59d25`), 22 December 2026. Each head passed exact-head pull-request CI and a post-merge `main` run with all seven jobs green (latest: run 51109679809 at `5d59d25`). No production deployment has occurred.
 - Circle governance idempotency and the 24-index proposal from PR #141 have been ported into Arena.
 - People discovery entry points and the local-only post lifecycle changes from PR #143 have been ported into Arena. PR #140's remaining hardening — safe local-storage parsing for hidden/reported post ids (`lib/local-post-prefs.ts`), `.assetsignore` widening plus `CSP_FRAME_ANCESTORS` validation in `scripts/prepare-cloudflare-assets.mjs`, and their tests — is now on `main` as well (port landed on the integration branch after #149).
 - The hardcoded synthetic PostCard identity was replaced with the authenticated profile ID. Publication now requires a matching server post ID before the local-only marker is cleared; the latest local record is preserved during that update.
@@ -78,7 +78,7 @@ This is not a common replayable chain. Do not use `supabase db push`, bulk migra
 - [x] Port Circle governance idempotency tests and the foreign-key index proposal.
 - [x] Add Story media cleanup regex regression coverage.
 - [x] Bind PostCard sharing identity to the authenticated profile.
-- [x] Run full CI on the latest exact Arena head, including Docker through a PR validation event: exact-head PR validation run 51076355238 passed all seven jobs, and post-merge `main` run 51080859123 passed all seven.
+- [x] Run full CI on the latest exact Arena head, including Docker through a PR validation event: passed repeatedly with all seven jobs — e.g. PR validation runs 51076355238, 51088926188, 51094942873, and post-merge `main` runs 51080859123, 51085188869, 51091278959, 51109679809.
 
 **Acceptance:** exact latest SHA has lint, typecheck, all tests, audit, build, all PostgreSQL concurrency jobs, browser E2E and Docker smoke green.
 
