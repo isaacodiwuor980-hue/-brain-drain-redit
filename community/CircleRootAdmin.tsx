@@ -813,7 +813,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                                 </div>
                                 <div className="space-y-1">
                                   <Label htmlFor="circle-invite-uses">Maximum uses</Label>
-                                  <Input id="circle-invite-uses" type="number" min="1" max="50" value={invitationMaxUses} onChange={(event) => setInvitationMaxUses(event.target.value)} />
+                                  <Input id="circle-invite-uses" type="number" min="1" max="50" value={invitationTargetUsername.trim() ? "1" : invitationMaxUses} disabled={Boolean(invitationTargetUsername.trim())} onChange={(event) => setInvitationMaxUses(event.target.value)} />
                                 </div>
                                 <div className="space-y-1">
                                   <Label htmlFor="circle-invite-expiry">Expires in days</Label>
@@ -828,7 +828,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                                   void createInvitation({
                                     communityId,
                                     targetUsername: invitationTargetUsername.trim() || null,
-                                    maxUses: Number(invitationMaxUses),
+                                    maxUses: invitationTargetUsername.trim() ? 1 : Number(invitationMaxUses),
                                     expiresInDays: Number(invitationExpiresInDays),
                                     requestId: crypto.randomUUID(),
                                   }).then((created) => {
