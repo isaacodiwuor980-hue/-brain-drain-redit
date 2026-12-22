@@ -23,7 +23,10 @@ BEGIN
 END
 $$;
 
-DO $$
+ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin
+  REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+
+DO $
 DECLARE
   target_schema text;
 BEGIN
@@ -56,10 +59,10 @@ BEGIN
     FROM pg_default_acl d
     JOIN pg_namespace n ON n.oid = d.defaclnamespace
     CROSS JOIN LATERAL aclexplode(d.defaclacl) x
-    JOIN pg_roles grantee ON grantee.oid = x.grantee
-   WHERE n.nspname IN ('public', 'graphql_public', 'graphql')
-     AND d.defaclrole = (SELECT oid FROM pg_roles WHERE rolname = 'supabase_admin')
-     AND grantee.rolname IN ('anon', 'authenticated')
+    LEFT JOIN pg_roles grantee ON grantee.oid = x.grantee
+   WHERE d.defaclrole = (SELECT oid FROM pg_roles WHERE rolname = 'supabase_admin')
+     AND ((n.nspname IN ('public', 'graphql_public', 'graphql') AND grantee.rolname IN ('anon', 'authenticated'))
+       OR (d.defaclobjtype = 'f' AND x.grantee = 0 AND x.privilege_type = 'EXECUTE'))
      AND d.defaclobjtype IN ('r', 'S', 'f');
 
   IF leaked <> 0 THEN
