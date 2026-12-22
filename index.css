@@ -607,3 +607,15 @@ div[role="button"]:focus-visible {
   --muted-foreground: 240 6% 78%;
   --foreground: 0 0% 100%;
 }
+
+/* Route-transition top loader (was an inline <style> in ui/connection-loader.tsx,
+   which violated the report-only nonce style policy). */
+@keyframes bd-loader {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(400%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  @keyframes bd-loader {
+    0%, 100% { transform: translateX(0); opacity: 0.6; }
+  }
+}

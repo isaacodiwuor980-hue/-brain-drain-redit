@@ -497,6 +497,14 @@ export function PostCard({
                 <span className="text-muted-foreground text-[13px] sm:text-[14px] whitespace-nowrap hover:underline cursor-pointer">
                   {formatDistanceToNow(post.createdAt, { addSuffix: true })}
                 </span>
+                {post.localOnly && (
+                  <Badge
+                    variant="outline"
+                    className="shrink-0 text-[10px] h-5 px-1.5 rounded-full border-border/60 text-muted-foreground"
+                  >
+                    Device only
+                  </Badge>
+                )}
               </div>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>

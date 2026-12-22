@@ -396,6 +396,10 @@ export function ProfilePage() {
           <div className="flex flex-wrap gap-2 pt-1 items-center">
             {isCurrentUser ? (
               <>
+                {/* Status has no server storage yet, so the preview-only editor
+                    is offered only to a signed-in account; a guest has nothing
+                    that could ever be stored for it. */}
+                {!isGuestUser(user) && (
                 <Dialog>
                   <DialogTrigger asChild>
                     <Button
@@ -485,6 +489,7 @@ export function ProfilePage() {
                     </div>
                   </DialogContent>
                 </Dialog>
+                )}
                 <Link href="/settings">
                   <Button
                     variant="outline"
@@ -998,12 +1003,10 @@ export function ProfilePage() {
         <TabsContent value="mentions" className="p-0 m-0">
           <div className="p-12 text-center text-muted-foreground border-b" role="status">
             <AtSign className="w-12 h-12 mx-auto mb-4 opacity-50 text-primary" />
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1">
-              Mentions unavailable
-            </p>
-            <h3 className="text-lg font-medium text-foreground mb-2">Mentions are not delivered</h3>
+            <h3 className="text-lg font-medium text-foreground mb-2">Mentions unavailable</h3>
             <p className="max-w-xl mx-auto">
-              Mentions would need a server-side mention index and cross-account delivery. Neither
+              Mentions are not delivered. Mentions would need a server-side mention index and
+              cross-account delivery. Neither
               exists in this build, so this panel shows no names, timestamps or quoted posts rather
               than samples that never happened.
             </p>
@@ -1082,14 +1085,9 @@ export function ProfilePage() {
               button that only raised a toast. */}
           <div className="p-12 text-center text-muted-foreground border-b" role="status">
             <Star className="w-12 h-12 mx-auto mb-4 opacity-50 text-primary" />
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1">
-              Saved items unavailable
-            </p>
-            <h3 className="text-lg font-medium text-foreground mb-2">
-              Favourites are not a separate list
-            </h3>
+            <h3 className="text-lg font-medium text-foreground mb-2">Saved items unavailable</h3>
             <p className="max-w-xl mx-auto mb-4">
-              This product has one save model: posts you save are stored on this device and listed
+              Favourites are not a separate list. This product has one save model: posts you save are stored on this device and listed
               under Saved. Nothing here is starred, counted or ranked on the server.
             </p>
             <Link href="/saved">

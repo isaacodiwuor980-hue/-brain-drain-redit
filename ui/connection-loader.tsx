@@ -28,17 +28,6 @@ export function ConnectionLoader() {
         className="h-full w-1/3 bg-primary shadow-[0_0_10px_hsl(var(--primary))]"
         style={{ animation: "bd-loader 0.9s ease-out forwards" }}
       />
-      <style>{`
-        @keyframes bd-loader {
-          0% { transform: translateX(-100%); }
-          100% { transform: translateX(400%); }
-        }
-        @media (prefers-reduced-motion: reduce) {
-          @keyframes bd-loader {
-            0%, 100% { transform: translateX(0); opacity: 0.6; }
-          }
-        }
-      `}</style>
     </div>
   );
 }
