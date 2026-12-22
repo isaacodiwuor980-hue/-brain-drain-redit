@@ -26,6 +26,9 @@ interface FixedWindowCounterState {
   resetAtMs: number;
 }
 
+/** Bound maintenance writes so a hot counter cannot trigger an unbounded table sweep. */
+export const MAX_EXPIRED_COUNTERS_PER_REQUEST = 64;
+
 /** Pure fixed-window transition, shared by the Durable Object and unit tests. */
 export function nextFixedWindowCounter(
   current: FixedWindowCounterState | null,
@@ -107,8 +110,15 @@ export class RateLimitCounter {
     const nowMs = Date.now();
     const next = this.ctx.storage.transactionSync(() => {
       this.ctx.storage.sql.exec(
-        "DELETE FROM rate_limit_counters WHERE reset_at_ms <= ?",
+        `DELETE FROM rate_limit_counters
+         WHERE rowid IN (
+           SELECT rowid FROM rate_limit_counters
+           WHERE reset_at_ms <= ?
+           ORDER BY reset_at_ms ASC
+           LIMIT ?
+         )`,
         nowMs,
+        MAX_EXPIRED_COUNTERS_PER_REQUEST,
       );
 
       const existing = this.ctx.storage.sql
