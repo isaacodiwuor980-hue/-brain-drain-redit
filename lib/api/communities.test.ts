@@ -135,8 +135,7 @@ describe("shared Communities API client", () => {
 
   it("uses idempotent member actions and retains the ban expiry across ambiguous retries", async () => {
     mock.post.mockResolvedValueOnce({ declined: true })
-      .mockRejectedValueOnce(new Error("connection reset"))
-      .mockResolvedValueOnce({ banned: true, expiresAt: expect.any(String) });
+      .mockRejectedValueOnce(new Error("connection reset"));
     mock.request.mockResolvedValueOnce({ removed: true })
       .mockResolvedValueOnce({ unbanned: true });
 
