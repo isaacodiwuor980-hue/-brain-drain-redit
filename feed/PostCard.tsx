@@ -108,8 +108,10 @@ export function PostCard({
   const weightedVote = useWeightedPostVote(post.id);
   const votesEnabled = weightedVote.isAvailable && !weightedVote.isFetching && !offline;
   const [, setLocation] = useLocation();
-  const currentUserId = "me";
   const { profile } = useProfile();
+  // Never synthesize an identity for a share/repost mutation. Wait for the
+  // authenticated profile ID and let the handler fail closed while loading.
+  const currentUserId = profile?.id ?? null;
   const { boards, createBoard, addPin } = useBoards(profile?.id ?? undefined);
   const { isSaved, toggleSaved } = useSavedPosts(profile?.id, profile?.bookmarkedPostIds);
   const { addPost } = useSocial();
