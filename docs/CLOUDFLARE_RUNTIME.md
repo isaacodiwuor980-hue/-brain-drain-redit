@@ -93,3 +93,32 @@ Official references:
 - https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/
 - https://developers.cloudflare.com/workers/platform/pricing/
 - https://developers.cloudflare.com/durable-objects/platform/limits/
+
+
+## MindSpool-specific Free-plan capacity model (verified 22 December 2026)
+
+The current official Cloudflare limits are stricter than the headline Worker request allowance:
+
+| Resource | Workers Free allowance |
+|---|---:|
+| Worker inbound requests | 100,000/day |
+| Worker CPU | 10 ms/invocation |
+| Worker memory | 128 MB |
+| External subrequests | 50/invocation |
+| Durable Object requests | 100,000/day |
+| Durable Object duration | 13,000 GB-s/day |
+| SQLite Durable Object storage | 5 GB/account total; 1 GB/object |
+| SQLite rows read | 5 million/day |
+| SQLite rows written | 100,000/day |
+| Durable Object storage backend | SQLite only |
+
+Static Asset requests that bypass the Worker are free and unlimited. Requests matching `assets.run_worker_first` invoke the Worker and consume its request/CPU budget.
+
+### Rate-limit accounting in the current code
+
+- Each call to `createWorkerRateLimitStore.consume()` performs one Durable Object request, one SQLite lookup and one SQLite upsert.
+- `api-server/src/app.ts` applies both the auth-tier limiter to `/api/communities` and the global read-tier limiter to all `/api` requests. Circle API calls therefore consume at least two Durable Object requests and two row writes apiece.
+- The nominal free quota therefore gives a theoretical ceiling of about 50,000 Circle API requests/day before other API traffic, account-wide Worker usage, expired-row cleanup writes or other Workers consume quota.
+- `worker/rate-limit-counter.ts` currently deletes all expired rows on every counter request. This unbounded cleanup can consume extra SQLite row writes and must be changed to bounded maintenance before production.
+
+A passing local Wrangler smoke test is not proof of Free-plan capacity. Production acceptance requires representative concurrency measurements for CPU time, DO request count, SQLite row reads/writes, object/account storage, subrequests and fail-closed behavior. No paid plan is authorized under the zero-budget constraint.
