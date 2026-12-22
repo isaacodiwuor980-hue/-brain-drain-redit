@@ -25,6 +25,7 @@ import { PostCard } from "@/components/feed/PostCard";
 import { CircleMemberList } from "@/components/community/CircleMemberList";
 import { CircleOverflowMenu } from "@/components/community/CircleOverflowMenu";
 import { CircleRootAdmin } from "@/components/community/CircleRootAdmin";
+import { CircleEventsPanel } from "@/components/community/CircleEventsPanel";
 import { MembershipButton } from "@/components/community/MembershipButton";
 import type { SharedCircleMember, SharedCircleInvitationPreview } from "@/lib/api/communities";
 import { privacyExplanation, rolePresentation } from "@/lib/circle-admin";
@@ -48,8 +49,8 @@ import type { Post } from "@/lib/types";
  *
  * Reference group grammar, MindSpool identity: cover banner, overlapping avatar,
  * name, privacy · member count · your role, an action row, then the tab strip
- * (Discussion, People, About, Files). Only the tabs this build can fill with real
- * data are interactive; Files exists to say what is missing.
+ * (Discussion, Events, People, About, Files). Events use a gated shared backend;
+ * Files remains visible to explain the remaining storage/access-control gap.
  */
 
 const moodEmojis = [
@@ -785,6 +786,10 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
                 </p>
               </div>
             </div>
+          )}
+
+          {activeTab === "events" && community && (
+            <CircleEventsPanel communityId={community.id} sharedCircle={isShared} />
           )}
 
           {activeTab === "people" && (
