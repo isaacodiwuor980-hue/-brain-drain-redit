@@ -261,3 +261,23 @@ A new read-only survey was run against the currently connected projects. Both no
 7. Re-run Supabase advisors after verified remediation; classify residual unused-index notices rather than deleting indexes blindly.
 
 This addendum supersedes older assumptions that the primary project was paused. It does not supersede the requirement for a primary-derived restore or authorize production changes.
+
+
+## 9. Migration-ledger and Supabase branch recheck (2026-12-22)
+
+A fresh live read-only query confirms the migration ledgers remain:
+
+- Primary `reemwkxwtchqsjjmtjuh`: **37** recorded migrations; latest recorded version `20261215143459`.
+- Staging `gscuwaoyipuujkbvdefr`: **83** recorded migrations; latest recorded version `20261215135240`.
+
+The primary project's Supabase development-branch listing still reports its default `main` branch as **`MIGRATIONS_FAILED`**, even though the parent project reports `ACTIVE_HEALTHY`. This is a distinct status and cannot be ignored. Do not reset, rebase, merge, or delete this branch until its failure details and recovery path are inspected. Project health is not evidence that the branch migration chain is sound.
+
+### Consequences
+
+- The 22 December repository proposals and migrations are not present in either connected migration ledger.
+- The connected primary is not at the current repository migration head.
+- Staging's higher migration count is not proof that it is the canonical schema; its ledger contains a different migration history and additional schema objects.
+- The next safe database task is to export/inspect the branch failure details, compare every active migration version/name/hash against both ledgers, and rehearse the canonical upgrade from a primary-derived isolated restore. Do not use `db push` or `apply_migration` to try to repair the mismatch.
+- The full backup must include Auth and Storage, not only PostgreSQL, before any connected migration or branch recovery.
+
+This status is a release blocker. It remains unresolved and no database branch operation was performed.
