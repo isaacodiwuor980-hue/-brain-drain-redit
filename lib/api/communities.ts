@@ -213,6 +213,97 @@ export async function updateSharedCommunityCharter(
   }
 }
 
+
+export type CircleModerationReason =
+  | "spam" | "harassment" | "safety" | "off_topic" | "repeated_disruption" | "other";
+export type CircleBanDurationDays = 1 | 7 | 30 | 90 | 365 | null;
+
+const pendingBanExpiries = new Map<string, string | null>();
+
+export async function declineSharedCommunityMember(
+  communityId: string,
+  memberUsername: string,
+  token: string,
+): Promise<void> {
+  const operation = `decline-member:${communityId}:${memberUsername.toLowerCase()}`;
+  const requestId = governanceRequestId(operation);
+  const response = await api.post<unknown>(
+    `/api/communities/${encodeURIComponent(communityId)}/members/${encodeURIComponent(memberUsername)}/decline`,
+    {},
+    { headers: idempotentAuth(token, requestId) },
+  );
+  if (!isRecord(response) || response.declined !== true) {
+    throw new Error("Circle membership decline was not confirmed.");
+  }
+  completeGovernanceRequest(operation);
+}
+
+export async function removeSharedCommunityMember(
+  communityId: string,
+  memberUsername: string,
+  reasonCode: CircleModerationReason,
+  token: string,
+): Promise<void> {
+  const operation = `remove-member:${communityId}:${memberUsername.toLowerCase()}:${reasonCode}`;
+  const requestId = governanceRequestId(operation);
+  const response = await api.request<unknown>(
+    `/api/communities/${encodeURIComponent(communityId)}/members/${encodeURIComponent(memberUsername)}`,
+    { method: "DELETE", json: { reasonCode }, headers: idempotentAuth(token, requestId) },
+  );
+  if (!isRecord(response) || response.removed !== true) {
+    throw new Error("Circle member removal was not confirmed.");
+  }
+  completeGovernanceRequest(operation);
+}
+
+export async function banSharedCommunityMember(
+  communityId: string,
+  memberUsername: string,
+  reasonCode: CircleModerationReason,
+  durationDays: CircleBanDurationDays,
+  token: string,
+): Promise<void> {
+  const operation = `ban-member:${communityId}:${memberUsername.toLowerCase()}:${reasonCode}:${durationDays ?? "permanent"}`;
+  const requestId = governanceRequestId(operation);
+  if (!pendingBanExpiries.has(operation)) {
+    pendingBanExpiries.set(
+      operation,
+      durationDays === null
+        ? null
+        : new Date(Date.now() + durationDays * 24 * 60 * 60 * 1000).toISOString(),
+    );
+  }
+  const expiresAt = pendingBanExpiries.get(operation) ?? null;
+  const response = await api.post<unknown>(
+    `/api/communities/${encodeURIComponent(communityId)}/members/${encodeURIComponent(memberUsername)}/ban`,
+    { reasonCode, durationDays },
+    { headers: idempotentAuth(token, requestId) },
+  );
+  if (!isRecord(response) || response.banned !== true ||
+      (expiresAt === null ? response.expiresAt !== null : response.expiresAt !== expiresAt)) {
+    throw new Error("Circle member ban was not confirmed.");
+  }
+  completeGovernanceRequest(operation);
+  pendingBanExpiries.delete(operation);
+}
+
+export async function unbanSharedCommunityMember(
+  communityId: string,
+  memberUsername: string,
+  token: string,
+): Promise<void> {
+  const operation = `unban-member:${communityId}:${memberUsername.toLowerCase()}`;
+  const requestId = governanceRequestId(operation);
+  const response = await api.request<unknown>(
+    `/api/communities/${encodeURIComponent(communityId)}/bans/${encodeURIComponent(memberUsername)}`,
+    { method: "DELETE", headers: idempotentAuth(token, requestId) },
+  );
+  if (!isRecord(response) || response.unbanned !== true) {
+    throw new Error("Circle member unban was not confirmed.");
+  }
+  completeGovernanceRequest(operation);
+}
+
 export type SharedCircleAdminRole = "owner" | "co_owner" | "admin" | "moderator";
 export interface SharedCircleAdminCapabilities {
   membershipApproval: boolean;
