@@ -76,14 +76,18 @@ This is a repository-side runtime adapter and build validation, not a completed 
 
 ## Free-plan capacity gates (verified 22 December 2026)
 
-Cloudflare's official Workers documentation currently lists the following Workers Free limits:
+Cloudflare's official documentation was rechecked on 22 December 2026. The relevant Workers Free limits are:
 
-- 100,000 Worker requests per day across the account.
+- 100,000 dynamic Worker requests per day across the account; static asset requests are free and unlimited.
 - 10 ms CPU time per Worker invocation and 128 MB memory.
 - 50 subrequests per Worker invocation.
 - 64 Worker environment variables, each with a 5 KB size limit.
 - 20,000 static asset files per Worker version and 25 MiB maximum per asset file.
-- SQLite-backed Durable Objects are available on Workers Free; the documented allowance is 100,000 Durable Object requests per day, 13,000 GB-s duration per day, and 1 GB storage per object.
+- SQLite-backed Durable Objects are available on Workers Free. The documented allowance is 100,000 Durable Object requests per day, 13,000 GB-s duration per day, and 5 GB total SQLite-backed Durable Object storage per account. The current general limit is 100 Durable Object classes per Free account; this application uses one class with 256 named shards.
+
+**Critical capacity caveat:** the Free Worker CPU limit is 10 ms per HTTP invocation. Cloudflare notes that heavier workloads involving authentication, server-side rendering, or large payload parsing commonly use 10–20 ms. The current local Wrangler smoke test proves runtime compatibility, not compliance with the production CPU limit. Before launch, profile representative API requests on a real Cloudflare deployment preview and inspect per-request CPU time. If the Express bridge/auth path regularly exceeds 10 ms, optimize it before release; the Workers Paid plan starts at $5/month, which is outside the current zero-dollar budget. Do not assume the Free plan is production-suitable until this is measured.
+
+Sources: [Workers limits](https://developers.cloudflare.com/workers/platform/limits/), [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/), [Durable Objects limits](https://developers.cloudflare.com/durable-objects/platform/limits/).
 
 Workers Static Asset requests are free and unlimited, but requests matching `run_worker_first` invoke the Worker and consume Worker request allowance. Therefore, keep ordinary hashed JS/CSS/image assets outside `run_worker_first`; only the API and dynamic routes should be routed through the Worker.
 
