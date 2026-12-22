@@ -362,3 +362,22 @@ The deployment target is Cloudflare, not Netlify. The existing repository alread
 - [ ] Complete the production deployment only after explicit owner authorization.
 
 Netlify-specific build artifacts may remain temporarily in CI as compatibility checks, but no Netlify site, deploy, DNS or production configuration is part of this release plan. They should be removed from the critical CI path once the Cloudflare-only validation path is confirmed stable.
+
+
+### Verified free-tier constraints to include in capacity planning
+
+Cloudflare's current official documentation (checked 22 December 2026) states:
+
+- Workers Free includes **100,000 Worker requests per day**, a **10 ms CPU limit per invocation**, and **128 MB memory**.
+- Workers Static Assets are free and unlimited for static-asset requests. However, every path matched by `run_worker_first` invokes the Worker; when the free Worker request allowance is exceeded, those matching requests can return 429 rather than falling back to static assets.
+- SQLite-backed Durable Objects are available on Workers Free. The current free allowance includes **100,000 Durable Object requests per day**, **13,000 GB-s of duration per day**, and **1 GB storage per object**. The current repository binding uses SQLite storage, which is the compatible free-tier backend.
+- The Workers Free request budget and Durable Objects request budget are separate. Each API request that invokes the rate-limit Durable Object consumes Worker capacity and Durable Object capacity; capacity planning must account for both, including any additional Durable Object calls.
+- The current free-tier request body maximum for a proxied zone is documented as 100 MB, while outbound request bodies sent by a Durable Object are capped at 100 MiB by default. Application upload limits must remain lower and be validated end-to-end.
+
+**Implications for MindSpool:** keep ordinary hashed static assets outside `run_worker_first`; keep only API and genuinely dynamic endpoints on the Worker; measure CPU for representative API routes under the 10 ms ceiling; test the actual Durable Object request rate and storage growth; and retain the current 10 MiB Stories upload cap unless a separately tested requirement justifies a change. Do not enable a paid plan to work around an unmeasured bottleneck.
+
+Official references:
+- Workers limits: https://developers.cloudflare.com/workers/platform/limits/
+- Static Assets billing and limitations: https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/
+- Workers pricing and Durable Objects free allowance: https://developers.cloudflare.com/workers/platform/pricing/
+- Durable Objects limits: https://developers.cloudflare.com/durable-objects/platform/limits/
