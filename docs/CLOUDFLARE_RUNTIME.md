@@ -22,7 +22,7 @@ Cloudflare Durable Objects are used only for operational rate-limit counters. Th
 6. **SSR routes:** `/sitemap.xml`, `/llms.txt`, and `/data-quality` are implemented as Worker routes. React client-side routes use the SPA fallback.
 7. **Release gates:** every Worker variable for shared feed, moderation, weighted agreement, following, messaging, communities, Circle invitations, mentorship, and live TSRG is explicitly set to `false`.
 
-The Node server's Vite middleware, filesystem static server, Node Sentry bootstrap, and Netlify adapter are not part of the Worker entrypoint.
+The Node server's Vite middleware, filesystem static server, and Node Sentry bootstrap are not part of the Worker entrypoint. The legacy Netlify adapter has been retired.
 
 ## API authentication and upload boundaries
 
