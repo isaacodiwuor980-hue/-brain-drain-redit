@@ -171,6 +171,16 @@ describe("Circle member lifecycle API", () => {
     });
   });
 
+  it("returns a generic forbidden response when a banned account tries to rejoin", async () => {
+    state.rpc.mockResolvedValueOnce("banned");
+    const response = await fetch(`${baseUrl}/api/communities/circle-1/join`, {
+      method: "POST",
+      headers: { authorization: "Bearer test-token" },
+    });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ code: "CIRCLE_BANNED" });
+  });
+
   it("requires an idempotency key before resolving the target or calling the database", async () => {
     const response = await fetch(`${baseUrl}/api/communities/circle-1/members/target_user/decline`, {
       method: "POST", headers: { authorization: "Bearer test-token" },
