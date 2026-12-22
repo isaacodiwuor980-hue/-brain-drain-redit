@@ -110,6 +110,7 @@ interface CommunityEventRow {
   going_count: number;
   interested_count: number;
   viewer_rsvp: "going" | "interested" | null;
+  viewer_can_manage: boolean;
 }
 interface CommunityEventWriteRow {
   event_id: string;
@@ -1585,6 +1586,7 @@ router.get("/communities/:id/events", requireSharedCircles, requireCircleEvents,
         updatedAt: row.updated_at,
         rsvpCounts: { going: row.going_count, interested: row.interested_count },
         viewerRsvp: row.viewer_rsvp,
+        viewerCanManage: row.viewer_can_manage,
       })),
       source: "supabase",
     });
