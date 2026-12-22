@@ -86,7 +86,7 @@ describe("post sending on account change",()=>{
     m.session.mockResolvedValue({uid:"a",token:"token-a"});
     const withImage={...post,mediaUrls:["data:image/png;base64,c3ludGhldGlj"]};
     await act(async()=>{await api.addPost(withImage);});
-    expect(m.putStrict).toHaveBeenCalledWith("posts",{...withImage,localOwnerId:"a"});
+    expect(m.putStrict).toHaveBeenCalledWith("posts",{...withImage,localOwnerId:"a",localOnly:true});
     expect(m.create).not.toHaveBeenCalled();
     expect(m.queue).toHaveBeenCalledWith("create_post",{postId:"p"},"a");
     expect(m.toast).toHaveBeenCalledWith(expect.objectContaining({title:"Post not published"}));
@@ -95,7 +95,7 @@ describe("post sending on account change",()=>{
     m.session.mockResolvedValue({uid:"a",token:"token-a"});
     const note={...post,postType:"note" as const,noteAttachments:[{type:"text" as const,data:"synthetic"}]};
     await act(async()=>{await api.addPost(note);});
-    expect(m.putStrict).toHaveBeenCalledWith("posts",{...note,localOwnerId:"a"});
+    expect(m.putStrict).toHaveBeenCalledWith("posts",{...note,localOwnerId:"a",localOnly:true});
     expect(m.create).not.toHaveBeenCalled();
     expect(m.queue).toHaveBeenCalledWith("create_post",{postId:"p"},"a");
   });
@@ -103,7 +103,7 @@ describe("post sending on account change",()=>{
     m.session.mockResolvedValue({uid:"a",token:"token-a"});
     const deposit={...post,depositType:"procedure" as const,depositFields:{steps:"synthetic steps"}};
     await act(async()=>{await api.addPost(deposit);});
-    expect(m.putStrict).toHaveBeenCalledWith("posts",{...deposit,localOwnerId:"a"});
+    expect(m.putStrict).toHaveBeenCalledWith("posts",{...deposit,localOwnerId:"a",localOnly:true});
     expect(m.create).not.toHaveBeenCalled();
     expect(m.queue).toHaveBeenCalledWith("create_post",{postId:"p"},"a");
   });
@@ -119,7 +119,7 @@ describe("post sending on account change",()=>{
     m.session.mockResolvedValue({uid:"a",token:"token-a"});
     const full={...post,...fields};
     await act(async()=>{await api.addPost(full);});
-    expect(m.putStrict).toHaveBeenCalledWith("posts",{...full,localOwnerId:"a"});
+    expect(m.putStrict).toHaveBeenCalledWith("posts",{...full,localOwnerId:"a",localOnly:true});
     expect(m.create).not.toHaveBeenCalled();
     expect(m.queue).toHaveBeenCalledWith("create_post",{postId:"p"},"a");
   });
