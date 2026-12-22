@@ -11,6 +11,36 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export const STAGING_PROJECT_REF = "gscuwaoyipuujkbvdefr";
+export const DIRECT_POSTGREST_DENY_TABLES = Object.freeze([
+  "profiles",
+  "posts",
+  "comments",
+  "reactions",
+  "communities",
+  "community_members",
+  "conversations",
+  "conversation_participants",
+  "messages",
+  "user_follows",
+  "stories",
+  "story_views",
+  "story_media_upload_registry",
+  "story_media_cleanup_jobs",
+  "brain_collaboration_grants",
+  "brain_collaboration_events",
+  "brain_collaboration_operation_receipts",
+  "brain_collaboration_branches",
+  "brain_collaboration_commits",
+  "brain_collaboration_change_requests",
+  "user_blocks",
+  "post_moderation_state",
+  "tsrg_feed_snapshots",
+  "tsrg_feed_snapshot_items",
+  "weighted_vote_operations",
+  "weighted_vote_revisions",
+  "tiered_post_votes",
+  "server_feature_flags",
+]);
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const REQUEST_TIMEOUT_MS = 15_000;
 
@@ -169,10 +199,10 @@ async function apiRequest(fetchImpl, config, path, { token, method = "GET", body
   );
 }
 
-async function assertDirectPostgrestBlocked(fetchImpl, config, caller, targetUserId) {
-  const url = new URL("/rest/v1/profiles", config.supabaseUrl);
-  url.searchParams.set("select", "id");
-  url.searchParams.set("id", `eq.${targetUserId}`);
+async function assertDirectPostgrestBlocked(fetchImpl, config, caller, tableName) {
+  const url = new URL(`/rest/v1/${tableName}`, config.supabaseUrl);
+  url.searchParams.set("select", "*");
+  url.searchParams.set("limit", "1");
   const result = await requestJson(
     fetchImpl,
     url,
@@ -184,11 +214,33 @@ async function assertDirectPostgrestBlocked(fetchImpl, config, caller, targetUse
         Accept: "application/json",
       },
     },
-    `Reject direct PostgREST access for account ${caller.label}`,
+    `Reject direct PostgREST access to ${tableName} for account ${caller.label}`,
     [401, 403],
   );
   assert(result.body?.code === "42501",
-    `Direct PostgREST access for account ${caller.label} did not fail with PostgreSQL insufficient_privilege (42501).`);
+    `Direct PostgREST access to ${tableName} for account ${caller.label} did not fail with PostgreSQL insufficient_privilege (42501).`);
+}
+
+async function assertDirectStoryStorageBlocked(fetchImpl, config, caller) {
+  const url = new URL("/storage/v1/object/list/stories-media", config.supabaseUrl);
+  const result = await requestJson(
+    fetchImpl,
+    url,
+    {
+      method: "POST",
+      headers: {
+        apikey: config.publishableKey,
+        Authorization: `Bearer ${caller.accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ prefix: "", limit: 1, offset: 0, sortBy: { column: "name", order: "asc" } }),
+    },
+    `Reject direct Stories media listing for account ${caller.label}`,
+    [400, 401, 403],
+  );
+  const detail = [result.body?.code, result.body?.error, result.body?.message].filter(Boolean).join(" ");
+  assert(result.status !== 200 && (result.body?.code === "42501" || /row-level security|unauthorized|not authorized/i.test(detail)),
+    `Direct Stories media listing for account ${caller.label} was not denied by Storage authorization.`);
 }
 
 async function cleanupDisposableUser(fetchImpl, config, account) {
@@ -326,10 +378,15 @@ export async function runStagingAuthSmoke({
 
     // Authenticated browser tokens must not bypass the same-origin API and
     // read another user's rows through PostgREST. Verify both directions.
-    await Promise.all([
-      assertDirectPostgrestBlocked(fetchImpl, config, accountA, accountB.id),
-      assertDirectPostgrestBlocked(fetchImpl, config, accountB, accountA.id),
-    ]);
+    const accessChecks = accounts.flatMap((caller) =>
+      DIRECT_POSTGREST_DENY_TABLES.map((tableName) =>
+        () => assertDirectPostgrestBlocked(fetchImpl, config, caller, tableName),
+      ),
+    );
+    for (let index = 0; index < accessChecks.length; index += 6) {
+      await Promise.all(accessChecks.slice(index, index + 6).map((check) => check()));
+    }
+    await Promise.all(accounts.map((caller) => assertDirectStoryStorageBlocked(fetchImpl, config, caller)));
 
     const changedName = `Staging Smoke A ${randomUUID().slice(0, 8)}`;
     const updatedA = await apiRequest(
@@ -379,7 +436,8 @@ export async function runStagingAuthSmoke({
       [401],
     );
 
-    log("PASS: both signed browser sessions are denied direct PostgREST profile access (SQLSTATE 42501).");
+    log(`PASS: both signed browser sessions are denied direct PostgREST access to ${DIRECT_POSTGREST_DENY_TABLES.length} sensitive public tables (SQLSTATE 42501).`);
+    log("PASS: both signed browser sessions are denied direct listing of the private Stories media bucket.");
     log("PASS: two independent Supabase sessions resolve to their own API UUIDs.");
     log("PASS: profile writes remain caller-owned; cross-account identity override is rejected.");
     log("PASS: missing, publishable and service-role credentials are not accepted as user sessions.");
