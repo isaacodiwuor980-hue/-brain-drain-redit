@@ -64,6 +64,7 @@ beforeAll(async () => {
   await db.exec(await readFile("supabase/migrations/20261221140000_circle_settings_rpc_v1.sql", "utf8"));
   await db.exec(await readFile("supabase/migrations/20261221150000_circle_admin_governance_v1.sql", "utf8"));
   await db.exec(await readFile("supabase/migrations/20261222180000_circle_member_lifecycle_v1.sql", "utf8"));
+  await db.exec(await readFile("supabase/migrations/20261222190000_circle_moderation_read_v1.sql", "utf8"));
 }, 30_000);
 
 beforeEach(async () => {
@@ -235,6 +236,32 @@ describe("Circle member lifecycle migration", () => {
       "SELECT public.ban_community_member_v1($1,$2,$3,$4,$5,$6)",
       ["circle-a", moderator, member, null, null, request(10)],
     )).rejects.toMatchObject({ code: "22023" });
+  });
+
+  it("lists active bans and the moderation audit only for authorized moderators", async () => {
+    await makeModerator();
+    const expiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+    await db.query(
+      "SELECT public.ban_community_member_v1($1,$2,$3,$4,$5,$6)",
+      ["circle-a", moderator, member, "spam", expiry, request(11)],
+    );
+
+    const bans = await db.query<{ user_id: string; reason_code: string }>(
+      "SELECT user_id,reason_code FROM public.list_community_member_bans_v1($1,$2)",
+      ["circle-a", moderator],
+    );
+    expect(bans.rows).toEqual([{ user_id: member, reason_code: "spam" }]);
+
+    const audit = await db.query<{ action: string; target_user_id: string }>(
+      "SELECT action,target_user_id FROM public.list_community_member_moderation_audit_v1($1,$2,$3)",
+      ["circle-a", moderator, 20],
+    );
+    expect(audit.rows).toEqual([{ action: "member_banned", target_user_id: member }]);
+
+    await expect(db.query(
+      "SELECT * FROM public.list_community_member_bans_v1($1,$2)",
+      ["circle-a", outsider],
+    )).rejects.toMatchObject({ code: "42501" });
   });
 
   it("keeps moderation tables server-only and grants only the required RPCs", async () => {
