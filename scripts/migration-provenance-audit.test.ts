@@ -72,8 +72,8 @@ describe("offline migration provenance audit", () => {
   it("rejects malformed ledgers instead of silently reporting a partial comparison", async () => {
     await expect(
       buildMigrationProvenanceReport(
-        { migrations: [{ version: "bad", name: "oops" }] },
-        { migrations: [] },
+        { project: "malformed-primary", migrations: [{ version: "bad", name: "oops" }] },
+        { project: "malformed-staging", migrations: [] },
       ),
     ).rejects.toThrow("invalid migration entry");
   });
