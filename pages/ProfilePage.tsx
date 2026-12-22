@@ -50,6 +50,7 @@ import { EditProfileModal } from "@/profile/EditProfileModal";
 import { ProfileNote } from "@/profile/ProfileNote";
 import { UserProfile } from "@/lib/types";
 import { audienceFor } from "@/lib/profile-patch";
+import { safeHref } from "@/lib/safe-href";
 
 /**
  * Set Status limitations, kept as one literal so the wording cannot drift and so
@@ -783,17 +784,18 @@ export function ProfilePage() {
                     </Badge>
                   </div>
                 )}
-                {currentProfile.personalDetails?.socialLinks?.map((link, index) => (
-                  <a
-                    key={index}
-                    href={link}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="block text-primary hover:underline"
-                  >
-                    {link}
-                  </a>
-                ))}
+                {currentProfile.personalDetails?.socialLinks?.map((link) => {
+                  const href = safeHref(link);
+                  return href ? (
+                    <a key={`social-${link}`} href={href} target="_blank" rel="noopener noreferrer" className="block text-primary hover:underline">
+                      {link}
+                    </a>
+                  ) : (
+                    <span key={`social-unsafe-${link}`} className="block text-muted-foreground break-all">
+                      {link}
+                    </span>
+                  );
+                })}
               </div>
             </AboutSection>
           )}
@@ -806,17 +808,18 @@ export function ProfilePage() {
             <div className="space-y-4">
               <h3 className="font-semibold text-lg border-b pb-2">Links</h3>
               <div className="flex flex-wrap gap-2 text-sm">
-                {currentProfile.personalDetails?.websiteLinks?.map((link, i) => (
-                  <a
-                    key={i}
-                    href={link.startsWith("http") ? link : `https://${link}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-primary hover:underline"
-                  >
-                    {link}
-                  </a>
-                ))}
+                {currentProfile.personalDetails?.websiteLinks?.map((link) => {
+                  const href = safeHref(link);
+                  return href ? (
+                    <a key={`website-${link}`} href={href} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
+                      {link}
+                    </a>
+                  ) : (
+                    <span key={`website-unsafe-${link}`} className="text-muted-foreground break-all">
+                      {link}
+                    </span>
+                  );
+                })}
               </div>
             </div>
           )}
