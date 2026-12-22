@@ -574,6 +574,11 @@ BEGIN
   IF FOUND AND v_membership.membership_status = 'active' THEN
     RETURN 'already_member';
   END IF;
+  -- A prior leave/removal/decline must not be silently treated as a successful
+  -- invitation acceptance. Only a fresh account or pending request can join.
+  IF FOUND AND v_membership.membership_status <> 'pending' THEN
+    RETURN 'not_eligible';
+  END IF;
 
   IF v_invitation.revoked_at IS NOT NULL
      OR v_invitation.expires_at <= now()
