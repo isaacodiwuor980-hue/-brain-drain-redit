@@ -20,7 +20,7 @@ Cloudflare Durable Objects are used only for operational rate-limit counters. Th
 4. **Analytics:** `ANALYTICS_DISABLE_FILE_STORAGE=true` prevents the Worker from relying on a local filesystem. The current `POST /api/events` route deliberately returns HTTP 403 and does not ingest events. This hosting change does not turn analytics collection on. Any future ingestion change needs its own consent, retention, authorization and Supabase-only storage review; the Worker must keep file fallback disabled.
 5. **Static assets:** `scripts/prepare-cloudflare-assets.mjs` rejects symbolic links, environment/config files and private-key files copied into the public directory. It writes a `.assetsignore` file so `dist/server.cjs`, CJS bundles, source maps and sensitive filename patterns are never public. It also generates Workers Static Assets `_headers` rules with the existing restrictive CSP, HSTS, and cache policy. Dedicated tests cover secret-file and symlink rejection.
 6. **SSR routes:** `/sitemap.xml`, `/llms.txt`, and `/data-quality` are implemented as Worker routes. React client-side routes use the SPA fallback.
-7. **Release gates:** every Worker variable for shared feed, moderation, weighted agreement, following, messaging, communities, Circle invitations, mentorship, and live TSRG is explicitly set to `false`.
+7. **Release gates:** every Worker variable for shared feed, moderation, weighted agreement, following, messaging, communities, Circle invitations, Circle Events, mentorship, and live TSRG is explicitly set to `false`.
 
 The Node server's Vite middleware, filesystem static server, and Node Sentry bootstrap are not part of the Worker entrypoint. The legacy Netlify adapter has been retired.
 
@@ -132,3 +132,7 @@ A passing local Wrangler smoke test is not proof of Free-plan capacity. Producti
 ### Circle invitation secret and feature gate
 
 The Circle invitation token secret is server-only and is not committed in `wrangler.jsonc`. The invitation source gate, server environment flag and Supabase `server_feature_flags.shared_community_invitations_v1` row all default off. The browser visibility flag `VITE_ENABLE_SHARED_CIRCLE_INVITATIONS` also defaults false. Do not set any of them true until invitation acceptance, private-Circle authorization, two-account tests and Supabase migration/restore gates pass.
+
+### Circle Events Worker flag
+
+`SUPABASE_SHARED_CIRCLE_EVENTS_ENABLED` is a Worker variable and remains `false`. The browser build flag `VITE_ENABLE_SHARED_CIRCLE_EVENTS`, source gate `CONTENT_RELEASE_GATES.sharedCircleEvents`, and database flag `shared_community_events_v1` also default off. Circle Events must not be enabled until the signed-JWT two-account checks and backup/restore acceptance in [Circle Events release gates](CIRCLE_EVENTS_RELEASE_GATES.md) pass.
