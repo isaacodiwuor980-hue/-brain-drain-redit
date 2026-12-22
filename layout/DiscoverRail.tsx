@@ -1,4 +1,4 @@
-import { BrainCircuit, Library, Search, Users } from "lucide-react";
+import { BrainCircuit, Library, Search, UserPlus, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { triggerHaptic } from "@/lib/device";
 import { useDeviceBrains } from "@/hooks/use-device-brains";
@@ -67,6 +67,23 @@ export function DiscoverRail({ onNavigate }: DiscoverRailProps) {
           >
             <Users className="w-4 h-4" />
             Browse Circles
+          </Button>
+        </div>
+
+        <div className="bg-card/40 border border-border/40 p-4 rounded-[16px] space-y-4 hover:border-border/60 transition-colors">
+          <div className="space-y-1">
+            <h3 className="text-sm font-bold text-foreground tracking-tight">Find people</h3>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              Search public profiles that opted into discovery. Following stays paused until its
+              release gates open.
+            </p>
+          </div>
+          <Button
+            className="w-full justify-center gap-2"
+            variant="secondary"
+            onClick={() => onNavigate("/search?tab=people")}
+          >
+            <UserPlus className="w-4 h-4" /> Search people
           </Button>
         </div>
 

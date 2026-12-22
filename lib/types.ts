@@ -309,7 +309,12 @@ export interface Post {
   id: string;
   /** Device-local owner; legacy unowned drafts remain stored but hidden. */
   localOwnerId?: string;
-  /** True only while publication is explicitly device-only or unconfirmed. */
+  /**
+   * True only while publication is explicitly device-only or unconfirmed.
+   * Set when a draft is written locally and cleared only after the server
+   * confirms publication; device-only records must never be forwarded to
+   * another account (see `UNSAFE_POST_SHARING_ENABLED` guards in PostCard).
+   */
   localOnly?: boolean;
   userId: string;
   topicId: string;

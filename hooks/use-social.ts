@@ -164,7 +164,9 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
       if (!ownerId) throw new Error("Sign in or continue as a guest before creating a local post.");
       // A draft must be bound to the session that is active at its creation.
       // It is kept out of shared feed caches until the server confirms publication.
-      const ownedPost = { ...post, localOwnerId: ownerId };
+      // A draft starts device-only: mark it so no sharing handler can forward
+      // it before the server confirms publication (see PostCard guards).
+      const ownedPost = { ...post, localOwnerId: ownerId, localOnly: true };
       await idb.putStrict("posts", ownedPost);
       void trackEvent("post_created", {
         postId: post.id,
@@ -238,6 +240,9 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
           toCreatePostInput(post),
           active!.token,
         );
+        // The server confirmed publication. Clear the device-only marker so the
+        // post's own account can share it where the release gates allow.
+        await idb.putStrict("posts", { ...ownedPost, localOnly: false }).catch(() => undefined);
       } catch {
         // Keep the local copy for review; save status may be unknown.
         holdPostForReview(session.uid);
