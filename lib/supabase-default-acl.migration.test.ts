@@ -6,7 +6,7 @@ let db: PGlite;
 
 beforeAll(async () => {
   db = new PGlite();
-  await db.exec(`
+  await db.exec(\`
     CREATE ROLE anon;
     CREATE ROLE authenticated;
     CREATE ROLE service_role;
@@ -14,8 +14,9 @@ beforeAll(async () => {
     GRANT supabase_admin TO postgres;
     CREATE SCHEMA graphql_public;
     CREATE SCHEMA graphql;
+    GRANT ALL ON SCHEMA public, graphql_public, graphql TO supabase_admin;
 
-    DO $
+    DO $$
     DECLARE target_schema text;
     BEGIN
       FOREACH target_schema IN ARRAY ARRAY['public', 'graphql_public', 'graphql'] LOOP
@@ -24,8 +25,8 @@ beforeAll(async () => {
         EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA %I GRANT EXECUTE ON FUNCTIONS TO anon, authenticated, service_role', target_schema);
       END LOOP;
     END
-    $;
-  `);
+    $$;
+  \`);
   await db.exec(
     await readFile("supabase/proposals/0033_supabase_admin_default_acl_hardening.sql", "utf8"),
   );
@@ -36,22 +37,22 @@ afterAll(async () => {
 });
 
 describe("supabase_admin default ACL hardening proposal (PGlite only)", () => {
-  it("removes browser-role defaults for future tables, sequences and functions", async () => {
-    await db.exec(`
+  it("removes browser-role defaults for future tables, sequences and functions in all exposed schemas", async () => {
+    await db.exec(\`
       SET ROLE supabase_admin;
       CREATE TABLE public.acl_probe (id bigserial PRIMARY KEY);
       CREATE TABLE graphql_public.acl_probe (id bigserial PRIMARY KEY);
       CREATE TABLE graphql.acl_probe (id bigserial PRIMARY KEY);
       CREATE FUNCTION public.acl_probe_fn() RETURNS integer
-        LANGUAGE sql AS $ SELECT 1 $;
+        LANGUAGE sql AS $$ SELECT 1 $$;
       CREATE FUNCTION graphql_public.acl_probe_fn() RETURNS integer
-        LANGUAGE sql AS $ SELECT 1 $;
+        LANGUAGE sql AS $$ SELECT 1 $$;
       CREATE FUNCTION graphql.acl_probe_fn() RETURNS integer
-        LANGUAGE sql AS $ SELECT 1 $;
+        LANGUAGE sql AS $$ SELECT 1 $$;
       RESET ROLE;
-    `);
+    \`);
 
-    const result = await db.query(`
+    const result = await db.query(\`
       SELECT
         (SELECT count(*) FROM pg_default_acl d JOIN pg_namespace n ON n.oid = d.defaclnamespace
           CROSS JOIN LATERAL aclexplode(d.defaclacl) x JOIN pg_roles g ON g.oid = x.grantee
@@ -67,7 +68,7 @@ describe("supabase_admin default ACL hardening proposal (PGlite only)", () => {
         has_function_privilege('anon', 'public.acl_probe_fn()', 'EXECUTE') AS anon_function,
         has_function_privilege('authenticated', 'graphql_public.acl_probe_fn()', 'EXECUTE') AS authenticated_function,
         has_function_privilege('service_role', 'graphql.acl_probe_fn()', 'EXECUTE') AS service_function
-    `);
+    \`);
     expect(result.rows).toEqual([{
       leaked_defaults: 0,
       anon_table: false,
