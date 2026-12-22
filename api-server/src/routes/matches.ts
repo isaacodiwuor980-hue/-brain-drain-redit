@@ -535,6 +535,11 @@ router.post(
         p_caller: me,
         p_other: otherId,
       });
+      // Every settled outcome is auditable from the API logs: the confirmed
+      // case is exactly where trust_score moved (+0.05 each side, cap 1.0),
+      // and blocked attempts are worth seeing too. Pseudonymous UUIDs only.
+      req.log?.info?.({ outcome, initiator: me, counterpart: otherId },
+        "Mutual-match handshake outcome");
       switch (outcome) {
         case "blocked":
           res.status(403).json({ error: "Handshake unavailable for this account", code: "HANDSHAKE_BLOCKED" });
