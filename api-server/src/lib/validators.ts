@@ -44,5 +44,5 @@ export function escapePostgRESTLikePattern(value: string): string {
 /** Remove control characters and edge whitespace from equality operands. */
 export function cleanPostgRESTEqualityValue(value: string): string {
   // eslint-disable-next-line no-control-regex
-  return value.replace(/[\\u0000-\\u001f\\u007f]/g, "").trim();
+  return value.replace(/[\u0000-\u001f\u007f]/g, "").trim();
 }
