@@ -413,3 +413,27 @@ Official references:
 Remaining Circle implementation includes secure invitation lifecycle and invite-only access, suspensions/mutes/appeals, reported-content queue and post/comment moderation, events/RSVP, photos/albums, files/resources, scheduled posts, Circle chat, and Circle-scoped search. These are not production-complete.
 
 The PR merge is an Arena source integration only. It does not authorize merge to GitHub `main`, changing the default branch, applying migrations to primary/staging, or deploying. Those remain gated by migration provenance reconciliation, complete DB/Auth/Storage backup and isolated restore, two-account signed-JWT security acceptance, and Cloudflare Free-plan capacity/runtime acceptance.
+
+
+## Read-only Supabase recheck — 22 December 2026
+
+A fresh connected-service read was performed while continuing PR #146. No database write, migration, branch reset/rebase/merge, Auth setting change, or feature-flag mutation was made.
+
+| Project | Health | Recorded migrations | Latest recorded version |
+|---|---|---:|---|
+| Primary `reemwkxwtchqsjjmtjuh` | ACTIVE_HEALTHY | 37 | `20261215143459` |
+| Staging `gscuwaoyipuujkbvdefr` | ACTIVE_HEALTHY | 83 | `20261215135240` |
+
+The ledgers remain materially different. Neither connected ledger includes the newer Circle settings/governance/member-lifecycle/moderation/invitation migrations in the current repository branch. The 83-record staging ledger is not proof that staging is canonical; the primary ledger is not a safe target for blind forward-pushing either. The exact migration source and data/schema lineage must be established before any application.
+
+### Current Supabase advisor recheck
+
+- Primary: one warning remains — Supabase Auth leaked-password protection is disabled.
+- Primary informational findings: RLS enabled without policies on 17 tables; 22 unindexed foreign keys; unused-index report is capped at 100 findings.
+- Staging: no warning-or-higher findings were returned; informational findings include RLS enabled without policies on 49 tables, 24 unindexed foreign keys, and 62 unused indexes.
+- These are not automatic instructions to add broad policies or drop indexes. The no-policy tables include server-owned tables; review effective grants, service-role-only function access, and ownership before changing them.
+- No advisor finding was promoted to a migration without table-by-table evidence.
+
+### Consequences for PR #146
+
+The Circle invitation migration remains repository-only. Its PGlite contract tests validate the proposed schema and RPC behavior in isolation; they do not establish that the migration can be applied to either connected project. The feature remains disabled in source, Worker environment, and database defaults. Private Circle creation and invitation acceptance remain unavailable until the canonical migration chain, full DB/Auth/Storage backup and isolated restore, and signed-JWT two-account authorization checks are accepted.
