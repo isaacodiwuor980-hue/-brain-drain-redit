@@ -200,8 +200,8 @@ RETURNS TABLE (
   created_by uuid,
   created_at timestamptz,
   updated_at timestamptz,
-  going_count bigint,
-  interested_count bigint,
+  going_count integer,
+  interested_count integer,
   viewer_rsvp text,
   viewer_can_manage boolean
 )
@@ -235,9 +235,9 @@ BEGIN
   RETURN QUERY
   SELECT event.id,event.community_id,event.title,event.description,event.location,
     event.starts_at,event.ends_at,event.status,event.created_by,event.created_at,event.updated_at,
-    (SELECT count(*) FROM public.community_event_rsvps AS rsvp
+    (SELECT count(*)::integer FROM public.community_event_rsvps AS rsvp
       WHERE rsvp.event_id=event.id AND rsvp.status='going'),
-    (SELECT count(*) FROM public.community_event_rsvps AS rsvp
+    (SELECT count(*)::integer FROM public.community_event_rsvps AS rsvp
       WHERE rsvp.event_id=event.id AND rsvp.status='interested'),
     (SELECT rsvp.status FROM public.community_event_rsvps AS rsvp
       WHERE rsvp.event_id=event.id AND rsvp.user_id=p_actor_id),
