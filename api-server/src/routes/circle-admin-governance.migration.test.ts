@@ -159,7 +159,7 @@ describe("separate Circle administration governance migration", () => {
     expect(first.rows[0].changed).toBe(true);
 
     await expect(
-      assign(steward, moderator, "moderator", false, [false, true, true], requestId),
+      assign(steward, moderator, "moderator", false, [true, false, true], requestId),
     ).rejects.toMatchObject({ code: "23505" });
   });
 
