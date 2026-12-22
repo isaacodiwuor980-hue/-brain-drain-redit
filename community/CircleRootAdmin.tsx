@@ -27,7 +27,10 @@ import {
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useCommunities } from "@/hooks/use-communities";
-import type { SharedCircleAdminRoster, SharedCircleAdminRole, SharedCircleAdminInput, SharedCircleMember } from "@/lib/api/communities";
+import type {
+  SharedCircleAdminRoster, SharedCircleAdminRole, SharedCircleAdminInput, SharedCircleMember,
+  SharedCircleBan, SharedCircleModerationEvent, CircleModerationReason, CircleBanDurationDays,
+} from "@/lib/api/communities";
 import { CircleMemberList } from "./CircleMemberList";
 import {
   CURATED_CIRCLE_TAGS,
@@ -84,7 +87,13 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
     demoteToContributor,
     makeObserver,
     approveJoinRequest,
+    declineMemberRequest,
+    removeMember,
+    banMember,
+    unbanMember,
     fetchMembers,
+    fetchBans,
+    fetchModerationAudit,
     fetchAdmins,
     bootstrapOwner,
     assignAdmin,
@@ -97,6 +106,11 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
   const [memberDirectoryError, setMemberDirectoryError] = useState<string | null>(null);
   const [adminRoster, setAdminRoster] = useState<SharedCircleAdminRoster | null>(null);
   const [adminDirectoryError, setAdminDirectoryError] = useState<string | null>(null);
+  const [bannedMembers, setBannedMembers] = useState<SharedCircleBan[]>([]);
+  const [moderationEvents, setModerationEvents] = useState<SharedCircleModerationEvent[]>([]);
+  const [moderationDirectoryError, setModerationDirectoryError] = useState<string | null>(null);
+  const [moderationReason, setModerationReason] = useState<CircleModerationReason>("other");
+  const [banDurationDays, setBanDurationDays] = useState<CircleBanDurationDays>(7);
   const [adminUsernameDraft, setAdminUsernameDraft] = useState("");
   const [adminRoleDraft, setAdminRoleDraft] = useState<Exclude<SharedCircleAdminRole, "owner">>("moderator");
   const [adminCapabilitiesDraft, setAdminCapabilitiesDraft] = useState({
@@ -115,6 +129,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
   const activeTabMeta = tabs.find((tab) => tab.id === activeTab) ?? tabs[0];
   const canManageMembers = role === "steward";
   const canApproveMembers = role === "steward" || role === "curator" || adminRoster?.viewerCapabilities?.membershipApproval === true;
+  const canModerateMembers = role === "steward" || adminRoster?.viewerCapabilities?.contentModeration === true;
   const privacy = privacyExplanation(community?.privacy);
 
   // Charter + basic-info drafts, seeded from the live record.
@@ -192,6 +207,28 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
     return () => { active = false; };
   }, [open, isShared, communityId, fetchAdmins]);
 
+  useEffect(() => {
+    if (!open || !isShared || !canModerateMembers) {
+      setBannedMembers([]);
+      setModerationEvents([]);
+      setModerationDirectoryError(null);
+      return;
+    }
+    let active = true;
+    void Promise.all([fetchBans(communityId), fetchModerationAudit(communityId)])
+      .then(([bans, events]) => {
+        if (!active) return;
+        setBannedMembers(bans);
+        setModerationEvents(events);
+        setModerationDirectoryError(null);
+      })
+      .catch((error) => {
+        if (!active) return;
+        setModerationDirectoryError(error instanceof Error ? error.message : "Could not load Circle moderation data.");
+      });
+    return () => { active = false; };
+  }, [open, isShared, canModerateMembers, communityId, fetchBans, fetchModerationAudit]);
+
   const queue = reviewQueue(circleMembers);
   const counts = dashboardCounts(circleMembers);
 
@@ -207,6 +244,65 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
       setCircleMembers(await fetchMembers(communityId));
     } catch (error) {
       showError("Couldn't refresh members", error, "Please try again.");
+    }
+  };
+
+  const refreshModeration = async () => {
+    if (!canModerateMembers) return;
+    try {
+      const [bans, events] = await Promise.all([fetchBans(communityId), fetchModerationAudit(communityId)]);
+      setBannedMembers(bans);
+      setModerationEvents(events);
+      setModerationDirectoryError(null);
+    } catch (error) {
+      setModerationDirectoryError(error instanceof Error ? error.message : "Could not refresh Circle moderation data.");
+    }
+  };
+
+  const declinePendingMember = async (username: string) => {
+    try {
+      await declineMemberRequest(communityId, username);
+      toast({ title: "Join request declined", description: `@${username} was not admitted to this Circle.` });
+      await refreshMembers();
+      await refreshModeration();
+    } catch (error) {
+      showError("Decline failed", error, "Please try again.");
+    }
+  };
+
+  const removeCircleMember = async (username: string) => {
+    if (!window.confirm(`Remove @${username} from this Circle? This does not ban future join requests.`)) return;
+    try {
+      await removeMember(communityId, username, moderationReason);
+      toast({ title: "Member removed", description: `@${username} was removed from this Circle.` });
+      await refreshMembers();
+      await refreshModeration();
+    } catch (error) {
+      showError("Member removal failed", error, "Please check the member's role and your moderation capability.");
+    }
+  };
+
+  const banCircleMember = async (username: string) => {
+    const durationLabel = banDurationDays === null ? "permanently" : `for ${banDurationDays} days`;
+    if (!window.confirm(`Ban @${username} ${durationLabel}? They will be blocked from rejoining until the ban expires or is revoked.`)) return;
+    try {
+      await banMember(communityId, username, moderationReason, banDurationDays);
+      toast({ title: "Member banned", description: `@${username} can no longer join this Circle.` });
+      await refreshMembers();
+      await refreshModeration();
+    } catch (error) {
+      showError("Member ban failed", error, "Please check the member's role and your moderation capability.");
+    }
+  };
+
+  const unbanCircleMember = async (username: string) => {
+    if (!window.confirm(`Revoke @${username}'s Circle ban?`)) return;
+    try {
+      await unbanMember(communityId, username);
+      toast({ title: "Ban revoked", description: `@${username} may request to join again.` });
+      await refreshModeration();
+    } catch (error) {
+      showError("Unban failed", error, "Please try again.");
     }
   };
 
@@ -328,6 +424,9 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
         if (!nextOpen) {
           setCircleMembers([]);
           setAdminRoster(null);
+          setBannedMembers([]);
+          setModerationEvents([]);
+          setModerationDirectoryError(null);
         }
       }}
     >
@@ -723,9 +822,62 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                               >
                                 <Check className="w-3.5 h-3.5 mr-1" /> Approve
                               </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={!canApproveMembers}
+                                onClick={() => void declinePendingMember(member.username)}
+                              >
+                                Decline
+                              </Button>
                             </li>
                           ))}
                         </ul>
+                      </section>
+                    )}
+
+                    {canModerateMembers && isShared && (
+                      <section className="rounded-[16px] border p-3 space-y-3">
+                        <div>
+                          <h4 className="text-sm font-semibold">Member moderation</h4>
+                          <p className="text-xs text-muted-foreground">
+                            Actions are recorded in the Circle audit. Active stewards, curators or administrators with moderation capability can act; protected administrators cannot be removed here.
+                          </p>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div className="space-y-1">
+                            <Label htmlFor="circle-moderation-reason">Reason</Label>
+                            <select
+                              id="circle-moderation-reason"
+                              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                              value={moderationReason}
+                              onChange={(event) => setModerationReason(event.target.value as CircleModerationReason)}
+                            >
+                              <option value="other">Other</option>
+                              <option value="spam">Spam</option>
+                              <option value="harassment">Harassment</option>
+                              <option value="safety">Safety</option>
+                              <option value="off_topic">Off topic</option>
+                              <option value="repeated_disruption">Repeated disruption</option>
+                            </select>
+                          </div>
+                          <div className="space-y-1">
+                            <Label htmlFor="circle-ban-duration">Ban duration</Label>
+                            <select
+                              id="circle-ban-duration"
+                              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                              value={banDurationDays === null ? "permanent" : String(banDurationDays)}
+                              onChange={(event) => setBanDurationDays(event.target.value === "permanent" ? null : Number(event.target.value) as Exclude<CircleBanDurationDays, null>)}
+                            >
+                              <option value="1">1 day</option>
+                              <option value="7">7 days</option>
+                              <option value="30">30 days</option>
+                              <option value="90">90 days</option>
+                              <option value="365">365 days</option>
+                              <option value="permanent">Permanent</option>
+                            </select>
+                          </div>
+                        </div>
                       </section>
                     )}
 
@@ -738,12 +890,68 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                           ? (username) => void transferStewardshipTo(username)
                           : undefined
                       }
+                      canModerateMembers={isShared && canModerateMembers}
+                      protectedUsernames={adminRoster?.admins.map((item) => item.username) ?? []}
+                      onRemoveMember={(username) => void removeCircleMember(username)}
+                      onBanMember={(username) => void banCircleMember(username)}
                       emptyMessage={
                         isShared
                           ? "Nobody has joined this Circle yet."
                           : "Member names can't be listed on this device. Shared Circles are disabled in this build."
                       }
                     />
+
+                    {canModerateMembers && isShared && (
+                      <>
+                        <section className="rounded-[16px] border p-4 space-y-3">
+                          <div className="flex items-center justify-between gap-3">
+                            <h4 className="text-sm font-semibold">Active bans</h4>
+                            <Badge variant="secondary">{bannedMembers.length}</Badge>
+                          </div>
+                          {bannedMembers.length === 0 ? (
+                            <p className="text-xs text-muted-foreground">No active bans in this Circle.</p>
+                          ) : (
+                            <ul className="divide-y">
+                              {bannedMembers.map((item) => (
+                                <li key={item.username} className="flex items-center justify-between gap-3 py-2">
+                                  <div className="min-w-0">
+                                    <p className="truncate text-sm font-medium">{item.displayName} <span className="text-xs font-normal text-muted-foreground">@{item.username}</span></p>
+                                    <p className="text-xs text-muted-foreground">
+                                      {item.reasonCode.replaceAll("_", " ")} · {item.expiresAt === null ? "Permanent" : `Expires ${new Date(item.expiresAt).toLocaleDateString()}`}
+                                    </p>
+                                  </div>
+                                  <Button size="sm" variant="outline" onClick={() => void unbanCircleMember(item.username)}>Unban</Button>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </section>
+                        <section className="rounded-[16px] border p-4 space-y-3">
+                          <h4 className="text-sm font-semibold">Recent moderation activity</h4>
+                          {moderationEvents.length === 0 ? (
+                            <p className="text-xs text-muted-foreground">No moderation actions recorded yet.</p>
+                          ) : (
+                            <ul className="divide-y">
+                              {moderationEvents.map((event) => (
+                                <li key={event.id} className="py-2">
+                                  <p className="text-sm">
+                                    <span className="font-medium">@{event.actorUsername}</span>{" "}
+                                    {event.action.replaceAll("_", " ")}{" "}
+                                    <span className="font-medium">@{event.targetUsername}</span>
+                                  </p>
+                                  <p className="text-xs text-muted-foreground">
+                                    {event.reasonCode ? event.reasonCode.replaceAll("_", " ") : "No reason code"} · {new Date(event.createdAt).toLocaleString()}
+                                  </p>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </section>
+                      </>
+                    )}
+                    {moderationDirectoryError && (
+                      <p role="alert" className="text-xs text-destructive">{moderationDirectoryError}</p>
+                    )}
 
                     <div className="rounded-[16px] border p-4 space-y-1">
                       <div className="flex items-center justify-between">
@@ -755,8 +963,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                         </span>
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        {rolePresentation(role).capability}. Stewards manage membership and transfer
-                        stewardship; curators can approve join requests and cannot change roles.
+                        {rolePresentation(role).capability}. Curators can approve or decline join requests; stewards can moderate members. Other moderators need the explicit server-side content-moderation capability. Stewardship and admin assignments remain separate.
                       </p>
                       {!isShared && (
                         <p className="text-[11px] text-muted-foreground/70">
@@ -845,9 +1052,15 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                             />
                           </>
                         )}
+                        <Row
+                          label="Member moderation"
+                          hint="Remove, ban, unban and review the member-action audit"
+                          action="Open"
+                          onClick={() => setActiveTabState("members")}
+                        />
                         <UnavailableRow
-                          label="Moderation tools"
-                          reason="Removing posts or members needs server-enforced moderation operations, which are gate-frozen."
+                          label="Reported content queue"
+                          reason="Post/comment reports and Circle-scoped content decisions are not implemented yet."
                         />
                         <UnavailableRow
                           label="Activity log"
