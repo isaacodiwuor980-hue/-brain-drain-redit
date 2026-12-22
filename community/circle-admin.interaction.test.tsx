@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { Community } from "@/lib/types";
+import type { SharedCircleBan, SharedCircleModerationEvent } from "@/lib/api/communities";
 
 /**
  * Interaction coverage for the Circle admin tabs: the tab switch works with the
@@ -32,8 +33,8 @@ const {
   promoteSpy: vi.fn(async () => undefined),
   makeObserverSpy: vi.fn(async () => undefined),
   fetchAdminsSpy: vi.fn(async () => ({ admins: [], viewerRole: null, viewerCapabilities: null })),
-  fetchBansSpy: vi.fn(async () => []),
-  fetchModerationAuditSpy: vi.fn(async () => []),
+  fetchBansSpy: vi.fn(async (): Promise<SharedCircleBan[]> => []),
+  fetchModerationAuditSpy: vi.fn(async (): Promise<SharedCircleModerationEvent[]> => []),
   declineMemberSpy: vi.fn(async () => undefined),
   removeMemberSpy: vi.fn(async () => undefined),
   banMemberSpy: vi.fn(async () => undefined),
