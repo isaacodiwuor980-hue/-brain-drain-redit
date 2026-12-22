@@ -31,6 +31,9 @@ CREATE INDEX IF NOT EXISTS community_events_circle_start_v1
   ON public.community_events (community_id, starts_at ASC, created_at DESC);
 CREATE INDEX IF NOT EXISTS community_events_circle_status_start_v1
   ON public.community_events (community_id, status, starts_at ASC);
+CREATE INDEX IF NOT EXISTS community_events_created_by_v1
+  ON public.community_events (created_by)
+  WHERE created_by IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS public.community_event_rsvps (
   event_id uuid NOT NULL REFERENCES public.community_events(id) ON DELETE CASCADE,
@@ -64,6 +67,9 @@ CREATE INDEX IF NOT EXISTS community_event_audit_circle_created_v1
 CREATE INDEX IF NOT EXISTS community_event_audit_event_created_v1
   ON public.community_event_audit (event_id,created_at DESC)
   WHERE event_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS community_event_audit_actor_v1
+  ON public.community_event_audit (actor_id)
+  WHERE actor_id IS NOT NULL;
 
 ALTER TABLE public.community_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.community_event_rsvps ENABLE ROW LEVEL SECURITY;
