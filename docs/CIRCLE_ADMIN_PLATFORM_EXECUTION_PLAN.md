@@ -140,3 +140,29 @@ A requirement is complete only when all are true:
 10. Existing Circle, messaging, media, Q&A, sub-circle and feed regressions are absent.
 
 No feature is considered “ready working” solely because a UI, helper, proposal SQL or un-applied migration exists.
+
+
+## 2026-12-22 implementation status — member lifecycle slice
+
+Draft PR [#144](https://github.com/isaacodiwuor980-hue/-brain-drain-redit/pull/144) is implementing the first server-authoritative member moderation slice on a branch from the existing Arena implementation. It is **not merged, not deployed, and its exact-head CI is still pending**.
+
+Included in that source slice:
+- Decline pending membership requests.
+- Remove members with a controlled reason code.
+- Apply bounded timed or permanent Circle bans; the join RPC checks bans atomically and returns a generic denial.
+- Revoke bans.
+- Expose a capability-checked active-ban roster and bounded moderation audit.
+- Keep moderation tables server-only, mutations idempotent, and admin assignments/stewardship protected.
+- Add admin workspace controls and UI/API/PGlite tests.
+
+Still outstanding for Circle parity:
+- Secure invite creation, delivery, revocation, acceptance and invite-only Circle access.
+- Mute/suspension lifecycle, appeals and policy enforcement across posts/comments.
+- User reports, moderator queue, post/comment removal and moderation decisions.
+- Circle events and RSVP, shared photos/albums, files/resources and pinned resources.
+- Circle chat, Circle-scoped search and scheduled posts.
+- Verified admin qualification sources and the remaining Facebook-Groups-level UX details.
+
+The new migration files are source proposals only. Do not apply them to primary or staging until migration provenance is reconciled, a primary-derived DB/Auth/Storage backup is verified, isolated restore passes, and two-account signed-JWT tests pass. Shared Circle feature gates remain off.
+
+Deployment target remains Cloudflare Workers + Static Assets with Supabase as the only application backend. Netlify is not the deployment target. Cloudflare Free-plan capacity and Durable Object rate-limit accounting are separate release gates; do not deploy or cut over until those are measured.
