@@ -276,7 +276,7 @@ export async function banSharedCommunityMember(
   const expiresAt = pendingBanExpiries.get(operation) ?? null;
   const response = await api.post<unknown>(
     `/api/communities/${encodeURIComponent(communityId)}/members/${encodeURIComponent(memberUsername)}/ban`,
-    { reasonCode, durationDays },
+    { reasonCode, expiresAt },
     { headers: idempotentAuth(token, requestId) },
   );
   if (!isRecord(response) || response.banned !== true ||
