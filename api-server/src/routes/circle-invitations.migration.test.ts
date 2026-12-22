@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 
@@ -24,7 +25,14 @@ async function createInvitation(options: {
   expiry?: string;
   requestId?: string;
   tokenHash?: string;
+  expiresInDays?: number;
 } = {}) {
+  const requestFingerprint = createHash("sha256").update(JSON.stringify({
+    communityId: "circle-a",
+    targetUserId: options.target ?? null,
+    maxUses: options.uses ?? 1,
+    expiresInDays: options.expiresInDays ?? 7,
+  }), "utf8").digest("hex");
   return db.query<{
     invitation_id: string;
     expires_at: string;
@@ -41,6 +49,7 @@ async function createInvitation(options: {
       options.uses ?? 1,
       options.expiry ?? new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
       options.requestId ?? request(1),
+      requestFingerprint,
     ],
   );
 }
@@ -127,8 +136,8 @@ describe("Circle invitation lifecycle migration", () => {
         has_table_privilege('anon','public.community_invitations','SELECT') AS anon_read,
         has_table_privilege('authenticated','public.community_invitations','SELECT') AS authenticated_read,
         has_table_privilege('service_role','public.community_invitations','SELECT') AS service_read,
-        has_function_privilege('service_role','public.create_community_invitation_v1(text,uuid,text,uuid,integer,timestamp with time zone,uuid)','EXECUTE') AS service_create_rpc,
-        has_function_privilege('anon','public.create_community_invitation_v1(text,uuid,text,uuid,integer,timestamp with time zone,uuid)','EXECUTE') AS anon_create_rpc
+        has_function_privilege('service_role','public.create_community_invitation_v1(text,uuid,text,uuid,integer,timestamp with time zone,uuid,text)','EXECUTE') AS service_create_rpc,
+        has_function_privilege('anon','public.create_community_invitation_v1(text,uuid,text,uuid,integer,timestamp with time zone,uuid,text)','EXECUTE') AS anon_create_rpc
     \`);
     expect(privileges.rows[0]).toEqual({
       anon_read: false, authenticated_read: false, service_read: false,
