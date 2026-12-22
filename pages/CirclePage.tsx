@@ -82,7 +82,7 @@ export default function CirclePage() {
   // so a tab, draft, member list or error from the previous Circle can never be
   // shown against the new one.
   const inviteToken = typeof window !== "undefined"
-    ? new URLSearchParams(window.location.search).get("invite")
+    ? new URLSearchParams(window.location.hash.slice(1)).get("invite")
     : null;
   return <CircleView key={circleId || "none"} circleId={circleId} inviteToken={inviteToken} />;
 }
@@ -167,9 +167,7 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
     }
     // Remove the bearer token from browser history/address bar immediately;
     // the in-memory token is sent only in no-store POST bodies.
-    const cleanUrl = new URL(window.location.href);
-    cleanUrl.searchParams.delete("invite");
-    window.history.replaceState({}, "", cleanUrl.toString());
+    window.history.replaceState({}, "", `${window.location.pathname}${window.location.search}`);
     let active = true;
     setIsLoadingInvitationPreview(true);
     void previewInvitation(circleId, inviteToken)
