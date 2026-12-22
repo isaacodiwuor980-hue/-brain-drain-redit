@@ -356,3 +356,12 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [ ] Finish full RPC/function-body/ACL and policy-expression inventory across all public objects; the focused subset is not a complete catalog diff.
 - [ ] Complete the verified Top Poster qualification pipeline and Circle moderation/report queues, scheduled publication, media/files, events, activity history and the other unimplemented Facebook Groups parity surfaces.
 - [ ] Exact-head CI for the Circle governance idempotency edge-case fixes is running on PR branch head `40308f46c6416a520f80735d5ed9609486bb70df` (push `50824656110`, pull request `50824641175`). Do not treat prior green runs as validation of this newer head.
+
+
+## 22 December 2026 — Follow counter consistency and validation
+
+- [x] Port the UUID-native follow counter synchronization migration from the reviewed PR #121 source into the active Arena branch as `supabase/migrations/20261217090000_user_follows_count_sync_v1.sql`. It backfills profile counters, maintains both endpoints after follow-edge insert/delete, serializes per-profile recounts with deterministic advisory-lock ordering, and revokes direct browser execution of its SECURITY DEFINER trigger function.
+- [x] Port its PGlite migration regression suite as `lib/user-follow-count-sync.migration.test.ts`, covering backfill, follow/unfollow idempotency, missing profile rows, function ACLs, feature-flag preservation, replay safety and deterministic locking.
+- [ ] Exact-head CI for the new Arena commits `5e19e8ca709843718c4cd07115d2efd90f0f2417` and `7ed2c15081f8cf5626504b31ccb7dd1006f4cf45` is queued as run `51005606838`; do not mark this port validated until the run completes successfully.
+- [ ] This migration is repository work only. Do not apply it to either connected Supabase project until the primary/staging schema mismatch is reconciled; the primary's observed follow table contract is not yet proven compatible with the UUID-native `public.user_follows` dependency.
+- [x] Latest Arena CI before this port passed on `6c2421f96f657294fe0425b7869da70e006d7c55`; latest Circle governance PR #141 exact-head CI passed on `447beb2c943ed3d7caaf86d0c5c0d6dd66ea6f0d` for lint/typecheck/tests/audit/build, browser E2E, PostgreSQL TSRG and vote concurrency, encrypted backup/restore, and Docker runtime smoke.
