@@ -132,3 +132,10 @@ This is a manual, credentialed gate; source changes alone do not complete it.
 10. Only after all gates pass, merge the approved integration into GitHub `main` and change the repository default branch.
 
 No step is considered complete merely because code exists or a workflow was started. Each step needs an exact commit, test result, and acceptance evidence.
+
+
+## Additional Cloudflare Free-plan acceptance gate — 22 December 2026
+
+The official Cloudflare limits were rechecked. Workers Free allows 100,000 dynamic Worker requests per day, 10 ms CPU per HTTP invocation, 128 MB memory and 50 subrequests per invocation. Static asset requests are free and unlimited. SQLite-backed Durable Objects are available on Free, with 100,000 DO requests/day, 13,000 GB-s/day and 5 GB total SQLite storage per account; the application uses one DO class and 256 named shards. The Workers Paid plan starts at $5/month and is not an assumed option under the current zero-dollar budget.
+
+The 10 ms CPU limit is the key risk: Cloudflare documents that heavier authentication, SSR and large-payload parsing workloads commonly use 10–20 ms. A local Wrangler runtime smoke test cannot prove production CPU compliance. Add a real Cloudflare preview profile for representative API paths, record p50/p95/p99 CPU, and optimize any path that exceeds the Free limit before traffic cutover. If the Express bridge plus authentication cannot stay within 10 ms, the Free plan is not a safe production target without architectural optimization. See [Workers limits](https://developers.cloudflare.com/workers/platform/limits/), [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/), and [Durable Objects limits](https://developers.cloudflare.com/durable-objects/platform/limits/).
