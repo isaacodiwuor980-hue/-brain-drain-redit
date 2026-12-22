@@ -13,6 +13,8 @@ import {
   transferSharedCommunityStewardship, updateSharedCommunityCharter,
   listSharedCommunityAdmins, bootstrapSharedCommunityOwner, assignSharedCommunityAdmin,
   revokeSharedCommunityAdmin, transferSharedCommunityOwner,
+  declineSharedCommunityMember, removeSharedCommunityMember, banSharedCommunityMember, unbanSharedCommunityMember,
+  listSharedCommunityBans, listSharedCommunityModerationAudit,
 } from "./communities";
 afterEach(() => vi.clearAllMocks());
 const circle = {
@@ -94,6 +96,67 @@ describe("shared Communities API client", () => {
       .rejects.toThrow("Circle governance request ID must be a UUID");
     expect(mock.post).not.toHaveBeenCalled();
   });
+  it("validates moderation roster and audit read responses", async () => {
+    mock.get.mockResolvedValueOnce({
+      source: "supabase",
+      bans: [{
+        username: "member_one",
+        displayName: "Member One",
+        reasonCode: "spam",
+        createdAt: 100,
+        expiresAt: null,
+        createdByUsername: "moderator",
+      }],
+    });
+    await expect(listSharedCommunityBans("circle-1", "supabase-token")).resolves.toMatchObject([
+      { username: "member_one", reasonCode: "spam", expiresAt: null },
+    ]);
+    expect(mock.get).toHaveBeenCalledWith(
+      "/api/communities/circle-1/bans",
+      expect.objectContaining({ cache: "no-store", headers: { Authorization: "Bearer supabase-token" } }),
+    );
+
+    mock.get.mockResolvedValueOnce({
+      source: "supabase",
+      events: [{
+        id: "event-1",
+        actorUsername: "moderator",
+        targetUsername: "member_one",
+        action: "member_banned",
+        reasonCode: "spam",
+        metadata: { expires_at: null },
+        createdAt: 100,
+      }],
+    });
+    await expect(listSharedCommunityModerationAudit("circle-1", "supabase-token")).resolves.toMatchObject([
+      { action: "member_banned", targetUsername: "member_one" },
+    ]);
+  });
+
+  it("uses idempotent member actions and retains the ban expiry across ambiguous retries", async () => {
+    mock.post.mockResolvedValueOnce({ declined: true })
+      .mockRejectedValueOnce(new Error("connection reset"))
+      .mockResolvedValueOnce({ banned: true, expiresAt: expect.any(String) });
+    mock.request.mockResolvedValueOnce({ removed: true })
+      .mockResolvedValueOnce({ unbanned: true });
+
+    await declineSharedCommunityMember("circle-actions", "member_one", "supabase-token");
+    await removeSharedCommunityMember("circle-actions", "member_one", "spam", "supabase-token");
+    await expect(banSharedCommunityMember("circle-actions", "member_one", "spam", 7, "supabase-token"))
+      .rejects.toThrow("connection reset");
+    const firstBanPayload = mock.post.mock.calls[1][1] as { expiresAt: string };
+    mock.post.mockResolvedValueOnce({ banned: true, expiresAt: firstBanPayload.expiresAt });
+    await banSharedCommunityMember("circle-actions", "member_one", "spam", 7, "supabase-token");
+    await unbanSharedCommunityMember("circle-actions", "member_one", "supabase-token");
+
+    const firstBanHeaders = mock.post.mock.calls[1][2].headers;
+    const retryBanHeaders = mock.post.mock.calls[2][2].headers;
+    expect(retryBanHeaders["Idempotency-Key"]).toBe(firstBanHeaders["Idempotency-Key"]);
+    expect((mock.post.mock.calls[2][1] as { expiresAt: string }).expiresAt).toBe(firstBanPayload.expiresAt);
+    expect(mock.request.mock.calls[0][1].headers["Idempotency-Key"]).toBeDefined();
+    expect(mock.request.mock.calls[1][1].headers["Idempotency-Key"]).toBeDefined();
+  });
+
   it("uses authenticated admin endpoints for membership and charter changes", async () => {
     mock.post.mockResolvedValue({ approved: true });
     await expect(approveSharedCommunityMember("circle-1", "member_one", "supabase-token")).resolves.toBeUndefined();
