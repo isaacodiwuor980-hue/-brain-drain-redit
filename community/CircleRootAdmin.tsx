@@ -509,6 +509,58 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
               <>
                 {activeTab === "info" && (
                   <div className="space-y-5">
+                    {canModerateMembers && isShared && (
+                      <>
+                        <section className="rounded-[16px] border p-4 space-y-3">
+                          <div className="flex items-center justify-between gap-3">
+                            <h4 className="text-sm font-semibold">Active bans</h4>
+                            <Badge variant="secondary">{bannedMembers.length}</Badge>
+                          </div>
+                          {bannedMembers.length === 0 ? (
+                            <p className="text-xs text-muted-foreground">No active bans in this Circle.</p>
+                          ) : (
+                            <ul className="divide-y">
+                              {bannedMembers.map((item) => (
+                                <li key={item.username} className="flex items-center justify-between gap-3 py-2">
+                                  <div className="min-w-0">
+                                    <p className="truncate text-sm font-medium">{item.displayName} <span className="text-xs font-normal text-muted-foreground">@{item.username}</span></p>
+                                    <p className="text-xs text-muted-foreground">
+                                      {item.reasonCode.replaceAll("_", " ")} · {item.expiresAt === null ? "Permanent" : `Expires ${new Date(item.expiresAt).toLocaleDateString()}`}
+                                    </p>
+                                  </div>
+                                  <Button size="sm" variant="outline" onClick={() => void unbanCircleMember(item.username)}>Unban</Button>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </section>
+                        <section className="rounded-[16px] border p-4 space-y-3">
+                          <h4 className="text-sm font-semibold">Recent moderation activity</h4>
+                          {moderationEvents.length === 0 ? (
+                            <p className="text-xs text-muted-foreground">No moderation actions recorded yet.</p>
+                          ) : (
+                            <ul className="divide-y">
+                              {moderationEvents.map((event) => (
+                                <li key={event.id} className="py-2">
+                                  <p className="text-sm">
+                                    <span className="font-medium">@{event.actorUsername}</span>{" "}
+                                    {event.action.replaceAll("_", " ")}{" "}
+                                    <span className="font-medium">@{event.targetUsername}</span>
+                                  </p>
+                                  <p className="text-xs text-muted-foreground">
+                                    {event.reasonCode ? event.reasonCode.replaceAll("_", " ") : "No reason code"} · {new Date(event.createdAt).toLocaleString()}
+                                  </p>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </section>
+                      </>
+                    )}
+                    {moderationDirectoryError && (
+                      <p role="alert" className="text-xs text-destructive">{moderationDirectoryError}</p>
+                    )}
+
                     <div className="rounded-[16px] border p-4 space-y-1">
                       <div className="flex items-center gap-2">
                         <Badge variant={community?.privacy === "public" ? "secondary" : "outline"}>
@@ -819,9 +871,62 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                               >
                                 <Check className="w-3.5 h-3.5 mr-1" /> Approve
                               </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={!canApproveMembers}
+                                onClick={() => void declinePendingMember(member.username)}
+                              >
+                                Decline
+                              </Button>
                             </li>
                           ))}
                         </ul>
+                      </section>
+                    )}
+
+                    {canModerateMembers && isShared && (
+                      <section className="rounded-[16px] border p-3 space-y-3">
+                        <div>
+                          <h4 className="text-sm font-semibold">Member moderation</h4>
+                          <p className="text-xs text-muted-foreground">
+                            Actions are recorded in the Circle audit. Active stewards, curators or administrators with moderation capability can act; protected administrators cannot be removed here.
+                          </p>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div className="space-y-1">
+                            <Label htmlFor="circle-moderation-reason">Reason</Label>
+                            <select
+                              id="circle-moderation-reason"
+                              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                              value={moderationReason}
+                              onChange={(event) => setModerationReason(event.target.value as CircleModerationReason)}
+                            >
+                              <option value="other">Other</option>
+                              <option value="spam">Spam</option>
+                              <option value="harassment">Harassment</option>
+                              <option value="safety">Safety</option>
+                              <option value="off_topic">Off topic</option>
+                              <option value="repeated_disruption">Repeated disruption</option>
+                            </select>
+                          </div>
+                          <div className="space-y-1">
+                            <Label htmlFor="circle-ban-duration">Ban duration</Label>
+                            <select
+                              id="circle-ban-duration"
+                              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                              value={banDurationDays === null ? "permanent" : String(banDurationDays)}
+                              onChange={(event) => setBanDurationDays(event.target.value === "permanent" ? null : Number(event.target.value) as Exclude<CircleBanDurationDays, null>)}
+                            >
+                              <option value="1">1 day</option>
+                              <option value="7">7 days</option>
+                              <option value="30">30 days</option>
+                              <option value="90">90 days</option>
+                              <option value="365">365 days</option>
+                              <option value="permanent">Permanent</option>
+                            </select>
+                          </div>
+                        </div>
                       </section>
                     )}
 
@@ -834,6 +939,10 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                           ? (username) => void transferStewardshipTo(username)
                           : undefined
                       }
+                      canModerateMembers={isShared && canModerateMembers}
+                      protectedUsernames={adminRoster?.admins.map((item) => item.username) ?? []}
+                      onRemoveMember={(username) => void removeCircleMember(username)}
+                      onBanMember={(username) => void banCircleMember(username)}
                       emptyMessage={
                         isShared
                           ? "Nobody has joined this Circle yet."
