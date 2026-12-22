@@ -1549,4 +1549,266 @@ router.post("/communities/:id/invitations/accept", requireSharedCircles, require
   }
 });
 
+
+// Circle Events are private to active Circle members. The database RPCs repeat
+// membership checks and are executable only by the server service role.
+router.get("/communities/:id/events", requireSharedCircles, requireCircleEvents, requireAuth, requireMappedIdentity, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const id = IdSchema.safeParse(req.params.id);
+  if (!id.success) {
+    res.status(400).json({ error: "Invalid Circle ID" });
+    return;
+  }
+  try {
+    const rows = await supabase.rpc<CommunityEventRow[]>("list_community_events_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_include_past: req.query.includePast === "true",
+      p_limit: 50,
+    });
+    if (!Array.isArray(rows) || rows.length > 50) {
+      handleUnavailable(res);
+      return;
+    }
+    res.json({
+      events: rows.map((row) => ({
+        id: row.event_id,
+        communityId: row.community_id,
+        title: row.title,
+        description: row.description,
+        location: row.location,
+        startsAt: row.starts_at,
+        endsAt: row.ends_at,
+        status: row.status,
+        createdBy: row.created_by,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+        rsvpCounts: { going: row.going_count, interested: row.interested_count },
+        viewerRsvp: row.viewer_rsvp,
+      })),
+      source: "supabase",
+    });
+  } catch (error) {
+    if (databaseErrorCode(error) === "42501") {
+      res.status(403).json({ error: "Active Circle membership required", code: "CIRCLE_MEMBERSHIP_REQUIRED" });
+      return;
+    }
+    handleUnavailable(res);
+  }
+});
+
+router.post("/communities/:id/events", requireSharedCircles, requireCircleEvents, requireAuth, requireMappedIdentity, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const id = IdSchema.safeParse(req.params.id);
+  const body = CircleEventInputSchema.safeParse(req.body);
+  const requestId = readIdempotencyKey(req, res);
+  if (!id.success || !body.success || !requestId) {
+    if (!res.headersSent) res.status(400).json({ error: "Invalid Circle event", code: "INVALID_EVENT" });
+    return;
+  }
+  try {
+    const requestFingerprint = createHash("sha256").update(JSON.stringify({
+      communityId: id.data,
+      title: body.data.title,
+      description: body.data.description,
+      location: body.data.location,
+      startsAt: body.data.startsAt,
+      endsAt: body.data.endsAt,
+    }), "utf8").digest("hex");
+    const rows = await supabase.rpc<CommunityEventWriteRow[]>("create_community_event_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_title: body.data.title,
+      p_description: body.data.description,
+      p_location: body.data.location,
+      p_starts_at: body.data.startsAt,
+      p_ends_at: body.data.endsAt,
+      p_request_id: requestId,
+      p_request_fingerprint: requestFingerprint,
+    });
+    const event = Array.isArray(rows) ? rows[0] : undefined;
+    if (!event) {
+      handleUnavailable(res);
+      return;
+    }
+    res.status(201).json({
+      event: {
+        id: event.event_id,
+        title: event.title,
+        description: event.description,
+        location: event.location,
+        startsAt: event.starts_at,
+        endsAt: event.ends_at,
+        status: event.status,
+        createdBy: event.created_by,
+        createdAt: event.created_at,
+        updatedAt: event.updated_at,
+      },
+      source: "supabase",
+    });
+  } catch (error) {
+    const code = databaseErrorCode(error);
+    if (code === "42501") {
+      res.status(403).json({ error: "Active Circle membership required", code: "CIRCLE_MEMBERSHIP_REQUIRED" });
+      return;
+    }
+    if (code === "23505") {
+      res.status(409).json({ error: "Event request conflicts with an earlier request", code: "IDEMPOTENCY_CONFLICT" });
+      return;
+    }
+    if (code === "P0002") {
+      res.status(404).json({ error: "Circle not found", code: "CIRCLE_NOT_FOUND" });
+      return;
+    }
+    if (code === "22023") {
+      res.status(400).json({ error: "Event dates or details are invalid", code: "INVALID_EVENT" });
+      return;
+    }
+    handleUnavailable(res);
+  }
+});
+
+router.patch("/communities/:id/events/:eventId", requireSharedCircles, requireCircleEvents, requireAuth, requireMappedIdentity, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const id = IdSchema.safeParse(req.params.id);
+  const eventId = EventIdSchema.safeParse(req.params.eventId);
+  const body = CircleEventInputSchema.safeParse(req.body);
+  const requestId = readIdempotencyKey(req, res);
+  if (!id.success || !eventId.success || !body.success || !requestId) {
+    if (!res.headersSent) res.status(400).json({ error: "Invalid Circle event update", code: "INVALID_EVENT" });
+    return;
+  }
+  try {
+    const requestFingerprint = createHash("sha256").update(JSON.stringify({
+      communityId: id.data,
+      eventId: eventId.data,
+      title: body.data.title,
+      description: body.data.description,
+      location: body.data.location,
+      startsAt: body.data.startsAt,
+      endsAt: body.data.endsAt,
+    }), "utf8").digest("hex");
+    const updated = await supabase.rpc<boolean>("update_community_event_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_event_id: eventId.data,
+      p_title: body.data.title,
+      p_description: body.data.description,
+      p_location: body.data.location,
+      p_starts_at: body.data.startsAt,
+      p_ends_at: body.data.endsAt,
+      p_request_id: requestId,
+      p_request_fingerprint: requestFingerprint,
+    });
+    if (updated !== true) {
+      res.status(403).json({ error: "Only the event creator or a Circle moderator can update this event", code: "EVENT_UPDATE_FORBIDDEN" });
+      return;
+    }
+    res.json({ eventId: eventId.data, updated: true, source: "supabase" });
+  } catch (error) {
+    const code = databaseErrorCode(error);
+    if (code === "42501") {
+      res.status(403).json({ error: "Active Circle membership required", code: "CIRCLE_MEMBERSHIP_REQUIRED" });
+      return;
+    }
+    if (code === "23505") {
+      res.status(409).json({ error: "Event request conflicts with an earlier request", code: "IDEMPOTENCY_CONFLICT" });
+      return;
+    }
+    if (code === "22023") {
+      res.status(400).json({ error: "Event dates or details are invalid", code: "INVALID_EVENT" });
+      return;
+    }
+    handleUnavailable(res);
+  }
+});
+
+router.post("/communities/:id/events/:eventId/cancel", requireSharedCircles, requireCircleEvents, requireAuth, requireMappedIdentity, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const id = IdSchema.safeParse(req.params.id);
+  const eventId = EventIdSchema.safeParse(req.params.eventId);
+  const requestId = readIdempotencyKey(req, res);
+  if (!id.success || !eventId.success || !requestId) {
+    if (!res.headersSent) res.status(400).json({ error: "Invalid Circle event cancellation", code: "INVALID_EVENT" });
+    return;
+  }
+  try {
+    const requestFingerprint = createHash("sha256").update(JSON.stringify({
+      communityId: id.data, eventId: eventId.data, action: "cancel",
+    }), "utf8").digest("hex");
+    const cancelled = await supabase.rpc<boolean>("cancel_community_event_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_event_id: eventId.data,
+      p_request_id: requestId,
+      p_request_fingerprint: requestFingerprint,
+    });
+    if (cancelled !== true) {
+      res.status(403).json({ error: "Only the event creator or a Circle moderator can cancel this event", code: "EVENT_CANCEL_FORBIDDEN" });
+      return;
+    }
+    res.json({ eventId: eventId.data, cancelled: true, source: "supabase" });
+  } catch (error) {
+    const code = databaseErrorCode(error);
+    if (code === "42501") {
+      res.status(403).json({ error: "Active Circle membership required", code: "CIRCLE_MEMBERSHIP_REQUIRED" });
+      return;
+    }
+    if (code === "23505") {
+      res.status(409).json({ error: "Event request conflicts with an earlier request", code: "IDEMPOTENCY_CONFLICT" });
+      return;
+    }
+    handleUnavailable(res);
+  }
+});
+
+router.put("/communities/:id/events/:eventId/rsvp", requireSharedCircles, requireCircleEvents, requireAuth, requireMappedIdentity, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const id = IdSchema.safeParse(req.params.id);
+  const eventId = EventIdSchema.safeParse(req.params.eventId);
+  const body = CircleEventRsvpSchema.safeParse(req.body);
+  const requestId = readIdempotencyKey(req, res);
+  if (!id.success || !eventId.success || !body.success || !requestId) {
+    if (!res.headersSent) res.status(400).json({ error: "Invalid Circle event RSVP", code: "INVALID_EVENT_RSVP" });
+    return;
+  }
+  try {
+    const requestFingerprint = createHash("sha256").update(JSON.stringify({
+      communityId: id.data, eventId: eventId.data, status: body.data.status,
+    }), "utf8").digest("hex");
+    const status = await supabase.rpc<string>("set_community_event_rsvp_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_event_id: eventId.data,
+      p_status: body.data.status,
+      p_request_id: requestId,
+      p_request_fingerprint: requestFingerprint,
+    });
+    if (status === "not_found") {
+      res.status(404).json({ error: "Circle event not found", code: "EVENT_NOT_FOUND" });
+      return;
+    }
+    if (status === "closed") {
+      res.status(409).json({ error: "This event is closed for RSVPs", code: "EVENT_CLOSED" });
+      return;
+    }
+    if (!["going", "interested", "not_going"].includes(status)) {
+      handleUnavailable(res);
+      return;
+    }
+    res.json({ eventId: eventId.data, status, source: "supabase" });
+  } catch (error) {
+    const code = databaseErrorCode(error);
+    if (code === "42501") {
+      res.status(403).json({ error: "Active Circle membership required", code: "CIRCLE_MEMBERSHIP_REQUIRED" });
+      return;
+    }
+    if (code === "23505") {
+      res.status(409).json({ error: "RSVP request conflicts with an earlier request", code: "IDEMPOTENCY_CONFLICT" });
+      return;
+    }
+    handleUnavailable(res);
+  }
+});
+
 export default router;
