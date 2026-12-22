@@ -21,7 +21,6 @@
     "test:postgres:tsrg-snapshots": "tsx scripts/test/tsrg-snapshot-concurrency-postgres.ts",
     "test:postgres:follow-counts": "tsx scripts/test/user-follow-counts-postgres.ts",
     "security:audit": "npm audit --audit-level=low",
-    "build:netlify": "npm run build && node scripts/prepare-netlify-site.mjs",
     "cloudflare:prepare": "node scripts/prepare-cloudflare-assets.mjs",
     "cloudflare:check": "npm run build && npm run cloudflare:prepare && npx --yes wrangler@4.175.0 deploy --dry-run",
     "cloudflare:dev": "npm run build && npm run cloudflare:prepare && node scripts/run-cloudflare-dev.mjs",
