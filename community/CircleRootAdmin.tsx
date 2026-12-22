@@ -129,7 +129,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
   const activeTabMeta = tabs.find((tab) => tab.id === activeTab) ?? tabs[0];
   const canManageMembers = role === "steward";
   const canApproveMembers = role === "steward" || role === "curator" || adminRoster?.viewerCapabilities?.membershipApproval === true;
-  const canModerateMembers = role === "steward" || role === "curator" || adminRoster?.viewerCapabilities?.contentModeration === true;
+  const canModerateMembers = role === "steward" || adminRoster?.viewerCapabilities?.contentModeration === true;
   const privacy = privacyExplanation(community?.privacy);
 
   // Charter + basic-info drafts, seeded from the live record.
@@ -963,7 +963,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                         </span>
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        {rolePresentation(role).capability}. Stewards and curators can manage member requests; moderators need the explicit server-side content-moderation capability. Stewardship and admin assignments remain separate.
+                        {rolePresentation(role).capability}. Curators can approve or decline join requests; stewards can moderate members. Other moderators need the explicit server-side content-moderation capability. Stewardship and admin assignments remain separate.
                       </p>
                       {!isShared && (
                         <p className="text-[11px] text-muted-foreground/70">
