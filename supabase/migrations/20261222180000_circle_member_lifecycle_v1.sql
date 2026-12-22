@@ -29,6 +29,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS community_member_bans_one_current_v1
 CREATE INDEX IF NOT EXISTS community_member_bans_expiry_v1
   ON public.community_member_bans (expires_at)
   WHERE revoked_at IS NULL AND expires_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS community_member_bans_circle_created_v1
+  ON public.community_member_bans (community_id,created_at DESC)
+  WHERE revoked_at IS NULL;
+CREATE INDEX IF NOT EXISTS community_member_bans_user_v1
+  ON public.community_member_bans (user_id);
+CREATE INDEX IF NOT EXISTS community_member_bans_created_by_v1
+  ON public.community_member_bans (created_by)
+  WHERE created_by IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS public.community_member_moderation_audit (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -51,6 +59,12 @@ CREATE INDEX IF NOT EXISTS community_member_moderation_timeline_v1
   ON public.community_member_moderation_audit (community_id,created_at DESC,id DESC);
 CREATE INDEX IF NOT EXISTS community_member_moderation_target_v1
   ON public.community_member_moderation_audit (community_id,target_user_id,created_at DESC);
+CREATE INDEX IF NOT EXISTS community_member_moderation_actor_id_v1
+  ON public.community_member_moderation_audit (actor_id)
+  WHERE actor_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS community_member_moderation_target_id_v1
+  ON public.community_member_moderation_audit (target_user_id)
+  WHERE target_user_id IS NOT NULL;
 
 ALTER TABLE public.community_member_bans ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.community_member_moderation_audit ENABLE ROW LEVEL SECURITY;
@@ -79,7 +93,11 @@ BEGIN
   IF EXISTS (
     SELECT 1 FROM public.community_members
     WHERE community_id = p_community_id AND user_id = p_actor_id
-      AND membership_status = 'active' AND role IN ('steward','curator')
+      AND membership_status = 'active'
+      AND (
+        role = 'steward'
+        OR (p_capability = 'membership_approval' AND role = 'curator')
+      )
   ) THEN
     RETURN true;
   END IF;
