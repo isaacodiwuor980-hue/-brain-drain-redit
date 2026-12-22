@@ -5,7 +5,7 @@ import { PGlite } from "@electric-sql/pglite";
 
 const owner = "00000000-0000-4000-8000-000000000001";
 const member = "00000000-0000-4000-8000-000000000002";
-const request = (n: number) => \`50000000-0000-4000-8000-\${String(n).padStart(12, "0")}\`;
+const request = (n: number) => `50000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const iso = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
 const defaultStartsAt = iso(60);
 const defaultEndsAt = iso(120);
@@ -14,11 +14,11 @@ const fingerprint = (value: unknown) => createHash("sha256").update(JSON.stringi
 let db: PGlite;
 
 async function enableEvents() {
-  await db.exec(\`
+  await db.exec(`
     INSERT INTO public.server_feature_flags(name,enabled)
     VALUES ('shared_communities_v1',true),('shared_community_events_v1',true)
     ON CONFLICT (name) DO UPDATE SET enabled=true;
-  \`);
+  `);
 }
 
 async function createEvent(options: {
@@ -56,7 +56,7 @@ async function createEvent(options: {
 
 beforeAll(async () => {
   db = new PGlite();
-  await db.exec(\`
+  await db.exec(`
     CREATE ROLE anon;
     CREATE ROLE authenticated;
     CREATE ROLE service_role;
@@ -95,19 +95,19 @@ beforeAll(async () => {
           AND role='steward' AND membership_status='active'
       )
     $fn$;
-  \`);
+  `);
   await db.exec(await readFile("supabase/migrations/20261222210000_circle_events_v1.sql", "utf8"));
 }, 30_000);
 
 beforeEach(async () => {
-  await db.exec(\`
+  await db.exec(`
     UPDATE public.server_feature_flags SET enabled=false;
     DELETE FROM public.community_event_audit;
     DELETE FROM public.community_member_bans;
     DELETE FROM public.community_event_rsvps;
     DELETE FROM public.community_events;
     UPDATE public.community_members SET membership_status='active';
-  \`);
+  `);
 });
 
 afterAll(async () => { await db?.close(); });
@@ -119,14 +119,14 @@ describe("Circle Events migration", () => {
     );
     expect(flags.rows).toEqual([{ name: "shared_community_events_v1", enabled: false }]);
 
-    const privileges = await db.query<{ anon_read: boolean; authenticated_read: boolean; service_read: boolean; service_rpc: boolean; anon_rpc: boolean }>(\`
+    const privileges = await db.query<{ anon_read: boolean; authenticated_read: boolean; service_read: boolean; service_rpc: boolean; anon_rpc: boolean }>(`
       SELECT
         has_table_privilege('anon','public.community_events','SELECT') AS anon_read,
         has_table_privilege('authenticated','public.community_events','SELECT') AS authenticated_read,
         has_table_privilege('service_role','public.community_events','SELECT') AS service_read,
         has_function_privilege('service_role','public.list_community_events_v1(text,uuid,boolean,integer)','EXECUTE') AS service_rpc,
         has_function_privilege('anon','public.list_community_events_v1(text,uuid,boolean,integer)','EXECUTE') AS anon_rpc
-    \`);
+    `);
     expect(privileges.rows[0]).toEqual({
       anon_read: false, authenticated_read: false, service_read: false,
       service_rpc: true, anon_rpc: false,
