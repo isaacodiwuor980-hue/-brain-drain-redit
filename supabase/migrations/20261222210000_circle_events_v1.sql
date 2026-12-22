@@ -293,7 +293,7 @@ BEGIN
   FOR UPDATE;
   IF NOT FOUND OR v_event.status <> 'scheduled' THEN RETURN false; END IF;
 
-  IF v_event.created_by <> p_actor_id
+  IF v_event.created_by IS DISTINCT FROM p_actor_id
      AND NOT public.can_manage_community_members_v1(p_community_id,p_actor_id,'content_moderation') THEN
     RETURN false;
   END IF;
@@ -359,15 +359,15 @@ BEGIN
   WHERE id=p_event_id AND community_id=p_community_id
   FOR UPDATE;
   IF NOT FOUND THEN RETURN false; END IF;
-  IF v_event.status='cancelled' THEN RETURN true; END IF;
-  IF v_event.created_by <> p_actor_id
-     AND NOT public.can_manage_community_members_v1(p_community_id,p_actor_id,'content_moderation') THEN
-    RETURN false;
-  END IF;
   IF NOT EXISTS (
     SELECT 1 FROM public.community_members
     WHERE community_id=p_community_id AND user_id=p_actor_id AND membership_status='active'
   ) THEN RETURN false; END IF;
+  IF v_event.created_by IS DISTINCT FROM p_actor_id
+     AND NOT public.can_manage_community_members_v1(p_community_id,p_actor_id,'content_moderation') THEN
+    RETURN false;
+  END IF;
+  IF v_event.status='cancelled' THEN RETURN true; END IF;
 
   UPDATE public.community_events
   SET status='cancelled',cancelled_at=now(),updated_at=now()
