@@ -18,6 +18,12 @@ const {
   promoteSpy,
   makeObserverSpy,
   fetchAdminsSpy,
+  fetchBansSpy,
+  fetchModerationAuditSpy,
+  declineMemberSpy,
+  removeMemberSpy,
+  banMemberSpy,
+  unbanMemberSpy,
 } = vi.hoisted(() => ({
   toastSpy: vi.fn(),
   updateCircleTags: vi.fn(async () => undefined),
@@ -26,6 +32,12 @@ const {
   promoteSpy: vi.fn(async () => undefined),
   makeObserverSpy: vi.fn(async () => undefined),
   fetchAdminsSpy: vi.fn(async () => ({ admins: [], viewerRole: null, viewerCapabilities: null })),
+  fetchBansSpy: vi.fn(async () => []),
+  fetchModerationAuditSpy: vi.fn(async () => []),
+  declineMemberSpy: vi.fn(async () => undefined),
+  removeMemberSpy: vi.fn(async () => undefined),
+  banMemberSpy: vi.fn(async () => undefined),
+  unbanMemberSpy: vi.fn(async () => undefined),
 }));
 
 // Radix portals need layout primitives happy-dom does not provide, so the sheet
@@ -122,8 +134,14 @@ vi.mock("@/hooks/use-communities", () => ({
     demoteToContributor: vi.fn(async () => undefined),
     makeObserver: makeObserverSpy,
     approveJoinRequest: vi.fn(async () => undefined),
+    declineMemberRequest: declineMemberSpy,
+    removeMember: removeMemberSpy,
+    banMember: banMemberSpy,
+    unbanMember: unbanMemberSpy,
     fetchMembers: vi.fn(async () => state.members),
     fetchAdmins: fetchAdminsSpy,
+    fetchBans: fetchBansSpy,
+    fetchModerationAudit: fetchModerationAuditSpy,
     bootstrapOwner: vi.fn(async () => undefined),
     assignAdmin: vi.fn(async () => undefined),
     revokeAdmin: vi.fn(async () => undefined),
@@ -150,6 +168,12 @@ beforeEach(() => {
   promoteSpy.mockClear();
   makeObserverSpy.mockClear();
   fetchAdminsSpy.mockClear();
+  fetchBansSpy.mockClear();
+  fetchModerationAuditSpy.mockClear();
+  declineMemberSpy.mockClear();
+  removeMemberSpy.mockClear();
+  banMemberSpy.mockClear();
+  unbanMemberSpy.mockClear();
   state.communities = [community];
   state.shared = false;
   state.members = [];
@@ -309,6 +333,50 @@ describe("Circle admin tabs", () => {
     expect(text).toContain("1"); // one pending request
     expect(text).toContain("Reported content");
     expect(text).toContain("would be invented");
+  });
+
+  it("supports decline, remove, ban and unban actions with refreshed audit data", async () => {
+    state.shared = true;
+    state.members = sharedMembers;
+    fetchBansSpy.mockResolvedValue([{
+      username: "banned",
+      displayName: "Banned Person",
+      reasonCode: "spam",
+      createdAt: 1,
+      expiresAt: null,
+      createdByUsername: "isaac",
+    }]);
+    fetchModerationAuditSpy.mockResolvedValue([{
+      id: "event-1",
+      actorUsername: "isaac",
+      targetUsername: "sam",
+      action: "member_removed",
+      reasonCode: "spam",
+      metadata: {},
+      createdAt: 1,
+    }]);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    await mount();
+    clickTab("Members");
+    expect(document.body.textContent).toContain("Banned Person");
+    expect(document.body.textContent).toContain("Recent moderation activity");
+
+    await act(async () => {
+      buttonByText("Decline").click();
+    });
+    expect(declineMemberSpy).toHaveBeenCalledWith("circle-1", "newbie");
+
+    const remove = document.querySelector('button[aria-label="Remove @sam from Circle"]') as HTMLButtonElement;
+    const ban = document.querySelector('button[aria-label="Ban @sam from Circle"]') as HTMLButtonElement;
+    expect(remove).not.toBeNull();
+    expect(ban).not.toBeNull();
+    await act(async () => { remove.click(); });
+    await act(async () => { ban.click(); });
+    await act(async () => { buttonByText("Unban").click(); });
+    expect(removeMemberSpy).toHaveBeenCalledWith("circle-1", "sam", "other");
+    expect(banMemberSpy).toHaveBeenCalledWith("circle-1", "sam", "other", 7);
+    expect(unbanMemberSpy).toHaveBeenCalledWith("circle-1", "banned");
+    confirm.mockRestore();
   });
 
   it("changes a member's role from their labelled row", async () => {
