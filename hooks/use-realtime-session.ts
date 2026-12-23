@@ -1,9 +1,14 @@
 import { useState, useEffect, useCallback } from "react";
-import { RealtimeSession, RealtimeSessionParticipant, LiveMediaMode, LiveChatMessage } from "../lib/extension-types";
+import {
+  RealtimeSession,
+  RealtimeSessionParticipant,
+  LiveMediaMode,
+  LiveChatMessage,
+} from "../lib/extension-types";
 import { idb } from "../lib/db";
 import { trackEvent } from "../lib/analytics";
 import { useAuth } from "@/components/auth/AuthContext";
-import { userIdOr, displayNameOr } from "@/lib/user-data";
+import { userIdOr } from "@/lib/user-data";
 
 // Monotonic request id shared across all useRealtimeSession instances in
 // this JS context. The most recent fetch wins; older fetches short-circuit
@@ -20,10 +25,9 @@ export function useRealtimeSession(sessionId: string | null) {
   const [session, setSession] = useState<RealtimeSession | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
-  // Phase 2: real user ID + display name for session participants.
+  // Phase 2: real user ID for session ownership.
   const { user } = useAuth();
   const currentUserId = userIdOr(user);
-  const currentDisplayName = displayNameOr(user);
 
   const fetchSession = useCallback(async () => {
     if (!sessionId) {
@@ -42,36 +46,17 @@ export function useRealtimeSession(sessionId: string | null) {
       if (requestId === activeRequestId) setError(null);
       const stored = await idb.get<RealtimeSession>("realtime_sessions", sessionId);
       if (requestId !== activeRequestId) return; // superseded
-      if (stored) {
-        setSession(stored);
-      } else {
-        const fallback: RealtimeSession = {
-          id: sessionId,
-          title: "Live Brain Synthesis Session",
-          brainId: "brain-1",
-          hostUserId: currentUserId,
-          status: "active",
-          activeNodeId: "root",
-          participants: {
-            me: {
-              userId: currentUserId,
-              displayName: currentDisplayName,
-              role: "host",
-              joinedAt: Date.now(),
-              currentNodeId: "root",
-              canSpeak: true,
-              isMuted: false,
-            },
-          },
-          mediaMode: "idle",
-          chatMessages: [],
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        };
-        await idb.put("realtime_sessions", fallback);
-        if (requestId !== activeRequestId) return; // superseded
-        setSession(fallback);
+      if (!stored) {
+        setSession(null);
+        setError("Session not found on this device.");
+        return;
       }
+      if (stored.hostUserId !== currentUserId) {
+        setSession(null);
+        setError("You do not have access to this session on this device.");
+        return;
+      }
+      setSession(stored);
     } catch (err: unknown) {
       if (requestId !== activeRequestId) return; // superseded
       const message = err instanceof Error ? err.message : String(err);
@@ -79,20 +64,29 @@ export function useRealtimeSession(sessionId: string | null) {
     } finally {
       if (requestId === activeRequestId) setIsLoading(false);
     }
-  }, [sessionId, currentDisplayName, currentUserId]);
+  }, [sessionId, currentUserId]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- legitimate session lifecycle: load the real-time session from IDB on mount / sessionId change; refactoring to derived state would change behavior (fetchSession drives async IDB reads + error/loading state).
     fetchSession();
   }, [fetchSession]);
 
+  const assertSessionAccess = () => {
+    if (session && session.hostUserId !== currentUserId) {
+      throw new Error("You do not have access to this session on this device.");
+    }
+  };
+
   const persist = async (updated: RealtimeSession) => {
-    await idb.put("realtime_sessions", updated);
+    if (!session) return;
+    assertSessionAccess();
+    await idb.putStrict("realtime_sessions", updated);
     setSession(updated);
   };
 
   const joinSession = async (participant: RealtimeSessionParticipant) => {
     if (!session) return;
+    assertSessionAccess();
     const updated: RealtimeSession = {
       ...session,
       participants: {
@@ -118,6 +112,7 @@ export function useRealtimeSession(sessionId: string | null) {
 
   const navigateNode = async (nodeId: string) => {
     if (!session) return;
+    assertSessionAccess();
     const updated: RealtimeSession = {
       ...session,
       activeNodeId: nodeId,
@@ -138,6 +133,7 @@ export function useRealtimeSession(sessionId: string | null) {
    */
   const setMediaMode = async (mode: LiveMediaMode, peerScreenSharerId?: string) => {
     if (!session) return;
+    assertSessionAccess();
     const updated: RealtimeSession = {
       ...session,
       mediaMode: mode,
@@ -153,6 +149,7 @@ export function useRealtimeSession(sessionId: string | null) {
    */
   const grantMic = async (participantId: string, granted: boolean) => {
     if (!session) return;
+    assertSessionAccess();
     const participant = session.participants[participantId];
     if (!participant) return;
     const updated: RealtimeSession = {
@@ -193,6 +190,7 @@ export function useRealtimeSession(sessionId: string | null) {
    */
   const setMuted = async (participantId: string, muted: boolean) => {
     if (!session) return;
+    assertSessionAccess();
     const participant = session.participants[participantId];
     if (!participant) return;
     if (!participant.canSpeak && !muted) {
@@ -215,6 +213,7 @@ export function useRealtimeSession(sessionId: string | null) {
    */
   const sendChat = async (senderId: string, senderName: string, content: string) => {
     if (!session) return;
+    assertSessionAccess();
     const trimmed = content.trim();
     if (!trimmed) return;
     if (trimmed.length > 500) {
@@ -222,7 +221,9 @@ export function useRealtimeSession(sessionId: string | null) {
     }
     // Rate limit check.
     const now = Date.now();
-    const recent = (chatTimestamps.get(senderId) ?? []).filter(t => now - t < CHAT_RATE_LIMIT.windowMs);
+    const recent = (chatTimestamps.get(senderId) ?? []).filter(
+      (t) => now - t < CHAT_RATE_LIMIT.windowMs,
+    );
     if (recent.length >= CHAT_RATE_LIMIT.max) {
       throw new Error("You're sending messages too fast. Wait a moment.");
     }
@@ -245,7 +246,8 @@ export function useRealtimeSession(sessionId: string | null) {
   };
 
   return {
-    session,
+    // Hide the previous account's session while a new account load is pending.
+    session: session?.hostUserId === currentUserId ? session : null,
     isLoading,
     error,
     joinSession,

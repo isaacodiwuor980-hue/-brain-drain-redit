@@ -122,15 +122,16 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
   const CURRENT_USER_NAME = displayNameOr(user);
 
   useEffect(() => {
-    // Automatically join as spectator if not already in
+    // Join with the role appropriate to this device-local session if not already present.
     if (session && !session.participants[CURRENT_USER_ID]) {
+      const isSessionHost = session.hostUserId === CURRENT_USER_ID;
       joinSession({
         userId: CURRENT_USER_ID,
         displayName: CURRENT_USER_NAME,
-        role: "host", // the creator is host; visitors would be spectator
+        role: isSessionHost ? "host" : "spectator",
         joinedAt: Date.now(),
-        canSpeak: true,
-        isMuted: false,
+        canSpeak: isSessionHost,
+        isMuted: !isSessionHost,
       });
     }
 
