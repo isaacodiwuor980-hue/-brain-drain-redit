@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Practice scenarios survive the day boundary, and can be edited or deleted — 2026-12-17
+
+- **Bug: a scenario you wrote disappeared at the next UTC midnight.** Every stored challenge was filtered by `dateString === today`, so a written scenario was invisible the next day (and its own presence was the only thing suppressing the daily set). Written scenarios are now kept until you delete them, while daily seeds still rotate; rows saved before the `origin` field existed are recognised by their description. `selectVisibleChallenges` in `lib/practice-scenario.ts` is the single place that decides, and the hook test pins both directions.
+- **Scenarios can be reopened for editing.** `toPracticeDraft` rebuilds an editable draft from a saved scenario (preserving which answer is correct and each explanation), the editor opens prefilled from the card's **Edit** button, and saving rewrites the same row — same id, same creation time, same day — instead of creating a lookalike. A scenario the editor cannot represent (three answers, no recorded correct answer, more than ten questions) is refused with the reason instead of being silently reshaped.
+- **Scenarios can be deleted** from the device, behind a confirmation, with the ownership check re-run before the delete so a stale id cannot remove another account's row.
+- **The two standing lint warnings are gone**, and they were real: `BrainDrawer`'s connections tab and Circle moderation both set state synchronously inside an effect. The connections tab now tags loaded rows with the owner/tag key they were read for, so switching account shows an empty list rather than briefly the previous account's brains; the moderation panel clears after the commit. `npm run lint` now reports zero problems (previously 0 errors, 2 warnings, and both were cascading-render warnings).
+- **A formatter-sensitive guard was made whitespace-tolerant** (`hooks/points-ui-pause.test.ts`) instead of editing the prose back into a shape prettier had already re-wrapped.
+
 ### The rest of the gated list: written, tested, still off — 2026-12-17
 
 Five more blocked items now exist as real server code and proposals, each proven on a disposable

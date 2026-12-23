@@ -4042,3 +4042,31 @@ responses are reported as skips rather than passes.
 Stage Summary:
 The whole blocked list is now either code-plus-proposal-plus-tests or a written proposal with a plain
 reason. Two items (live room, branch merge) cannot be built here; both say why in the same document.
+
+## 2026-12-17 — Bug pass: practice scenarios, and the two standing lint warnings
+
+- **Fixed: a written practice scenario disappeared the next day.** Every stored challenge was filtered by
+  `dateString === todayString`, so a scenario created yesterday was invisible today and its presence was
+  the only thing that suppressed the daily set. Written scenarios now persist across days; seeds still
+  rotate. The decision lives in `selectVisibleChallenges` / `isUserPracticeScenario`
+  (`lib/practice-scenario.ts`), which also recognise rows saved before the `origin` field existed.
+- **Completed: editing a saved scenario.** `toPracticeDraft` rebuilds an editable draft (correct answer and
+  explanations preserved); the card's Edit button opens the same form prefilled; saving rewrites the same
+  row — id, creation time and day preserved. Scenarios the editor cannot represent (three answers, no
+  recorded correct answer, more than ten questions) are refused with the reason.
+- **Completed: deleting a saved scenario**, with a confirmation and an ownership re-check before the
+  delete, so a stale id cannot remove another account's row.
+- **Fixed: the last two lint warnings, which were real.** `BrainDrawer`'s connections tab and the Circle
+  moderation panel set state synchronously in an effect. The connections tab now tags loaded rows with the
+  owner/tag key they were read for, so switching account shows an empty list instead of briefly the
+  previous account's brains; the moderation panel clears after the commit. `npm run lint`: zero problems.
+- **Fixed: a formatter-sensitive source guard** (`hooks/points-ui-pause.test.ts`) now compares with
+  whitespace collapsed instead of failing when prettier re-wraps the prose.
+
+Verified: `npm run lint` clean with no warnings, `npm test` 409 files / 2130 tests, `npm run build` clean,
+`npm audit` 0 vulnerabilities, smoke 38/38 against `node dist/server.cjs`. `/`, `/saved`, `/settings`,
+`/community` return 200.
+
+Stage Summary:
+One real data-loss bug fixed, the scenario feature finished (edit + delete), and the codebase now lints
+with zero warnings. No gate was flipped and no DDL was applied.

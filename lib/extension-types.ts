@@ -22,7 +22,8 @@ export const DEFAULT_FEATURE_FLAGS: FeatureFlags = {
 };
 
 export type ChallengeDifficulty = "beginner" | "intermediate" | "advanced" | "expert";
-export type ChallengeType = "diagnostic_tree" | "causal_inference" | "logic_fallacy" | "brain_simulation";
+export type ChallengeType =
+  "diagnostic_tree" | "causal_inference" | "logic_fallacy" | "brain_simulation";
 
 export interface ChallengeScenarioOption {
   id: string;
@@ -41,6 +42,12 @@ export interface DailyChallenge {
   id: string;
   /** Device-local owner; legacy unowned challenges are retained but withheld. */
   localOwnerId?: string;
+  /**
+   * Where the challenge came from. Daily seeds rotate every day; a practice
+   * scenario the account wrote is kept until the account deletes it. Legacy rows
+   * predate this field and are detected by their description.
+   */
+  origin?: "seed" | "user";
   dateString: string; // "YYYY-MM-DD"
   title: string;
   description: string;
@@ -72,7 +79,8 @@ export interface UserChallengeAttempt {
 }
 
 export type LeaderboardTimeframe = "daily" | "weekly" | "monthly" | "all_time";
-export type LeaderboardMetric = "reasoning_xp" | "brains_built" | "answers_accepted" | "streak_days";
+export type LeaderboardMetric =
+  "reasoning_xp" | "brains_built" | "answers_accepted" | "streak_days";
 
 export interface LeaderboardEntry {
   userId: string;
