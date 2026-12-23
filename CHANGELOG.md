@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Settings → Advanced has a Diagnostics panel that reports only what it can prove — 2026-12-17
+
+- **New `Diagnostics` card** (`ui/diagnostics-card.tsx`, `lib/diagnostics.ts`, `lib/device-diagnostics.ts`) inside Settings → Advanced: the build tag the page was actually served with (`<meta name="build-version">`), storage use where the browser exposes `navigator.storage.estimate()`, and per-store counts of this account's local Brains, posts, brain nodes and practice scenarios.
+- **Limits are part of the report.** A browser without a storage estimate says so; a blocked IndexedDB says the counts could not be read; a signed-out visitor is told to sign in before counts can be attributed. No value is defaulted to zero, and "Copy report" produces the same plain text, including the limitations.
+- **Nothing is uploaded**, and there are no switches: the panel reports state instead of offering fake developer toggles.
+
 ### Local Brain branches can be reviewed and merged, with conflicts that stop the write — 2026-12-17
 
 - **The branch manager's disabled “Compare” and “Merge (owner review required)” items are now a real review-and-merge flow.** A device-local branch can be compared with main and merged into it, and the dialog states plainly that this is local only: nothing is uploaded and nobody else's copy changes.

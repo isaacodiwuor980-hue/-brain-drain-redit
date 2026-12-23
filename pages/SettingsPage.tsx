@@ -41,6 +41,7 @@ import { FindFriendsFromContacts } from "@/feed/FindFriendsFromContacts";
 import { FindFriendsFromGmail } from "@/feed/FindFriendsFromGmail";
 import { FollowingList } from "@/feed/FollowingList";
 import { DisplayPreferencesCard } from "@/components/ui/display-preferences-card";
+import { DiagnosticsCard } from "@/components/ui/diagnostics-card";
 
 interface SavedSettings {
   displayName: string;
@@ -784,6 +785,7 @@ export function SettingsPage() {
                   Clearing local data does not delete your account or cloud data. A complete account
                   deletion process is not yet available here.
                 </p>
+                <DiagnosticsCard ownerId={user?.uid ?? user?.id ?? null} />
               </div>
             )}
           </section>

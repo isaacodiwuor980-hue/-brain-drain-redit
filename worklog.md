@@ -4100,3 +4100,29 @@ Stage Summary:
 Item O's device-local half is complete — fork, compare and merge with explicit conflicts that stop the
 write. Only the live room (N) and cross-account branch authority remain blocked, both for infrastructure
 and decisions this deployment does not have.
+
+## 2026-12-17 — Settings → Advanced: diagnostics, and a truthful build tag
+
+- **New Diagnostics panel** in Settings → Advanced (`ui/diagnostics-card.tsx`): the build tag the page was
+  served with, storage use where the browser exposes `navigator.storage.estimate()`, and per-store counts
+  of this account's local Brains, posts, brain nodes and practice scenarios, with a copyable plain-text
+  report.
+- **Limits are part of the answer.** A browser with no storage estimate says so; a blocked IndexedDB says
+  the counts could not be read; a signed-out visitor is told to sign in before counts can be attributed.
+  Nothing defaults to zero, and nothing is uploaded.
+- **No switches.** The panel reports state instead of offering developer toggles that would not change
+  behaviour — the same rule that removed the fabricated leaderboard.
+- **The declared build tag was stale** ("2026-11-07-phase3-audit-fixes") and is now `2026-12-17`; the card
+  labels it "Build tag" so it does not imply a semantic version.
+
+Evidence: `lib/diagnostics.test.ts` (10, including the two failure paths) and
+`ui/diagnostics-card.render.test.tsx` (5, driving the real component incl. clipboard refusal).
+
+Verified: `npm run lint` clean with no warnings, `npm test` 413 files / 2163 tests (+15), `npm run build`
+clean, `npm audit` 0 vulnerabilities, smoke 38/38 against `node dist/server.cjs`, and the served
+`/settings` page now declares the current build tag.
+
+Stage Summary:
+Every locally actionable backlog item is now implemented. What remains is blocked by infrastructure or
+product decisions, not by missing code: the live room, cross-account branch authority, the Topics→Circles
+phase-2 DDL, and the provider keys for SMS/email.
