@@ -2,16 +2,15 @@ import { useQuery } from "@tanstack/react-query";
 import { RealtimeSession } from "../lib/extension-types";
 import { idb } from "../lib/db";
 import { useAuth } from "@/components/auth/AuthContext";
-import { userIdOr } from "@/lib/user-data";
 
 export function useActiveSessions() {
   const { user } = useAuth();
-  const ownerId = userIdOr(user);
+  const ownerId = user?.uid ?? null;
   const { data: sessions = [], isLoading } = useQuery({
     queryKey: ["active_realtime_sessions", ownerId],
-    enabled: import.meta.env.DEV,
+    enabled: import.meta.env.DEV && ownerId !== null,
     queryFn: async () => {
-      if (!import.meta.env.DEV) return [];
+      if (!import.meta.env.DEV || !ownerId) return [];
       const stored = await idb.getAll<RealtimeSession>("realtime_sessions");
       // Sessions are device-local records. Never show another account's
       // participants or create a demonstration session when storage is empty.

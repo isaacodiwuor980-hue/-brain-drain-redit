@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { idb } from "@/lib/db";
 import { useAuth } from "@/components/auth/AuthContext";
-import { userIdOr, displayNameOr } from "@/lib/user-data";
+import { displayNameOr } from "@/lib/user-data";
 import {
   Activity,
   X,
@@ -60,7 +60,7 @@ const MEDIA_MODES: Array<{
 ];
 
 export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewProps) {
-  const { session, joinSession, navigateNode, setMediaMode, grantMic, setMuted, sendChat } = useRealtimeSession(sessionId);
+  const { session, joinSession, navigateNode, setMediaMode, grantMic, setMuted, sendChat, error, isLoading } = useRealtimeSession(sessionId);
   const [brain, setBrain] = useState<Brain | null>(null);
   const [nodes, setNodes] = useState<Node[]>([]);
   const [chatInput, setChatInput] = useState("");
@@ -115,15 +115,15 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
   const [isPipActive, setIsPipActive] = useState(false);
   const pipWindowRef = useRef<Window | null>(null);
 
-  // Phase 2: real user identity from auth context. Falls back to "me"/"You"
-  // for guest mode so the local demo still works.
+  // Phase 2: real user identity from auth context. An unresolved auth user
+  // has an empty ID; the hook withholds the session until ownership is known.
   const { user } = useAuth();
-  const CURRENT_USER_ID = userIdOr(user);
+  const CURRENT_USER_ID = user?.uid ?? "";
   const CURRENT_USER_NAME = displayNameOr(user);
 
   useEffect(() => {
     // Join with the role appropriate to this device-local session if not already present.
-    if (session && !session.participants[CURRENT_USER_ID]) {
+    if (session && CURRENT_USER_ID && !session.participants[CURRENT_USER_ID]) {
       const isSessionHost = session.hostUserId === CURRENT_USER_ID;
       joinSession({
         userId: CURRENT_USER_ID,
@@ -268,7 +268,28 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  if (!session) return null;
+  if (!session) {
+    return (
+      <Dialog open={true} onOpenChange={(open) => !open && onClose()}>
+        <DialogContent className="max-w-md bg-background border-border p-6">
+          <div className="w-10 h-10 rounded bg-muted flex items-center justify-center mb-4">
+            <Activity className="w-5 h-5 text-muted-foreground" />
+          </div>
+          <h2 className="text-lg font-semibold text-foreground">
+            {isLoading ? "Loading local session" : "Session unavailable"}
+          </h2>
+          <p className="mt-2 text-sm text-muted-foreground" role={error ? "alert" : undefined}>
+            {isLoading
+              ? "Reading this session from this device."
+              : error ?? "This session is not available on this device."}
+          </p>
+          <Button type="button" variant="outline" className="mt-6" onClick={onClose}>
+            Close
+          </Button>
+        </DialogContent>
+      </Dialog>
+    );
+  }
 
   const currentNode = nodes.find(n => n.id === session.activeNodeId) || nodes[0];
   const me = session.participants[CURRENT_USER_ID];
@@ -596,11 +617,11 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
             <div>
               <h2 className="text-sm font-bold text-foreground leading-none">{session.title}</h2>
               <span className="text-[10px] font-mono text-destructive uppercase tracking-wider font-bold">
-                Live Broadcast · {activeMode === "idle" ? "paused" : `${activeMode} mode`}
+                Local preview · {activeMode === "idle" ? "paused" : `${activeMode} mode`}
               </span>
             </div>
           </div>
-          <Button variant="ghost" size="icon" aria-label="Close live session" onClick={onClose} className="h-8 w-8 text-muted-foreground hover:text-foreground rounded-full">
+          <Button variant="ghost" size="icon" aria-label="Close local session" onClick={onClose} className="h-8 w-8 text-muted-foreground hover:text-foreground rounded-full">
             <X className="w-4 h-4" />
           </Button>
         </div>
@@ -1069,7 +1090,7 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
               </div>
               {participants.length <= 1 && (
                 <p className="text-[10px] text-muted-foreground italic mt-2">
-                  Visitors can join via the live session link. They'll appear here and can chat; the host grants mic access to let them speak.
+                  This device-local preview has no visitor link or realtime connection. Session data stays in this browser.
                 </p>
               )}
             </div>

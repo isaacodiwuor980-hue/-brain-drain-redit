@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useActiveSessions } from "@/hooks/use-active-sessions";
 import { RealtimeSession } from "@/lib/extension-types";
 import { Button } from "@/ui/button";
@@ -6,7 +6,7 @@ import { Avatar, AvatarFallback } from "@/ui/avatar";
 import { Users, ChevronRight, Plus, Video } from "lucide-react";
 import { triggerHaptic } from "@/lib/device";
 import { useAuth } from "@/components/auth/AuthContext";
-import { userIdOr, displayNameOr } from "@/lib/user-data";
+import { displayNameOr } from "@/lib/user-data";
 import { RealtimeSessionView } from "@/runtime/RealtimeSessionView";
 import { idb } from "@/lib/db";
 import { useToast } from "@/hooks/use-toast";
@@ -16,17 +16,30 @@ export function LiveSessionBanner() {
   const { sessions, isLoading } = useActiveSessions();
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [isHosting, setIsHosting] = useState(false);
+  const hostingRef = useRef(false);
   const { toast } = useToast();
-  // Phase 2: real user identity.
+  // Phase 2: real user identity. A missing auth user must not share the
+  // legacy "me" owner with other guests.
   const { user } = useAuth();
-  const currentUserId = userIdOr(user);
+  const currentUserId = user?.uid ?? null;
   const currentDisplayName = displayNameOr(user);
 
   // No live-session service is mounted; keep prototype sessions out of production.
   if (!import.meta.env.DEV) return null;
 
   const handleHostNewSession = async () => {
-    if (isHosting) return;
+    // The ref closes the same-tick double-click gap before React disables the
+    // button; state alone would let two clicks pass with the old closure.
+    if (hostingRef.current) return;
+    if (!currentUserId) {
+      toast({
+        title: "Sign in to host",
+        description: "Start a guest or authenticated session before hosting a preview.",
+        variant: "destructive",
+      });
+      return;
+    }
+    hostingRef.current = true;
     setIsHosting(true);
     triggerHaptic("selection");
     try {
@@ -60,6 +73,7 @@ export function LiveSessionBanner() {
     } catch (error) {
       toast({ title: "Couldn't start session", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
     } finally {
+      hostingRef.current = false;
       setIsHosting(false);
     }
   };
@@ -73,7 +87,7 @@ export function LiveSessionBanner() {
     <>
       <section
         id="live-session-banner-container"
-        aria-label="Live sessions"
+        aria-label="Local session previews"
         className="rounded-xl border border-border/50 bg-background/50 overflow-hidden"
       >
         {/* Header — compact, professional. Primary color for the host action
@@ -92,10 +106,11 @@ export function LiveSessionBanner() {
             variant="outline"
             size="sm"
             onClick={handleHostNewSession}
-            disabled={isHosting}
+            disabled={isHosting || !currentUserId}
             className="h-7 px-2.5 text-xs border-primary/40 text-primary hover:bg-primary/10"
           >
-            <Plus className="w-3.5 h-3.5 mr-1" /> {isHosting ? "Hosting…" : "Host"}
+            <Plus className="w-3.5 h-3.5 mr-1" />
+            {isHosting ? "Hosting…" : currentUserId ? "Host" : "Sign in to host"}
           </Button>
         </div>
 

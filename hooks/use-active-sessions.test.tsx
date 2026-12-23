@@ -101,4 +101,16 @@ describe("active local sessions", () => {
     expect(api.sessions.map((item) => item.id)).toEqual(["alice-active"]);
     expect(mock.putAll).not.toHaveBeenCalled();
   });
+
+  it("does not expose legacy owner records while no account is available", async () => {
+    mock.user = null;
+    mock.getAll.mockResolvedValue([
+      session("legacy-shared", "me"),
+      session("alice-active", "alice"),
+    ]);
+    await renderHook();
+
+    expect(api.sessions).toEqual([]);
+    expect(mock.getAll).not.toHaveBeenCalled();
+  });
 });

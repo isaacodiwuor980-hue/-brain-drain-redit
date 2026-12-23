@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   RealtimeSession,
   RealtimeSessionParticipant,
@@ -8,12 +8,6 @@ import {
 import { idb } from "../lib/db";
 import { trackEvent } from "../lib/analytics";
 import { useAuth } from "@/components/auth/AuthContext";
-import { userIdOr } from "@/lib/user-data";
-
-// Monotonic request id shared across all useRealtimeSession instances in
-// this JS context. The most recent fetch wins; older fetches short-circuit
-// their setState calls.
-let activeRequestId = 0;
 
 // Simple in-memory chat rate limit: max 5 messages per 10 seconds per user.
 // Prevents chat spam in the local-only demo. Real deployment would do this
@@ -25,54 +19,83 @@ export function useRealtimeSession(sessionId: string | null) {
   const [session, setSession] = useState<RealtimeSession | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
-  // Phase 2: real user ID for session ownership.
+  // Each hook instance owns its request sequence; one component must not
+  // cancel another component's session read.
+  const requestIdRef = useRef(0);
+  // Phase 2: real user ID for session ownership. Never use the shared "me"
+  // fallback to expose another guest's device-local records.
   const { user } = useAuth();
-  const currentUserId = userIdOr(user);
+  const currentUserId = user?.uid ?? null;
+  const currentUserIdRef = useRef(currentUserId);
+  const sessionIdRef = useRef(sessionId);
+  const sessionRef = useRef(session);
+
+  // Keep the latest committed identity available to callbacks that were
+  // captured before an account or session change. The session ref itself is
+  // updated by each read/write below, avoiding a stale render overwriting a
+  // newer durable update.
+  useEffect(() => {
+    currentUserIdRef.current = currentUserId;
+    sessionIdRef.current = sessionId;
+  }, [currentUserId, sessionId]);
 
   const fetchSession = useCallback(async () => {
-    if (!sessionId) {
+    // Invalidate the previous read even when the new session ID is null.
+    const requestId = ++requestIdRef.current;
+    if (!sessionId || !currentUserId) {
+      sessionRef.current = null;
       setSession(null);
       setIsLoading(false);
-      setError(null);
+      setError(sessionId ? "Sign in or start a local session to view this session." : null);
       return;
     }
-    // Each fetch gets a unique request id; if a newer fetch starts before this
-    // one resolves, the older one's setState calls are skipped. Prevents
-    // stale responses overwriting fresher state when sessionId changes
-    // rapidly (e.g. user clicks back/forward quickly).
-    const requestId = ++activeRequestId;
     try {
-      if (requestId === activeRequestId) setIsLoading(true);
-      if (requestId === activeRequestId) setError(null);
+      setIsLoading(true);
+      setError(null);
       const stored = await idb.get<RealtimeSession>("realtime_sessions", sessionId);
-      if (requestId !== activeRequestId) return; // superseded
+      if (requestId !== requestIdRef.current) return; // superseded
       if (!stored) {
+        sessionRef.current = null;
         setSession(null);
         setError("Session not found on this device.");
         return;
       }
       if (stored.hostUserId !== currentUserId) {
+        sessionRef.current = null;
         setSession(null);
         setError("You do not have access to this session on this device.");
         return;
       }
+      sessionRef.current = stored;
       setSession(stored);
     } catch (err: unknown) {
-      if (requestId !== activeRequestId) return; // superseded
+      if (requestId !== requestIdRef.current) return; // superseded
+      sessionRef.current = null;
+      setSession(null);
       const message = err instanceof Error ? err.message : String(err);
       setError(message || "Failed to load real-time session");
     } finally {
-      if (requestId === activeRequestId) setIsLoading(false);
+      if (requestId === requestIdRef.current) setIsLoading(false);
     }
   }, [sessionId, currentUserId]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- legitimate session lifecycle: load the real-time session from IDB on mount / sessionId change; refactoring to derived state would change behavior (fetchSession drives async IDB reads + error/loading state).
     fetchSession();
+    return () => {
+      // A late IndexedDB result must not update an unmounted or replaced hook.
+      requestIdRef.current += 1;
+    };
   }, [fetchSession]);
 
   const assertSessionAccess = () => {
-    if (session && session.hostUserId !== currentUserId) {
+    const activeSession = sessionRef.current;
+    if (
+      !currentUserIdRef.current ||
+      !activeSession ||
+      activeSession.hostUserId !== currentUserIdRef.current ||
+      sessionIdRef.current !== activeSession.id
+    ) {
       throw new Error("You do not have access to this session on this device.");
     }
   };
@@ -80,8 +103,23 @@ export function useRealtimeSession(sessionId: string | null) {
   const persist = async (updated: RealtimeSession) => {
     if (!session) return;
     assertSessionAccess();
+    if (
+      updated.id !== sessionRef.current?.id ||
+      updated.hostUserId !== currentUserIdRef.current
+    ) {
+      throw new Error("The session changed before this update could be saved.");
+    }
     await idb.putStrict("realtime_sessions", updated);
-    setSession(updated);
+    // Do not render a stale write if the account or session changed while
+    // the durable transaction was in flight.
+    if (
+      sessionRef.current?.id === updated.id &&
+      currentUserIdRef.current === updated.hostUserId &&
+      sessionIdRef.current === updated.id
+    ) {
+      sessionRef.current = updated;
+      setSession(updated);
+    }
   };
 
   const joinSession = async (participant: RealtimeSessionParticipant) => {
@@ -247,7 +285,13 @@ export function useRealtimeSession(sessionId: string | null) {
 
   return {
     // Hide the previous account's session while a new account load is pending.
-    session: session?.hostUserId === currentUserId ? session : null,
+    session:
+      session &&
+      currentUserId &&
+      session.id === sessionId &&
+      session.hostUserId === currentUserId
+        ? session
+        : null,
     isLoading,
     error,
     joinSession,

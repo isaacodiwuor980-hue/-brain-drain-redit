@@ -38,20 +38,20 @@ let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 let api!: ReturnType<typeof useRealtimeSession>;
 
-function Probe() {
-  const value = useRealtimeSession("session-1");
+function Probe({ sessionId = "session-1" }: { sessionId?: string | null }) {
+  const value = useRealtimeSession(sessionId);
   useEffect(() => {
     api = value;
   });
   return null;
 }
 
-async function renderHook() {
+async function renderHook(sessionId: string | null = "session-1") {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
   await act(async () => {
-    root.render(<Probe />);
+    root.render(<Probe sessionId={sessionId} />);
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 }
@@ -111,5 +111,62 @@ describe("stored realtime session access", () => {
       "realtime_sessions",
       expect.objectContaining({ id: "session-1", activeNodeId: "node-1" }),
     );
+  });
+
+  it("rejects a stale mutation callback after the account changes", async () => {
+    mock.get.mockResolvedValue(session("alice"));
+    await renderHook();
+    const staleNavigate = api.navigateNode;
+
+    mock.user = { id: "bob", uid: "bob", displayName: "Bob", email: null };
+    mock.get.mockResolvedValue(undefined);
+    await act(async () => {
+      root.render(<Probe sessionId="session-1" />);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(api.session).toBeNull();
+
+    await act(async () => {
+      await expect(staleNavigate("node-1")).rejects.toThrow(/access/i);
+    });
+    expect(mock.putStrict).not.toHaveBeenCalled();
+  });
+
+  it("rejects a stale mutation callback after the session ID changes", async () => {
+    mock.get.mockImplementation((_store: string, id: string) =>
+      Promise.resolve(id === "session-1" ? session("alice") : { ...session("alice"), id }),
+    );
+    await renderHook("session-1");
+    const staleNavigate = api.navigateNode;
+
+    await act(async () => {
+      root.render(<Probe sessionId="session-2" />);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(api.session?.id).toBe("session-2");
+
+    await act(async () => {
+      await expect(staleNavigate("node-1")).rejects.toThrow(/access|changed/i);
+    });
+    expect(mock.putStrict).not.toHaveBeenCalled();
+  });
+
+  it("does not restore a pending read after the session ID is cleared", async () => {
+    let resolveRead!: (value: RealtimeSession | undefined) => void;
+    mock.get.mockReturnValue(new Promise((resolve) => {
+      resolveRead = resolve;
+    }));
+    await renderHook();
+
+    await act(async () => {
+      root.render(<Probe sessionId={null} />);
+    });
+    await act(async () => {
+      resolveRead(session("alice"));
+      await Promise.resolve();
+    });
+
+    expect(api.session).toBeNull();
+    expect(api.error).toBeNull();
   });
 });

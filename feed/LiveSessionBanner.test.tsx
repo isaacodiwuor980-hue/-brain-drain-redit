@@ -4,7 +4,12 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mock = vi.hoisted(() => ({
-  user: { id: "alice", uid: "alice", displayName: "Alice", email: null },
+  user: { id: "alice", uid: "alice", displayName: "Alice", email: null } as null | {
+    id: string;
+    uid: string;
+    displayName: string;
+    email: null;
+  },
   put: vi.fn(),
   putStrict: vi.fn(),
   toast: vi.fn(),
@@ -28,6 +33,7 @@ let root: ReturnType<typeof createRoot>;
 beforeEach(() => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.clearAllMocks();
+  mock.user = { id: "alice", uid: "alice", displayName: "Alice", email: null };
   mock.put.mockResolvedValue(undefined);
   mock.putStrict.mockResolvedValue(undefined);
   container = document.createElement("div");
@@ -75,5 +81,48 @@ describe("hosting a local session", () => {
     expect(Object.keys(session.participants)).toEqual(["alice"]);
     expect(session.participants.alice).toMatchObject({ userId: "alice", role: "host" });
     expect(mock.put).not.toHaveBeenCalled();
+  });
+
+  it("requires an account before hosting", async () => {
+    mock.user = null;
+    await act(async () => {
+      root.render(<LiveSessionBanner />);
+    });
+
+    const hostButton = Array.from(container.querySelectorAll("button")).find((button) =>
+      button.textContent?.includes("Sign in to host"),
+    ) as HTMLButtonElement | undefined;
+    expect(hostButton?.disabled).toBe(true);
+    await act(async () => {
+      hostButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(mock.putStrict).not.toHaveBeenCalled();
+  });
+
+  it("allows only one write while hosting is pending", async () => {
+    let finishWrite!: () => void;
+    mock.putStrict.mockReturnValue(new Promise<void>((resolve) => {
+      finishWrite = resolve;
+    }));
+    await act(async () => {
+      root.render(<LiveSessionBanner />);
+    });
+    const hostButton = Array.from(container.querySelectorAll("button")).find((button) =>
+      button.textContent?.includes("Host"),
+    );
+    expect(hostButton).toBeTruthy();
+
+    await act(async () => {
+      hostButton!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      hostButton!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(mock.putStrict).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      finishWrite();
+      await Promise.resolve();
+    });
   });
 });
