@@ -4000,3 +4000,45 @@ Work Log:
 Stage Summary:
 The three most valuable blocked items are now code plus proposal plus tests instead of description.
 Nothing was enabled: no gate edited, no DDL applied, proposals still proposal-only.
+
+## 2026-12-17 — Third pass: the rest of the blocked list, written and proven inert
+
+Everything below is server code plus a proposal plus tests on a disposable database or mocked provider
+state. No gate was flipped, no DDL was applied, `supabase/proposals/*` is still proposal-only, and every
+new route is behind a server feature flag that is off.
+
+- **M. XP + leaderboard (proposal `0033`).** Append-only `xp_ledger_v1`, amounts server-owned in
+  `xp_action_values_v1`, `award_xp_v1` with unique `(owner_id, idempotency_key)` and replay detection,
+  `leaderboard_v1(window, limit)` with a deterministic tie-break. Route `api-server/src/routes/xp.ts`
+  (`POST /api/xp/events`, `GET /api/xp/leaderboard`) uses `.strict()` schemas so a client-sent amount is
+  a 400. 10 HTTP tests + 8 PGlite tests.
+- **J. Phone verification (proposal `0034`).** Digests only, single-use codes, ten-minute expiry, five
+  wrong guesses lock the request, newest request wins, one number per owner. `src/lib/sms.ts` has no
+  fallback transport: with no provider the request endpoint answers `503 SMS_PROVIDER_NOT_CONFIGURED`
+  before creating a row. 12 HTTP tests + 9 PGlite tests; no test ever sees the code in a response.
+- **I. Per-field profile audience (proposal `0035`).** `profile_field_visibility_v1` +
+  `list_profile_field_visibility_v1(p_owner, p_viewer)`; `only_me` fields are absent for other readers.
+  Route `src/routes/profile-fields.ts` takes the viewer from the verified uid only and offers just
+  `public`/`only_me` because there is still no friends graph. 9 HTTP tests + 7 PGlite tests.
+- **K. Circle notifications (proposal `0036`).** Outbox with per-owner dedupe key,
+  `claim_circle_notifications_v1` using `FOR UPDATE SKIP LOCKED`, backoff and a five-attempt ceiling that
+  keeps the last error. Worker `src/lib/circle-notification-worker.ts` claims nothing without a
+  transport; `GET /api/notifications/circle` reports `delivery: "unavailable"` with the reason. 5 HTTP +
+  8 PGlite + 6 worker tests.
+- **G/H. Shared Circles (proposal `0037`).** Membership, roles, charter and settings rules behind the
+  frozen `sharedCircles` gate: one owner, request-then-decide joins, idempotent requests, no re-entry for
+  removed members, owner-only role changes, moderator-or-owner charter/settings edits. 8 PGlite tests.
+- **N and O are still proposals only.** N needs a realtime SFU/provider plus recording consent; O needs a
+  product decision on merge semantics before storage can be specified. `docs/BLOCKED_WORK_PROPOSALS.md`
+  states both reasons rather than shipping a surface that pretends.
+
+Verified: `npm run lint` clean (0 errors; the 2 pre-existing react-hooks warnings are unchanged),
+`npm test` 408 files / 2113 tests, `npm run build` clean, `npm audit` 0 vulnerabilities, smoke 38/38
+against the dev server and 38/38 against `node dist/server.cjs`. `/`, `/saved`, `/settings` return 200;
+the new endpoints answer 503 in this sandbox because `/api/*` fails closed without a shared Redis
+rate-limit store — the same environment limit every API route reports here, and the reason those
+responses are reported as skips rather than passes.
+
+Stage Summary:
+The whole blocked list is now either code-plus-proposal-plus-tests or a written proposal with a plain
+reason. Two items (live room, branch merge) cannot be built here; both say why in the same document.
