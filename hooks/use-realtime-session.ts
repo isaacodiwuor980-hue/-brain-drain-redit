@@ -166,8 +166,8 @@ export function useRealtimeSession(sessionId: string | null) {
    * new one.
    *
    * The actual MediaStream capture happens in the RealtimeSessionView
-   * component (it owns the <video> / <audio> refs). This hook just
-   * records the intent so all participants see the same mode.
+   * component (it owns the <video> / <audio> refs). This hook records the
+   * intent in the device-local session; it does not establish a network stream.
    */
   const setMediaMode = async (mode: LiveMediaMode, peerScreenSharerId?: string) => {
     if (!session) return;

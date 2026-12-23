@@ -53,10 +53,10 @@ const MEDIA_MODES: Array<{
   hint: string;
   color: string;
 }> = [
-  { mode: "screen", label: "Screen", icon: Monitor, hint: "Share your screen", color: "text-sky-500" },
-  { mode: "peer-screen", label: "Peer screen", icon: Users, hint: "Re-broadcast a peer's screen", color: "text-violet-500" },
-  { mode: "voice", label: "Voice", icon: Mic, hint: "Live audio only", color: "text-emerald-500" },
-  { mode: "cam", label: "Camera", icon: Camera, hint: "Webcam + audio", color: "text-amber-500" },
+  { mode: "screen", label: "Screen", icon: Monitor, hint: "Capture your screen locally", color: "text-sky-500" },
+  { mode: "peer-screen", label: "Peer screen (local)", icon: Users, hint: "Use your screen as a local stand-in", color: "text-violet-500" },
+  { mode: "voice", label: "Voice", icon: Mic, hint: "Capture microphone audio locally", color: "text-emerald-500" },
+  { mode: "cam", label: "Camera", icon: Camera, hint: "Capture webcam + audio locally", color: "text-amber-500" },
 ];
 
 export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewProps) {
@@ -632,21 +632,19 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
 
             {/* ── Media stage ─────────────────────────────────────── */}
             <div className="flex-1 flex flex-col items-center justify-center p-6 overflow-y-auto relative bg-grid-white/[0.02]">
-              {/* Host sees their own local media preview. Spectators get an
-                  honest status panel: true live video to spectators requires a
-                  realtime streaming backend (WebRTC signaling server) that is
-                  not yet deployed. The host's recording, the participant list,
-                  and the chat below are real and update as the session runs. */}
+              {/* Host sees their own local media preview. This prototype has
+                  no spectator streaming backend, so do not present local
+                  capture as a network broadcast. */}
               {!isHost && activeMode !== "idle" && (
                 <div className="w-full max-w-3xl aspect-video rounded-2xl border border-border/50 bg-card/60 flex flex-col items-center justify-center text-center p-8 gap-3">
                   <div className="w-14 h-14 rounded-full bg-primary/15 flex items-center justify-center">
                     <Radio className="w-7 h-7 text-primary" />
                   </div>
                   <h3 className="text-lg font-bold text-foreground">
-                    Host is sharing {activeMode === "cam" ? "their camera" : activeMode === "screen" ? "their screen" : "a peer screen"}
+                    Host selected a local media mode
                   </h3>
                   <p className="text-sm text-muted-foreground max-w-md leading-relaxed">
-                    Live video for spectators needs a realtime streaming backend (WebRTC signaling), which isn't deployed yet. The host's recording, participants, and chat here are real and update as the session progresses.
+                    This device-local preview does not connect spectators to a live stream. Media state and chat are stored only in this browser.
                   </p>
                 </div>
               )}
@@ -755,7 +753,7 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
                     <Volume2 className="w-12 h-12 text-emerald-500 animate-pulse" />
                   </div>
                   <p className="text-sm font-semibold text-muted-foreground uppercase tracking-widest">
-                    Live voice · {me?.isMuted ? "muted" : "broadcasting"}
+                    Voice preview · {me?.isMuted ? "muted" : "capturing locally"}
                   </p>
                 </div>
               )}
@@ -763,11 +761,11 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
               {activeMode === "idle" && (
                 <div className="text-center max-w-md">
                   <Radio className="w-12 h-12 text-muted-foreground mx-auto mb-3 opacity-40" />
-                  <p className="text-sm font-medium text-foreground">No media is broadcasting</p>
+                  <p className="text-sm font-medium text-foreground">No media preview is active</p>
                   <p className="text-xs text-muted-foreground mt-1">
                     {isHost
                       ? "Pick a source below to start: screen, peer screen, voice, or camera."
-                      : "The host hasn't started a source yet. Sit tight."}
+                      : "The host hasn't selected a local source."}
                   </p>
                 </div>
               )}
