@@ -134,18 +134,29 @@ Three of the blocked items were taken as far as they can go without flipping a g
 The rest of the blocked list was taken as far as the rules allow. Everything below is written, tested on
 a disposable database or mocked provider state, and inert behind a server flag or the frozen gate.
 
-| Item                                | Delivered                                                                                                          | Evidence                                                                                       |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| M. XP + leaderboard                 | proposal `0033`, `api-server/src/routes/xp.ts`                                                                     | `xp.http.test.ts` (10) + `xp.migration.test.ts` (8)                                            |
-| J. Phone verification               | proposal `0034`, `src/lib/sms.ts`, `src/routes/phone-verification.ts`                                             | `phone-verification.http.test.ts` (12) + `.migration.test.ts` (9)                              |
-| I. Per-field profile audience       | proposal `0035`, `src/routes/profile-fields.ts`                                                                    | `profile-fields.http.test.ts` (9) + `.migration.test.ts` (7)                                   |
-| K. Circle notifications             | proposal `0036`, `src/lib/email.ts`, `src/lib/circle-notification-worker.ts`, `src/routes/circle-notifications.ts` | `circle-notifications.http.test.ts` (5) + `.migration.test.ts` (8) + worker test (6)            |
-| G/H. Shared Circles                 | proposal `0037` (membership, roles, charter, settings)                                                             | `shared-circles.migration.test.ts` (8)                                                         |
+| Item                          | Delivered                                                                                                          | Evidence                                                                             |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| M. XP + leaderboard           | proposal `0033`, `api-server/src/routes/xp.ts`                                                                     | `xp.http.test.ts` (10) + `xp.migration.test.ts` (8)                                  |
+| J. Phone verification         | proposal `0034`, `src/lib/sms.ts`, `src/routes/phone-verification.ts`                                              | `phone-verification.http.test.ts` (12) + `.migration.test.ts` (9)                    |
+| I. Per-field profile audience | proposal `0035`, `src/routes/profile-fields.ts`                                                                    | `profile-fields.http.test.ts` (9) + `.migration.test.ts` (7)                         |
+| K. Circle notifications       | proposal `0036`, `src/lib/email.ts`, `src/lib/circle-notification-worker.ts`, `src/routes/circle-notifications.ts` | `circle-notifications.http.test.ts` (5) + `.migration.test.ts` (8) + worker test (6) |
+| G/H. Shared Circles           | proposal `0037` (membership, roles, charter, settings)                                                             | `shared-circles.migration.test.ts` (8)                                               |
 
-Two items remain proposals only, and the document says so plainly rather than shipping a lookalike:
+### 4e. Branch merge (item O) — the device-local half, 2026-12-17
+
+Merge semantics were decided for this device rather than left open: a three-way merge over node graphs,
+using fork lineage for identity and fork-time baseline fingerprints for "who changed this". Both sides
+changed is a conflict; id collisions, dangling answers and lost roots are conflicts; deletions are not
+merged. `mergeLocalBrainBranch` runs read → merge → write in one IndexedDB transaction, so a conflict
+leaves storage untouched, and the branch manager exposes it as "Review & merge into main".
+
+Evidence: `lib/brain-branch-merge.test.ts` (12) and `lib/db.brain-branch-merge.test.ts` (6).
+
+Still open, with reasons:
 
 - **N. Live room** — needs a realtime SFU/provider plus media and recording consent. None exists here.
-- **O. Brain branch merge** — needs a product decision on merge semantics before storage can be specified.
+- **O (server half)** — merging branches across accounts, and review by anyone other than the Brain's
+  owner, needs the shared-Circle authority model from G/H.
 
 No gate was flipped, no DDL was applied, and `supabase/proposals/*` is still proposal-only. Every new
 route is behind a server feature flag that is off, so each answers `404 FEATURE_DISABLED`; the phone and

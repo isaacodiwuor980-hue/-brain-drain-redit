@@ -4070,3 +4070,33 @@ Verified: `npm run lint` clean with no warnings, `npm test` 409 files / 2130 tes
 Stage Summary:
 One real data-loss bug fixed, the scenario feature finished (edit + delete), and the codebase now lints
 with zero warnings. No gate was flipped and no DDL was applied.
+
+## 2026-12-17 — Item O: local branch compare and three-way merge
+
+- **The branch manager's two disabled items are gone.** “Compare (shared review unavailable)” and
+  “Merge (owner review required)” are replaced by one real flow: review the diff against main, then merge
+  into it on this device, with the dialog stating that nothing is uploaded and no other copy changes.
+- **A three-way merge, not a last-writer guess.** Forks record `baseline_node_fingerprints` (fork node id →
+  content fingerprint of the node it was copied from). A node the branch edited takes the branch version, a
+  node only main edited stays, and a node both sides edited is a conflict. So are an id collision, an answer
+  edge pointing at a node missing from the result, and a starting question that does not survive.
+- **Fork lineage is normalised before comparing.** A fork rewires every answer to the copied node's id, so a
+  raw comparison would mark every forked question “changed”. Fingerprints map edges back through
+  `forked_from_node_id`, which is what makes “untouched” detectable at all. Branches forked before baselines
+  existed report their differences for review instead of being overwritten.
+- **Atomicity:** `mergeLocalBrainBranch` performs read → merge → write in one IndexedDB transaction, so a
+  conflict leaves the store byte-for-byte unchanged; added nodes are copied onto main under fresh ids so one
+  node id never belongs to two branches. `compareLocalBrainBranches` is the read-only review.
+- **Deletions are not merged**, and the UI says why: a node missing from a branch cannot be told apart from
+  one main gained after the fork, so main-only nodes are always kept.
+
+Evidence: `lib/brain-branch-merge.test.ts` (12), `lib/db.brain-branch-merge.test.ts` (6).
+
+Verified: `npm run lint` clean with no warnings, `npm test` 411 files / 2148 tests, `npm run build` clean,
+`npm audit` 0 vulnerabilities, smoke 38/38 against `node dist/server.cjs`. `/`, `/library`, `/settings`
+return 200.
+
+Stage Summary:
+Item O's device-local half is complete — fork, compare and merge with explicit conflicts that stop the
+write. Only the live room (N) and cross-account branch authority remain blocked, both for infrastructure
+and decisions this deployment does not have.

@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Local Brain branches can be reviewed and merged, with conflicts that stop the write — 2026-12-17
+
+- **The branch manager's disabled “Compare” and “Merge (owner review required)” items are now a real review-and-merge flow.** A device-local branch can be compared with main and merged into it, and the dialog states plainly that this is local only: nothing is uploaded and nobody else's copy changes.
+- **The merge is a three-way merge, not a last-writer guess.** Forks now record `baseline_node_fingerprints`; a node the branch edited takes the branch's version, a node only main changed stays as it is, and a node **both** sides changed is a conflict. So are an id collision, an answer edge pointing at a node that is not in the result, and a starting question that does not survive. Any conflict means the merge writes nothing, and the dialog lists each one.
+- **Fork lineage is normalised before comparing.** A fork rewires every answer to the copied node's id, so a raw comparison would call every forked question "changed". Fingerprints map edges back through `forked_from_node_id`, which is what makes "untouched" detectable at all.
+- **Older forks are handled honestly:** a branch with no recorded baseline cannot prove which side edited a node, so its differences are reported for review instead of being overwritten.
+- **Storage stays consistent:** the merge runs read → merge → write in one IndexedDB transaction, and nodes the branch added are copied onto main under fresh ids so one node id never belongs to two branches. Deletions are not merged, and the UI says why: a node missing from a branch is indistinguishable from one main gained after the fork.
+
 ### Practice scenarios survive the day boundary, and can be edited or deleted — 2026-12-17
 
 - **Bug: a scenario you wrote disappeared at the next UTC midnight.** Every stored challenge was filtered by `dateString === today`, so a written scenario was invisible the next day (and its own presence was the only thing suppressing the daily set). Written scenarios are now kept until you delete them, while daily seeds still rotate; rows saved before the `origin` field existed are recognised by their description. `selectVisibleChallenges` in `lib/practice-scenario.ts` is the single place that decides, and the hook test pins both directions.

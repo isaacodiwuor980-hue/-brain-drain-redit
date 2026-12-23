@@ -13,17 +13,17 @@ Companion document: `docs/REMAINING_WORK_PLAN.md` (inventory and decisions).
 
 ## Status summary (2026-12-17, third pass)
 
-| Item                           | Proposal SQL                                               | Server code                             | Tests                                                                                 | Still blocked by                                                                                             |
-| ------------------------------ | ---------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| F. Topics → Circles in storage | `supabase/proposals/0030_topics_to_circles_storage_v1.sql` | — (data only)                           | `topics-to-circles.migration.test.ts` (7, PGlite replay incl. rollback)               | applying the migration: phase 2 (dropping `topic_id`) needs a rehearsed restore                              |
-| L. Cross-device saved posts    | `supabase/proposals/0031_saved_posts_v1.sql`               | `api-server/src/routes/saved-posts.ts`  | `saved-posts.http.test.ts` (8) + `saved-posts.migration.test.ts` (7, PGlite replay)   | applying the table + enabling the `saved_posts_v1` server flag; the client still shows the device-local list |
-| P. Moderation self-service     | `supabase/proposals/0029_owner_post_removal_v1.sql`        | `api-server/src/routes/post-removal.ts` | `post-removal.http.test.ts` (9) + `post-removal.migration.test.ts` (8, PGlite replay) | the frozen `postModerationOperations` gate (route returns `FEATURE_DISABLED`)                                |
-| M. XP + leaderboard            | `supabase/proposals/0033_xp_ledger_and_leaderboard_v1.sql` | `api-server/src/routes/xp.ts`           | `xp.http.test.ts` (10) + `xp.migration.test.ts` (8, PGlite replay)                    | applying the ledger + enabling the `xp_ledger_v1` / `xp_leaderboard_v1` server flags                          |
-| J. Phone verification          | `supabase/proposals/0034_phone_verification_v1.sql`        | `api-server/src/routes/phone-verification.ts`, `src/lib/sms.ts` | `phone-verification.http.test.ts` (12) + `.migration.test.ts` (9, PGlite replay)      | an SMS provider (`SMS_PROVIDER_URL`/`SMS_PROVIDER_TOKEN`) and `PHONE_HASH_SECRET`; until then the route answers 503 `SMS_PROVIDER_NOT_CONFIGURED` |
-| I. Per-field audience          | `supabase/proposals/0035_profile_field_visibility_v1.sql`  | `api-server/src/routes/profile-fields.ts` | `profile-fields.http.test.ts` (9) + `.migration.test.ts` (7, PGlite replay)          | a public profile API plus applying the visibility table; only `public`/`only_me` are offered because no friends graph exists |
-| K. Circle notifications        | `supabase/proposals/0036_circle_notification_outbox_v1.sql` | `api-server/src/routes/circle-notifications.ts`, `src/lib/email.ts`, `src/lib/circle-notification-worker.ts` | `circle-notifications.http.test.ts` (5) + `.migration.test.ts` (8) + `circle-notification-worker.test.ts` (6) | an email provider (`EMAIL_PROVIDER_URL`/`EMAIL_PROVIDER_TOKEN`); the list reports `delivery: "unavailable"` and the worker claims nothing |
-| G/H. Shared Circles            | `supabase/proposals/0037_shared_circle_membership_v1.sql`  | — (gate-frozen; no route)                | `shared-circles.migration.test.ts` (8, PGlite replay)                                 | the frozen `sharedCircles` gate; membership, roles, charter and settings rules are written and proven on a disposable DB |
-| N, O                           | not written                                                | —                                       | —                                                                                     | as described below — both need infrastructure or product decisions this deployment does not have              |
+| Item                           | Proposal SQL                                                | Server code                                                                                                  | Tests                                                                                                         | Still blocked by                                                                                                                                  |
+| ------------------------------ | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F. Topics → Circles in storage | `supabase/proposals/0030_topics_to_circles_storage_v1.sql`  | — (data only)                                                                                                | `topics-to-circles.migration.test.ts` (7, PGlite replay incl. rollback)                                       | applying the migration: phase 2 (dropping `topic_id`) needs a rehearsed restore                                                                   |
+| L. Cross-device saved posts    | `supabase/proposals/0031_saved_posts_v1.sql`                | `api-server/src/routes/saved-posts.ts`                                                                       | `saved-posts.http.test.ts` (8) + `saved-posts.migration.test.ts` (7, PGlite replay)                           | applying the table + enabling the `saved_posts_v1` server flag; the client still shows the device-local list                                      |
+| P. Moderation self-service     | `supabase/proposals/0029_owner_post_removal_v1.sql`         | `api-server/src/routes/post-removal.ts`                                                                      | `post-removal.http.test.ts` (9) + `post-removal.migration.test.ts` (8, PGlite replay)                         | the frozen `postModerationOperations` gate (route returns `FEATURE_DISABLED`)                                                                     |
+| M. XP + leaderboard            | `supabase/proposals/0033_xp_ledger_and_leaderboard_v1.sql`  | `api-server/src/routes/xp.ts`                                                                                | `xp.http.test.ts` (10) + `xp.migration.test.ts` (8, PGlite replay)                                            | applying the ledger + enabling the `xp_ledger_v1` / `xp_leaderboard_v1` server flags                                                              |
+| J. Phone verification          | `supabase/proposals/0034_phone_verification_v1.sql`         | `api-server/src/routes/phone-verification.ts`, `src/lib/sms.ts`                                              | `phone-verification.http.test.ts` (12) + `.migration.test.ts` (9, PGlite replay)                              | an SMS provider (`SMS_PROVIDER_URL`/`SMS_PROVIDER_TOKEN`) and `PHONE_HASH_SECRET`; until then the route answers 503 `SMS_PROVIDER_NOT_CONFIGURED` |
+| I. Per-field audience          | `supabase/proposals/0035_profile_field_visibility_v1.sql`   | `api-server/src/routes/profile-fields.ts`                                                                    | `profile-fields.http.test.ts` (9) + `.migration.test.ts` (7, PGlite replay)                                   | a public profile API plus applying the visibility table; only `public`/`only_me` are offered because no friends graph exists                      |
+| K. Circle notifications        | `supabase/proposals/0036_circle_notification_outbox_v1.sql` | `api-server/src/routes/circle-notifications.ts`, `src/lib/email.ts`, `src/lib/circle-notification-worker.ts` | `circle-notifications.http.test.ts` (5) + `.migration.test.ts` (8) + `circle-notification-worker.test.ts` (6) | an email provider (`EMAIL_PROVIDER_URL`/`EMAIL_PROVIDER_TOKEN`); the list reports `delivery: "unavailable"` and the worker claims nothing         |
+| G/H. Shared Circles            | `supabase/proposals/0037_shared_circle_membership_v1.sql`   | — (gate-frozen; no route)                                                                                    | `shared-circles.migration.test.ts` (8, PGlite replay)                                                         | the frozen `sharedCircles` gate; membership, roles, charter and settings rules are written and proven on a disposable DB                          |
+| N, O                           | not written                                                 | —                                                                                                            | —                                                                                                             | as described below — both need infrastructure or product decisions this deployment does not have                                                  |
 
 Everything in the table is written, reviewed by tests, and inert until the owner approves: no gate was
 flipped, no DDL was applied and `supabase/proposals/*` remains proposal-only. Every route in the table is
@@ -211,16 +211,36 @@ recording cannot start without every participant's consent flag.
 
 ## O. Brain branches: atomic fork and review/merge
 
-**Why blocked:** fork storage is local and does not establish author authority; merge needs
-server-side conflict detection **and a decision about what merge means** (last-writer-wins, node-level
-three-way merge, or author review). Specifying storage before that decision would encode an answer,
-which is why this one is still a proposal rather than a deliverable of this pass.
+**Why blocked (the server half):** fork storage is local and does not establish author authority over a
+shared Brain, and a multi-account merge needs server-side conflict detection plus a decision about what
+merge means across accounts (last-writer-wins, node-level three-way, or author review). Specifying that
+storage before the decision would encode an answer nobody has chosen.
 
-**Proposal:** server-side branch rows with a CAS revision (the pattern already proven by
-`brain_sync_*` in `supabase/proposals/`), plus a merge endpoint returning per-node conflicts.
+**Delivered (the device-local half):** atomic fork already existed; fork, compare and merge now exist
+together:
 
-**Acceptance test:** concurrent edits from two accounts produce a deterministic conflict list; a merge
-from a non-author is rejected; the resulting graph has no orphan or duplicated root.
+- `lib/brain-branch-merge.ts` — a three-way merge over node graphs. Fork lineage (`forked_from_node_id`)
+  maps branch nodes to the nodes they came from, edges are normalised through that lineage so an
+  untouched fork fingerprints identically to its origin, and the fork's baseline fingerprints decide who
+  changed what. A node both sides changed is a conflict; so is an id collision, an answer pointing at a
+  node that is not in the result, or a starting question that does not survive. Deletions are not merged:
+  a node missing from a branch cannot be told apart from one main gained after the fork, so main-only
+  nodes are always kept.
+- `lib/db.ts` — `forkLocalBrainBranch` now records `baseline_node_fingerprints`, and
+  `mergeLocalBrainBranch` performs read, merge and write in **one IndexedDB transaction**: any conflict
+  leaves the store byte-for-byte unchanged. Nodes the branch added are copied under fresh ids so one node
+  id never belongs to two branches. `compareLocalBrainBranches` is the read-only review.
+- `BranchManagerSidebar` — the previously disabled “Compare” and “Merge (owner review required)” items are
+  now one real “Review & merge into main” flow: the dialog shows what would change, merges on request, and
+  lists every conflict with the statement that nothing was written.
+
+**Acceptance test (written):** `lib/brain-branch-merge.test.ts` (12) covers fast-forward, edits, additions,
+dual edits, missing baselines, edge remapping, dangling edges, lost roots and id collisions;
+`lib/db.brain-branch-merge.test.ts` (6) asserts on the stored rows after each case, including that a
+conflict writes nothing and that a fork records its baseline.
+
+**Still blocked:** merging branches across accounts, and any review/approval by someone who is not the
+Brain's owner. Both need the shared-Brain authority model from items G/H and a merge policy decision.
 
 ## P. Moderation self-service ("Manage your content")
 

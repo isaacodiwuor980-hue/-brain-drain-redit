@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { Brain, Node } from "@/lib/types";
+import { Brain, Branch, Node } from "@/lib/types";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -1082,6 +1082,23 @@ export function BrainDrawer({
     !loadState.error &&
     !loadError;
 
+  const handleCompareLocalBranch = async (branchId: string) => {
+    if (!ownerId) throw new Error("A verified local owner is required.");
+    return idb.compareLocalBrainBranches(brain.id, branchId, ownerId);
+  };
+
+  const handleMergeLocalBranch = async (branchId: string) => {
+    if (!ownerId) throw new Error("A verified local owner is required.");
+    const result = await idb.mergeLocalBrainBranch<Branch, Node>(brain.id, branchId, ownerId);
+    if (result.status === "merged") {
+      // Main changed underneath the editor; reload it rather than keeping a
+      // snapshot that no longer matches what is stored.
+      setLoadAttempt((attempt) => attempt + 1);
+      onUpdated?.();
+    }
+    return result;
+  };
+
   const handleRenameLocalBranch = async (branchId: string, name: string) => {
     await renameBranch(branchId, name);
     // Rename canonicalizes legacy node.branch_id values in IndexedDB.
@@ -2030,6 +2047,8 @@ export function BrainDrawer({
         onCreateBranch={createBranch}
         onDeleteBranch={deleteBranch}
         onRenameBranch={handleRenameLocalBranch}
+        onCompareBranch={isLocalBrain ? handleCompareLocalBranch : undefined}
+        onMergeBranch={isLocalBrain ? handleMergeLocalBranch : undefined}
         onCreateTag={createTag}
       />
     </Sheet>

@@ -1,3 +1,11 @@
+import {
+  compareBranchWithMain,
+  mergeBranchSnapshots,
+  nodeFingerprint,
+  type MergeConflict,
+  type MergeNode,
+} from "./brain-branch-merge";
+
 const DB_NAME = "brainBuilder";
 const DB_VERSION = 22;
 
@@ -511,11 +519,18 @@ export const idb = {
    * never included in an account export.
    */
   async readBrainExportSnapshot<
-    TBrain extends { id: string; title?: string; localOwnerId?: string; __cloudMetadataOnly?: boolean; isDevelopmentSample?: boolean },
+    TBrain extends {
+      id: string;
+      title?: string;
+      localOwnerId?: string;
+      __cloudMetadataOnly?: boolean;
+      isDevelopmentSample?: boolean;
+    },
     TNode extends { brain_id: string; localOwnerId?: string },
   >(ownerId: string, brainId?: string): Promise<{ brains: TBrain[]; nodes: TNode[] }> {
     if (!ownerId) throw new Error("An account owner is required for brain export.");
-    if (brainId !== undefined && (typeof brainId !== "string" || !brainId)) throw new Error("Invalid brain ID");
+    if (brainId !== undefined && (typeof brainId !== "string" || !brainId))
+      throw new Error("Invalid brain ID");
     const db = await openDB();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(["brains", "nodes"], "readonly");
@@ -523,24 +538,33 @@ export const idb = {
       const nodeRequest = tx.objectStore("nodes").getAll();
       let allBrains: TBrain[] = [];
       let allNodes: TNode[] = [];
-      brainRequest.onsuccess = () => { allBrains = brainRequest.result as TBrain[]; };
-      nodeRequest.onsuccess = () => { allNodes = nodeRequest.result as TNode[]; };
+      brainRequest.onsuccess = () => {
+        allBrains = brainRequest.result as TBrain[];
+      };
+      nodeRequest.onsuccess = () => {
+        allNodes = nodeRequest.result as TNode[];
+      };
       tx.oncomplete = () => {
-        const legacySampleTitles = new Set(["Solar Panel Installation Expert", "Medical Triage - Fever Pathway"]);
-        const owned = allBrains.filter((brain) =>
-          brain.localOwnerId === ownerId &&
-          !brain.__cloudMetadataOnly &&
-          brain.isDevelopmentSample !== true &&
-          !legacySampleTitles.has(brain.title ?? "")
+        const legacySampleTitles = new Set([
+          "Solar Panel Installation Expert",
+          "Medical Triage - Fever Pathway",
+        ]);
+        const owned = allBrains.filter(
+          (brain) =>
+            brain.localOwnerId === ownerId &&
+            !brain.__cloudMetadataOnly &&
+            brain.isDevelopmentSample !== true &&
+            !legacySampleTitles.has(brain.title ?? ""),
         );
-        const selected = brainId === undefined ? owned : owned.filter((brain) => brain.id === brainId);
+        const selected =
+          brainId === undefined ? owned : owned.filter((brain) => brain.id === brainId);
         if (brainId !== undefined && selected.length !== 1) {
           reject(new Error("Complete local brain data is unavailable for this account."));
           return;
         }
         const selectedIds = new Set(selected.map((brain) => brain.id));
-        const selectedNodes = allNodes.filter((node) =>
-          selectedIds.has(node.brain_id) && node.localOwnerId === ownerId
+        const selectedNodes = allNodes.filter(
+          (node) => selectedIds.has(node.brain_id) && node.localOwnerId === ownerId,
         );
         resolve({ brains: selected, nodes: selectedNodes });
       };
@@ -563,7 +587,10 @@ export const idb = {
     if (!ownerId || !brain.id || brain.localOwnerId !== ownerId || brain.__cloudMetadataOnly) {
       throw new Error("Brain ownership could not be verified for this account.");
     }
-    if (nodes.some((node) => !node.id || node.brain_id !== brain.id) || new Set(nodes.map((node) => node.id)).size !== nodes.length) {
+    if (
+      nodes.some((node) => !node.id || node.brain_id !== brain.id) ||
+      new Set(nodes.map((node) => node.id)).size !== nodes.length
+    ) {
       throw new Error("Invalid brain or node identifiers");
     }
     const db = await openDB();
@@ -578,7 +605,11 @@ export const idb = {
       const abortWith = (error: Error) => {
         if (failure) return;
         failure = error;
-        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+        try {
+          tx.abort();
+        } catch {
+          /* transaction may already be inactive */
+        }
       };
       const maybeWrite = () => {
         if (failure || !brainChecked || remaining !== 0 || writeStarted) return;
@@ -594,9 +625,11 @@ export const idb = {
       tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not save brain."));
       tx.onabort = () => reject(failure ?? tx.error ?? new Error("Brain save was aborted."));
       const existingBrain = brainStore.get(brain.id);
-      existingBrain.onerror = () => abortWith(existingBrain.error ?? new Error("Could not verify brain ownership."));
+      existingBrain.onerror = () =>
+        abortWith(existingBrain.error ?? new Error("Could not verify brain ownership."));
       existingBrain.onsuccess = () => {
-        const previous = existingBrain.result as { localOwnerId?: string; __cloudMetadataOnly?: boolean } | undefined;
+        const previous = existingBrain.result as
+          { localOwnerId?: string; __cloudMetadataOnly?: boolean } | undefined;
         if (previous && (previous.localOwnerId !== ownerId || previous.__cloudMetadataOnly)) {
           abortWith(new Error("Brain belongs to another or unverified account."));
           return;
@@ -610,10 +643,12 @@ export const idb = {
       }
       for (const node of nodes) {
         const request = nodeStore.get(node.id);
-        request.onerror = () => abortWith(request.error ?? new Error("Could not verify node ownership."));
+        request.onerror = () =>
+          abortWith(request.error ?? new Error("Could not verify node ownership."));
         request.onsuccess = () => {
           if (failure) return;
-          const previous = request.result as { brain_id?: string; localOwnerId?: string } | undefined;
+          const previous = request.result as
+            { brain_id?: string; localOwnerId?: string } | undefined;
           if (previous && (previous.brain_id !== brain.id || previous.localOwnerId !== ownerId)) {
             abortWith(new Error("Local node ownership conflict"));
             return;
@@ -637,22 +672,29 @@ export const idb = {
       const abortWith = (error: Error) => {
         if (failure) return;
         failure = error;
-        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+        try {
+          tx.abort();
+        } catch {
+          /* transaction may already be inactive */
+        }
       };
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not delete brain."));
       tx.onabort = () => reject(failure ?? tx.error ?? new Error("Brain deletion was aborted."));
       const request = brainStore.get(brainId);
-      request.onerror = () => abortWith(request.error ?? new Error("Could not verify brain ownership."));
+      request.onerror = () =>
+        abortWith(request.error ?? new Error("Could not verify brain ownership."));
       request.onsuccess = () => {
-        const brain = request.result as { localOwnerId?: string; __cloudMetadataOnly?: boolean } | undefined;
+        const brain = request.result as
+          { localOwnerId?: string; __cloudMetadataOnly?: boolean } | undefined;
         if (!brain || brain.localOwnerId !== ownerId || brain.__cloudMetadataOnly) {
           abortWith(new Error("Brain not found for the active account."));
           return;
         }
         brainStore.delete(brainId);
         const cursor = nodeStore.index("brain_id").openCursor(brainId);
-        cursor.onerror = () => abortWith(cursor.error ?? new Error("Could not delete brain nodes."));
+        cursor.onerror = () =>
+          abortWith(cursor.error ?? new Error("Could not delete brain nodes."));
         cursor.onsuccess = () => {
           if (cursor.result) {
             const node = cursor.result.value as { localOwnerId?: string };
@@ -668,22 +710,26 @@ export const idb = {
    * The existence check and insert share a transaction with competing writes. */
   async cacheNewBrains<T extends { id: string }>(brains: T[]): Promise<void> {
     if (brains.length === 0) return;
-    await withStorageFallback("cacheNewBrains", async () => {
-      const db = await openDB();
-      return new Promise<void>((resolve, reject) => {
-        const tx = db.transaction("brains", "readwrite");
-        const store = tx.objectStore("brains");
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-        tx.onabort = () => reject(tx.error ?? new Error("Cloud cache transaction aborted"));
-        for (const brain of new Map(brains.map((item) => [item.id, item])).values()) {
-          const request = store.get(brain.id);
-          request.onsuccess = () => {
-            if (request.result === undefined) store.add({ ...brain, __cloudMetadataOnly: true });
-          };
-        }
-      });
-    }, undefined);
+    await withStorageFallback(
+      "cacheNewBrains",
+      async () => {
+        const db = await openDB();
+        return new Promise<void>((resolve, reject) => {
+          const tx = db.transaction("brains", "readwrite");
+          const store = tx.objectStore("brains");
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error ?? new Error("Cloud cache transaction aborted"));
+          for (const brain of new Map(brains.map((item) => [item.id, item])).values()) {
+            const request = store.get(brain.id);
+            request.onsuccess = () => {
+              if (request.result === undefined) store.add({ ...brain, __cloudMetadataOnly: true });
+            };
+          }
+        });
+      },
+      undefined,
+    );
   },
 
   /** Hydrate only an unchanged metadata-only stub, never a concurrent local edit.
@@ -707,7 +753,11 @@ export const idb = {
       tx.onabort = () => reject(tx.error ?? new Error("Cloud brain cache was aborted."));
       const current = brainStore.get(expected.id);
       current.onsuccess = () => {
-        if (!current.result?.__cloudMetadataOnly || JSON.stringify(current.result) !== JSON.stringify(expected)) return;
+        if (
+          !current.result?.__cloudMetadataOnly ||
+          JSON.stringify(current.result) !== JSON.stringify(expected)
+        )
+          return;
         const count = nodeStore.index("brain_id").count(expected.id);
         count.onsuccess = () => {
           if (count.result !== 0) return;
@@ -722,16 +772,20 @@ export const idb = {
   },
 
   async get<T>(storeName: string, key: string): Promise<T | undefined> {
-    return withStorageFallback(`get(${storeName})`, async () => {
-      const db = await openDB();
-      return new Promise<T | undefined>((resolve, reject) => {
-        const tx = db.transaction(storeName, "readonly");
-        const store = tx.objectStore(storeName);
-        const request = store.get(key);
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-      });
-    }, undefined);
+    return withStorageFallback(
+      `get(${storeName})`,
+      async () => {
+        const db = await openDB();
+        return new Promise<T | undefined>((resolve, reject) => {
+          const tx = db.transaction(storeName, "readonly");
+          const store = tx.objectStore(storeName);
+          const request = store.get(key);
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+      },
+      undefined,
+    );
   },
 
   /** A missing record is undefined; storage errors are never converted to absence. */
@@ -741,7 +795,9 @@ export const idb = {
       const tx = db.transaction(storeName, "readonly");
       const request = tx.objectStore(storeName).get(key);
       let result: T | undefined;
-      request.onsuccess = () => { result = request.result; };
+      request.onsuccess = () => {
+        result = request.result;
+      };
       request.onerror = () => reject(request.error ?? new Error("Local read failed"));
       tx.oncomplete = () => resolve(result);
       tx.onerror = () => reject(tx.error ?? new Error("Local read failed"));
@@ -756,7 +812,9 @@ export const idb = {
       const tx = db.transaction(storeName, "readonly");
       const request = tx.objectStore(storeName).getAll();
       let result: T[];
-      request.onsuccess = () => { result = request.result; };
+      request.onsuccess = () => {
+        result = request.result;
+      };
       request.onerror = () => reject(request.error ?? new Error("Local read failed"));
       tx.oncomplete = () => resolve(result);
       tx.onerror = () => reject(tx.error ?? new Error("Local read failed"));
@@ -769,11 +827,33 @@ export const idb = {
    * Legacy untagged nodes belong only to the selected default branch.
    */
   async readLocalBrainBranchSnapshot<
-    TBrain extends { id: string; localOwnerId?: string; __cloudMetadataOnly?: boolean; root_node_id?: string | null },
-    TBranch extends { id: string; brain_id: string; name: string; isMain?: boolean; root_node_id?: string | null },
-    TNode extends { id: string; brain_id: string; branch_id?: string; localOwnerId?: string; node_type?: string },
-  >(brainId: string, branchId: string, ownerId: string): Promise<{ brain: TBrain; branch: TBranch; nodes: TNode[]; rootNodeId: string | null }> {
-    if (!brainId || !branchId || !ownerId) throw new Error("Brain, branch and account are required.");
+    TBrain extends {
+      id: string;
+      localOwnerId?: string;
+      __cloudMetadataOnly?: boolean;
+      root_node_id?: string | null;
+    },
+    TBranch extends {
+      id: string;
+      brain_id: string;
+      name: string;
+      isMain?: boolean;
+      root_node_id?: string | null;
+    },
+    TNode extends {
+      id: string;
+      brain_id: string;
+      branch_id?: string;
+      localOwnerId?: string;
+      node_type?: string;
+    },
+  >(
+    brainId: string,
+    branchId: string,
+    ownerId: string,
+  ): Promise<{ brain: TBrain; branch: TBranch; nodes: TNode[]; rootNodeId: string | null }> {
+    if (!brainId || !branchId || !ownerId)
+      throw new Error("Brain, branch and account are required.");
     const db = await openDB();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(["brains", "branches", "nodes"], "readonly");
@@ -784,11 +864,16 @@ export const idb = {
       let branch: TBranch | undefined;
       let allNodes: TNode[] | undefined;
       let failure: Error | null = null;
-      let output: { brain: TBrain; branch: TBranch; nodes: TNode[]; rootNodeId: string | null } | undefined;
+      let output:
+        { brain: TBrain; branch: TBranch; nodes: TNode[]; rootNodeId: string | null } | undefined;
       const fail = (error: Error) => {
         if (failure) return;
         failure = error;
-        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+        try {
+          tx.abort();
+        } catch {
+          /* transaction may already be inactive */
+        }
       };
       const build = () => {
         if (failure || !brain || !branch || !allNodes) return;
@@ -801,25 +886,39 @@ export const idb = {
           return;
         }
         const isDefault = branch.isMain === true;
-        const scoped = allNodes.filter((node) =>
-          node.localOwnerId === ownerId &&
-          (node.branch_id === branchId ||
-            node.branch_id === branch.name ||
-            (isDefault && !node.branch_id))
+        const scoped = allNodes.filter(
+          (node) =>
+            node.localOwnerId === ownerId &&
+            (node.branch_id === branchId ||
+              node.branch_id === branch.name ||
+              (isDefault && !node.branch_id)),
         );
-        const rootNodeId = branch.root_node_id ??
+        const rootNodeId =
+          branch.root_node_id ??
           (isDefault ? brain.root_node_id : null) ??
           scoped.find((node) => node.node_type === "question")?.id ??
           scoped[0]?.id ??
           null;
         output = { brain, branch, nodes: scoped, rootNodeId };
       };
-      brainRequest.onsuccess = () => { brain = brainRequest.result as TBrain | undefined; build(); };
-      branchRequest.onsuccess = () => { branch = branchRequest.result as TBranch | undefined; build(); };
-      nodesRequest.onsuccess = () => { allNodes = nodesRequest.result as TNode[]; build(); };
-      brainRequest.onerror = () => fail(brainRequest.error ?? new Error("Could not read Brain ownership."));
-      branchRequest.onerror = () => fail(branchRequest.error ?? new Error("Could not read Brain branch."));
-      nodesRequest.onerror = () => fail(nodesRequest.error ?? new Error("Could not read Brain branch nodes."));
+      brainRequest.onsuccess = () => {
+        brain = brainRequest.result as TBrain | undefined;
+        build();
+      };
+      branchRequest.onsuccess = () => {
+        branch = branchRequest.result as TBranch | undefined;
+        build();
+      };
+      nodesRequest.onsuccess = () => {
+        allNodes = nodesRequest.result as TNode[];
+        build();
+      };
+      brainRequest.onerror = () =>
+        fail(brainRequest.error ?? new Error("Could not read Brain ownership."));
+      branchRequest.onerror = () =>
+        fail(branchRequest.error ?? new Error("Could not read Brain branch."));
+      nodesRequest.onerror = () =>
+        fail(nodesRequest.error ?? new Error("Could not read Brain branch nodes."));
       tx.oncomplete = () => {
         if (!output) {
           reject(failure ?? new Error("Brain branch snapshot was incomplete."));
@@ -827,8 +926,10 @@ export const idb = {
         }
         resolve(output);
       };
-      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not read Brain branch snapshot."));
-      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Brain branch snapshot was aborted."));
+      tx.onerror = () =>
+        reject(failure ?? tx.error ?? new Error("Could not read Brain branch snapshot."));
+      tx.onabort = () =>
+        reject(failure ?? tx.error ?? new Error("Brain branch snapshot was aborted."));
     });
   },
 
@@ -838,16 +939,40 @@ export const idb = {
    * branch are rejected. The Brain owner is checked inside the transaction.
    */
   async saveLocalBrainBranchSnapshot<
-    TBrain extends { id: string; localOwnerId?: string; __cloudMetadataOnly?: boolean; root_node_id?: string | null },
-    TBranch extends { id: string; brain_id: string; name: string; isMain?: boolean; root_node_id?: string | null },
+    TBrain extends {
+      id: string;
+      localOwnerId?: string;
+      __cloudMetadataOnly?: boolean;
+      root_node_id?: string | null;
+    },
+    TBranch extends {
+      id: string;
+      brain_id: string;
+      name: string;
+      isMain?: boolean;
+      root_node_id?: string | null;
+    },
     TNode extends { id: string; brain_id: string; branch_id?: string; localOwnerId?: string },
-  >(brainId: string, branchId: string, ownerId: string, nodes: TNode[], rootNodeId: string | null): Promise<void> {
+  >(
+    brainId: string,
+    branchId: string,
+    ownerId: string,
+    nodes: TNode[],
+    rootNodeId: string | null,
+  ): Promise<void> {
     if (!brainId || !branchId || !ownerId || !Array.isArray(nodes)) {
       throw new Error("Brain branch save input is invalid.");
     }
-    if (nodes.some((node) => !node?.id || node.brain_id !== brainId || (node.localOwnerId !== undefined && node.localOwnerId !== ownerId)) ||
-        new Set(nodes.map((node) => node.id)).size !== nodes.length ||
-        (rootNodeId !== null && !nodes.some((node) => node.id === rootNodeId))) {
+    if (
+      nodes.some(
+        (node) =>
+          !node?.id ||
+          node.brain_id !== brainId ||
+          (node.localOwnerId !== undefined && node.localOwnerId !== ownerId),
+      ) ||
+      new Set(nodes.map((node) => node.id)).size !== nodes.length ||
+      (rootNodeId !== null && !nodes.some((node) => node.id === rootNodeId))
+    ) {
       throw new Error("Brain branch contains invalid node or root references.");
     }
     const db = await openDB();
@@ -867,7 +992,11 @@ export const idb = {
       const fail = (error: Error) => {
         if (failure) return;
         failure = error;
-        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+        try {
+          tx.abort();
+        } catch {
+          /* transaction may already be inactive */
+        }
       };
       const write = () => {
         if (failure || saved || !brain || !branch || !allNodes) return;
@@ -903,12 +1032,24 @@ export const idb = {
         branchStore.put(updatedBranch);
         if (isDefault) brainStore.put({ ...brain, root_node_id: rootNodeId });
       };
-      brainRequest.onsuccess = () => { brain = brainRequest.result as TBrain | undefined; write(); };
-      branchRequest.onsuccess = () => { branch = branchRequest.result as TBranch | undefined; write(); };
-      nodesRequest.onsuccess = () => { allNodes = nodesRequest.result as TNode[]; write(); };
-      brainRequest.onerror = () => fail(brainRequest.error ?? new Error("Could not verify Brain ownership."));
-      branchRequest.onerror = () => fail(branchRequest.error ?? new Error("Could not verify branch ownership."));
-      nodesRequest.onerror = () => fail(nodesRequest.error ?? new Error("Could not read existing Brain nodes."));
+      brainRequest.onsuccess = () => {
+        brain = brainRequest.result as TBrain | undefined;
+        write();
+      };
+      branchRequest.onsuccess = () => {
+        branch = branchRequest.result as TBranch | undefined;
+        write();
+      };
+      nodesRequest.onsuccess = () => {
+        allNodes = nodesRequest.result as TNode[];
+        write();
+      };
+      brainRequest.onerror = () =>
+        fail(brainRequest.error ?? new Error("Could not verify Brain ownership."));
+      branchRequest.onerror = () =>
+        fail(branchRequest.error ?? new Error("Could not verify branch ownership."));
+      nodesRequest.onerror = () =>
+        fail(nodesRequest.error ?? new Error("Could not read existing Brain nodes."));
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not save Brain branch."));
       tx.onabort = () => reject(failure ?? tx.error ?? new Error("Brain branch save was aborted."));
@@ -921,10 +1062,28 @@ export const idb = {
    * preventing duplicate "main" branches during first open.
    */
   async ensureLocalBrainDefaultBranch<
-    TBrain extends { id: string; localOwnerId?: string; __cloudMetadataOnly?: boolean; root_node_id?: string | null },
-    TBranch extends { id: string; brain_id: string; name: string; created_at: number; isMain?: boolean; root_node_id?: string | null },
+    TBrain extends {
+      id: string;
+      localOwnerId?: string;
+      __cloudMetadataOnly?: boolean;
+      root_node_id?: string | null;
+    },
+    TBranch extends {
+      id: string;
+      brain_id: string;
+      name: string;
+      created_at: number;
+      isMain?: boolean;
+      root_node_id?: string | null;
+    },
   >(brainId: string, ownerId: string, draft: TBranch): Promise<TBranch> {
-    if (!brainId || !ownerId || !draft.id || draft.brain_id !== brainId || draft.name.trim().toLowerCase() !== "main") {
+    if (
+      !brainId ||
+      !ownerId ||
+      !draft.id ||
+      draft.brain_id !== brainId ||
+      draft.name.trim().toLowerCase() !== "main"
+    ) {
       throw new Error("A valid Brain owner and main-branch seed are required.");
     }
     const db = await openDB();
@@ -942,7 +1101,11 @@ export const idb = {
       const abortWith = (error: Error) => {
         if (failure) return;
         failure = error;
-        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+        try {
+          tx.abort();
+        } catch {
+          /* transaction may already be inactive */
+        }
       };
       const apply = () => {
         if (failure || applied || !brain || !branches) return;
@@ -953,7 +1116,11 @@ export const idb = {
         }
         const defaults = branches.filter((item) => item.isMain === true);
         if (defaults.length > 1) {
-          abortWith(new Error("This Brain has multiple default local branches; resolve the duplicate branch metadata before editing."));
+          abortWith(
+            new Error(
+              "This Brain has multiple default local branches; resolve the duplicate branch metadata before editing.",
+            ),
+          );
           return;
         }
         if (defaults.length === 1) {
@@ -962,7 +1129,11 @@ export const idb = {
         }
         const namedMain = branches.filter((item) => item.name.trim().toLowerCase() === "main");
         if (namedMain.length > 1) {
-          abortWith(new Error("This Brain has duplicate main branches; resolve the duplicate branch metadata before editing."));
+          abortWith(
+            new Error(
+              "This Brain has duplicate main branches; resolve the duplicate branch metadata before editing.",
+            ),
+          );
           return;
         }
         if (namedMain.length === 1) {
@@ -977,7 +1148,11 @@ export const idb = {
           return;
         }
         if (branches.length > 0) {
-          abortWith(new Error("No default local branch is configured. Choose a default branch before editing."));
+          abortWith(
+            new Error(
+              "No default local branch is configured. Choose a default branch before editing.",
+            ),
+          );
           return;
         }
         const created = {
@@ -989,19 +1164,33 @@ export const idb = {
         branchStore.add(created);
         output = created;
       };
-      brainRequest.onsuccess = () => { brain = brainRequest.result as TBrain | undefined; apply(); };
-      branchesRequest.onsuccess = () => { branches = branchesRequest.result as TBranch[]; apply(); };
-      brainRequest.onerror = () => abortWith(brainRequest.error ?? new Error("Could not verify Brain ownership."));
-      branchesRequest.onerror = () => abortWith(branchesRequest.error ?? new Error("Could not load Brain branches."));
+      brainRequest.onsuccess = () => {
+        brain = brainRequest.result as TBrain | undefined;
+        apply();
+      };
+      branchesRequest.onsuccess = () => {
+        branches = branchesRequest.result as TBranch[];
+        apply();
+      };
+      brainRequest.onerror = () =>
+        abortWith(brainRequest.error ?? new Error("Could not verify Brain ownership."));
+      branchesRequest.onerror = () =>
+        abortWith(branchesRequest.error ?? new Error("Could not load Brain branches."));
       tx.oncomplete = () => {
         if (!output) {
-          reject(failure ?? new Error("Default local branch transaction completed without a result."));
+          reject(
+            failure ?? new Error("Default local branch transaction completed without a result."),
+          );
           return;
         }
         resolve(output);
       };
-      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not ensure the default local Brain branch."));
-      tx.onabort = () => reject(failure ?? new Error("Default local branch transaction was aborted."));
+      tx.onerror = () =>
+        reject(
+          failure ?? tx.error ?? new Error("Could not ensure the default local Brain branch."),
+        );
+      tx.onabort = () =>
+        reject(failure ?? new Error("Default local branch transaction was aborted."));
     });
   },
 
@@ -1012,7 +1201,14 @@ export const idb = {
    * between snapshot creation and persistence.
    */
   async forkLocalBrainBranch<
-    TBranch extends { id: string; brain_id: string; name: string; created_at: number; isMain?: boolean; root_node_id?: string | null },
+    TBranch extends {
+      id: string;
+      brain_id: string;
+      name: string;
+      created_at: number;
+      isMain?: boolean;
+      root_node_id?: string | null;
+    },
     TNode extends {
       id: string;
       brain_id: string;
@@ -1023,7 +1219,10 @@ export const idb = {
       if_true_node_id?: string | null;
       if_false_node_id?: string | null;
     },
-  >(draft: TBranch, ownerId: string): Promise<{ branch: TBranch & { parent_branch_id?: string }; copiedNodeCount: number }> {
+  >(
+    draft: TBranch,
+    ownerId: string,
+  ): Promise<{ branch: TBranch & { parent_branch_id?: string }; copiedNodeCount: number }> {
     const name = draft.name.trim();
     if (!draft.id || !draft.brain_id || !name || name.length > 80 || !ownerId) {
       throw new Error("Brain branch or owner is invalid.");
@@ -1036,23 +1235,39 @@ export const idb = {
       const nodesStore = tx.objectStore("nodes");
       let failure: Error | null = null;
       let brainReady = false;
-      let brainRecord: { id: string; localOwnerId?: string; __cloudMetadataOnly?: boolean; root_node_id?: string | null } | undefined;
+      let brainRecord:
+        | {
+            id: string;
+            localOwnerId?: string;
+            __cloudMetadataOnly?: boolean;
+            root_node_id?: string | null;
+          }
+        | undefined;
       let branches: Array<{ id: string; brain_id: string; name: string; isMain?: boolean }> = [];
       let sourceNodes: TNode[] = [];
       let branchesReady = false;
       let nodesReady = false;
       let started = false;
-      let output: { branch: TBranch & { parent_branch_id?: string }; copiedNodeCount: number } | undefined;
+      let output:
+        { branch: TBranch & { parent_branch_id?: string }; copiedNodeCount: number } | undefined;
 
       const abortWith = (error: Error) => {
         if (failure) return;
         failure = error;
-        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+        try {
+          tx.abort();
+        } catch {
+          /* transaction may already be inactive */
+        }
       };
       const maybeFork = () => {
         if (failure || started || !brainReady || !branchesReady || !nodesReady) return;
         started = true;
-        if (!brainRecord || brainRecord.localOwnerId !== ownerId || brainRecord.__cloudMetadataOnly) {
+        if (
+          !brainRecord ||
+          brainRecord.localOwnerId !== ownerId ||
+          brainRecord.__cloudMetadataOnly
+        ) {
           abortWith(new Error("Brain belongs to another or unverified account."));
           return;
         }
@@ -1065,18 +1280,22 @@ export const idb = {
           abortWith(new Error("A branch with that name already exists in this Brain."));
           return;
         }
-        const base = sameBrain.find((item) => item.isMain === true) ?? sameBrain.find((item) => item.name === "main");
+        const base =
+          sameBrain.find((item) => item.isMain === true) ??
+          sameBrain.find((item) => item.name === "main");
         if (sameBrain.length > 0 && !base) {
           abortWith(new Error("This Brain has no default branch to fork."));
           return;
         }
 
-        const baseNodes = sourceNodes.filter((node) =>
-          node.localOwnerId === ownerId && (base
-            ? node.branch_id === base.id ||
-              node.branch_id === base.name ||
-              (!node.branch_id && base.isMain === true)
-            : !node.branch_id || node.branch_id === "main")
+        const baseNodes = sourceNodes.filter(
+          (node) =>
+            node.localOwnerId === ownerId &&
+            (base
+              ? node.branch_id === base.id ||
+                node.branch_id === base.name ||
+                (!node.branch_id && base.isMain === true)
+              : !node.branch_id || node.branch_id === "main"),
         );
         const idMap = new Map<string, string>();
         for (const node of baseNodes) idMap.set(node.id, crypto.randomUUID());
@@ -1087,15 +1306,26 @@ export const idb = {
           branch_id: draft.id,
           forked_from_node_id: node.id,
           if_true_node_id: node.if_true_node_id ? (idMap.get(node.if_true_node_id) ?? null) : null,
-          if_false_node_id: node.if_false_node_id ? (idMap.get(node.if_false_node_id) ?? null) : null,
+          if_false_node_id: node.if_false_node_id
+            ? (idMap.get(node.if_false_node_id) ?? null)
+            : null,
         }));
         const requestedRootId = draft.root_node_id ?? (base ? brainRecord.root_node_id : null);
         const mappedRootId = requestedRootId ? idMap.get(requestedRootId) : undefined;
-        const fallbackRootId = forkedNodes.find((node) => node.node_type === "question")?.id ?? forkedNodes[0]?.id ?? null;
+        const fallbackRootId =
+          forkedNodes.find((node) => node.node_type === "question")?.id ??
+          forkedNodes[0]?.id ??
+          null;
+        const baseline: Record<string, string> = {};
+        for (const node of baseNodes) {
+          const copyId = idMap.get(node.id);
+          if (copyId) baseline[copyId] = nodeFingerprint(node);
+        }
         const createdBranch = {
           ...draft,
           name,
           root_node_id: mappedRootId ?? fallbackRootId,
+          baseline_node_fingerprints: baseline,
           ...(base ? { parent_branch_id: base.id } : {}),
         };
         try {
@@ -1114,11 +1344,14 @@ export const idb = {
         }
         resolve(output);
       };
-      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not fork local Brain branch."));
-      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Local Brain branch fork was aborted."));
+      tx.onerror = () =>
+        reject(failure ?? tx.error ?? new Error("Could not fork local Brain branch."));
+      tx.onabort = () =>
+        reject(failure ?? tx.error ?? new Error("Local Brain branch fork was aborted."));
 
       const brainRequest = brainStore.get(draft.brain_id);
-      brainRequest.onerror = () => abortWith(brainRequest.error ?? new Error("Could not verify Brain ownership."));
+      brainRequest.onerror = () =>
+        abortWith(brainRequest.error ?? new Error("Could not verify Brain ownership."));
       brainRequest.onsuccess = () => {
         brainRecord = brainRequest.result as typeof brainRecord;
         brainReady = true;
@@ -1126,7 +1359,8 @@ export const idb = {
       };
 
       const allBranches = branchesStore.getAll();
-      allBranches.onerror = () => abortWith(allBranches.error ?? new Error("Could not load Brain branches."));
+      allBranches.onerror = () =>
+        abortWith(allBranches.error ?? new Error("Could not load Brain branches."));
       allBranches.onsuccess = () => {
         branches = allBranches.result as typeof branches;
         branchesReady = true;
@@ -1134,7 +1368,8 @@ export const idb = {
       };
 
       const allNodes = nodesStore.index("brain_id").getAll(draft.brain_id);
-      allNodes.onerror = () => abortWith(allNodes.error ?? new Error("Could not load Brain nodes."));
+      allNodes.onerror = () =>
+        abortWith(allNodes.error ?? new Error("Could not load Brain nodes."));
       allNodes.onsuccess = () => {
         sourceNodes = allNodes.result as TNode[];
         nodesReady = true;
@@ -1143,9 +1378,287 @@ export const idb = {
     });
   },
 
+  /**
+   * What merging this branch into main would change, without writing anything.
+   * Read-only, owner-scoped, and deliberately unable to claim deletions: a node
+   * the branch dropped cannot be told apart from one main gained after the fork.
+   */
+  async compareLocalBrainBranches(
+    brainId: string,
+    sourceBranchId: string,
+    ownerId: string,
+  ): Promise<{ added: string[]; changed: string[]; onlyOnTarget: string[] }> {
+    if (!brainId || !sourceBranchId || !ownerId) {
+      throw new Error("Brain, branch and owner IDs are required.");
+    }
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(["brains", "branches", "nodes"], "readonly");
+      let brain: { localOwnerId?: string; __cloudMetadataOnly?: boolean } | undefined;
+      let branches:
+        Array<{ id: string; brain_id: string; name: string; isMain?: boolean }> | undefined;
+      let allNodes:
+        | Array<{
+            id: string;
+            branch_id?: string;
+            localOwnerId?: string;
+            forked_from_node_id?: string;
+          }>
+        | undefined;
+      let done = false;
+
+      const settle = () => {
+        if (done || !brain || !branches || !allNodes) return;
+        done = true;
+        if (brain.localOwnerId !== ownerId || brain.__cloudMetadataOnly) {
+          reject(new Error("Brain belongs to another or unverified account."));
+          return;
+        }
+        const sameBrain = branches.filter((branch) => branch.brain_id === brainId);
+        const source = sameBrain.find((branch) => branch.id === sourceBranchId);
+        const target =
+          sameBrain.find((branch) => branch.isMain === true) ??
+          sameBrain.find((branch) => branch.name.trim().toLowerCase() === "main");
+        if (!source || !target) {
+          reject(new Error("Both branches must belong to this Brain."));
+          return;
+        }
+        const belongsTo = (branch: typeof target) => (node: (typeof allNodes)[number]) =>
+          node.localOwnerId === ownerId &&
+          (node.branch_id === branch.id ||
+            node.branch_id === branch.name ||
+            (branch.isMain === true && !node.branch_id));
+        resolve(
+          compareBranchWithMain(
+            allNodes.filter(belongsTo(target)) as unknown as MergeNode[],
+            allNodes.filter(belongsTo(source)) as unknown as MergeNode[],
+          ),
+        );
+      };
+
+      const brainRequest = tx.objectStore("brains").get(brainId);
+      brainRequest.onsuccess = () => {
+        brain = brainRequest.result as typeof brain;
+        settle();
+      };
+      brainRequest.onerror = () => reject(new Error("Could not read the Brain."));
+      const branchesRequest = tx.objectStore("branches").index("brain_id").getAll(brainId);
+      branchesRequest.onsuccess = () => {
+        branches = branchesRequest.result as typeof branches;
+        settle();
+      };
+      branchesRequest.onerror = () => reject(new Error("Could not read Brain branches."));
+      const nodesRequest = tx.objectStore("nodes").index("brain_id").getAll(brainId);
+      nodesRequest.onsuccess = () => {
+        allNodes = nodesRequest.result as typeof allNodes;
+        settle();
+      };
+      nodesRequest.onerror = () => reject(new Error("Could not read Brain nodes."));
+      tx.onabort = () => reject(new Error("Brain branch comparison was aborted."));
+    });
+  },
+
+  /**
+   * Merge one device-local branch into another (by default the Brain's main
+   * branch) in a single transaction: read both snapshots, merge, write, or write
+   * nothing at all when the merge reports a conflict.
+   *
+   * The merge is reviewed first by the caller (`mergeBranchSnapshots` exposes the
+   * plan on its own), and this method never guesses: a node both sides changed, an
+   * id collision, a dangling answer or a lost starting question leaves the store
+   * byte-for-byte unchanged. Nodes the branch added are copied under fresh ids so
+   * one node id never belongs to two branches.
+   */
+  async mergeLocalBrainBranch<
+    TBranch extends {
+      id: string;
+      brain_id: string;
+      name: string;
+      isMain?: boolean;
+      root_node_id?: string | null;
+      baseline_node_fingerprints?: Record<string, string>;
+    },
+    TNode extends {
+      id: string;
+      brain_id: string;
+      branch_id?: string;
+      localOwnerId?: string;
+      forked_from_node_id?: string;
+      if_true_node_id?: string | null;
+      if_false_node_id?: string | null;
+    },
+  >(
+    brainId: string,
+    sourceBranchId: string,
+    ownerId: string,
+    targetBranchId?: string,
+  ): Promise<{
+    status: "merged" | "conflicts";
+    summary: { added: number; updated: number; unchanged: number; keptFromMain: number };
+    conflicts: MergeConflict[];
+  }> {
+    if (!brainId || !sourceBranchId || !ownerId) {
+      throw new Error("Brain, branch and owner IDs are required.");
+    }
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(["brains", "branches", "nodes"], "readwrite");
+      const brainStore = tx.objectStore("brains");
+      const branchStore = tx.objectStore("branches");
+      const nodeStore = tx.objectStore("nodes");
+
+      let brain:
+        | {
+            id: string;
+            localOwnerId?: string;
+            __cloudMetadataOnly?: boolean;
+            root_node_id?: string | null;
+          }
+        | undefined;
+      let branches: TBranch[] | undefined;
+      let allNodes: TNode[] | undefined;
+      let failure: Error | null = null;
+      let output:
+        | {
+            status: "merged" | "conflicts";
+            summary: { added: number; updated: number; unchanged: number; keptFromMain: number };
+            conflicts: MergeConflict[];
+          }
+        | undefined;
+      let started = false;
+
+      const abortWith = (error: Error) => {
+        if (failure) return;
+        failure = error;
+        try {
+          tx.abort();
+        } catch {
+          /* transaction may already be inactive */
+        }
+      };
+
+      const maybeMerge = () => {
+        if (failure || started || !brain || !branches || !allNodes) return;
+        started = true;
+
+        if (brain.localOwnerId !== ownerId || brain.__cloudMetadataOnly) {
+          abortWith(new Error("Brain belongs to another or unverified account."));
+          return;
+        }
+
+        const sameBrain = branches.filter((branch) => branch.brain_id === brainId);
+        const source = sameBrain.find((branch) => branch.id === sourceBranchId);
+        if (!source) {
+          abortWith(new Error("The branch to merge is not part of this Brain."));
+          return;
+        }
+        const target = targetBranchId
+          ? sameBrain.find((branch) => branch.id === targetBranchId)
+          : (sameBrain.find((branch) => branch.isMain === true) ??
+            sameBrain.find((branch) => branch.name.trim().toLowerCase() === "main"));
+        if (!target) {
+          abortWith(new Error("This Brain has no main branch to merge into."));
+          return;
+        }
+        if (target.id === source.id) {
+          abortWith(new Error("Choose a different branch to merge into."));
+          return;
+        }
+
+        const belongsTo = (branch: TBranch) => {
+          const isDefault = branch.isMain === true;
+          return (node: TNode) =>
+            node.localOwnerId === ownerId &&
+            (node.branch_id === branch.id ||
+              node.branch_id === branch.name ||
+              (isDefault && !node.branch_id));
+        };
+        const targetNodes = allNodes.filter(belongsTo(target));
+        const sourceNodes = allNodes.filter(belongsTo(source));
+
+        const plan = mergeBranchSnapshots({
+          mainNodes: targetNodes as unknown as MergeNode[],
+          mainRootId: target.root_node_id ?? null,
+          branchNodes: sourceNodes as unknown as MergeNode[],
+          branchRootId: source.root_node_id ?? null,
+          baseline: source.baseline_node_fingerprints ?? null,
+          idFactory: () => crypto.randomUUID(),
+        });
+
+        if (plan.conflicts.length > 0) {
+          output = { status: "conflicts", summary: plan.summary, conflicts: plan.conflicts };
+          return;
+        }
+
+        try {
+          for (const node of targetNodes) nodeStore.delete(node.id);
+          for (const node of plan.nodes) {
+            nodeStore.put({
+              ...(node as unknown as TNode),
+              brain_id: brainId,
+              branch_id: target.id,
+              localOwnerId: ownerId,
+            });
+          }
+          branchStore.put({ ...target, root_node_id: plan.rootNodeId });
+          if (target.isMain === true && brain.root_node_id !== plan.rootNodeId) {
+            brainStore.put({ ...brain, root_node_id: plan.rootNodeId });
+          }
+          output = { status: "merged", summary: plan.summary, conflicts: [] };
+        } catch (error) {
+          abortWith(
+            error instanceof Error ? error : new Error("Could not write the merged branch."),
+          );
+        }
+      };
+
+      const brainRequest = brainStore.get(brainId);
+      brainRequest.onsuccess = () => {
+        brain = brainRequest.result as typeof brain;
+        maybeMerge();
+      };
+      brainRequest.onerror = () =>
+        abortWith(brainRequest.error ?? new Error("Could not read the Brain."));
+
+      const branchesRequest = branchStore.index("brain_id").getAll(brainId);
+      branchesRequest.onsuccess = () => {
+        branches = branchesRequest.result as TBranch[];
+        maybeMerge();
+      };
+      branchesRequest.onerror = () =>
+        abortWith(branchesRequest.error ?? new Error("Could not read Brain branches."));
+
+      const nodesRequest = nodeStore.index("brain_id").getAll(brainId);
+      nodesRequest.onsuccess = () => {
+        allNodes = nodesRequest.result as TNode[];
+        maybeMerge();
+      };
+      nodesRequest.onerror = () =>
+        abortWith(nodesRequest.error ?? new Error("Could not read Brain nodes."));
+
+      tx.oncomplete = () => {
+        if (!output) {
+          reject(failure ?? new Error("Brain branch merge completed without a result."));
+          return;
+        }
+        resolve(output);
+      };
+      tx.onerror = () =>
+        reject(failure ?? tx.error ?? new Error("Could not merge the local Brain branch."));
+      tx.onabort = () =>
+        reject(failure ?? tx.error ?? new Error("Local Brain branch merge was aborted."));
+    });
+  },
+
   /** Delete one local branch and its nodes only after verifying Brain ownership. */
-  async deleteLocalBrainBranch(branchId: string, brainId: string, activeBranchName: string, ownerId: string): Promise<void> {
-    if (!branchId || !brainId || !ownerId) throw new Error("Brain, branch and owner IDs are required.");
+  async deleteLocalBrainBranch(
+    branchId: string,
+    brainId: string,
+    activeBranchName: string,
+    ownerId: string,
+  ): Promise<void> {
+    if (!branchId || !brainId || !ownerId)
+      throw new Error("Brain, branch and owner IDs are required.");
     const db = await openDB();
     return new Promise<void>((resolve, reject) => {
       const tx = db.transaction(["brains", "branches", "nodes"], "readwrite");
@@ -1160,7 +1673,11 @@ export const idb = {
       const abortWith = (error: Error) => {
         if (failure) return;
         failure = error;
-        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+        try {
+          tx.abort();
+        } catch {
+          /* transaction may already be inactive */
+        }
       };
       const remove = () => {
         if (failure || !brain || !branch) return;
@@ -1178,29 +1695,49 @@ export const idb = {
         }
         branchStore.delete(branchId);
         const cursorRequest = nodeStore.index("brain_id").openCursor(brainId);
-        cursorRequest.onerror = () => abortWith(cursorRequest.error ?? new Error("Could not find branch nodes."));
+        cursorRequest.onerror = () =>
+          abortWith(cursorRequest.error ?? new Error("Could not find branch nodes."));
         cursorRequest.onsuccess = () => {
           const cursor = cursorRequest.result;
           if (!cursor) return;
           const node = cursor.value as { branch_id?: string; localOwnerId?: string };
-          if (node.localOwnerId === ownerId && (node.branch_id === branchId || node.branch_id === branch.name)) cursor.delete();
+          if (
+            node.localOwnerId === ownerId &&
+            (node.branch_id === branchId || node.branch_id === branch.name)
+          )
+            cursor.delete();
           cursor.continue();
         };
       };
-      brainRequest.onsuccess = () => { brain = brainRequest.result; remove(); };
-      branchRequest.onsuccess = () => { branch = branchRequest.result; remove(); };
-      brainRequest.onerror = () => abortWith(brainRequest.error ?? new Error("Could not verify Brain ownership."));
-      branchRequest.onerror = () => abortWith(branchRequest.error ?? new Error("Could not verify branch ownership."));
+      brainRequest.onsuccess = () => {
+        brain = brainRequest.result;
+        remove();
+      };
+      branchRequest.onsuccess = () => {
+        branch = branchRequest.result;
+        remove();
+      };
+      brainRequest.onerror = () =>
+        abortWith(brainRequest.error ?? new Error("Could not verify Brain ownership."));
+      branchRequest.onerror = () =>
+        abortWith(branchRequest.error ?? new Error("Could not verify branch ownership."));
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not delete local Brain branch."));
+      tx.onerror = () =>
+        reject(failure ?? tx.error ?? new Error("Could not delete local Brain branch."));
       tx.onabort = () => reject(failure ?? new Error("Local Brain branch deletion was aborted."));
     });
   },
 
   /** Rename a branch and canonicalize legacy name-based node references. */
-  async renameLocalBrainBranch(branchId: string, brainId: string, name: string, ownerId: string): Promise<void> {
+  async renameLocalBrainBranch(
+    branchId: string,
+    brainId: string,
+    name: string,
+    ownerId: string,
+  ): Promise<void> {
     const cleanName = name.trim();
-    if (!cleanName || cleanName.length > 80) throw new Error("Branch names must contain 1–80 characters.");
+    if (!cleanName || cleanName.length > 80)
+      throw new Error("Branch names must contain 1–80 characters.");
     if (!ownerId) throw new Error("A verified local owner is required.");
     const db = await openDB();
     return new Promise<void>((resolve, reject) => {
@@ -1212,14 +1749,20 @@ export const idb = {
       const branchesRequest = branchStore.getAll();
       const nodesRequest = nodeStore.index("brain_id").getAll(brainId);
       let brain: { localOwnerId?: string; __cloudMetadataOnly?: boolean } | undefined;
-      let branches: Array<{ id: string; brain_id: string; name: string; root_node_id?: string | null }> | undefined;
+      let branches:
+        | Array<{ id: string; brain_id: string; name: string; root_node_id?: string | null }>
+        | undefined;
       let nodes: Array<{ id: string; localOwnerId?: string; branch_id?: string }> | undefined;
       let failure: Error | null = null;
       let applied = false;
       const abortWith = (error: Error) => {
         if (failure) return;
         failure = error;
-        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+        try {
+          tx.abort();
+        } catch {
+          /* transaction may already be inactive */
+        }
       };
       const apply = () => {
         if (failure || applied || !brain || !branches || !nodes) return;
@@ -1233,11 +1776,14 @@ export const idb = {
           abortWith(new Error("Branch not found in this Brain."));
           return;
         }
-        if (branches.some((item) =>
-          item.brain_id === brainId &&
-          item.id !== branchId &&
-          item.name.toLowerCase() === cleanName.toLowerCase()
-        )) {
+        if (
+          branches.some(
+            (item) =>
+              item.brain_id === brainId &&
+              item.id !== branchId &&
+              item.name.toLowerCase() === cleanName.toLowerCase(),
+          )
+        ) {
           abortWith(new Error("A branch with that name already exists in this Brain."));
           return;
         }
@@ -1248,21 +1794,35 @@ export const idb = {
           }
         }
       };
-      brainRequest.onsuccess = () => { brain = brainRequest.result; apply(); };
-      branchesRequest.onsuccess = () => { branches = branchesRequest.result; apply(); };
-      nodesRequest.onsuccess = () => { nodes = nodesRequest.result; apply(); };
-      brainRequest.onerror = () => abortWith(brainRequest.error ?? new Error("Could not verify Brain ownership."));
-      branchesRequest.onerror = () => abortWith(branchesRequest.error ?? new Error("Could not validate branch names."));
-      nodesRequest.onerror = () => abortWith(nodesRequest.error ?? new Error("Could not read branch nodes."));
+      brainRequest.onsuccess = () => {
+        brain = brainRequest.result;
+        apply();
+      };
+      branchesRequest.onsuccess = () => {
+        branches = branchesRequest.result;
+        apply();
+      };
+      nodesRequest.onsuccess = () => {
+        nodes = nodesRequest.result;
+        apply();
+      };
+      brainRequest.onerror = () =>
+        abortWith(brainRequest.error ?? new Error("Could not verify Brain ownership."));
+      branchesRequest.onerror = () =>
+        abortWith(branchesRequest.error ?? new Error("Could not validate branch names."));
+      nodesRequest.onerror = () =>
+        abortWith(nodesRequest.error ?? new Error("Could not read branch nodes."));
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not rename local Brain branch."));
+      tx.onerror = () =>
+        reject(failure ?? tx.error ?? new Error("Could not rename local Brain branch."));
       tx.onabort = () => reject(failure ?? new Error("Local Brain branch rename was aborted."));
     });
   },
 
   /** Change the default local branch without losing legacy untagged main nodes. */
   async setLocalBrainDefaultBranch(brainId: string, name: string, ownerId: string): Promise<void> {
-    if (!brainId || !name || !ownerId) throw new Error("Brain, default branch and owner are required.");
+    if (!brainId || !name || !ownerId)
+      throw new Error("Brain, default branch and owner are required.");
     const db = await openDB();
     return new Promise<void>((resolve, reject) => {
       const tx = db.transaction(["brains", "branches", "nodes"], "readwrite");
@@ -1272,15 +1832,30 @@ export const idb = {
       const brainRequest = brainStore.get(brainId);
       const branchRequest = branchStore.index("brain_id").getAll(brainId);
       const nodeRequest = nodeStore.index("brain_id").getAll(brainId);
-      let brain: { id: string; localOwnerId?: string; __cloudMetadataOnly?: boolean; root_node_id?: string | null } | undefined;
-      let branches: Array<{ id: string; name: string; isMain?: boolean; root_node_id?: string | null }> | undefined;
-      let nodes: Array<{ id: string; localOwnerId?: string; branch_id?: string; node_type?: string }> | undefined;
+      let brain:
+        | {
+            id: string;
+            localOwnerId?: string;
+            __cloudMetadataOnly?: boolean;
+            root_node_id?: string | null;
+          }
+        | undefined;
+      let branches:
+        | Array<{ id: string; name: string; isMain?: boolean; root_node_id?: string | null }>
+        | undefined;
+      let nodes:
+        | Array<{ id: string; localOwnerId?: string; branch_id?: string; node_type?: string }>
+        | undefined;
       let failure: Error | null = null;
       let applied = false;
       const abortWith = (error: Error) => {
         if (failure) return;
         failure = error;
-        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+        try {
+          tx.abort();
+        } catch {
+          /* transaction may already be inactive */
+        }
       };
       const apply = () => {
         if (failure || applied || !brain || !branches || !nodes) return;
@@ -1290,7 +1865,8 @@ export const idb = {
           return;
         }
         const target = branches.find((item) => item.name === name);
-        const previous = branches.find((item) => item.isMain === true) ??
+        const previous =
+          branches.find((item) => item.isMain === true) ??
           branches.find((item) => item.name === "main");
         if (!target) {
           abortWith(new Error("Default branch not found in this Brain."));
@@ -1309,13 +1885,15 @@ export const idb = {
           }
           branchStore.put({ ...previous, root_node_id: legacyMainRoot, isMain: false });
         }
-        const targetNodes = nodes.filter((node) =>
-          node.localOwnerId === ownerId &&
-          (node.branch_id === target.id ||
-            node.branch_id === target.name ||
-            (target.id === previous.id && !node.branch_id))
+        const targetNodes = nodes.filter(
+          (node) =>
+            node.localOwnerId === ownerId &&
+            (node.branch_id === target.id ||
+              node.branch_id === target.name ||
+              (target.id === previous.id && !node.branch_id)),
         );
-        const targetRoot = target.root_node_id ??
+        const targetRoot =
+          target.root_node_id ??
           (target.id === previous.id ? brain.root_node_id : null) ??
           targetNodes.find((node) => node.node_type === "question")?.id ??
           targetNodes[0]?.id ??
@@ -1328,43 +1906,64 @@ export const idb = {
         }
         brainStore.put({ ...brain, root_node_id: targetRoot });
       };
-      brainRequest.onsuccess = () => { brain = brainRequest.result; apply(); };
-      branchRequest.onsuccess = () => { branches = branchRequest.result; apply(); };
-      nodeRequest.onsuccess = () => { nodes = nodeRequest.result; apply(); };
-      brainRequest.onerror = () => abortWith(brainRequest.error ?? new Error("Could not verify Brain ownership."));
-      branchRequest.onerror = () => abortWith(branchRequest.error ?? new Error("Could not load Brain branches."));
-      nodeRequest.onerror = () => abortWith(nodeRequest.error ?? new Error("Could not load Brain nodes."));
+      brainRequest.onsuccess = () => {
+        brain = brainRequest.result;
+        apply();
+      };
+      branchRequest.onsuccess = () => {
+        branches = branchRequest.result;
+        apply();
+      };
+      nodeRequest.onsuccess = () => {
+        nodes = nodeRequest.result;
+        apply();
+      };
+      brainRequest.onerror = () =>
+        abortWith(brainRequest.error ?? new Error("Could not verify Brain ownership."));
+      branchRequest.onerror = () =>
+        abortWith(branchRequest.error ?? new Error("Could not load Brain branches."));
+      nodeRequest.onerror = () =>
+        abortWith(nodeRequest.error ?? new Error("Could not load Brain nodes."));
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not update default Brain branch."));
+      tx.onerror = () =>
+        reject(failure ?? tx.error ?? new Error("Could not update default Brain branch."));
       tx.onabort = () => reject(failure ?? new Error("Default branch update was aborted."));
     });
   },
 
   async getAll<T>(storeName: string): Promise<T[]> {
-    return withStorageFallback(`getAll(${storeName})`, async () => {
-      const db = await openDB();
-      return new Promise<T[]>((resolve, reject) => {
-        const tx = db.transaction(storeName, "readonly");
-        const store = tx.objectStore(storeName);
-        const request = store.getAll();
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-      });
-    }, []);
+    return withStorageFallback(
+      `getAll(${storeName})`,
+      async () => {
+        const db = await openDB();
+        return new Promise<T[]>((resolve, reject) => {
+          const tx = db.transaction(storeName, "readonly");
+          const store = tx.objectStore(storeName);
+          const request = store.getAll();
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+      },
+      [],
+    );
   },
 
   async getAllByIndex<T>(storeName: string, indexName: string, key: string): Promise<T[]> {
-    return withStorageFallback(`getAllByIndex(${storeName},${indexName})`, async () => {
-      const db = await openDB();
-      return new Promise<T[]>((resolve, reject) => {
-        const tx = db.transaction(storeName, "readonly");
-        const store = tx.objectStore(storeName);
-        const index = store.index(indexName);
-        const request = index.getAll(key);
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-      });
-    }, []);
+    return withStorageFallback(
+      `getAllByIndex(${storeName},${indexName})`,
+      async () => {
+        const db = await openDB();
+        return new Promise<T[]>((resolve, reject) => {
+          const tx = db.transaction(storeName, "readonly");
+          const store = tx.objectStore(storeName);
+          const index = store.index(indexName);
+          const request = index.getAll(key);
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+      },
+      [],
+    );
   },
 
   /** Authoritative local writes must fail if persistence is unavailable. */
@@ -1396,11 +1995,17 @@ export const idb = {
   /** Create a mission and all of its milestones as one durable transaction. */
   async saveMissionWithMilestones<
     TMission extends { id: string; localOwnerId?: string },
-    TMilestone extends { id: string; missionId: string; localOwnerId?: string }
+    TMilestone extends { id: string; missionId: string; localOwnerId?: string },
   >(mission: TMission, milestones: TMilestone[], ownerId: string): Promise<void> {
-    if (!ownerId || !mission.id || mission.localOwnerId !== ownerId ||
-        milestones.some((item) => !item.id || item.missionId !== mission.id || item.localOwnerId !== ownerId) ||
-        new Set(milestones.map((item) => item.id)).size !== milestones.length) {
+    if (
+      !ownerId ||
+      !mission.id ||
+      mission.localOwnerId !== ownerId ||
+      milestones.some(
+        (item) => !item.id || item.missionId !== mission.id || item.localOwnerId !== ownerId,
+      ) ||
+      new Set(milestones.map((item) => item.id)).size !== milestones.length
+    ) {
       throw new Error("Mission ownership or milestone references are invalid.");
     }
     const db = await openDB();
@@ -1412,13 +2017,18 @@ export const idb = {
       const abortWith = (error: Error) => {
         if (failure) return;
         failure = error;
-        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+        try {
+          tx.abort();
+        } catch {
+          /* transaction may already be inactive */
+        }
       };
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(failure ?? tx.error ?? new Error("Mission save failed."));
       tx.onabort = () => reject(failure ?? tx.error ?? new Error("Mission save aborted."));
       const existing = missions.get(mission.id);
-      existing.onerror = () => abortWith(existing.error ?? new Error("Could not check mission ID."));
+      existing.onerror = () =>
+        abortWith(existing.error ?? new Error("Could not check mission ID."));
       existing.onsuccess = () => {
         if (existing.result !== undefined) {
           abortWith(new Error("Mission ID already exists."));
@@ -1438,7 +2048,16 @@ export const idb = {
   async toggleOwnedMissionMilestone(
     milestoneId: string,
     ownerId: string,
-  ): Promise<{ mission: { id: string; localOwnerId?: string; progress: number }; milestone: { id: string; missionId: string; localOwnerId?: string; completed: boolean; completedAt?: number } }> {
+  ): Promise<{
+    mission: { id: string; localOwnerId?: string; progress: number };
+    milestone: {
+      id: string;
+      missionId: string;
+      localOwnerId?: string;
+      completed: boolean;
+      completedAt?: number;
+    };
+  }> {
     if (!milestoneId || !ownerId) throw new Error("Milestone and account IDs are required.");
     const db = await openDB();
     return new Promise((resolve, reject) => {
@@ -1446,11 +2065,24 @@ export const idb = {
       const missionStore = tx.objectStore("missions");
       const milestoneStore = tx.objectStore("milestones");
       let failure: Error | null = null;
-      let result: { mission: { id: string; localOwnerId?: string; progress: number }; milestone: { id: string; missionId: string; localOwnerId?: string; completed: boolean; completedAt?: number } } | null = null;
+      let result: {
+        mission: { id: string; localOwnerId?: string; progress: number };
+        milestone: {
+          id: string;
+          missionId: string;
+          localOwnerId?: string;
+          completed: boolean;
+          completedAt?: number;
+        };
+      } | null = null;
       const abortWith = (error: Error) => {
         if (failure) return;
         failure = error;
-        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+        try {
+          tx.abort();
+        } catch {
+          /* transaction may already be inactive */
+        }
       };
       tx.oncomplete = () => {
         if (result) resolve(result);
@@ -1460,36 +2092,59 @@ export const idb = {
       tx.onabort = () => reject(failure ?? tx.error ?? new Error("Milestone update aborted."));
 
       const milestoneRequest = milestoneStore.get(milestoneId);
-      milestoneRequest.onerror = () => abortWith(milestoneRequest.error ?? new Error("Could not read milestone."));
+      milestoneRequest.onerror = () =>
+        abortWith(milestoneRequest.error ?? new Error("Could not read milestone."));
       milestoneRequest.onsuccess = () => {
-        const previousMilestone = milestoneRequest.result as { id: string; missionId: string; localOwnerId?: string; completed?: boolean; completedAt?: number } | undefined;
+        const previousMilestone = milestoneRequest.result as
+          | {
+              id: string;
+              missionId: string;
+              localOwnerId?: string;
+              completed?: boolean;
+              completedAt?: number;
+            }
+          | undefined;
         if (!previousMilestone || previousMilestone.localOwnerId !== ownerId) {
           abortWith(new Error("Milestone not found for the active account."));
           return;
         }
         const missionRequest = missionStore.get(previousMilestone.missionId);
-        missionRequest.onerror = () => abortWith(missionRequest.error ?? new Error("Could not read mission."));
+        missionRequest.onerror = () =>
+          abortWith(missionRequest.error ?? new Error("Could not read mission."));
         missionRequest.onsuccess = () => {
-          const previousMission = missionRequest.result as { id: string; localOwnerId?: string; progress?: number } | undefined;
+          const previousMission = missionRequest.result as
+            { id: string; localOwnerId?: string; progress?: number } | undefined;
           if (!previousMission || previousMission.localOwnerId !== ownerId) {
             abortWith(new Error("Mission not found for the active account."));
             return;
           }
           const allRequest = milestoneStore.getAll();
-          allRequest.onerror = () => abortWith(allRequest.error ?? new Error("Could not read milestones."));
+          allRequest.onerror = () =>
+            abortWith(allRequest.error ?? new Error("Could not read milestones."));
           allRequest.onsuccess = () => {
             const nextMilestone = {
               ...previousMilestone,
               completed: !previousMilestone.completed,
               completedAt: !previousMilestone.completed ? Date.now() : undefined,
             };
-            const relevant = (allRequest.result as Array<{ id: string; missionId: string; localOwnerId?: string; completed?: boolean }>)
-              .filter((item) => item.missionId === previousMission.id && item.localOwnerId === ownerId);
-            const nextRelevant = relevant.map((item) => item.id === nextMilestone.id ? nextMilestone : item);
+            const relevant = (
+              allRequest.result as Array<{
+                id: string;
+                missionId: string;
+                localOwnerId?: string;
+                completed?: boolean;
+              }>
+            ).filter(
+              (item) => item.missionId === previousMission.id && item.localOwnerId === ownerId,
+            );
+            const nextRelevant = relevant.map((item) =>
+              item.id === nextMilestone.id ? nextMilestone : item,
+            );
             const completed = nextRelevant.filter((item) => item.completed).length;
             const nextMission = {
               ...previousMission,
-              progress: nextRelevant.length === 0 ? 0 : Math.round((completed / nextRelevant.length) * 100),
+              progress:
+                nextRelevant.length === 0 ? 0 : Math.round((completed / nextRelevant.length) * 100),
             };
             try {
               milestoneStore.put(nextMilestone);
@@ -1505,23 +2160,27 @@ export const idb = {
   },
 
   async put<T = unknown>(storeName: string, value: T): Promise<void> {
-    await withStorageFallback(`put(${storeName})`, async () => {
-      const db = await openDB();
-      // F2: resolve on tx.oncomplete (NOT the request-level success callback).
-      // The request success event fires when the request is queued, not when
-      // the transaction commits. If the transaction later aborts (quota error,
-      // version change), the Promise would already have resolved — caller
-      // thinks the write succeeded but the data was rolled back.
-      // tx.oncomplete is the only durable signal.
-      return new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(storeName, "readwrite");
-        const store = tx.objectStore(storeName);
-        store.put(value);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-        tx.onabort = () => reject(tx.error);
-      });
-    }, undefined);
+    await withStorageFallback(
+      `put(${storeName})`,
+      async () => {
+        const db = await openDB();
+        // F2: resolve on tx.oncomplete (NOT the request-level success callback).
+        // The request success event fires when the request is queued, not when
+        // the transaction commits. If the transaction later aborts (quota error,
+        // version change), the Promise would already have resolved — caller
+        // thinks the write succeeded but the data was rolled back.
+        // tx.oncomplete is the only durable signal.
+        return new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(storeName, "readwrite");
+          const store = tx.objectStore(storeName);
+          store.put(value);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error);
+        });
+      },
+      undefined,
+    );
   },
 
   /**
@@ -1531,19 +2190,23 @@ export const idb = {
    */
   async putAll<T = unknown>(storeName: string, values: T[]): Promise<void> {
     if (values.length === 0) return;
-    await withStorageFallback(`putAll(${storeName})`, async () => {
-      const db = await openDB();
-      return new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(storeName, "readwrite");
-        const store = tx.objectStore(storeName);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-        tx.onabort = () => reject(tx.error);
-        for (const value of values) {
-          store.put(value);
-        }
-      });
-    }, undefined);
+    await withStorageFallback(
+      `putAll(${storeName})`,
+      async () => {
+        const db = await openDB();
+        return new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(storeName, "readwrite");
+          const store = tx.objectStore(storeName);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error);
+          for (const value of values) {
+            store.put(value);
+          }
+        });
+      },
+      undefined,
+    );
   },
 
   /** Delete an owned mission and its owned milestones atomically. */
@@ -1563,7 +2226,11 @@ export const idb = {
       const abortWith = (error: Error) => {
         if (failure) return;
         failure = error;
-        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+        try {
+          tx.abort();
+        } catch {
+          /* transaction may already be inactive */
+        }
       };
 
       tx.oncomplete = () => resolve();
@@ -1571,7 +2238,8 @@ export const idb = {
       tx.onabort = () => reject(failure ?? tx.error ?? new Error("Mission deletion was aborted."));
 
       const missionRequest = missionStore.get(missionId);
-      missionRequest.onerror = () => abortWith(missionRequest.error ?? new Error("Could not read mission."));
+      missionRequest.onerror = () =>
+        abortWith(missionRequest.error ?? new Error("Could not read mission."));
       missionRequest.onsuccess = () => {
         mission = missionRequest.result;
         missionReady = true;
@@ -1579,7 +2247,8 @@ export const idb = {
       };
 
       const milestonesRequest = milestoneStore.getAll();
-      milestonesRequest.onerror = () => abortWith(milestonesRequest.error ?? new Error("Could not read milestones."));
+      milestonesRequest.onerror = () =>
+        abortWith(milestonesRequest.error ?? new Error("Could not read milestones."));
       milestonesRequest.onsuccess = () => {
         milestones = milestonesRequest.result as typeof milestones;
         milestonesReady = true;
@@ -1622,35 +2291,57 @@ export const idb = {
       const abortWith = (error: Error) => {
         if (failure) return;
         failure = error;
-        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+        try {
+          tx.abort();
+        } catch {
+          /* transaction may already be inactive */
+        }
       };
       tx.oncomplete = () => resolve(reset);
       tx.onerror = () => reject(failure ?? tx.error ?? new Error("Daily mission reset failed."));
       tx.onabort = () => reject(failure ?? tx.error ?? new Error("Daily mission reset aborted."));
 
       const missionRequest = missionStore.get(missionId);
-      missionRequest.onerror = () => abortWith(missionRequest.error ?? new Error("Could not read daily mission."));
+      missionRequest.onerror = () =>
+        abortWith(missionRequest.error ?? new Error("Could not read daily mission."));
       missionRequest.onsuccess = () => {
-        const mission = missionRequest.result as {
-          id: string; localOwnerId?: string; repeatsDaily?: boolean;
-          lastDailyReset?: string; progress: number; [key: string]: unknown;
-        } | undefined;
+        const mission = missionRequest.result as
+          | {
+              id: string;
+              localOwnerId?: string;
+              repeatsDaily?: boolean;
+              lastDailyReset?: string;
+              progress: number;
+              [key: string]: unknown;
+            }
+          | undefined;
         if (!mission || mission.localOwnerId !== ownerId) {
           abortWith(new Error("Daily mission not found for the active account."));
           return;
         }
-        if (!mission.repeatsDaily || !mission.lastDailyReset ||
-            mission.lastDailyReset >= today || mission.progress <= 0) {
+        if (
+          !mission.repeatsDaily ||
+          !mission.lastDailyReset ||
+          mission.lastDailyReset >= today ||
+          mission.progress <= 0
+        ) {
           reset = false;
           return;
         }
 
         const milestonesRequest = milestoneStore.getAll();
-        milestonesRequest.onerror = () => abortWith(milestonesRequest.error ?? new Error("Could not read daily milestones."));
+        milestonesRequest.onerror = () =>
+          abortWith(milestonesRequest.error ?? new Error("Could not read daily milestones."));
         milestonesRequest.onsuccess = () => {
-          const ownedMilestones = (milestonesRequest.result as Array<{
-            id: string; missionId: string; localOwnerId?: string; completed?: boolean; completedAt?: number;
-          }>).filter((item) => item.missionId === missionId && item.localOwnerId === ownerId);
+          const ownedMilestones = (
+            milestonesRequest.result as Array<{
+              id: string;
+              missionId: string;
+              localOwnerId?: string;
+              completed?: boolean;
+              completedAt?: number;
+            }>
+          ).filter((item) => item.missionId === missionId && item.localOwnerId === ownerId);
           try {
             for (const milestone of ownedMilestones) {
               if (milestone.completed || milestone.completedAt !== undefined) {
@@ -1679,18 +2370,22 @@ export const idb = {
   },
 
   async delete(storeName: string, key: string): Promise<void> {
-    await withStorageFallback(`delete(${storeName})`, async () => {
-      const db = await openDB();
-      // F2: same durability fix as put() — resolve on tx.oncomplete.
-      return new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(storeName, "readwrite");
-        const store = tx.objectStore(storeName);
-        store.delete(key);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-        tx.onabort = () => reject(tx.error);
-      });
-    }, undefined);
+    await withStorageFallback(
+      `delete(${storeName})`,
+      async () => {
+        const db = await openDB();
+        // F2: same durability fix as put() — resolve on tx.oncomplete.
+        return new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(storeName, "readwrite");
+          const store = tx.objectStore(storeName);
+          store.delete(key);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error);
+        });
+      },
+      undefined,
+    );
   },
 
   /**
@@ -1698,34 +2393,42 @@ export const idb = {
    */
   async deleteAll(storeName: string, keys: string[]): Promise<void> {
     if (keys.length === 0) return;
-    await withStorageFallback(`deleteAll(${storeName})`, async () => {
-      const db = await openDB();
-      return new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(storeName, "readwrite");
-        const store = tx.objectStore(storeName);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-        tx.onabort = () => reject(tx.error);
-        for (const key of keys) {
-          store.delete(key);
-        }
-      });
-    }, undefined);
+    await withStorageFallback(
+      `deleteAll(${storeName})`,
+      async () => {
+        const db = await openDB();
+        return new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(storeName, "readwrite");
+          const store = tx.objectStore(storeName);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error);
+          for (const key of keys) {
+            store.delete(key);
+          }
+        });
+      },
+      undefined,
+    );
   },
 
   async clear(storeName: string): Promise<void> {
-    await withStorageFallback(`clear(${storeName})`, async () => {
-      const db = await openDB();
-      // F2: same durability fix as put() — resolve on tx.oncomplete.
-      return new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(storeName, "readwrite");
-        const store = tx.objectStore(storeName);
-        store.clear();
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-        tx.onabort = () => reject(tx.error);
-      });
-    }, undefined);
+    await withStorageFallback(
+      `clear(${storeName})`,
+      async () => {
+        const db = await openDB();
+        // F2: same durability fix as put() — resolve on tx.oncomplete.
+        return new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(storeName, "readwrite");
+          const store = tx.objectStore(storeName);
+          store.clear();
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error);
+        });
+      },
+      undefined,
+    );
   },
 
   /**
@@ -1737,9 +2440,21 @@ export const idb = {
     if (!ownerId) throw new Error("An active account owner is required.");
     const db = await openDB();
     const ownerStores = [
-      "brains", "nodes", "posts", "stories", "comments", "conversations",
-      "messages", "notifications", "communities", "checkins", "missions",
-      "milestones", "habits", "xp_events", "reputation",
+      "brains",
+      "nodes",
+      "posts",
+      "stories",
+      "comments",
+      "conversations",
+      "messages",
+      "notifications",
+      "communities",
+      "checkins",
+      "missions",
+      "milestones",
+      "habits",
+      "xp_events",
+      "reputation",
     ].filter((name) => db.objectStoreNames.contains(name));
     if (ownerStores.length === 0) return {};
     return new Promise((resolve, reject) => {
@@ -1751,7 +2466,11 @@ export const idb = {
       const abortWith = (error: Error) => {
         if (failure) return;
         failure = error;
-        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+        try {
+          tx.abort();
+        } catch {
+          /* transaction may already be inactive */
+        }
       };
 
       tx.oncomplete = () => resolve(deleted);
@@ -1760,7 +2479,8 @@ export const idb = {
 
       for (const name of ownerStores) {
         const request = tx.objectStore(name).getAll();
-        request.onerror = () => abortWith(request.error ?? new Error("Could not inspect local account data."));
+        request.onerror = () =>
+          abortWith(request.error ?? new Error("Could not inspect local account data."));
         request.onsuccess = () => {
           if (failure) return;
           snapshots.set(name, request.result as Array<Record<string, unknown>>);
@@ -1769,7 +2489,9 @@ export const idb = {
 
           const ownedBrainIds = new Set(
             (snapshots.get("brains") ?? [])
-              .filter((record) => record.localOwnerId === ownerId && record.__cloudMetadataOnly !== true)
+              .filter(
+                (record) => record.localOwnerId === ownerId && record.__cloudMetadataOnly !== true,
+              )
               .map((record) => String(record.id)),
           );
 
@@ -1817,25 +2539,34 @@ export const idb = {
    * admin-gated "Refresh data" action in Settings.
    */
   async clearAll(storeNames?: string[]): Promise<void> {
-    await withStorageFallback("clearAll", async () => {
-      const db = await openDB();
-      const names = storeNames && storeNames.length > 0 ? storeNames : Array.from(db.objectStoreNames);
-      return new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(names, "readwrite");
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-        tx.onabort = () => reject(tx.error);
-        for (const name of names) {
-          tx.objectStore(name).clear();
-        }
-      });
-    }, undefined);
+    await withStorageFallback(
+      "clearAll",
+      async () => {
+        const db = await openDB();
+        const names =
+          storeNames && storeNames.length > 0 ? storeNames : Array.from(db.objectStoreNames);
+        return new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(names, "readwrite");
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error);
+          for (const name of names) {
+            tx.objectStore(name).clear();
+          }
+        });
+      },
+      undefined,
+    );
   },
 
   storeNames(): Promise<string[]> {
-    return withStorageFallback("storeNames", async () => {
-      const db = await openDB();
-      return Array.from(db.objectStoreNames);
-    }, []);
+    return withStorageFallback(
+      "storeNames",
+      async () => {
+        const db = await openDB();
+        return Array.from(db.objectStoreNames);
+      },
+      [],
+    );
   },
 };
