@@ -8,16 +8,21 @@ const BASE = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3000";
 const ROUTES = [
   "/missions",
   "/community",
+  "/circles/nonexistent-circle",
+  "/saved",
   "/messages",
   "/notifications",
   "/profile",
   "/library",
+  "/library?workspace=true",
+  "/personality-test",
   "/topics",
   "/settings",
   // Discover: the People tab is reachable from the Discover rail's
   // "/search?tab=people" action and the Profile Follow action.
   "/search",
   "/search?tab=people",
+  "/route-that-does-not-exist-e2e",
 ] as const;
 
 test.describe("Production security headers", () => {
@@ -45,6 +50,18 @@ test.describe("Production security headers", () => {
     expect(directives.get("object-src")).toEqual(["'none'"]);
     expect(csp).not.toMatch(/firebaseapp\\.com|identitytoolkit\\.googleapis\\.com|securetoken\\.googleapis\\.com/i);
     expect(csp).not.toContain("https://evil.example");
+  });
+
+  test("serves CSP-safe standalone legal documents and external stylesheet", async ({ request }) => {
+    for (const path of ["/privacy-policy.html", "/terms-of-service.html", "/legal.css"]) {
+      const res = await request.get(`${BASE}${path}`);
+      expect(res.ok(), `${path} should return HTTP 200`).toBeTruthy();
+      const body = await res.text();
+      if (path.endsWith(".html")) {
+        expect(body).toContain('href="/legal.css"');
+        expect(body).not.toContain("<style>");
+      }
+    }
   });
 });
 
