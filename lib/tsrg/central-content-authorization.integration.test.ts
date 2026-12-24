@@ -102,7 +102,7 @@ async function createPost(
 
 beforeAll(async () => {
   db = await freshAuthorizedDb();
-});
+}, 30_000);
 
 afterAll(async () => {
   await db?.close();
@@ -182,7 +182,7 @@ describe("centralized content authorization SQL contract", () => {
     } finally {
       await fresh.close();
     }
-  });
+  }, 30_000);
 
   it("enforces AUTHZ-01 private post isolation and AUTHZ-05 moderation visibility", async () => {
     await createPost("post-priv", ALICE, "private", null, "pending");

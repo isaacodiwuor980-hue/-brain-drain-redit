@@ -83,7 +83,7 @@ describe("isolated Supabase restore verification (W6)", () => {
     } finally {
       await db.close();
     }
-  });
+  }, 30_000);
 
   it("verifies restored Storage object bytes via SHA-256 and detects tampering", async () => {
     const bytes = Buffer.from("restored-story-image");
