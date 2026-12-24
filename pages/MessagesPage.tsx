@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useLocation } from "wouter";
+import { useAppNavigation } from "@/components/layout/navigation-context";
 import { useMessages } from "@/hooks/use-messages";
 import { useDatabase } from "@/hooks/use-database";
 import { formatDistanceToNow } from "date-fns";
@@ -85,7 +86,7 @@ export function MessagesPage() {
     isLoadingOlderMessages,
     loadOlderMessages,
   } = useMessages(activeId || undefined);
-  const { brains } = useDatabase();
+  const { localBrains: brains } = useDatabase();
   const [isNewChatOpen, setIsNewChatOpen] = useState(false);
   const [newChatUser, setNewChatUser] = useState("");
   const [isBrainPickerOpen, setIsBrainPickerOpen] = useState(false);
@@ -94,6 +95,7 @@ export function MessagesPage() {
   const [isSending, setIsSending] = useState(false);
   const { toast } = useToast();
   const [, setLocation] = useLocation();
+  const navigate = useAppNavigation();
   const { user } = useAuth();
   const ownerId = user?.uid ?? user?.id ?? null;
 
@@ -225,7 +227,7 @@ export function MessagesPage() {
   const handleOpenBrain = (brainId: string) => {
     // Navigate to the library with the brain pre-selected. The Library
     // page reads ?brainId=… on mount and opens the brain drawer.
-    setLocation(`/library?brainId=${encodeURIComponent(brainId)}`);
+    navigate(`/library?brainId=${encodeURIComponent(brainId)}`);
   };
 
   const activeView = activeId ? "chat" : "list";

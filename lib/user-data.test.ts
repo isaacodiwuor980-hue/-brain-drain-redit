@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  localGet: vi.fn(),
-  localPut: vi.fn(),
+  localGetStrict: vi.fn(),
+  localPutStrict: vi.fn(),
   apiGet: vi.fn(),
   apiPost: vi.fn(),
   getVerifiedToken: vi.fn(),
 }));
-vi.mock("@/lib/db", () => ({ idb: { get: mocks.localGet, put: mocks.localPut } }));
+vi.mock("@/lib/db", () => ({ idb: { getStrict: mocks.localGetStrict, putStrict: mocks.localPutStrict } }));
 vi.mock("@/lib/api-client", () => ({ api: { get: mocks.apiGet, post: mocks.apiPost } }));
 vi.mock("@/lib/verified-auth-token", () => ({ getVerifiedAuthToken: mocks.getVerifiedToken }));
 
@@ -18,8 +18,8 @@ const alice: AppUser = { id: "alice", uid: "alice", displayName: "Alice", email:
 const bob: AppUser = { id: "bob", uid: "bob", displayName: "Bob", email: null, photoURL: null };
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.localGet.mockResolvedValue(undefined);
-  mocks.localPut.mockResolvedValue(undefined);
+  mocks.localGetStrict.mockResolvedValue(undefined);
+  mocks.localPutStrict.mockResolvedValue(undefined);
   mocks.apiGet.mockResolvedValue(null);
   mocks.apiPost.mockResolvedValue({ ok: true });
   mocks.getVerifiedToken.mockResolvedValue("supabase-access-token");
@@ -30,12 +30,12 @@ describe("Supabase-backed personality-test persistence", () => {
   it("keeps offline personality state isolated by authenticated account", async () => {
     await loadPersonalityTest(alice);
     await loadPersonalityTest(bob);
-    expect(mocks.localGet).toHaveBeenNthCalledWith(1, "settings", "personality-test:alice");
-    expect(mocks.localGet).toHaveBeenNthCalledWith(2, "settings", "personality-test:bob");
+    expect(mocks.localGetStrict).toHaveBeenNthCalledWith(1, "settings", "personality-test:alice");
+    expect(mocks.localGetStrict).toHaveBeenNthCalledWith(2, "settings", "personality-test:bob");
   });
   it("writes local progress first and syncs completed tests with the Supabase bearer token", async () => {
     await savePersonalityTest(alice, completed);
-    expect(mocks.localPut).toHaveBeenCalledWith("settings", { ...completed, id: "personality-test:alice" });
+    expect(mocks.localPutStrict).toHaveBeenCalledWith("settings", { ...completed, id: "personality-test:alice" });
     expect(mocks.getVerifiedToken).toHaveBeenCalledWith("alice");
     expect(mocks.apiPost).toHaveBeenCalledWith("/api/personality/submit", { responses }, expect.objectContaining({
       headers: { Authorization: "Bearer supabase-access-token" },
@@ -44,20 +44,20 @@ describe("Supabase-backed personality-test persistence", () => {
   it("keeps incomplete answers local and does not send partial results", async () => {
     const partial: PersonalityTestData = { answers: { e1: 4, e2r: 2 }, isCompleted: false, updatedAt: Date.now() };
     await savePersonalityTest(alice, partial);
-    expect(mocks.localPut).toHaveBeenCalledWith("settings", { ...partial, id: "personality-test:alice" });
+    expect(mocks.localPutStrict).toHaveBeenCalledWith("settings", { ...partial, id: "personality-test:alice" });
     expect(mocks.apiPost).not.toHaveBeenCalled();
   });
   it("does not sync guest data to the cloud", async () => {
     const guest: AppUser = { id: "guest-123", uid: "guest-123", displayName: "Guest", email: null, photoURL: null };
     await savePersonalityTest(guest, completed);
-    expect(mocks.localPut).toHaveBeenCalledWith("settings", { ...completed, id: "personality-test:guest-123" });
+    expect(mocks.localPutStrict).toHaveBeenCalledWith("settings", { ...completed, id: "personality-test:guest-123" });
     expect(mocks.apiPost).not.toHaveBeenCalled();
   });
   it("hydrates a completed result from Supabase when no local copy exists", async () => {
     mocks.apiGet.mockResolvedValue({ responses, createdAt: "2026-12-04T11:00:00.000Z" });
     const result = await loadPersonalityTest(alice);
     expect(result).toEqual({ answers: responses, isCompleted: true, updatedAt: Date.parse("2026-12-04T11:00:00.000Z") });
-    expect(mocks.localPut).toHaveBeenCalledWith("settings", {
+    expect(mocks.localPutStrict).toHaveBeenCalledWith("settings", {
       answers: responses, isCompleted: true, updatedAt: Date.parse("2026-12-04T11:00:00.000Z"), id: "personality-test:alice",
     });
   });
@@ -65,6 +65,12 @@ describe("Supabase-backed personality-test persistence", () => {
     mocks.getVerifiedToken.mockRejectedValueOnce(new Error("account switch"));
     await loadPersonalityTest(alice);
     expect(mocks.apiGet).not.toHaveBeenCalled();
-    expect(mocks.localGet).toHaveBeenCalledWith("settings", "personality-test:alice");
+    expect(mocks.localGetStrict).toHaveBeenCalledWith("settings", "personality-test:alice");
+  });
+  it("rejects a malformed cached record instead of treating it as valid progress", async () => {
+    mocks.localGetStrict.mockResolvedValue({ id: "personality-test:alice", answers: { e1: 99 }, isCompleted: true, updatedAt: 1 });
+    await expect(loadPersonalityTest(alice)).rejects.toThrow(/malformed/i);
+    expect(mocks.apiGet).not.toHaveBeenCalled();
+    expect(mocks.localPutStrict).not.toHaveBeenCalled();
   });
 });

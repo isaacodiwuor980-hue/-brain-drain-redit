@@ -909,6 +909,8 @@ export interface SavedPost {
     authorName?: string;
     postType?: PostType;
     createdAt: number;
+    /** How this snapshot was authorized; legacy rows have no source marker. */
+    source?: "owner-local" | "explicit-public";
   };
 }
 
@@ -1388,6 +1390,8 @@ export interface SkillStep {
  * gets published to the public skill store. Stays traceable to its source brain.
  */
 export interface SkillEntry {
+  /** Device-local owner; unowned legacy Skills are withheld from account pickers. */
+  localOwnerId?: string;
   /** Task 5: structured auto-generated ID, e.g. AUTO-TOYOTA-COROLLA-2015-FRONT_BRAKE-v01 */
   id: string;
   /** Source domain, e.g. "AUTO", "MEDICAL", "COOKING". */

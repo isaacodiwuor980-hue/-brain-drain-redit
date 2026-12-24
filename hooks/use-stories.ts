@@ -47,14 +47,20 @@ export function useStories(ownerId?: string) {
       const now = Date.now();
       let localStories: Story[] = [];
       try {
-        localStories = await idb.getAll<Story>("stories");
-        const expiredIds = expiredStoryIds(localStories, now);
+        localStories = await idb.getAllStrict<Story>("stories");
+        // Expiry is storage hygiene, not permission to delete another
+        // account's media. Only the requested owner's rows are cleanup
+        // candidates, and an account switch cancels this cleanup.
+        const ownedStories = requestedOwner
+          ? localStories.filter((story) => story.userId === requestedOwner)
+          : [];
+        const expiredIds = expiredStoryIds(ownedStories, now);
         let cleanupRetryAt: number | null = null;
-        if (expiredIds.length > 0) {
+        if (expiredIds.length > 0 && ownerRef.current === requestedOwner) {
           try {
             // Story media is stored inside these local records as data URLs.
-            // Remove expired rows in one transaction so the 24-hour expiry
-            // also releases the associated IndexedDB storage.
+            // Remove only the active owner's expired rows so the 24-hour
+            // expiry also releases the associated IndexedDB storage.
             await idb.deleteAll("stories", expiredIds);
           } catch (error) {
             // Keep valid Stories visible, but retry cleanup while this hook
@@ -64,10 +70,7 @@ export function useStories(ownerId?: string) {
           }
         }
 
-        // Schedule cleanup from the entire local store, not the visible
-        // account-filtered list. This also cleans abandoned rows while signed
-        // out or while a different account has no visible Stories.
-        const nearestLocalExpiry = localStories.reduce((nearest, story) => {
+        const nearestLocalExpiry = ownedStories.reduce((nearest, story) => {
           const expiresAt = story?.expiresAt;
           return Number.isFinite(expiresAt) && expiresAt > now
             ? Math.min(nearest, expiresAt)

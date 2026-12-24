@@ -22,6 +22,8 @@ import {
 } from "@/lib/pending-signup";
 import { fullName, normalizeEmail, normalizePhone } from "@/lib/signup-validation";
 import { buildProfilePatch, isEmptyProfilePatch } from "@/lib/profile-patch";
+import { clearRecentSearches } from "@/lib/recent-searches";
+import { setLocalAnalyticsOwner } from "@/lib/local-analytics-control";
 
 interface AuthContextType {
   user: AppUser | null;
@@ -42,18 +44,31 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType>({} as AuthContextType);
 const GUEST_STORAGE_KEY = "brain-builder-guest";
-const GUEST_PROFILE_ID = "guest-profile";
 const ONBOARDED_KEY = "brain-drain-onboarded";
 
-function makeGuestProfile(uid: string): UserProfile {
+type GuestProfile = UserProfile & { localOwnerId: string };
+
+const guestProfileId = (uid: string) => `guest-profile:${uid}`;
+
+function makeGuestProfile(uid: string): GuestProfile {
   return {
     id: uid,
+    localOwnerId: uid,
     username: `guest_${uid.substring(6, 11)}`,
     displayName: "Guest Builder",
     bio: "Exploring the limits of logic graphs and social knowledge.",
     followerCount: 0,
     followingCount: 0,
   };
+}
+
+function isOwnedGuestProfile(value: unknown, uid: string): value is GuestProfile {
+  if (typeof value !== "object" || value === null) return false;
+  const profile = value as Partial<GuestProfile>;
+  return profile.id === uid && profile.localOwnerId === uid &&
+    typeof profile.username === "string" && typeof profile.displayName === "string" &&
+    typeof profile.bio === "string" && Number.isFinite(profile.followerCount) &&
+    Number.isFinite(profile.followingCount);
 }
 
 function userMetadata(user: SupabaseAuthUser, key: string): string | null {
@@ -110,6 +125,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     catch { return true; }
   });
   const { toast } = useToast();
+  useEffect(() => {
+    setLocalAnalyticsOwner(user?.uid ?? user?.id ?? null);
+  }, [user?.uid, user?.id]);
   const queryClient = useContext(QueryClientContext);
   const purgeQueryCache = useCallback(() => {
     try {
@@ -135,9 +153,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const guestUser: AppUser = { id: uid, uid, displayName: "Guest Builder", email: null, photoURL: null };
       let guestProfile = makeGuestProfile(uid);
       try {
-        guestProfile = (await idb.get<UserProfile>("profile", GUEST_PROFILE_ID)) || guestProfile;
-      } catch { /* local profile is best-effort */ }
+        const cached = await idb.getStrict<unknown>("profile", guestProfileId(uid));
+        if (isOwnedGuestProfile(cached, uid)) guestProfile = cached;
+      } catch { /* local profile is best-effort; never trust a shared or malformed row */ }
       if (!mounted || !guestSessionActiveRef.current) return;
+      currentUserIdRef.current = uid;
+      setLocalAnalyticsOwner(uid);
       setUser(guestUser);
       setProfile(guestProfile);
       setLoading(false);
@@ -148,7 +169,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const generation = ++authGenerationRef.current;
       const previousUserId = currentUserIdRef.current;
       const nextUserId = session?.user.id ?? null;
-      if (previousUserId !== nextUserId) purgeQueryCache();
+      if (previousUserId !== nextUserId) {
+        purgeQueryCache();
+        if (previousUserId) clearRecentSearches(previousUserId);
+        else clearRecentSearches();
+        // Close the analytics owner gap before child effects can record under
+        // the previous account. The effect below remains a backstop.
+        setLocalAnalyticsOwner(nextUserId);
+      } else {
+        setLocalAnalyticsOwner(nextUserId);
+      }
       if (!session) {
         currentUserIdRef.current = null;
         setShowSignup(false);
@@ -387,13 +417,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const continueAsGuest = async () => {
     const generation = ++authGenerationRef.current;
+    const previousUserId = currentUserIdRef.current;
+    if (previousUserId) {
+      purgeQueryCache();
+      clearRecentSearches(previousUserId);
+      setLocalAnalyticsOwner(null);
+    }
     const guestId = `guest-${crypto.randomUUID().substring(0, 8)}`;
     try { localStorage.setItem(GUEST_STORAGE_KEY, guestId); } catch { /* best-effort */ }
     guestSessionActiveRef.current = true;
     const guestUser: AppUser = { id: guestId, uid: guestId, displayName: "Guest Builder", email: null, photoURL: null };
     const guestProfile = makeGuestProfile(guestId);
-    try { await idb.put("profile", { ...guestProfile, id: GUEST_PROFILE_ID }); } catch { /* local profile is optional */ }
+    try { await idb.putStrict("profile", guestProfile); } catch { /* local profile is optional */ }
     if (!providerMountedRef.current || authGenerationRef.current !== generation) return;
+    currentUserIdRef.current = guestId;
+    setLocalAnalyticsOwner(guestId);
     setUser(guestUser);
     setProfile(guestProfile);
     setLoading(false);
@@ -401,6 +439,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logOut = async () => {
     authGenerationRef.current += 1;
+    clearRecentSearches(user?.uid ?? user?.id ?? currentUserIdRef.current);
+    setLocalAnalyticsOwner(null);
     guestSessionActiveRef.current = false;
     try { localStorage.removeItem(GUEST_STORAGE_KEY); } catch { /* best-effort */ }
     if (user && isGuestUser(user)) {
@@ -438,7 +478,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let updatedProfile = { ...profile, ...patch };
     try {
       if (isGuestUser(user)) {
-        await idb.putStrict("profile", { ...updatedProfile, id: GUEST_PROFILE_ID });
+        const guestProfile: GuestProfile = {
+          ...updatedProfile,
+          id: user.uid,
+          localOwnerId: user.uid,
+        };
+        await idb.putStrict("profile", guestProfile);
+        updatedProfile = guestProfile;
       } else {
         const session = await supabaseAuth.getSession();
         if (!session || session.user.id !== user.uid || !stillCurrent()) {
@@ -490,11 +536,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (showOnboarding) {
       return (
         <OnboardingTour
-          onFinish={finishOnboarding}
+          onFinish={() => {
+            finishOnboarding();
+            setShowSignup(false);
+          }}
           onTrySample={async () => {
-            try { sessionStorage.setItem("brain-drain-open-sample", "1"); } catch { /* optional */ }
+            try { sessionStorage.setItem("brain-drain-open-sample", "1"); } catch { /* URL fallback below */ }
             finishOnboarding();
             await continueAsGuest();
+            if (guestSessionActiveRef.current && currentUserIdRef.current?.startsWith("guest-")) {
+              // AuthProvider is outside the router. Update the URL before the
+              // guest children mount so the router opens the sample workspace
+              // without a full reload. The query fallback works with blocked storage.
+              window.history.replaceState({}, "", "/library?sample=1");
+            }
           }}
         />
       );

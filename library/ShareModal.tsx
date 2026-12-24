@@ -50,7 +50,7 @@ export function ShareModal({ isOpen, onClose, brain }: ShareModalProps) {
     setIsCopied(false);
     try {
       const ownerId = user?.uid ?? user?.id ?? null;
-      const nodes = await idb.getAllByIndex<Node>("nodes", "brain_id", brain.id);
+      const nodes = await idb.getAllStrict<Node>("nodes");
       const url = preparePortableBrainShare(
         brain,
         nodes,

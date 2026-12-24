@@ -80,7 +80,7 @@ describe("DiscoverRail", () => {
     await render();
 
     await act(async () => clickByText("Local Brain One"));
-    expect(mock.navigate).toHaveBeenCalledWith("/library");
+    expect(mock.navigate).toHaveBeenCalledWith("/library?brainId=b1");
 
     mock.navigate.mockClear();
     await act(async () => clickByText("Open Library"));

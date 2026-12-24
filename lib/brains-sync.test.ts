@@ -10,6 +10,7 @@ const brain = (id: string, overrides: Partial<Brain> = {}): Brain => ({
   description: "",
   root_node_id: null,
   created_at: Date.now(),
+  isPublic: false,
   ...overrides,
 });
 
@@ -20,6 +21,7 @@ describe("mergeCloudWithLocal (brains)", () => {
     const merged = mergeCloudWithLocal(cloud, local);
     expect(merged).toHaveLength(3);
     expect(merged.map((b) => b.id)).toEqual(["c1", "seed-1", "seed-2"]);
+    expect(merged[0]).toMatchObject({ __cloudMetadataOnly: true });
   });
 
   it("preserves local edits on ID collisions", () => {
@@ -28,6 +30,7 @@ describe("mergeCloudWithLocal (brains)", () => {
     const merged = mergeCloudWithLocal(cloud, local);
     expect(merged).toHaveLength(1);
     expect(merged[0].title).toBe("Local title");
+    expect(merged[0]).not.toHaveProperty("__cloudMetadataOnly", true);
   });
 
   it("returns cloud brains when local is empty", () => {

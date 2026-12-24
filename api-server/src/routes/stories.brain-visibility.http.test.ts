@@ -71,7 +71,8 @@ function story(id: string, brainId: string | null) {
     attachments: [],
     brain_id: brainId,
     created_at: "2026-12-05T10:00:00.000Z",
-    expires_at: "2026-12-06T10:00:00.000Z",
+    expires_at: "2027-01-06T10:00:00.000Z",
+    visibility: "public",
   };
 }
 
@@ -137,6 +138,18 @@ describe("Story Brain visibility boundary", () => {
     expect(body.stories?.[1]).not.toHaveProperty("brainId");
     expect(body.stories?.[2]).not.toHaveProperty("brainId");
     expect(body.stories?.[3]).not.toHaveProperty("brainId");
+  });
+
+  it("omits rows that do not prove public and unexpired visibility", async () => {
+    state.stories = [
+      story("story-valid", null),
+      { ...story("story-private", null), visibility: "private" },
+      { ...story("story-expired", null), expires_at: "2020-01-01T00:00:00.000Z" },
+      { ...story("story-missing-visibility", null), visibility: undefined },
+    ];
+    const { response, body } = await fetchStories();
+    expect(response.status).toBe(200);
+    expect(body.stories?.map((story) => story.id)).toEqual(["story-valid"]);
   });
 
   it("fails closed on Brain lookup errors while keeping public Story content readable", async () => {

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "wouter";
+import { Link, useSearch } from "wouter";
 import { format } from "date-fns";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dashboard } from "@/components/Dashboard";
@@ -12,10 +12,11 @@ import { Database, Network, Clock, Files, Library, Map as MapIcon, Users, Lock, 
 import { useDatabase } from "@/hooks/use-database";
 import { BrainCard } from "@/components/BrainCard";
 import { PublicBrainLibrary } from "./PublicBrainLibrary";
+import { useAuth } from "@/components/auth/AuthContext";
 
 /** A5: Local brains — private workspace. repo_status is "private" or undefined. */
 function LocalBrainsTab({ onView }: { onView: (brain: Brain) => void }) {
-  const { brains } = useDatabase();
+  const { localBrains: brains } = useDatabase();
   const localBrains = brains.filter((b) => !b.repo_status || b.repo_status === "private");
   if (localBrains.length === 0) {
     return (
@@ -38,7 +39,7 @@ function LocalBrainsTab({ onView }: { onView: (brain: Brain) => void }) {
 
 /** A5: Published brains — shared knowledge assets. repo_status === "public_repo". */
 function PublishedBrainsTab({ onView }: { onView: (brain: Brain) => void }) {
-  const { brains } = useDatabase();
+  const { localBrains: brains } = useDatabase();
   const published = brains.filter((b) => b.repo_status === "public_repo");
   if (published.length === 0) {
     return (
@@ -89,7 +90,7 @@ function TabEmpty({
  *  - Timeline: every brain in reverse chronological order.
  */
 function ModulesTab({ onView }: { onView: (brain: Brain) => void }) {
-  const { brains } = useDatabase();
+  const { localBrains: brains } = useDatabase();
   const modules = brains.filter((b) => b.brain_type && b.brain_type !== "decision");
   if (modules.length === 0) {
     return (
@@ -113,7 +114,7 @@ function ModulesTab({ onView }: { onView: (brain: Brain) => void }) {
 }
 
 function SharedTab({ onView }: { onView: (brain: Brain) => void }) {
-  const { brains } = useDatabase();
+  const { localBrains: brains } = useDatabase();
   const shared = brains.filter(
     (b) => (b.contributors?.length ?? 0) > 0 || (b.source_refs?.length ?? 0) > 0,
   );
@@ -137,7 +138,7 @@ function SharedTab({ onView }: { onView: (brain: Brain) => void }) {
 }
 
 function ImportedTab({ onView }: { onView: (brain: Brain) => void }) {
-  const { brains } = useDatabase();
+  const { localBrains: brains } = useDatabase();
   const imported = brains.filter(
     (b) =>
       /\s\(imported\)$/i.test(b.title || "") ||
@@ -163,7 +164,7 @@ function ImportedTab({ onView }: { onView: (brain: Brain) => void }) {
 }
 
 function TimelineTab({ onView }: { onView: (brain: Brain) => void }) {
-  const { brains } = useDatabase();
+  const { localBrains: brains } = useDatabase();
   const ordered = [...brains].sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
   if (ordered.length === 0) {
     return <TabEmpty icon={Clock} title="No activity yet" body="Create or import a brain and its history starts here." />;
@@ -209,9 +210,17 @@ function LibraryContent() {
   return (
     <div className="flex-1 flex flex-col w-full h-full overflow-hidden bg-background">
       <div className="container mx-auto px-4 py-6">
-        <div className="mb-6">
-          <h1 className="text-3xl font-bold tracking-tight">Brains</h1>
-          <p className="text-muted-foreground">Your expert systems, knowledge modules, and decision guides.</p>
+        <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-bold tracking-tight">Brains</h1>
+            <p className="text-muted-foreground">Your expert systems, knowledge modules, and decision guides.</p>
+          </div>
+          <Link
+            href="/library?public=1"
+            className="inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted"
+          >
+            <Globe className="h-4 w-4" aria-hidden /> Public brains
+          </Link>
         </div>
 
         <Tabs defaultValue="my-brain" className="w-full flex-1 flex flex-col">
@@ -357,11 +366,22 @@ function LibraryContent() {
   );
 }
 
-/** Local brain records have neither account-scoped ownership nor current
- * server-verified visibility. This is a UI containment, not access control. */
-function libraryVisibilityVerified(): boolean { return false; }
-
 export function LibraryPage() {
-  if (libraryVisibilityVerified()) return <LibraryContent />;
-  return <PublicBrainLibrary />;
+  const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
+  const search = useSearch();
+  const params = new URLSearchParams(search);
+  const wantsPublicLibrary = params.get("public") === "1";
+  const brainId = params.get("brainId") || null;
+
+  // Signed-out visitors and the explicit public view use the server-verified
+  // public library. An active owner gets the local workspace, but every local
+  // tab consumes the strict owner-scoped projection rather than raw cloud or
+  // foreign IndexedDB rows. This is a UI containment, not server access control.
+  if (!ownerId || wantsPublicLibrary) {
+    // A new key makes a search-only brainId navigation remount the public view,
+    // so its one-shot selected ID cannot remain stale after browser navigation.
+    return <PublicBrainLibrary key={brainId ?? "public-library"} initialBrainId={brainId} />;
+  }
+  return <LibraryContent />;
 }

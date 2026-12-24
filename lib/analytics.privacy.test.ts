@@ -2,11 +2,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IDBFactory } from "fake-indexeddb";
 import { idb, resetDBConnection } from "./db";
-import { clearLocalAnalytics, setLocalAnalyticsEnabled } from "./local-analytics-control";
+import { clearLocalAnalytics, setLocalAnalyticsEnabled, setLocalAnalyticsOwner } from "./local-analytics-control";
 import { flushAnalyticsEvents, getAnalyticsEvents, setQueryClientRef, trackEvent } from "./analytics";
 
-beforeEach(() => { vi.stubGlobal("indexedDB", new IDBFactory()); vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}", {status:200, headers:{"content-type":"application/json"}}))); });
-afterEach(async () => { setQueryClientRef(null); await clearLocalAnalytics().catch(() => undefined); resetDBConnection(); vi.unstubAllGlobals(); });
+beforeEach(async () => {
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}", {status:200, headers:{"content-type":"application/json"}})));
+  setLocalAnalyticsOwner("owner-a");
+  await setLocalAnalyticsEnabled(true);
+});
+afterEach(async () => {
+  setQueryClientRef(null);
+  await clearLocalAnalytics().catch(() => undefined);
+  setLocalAnalyticsOwner(null);
+  resetDBConnection();
+  vi.unstubAllGlobals();
+});
 describe("local activity privacy integration", () => {
   it("does not collect vote or classification events locally or send them", async () => {
     for (const type of ["post_reaction", "comment_reaction", "comment_classified", "vote_reward"] as const) {

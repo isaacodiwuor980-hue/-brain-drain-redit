@@ -8,6 +8,7 @@ import {
 import { idb } from "../lib/db";
 import { trackEvent } from "../lib/analytics";
 import { useAuth } from "@/components/auth/AuthContext";
+import { isStoredRealtimeSession } from "@/lib/local-record-policy";
 
 // Simple in-memory chat rate limit: max 5 messages per 10 seconds per user.
 // Prevents chat spam in the local-only demo. Real deployment would do this
@@ -52,12 +53,19 @@ export function useRealtimeSession(sessionId: string | null) {
     try {
       setIsLoading(true);
       setError(null);
-      const stored = await idb.get<RealtimeSession>("realtime_sessions", sessionId);
+      const stored = await idb.getStrict<RealtimeSession>("realtime_sessions", sessionId);
       if (requestId !== requestIdRef.current) return; // superseded
+      if (currentUserIdRef.current !== currentUserId || sessionIdRef.current !== sessionId) return;
       if (!stored) {
         sessionRef.current = null;
         setSession(null);
         setError("Session not found on this device.");
+        return;
+      }
+      if (!isStoredRealtimeSession(stored) || stored.id !== sessionId) {
+        sessionRef.current = null;
+        setSession(null);
+        setError("This cached session is malformed or does not match the requested session.");
         return;
       }
       if (stored.hostUserId !== currentUserId) {
@@ -101,7 +109,7 @@ export function useRealtimeSession(sessionId: string | null) {
   };
 
   const persist = async (updated: RealtimeSession) => {
-    if (!session) return;
+    if (!session) throw new Error("You do not have access to this session on this device.");
     assertSessionAccess();
     if (
       updated.id !== sessionRef.current?.id ||
@@ -123,7 +131,7 @@ export function useRealtimeSession(sessionId: string | null) {
   };
 
   const joinSession = async (participant: RealtimeSessionParticipant) => {
-    if (!session) return;
+    if (!session) throw new Error("You do not have access to this session on this device.");
     assertSessionAccess();
     const updated: RealtimeSession = {
       ...session,
@@ -149,7 +157,7 @@ export function useRealtimeSession(sessionId: string | null) {
   };
 
   const navigateNode = async (nodeId: string) => {
-    if (!session) return;
+    if (!session) throw new Error("You do not have access to this session on this device.");
     assertSessionAccess();
     const updated: RealtimeSession = {
       ...session,
@@ -170,7 +178,7 @@ export function useRealtimeSession(sessionId: string | null) {
    * intent in the device-local session; it does not establish a network stream.
    */
   const setMediaMode = async (mode: LiveMediaMode, peerScreenSharerId?: string) => {
-    if (!session) return;
+    if (!session) throw new Error("You do not have access to this session on this device.");
     assertSessionAccess();
     const updated: RealtimeSession = {
       ...session,
@@ -186,7 +194,7 @@ export function useRealtimeSession(sessionId: string | null) {
    * The participant can then unmute themselves and speak.
    */
   const grantMic = async (participantId: string, granted: boolean) => {
-    if (!session) return;
+    if (!session) throw new Error("You do not have access to this session on this device.");
     assertSessionAccess();
     const participant = session.participants[participantId];
     if (!participant) return;
@@ -227,7 +235,7 @@ export function useRealtimeSession(sessionId: string | null) {
    * themselves. A participant without canSpeak cannot unmute.
    */
   const setMuted = async (participantId: string, muted: boolean) => {
-    if (!session) return;
+    if (!session) throw new Error("You do not have access to this session on this device.");
     assertSessionAccess();
     const participant = session.participants[participantId];
     if (!participant) return;
@@ -250,7 +258,7 @@ export function useRealtimeSession(sessionId: string | null) {
    * spam in the local-only demo. System messages bypass the limit.
    */
   const sendChat = async (senderId: string, senderName: string, content: string) => {
-    if (!session) return;
+    if (!session) throw new Error("You do not have access to this session on this device.");
     assertSessionAccess();
     const trimmed = content.trim();
     if (!trimmed) return;

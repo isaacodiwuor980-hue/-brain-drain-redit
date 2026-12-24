@@ -12,6 +12,7 @@ const mock = vi.hoisted(() => ({
     email: null;
   },
   get: vi.fn(),
+  getStrict: vi.fn(),
   put: vi.fn(),
   putStrict: vi.fn(),
 }));
@@ -63,6 +64,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mock.user = { id: "alice", uid: "alice", displayName: "Alice", email: null };
   mock.get.mockResolvedValue(undefined);
+  mock.getStrict.mockImplementation((store: string, id: string) => mock.get(store, id));
   mock.put.mockResolvedValue(undefined);
   mock.putStrict.mockResolvedValue(undefined);
 });
@@ -91,9 +93,27 @@ describe("stored realtime session access", () => {
     expect(mock.put).not.toHaveBeenCalled();
 
     await act(async () => {
-      await api.navigateNode("node-1");
+      await expect(api.navigateNode("node-1")).rejects.toThrow(/access/i);
     });
     expect(mock.put).not.toHaveBeenCalled();
+    expect(mock.putStrict).not.toHaveBeenCalled();
+  });
+
+  it("rejects a malformed cached session instead of exposing it", async () => {
+    mock.getStrict.mockResolvedValue({ ...session("alice"), participants: null });
+    await renderHook();
+
+    expect(api.session).toBeNull();
+    expect(api.error).toMatch(/malformed/i);
+    expect(mock.putStrict).not.toHaveBeenCalled();
+  });
+
+  it("does not turn a strict storage failure into a session", async () => {
+    mock.getStrict.mockRejectedValue(new Error("storage blocked"));
+    await renderHook();
+
+    expect(api.session).toBeNull();
+    expect(api.error).toMatch(/storage blocked/i);
     expect(mock.putStrict).not.toHaveBeenCalled();
   });
 

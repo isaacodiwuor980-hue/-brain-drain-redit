@@ -1008,6 +1008,8 @@ export function BrainDrawer({
   const { toast } = useToast();
   const { user } = useAuth();
   const ownerId = user?.uid ?? user?.id ?? null;
+  const selectedBrainIsLocal = Boolean(brain && isOwnedLocalBrain(brain, ownerId));
+  const repoOwnerId = selectedBrainIsLocal ? ownerId ?? "" : "";
 
   const {
     branches,
@@ -1023,22 +1025,17 @@ export function BrainDrawer({
     renameBranch,
     setDefaultBranch,
     createTag,
-  } = useBrainRepo(brain?.id || "", ownerId || "");
+  } = useBrainRepo(brain?.id || "", repoOwnerId);
 
   const selectedBrainId = brain?.id;
 
   useEffect(() => {
-    if (!selectedBrainId || !isOpen || !ownerId) return;
+    if (!selectedBrainId || !isOpen || !ownerId || !selectedBrainIsLocal) return;
     let cancelled = false;
     loadBrainData(selectedBrainId, ownerId)
       .then(async (data) => {
-        if (!data) throw new Error("Brain data is unavailable on this device.");
-        if (data.brain.localOwnerId !== ownerId) {
-          if (cancelled) return;
-          setNodes(data.nodes);
-          setRootNodeId(data.brain.root_node_id ?? null);
-          setLoadState({ id: selectedBrainId, branchId: "remote" });
-          return;
+        if (!data || !isOwnedLocalBrain(data.brain, ownerId)) {
+          throw new Error("Only a Brain owned by the active account can be opened in the local editor.");
         }
         if (!activeBranchId) {
           if (loadError) throw new Error(loadError);
@@ -1072,11 +1069,12 @@ export function BrainDrawer({
     return () => {
       cancelled = true;
     };
-  }, [selectedBrainId, isOpen, loadAttempt, ownerId, activeBranchId, loadError]);
+  }, [selectedBrainId, isOpen, loadAttempt, ownerId, activeBranchId, loadError, selectedBrainIsLocal]);
 
-  if (!brain) return null;
+  if (!brain || !selectedBrainIsLocal) return null;
   const expectedBranchId = activeBranchId || "remote";
   const dataReady =
+    selectedBrainIsLocal &&
     loadState?.id === brain.id &&
     loadState?.branchId === expectedBranchId &&
     !loadState.error &&
@@ -1213,17 +1211,26 @@ export function BrainDrawer({
 
   const handleToggleVisibility = async () => {
     triggerHaptic("selection");
-    if (!brain) return;
+    if (!ownerId || !isOwnedLocalBrain(brain, ownerId)) {
+      toast({ title: "Brain update blocked", description: "Only an owned local Brain can be changed.", variant: "destructive" });
+      return;
+    }
     // This changes only a local-library marker. It never uploads or publishes
-    // the Brain; portable export is handled by the separately confirmed Share Link flow.
-    const updatedBrain = {
-      ...brain,
-      repo_status:
-        brain.repo_status === "public_repo" ? ("private" as const) : ("public_repo" as const),
-    };
-    await idb.put("brains", updatedBrain);
-    toast(getLocalBrainStatusChangeCopy(brain.title, updatedBrain.repo_status === "public_repo"));
-    if (onUpdated) onUpdated();
+    // the Brain; the transaction rechecks ownership at the actual write.
+    try {
+      const updatedBrain = await idb.updateOwnedBrain<Brain>(brain.id, ownerId, (current) => ({
+        ...current,
+        repo_status: current.repo_status === "public_repo" ? "private" : "public_repo",
+      }));
+      toast(getLocalBrainStatusChangeCopy(updatedBrain.title, updatedBrain.repo_status === "public_repo"));
+      onUpdated?.();
+    } catch (error) {
+      toast({
+        title: "Brain update blocked",
+        description: error instanceof Error ? error.message : "The Brain could not be updated.",
+        variant: "destructive",
+      });
+    }
   };
 
   const toggleStar = () => {
@@ -2089,6 +2096,20 @@ function ConnectionsTab({
   const allBrains = brainsState.key === brainsKey ? brainsState.items : [];
   const relatedByTags = relatedState.key === tagsKey ? relatedState.items : [];
 
+  const updateBrain = async (update: (current: Brain) => Brain) => {
+    if (!ownerId || !isOwnedLocalBrain(brain, ownerId)) {
+      throw new Error("Only an owned local Brain can be changed.");
+    }
+    return idb.updateOwnedBrain<Brain>(brain.id, ownerId, update);
+  };
+  const reportUpdateError = (error: unknown, fallback: string) => {
+    toast({
+      title: "Brain update blocked",
+      description: error instanceof Error ? error.message : fallback,
+      variant: "destructive",
+    });
+  };
+
   useEffect(() => {
     let active = true;
     if (!ownerId)
@@ -2133,26 +2154,39 @@ function ConnectionsTab({
 
   const handleLinkBrain = async () => {
     if (!linkTarget) return;
+    if (!allBrains.some((candidate) => candidate.id === linkTarget)) {
+      reportUpdateError(new Error("Choose a Brain owned by the active account."), "Choose an owned Brain.");
+      return;
+    }
     const existing = brain.related_brain_ids ?? [];
     if (existing.includes(linkTarget)) {
       toast({ title: "Already linked", description: "This brain is already linked." });
       return;
     }
-    const updated = { ...brain, related_brain_ids: [...existing, linkTarget] };
-    await idb.put("brains", updated);
-    setLinkTarget("");
-    toast({ title: "Brain linked", description: "Explicit relationship created." });
-    onUpdated?.();
+    try {
+      await updateBrain((current) => ({
+        ...current,
+        related_brain_ids: [...(current.related_brain_ids ?? []), linkTarget],
+      }));
+      setLinkTarget("");
+      toast({ title: "Brain linked", description: "Explicit relationship created." });
+      onUpdated?.();
+    } catch (error) {
+      reportUpdateError(error, "The Brain could not be linked.");
+    }
   };
 
   const handleUnlinkBrain = async (id: string) => {
-    const updated = {
-      ...brain,
-      related_brain_ids: (brain.related_brain_ids ?? []).filter((x) => x !== id),
-    };
-    await idb.put("brains", updated);
-    toast({ title: "Link removed" });
-    onUpdated?.();
+    try {
+      await updateBrain((current) => ({
+        ...current,
+        related_brain_ids: (current.related_brain_ids ?? []).filter((x) => x !== id),
+      }));
+      toast({ title: "Link removed" });
+      onUpdated?.();
+    } catch (error) {
+      reportUpdateError(error, "The link could not be removed.");
+    }
   };
 
   const handleAddSource = async () => {
@@ -2162,21 +2196,34 @@ function ConnectionsTab({
       id: sourceUrl.trim(),
       label: sourceLabel.trim() || undefined,
     };
-    const updated = { ...brain, source_refs: [...(brain.source_refs ?? []), ref] };
-    await idb.put("brains", updated);
-    setSourceUrl("");
-    setSourceLabel("");
-    toast({ title: "Source added", description: "Attribution reference saved." });
-    onUpdated?.();
+    try {
+      await updateBrain((current) => ({
+        ...current,
+        source_refs: [...(current.source_refs ?? []), ref],
+      }));
+      setSourceUrl("");
+      setSourceLabel("");
+      toast({ title: "Source added", description: "Attribution reference saved." });
+      onUpdated?.();
+    } catch (error) {
+      reportUpdateError(error, "The source could not be added.");
+    }
   };
 
   const handleRemoveSource = async (idx: number) => {
-    const refs = [...(brain.source_refs ?? [])];
-    refs.splice(idx, 1);
-    const updated = { ...brain, source_refs: refs };
-    await idb.put("brains", updated);
-    toast({ title: "Source removed" });
-    onUpdated?.();
+    if (!Number.isInteger(idx) || idx < 0) return;
+    try {
+      await updateBrain((current) => {
+        const refs = [...(current.source_refs ?? [])];
+        if (idx >= refs.length) throw new Error("The source reference no longer exists.");
+        refs.splice(idx, 1);
+        return { ...current, source_refs: refs };
+      });
+      toast({ title: "Source removed" });
+      onUpdated?.();
+    } catch (error) {
+      reportUpdateError(error, "The source could not be removed.");
+    }
   };
 
   const linkedBrains = allBrains.filter((b) => brain.related_brain_ids?.includes(b.id));

@@ -660,6 +660,156 @@ export const idb = {
     });
   },
 
+  /**
+   * Update one existing device-local Brain while holding the ownership check
+   * in the same readwrite transaction as the write. Cloud stubs, legacy rows,
+   * missing rows and another account's rows are never replaced or claimed.
+   */
+  async updateOwnedBrain<
+    T extends {
+      id: string;
+      title?: string;
+      localOwnerId?: string;
+      __cloudMetadataOnly?: boolean;
+    },
+  >(
+    brainId: string,
+    ownerId: string,
+    update: (current: T) => T,
+  ): Promise<T> {
+    if (!brainId || !ownerId || typeof update !== "function") {
+      throw new Error("Brain, owner and update are required.");
+    }
+    const db = await openDB();
+    return new Promise<T>((resolve, reject) => {
+      const tx = db.transaction("brains", "readwrite");
+      const brainStore = tx.objectStore("brains");
+      let failure: Error | null = null;
+      let updatedBrain: T | undefined;
+      const abortWith = (reason: unknown) => {
+        if (failure) return;
+        failure = reason instanceof Error ? reason : new Error("Could not update brain.");
+        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+      };
+      tx.oncomplete = () => {
+        if (updatedBrain) resolve(updatedBrain);
+        else reject(failure ?? new Error("Brain update did not complete."));
+      };
+      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not update brain."));
+      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Brain update was aborted."));
+      const request = brainStore.get(brainId);
+      request.onerror = () => abortWith(request.error ?? new Error("Could not verify brain ownership."));
+      request.onsuccess = () => {
+        const current = request.result as T | undefined;
+        if (
+          !current || current.id !== brainId || typeof current.title !== "string" ||
+          current.localOwnerId !== ownerId || current.__cloudMetadataOnly
+        ) {
+          abortWith(new Error("Brain belongs to another or unverified account."));
+          return;
+        }
+        try {
+          const updated = update(current);
+          if (
+            !updated || updated.id !== brainId || typeof updated.title !== "string" ||
+            updated.localOwnerId !== ownerId || updated.__cloudMetadataOnly
+          ) {
+            abortWith(new Error("Brain ownership could not be preserved."));
+            return;
+          }
+          updatedBrain = updated;
+          brainStore.put(updated);
+        } catch (error) {
+          abortWith(error);
+        }
+      };
+    });
+  },
+
+  /**
+   * Update branch metadata only when both the Brain owner and branch identity
+   * can be verified in the same readwrite transaction. This is used for small
+   * metadata edits such as tags; node snapshots have their own transactional API.
+   */
+  async updateOwnedBrainBranch<
+    TBranch extends { id: string; brain_id: string; localOwnerId?: string },
+  >(
+    brainId: string,
+    branchId: string,
+    ownerId: string,
+    update: (current: TBranch) => TBranch,
+  ): Promise<TBranch> {
+    if (!brainId || !branchId || !ownerId || typeof update !== "function") {
+      throw new Error("Brain, branch, owner and update are required.");
+    }
+    const db = await openDB();
+    return new Promise<TBranch>((resolve, reject) => {
+      const tx = db.transaction(["brains", "branches"], "readwrite");
+      const brainStore = tx.objectStore("brains");
+      const branchStore = tx.objectStore("branches");
+      let brain: { localOwnerId?: string; __cloudMetadataOnly?: boolean } | undefined;
+      let branch: TBranch | undefined;
+      let updated: TBranch | undefined;
+      let brainChecked = false;
+      let branchChecked = false;
+      let failure: Error | null = null;
+      const abortWith = (reason: unknown) => {
+        if (failure) return;
+        failure = reason instanceof Error ? reason : new Error("Could not update Brain branch.");
+        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+      };
+      const maybeWrite = () => {
+        if (failure || updated || !brainChecked || !branchChecked) return;
+        if (!brain || brain.localOwnerId !== ownerId || brain.__cloudMetadataOnly) {
+          abortWith(new Error("Brain belongs to another or unverified account."));
+          return;
+        }
+        if (!branch || branch.id !== branchId || branch.brain_id !== brainId) {
+          abortWith(new Error("Branch does not belong to this Brain."));
+          return;
+        }
+        if (branch.localOwnerId !== undefined && branch.localOwnerId !== ownerId) {
+          abortWith(new Error("Branch belongs to another or unverified account."));
+          return;
+        }
+        try {
+          const next = update(branch);
+          if (
+            !next || next.id !== branchId || next.brain_id !== brainId ||
+            next.localOwnerId !== branch.localOwnerId
+          ) {
+            abortWith(new Error("Branch identity or ownership could not be preserved."));
+            return;
+          }
+          updated = next;
+          branchStore.put(next);
+        } catch (error) {
+          abortWith(error);
+        }
+      };
+      const brainRequest = brainStore.get(brainId);
+      brainRequest.onerror = () => abortWith(brainRequest.error ?? new Error("Could not verify Brain ownership."));
+      brainRequest.onsuccess = () => {
+        brain = brainRequest.result as typeof brain;
+        brainChecked = true;
+        maybeWrite();
+      };
+      const branchRequest = branchStore.get(branchId);
+      branchRequest.onerror = () => abortWith(branchRequest.error ?? new Error("Could not verify branch ownership."));
+      branchRequest.onsuccess = () => {
+        branch = branchRequest.result as TBranch | undefined;
+        branchChecked = true;
+        maybeWrite();
+      };
+      tx.oncomplete = () => {
+        if (updated) resolve(updated);
+        else reject(failure ?? new Error("Brain branch update did not complete."));
+      };
+      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not update Brain branch."));
+      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Brain branch update was aborted."));
+    });
+  },
+
   /** Delete a brain and its nodes only when the active account owns it. */
   async deleteBrainWithNodes(brainId: string, ownerId: string): Promise<void> {
     if (!brainId || !ownerId) throw new Error("Brain and account IDs are required.");

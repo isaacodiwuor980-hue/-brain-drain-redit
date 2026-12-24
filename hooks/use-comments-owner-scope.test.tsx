@@ -113,4 +113,55 @@ describe("local comment ownership", () => {
     });
     expect(mock.putStrict).not.toHaveBeenCalled();
   });
+
+  it("increments only a valid post owned by the active account", async () => {
+    const ownPost = {
+      id: "post-1",
+      userId: "alice",
+      localOwnerId: "alice",
+      content: "Owned post",
+      createdAt: 1,
+      commentCount: 2,
+      reactions: {},
+    };
+    mock.getStrict.mockImplementation(async (store: string) => store === "posts" ? ownPost : undefined);
+    await renderHook();
+    await act(async () => {
+      await api.addComment({ postId: "post-1", parentId: null, content: "New note", authorName: "Alice" });
+    });
+
+    expect(mock.putStrict).toHaveBeenCalledWith("posts", expect.objectContaining({ id: "post-1", commentCount: 3 }));
+  });
+
+  it("does not increment another account's cached post", async () => {
+    mock.getStrict.mockImplementation(async (store: string) => store === "posts" ? {
+      id: "post-1",
+      userId: "bob",
+      localOwnerId: "bob",
+      content: "Foreign post",
+      createdAt: 1,
+      commentCount: 2,
+      reactions: {},
+    } : undefined);
+    await renderHook();
+    await act(async () => {
+      await api.addComment({ postId: "post-1", parentId: null, content: "New note", authorName: "Alice" });
+    });
+
+    expect(mock.putStrict).toHaveBeenCalledWith("comments", expect.objectContaining({ localOwnerId: "alice" }));
+    expect(mock.putStrict.mock.calls.filter(([store]) => store === "posts")).toEqual([]);
+  });
+
+  it("does not increment a malformed cached post even if it has an owner tag", async () => {
+    mock.getStrict.mockImplementation(async (store: string) => store === "posts" ? {
+      id: "post-1",
+      localOwnerId: "alice",
+    } : undefined);
+    await renderHook();
+    await act(async () => {
+      await api.addComment({ postId: "post-1", parentId: null, content: "New note", authorName: "Alice" });
+    });
+
+    expect(mock.putStrict.mock.calls.filter(([store]) => store === "posts")).toEqual([]);
+  });
 });

@@ -47,6 +47,26 @@ interface RemotePersonalityResult {
   createdAt?: string;
 }
 
+type StoredPersonality = PersonalityTestData & { id: string };
+
+function isPersonalityData(value: unknown): value is PersonalityTestData {
+  if (typeof value !== "object" || value === null) return false;
+  const data = value as Partial<PersonalityTestData>;
+  if (typeof data.isCompleted !== "boolean" ||
+      typeof data.updatedAt !== "number" || !Number.isFinite(data.updatedAt) ||
+      typeof data.answers !== "object" || data.answers === null || Array.isArray(data.answers)) {
+    return false;
+  }
+  return Object.values(data.answers).every((answer) =>
+    typeof answer === "number" && Number.isInteger(answer) && answer >= 1 && answer <= 5
+  );
+}
+
+function isStoredPersonality(value: unknown, settingsId: string): value is StoredPersonality {
+  if (typeof value !== "object" || value === null) return false;
+  return (value as { id?: unknown }).id === settingsId && isPersonalityData(value);
+}
+
 async function getSupabaseAccessToken(user: AppUser): Promise<string | null> {
   try { return await getVerifiedAuthToken(user.uid); }
   catch { return null; }
@@ -80,14 +100,18 @@ async function loadRemotePersonality(user: AppUser): Promise<PersonalityTestData
  */
 export async function loadPersonalityTest(user: AppUser): Promise<PersonalityTestData | null> {
   const settingsId = personalitySettingsId(user.uid);
-  const local = await idb.get<PersonalityTestData & { id: string }>("settings", settingsId);
+  const stored = await idb.getStrict<unknown>("settings", settingsId);
+  if (stored !== undefined && !isStoredPersonality(stored, settingsId)) {
+    throw new Error("The local personality record is malformed or belongs to a different key.");
+  }
+  const local = stored as StoredPersonality | undefined;
   if (isGuestUser(user)) return local || null;
 
   const refresh = async () => {
     try {
       const remote = await loadRemotePersonality(user);
       if (remote && remote.updatedAt > (local?.updatedAt || 0)) {
-        await idb.put("settings", { ...remote, id: settingsId });
+        await idb.putStrict("settings", { ...remote, id: settingsId });
       }
       return remote;
     } catch (error) {
@@ -103,7 +127,7 @@ export async function loadPersonalityTest(user: AppUser): Promise<PersonalityTes
 
   const remote = await refresh();
   if (remote) {
-    await idb.put("settings", { ...remote, id: settingsId });
+    await idb.putStrict("settings", { ...remote, id: settingsId });
     return remote;
   }
   return null;
@@ -115,7 +139,8 @@ export async function loadPersonalityTest(user: AppUser): Promise<PersonalityTes
  */
 export async function savePersonalityTest(user: AppUser, data: PersonalityTestData): Promise<void> {
   const settingsId = personalitySettingsId(user.uid);
-  await idb.put("settings", { ...data, id: settingsId });
+  if (!isPersonalityData(data)) throw new Error("Personality answers are malformed.");
+  await idb.putStrict("settings", { ...data, id: settingsId });
   if (isGuestUser(user) || !isCompleteBfi10(data)) return;
 
   try {

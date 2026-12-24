@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/components/auth/AuthContext";
 import { idb } from "@/lib/db";
 import { userIdOr } from "@/lib/user-data";
+import { isOwnedLocalBrain } from "@/lib/local-record-policy";
 import type { Brain } from "@/lib/types";
 
 /**
@@ -36,8 +37,7 @@ export function useDeviceBrains(limit: number = DEFAULT_LIMIT) {
         return stored
           .filter(
             (brain) =>
-              brain.localOwnerId === ownerId &&
-              brain.__cloudMetadataOnly !== true &&
+              isOwnedLocalBrain(brain, ownerId) &&
               brain.isDevelopmentSample !== true,
           )
           .sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0))

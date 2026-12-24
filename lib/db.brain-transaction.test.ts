@@ -168,6 +168,80 @@ describe("owner-checked local brain transactions", () => {
   });
 });
 
+describe("owner-checked Brain metadata updates", () => {
+  it("updates an owned Brain without changing its identity or owner", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    await idb.saveBrainWithNodes(ownedBrain("b1"), [], owner);
+    const updated = await idb.updateOwnedBrain("b1", owner, (current) => ({
+      ...current,
+      title: "Updated locally",
+      isFavorite: true,
+    }));
+    expect(updated).toMatchObject({ id: "b1", title: "Updated locally", localOwnerId: owner, isFavorite: true });
+    expect(await idb.get("brains", "b1")).toMatchObject({ title: "Updated locally", localOwnerId: owner });
+  });
+
+  it("preserves foreign, unowned and cloud rows when an update is attempted", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    await idb.saveBrainWithNodes(ownedBrain("foreign", "local-user-b"), [], "local-user-b");
+    await idb.putStrict("brains", { id: "legacy", title: "Legacy" });
+    await idb.cacheNewBrains([{ id: "cloud", title: "Cloud" }]);
+    for (const id of ["foreign", "legacy", "cloud", "missing"]) {
+      await expect(idb.updateOwnedBrain(id, owner, (current) => ({ ...current, title: "attacker-controlled" }))).rejects.toThrow();
+    }
+    expect(await idb.get("brains", "foreign")).toEqual(ownedBrain("foreign", "local-user-b"));
+    expect(await idb.get("brains", "legacy")).toEqual({ id: "legacy", title: "Legacy" });
+    expect(await idb.get("brains", "cloud")).toMatchObject({ __cloudMetadataOnly: true, title: "Cloud" });
+  });
+
+  it("rejects an update that tries to change the owner or storage fails closed", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    await idb.saveBrainWithNodes(ownedBrain("b1"), [], owner);
+    await expect(idb.updateOwnedBrain("b1", owner, (current) => ({
+      ...current,
+      localOwnerId: "local-user-b",
+    }))).rejects.toThrow(/ownership/i);
+    expect(await idb.get("brains", "b1")).toEqual(ownedBrain("b1"));
+    resetDBConnection();
+    vi.stubGlobal("indexedDB", undefined);
+    await expect(idb.updateOwnedBrain("b1", owner, (current) => current)).rejects.toMatchObject({ name: "SecurityError" });
+  });
+});
+
+describe("owner-checked Brain branch metadata updates", () => {
+  it("updates an owned branch and preserves foreign or mismatched rows", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    await idb.saveBrainWithNodes(ownedBrain("b1"), [], owner);
+    await idb.saveBrainWithNodes(ownedBrain("b2", "local-user-b"), [], "local-user-b");
+    await idb.putStrict("branches", { id: "branch-1", brain_id: "b1", name: "main", tags: [] });
+    await idb.putStrict("branches", { id: "branch-2", brain_id: "b2", name: "main", tags: [] });
+    await idb.putStrict("branches", { id: "foreign-branch", brain_id: "b1", name: "foreign", localOwnerId: "local-user-b", tags: [] });
+
+    const updated = await idb.updateOwnedBrainBranch<{ id: string; brain_id: string; name: string; tags?: string[] }>(
+      "b1", "branch-1", owner, (current) => ({ ...current, tags: ["reviewed"] }),
+    );
+    expect(updated.tags).toEqual(["reviewed"]);
+    expect(await idb.get("branches", "branch-1")).toMatchObject({ tags: ["reviewed"] });
+
+    for (const [brainId, branchId] of [["b2", "branch-2"], ["b1", "branch-2"], ["b1", "foreign-branch"]] as const) {
+      await expect(idb.updateOwnedBrainBranch(brainId, branchId, owner, (current) => ({ ...current, name: "attacker" }))).rejects.toThrow();
+    }
+    expect(await idb.get("branches", "branch-2")).toMatchObject({ name: "main", tags: [] });
+    expect(await idb.get("branches", "foreign-branch")).toMatchObject({ name: "foreign", localOwnerId: "local-user-b" });
+  });
+
+  it("rolls back an owner-changing branch update", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    await idb.saveBrainWithNodes(ownedBrain("b1"), [], owner);
+    await idb.putStrict("branches", { id: "branch-1", brain_id: "b1", name: "main", localOwnerId: owner });
+    await expect(idb.updateOwnedBrainBranch("b1", "branch-1", owner, (current) => ({
+      ...current,
+      localOwnerId: "local-user-b",
+    }))).rejects.toThrow(/ownership/i);
+    expect(await idb.get("branches", "branch-1")).toMatchObject({ localOwnerId: owner, name: "main" });
+  });
+});
+
 describe("authoritative single-record writes", () => {
   it("persists a post and rejects invalid values", async () => {
     vi.stubGlobal("indexedDB", new IDBFactory());

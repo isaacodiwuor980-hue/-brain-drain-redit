@@ -12,8 +12,8 @@ const mock = vi.hoisted(() => ({
     displayName: string;
     email: null;
   },
-  getAll: vi.fn(),
-  putAll: vi.fn(),
+  getAllStrict: vi.fn(),
+  putAllStrict: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => ({ idb: mock }));
@@ -24,7 +24,7 @@ import { useActiveSessions } from "./use-active-sessions";
 const session = (
   id: string,
   hostUserId: string,
-  status: "active" | "ended" = "active",
+  status: "active" | "concluded" = "active",
 ): RealtimeSession => ({
   id,
   title: `Session ${id}`,
@@ -73,8 +73,8 @@ beforeEach(() => {
   ).IS_REACT_ACT_ENVIRONMENT = true;
   vi.clearAllMocks();
   mock.user = { id: "alice", uid: "alice", displayName: "Alice", email: null };
-  mock.getAll.mockResolvedValue([]);
-  mock.putAll.mockResolvedValue(undefined);
+  mock.getAllStrict.mockResolvedValue([]);
+  mock.putAllStrict.mockResolvedValue(undefined);
 });
 
 afterEach(async () => {
@@ -87,30 +87,30 @@ describe("active local sessions", () => {
     await renderHook();
 
     expect(api.sessions).toEqual([]);
-    expect(mock.putAll).not.toHaveBeenCalled();
+    expect(mock.putAllStrict).not.toHaveBeenCalled();
   });
 
   it("returns only active sessions owned by the active account", async () => {
-    mock.getAll.mockResolvedValue([
+    mock.getAllStrict.mockResolvedValue([
       session("alice-active", "alice"),
       session("bob-active", "bob"),
-      session("alice-ended", "alice", "ended"),
+      session("alice-concluded", "alice", "concluded"),
     ]);
     await renderHook();
 
     expect(api.sessions.map((item) => item.id)).toEqual(["alice-active"]);
-    expect(mock.putAll).not.toHaveBeenCalled();
+    expect(mock.putAllStrict).not.toHaveBeenCalled();
   });
 
   it("does not expose legacy owner records while no account is available", async () => {
     mock.user = null;
-    mock.getAll.mockResolvedValue([
+    mock.getAllStrict.mockResolvedValue([
       session("legacy-shared", "me"),
       session("alice-active", "alice"),
     ]);
     await renderHook();
 
     expect(api.sessions).toEqual([]);
-    expect(mock.getAll).not.toHaveBeenCalled();
+    expect(mock.getAllStrict).not.toHaveBeenCalled();
   });
 });

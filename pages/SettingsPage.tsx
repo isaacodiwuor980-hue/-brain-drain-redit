@@ -63,7 +63,8 @@ export function SettingsPage() {
   const { user, profile, updateProfileData, logOut } = useAuth();
   // Non-authoritative preferences are scoped to this account on this device.
   // Local values never grant or deny access to server-side resources.
-  const privacySettingsId = `privacy-settings:${user?.uid ?? "signed-out"}`;
+  const analyticsOwnerId = user?.uid ?? user?.id ?? null;
+  const privacySettingsId = `privacy-settings:${analyticsOwnerId ?? "signed-out"}`;
 
   const [savedSettings, setSavedSettings] = useState<SavedSettings>(DEFAULT_SETTINGS);
 
@@ -79,7 +80,7 @@ export function SettingsPage() {
   useEffect(() => {
     let mounted = true;
     const refresh = () => {
-      void getLocalAnalyticsControl()
+      void getLocalAnalyticsControl(analyticsOwnerId)
         .then((value) => {
           if (mounted) setLocalActivity(value.enabled);
         })
@@ -98,11 +99,11 @@ export function SettingsPage() {
       window.removeEventListener(LOCAL_ANALYTICS_CHANGE, refresh);
       window.removeEventListener("storage", onStorage);
     };
-  }, []);
+  }, [analyticsOwnerId]);
   const changeLocalActivity = async (enabled: boolean) => {
     setActivityBusy(true);
     try {
-      await setLocalAnalyticsEnabled(enabled);
+      await setLocalAnalyticsEnabled(enabled, analyticsOwnerId);
       setLocalActivity(enabled);
     } catch {
       setLocalActivity(null);
@@ -124,7 +125,7 @@ export function SettingsPage() {
       return;
     setActivityBusy(true);
     try {
-      await clearLocalAnalytics();
+      await clearLocalAnalytics(analyticsOwnerId);
       toast({
         title: "Local activity cleared",
         description:

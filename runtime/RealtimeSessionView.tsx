@@ -3,7 +3,7 @@ import { Brain, Node } from "@/lib/types";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { idb } from "@/lib/db";
+import { loadLocalBrainData } from "@/lib/local-brain-access";
 import { useAuth } from "@/components/auth/AuthContext";
 import { displayNameOr } from "@/lib/user-data";
 import {
@@ -61,8 +61,12 @@ const MEDIA_MODES: Array<{
 
 export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewProps) {
   const { session, joinSession, navigateNode, setMediaMode, grantMic, setMuted, sendChat, error, isLoading } = useRealtimeSession(sessionId);
-  const [brain, setBrain] = useState<Brain | null>(null);
-  const [nodes, setNodes] = useState<Node[]>([]);
+  const [brainData, setBrainData] = useState<{
+    ownerId: string;
+    sessionId: string;
+    brain: Brain;
+    nodes: Node[];
+  } | null>(null);
   const [chatInput, setChatInput] = useState("");
   // Guards: prevent rapid double-firing of async actions that leave
   // duplicate MediaStreams open or send duplicate chat messages.
@@ -120,6 +124,11 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
   const { user } = useAuth();
   const CURRENT_USER_ID = user?.uid ?? "";
   const CURRENT_USER_NAME = displayNameOr(user);
+  const currentBrainData = brainData?.ownerId === CURRENT_USER_ID && brainData.sessionId === session?.id
+    ? brainData
+    : null;
+  const brain = currentBrainData?.brain ?? null;
+  const nodes = currentBrainData?.nodes ?? [];
 
   useEffect(() => {
     // Join with the role appropriate to this device-local session if not already present.
@@ -134,23 +143,28 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
         isMuted: !isSessionHost,
       });
     }
-
-    // Only load brain if the session actually has one.
-    if (session?.brainId && session.brainId.trim() && !brain) {
-      idb.get<Brain>("brains", session.brainId).then((b) => {
-        if (b) {
-          setBrain(b);
-          idb.getAllByIndex<Node>("nodes", "brain_id", b.id).then((n) => setNodes(n));
-        }
-      });
-    }
-    // BUG FIX: removed joinSession from deps. joinSession is recreated every
-    // render (it closes over `session` state), so having it in deps caused
-    // this effect to re-run every render → duplicate joinSession calls +
-    // duplicate brain loading. The guard `!session.participants[userId]`
-    // already prevents duplicate joins, so the stale closure is safe.
+    // joinSession is intentionally omitted: it changes identity on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, brain]);
+  }, [session, CURRENT_USER_ID, CURRENT_USER_NAME]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const brainId = session?.brainId?.trim();
+    const sessionId = session?.id;
+    if (!brainId || !CURRENT_USER_ID || !sessionId) return () => { cancelled = true; };
+    const ownerId = CURRENT_USER_ID;
+    void loadLocalBrainData(brainId, ownerId).then((data) => {
+      if (cancelled) return;
+      if (!data || data.brain.localOwnerId !== ownerId) {
+        setBrainData(null);
+        return;
+      }
+      setBrainData({ ownerId, sessionId, brain: data.brain, nodes: data.nodes });
+    }).catch(() => {
+      if (!cancelled) setBrainData(null);
+    });
+    return () => { cancelled = true; };
+  }, [session?.id, session?.brainId, CURRENT_USER_ID]);
 
   // ── Media stream lifecycle ────────────────────────────────────
   // When the session's mediaMode changes, stop the old stream and start

@@ -158,17 +158,16 @@ export function useBrainRepo(brainId: string, ownerId: string) {
   const createTag = useCallback(async (branchId: string, tag: string) => {
     const trimmed = tag.trim();
     if (!trimmed) return;
-    const brain = await idb.getStrict<Brain>("brains", brainId);
-    const target = await idb.getStrict<Branch>("branches", branchId);
-    if (!brain || brain.localOwnerId !== ownerId || !target || target.brain_id !== brainId) {
-      throw new Error("Branch ownership could not be verified.");
-    }
+    const target = branches.find((item) => item.id === branchId && item.brain_id === brainId);
+    if (!target) throw new Error("Branch ownership could not be verified.");
     const existing = target.tags ?? [];
     if (existing.includes(trimmed)) return;
-    const updated = { ...target, tags: [...existing, trimmed] };
-    await idb.putStrict("branches", updated);
+    const updated = await idb.updateOwnedBrainBranch<Branch>(brainId, branchId, ownerId, (current) => ({
+      ...current,
+      tags: [...(current.tags ?? []), trimmed],
+    }));
     setBranches((previous) => previous.map((item) => item.id === branchId ? updated : item));
-  }, [brainId, ownerId]);
+  }, [brainId, ownerId, branches]);
 
   return {
     branches, versions, pullRequests, activeBranch, activeBranchId, loadError, isLocalBrain,

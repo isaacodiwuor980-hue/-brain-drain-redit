@@ -1,16 +1,12 @@
 import { idb } from "./db";
 import type { Brain, Post } from "./types";
-import { isVisibleLocalBrain } from "./local-brain-visibility";
+import {
+  isOwnedLocalBrain,
+  isOwnedLocalPost,
+  type StoredBrain,
+} from "./local-record-policy";
 
-type StoredBrain = Brain & { __cloudMetadataOnly?: boolean };
-
-export function isOwnedLocalBrain(brain: StoredBrain, ownerId: string): boolean {
-  return brain.localOwnerId === ownerId && !brain.__cloudMetadataOnly && isVisibleLocalBrain(brain);
-}
-
-export function isOwnedLocalPost(post: Post, ownerId: string): boolean {
-  return post.localOwnerId === ownerId;
-}
+export { isOwnedLocalBrain, isOwnedLocalPost } from "./local-record-policy";
 
 export interface LocalSearchRecords {
   brains: Brain[];

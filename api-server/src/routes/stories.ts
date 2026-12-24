@@ -539,15 +539,23 @@ router.get(
         brain_id: string | null;
         created_at: string;
         expires_at: string;
+        visibility: string;
       }>("stories", {
-        select: "id,user_id,author_name,author_avatar,story_type,content,attachments,brain_id,created_at,expires_at",
+        select: "id,user_id,author_name,author_avatar,story_type,content,attachments,brain_id,created_at,expires_at,visibility",
         filters: { visibility: "eq.public", expires_at: `gt.${now}` },
         order: { column: "created_at", ascending: false },
         limit: MAX_STORIES,
       });
 
+      // Do not trust the upstream filter alone. Missing visibility, malformed
+      // dates, private rows and expired rows are omitted before projection.
+      const publicRows = rows.filter((row) =>
+        row.visibility === "public" &&
+        typeof row.expires_at === "string" &&
+        Number.isFinite(Date.parse(row.expires_at)) &&
+        Date.parse(row.expires_at) > Date.parse(now));
       const viewerId = await mappedViewer(req).catch(() => null);
-      const ids = rows.map((row) => row.id);
+      const ids = publicRows.map((row) => row.id);
       let viewed = new Set<string>();
       if (viewerId && ids.length) {
         const viewRows = await supabase.get<{ story_id: string }>("story_views", {
@@ -562,7 +570,7 @@ router.get(
       // current public state before returning any Brain reference. If this
       // optional lookup is unavailable, fail closed by omitting all Brain IDs
       // while keeping the public Story content readable.
-      const brainIds = [...new Set(rows
+      const brainIds = [...new Set(publicRows
         .map((row) => row.brain_id)
         .filter((id): id is string => typeof id === "string" && /^[A-Za-z0-9_-]{1,120}$/.test(id)))];
       let publicBrainIds = new Set<string>();
@@ -583,7 +591,7 @@ router.get(
       }
 
       const mediaPaths: string[] = [];
-      for (const row of rows) {
+      for (const row of publicRows) {
         for (const attachment of row.attachments ?? []) {
           if (["image", "video", "file"].includes(attachment.kind)) {
             if (!safeObjectPath(row.user_id, attachment.url)) throw new Error("Invalid stored Story media path");
@@ -592,7 +600,7 @@ router.get(
         }
       }
       const signed = await signMediaPaths(mediaPaths);
-      const stories = rows.map((row) => ({
+      const stories = publicRows.map((row) => ({
         id: row.id,
         userId: row.user_id,
         authorName: row.author_name,

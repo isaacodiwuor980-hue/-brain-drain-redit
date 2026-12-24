@@ -73,7 +73,7 @@ import router from "./comments";
 
 let server: Server;
 let baseUrl = "";
-const post = { id: "post-1" };
+const post = { id: "post-1", visibility: "public" };
 const mappedUser = "00000000-0000-4000-8000-000000000001";
 const row = {
   id: "comment-1",
@@ -189,6 +189,17 @@ describe("Supabase shared comment routes", () => {
     expect(body.comments[0]).not.toHaveProperty("voters");
     expect(state.lookup).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000002");
     expect(state.get.mock.calls.some((call) => call[0] === "reactions")).toBe(false);
+  });
+
+  it.each(["private", "circle"])("does not read comments for a non-owner %s parent", async (visibility) => {
+    state.getOne.mockImplementation(async (table: string) => {
+      if (table === "server_feature_flags") return { enabled: true };
+      if (table === "posts") return { ...post, visibility, user_id: "another-author" };
+      return null;
+    });
+    const response = await fetch(`${baseUrl}/api/posts/post-1/comments`);
+    expect(response.status).toBe(404);
+    expect(state.get).not.toHaveBeenCalled();
   });
 
   it("returns the first bounded page and a cursor instead of failing large discussions", async () => {
