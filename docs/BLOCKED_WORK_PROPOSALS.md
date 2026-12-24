@@ -234,10 +234,12 @@ together:
   now one real “Review & merge into main” flow: the dialog shows what would change, merges on request, and
   lists every conflict with the statement that nothing was written.
 
-**Acceptance test (written):** `lib/brain-branch-merge.test.ts` (12) covers fast-forward, edits, additions,
-dual edits, missing baselines, edge remapping, dangling edges, lost roots and id collisions;
-`lib/db.brain-branch-merge.test.ts` (6) asserts on the stored rows after each case, including that a
-conflict writes nothing and that a fork records its baseline.
+**Acceptance test (written):** `lib/brain-branch-merge.test.ts` (17) covers fast-forward, edits, additions,
+dual edits, missing baselines, edge remapping, dangling edges, lost roots, id collisions, explicit
+strategy validation and squash/rebase behavior;
+`lib/db.brain-branch-merge.test.ts` (9) asserts on the stored rows after each case, including that a
+conflict writes nothing, that a fork records its baseline, and that strategy conflicts roll back content,
+source cleanup and PR recording together.
 
 **Still blocked:** merging branches across accounts, and any review/approval by someone who is not the
 Brain's owner. Both need the shared-Brain authority model from items G/H and a merge policy decision.
