@@ -193,3 +193,13 @@ No score weights/formula were changed; no live ranking or allocation was activat
 - No trusted production brigade/ring signal producer or independently adjudicated domain-outcome corpus has been verified. The staging evidence-event table previously contained zero rows.
 
 **Release decision:** the code QA and integration work in PR #106 is merged, but the live shared feed and live TSRG are not production-ready. Do not enable the source gates or database flags until schema parity, authorization, trusted signal provenance, calibration and fairness checks are complete.
+
+### 18 December 2026 — cold-start support correction (source-only)
+
+- The earlier cold-start test exposed a real ordering defect: the ranker used a one-sided Wilson lower bound for posts with evidence but substituted 0.5 for no evidence. A single positive Life vote therefore scored below an otherwise identical no-vote post.
+- The source-only correction keeps the lower-bound diagnostic unchanged and adds the Wilson interval center as a separate support signal:
+  `adjusted = (weightedShare + z² / (2 × evidenceMass)) / (1 + z² / evidenceMass)`, with the existing `z = 1.96` and existing `evidenceMass = totalWeightedMass × dampening`.
+- No weighted evidence still returns `null`, which the ranker maps to neutral 0.5. Balanced evidence maps to 0.5. One positive Life vote maps to approximately 0.60327; one negative Life vote maps to approximately 0.39673. Dampening moves both directions toward 0.5. This preserves direction symmetry and monotonicity without introducing the uncalibrated 1.86 prior used by the offline V3/V4 candidates.
+- The raw Wilson lower bound remains available as a diagnostic and is not relabeled as a truth probability. The adjusted center is a ranking support heuristic only; it does not measure factuality, expertise, authority or verified trust. Live v1 still supplies neutral arithmetic trust=1 and does not infer brigade/ring detection from these votes.
+- Added deterministic tests for neutral cold start, positive/negative symmetry, balanced evidence, dampening and 10,000 synthetic directional-monotonicity cases.
+- This fixes the arithmetic discontinuity in the source baseline only. The live feed, persisted TSRG snapshots, shared-content routes and all TSRG release gates remain disabled. Do not enable ranking or promote this heuristic without provenance-backed evidence, exposure-qualified inputs, independent calibration and real authorization acceptance.

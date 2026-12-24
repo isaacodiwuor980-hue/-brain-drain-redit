@@ -118,3 +118,9 @@ The source-only forward migration 20261215120000_post_only_authorized_weighted_v
 Exact-head CI run #3992 passed quality/build, both PostgreSQL 17 suites, Docker smoke, encrypted disposable restore and all 12 Chromium/Firefox/WebKit browser tests. Staging deploy was skipped.
 
 The migration is merged in source but unapplied to both connected databases. Weighted-vote source, environment, database and client gates remain false. Application requires project-specific schema/grant reconciliation, a real primary DB/Auth/Storage recovery, signed-JWT two-account acceptance, and consistent locking/race tests for block, membership and moderation writers.
+
+### 18 December 2026 — retire the unused local Hive-Mind ranker and maintenance module
+
+The only live application import from `lib/hive-mind.ts` was `countSourceLinks`, used to annotate comment writes. The remaining exports (`computeCommentRank`, `rankComments`, source-link reputation awards, pruning, fossilization, fork checks and reactivation) had no application callers; maintenance entry points were hard-disabled, but their vote-derived algorithm and mutation bodies remained present. Extracted the pure link counter to `lib/source-links.ts`, moved the hook and test mock, and removed the obsolete module and its disabled-entrypoint test. This removes a competing local comment-ranking/maintenance implementation without changing TSRG, comment votes, existing comment records, reputation history or fossilization fields. Added direct tests for HTTP(S)-only link counting.
+
+The unused `COLD_START_POSTS` fabricated starter dataset was also removed; the live cold-start banner dismissal helpers remain. `pages/home-feed-no-auto-seed.test.ts` continues to assert that the feed does not seed sample posts. No local data was deleted and no server/DB/feature-gate/deployment changes were made.
