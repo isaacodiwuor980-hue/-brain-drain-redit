@@ -14,6 +14,10 @@ const ROUTES = [
   "/library",
   "/topics",
   "/settings",
+  // Discover: the People tab is reachable from the Discover rail's
+  // "/search?tab=people" action and the Profile Follow action.
+  "/search",
+  "/search?tab=people",
 ] as const;
 
 test.describe("Production security headers", () => {
@@ -47,7 +51,7 @@ test.describe("Production security headers", () => {
 test.describe("Core application routes", () => {
   test("each core route renders a usable screen without the route error boundary", async ({ page }) => {
     await page.addInitScript(() => {
-      localStorage.setItem("brain-builder-guest", "e2e-route-guest");
+      localStorage.setItem("brain-builder-guest", "guest-e2e-route");
       localStorage.setItem("brain-drain-onboarded", "1");
     });
 
@@ -62,6 +66,41 @@ test.describe("Core application routes", () => {
       expect(pageErrors, `${route} should not throw uncaught browser errors`).toEqual([]);
 
       page.off("pageerror", onPageError);
+    }
+  });
+});
+
+test.describe("Profile truthfulness", () => {
+  test("does not expose fabricated activity, favorites, or unavailable social actions", async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem("brain-builder-guest", "guest-e2e-profile");
+      localStorage.setItem("brain-drain-onboarded", "1");
+    });
+    await page.goto(`${BASE}/profile`, { waitUntil: "domcontentloaded" });
+    await expect(page.getByRole("heading").first()).toBeVisible({ timeout: 20_000 });
+
+    await expect(page.getByText("Cognitive Architecture Base", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("User 1", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("User 2", { exact: true })).toHaveCount(0);
+    for (const label of ["Set Status", "Share Profile", "Unstar", "Open Brain", "Change profile picture", "Change cover photo"]) {
+      await expect(page.getByRole("button", { name: new RegExp(label, "i") })).toHaveCount(0);
+    }
+
+    const mentionsTab = page.getByRole("tab", { name: "Mentions" });
+    if (await mentionsTab.isVisible().catch(() => false)) {
+      await mentionsTab.click();
+      await expect(page.getByRole("heading", { name: "Mentions unavailable" })).toBeVisible();
+    }
+    const favoritesTab = page.getByRole("tab", { name: "Favorites" });
+    if (await favoritesTab.isVisible().catch(() => false)) {
+      await favoritesTab.click();
+      await expect(page.getByRole("heading", { name: "Saved items unavailable" })).toBeVisible();
+    }
+
+    const settingsLink = page.getByRole("link", { name: "Open profile settings" });
+    if (await settingsLink.isVisible().catch(() => false)) {
+      await settingsLink.click();
+      await expect(page).toHaveURL(/\/settings(?:\?|$)/);
     }
   });
 });

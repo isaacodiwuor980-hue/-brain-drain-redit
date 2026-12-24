@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Bug, AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
+import { Bug, AlertCircle, CheckCircle2, Copy, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
+import { useTimeout } from "@/hooks/use-timeout";
 import { appendLocalBugReport } from "@/lib/bug-report-storage";
 import {
   Dialog,
@@ -41,6 +42,42 @@ export function ReportBugModal({ trigger, defaultError = "", isOpen: controlledI
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   const { toast } = useToast();
+  const { schedule: scheduleSuccessReset } = useTimeout();
+
+  const buildReportSummary = () => {
+    return JSON.stringify(
+      {
+        severity,
+        description: description.trim() || "(no description entered)",
+        email: email.trim() || null,
+        defaultError: defaultError || null,
+        url: typeof window !== "undefined" ? window.location.href : null,
+        userAgent: typeof navigator !== "undefined" ? navigator.userAgent : null,
+        capturedAt: new Date().toISOString(),
+      },
+      null,
+      2,
+    );
+  };
+
+  const handleCopyDiagnostics = async () => {
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error("Clipboard access is unavailable in this browser.");
+      }
+      await navigator.clipboard.writeText(buildReportSummary());
+      toast({
+        title: "Diagnostic summary copied",
+        description: "Paste it into an email or message to share with the team.",
+      });
+    } catch (err: unknown) {
+      toast({
+        title: "Could not copy summary",
+        description: err instanceof Error ? err.message : "Copy is not available here.",
+        variant: "destructive",
+      });
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -76,7 +113,7 @@ export function ReportBugModal({ trigger, defaultError = "", isOpen: controlledI
         description: "The report is stored locally. It has not been sent to support.",
       });
 
-      setTimeout(() => {
+      scheduleSuccessReset(() => {
         setIsSuccess(false);
         setDescription("");
         setEmail("");
@@ -178,7 +215,23 @@ export function ReportBugModal({ trigger, defaultError = "", isOpen: controlledI
               </div>
             </div>
 
-            <DialogFooter className="pt-2">
+            <p className="text-[11px] text-muted-foreground rounded-lg border border-border/50 bg-muted/40 px-3 py-2">
+              No support inbox is connected yet. Saving keeps a copy in this browser only; use{" "}
+              <span className="font-medium text-foreground">Copy Summary</span> to share diagnostics directly.
+            </p>
+
+            <DialogFooter className="pt-2 gap-2 sm:gap-0">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleCopyDiagnostics}
+                disabled={isSubmitting}
+                className="gap-1.5 mr-auto"
+              >
+                <Copy className="w-3.5 h-3.5" aria-hidden />
+                <span>Copy Summary</span>
+              </Button>
               <Button
                 type="button"
                 variant="ghost"
@@ -195,7 +248,7 @@ export function ReportBugModal({ trigger, defaultError = "", isOpen: controlledI
                     <span>Saving...</span>
                   </>
                 ) : (
-                  <span>Save Report</span>
+                  <span>Save Locally</span>
                 )}
               </Button>
             </DialogFooter>

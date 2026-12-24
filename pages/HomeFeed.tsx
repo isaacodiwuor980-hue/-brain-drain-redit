@@ -13,7 +13,6 @@ import { useLocation } from "wouter";
 import { trackEvent } from "@/lib/analytics";
 import { useAuth } from "@/components/auth/AuthContext";
 import { userIdOr, displayNameOr } from "@/lib/user-data";
-import type { FeedMode } from "@/lib/recommendations";
 import { selectChronologicalHomePosts } from "@/lib/home-feed-chronological";
 import { selectRankedHomePosts } from "@/lib/home-feed-ranked";
 import { triggerHaptic } from "@/lib/device";
@@ -32,6 +31,12 @@ import {
   shouldShowColdStartBanner,
   dismissColdStartBanner,
 } from "@/lib/cold-start-content";
+import { resolveHomeFeedEmptyState, type HomeFeedMode } from "@/lib/home-feed-state";
+import {
+  HIDDEN_POSTS_CHANGED_EVENT,
+  HIDDEN_POSTS_STORAGE_KEY,
+  readHiddenPostIds,
+} from "@/lib/local-post-prefs";
 
 // PERF: StoriesBar imports framer-motion (~125 KB / ~40 KB gzip). Lazy-load
 // it so framer-motion stays off the critical path — it loads after first
@@ -48,7 +53,7 @@ const FEATURED_BRAIN =
 export function HomeFeed() {
   // B3: activeFeed must live ABOVE useSocial — the Following tab now drives
   // a real server query (mode=following) instead of only re-ranking locally.
-  const [activeFeed, setActiveFeed] = useState<FeedMode>("foryou");
+  const [activeFeed, setActiveFeed] = useState<HomeFeedMode>("foryou");
   const { posts, isLoading, addPost, reactToPost, feedFailed, refetchFeed, fetchNextPage, hasNextPage, isFetchingNextPage, ranking: serverRanking } = useSocial(activeFeed, null);
   const { communities } = useCommunities();
   const [location, setLocation] = useLocation();
@@ -90,8 +95,7 @@ export function HomeFeed() {
   // under Following). Keyed on feed EMPTINESS, not auth: guests may carry a
   // local guest session (user non-null), and signed-in users with no follows
   // need the same message.
-  const isFollowingEmpty = activeFeed === "following" && !isLoading && posts.length === 0;
-  
+
   const featuredBrainConfidence = useMemo(
     () => computeConfidence(FEATURED_BRAIN.brain, FEATURED_BRAIN.nodes),
     [],
@@ -171,7 +175,7 @@ export function HomeFeed() {
 
   const handleFeedChange = (value: string) => {
     triggerHaptic("selection");
-    const nextFeed = value as FeedMode;
+    const nextFeed = value as HomeFeedMode;
     setActiveFeed(nextFeed);
     void trackEvent("feed_mode_selected", { mode: nextFeed });
   };
@@ -219,25 +223,45 @@ export function HomeFeed() {
   };
 
   const handleCreatePost = useCallback(async (post: Post) => {
-    await addPost(post);
+    return addPost(post);
   }, [addPost]);
 
   // This is ordering only, not a proof of visibility or topic authorization.
+  const [hiddenPostsRevision, setHiddenPostsRevision] = useState(0);
+  useEffect(() => {
+    const refreshHiddenPosts = () => setHiddenPostsRevision((n) => n + 1);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === HIDDEN_POSTS_STORAGE_KEY) refreshHiddenPosts();
+    };
+    window.addEventListener(HIDDEN_POSTS_CHANGED_EVENT, refreshHiddenPosts);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(HIDDEN_POSTS_CHANGED_EVENT, refreshHiddenPosts);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
+
+  // Re-read local hidden ids whenever a hide/report writes storage (or another
+  // tab does), so the feed drops a post immediately instead of on next mount.
+  const hiddenIds = useMemo(() => {
+    void hiddenPostsRevision;
+    return readHiddenPostIds();
+  }, [hiddenPostsRevision]);
   const displayedPosts = useMemo(() => {
     const searchParams = new URLSearchParams(
       typeof location === "string" && location.includes("?") ? location.split("?")[1] ?? "" : ""
     );
     const postId = searchParams.get("postId");
-    let hiddenIds: string[] = [];
-    try {
-      const raw = localStorage.getItem("brainDrain_hiddenPosts");
-      if (raw) hiddenIds = JSON.parse(raw) as string[];
-    } catch { /* ignore */ }
-    const visiblePosts = hiddenIds.length > 0 ? posts.filter(p => !hiddenIds.includes(p.id)) : posts;
+    const visiblePosts = hiddenIds.size > 0 ? posts.filter(p => !hiddenIds.has(p.id)) : posts;
     return serverRanking === "tsrg_live_v1"
       ? selectRankedHomePosts(visiblePosts, null, postId, displayLimit)
       : selectChronologicalHomePosts(visiblePosts, null, postId, displayLimit);
-  }, [posts, displayLimit, location, serverRanking]);
+  }, [posts, displayLimit, location, serverRanking, hiddenIds]);
+  const homeFeedEmptyState = resolveHomeFeedEmptyState({
+    mode: activeFeed,
+    postCount: displayedPosts.length,
+    feedFailed,
+  });
 
   if (isLoading) {
     // PHASE 1/3 — the old loading state was a wall of skeletons: on Slow 3G
@@ -264,7 +288,7 @@ export function HomeFeed() {
 
   return (
     <div className="max-w-2xl mx-auto min-h-screen border-x border-border/50 bg-background/50">
-      
+      <h1 className="sr-only">Home Feed</h1>
       <div className="px-3 pt-2 md:hidden">
         <a href="#home-posts" className="inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Jump to posts ↓</a>
       </div>
@@ -295,7 +319,7 @@ export function HomeFeed() {
             } catch {
               /* private mode — the library still opens normally */
             }
-            setLocation("/library");
+            setLocation("/library?workspace=device");
           }}
         />
       </div>
@@ -324,7 +348,7 @@ export function HomeFeed() {
       )}
 
       {/* Phase 5 — Cold-start banner (dismissible) */}
-      {showColdStartBanner && (
+      {showColdStartBanner && !feedFailed && (
         <div className="mx-3 mt-3 rounded-xl border border-primary/30 bg-primary/5 p-3">
           <div className="flex items-start gap-3">
             <div className="flex-1">
@@ -373,9 +397,11 @@ export function HomeFeed() {
 
       {/* Circle discovery is presented below the feed; post topic IDs remain internal classification metadata. */}
 
-      <div className="p-4 border-b border-border/40">
-        <LiveSessionBanner />
-      </div>
+      {import.meta.env.DEV && (
+        <div className="p-4 border-b border-border/40">
+          <LiveSessionBanner />
+        </div>
+      )}
 
       <div className="p-4 border-b border-border/40">
         <DailyChallengesSection />
@@ -488,7 +514,20 @@ export function HomeFeed() {
               </div>
             )}
           </>
-        ) : isFollowingEmpty ? (
+        ) : homeFeedEmptyState === "server-unavailable" ? (
+          <div className="p-8 text-center" role="status">
+            <div className="max-w-md mx-auto space-y-3">
+              <div className="w-16 h-16 rounded-full bg-muted text-muted-foreground flex items-center justify-center mx-auto">
+                <BrainCircuit className="w-8 h-8" />
+              </div>
+              <h3 className="font-bold text-lg text-foreground">Shared feed unavailable</h3>
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                MindSpool could not verify the shared feed. This does not mean your feed is empty.
+                Shared posts stay hidden until the server can confirm their visibility. Use Retry above to check again.
+              </p>
+            </div>
+          </div>
+        ) : homeFeedEmptyState === "following-unavailable" ? (
           <div className="p-8 text-center">
             {/* Do not present the paused feed as an empty follow graph. */}
             <div className="max-w-md mx-auto space-y-4">
@@ -523,10 +562,13 @@ export function HomeFeed() {
               </p>
               <div className="flex flex-col gap-2 pt-2">
                 <Button onClick={() => openCreator("post")}>
-                  <PenSquare className="w-4 h-4 mr-2" /> Share Your First Brain
+                  <PenSquare className="w-4 h-4 mr-2" /> Write Your First Post
                 </Button>
                 <Button variant="outline" onClick={() => openCreator("question")}>
                   <CircleHelp className="w-4 h-4 mr-2" /> Ask the Community
+                </Button>
+                <Button variant="ghost" onClick={() => setLocation("/library?create=brain")}>
+                  <BrainCircuit className="w-4 h-4 mr-2" /> Build a Decision Brain
                 </Button>
               </div>
               {location.includes("postId=") ? (
@@ -537,63 +579,59 @@ export function HomeFeed() {
         )}
       </div>
 
-      {posts.length > 0 && (
-        <>
-          <div className="p-6 border-t border-border/50 bg-muted/20">
-            <div className="mb-4 flex items-center justify-between gap-3">
-              <div>
-                <h3 className="font-semibold text-lg">Explore Circles</h3>
-                <p className="text-xs text-muted-foreground">Find focused spaces around shared interests and work.</p>
-              </div>
-              <Button variant="ghost" size="sm" className="shrink-0" onClick={() => setLocation("/community")}>
-                Browse all
+      <div className="p-6 border-t border-border/50 bg-muted/20">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <div>
+            <h3 className="font-semibold text-lg">Explore Circles</h3>
+            <p className="text-xs text-muted-foreground">Find focused spaces around shared interests and work.</p>
+          </div>
+          <Button variant="ghost" size="sm" className="shrink-0" onClick={() => setLocation("/community")}>
+            Browse all
+          </Button>
+        </div>
+        {communities.length > 0 ? (
+          <div className="flex flex-wrap gap-2">
+            {communities.slice(0, 5).map((circle) => (
+              <Button
+                key={circle.id}
+                variant="outline"
+                className="rounded-full gap-2"
+                onClick={() => setLocation("/community?q=" + encodeURIComponent(circle.name))}
+              >
+                <Users className="h-3.5 w-3.5" aria-hidden />
+                {circle.name}
               </Button>
-            </div>
-            {communities.length > 0 ? (
-              <div className="flex flex-wrap gap-2">
-                {communities.slice(0, 5).map((circle) => (
-                  <Button
-                    key={circle.id}
-                    variant="outline"
-                    className="rounded-full gap-2"
-                    onClick={() => setLocation("/community?q=" + encodeURIComponent(circle.name))}
-                  >
-                    <Users className="h-3.5 w-3.5" aria-hidden />
-                    {circle.name}
-                  </Button>
-                ))}
-              </div>
-            ) : (
-              <p className="text-sm text-muted-foreground">No Circles are available in this account yet. Browse Circles to explore the current catalogue.</p>
-            )}
+            ))}
           </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">No Circles are available in this account yet. Browse Circles to explore the current catalogue.</p>
+        )}
+      </div>
 
-          {/* PHASE 3 — "Neural Framework" used to be a random force-graph of
-              topics: pretty, non-deterministic, and zero information about
-              anyone's reasoning. It now shows an actual decision brain's
-              reasoning tree + confidence, teasering the core product value. */}
-          <div className="p-6 border-t border-border/50">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-lg font-semibold">Reasoning, not walls of text</h3>
-                <p className="text-xs text-muted-foreground">
-                  Every brain renders as a visual tree, a step-by-step walkthrough, or an interactive run.
-                </p>
-              </div>
-              <ConfidenceBadge confidence={featuredBrainConfidence} />
-            </div>
-            <Suspense fallback={<div className="h-64 animate-pulse bg-muted rounded-[16px]" />}>
-              <ViewErrorBoundary label="reasoning tree" compact>
-                <ReasoningTree
-                  brain={FEATURED_BRAIN.brain}
-                  nodes={FEATURED_BRAIN.nodes}
-                  onNodeClick={() => setLocation("/library")}
-                />
-              </ViewErrorBoundary>
-            </Suspense>
+      {/* PHASE 3 — "Neural Framework" used to be a random force-graph of
+          topics: pretty, non-deterministic, and zero information about
+          anyone's reasoning. It now shows an actual decision brain's
+          reasoning tree + confidence, teasering the core product value. */}
+      <div className="p-6 border-t border-border/50">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-lg font-semibold">Reasoning, not walls of text</h3>
+            <p className="text-xs text-muted-foreground">
+              Every brain renders as a visual tree, a step-by-step walkthrough, or an interactive run.
+            </p>
           </div>
-        </>
-      )}
+          <ConfidenceBadge confidence={featuredBrainConfidence} />
+        </div>
+        <Suspense fallback={<div className="h-64 animate-pulse bg-muted rounded-[16px]" />}>
+          <ViewErrorBoundary label="reasoning tree" compact>
+            <ReasoningTree
+              brain={FEATURED_BRAIN.brain}
+              nodes={FEATURED_BRAIN.nodes}
+              onNodeClick={() => setLocation("/library?workspace=device")}
+            />
+          </ViewErrorBoundary>
+        </Suspense>
+      </div>
 
       <FloatingCreateButton onCreatePost={() => openCreator("post")} />
 

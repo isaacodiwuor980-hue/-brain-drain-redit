@@ -11,6 +11,7 @@
  *   English and German. Journal of Research in Personality, 41, 203-212.
  */
 import { useState, useEffect, useRef } from "react";
+import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
@@ -71,6 +72,7 @@ type Phase = "intro" | "test" | "submitting" | "result";
 
 export default function PersonalityTestPage() {
   const { toast } = useToast();
+  const [, setLocation] = useLocation();
 
   const [phase, setPhase] = useState<Phase>("intro");
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -139,10 +141,21 @@ export default function PersonalityTestPage() {
     setPhase("submitting");
     try {
       const r = await personalityApi.submit(finalResponses as Bfi10Responses);
-      // Re-fetch the persisted result to get the canonical id + createdAt.
-      const fetched = await personalityApi.get();
-      setResult(fetched);
-      setExistingResult(fetched);
+      // Re-fetch the persisted result to get the canonical id + createdAt,
+      // falling back to the submit response if the read-after-write returns null.
+      const fetched = await personalityApi.get().catch(() => null);
+      const resolvedResult: PersonalityResult = fetched ?? {
+        id: "submitted",
+        extraversion: Number(r.scores.extraversion),
+        agreeableness: Number(r.scores.agreeableness),
+        conscientiousness: Number(r.scores.conscientiousness),
+        neuroticism: Number(r.scores.neuroticism),
+        openness: Number(r.scores.openness),
+        testVersion: r.testVersion,
+        createdAt: new Date().toISOString(),
+      };
+      setResult(resolvedResult);
+      setExistingResult(resolvedResult);
       setPhase("result");
       triggerHaptic?.("success");
       toast({
@@ -347,7 +360,10 @@ export default function PersonalityTestPage() {
           </Button>
           <Button
             className="flex-1"
-            onClick={() => window.history.back()}
+            onClick={() => {
+              if (window.history.length > 1) window.history.back();
+              else setLocation("/");
+            }}
           >
             Done
           </Button>

@@ -1,19 +1,36 @@
+import { Link } from "wouter";
 import { Card, CardContent } from "@/components/ui/card";
-import { AlertCircle } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { AlertCircle, Home, Library } from "lucide-react";
 
 export default function NotFound() {
   return (
-    <div className="min-h-screen w-full flex items-center justify-center bg-background text-foreground">
-      <Card className="w-full max-w-md mx-4">
-        <CardContent className="pt-6">
-          <div className="flex mb-4 gap-2">
-            <AlertCircle className="h-8 w-8 text-destructive" />
+    <div className="min-h-screen w-full flex items-center justify-center bg-background text-foreground p-4">
+      <Card className="w-full max-w-md">
+        <CardContent className="pt-6 space-y-4">
+          <div className="flex items-center gap-2.5">
+            <AlertCircle className="h-8 w-8 text-destructive shrink-0" aria-hidden />
             <h1 className="text-2xl font-bold">404 Page Not Found</h1>
           </div>
 
-          <p className="mt-4 text-sm text-muted-foreground">
-            Did you forget to add the page to the router?
+          <p className="text-sm text-muted-foreground">
+            The page you&apos;re looking for doesn&apos;t exist or may have moved.
           </p>
+
+          <div className="flex flex-wrap gap-2 pt-2">
+            <Link href="/">
+              <Button className="gap-2">
+                <Home className="w-4 h-4" aria-hidden />
+                Return to Home
+              </Button>
+            </Link>
+            <Link href="/library">
+              <Button variant="outline" className="gap-2">
+                <Library className="w-4 h-4" aria-hidden />
+                Browse Brains
+              </Button>
+            </Link>
+          </div>
         </CardContent>
       </Card>
     </div>

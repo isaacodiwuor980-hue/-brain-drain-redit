@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Link } from "wouter";
+import { useEffect, useState } from "react";
+import { Link, useLocation, useSearch } from "wouter";
 import { format } from "date-fns";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dashboard } from "@/components/Dashboard";
@@ -8,10 +8,10 @@ import { ShareModal } from "@/components/library/ShareModal";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Brain } from "@/lib/types";
-import { Database, Network, Clock, Files, Library, Map as MapIcon, Users, Lock, Globe } from "lucide-react";
+import { ArrowLeft, Database, Network, Clock, Files, Library, Map as MapIcon, Users, Lock, Globe } from "lucide-react";
 import { useDatabase } from "@/hooks/use-database";
 import { BrainCard } from "@/components/BrainCard";
-import { PublicBrainLibrary } from "./PublicBrainLibrary";
+import { PublicBrainLibrary, type DeviceWorkspaceIntent } from "./PublicBrainLibrary";
 
 /** A5: Local brains — private workspace. repo_status is "private" or undefined. */
 function LocalBrainsTab({ onView }: { onView: (brain: Brain) => void }) {
@@ -197,7 +197,13 @@ function TimelineTab({ onView }: { onView: (brain: Brain) => void }) {
   );
 }
 
-function LibraryContent() {
+function LibraryContent({
+  onBackToPublic,
+  initialAction = null,
+}: {
+  onBackToPublic?: () => void;
+  initialAction?: "wizard" | "interview" | "samples" | null;
+}) {
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [selectedBrain, setSelectedBrain] = useState<Brain | null>(null);
   // B9: detail-dialog state — brain cards were dead clicks (onClick no-op)
@@ -209,10 +215,21 @@ function LibraryContent() {
   return (
     <div className="flex-1 flex flex-col w-full h-full overflow-hidden bg-background">
       <div className="container mx-auto px-4 py-6">
-        <div className="mb-6">
-          <h1 className="text-3xl font-bold tracking-tight">Brains</h1>
-          <p className="text-muted-foreground">Your expert systems, knowledge modules, and decision guides.</p>
+        <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-bold tracking-tight">Device Brain Workspace</h1>
+            <p className="text-muted-foreground">Your expert systems, knowledge modules, and decision guides stored on this browser for your active account.</p>
+          </div>
+          {onBackToPublic && (
+            <Button variant="outline" size="sm" className="gap-2" onClick={onBackToPublic}>
+              <ArrowLeft className="w-4 h-4" />
+              Public Brain Library
+            </Button>
+          )}
         </div>
+        <p role="status" className="mb-4 rounded-xl border border-border/60 bg-muted/40 px-4 py-2.5 text-xs text-muted-foreground">
+          Device Workspace — records shown here are scoped to your active account on this browser. Cloud brain sync and public publishing remain paused.
+        </p>
 
         <Tabs defaultValue="my-brain" className="w-full flex-1 flex flex-col">
           <TabsList aria-label="Library sections" className="w-full justify-start overflow-x-auto bg-muted/50 p-1 mb-6">
@@ -248,7 +265,7 @@ function LibraryContent() {
 
           <TabsContent value="my-brain" className="flex-1 mt-0 border-0 p-0 m-0 outline-none">
             <div className="relative rounded-[16px] border border-border/50 overflow-hidden h-[80vh] flex flex-col">
-              <Dashboard />
+              <Dashboard initialAction={initialAction} />
             </div>
           </TabsContent>
 
@@ -357,11 +374,87 @@ function LibraryContent() {
   );
 }
 
-/** Local brain records have neither account-scoped ownership nor current
- * server-verified visibility. This is a UI containment, not access control. */
-function libraryVisibilityVerified(): boolean { return false; }
+function hasDeviceWorkspaceParams(search: string): boolean {
+  if (!search) return false;
+  const params = new URLSearchParams(search.startsWith("?") ? search : `?${search}`);
+  return (
+    params.get("workspace") === "device" ||
+    params.has("create") ||
+    params.has("brainId")
+  );
+}
 
+function hasPendingSampleIntent(): boolean {
+  try {
+    return typeof sessionStorage !== "undefined" && sessionStorage.getItem("brain-drain-open-sample") === "1";
+  } catch {
+    return false;
+  }
+}
+
+function intentToAction(intent?: DeviceWorkspaceIntent): "wizard" | "interview" | "samples" | null {
+  if (intent === "create") return "wizard";
+  if (intent === "interview") return "interview";
+  if (intent === "samples") return "samples";
+  return null;
+}
+
+/**
+ * Default /library shows the verified server-backed PublicBrainLibrary without
+ * reading local IndexedDB brains. Explicit user entry (My Device Brains,
+ * Create New Brain, sample trigger, or deep-linked workspace/brainId query)
+ * opens the account-scoped local LibraryContent workspace.
+ */
 export function LibraryPage() {
-  if (libraryVisibilityVerified()) return <LibraryContent />;
-  return <PublicBrainLibrary />;
+  const [, setLocation] = useLocation();
+  const routeSearch = useSearch();
+  const activeSearch = routeSearch || (typeof window !== "undefined" ? window.location.search : "");
+  const [workspaceOpen, setWorkspaceOpen] = useState<boolean>(
+    () => hasDeviceWorkspaceParams(activeSearch) || hasPendingSampleIntent(),
+  );
+  const [pendingAction, setPendingAction] = useState<"wizard" | "interview" | "samples" | null>(null);
+
+  useEffect(() => {
+    const onOpenWizard = () => {
+      setPendingAction("wizard");
+      setWorkspaceOpen(true);
+    };
+    const onOpenInterview = () => {
+      setPendingAction("interview");
+      setWorkspaceOpen(true);
+    };
+    window.addEventListener("bd:open-brain-wizard", onOpenWizard);
+    window.addEventListener("bd:open-expert-interview", onOpenInterview);
+    return () => {
+      window.removeEventListener("bd:open-brain-wizard", onOpenWizard);
+      window.removeEventListener("bd:open-expert-interview", onOpenInterview);
+    };
+  }, []);
+
+  const showDeviceWorkspace = workspaceOpen || hasDeviceWorkspaceParams(activeSearch);
+
+  if (showDeviceWorkspace) {
+    return (
+      <LibraryContent
+        initialAction={pendingAction}
+        onBackToPublic={() => {
+          setPendingAction(null);
+          setWorkspaceOpen(false);
+          if (typeof window !== "undefined" && window.location.search) {
+            window.history.replaceState({}, "", window.location.pathname);
+          }
+          setLocation("/library");
+        }}
+      />
+    );
+  }
+
+  return (
+    <PublicBrainLibrary
+      onOpenDeviceWorkspace={(intent) => {
+        setPendingAction(intentToAction(intent));
+        setWorkspaceOpen(true);
+      }}
+    />
+  );
 }

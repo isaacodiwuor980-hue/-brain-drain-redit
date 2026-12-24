@@ -16,7 +16,8 @@
  * mid-flow and returns, they resume from their last completed step.
  */
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Button } from "@/components/ui/button";
+import { Link } from "wouter";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { ArrowLeft, ArrowRight, CheckCircle2, Loader2, Brain, User, Sparkles, GraduationCap } from "lucide-react";
@@ -474,12 +475,18 @@ function PersonalityStep({ phase, onBack, onNext }: PersonalityStepProps) {
             You've already taken the test. You can retake it anytime.
           </div>
         )}
-        <a href="/personality-test" className="block">
-          <Button variant="outline" className="w-full" disabled={phase === "submitting"}>
-            <Brain className="h-4 w-4 mr-2" />
-            {hasResult ? "Retake test" : "Take test"}
-          </Button>
-        </a>
+        <Link
+          href="/personality-test"
+          className={cn(
+            buttonVariants({ variant: "outline" }),
+            "w-full",
+            phase === "submitting" && "pointer-events-none opacity-50",
+          )}
+          aria-disabled={phase === "submitting"}
+        >
+          <Brain className="h-4 w-4 mr-2" />
+          {hasResult ? "Retake test" : "Take test"}
+        </Link>
         <StepFooter phase={phase} onBack={onBack} onNext={onNext} nextLabel={hasResult ? "Next" : "Skip for now"} />
       </CardContent>
     </Card>

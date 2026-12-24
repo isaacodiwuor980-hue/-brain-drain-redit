@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
+import { useSearch } from "wouter";
 import { Brain, BrainData, Node } from "@/lib/types";
 import { useDatabase } from "@/hooks/use-database";
 import { useToast } from "@/hooks/use-toast";
 import { BrainCard } from "./BrainCard";
 import { BrainDrawer } from "./BrainDrawer";
 import { WizardModal } from "./WizardModal";
+import { ExpertInterviewSidebar } from "./ExpertInterviewSidebar";
 import { ImportModal } from "./ImportModal";
 import { RuntimeEngine } from "./RuntimeEngine";
 import { Input } from "@/components/ui/input";
@@ -16,7 +18,12 @@ import { createLocalBrainBranchExport } from "@/lib/brain-local-branch-export";
 import { SampleBrainLibrary } from "@/components/ui/SampleBrainLibrary";
 import { useAuth } from "@/components/auth/AuthContext";
 
-export function Dashboard() {
+export function Dashboard({
+  initialAction = null,
+}: {
+  initialAction?: "wizard" | "interview" | "samples" | null;
+}) {
+  const routeSearch = useSearch();
   const { brains, isLoading, saveBrainData, deleteBrain, exportData, getBrainData, refresh } = useDatabase();
   const { toast } = useToast();
   const { user } = useAuth();
@@ -26,11 +33,12 @@ export function Dashboard() {
   // Modals & Drawers state
   const [selectedBrain, setSelectedBrain] = useState<Brain | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  const [isWizardOpen, setIsWizardOpen] = useState(false);
+  const [isWizardOpen, setIsWizardOpen] = useState(() => initialAction === "wizard");
+  const [isInterviewOpen, setIsInterviewOpen] = useState(() => initialAction === "interview");
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isEngineOpen, setIsEngineOpen] = useState(false);
   const [engineSnapshot, setEngineSnapshot] = useState<{ brainId: string; branchId: string; nodes: Node[]; rootNodeId: string | null } | null>(null);
-  const [isSamplesOpen, setIsSamplesOpen] = useState(false);
+  const [isSamplesOpen, setIsSamplesOpen] = useState(() => initialAction === "samples");
   
   // Forking state
   const [isForkOpen, setIsForkOpen] = useState(false);
@@ -50,23 +58,41 @@ export function Dashboard() {
     } catch {
       // ignore private-mode storage errors
     }
-    // CreateMenu deep link: /library?create=brain auto-opens the brain
-    // wizard once (fired by the "+ Create" launcher in the app shell).
-    // Two idempotent paths: window event (already on /library — wouter
-    // does not re-run effects for search-only changes) + mount-time
-    // query check (navigated from another page).
-    const openWizardFromMenu = () => {
-      setIsWizardOpen(true);
-      if (window.location.search.includes("create=brain")) {
+  }, []);
+
+  // CreateMenu deep links: /library?create=brain opens the brain wizard,
+  // /library?create=interview opens the expert-interview sidebar (phase 3,
+  // release-gated). Two idempotent paths each: window event (already on
+  // /library — wouter does not re-run effects for search-only changes) +
+  // mount-time query check (navigated from another page).
+  useEffect(() => {
+    const activeSearch = routeSearch || window.location.search;
+    const consumeCreateParam = () => {
+      if (window.location.search.includes("create=")) {
         window.history.replaceState({}, "", window.location.pathname);
       }
     };
-    if (window.location.search.includes("create=brain")) {
+    const openWizardFromMenu = () => {
+      setIsWizardOpen(true);
+      consumeCreateParam();
+    };
+    const openInterviewFromMenu = () => {
+      setIsInterviewOpen(true);
+      consumeCreateParam();
+    };
+    if (activeSearch.includes("create=brain")) {
       openWizardFromMenu();
     }
+    if (activeSearch.includes("create=interview")) {
+      openInterviewFromMenu();
+    }
     window.addEventListener("bd:open-brain-wizard", openWizardFromMenu);
-    return () => window.removeEventListener("bd:open-brain-wizard", openWizardFromMenu);
-  }, []);
+    window.addEventListener("bd:open-expert-interview", openInterviewFromMenu);
+    return () => {
+      window.removeEventListener("bd:open-brain-wizard", openWizardFromMenu);
+      window.removeEventListener("bd:open-expert-interview", openInterviewFromMenu);
+    };
+  }, [routeSearch]);
 
   /**
    * BUG FIX (404-ish dead end): RuntimeEngine's "Open in editor" button sent
@@ -79,7 +105,7 @@ export function Dashboard() {
     if (brains.length === 0) return;
     let targetId: string | null = null;
     try {
-      targetId = new URLSearchParams(window.location.search).get("brainId");
+      targetId = new URLSearchParams(routeSearch || window.location.search).get("brainId");
     } catch {
       targetId = null;
     }
@@ -98,8 +124,8 @@ export function Dashboard() {
         variant: "destructive",
       });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot deep-link consumption keyed on brains arriving; including toast would re-run on identity churn.
-  }, [brains]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot deep-link consumption keyed on brains arriving or search changing; including toast would re-run on identity churn.
+  }, [brains, routeSearch]);
 
   const filteredBrains = brains.filter(b => 
     (b.title || "").toLowerCase().includes((searchQuery || "").toLowerCase()) || 
@@ -141,7 +167,7 @@ export function Dashboard() {
 
   const openForkDialog = (brain: Brain) => {
     setBrainToFork(brain);
-    setForkTitle(`Fork of ${brain.title}`);
+    setForkTitle(brain.isTemplate ? `${brain.title} copy` : `Fork of ${brain.title}`);
     setIsForkOpen(true);
   };
 
@@ -165,12 +191,19 @@ export function Dashboard() {
       const { brain, nodes } = data;
 
       const newBrainId = crypto.randomUUID();
-      const newBrain = {
-        ...brain,
+      const {
+        cloudRevision: _cloudRevision,
+        isDevelopmentSample: _isDevSample,
+        ...brainBase
+      } = brain as Brain & { cloudRevision?: number; isDevelopmentSample?: boolean };
+      const newBrain: Brain = {
+        ...brainBase,
         id: newBrainId,
-        title: forkTitle,
+        title: forkTitle.trim(),
         description: `${brain.description || ""}\n\n[Forked from: ${brain.title}]`,
-        created_at: Date.now()
+        repo_status: "private",
+        ...(ownerId ? { localOwnerId: ownerId } : {}),
+        created_at: Date.now(),
       };
 
       const idMap = new Map<string, string>();
@@ -178,13 +211,21 @@ export function Dashboard() {
         idMap.set(n.id, crypto.randomUUID());
       }
 
-      const newNodes = nodes.map(n => ({
-        ...n,
-        id: idMap.get(n.id)!,
-        brain_id: newBrainId,
-        if_true_node_id: n.if_true_node_id ? idMap.get(n.if_true_node_id) || n.if_true_node_id : n.if_true_node_id,
-        if_false_node_id: n.if_false_node_id ? idMap.get(n.if_false_node_id) || n.if_false_node_id : n.if_false_node_id
-      }));
+      const newNodes = nodes.map((n) => {
+        const {
+          branch_id: _branchId,
+          forked_from_node_id: _forkedFrom,
+          ...nodeBase
+        } = n as Node & { branch_id?: string; forked_from_node_id?: string };
+        return {
+          ...nodeBase,
+          id: idMap.get(n.id)!,
+          brain_id: newBrainId,
+          ...(ownerId ? { localOwnerId: ownerId } : {}),
+          if_true_node_id: n.if_true_node_id ? idMap.get(n.if_true_node_id) || n.if_true_node_id : n.if_true_node_id,
+          if_false_node_id: n.if_false_node_id ? idMap.get(n.if_false_node_id) || n.if_false_node_id : n.if_false_node_id,
+        };
+      });
 
       if (newBrain.root_node_id && idMap.has(newBrain.root_node_id)) {
         newBrain.root_node_id = idMap.get(newBrain.root_node_id)!;
@@ -350,9 +391,17 @@ export function Dashboard() {
         }}
       />
 
-      <WizardModal 
+      <WizardModal
         isOpen={isWizardOpen}
         onClose={() => setIsWizardOpen(false)}
+        onSave={saveBrainData}
+      />
+
+      {/* Phase-3 interview sidebar — only renders while the source gate is on. */}
+      <ExpertInterviewSidebar
+        isOpen={isInterviewOpen}
+        onClose={() => setIsInterviewOpen(false)}
+        ownerId={ownerId}
         onSave={saveBrainData}
       />
 
@@ -379,9 +428,11 @@ export function Dashboard() {
       <Dialog open={isForkOpen && Boolean(visibleBrainToFork)} onOpenChange={setIsForkOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Fork Brain</DialogTitle>
+            <DialogTitle>{brainToFork?.isTemplate ? "Use template" : "Fork Brain"}</DialogTitle>
             <DialogDescription>
-              Create a copy of this brain in your library to modify.
+              {brainToFork?.isTemplate
+                ? "Creates a new Brain you own with this template's nodes and structure."
+                : "Create a copy of this brain in your library to modify."}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-4">
@@ -393,7 +444,7 @@ export function Dashboard() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setIsForkOpen(false)}>Cancel</Button>
             <Button onClick={executeFork} disabled={isForking || !forkTitle}>
-              {isForking ? "Forking…" : "Fork Brain"}
+              {isForking ? "Working…" : brainToFork?.isTemplate ? "Create from template" : "Fork Brain"}
             </Button>
           </DialogFooter>
         </DialogContent>
