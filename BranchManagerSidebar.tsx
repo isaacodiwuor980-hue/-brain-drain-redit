@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Sheet,
   SheetContent,
@@ -58,16 +58,26 @@ interface BranchManagerSidebarProps {
     changed: string[];
     onlyOnTarget: string[];
   }>;
+  /** Merge into main. A conflict result means that nothing was written. */
+  onMergeBranch?: (branchId: string) => Promise<BranchMergeResult>;
+
   /**
-   * Merge this branch into main. Resolves with `conflicts` when the merge refused
-   * to write; nothing is changed in that case.
+   * Optional strategy-aware callbacks. When both are supplied, the same review
+   * dialog offers the enabled strategies; otherwise it uses the transactional
+   * onMergeBranch handler with its safe combined-merge default.
    */
-  onMergeBranch?: (branchId: string) => Promise<{
-    status: "merged" | "conflicts";
-    summary: { added: number; updated: number; unchanged: number; keptFromMain: number };
-    conflicts: Array<{ kind: string; nodeId: string; detail: string }>;
-  }>;
+  onPreviewMerge?: (branchId: string, strategy: MergeStrategyChoice) => Promise<BranchMergeResult>;
+  onMerge?: (branchId: string, strategy: MergeStrategyChoice) => Promise<BranchMergeResult>;
+  mergePolicy?: { mergeCommits: boolean; squash: boolean; rebase: boolean };
 }
+
+export interface BranchMergeResult {
+  status: "merged" | "conflicts";
+  summary: { added: number; updated: number; unchanged: number; keptFromMain: number };
+  conflicts: Array<{ kind: string; nodeId: string; detail: string }>;
+  strategy?: MergeStrategyChoice;
+}
+export type MergeStrategyChoice = "merge-commits" | "squash" | "rebase";
 
 export function BranchManagerSidebar({
   isOpen,
@@ -77,6 +87,9 @@ export function BranchManagerSidebar({
   onSwitchBranch,
   onCreateBranch,
   onDeleteBranch,
+  onPreviewMerge,
+  onMerge,
+  mergePolicy,
   onRenameBranch,
   onCreateTag,
   onCompareBranch,
@@ -87,8 +100,19 @@ export function BranchManagerSidebar({
   const [isCreating, setIsCreating] = useState(false);
   // Task 10: tag dialog state
   const [tagBranch, setTagBranch] = useState<Branch | null>(null);
+  const [mergePreview, setMergePreview] = useState<{
+    branchId: string;
+    strategy: MergeStrategyChoice;
+    result: BranchMergeResult;
+  } | null>(null);
+  const [mergeStrategy, setMergeStrategy] = useState<MergeStrategyChoice>("merge-commits");
+  const [mergeBusy, setMergeBusy] = useState(false);
+  const [mergePreviewBusy, setMergePreviewBusy] = useState(false);
+  const [mergeError, setMergeError] = useState<string | null>(null);
+  const mergePreviewRequestRef = useRef(0);
+  const reviewRequestRef = useRef(0);
   const [tagValue, setTagValue] = useState("");
-  // Review & merge state: one dialog shows the diff, then the merge outcome.
+  // One dialog shows the comparison, strategy preview, and merge outcome.
   const [reviewBranch, setReviewBranch] = useState<Branch | null>(null);
   const [reviewDiff, setReviewDiff] = useState<{
     added: string[];
@@ -96,58 +120,153 @@ export function BranchManagerSidebar({
     onlyOnTarget: string[];
   } | null>(null);
   const [reviewBusy, setReviewBusy] = useState(false);
-  const [mergeResult, setMergeResult] = useState<{
-    status: "merged" | "conflicts";
-    summary: { added: number; updated: number; unchanged: number; keptFromMain: number };
-    conflicts: Array<{ kind: string; nodeId: string; detail: string }>;
-  } | null>(null);
+  const [mergeResult, setMergeResult] = useState<BranchMergeResult | null>(null);
   const { toast } = useToast();
 
+  const closeReview = () => {
+    mergePreviewRequestRef.current += 1;
+    reviewRequestRef.current += 1;
+    setReviewBranch(null);
+    setReviewDiff(null);
+    setMergeResult(null);
+    setMergePreview(null);
+    setMergeError(null);
+    setReviewBusy(false);
+    setMergePreviewBusy(false);
+    setMergeBusy(false);
+  };
+
+  const loadMergePreview = async (branchId: string, strategy: MergeStrategyChoice) => {
+    if (!onPreviewMerge) {
+      setMergeError("Merge preview is unavailable for this branch.");
+      return;
+    }
+    const requestId = ++mergePreviewRequestRef.current;
+    setMergePreview(null);
+    setMergeError(null);
+    setMergePreviewBusy(true);
+    try {
+      const result = await onPreviewMerge(branchId, strategy);
+      if (mergePreviewRequestRef.current === requestId) {
+        setMergePreview({ branchId, strategy, result });
+      }
+    } catch (error) {
+      if (mergePreviewRequestRef.current === requestId) {
+        setMergeError(error instanceof Error ? error.message : "Preview unavailable.");
+      }
+    } finally {
+      if (mergePreviewRequestRef.current === requestId) setMergePreviewBusy(false);
+    }
+  };
+
   const openReview = async (branch: Branch) => {
+    const hasStrategyCallbacks = Boolean(onPreviewMerge && onMerge);
+    const allowed: MergeStrategyChoice[] = hasStrategyCallbacks
+      ? [
+          ...(mergePolicy?.mergeCommits !== false ? (["merge-commits"] as const) : []),
+          ...(mergePolicy?.squash !== false ? (["squash"] as const) : []),
+          ...(mergePolicy?.rebase === true ? (["rebase"] as const) : []),
+        ]
+      : (mergePolicy?.mergeCommits === false ? [] : (["merge-commits"] as const));
+    if (allowed.length === 0) {
+      toast({ title: "Merge disabled", description: "The enabled Pull Requests settings do not offer a merge strategy.", variant: "destructive" });
+      return;
+    }
+    const strategy = allowed[0];
+    const reviewRequest = ++reviewRequestRef.current;
+    mergePreviewRequestRef.current += 1;
+    setMergePreviewBusy(false);
     setReviewBranch(branch);
     setMergeResult(null);
     setReviewDiff(null);
-    if (!onCompareBranch) return;
-    setReviewBusy(true);
-    try {
-      setReviewDiff(await onCompareBranch(branch.id));
-    } catch (error) {
+    setMergePreview(null);
+    setMergeError(null);
+    setMergeStrategy(strategy);
+    setReviewBusy(false);
+    setMergeBusy(false);
+    if (onCompareBranch) {
+      setReviewBusy(true);
+      try {
+        const diff = await onCompareBranch(branch.id);
+        if (reviewRequestRef.current === reviewRequest) setReviewDiff(diff);
+      } catch (error) {
+        if (reviewRequestRef.current === reviewRequest) {
+          toast({
+            title: "Couldn't compare this branch",
+            description: error instanceof Error ? error.message : "Please try again.",
+            variant: "destructive",
+          });
+        }
+      } finally {
+        if (reviewRequestRef.current === reviewRequest) setReviewBusy(false);
+      }
+    }
+    if (hasStrategyCallbacks && reviewRequestRef.current === reviewRequest) {
+      void loadMergePreview(branch.id, strategy);
+    }
+  };
+
+  const showMergeResult = (result: BranchMergeResult) => {
+    setMergeResult(result);
+    if (result.status === "merged") {
       toast({
-        title: "Couldn't compare this branch",
-        description: error instanceof Error ? error.message : "Please try again.",
+        title: "Branch merged into main",
+        description: `${result.summary.updated} updated, ${result.summary.added} added. Local only.`,
+      });
+    } else {
+      toast({
+        title: "Merge stopped: conflicts",
+        description: "Nothing was written. Resolve the listed conflicts and merge again.",
         variant: "destructive",
       });
-    } finally {
-      setReviewBusy(false);
     }
   };
 
   const handleMerge = async () => {
-    if (!reviewBranch || !onMergeBranch || reviewBusy) return;
+    if (!reviewBranch || reviewBusy || mergeBusy || mergePreviewBusy) return;
+    const reviewRequest = reviewRequestRef.current;
+    const branchId = reviewBranch.id;
+    const hasStrategyCallbacks = Boolean(onPreviewMerge && onMerge);
+    if (hasStrategyCallbacks) {
+      if (!mergePreview || mergePreview.branchId !== branchId || mergePreview.strategy !== mergeStrategy) {
+        setMergeError("Review the preview for the selected strategy before confirming.");
+        return;
+      }
+      if (mergePreview.result.status === "conflicts") {
+        setMergeError("Resolve the preview conflicts and review a fresh preview before merging.");
+        return;
+      }
+      setMergeBusy(true);
+      setMergeError(null);
+      try {
+        const result = await onMerge!(branchId, mergeStrategy);
+        if (reviewRequestRef.current !== reviewRequest) return;
+        setMergePreview({ branchId, strategy: mergeStrategy, result });
+        showMergeResult(result);
+      } catch (error) {
+        if (reviewRequestRef.current !== reviewRequest) return;
+        const message = error instanceof Error ? error.message : "The branch is unchanged — please try again.";
+        setMergeError(message);
+        toast({ title: "Merge failed", description: message, variant: "destructive" });
+      } finally {
+        if (reviewRequestRef.current === reviewRequest) setMergeBusy(false);
+      }
+      return;
+    }
+    if (!onMergeBranch) return;
     setReviewBusy(true);
     try {
-      const result = await onMergeBranch(reviewBranch.id);
-      setMergeResult(result);
-      if (result.status === "merged") {
-        toast({
-          title: "Branch merged into main",
-          description: `${result.summary.updated} updated, ${result.summary.added} added. Local only.`,
-        });
-      } else {
-        toast({
-          title: "Merge stopped: conflicts",
-          description: "Nothing was written. Resolve the listed conflicts and merge again.",
-          variant: "destructive",
-        });
-      }
+      const result = await onMergeBranch(branchId);
+      if (reviewRequestRef.current === reviewRequest) showMergeResult(result);
     } catch (error) {
+      if (reviewRequestRef.current !== reviewRequest) return;
       toast({
         title: "Couldn't merge this branch",
         description: error instanceof Error ? error.message : "Please try again.",
         variant: "destructive",
       });
     } finally {
-      setReviewBusy(false);
+      if (reviewRequestRef.current === reviewRequest) setReviewBusy(false);
     }
   };
 
@@ -242,6 +361,11 @@ export function BranchManagerSidebar({
   const filteredBranches = branches.filter((b) =>
     b.name.toLowerCase().includes(searchQuery.toLowerCase()),
   );
+  const hasStrategyCallbacks = Boolean(onPreviewMerge && onMerge);
+  const strategyPreview = reviewBranch && hasStrategyCallbacks &&
+    mergePreview?.branchId === reviewBranch.id && mergePreview.strategy === mergeStrategy
+    ? mergePreview.result
+    : null;
 
   return (
     <Sheet open={isOpen} onOpenChange={onClose}>
@@ -428,7 +552,8 @@ export function BranchManagerSidebar({
                               <Edit2 className="w-4 h-4 mr-2" /> Rename
                             </DropdownMenuItem>
                             <DropdownMenuItem
-                              disabled={!onCompareBranch || branch.isMain}
+                              data-testid="merge-branch-action"
+                              disabled={branch.isMain || (!onCompareBranch && !onMergeBranch && !onMerge)}
                               onClick={() => void openReview(branch)}
                             >
                               <GitCompare className="w-4 h-4 mr-2" /> Review &amp; merge into main
@@ -522,17 +647,8 @@ export function BranchManagerSidebar({
         </div>
       </SheetContent>
 
-      {/* Review & merge dialog */}
-      <Dialog
-        open={!!reviewBranch}
-        onOpenChange={(open) => {
-          if (!open) {
-            setReviewBranch(null);
-            setReviewDiff(null);
-            setMergeResult(null);
-          }
-        }}
-      >
+      {/* Review & merge dialog: comparison, strategy preview, and outcome */}
+      <Dialog open={!!reviewBranch} onOpenChange={(open) => { if (!open) closeReview(); }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
@@ -542,20 +658,63 @@ export function BranchManagerSidebar({
           <div className="space-y-3 py-2 text-sm">
             <p className="text-muted-foreground">
               This merges the branch's saved snapshot into this Brain's main branch on this device.
-              Nothing is sent to a server or shared with anyone.
+              Nothing is sent to a server or shared with anyone. Conflicts stop every write.
             </p>
 
             {reviewBusy && !mergeResult && (
               <p className="text-xs text-muted-foreground">Reading the branches…</p>
             )}
+            {mergePreviewBusy && <p className="text-xs text-muted-foreground">Reading the selected merge preview…</p>}
 
             {reviewDiff && !mergeResult && (
               <ul className="space-y-1 text-xs">
                 <li>{reviewDiff.changed.length} changed on this branch</li>
                 <li>{reviewDiff.added.length} added on this branch</li>
-                <li>{reviewDiff.onlyOnTarget.length} exist only on main (these are kept)</li>
+                <li>{reviewDiff.onlyOnTarget.length} exist only on main ({mergeStrategy === "squash" ? "replaced by squash" : "these are kept"})</li>
               </ul>
             )}
+
+            {hasStrategyCallbacks && (
+              <fieldset className="space-y-1">
+                <legend className="text-xs font-medium">Merge strategy</legend>
+                {([
+                  { key: "merge-commits" as const, allowed: mergePolicy?.mergeCommits !== false, label: "Merge commit", note: "Three-way combined content with a local merged PullRequest; the source branch is consumed after success." },
+                  { key: "squash" as const, allowed: mergePolicy?.squash !== false, label: "Squash and merge", note: "Replace target-only nodes with the branch snapshot after the same conflict checks; record a local squashed PullRequest." },
+                  { key: "rebase" as const, allowed: mergePolicy?.rebase === true, label: "Rebase and merge", note: "Combined three-way content without a PullRequest record; the source branch is consumed after success." },
+                ]).filter((option) => option.allowed).map((option) => (
+                  <label key={option.key} className="flex items-start gap-2 rounded-[10px] border border-[#E5DED2] px-3 py-2">
+                    <input
+                      type="radio"
+                      name="merge-strategy"
+                      className="mt-1"
+                      checked={mergeStrategy === option.key}
+                      onChange={() => {
+                        setMergeStrategy(option.key);
+                        setMergeResult(null);
+                        setMergeError(null);
+                        if (reviewBranch) void loadMergePreview(reviewBranch.id, option.key);
+                      }}
+                    />
+                    <span>
+                      <strong className="text-sm">{option.label}</strong>
+                      <span className="block text-xs text-muted-foreground">{option.note}</span>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+            )}
+
+            {strategyPreview && (
+              <div className="rounded-[10px] border border-[#E5DED2] bg-[#F5F1E8] px-3 py-2 text-xs" data-testid="merge-preview">
+                <p><strong>{strategyPreview.summary.updated}</strong> node(s) updated from the branch</p>
+                <p><strong>{strategyPreview.summary.added}</strong> new node(s) added</p>
+                <p><strong>{strategyPreview.summary.keptFromMain}</strong> main-only node(s) {mergeStrategy === "squash" ? "removed (squash replaces main)" : "kept"}</p>
+                {strategyPreview.status === "conflicts" && (
+                  <p className="mt-2 font-semibold text-destructive">Preview found conflicts; no merge was written.</p>
+                )}
+              </div>
+            )}
+            {mergeError && <p className="text-xs text-destructive">{mergeError}</p>}
 
             {mergeResult?.status === "merged" && (
               <p className="text-xs text-emerald-600 dark:text-emerald-400">
@@ -564,14 +723,14 @@ export function BranchManagerSidebar({
               </p>
             )}
 
-            {mergeResult?.status === "conflicts" && (
+            {(mergeResult?.status === "conflicts" || (strategyPreview?.status === "conflicts" && !mergeResult)) && (
               <div className="space-y-2">
                 <p className="text-xs font-semibold text-destructive">
-                  Nothing was written. {mergeResult.conflicts.length} conflict
-                  {mergeResult.conflicts.length === 1 ? "" : "s"} need review:
+                  Nothing was written. {(mergeResult?.status === "conflicts" ? mergeResult.conflicts : strategyPreview?.conflicts ?? []).length} conflict
+                  {(mergeResult?.status === "conflicts" ? mergeResult.conflicts : strategyPreview?.conflicts ?? []).length === 1 ? "" : "s"} need review:
                 </p>
                 <ul className="space-y-1 text-xs text-muted-foreground max-h-40 overflow-y-auto">
-                  {mergeResult.conflicts.map((conflict) => (
+                  {(mergeResult?.status === "conflicts" ? mergeResult.conflicts : strategyPreview?.conflicts ?? []).map((conflict) => (
                     <li key={`${conflict.kind}-${conflict.nodeId}`}>
                       <span className="font-mono">{conflict.kind}</span> · {conflict.nodeId} —{" "}
                       {conflict.detail}
@@ -582,19 +741,25 @@ export function BranchManagerSidebar({
             )}
 
             <p className="text-[11px] text-muted-foreground">
-              Deletions are not merged: a node missing from the branch cannot be told apart from one
-              main gained after the fork, so main-only nodes are always kept.
+              {mergeStrategy === "squash"
+                ? "Squash deliberately replaces target-only nodes after owner review; the three-way conflict checks still run first."
+                : "Deletions are not merged: a node missing from the branch cannot be told apart from one main gained after the fork, so main-only nodes are always kept."}
             </p>
           </div>
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setReviewBranch(null)}>
-              Close
-            </Button>
+            <Button variant="ghost" onClick={closeReview}>Close</Button>
             <Button
-              onClick={handleMerge}
-              disabled={reviewBusy || !onMergeBranch || mergeResult?.status === "merged"}
+              data-testid="confirm-merge"
+              onClick={() => void handleMerge()}
+              disabled={
+                reviewBusy || mergeBusy || mergePreviewBusy ||
+                mergeResult?.status === "merged" || mergeResult?.status === "conflicts" ||
+                strategyPreview?.status === "conflicts" ||
+                (hasStrategyCallbacks ? !strategyPreview || !onMerge : !onMergeBranch)
+              }
+              aria-busy={reviewBusy || mergeBusy}
             >
-              {reviewBusy ? "Merging…" : "Merge into main"}
+              {reviewBusy || mergeBusy ? "Merging…" : hasStrategyCallbacks ? "Confirm merge" : "Merge into main"}
             </Button>
           </DialogFooter>
         </DialogContent>

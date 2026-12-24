@@ -190,6 +190,9 @@ describe("merging a local branch", () => {
     await expect(idb.mergeLocalBrainBranch(BRAIN, "main", OWNER, "main")).rejects.toThrow(
       /different branch/u,
     );
+    await expect(idb.mergeLocalBrainBranch(BRAIN, "main", OWNER, "fork", {
+      deleteSource: true,
+    })).rejects.toThrow(/default branch cannot be deleted/u);
   });
 
   it("records a fork baseline so the next merge can tell the sides apart", async () => {
@@ -208,5 +211,64 @@ describe("merging a local branch", () => {
     const created = branches.find((branch) => branch.id === "fork-2");
     expect(created?.baseline_node_fingerprints).toBeTruthy();
     expect(Object.keys(created?.baseline_node_fingerprints ?? {})).toHaveLength(2);
+  });
+});
+
+describe("strategy-aware transactional merges", () => {
+  it("squashes the reviewed snapshot, records one PR, and consumes the source atomically", async () => {
+    await seedFork();
+    await idb.putStrict("nodes", { ...outcome("m-only", "Main gained after fork"), branch_id: "main" });
+
+    const result = await idb.mergeLocalBrainBranch(BRAIN, "fork", OWNER, "main", {
+      strategy: "squash",
+      deleteSource: true,
+      recordPullRequest: true,
+    });
+
+    expect(result.status).toBe("merged");
+    expect(result.strategy).toBe("squash");
+    expect(result.pullRequest).toMatchObject({ id: "merge-pr-fork", status: "merged" });
+    expect((await nodesOf("main")).map((node) => node.id).sort()).toEqual(["m-o", "m-q"]);
+    expect(await nodesOf("fork")).toEqual([]);
+    expect(await idb.get("branches", "fork")).toBeUndefined();
+    expect(await idb.get("pull_requests", "merge-pr-fork")).toMatchObject({ id: "merge-pr-fork" });
+  });
+
+  it("rebase consumes the source without inventing a PR record", async () => {
+    await seedFork();
+    const result = await idb.mergeLocalBrainBranch(BRAIN, "fork", OWNER, "main", {
+      strategy: "rebase",
+      deleteSource: true,
+      recordPullRequest: false,
+    });
+    expect(result.status).toBe("merged");
+    expect(result.strategy).toBe("rebase");
+    expect(result.pullRequest).toBeUndefined();
+    expect(await idb.get("pull_requests", "merge-pr-fork")).toBeUndefined();
+    expect(await idb.get("branches", "fork")).toBeUndefined();
+  });
+
+  it("rolls back content, source cleanup, and PR recording when a strategy conflict is found", async () => {
+    await seedFork();
+    await idb.putStrict("nodes", {
+      ...outcome("f-o", "Call the registrar"), branch_id: "fork", forked_from_node_id: "m-o",
+    });
+    await idb.putStrict("nodes", {
+      ...outcome("m-o", "Call the consultant"), branch_id: "main",
+    });
+    const beforeMain = await nodesOf("main");
+    const beforeSource = await nodesOf("fork");
+
+    const result = await idb.mergeLocalBrainBranch(BRAIN, "fork", OWNER, "main", {
+      strategy: "squash",
+      deleteSource: true,
+      recordPullRequest: true,
+    });
+
+    expect(result.status).toBe("conflicts");
+    expect(await nodesOf("main")).toEqual(beforeMain);
+    expect(await nodesOf("fork")).toEqual(beforeSource);
+    expect(await idb.get("branches", "fork")).toBeDefined();
+    expect(await idb.get("pull_requests", "merge-pr-fork")).toBeUndefined();
   });
 });

@@ -9,6 +9,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { idb } from "@/lib/db";
 import { useAuth } from "@/components/auth/AuthContext";
 import { isOwnedLocalBrain, type StoredBrain } from "@/lib/local-record-policy";
+import { assertImportFileSize, validateBrainImport } from "@/lib/brain-import";
 
 interface ImportModalProps {
   isOpen: boolean;
@@ -30,35 +31,44 @@ export function ImportModal({ isOpen, onClose, onImport }: ImportModalProps) {
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    try {
+      assertImportFileSize(file.size);
+    } catch (error) {
+      toast({ title: "File too large", description: error instanceof Error ? error.message : "Choose a smaller export file.", variant: "destructive" });
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = async (event) => {
       try {
         const json = JSON.parse(event.target?.result as string);
-        if (json.brains && json.nodes) {
-          const eIds = new Set<string>();
-          if (!ownerId) throw new Error("Sign in or continue as a guest before importing a Brain.");
-          for (const b of json.brains) {
-            const existing = await idb.getStrict<StoredBrain>("brains", b.id);
-            if (existing) {
-              if (!isOwnedLocalBrain(existing, ownerId)) {
-                throw new Error("This file contains a Brain ID that is not available to the active account. No records were imported.");
-              }
-              eIds.add(b.id);
+        if (!ownerId) throw new Error("Sign in or continue as a guest before importing a Brain.");
+        // Validate the complete portable shape before checking or writing any rows.
+        const validated = validateBrainImport(json);
+        const eIds = new Set<string>();
+        for (const b of validated.brains) {
+          const existing = await idb.getStrict<StoredBrain>("brains", b.id);
+          if (existing) {
+            if (!isOwnedLocalBrain(existing, ownerId)) {
+              throw new Error("This file contains a Brain ID that is not available to the active account. No records were imported.");
             }
+            eIds.add(b.id);
           }
-          setExistingIds(eIds);
-          setParsedData(json);
-          // By default, don't check already existing brains
-          const toSelect = json.brains.map((b: Brain) => b.id).filter((id: string) => !eIds.has(id));
-          setSelectedIds(new Set(toSelect));
-        } else {
-          toast({ title: "Invalid Format", description: "The file doesn't contain valid MindSpool Brain data.", variant: "destructive" });
         }
+        setExistingIds(eIds);
+        setParsedData(validated);
+        // By default, don't check already existing brains
+        const toSelect = validated.brains.map((b: Brain) => b.id).filter((id: string) => !eIds.has(id));
+        setSelectedIds(new Set(toSelect));
       } catch (error) {
+        const detail = error instanceof Error ? error.message : "Failed to read the JSON file.";
+        const blocked = error instanceof Error && /not available|Sign in or continue as a guest/.test(error.message);
+        const message = error instanceof SyntaxError
+          ? detail
+          : `${detail} Only valid MindSpool Brain data can be imported.`;
         toast({
-          title: "Import Blocked",
-          description: error instanceof Error ? error.message : "Failed to read the JSON file.",
+          title: blocked ? "Import Blocked" : error instanceof SyntaxError ? "Parse Error" : "Invalid Format",
+          description: blocked ? detail : message,
           variant: "destructive",
         });
       }

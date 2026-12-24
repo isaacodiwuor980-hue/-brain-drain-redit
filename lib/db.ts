@@ -2,9 +2,28 @@ import {
   compareBranchWithMain,
   mergeBranchSnapshots,
   nodeFingerprint,
+  type LocalBranchMergeStrategy,
   type MergeConflict,
   type MergeNode,
+  type MergePlan,
 } from "./brain-branch-merge";
+import type { PullRequest } from "./types";
+
+export interface LocalBranchMergeOptions {
+  strategy?: LocalBranchMergeStrategy;
+  /** Remove the source branch and its owned nodes in the same transaction. */
+  deleteSource?: boolean;
+  /** Record the local merged PullRequest in the same transaction. */
+  recordPullRequest?: boolean;
+}
+
+export interface LocalBranchMergeResult {
+  status: "merged" | "conflicts";
+  summary: { added: number; updated: number; unchanged: number; keptFromMain: number };
+  conflicts: MergeConflict[];
+  strategy: LocalBranchMergeStrategy;
+  pullRequest?: PullRequest;
+}
 
 const DB_NAME = "brainBuilder";
 const DB_VERSION = 22;
@@ -1625,6 +1644,7 @@ export const idb = {
       brain_id: string;
       name: string;
       isMain?: boolean;
+      localOwnerId?: string;
       root_node_id?: string | null;
       baseline_node_fingerprints?: Record<string, string>;
     },
@@ -1642,20 +1662,22 @@ export const idb = {
     sourceBranchId: string,
     ownerId: string,
     targetBranchId?: string,
-  ): Promise<{
-    status: "merged" | "conflicts";
-    summary: { added: number; updated: number; unchanged: number; keptFromMain: number };
-    conflicts: MergeConflict[];
-  }> {
+    options: LocalBranchMergeOptions = {},
+  ): Promise<LocalBranchMergeResult> {
     if (!brainId || !sourceBranchId || !ownerId) {
       throw new Error("Brain, branch and owner IDs are required.");
     }
+    const strategy = options.strategy ?? "merge-commits";
+    if (strategy !== "merge-commits" && strategy !== "squash" && strategy !== "rebase") {
+      throw new Error("Unknown local Brain branch merge strategy.");
+    }
     const db = await openDB();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(["brains", "branches", "nodes"], "readwrite");
+      const tx = db.transaction(["brains", "branches", "nodes", "pull_requests"], "readwrite");
       const brainStore = tx.objectStore("brains");
       const branchStore = tx.objectStore("branches");
       const nodeStore = tx.objectStore("nodes");
+      const pullRequestStore = tx.objectStore("pull_requests");
 
       let brain:
         | {
@@ -1668,13 +1690,7 @@ export const idb = {
       let branches: TBranch[] | undefined;
       let allNodes: TNode[] | undefined;
       let failure: Error | null = null;
-      let output:
-        | {
-            status: "merged" | "conflicts";
-            summary: { added: number; updated: number; unchanged: number; keptFromMain: number };
-            conflicts: MergeConflict[];
-          }
-        | undefined;
+      let output: LocalBranchMergeResult | undefined;
       let started = false;
 
       const abortWith = (error: Error) => {
@@ -1714,6 +1730,23 @@ export const idb = {
           abortWith(new Error("Choose a different branch to merge into."));
           return;
         }
+        if (
+          (source.localOwnerId !== undefined && source.localOwnerId !== ownerId) ||
+          (target.localOwnerId !== undefined && target.localOwnerId !== ownerId)
+        ) {
+          abortWith(new Error("Branch belongs to another or unverified account."));
+          return;
+        }
+        const defaultBranch = sameBrain.find((branch) => branch.isMain === true) ??
+          sameBrain.find((branch) => branch.name.trim().toLowerCase() === "main");
+        if (
+          options.deleteSource &&
+          (source.isMain === true || source.name.trim().toLowerCase() === "main" ||
+            defaultBranch?.id === source.id)
+        ) {
+          abortWith(new Error("The default branch cannot be deleted by a merge."));
+          return;
+        }
 
         const belongsTo = (branch: TBranch) => {
           const isDefault = branch.isMain === true;
@@ -1725,22 +1758,41 @@ export const idb = {
         };
         const targetNodes = allNodes.filter(belongsTo(target));
         const sourceNodes = allNodes.filter(belongsTo(source));
+        if (sourceNodes.length === 0) {
+          abortWith(new Error("This branch has no nodes to merge."));
+          return;
+        }
 
-        const plan = mergeBranchSnapshots({
-          mainNodes: targetNodes as unknown as MergeNode[],
-          mainRootId: target.root_node_id ?? null,
-          branchNodes: sourceNodes as unknown as MergeNode[],
-          branchRootId: source.root_node_id ?? null,
-          baseline: source.baseline_node_fingerprints ?? null,
-          idFactory: () => crypto.randomUUID(),
-        });
+        let plan: MergePlan<MergeNode>;
+        try {
+          plan = mergeBranchSnapshots({
+            mainNodes: targetNodes as unknown as MergeNode[],
+            mainRootId: target.root_node_id ?? null,
+            branchNodes: sourceNodes as unknown as MergeNode[],
+            branchRootId: source.root_node_id ?? null,
+            baseline: source.baseline_node_fingerprints ?? null,
+            idFactory: () => crypto.randomUUID(),
+            strategy,
+          });
+        } catch (error) {
+          abortWith(error instanceof Error ? error : new Error("Could not plan the local Brain branch merge."));
+          return;
+        }
 
         if (plan.conflicts.length > 0) {
-          output = { status: "conflicts", summary: plan.summary, conflicts: plan.conflicts };
+          output = { status: "conflicts", summary: plan.summary, conflicts: plan.conflicts, strategy };
           return;
         }
 
         try {
+          // Remove source rows first when the strategy explicitly consumes the
+          // branch. The target snapshot is then replaced and the optional PR
+          // record is written in this same transaction, so a failure cannot
+          // leave a half-merged branch or a misleading success record.
+          if (options.deleteSource) {
+            branchStore.delete(source.id);
+            for (const node of sourceNodes) nodeStore.delete(node.id);
+          }
           for (const node of targetNodes) nodeStore.delete(node.id);
           for (const node of plan.nodes) {
             nodeStore.put({
@@ -1754,7 +1806,25 @@ export const idb = {
           if (target.isMain === true && brain.root_node_id !== plan.rootNodeId) {
             brainStore.put({ ...brain, root_node_id: plan.rootNodeId });
           }
-          output = { status: "merged", summary: plan.summary, conflicts: [] };
+          let pullRequest: PullRequest | undefined;
+          if (options.recordPullRequest) {
+            const now = Date.now();
+            pullRequest = {
+              id: `merge-pr-${source.id}`,
+              brain_id: brainId,
+              title: strategy === "squash"
+                ? `Squash-merge ${source.name}`
+                : `Merge ${source.name} into ${target.name}`,
+              description: `${plan.summary.updated} node(s) updated, ${plan.summary.added} added, ${plan.summary.keptFromMain} main-only node(s) ${strategy === "squash" ? "dropped" : "kept"}.`,
+              source_branch: source.name,
+              target_branch: target.name,
+              status: "merged",
+              created_at: now,
+              merged_at: now,
+            };
+            pullRequestStore.put(pullRequest);
+          }
+          output = { status: "merged", summary: plan.summary, conflicts: [], strategy, pullRequest };
         } catch (error) {
           abortWith(
             error instanceof Error ? error : new Error("Could not write the merged branch."),
@@ -2590,21 +2660,11 @@ export const idb = {
     if (!ownerId) throw new Error("An active account owner is required.");
     const db = await openDB();
     const ownerStores = [
-      "brains",
-      "nodes",
-      "posts",
-      "stories",
-      "comments",
-      "conversations",
-      "messages",
-      "notifications",
-      "communities",
-      "checkins",
-      "missions",
-      "milestones",
-      "habits",
-      "xp_events",
-      "reputation",
+      "brains", "nodes", "branches", "posts", "stories", "comments", "conversations",
+      "messages", "notifications", "communities", "checkins", "missions",
+      "milestones", "habits", "xp_events", "reputation", "skills",
+      "realtime_sessions", "library_entries", "boards", "pins", "pathways",
+      "daily_challenges", "user_challenge_attempts",
     ].filter((name) => db.objectStoreNames.contains(name));
     if (ownerStores.length === 0) return {};
     return new Promise((resolve, reject) => {
@@ -2651,14 +2711,20 @@ export const idb = {
             let removed = 0;
             for (const record of records) {
               const isOwned =
-                storeName === "nodes"
+                storeName === "nodes" || storeName === "branches"
                   ? ownedBrainIds.has(String(record.brain_id)) &&
                     (record.localOwnerId === undefined || record.localOwnerId === ownerId)
-                  : storeName === "habits"
+                  : storeName === "habits" || storeName === "pathways"
                     ? record.authorId === ownerId
-                    : storeName === "stories"
+                    : storeName === "stories" || storeName === "user_challenge_attempts"
                       ? record.userId === ownerId
-                      : record.localOwnerId === ownerId;
+                      : storeName === "realtime_sessions"
+                        ? record.hostUserId === ownerId
+                        : storeName === "library_entries"
+                          ? record.curatedBy === ownerId
+                          : storeName === "boards" || storeName === "pins"
+                            ? record.ownerId === ownerId
+                            : record.localOwnerId === ownerId;
               if (!isOwned || record.id === undefined) continue;
               store.delete(record.id as IDBValidKey);
               removed += 1;

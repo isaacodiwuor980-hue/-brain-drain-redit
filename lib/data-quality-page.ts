@@ -16,8 +16,24 @@ export interface DataQualityPageInput {
   origin?: string;
 }
 
+/** HTML-escape for attribute/text interpolation (defense-in-depth — the
+ * origin is validated at the request boundary, but templates must never be
+ * the only line of defense). */
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c,
+  );
+}
+
+/** JSON-LD serialization safe for embedding in <script> — never lets a
+ * payload terminate the script block via </script>. */
+function jsonLd(data: unknown): string {
+  return JSON.stringify(data).replace(/</g, "\\u003c");
+}
+
 export function renderDataQualityPage(input: DataQualityPageInput): string {
   const { origin = "" } = input;
+  const safeOrigin = escapeHtml(origin);
   const now = new Date().toISOString().slice(0, 10);
 
   return `<!DOCTYPE html>
@@ -28,13 +44,13 @@ export function renderDataQualityPage(input: DataQualityPageInput): string {
 <title>Data Quality Report · MindSpool</title>
 <meta name="description" content="MindSpool data quality concepts and implementation status; live metrics are not available." />
 <meta name="robots" content="index, follow" />
-<link rel="canonical" href="${origin}/data-quality" />
+<link rel="canonical" href="${safeOrigin}/data-quality" />
 <meta property="og:type" content="website" />
 <meta property="og:title" content="MindSpool — Data Quality Report" />
 <meta property="og:description" content="MindSpool data quality concepts and implementation status." />
 <link rel="icon" href="/favicon.svg" />
 <script type="application/ld+json">
-${JSON.stringify({
+${jsonLd({
   "@context": "https://schema.org",
   "@type": "Dataset",
   "name": "MindSpool Data Quality Report",
@@ -99,7 +115,7 @@ ${JSON.stringify({
 <body>
 <header>
   <h1>Data Quality Report</h1>
-  <p class="meta">MindSpool · last updated ${now} · <a href="${origin}/llms.txt">llms.txt</a> · <a href="${origin}/sitemap.xml">sitemap.xml</a></p>
+  <p class="meta">MindSpool · last updated ${now} · <a href="${safeOrigin}/llms.txt">llms.txt</a> · <a href="${safeOrigin}/sitemap.xml">sitemap.xml</a></p>
 </header>
 
 <section class="card">

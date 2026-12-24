@@ -109,6 +109,8 @@ function changedFields(a: MergeNode, b: MergeNode): string[] {
   return fields;
 }
 
+export type LocalBranchMergeStrategy = "merge-commits" | "squash" | "rebase";
+
 export interface MergeInput<T extends MergeNode> {
   mainNodes: readonly T[];
   mainRootId: string | null;
@@ -126,19 +128,39 @@ export interface MergeInput<T extends MergeNode> {
    * passes a generator so one node id never lives on two branches.
    */
   idFactory?: () => string;
+  /**
+   * Local snapshot strategy. The combined/rebase plans use the three-way
+   * result above. Squash still runs the same conflict checks first, then
+   * replaces target-only nodes with the branch snapshot; it never bypasses a
+   * conflict to make the older snapshot behavior possible.
+   */
+  strategy?: LocalBranchMergeStrategy;
 }
 
 export function mergeBranchSnapshots<T extends MergeNode>(input: MergeInput<T>): MergePlan<T> {
   const { mainNodes, branchNodes, mainRootId, branchRootId, baseline, idFactory } = input;
+  const strategy = input.strategy ?? "merge-commits";
+  if (strategy !== "merge-commits" && strategy !== "squash" && strategy !== "rebase") {
+    throw new Error("Unknown local Brain branch merge strategy.");
+  }
 
   const conflicts: MergeConflict[] = [];
   const changes: MergeChange[] = [];
   const mainById = new Map(mainNodes.map((node) => [node.id, node] as const));
+  const branchIds = new Set<string>();
   const hasBaseline = Boolean(baseline && Object.keys(baseline).length > 0);
 
   // fork node id → main node id
   const lineage = new Map<string, string>();
   for (const node of branchNodes) {
+    if (branchIds.has(node.id)) {
+      conflicts.push({
+        kind: "id_collision",
+        nodeId: node.id,
+        detail: "The branch contains the same node id more than once.",
+      });
+    }
+    branchIds.add(node.id);
     const origin = node.forked_from_node_id;
     if (origin && mainById.has(origin)) {
       lineage.set(node.id, origin);
@@ -170,6 +192,18 @@ export function mergeBranchSnapshots<T extends MergeNode>(input: MergeInput<T>):
 
     if (!targetId) {
       const addedId = idFactory ? idFactory() : branchNode.id;
+      const alreadyAllocated = [...additionIds.values()].includes(addedId);
+      if (
+        !addedId || mainById.has(addedId) || alreadyAllocated ||
+        (branchIds.has(addedId) && addedId !== branchNode.id)
+      ) {
+        conflicts.push({
+          kind: "id_collision",
+          nodeId: branchNode.id,
+          detail: "A fresh node id collides with an existing target or branch node.",
+        });
+        continue;
+      }
       additionIds.set(branchNode.id, addedId);
       merged.set(addedId, {
         ...branchNode,
@@ -295,13 +329,101 @@ export function mergeBranchSnapshots<T extends MergeNode>(input: MergeInput<T>):
     });
   }
 
-  return {
+  const combined: MergePlan<T> = {
     // A conflict means the caller must not write anything.
     nodes: conflicts.length > 0 ? [] : [...merged.values()],
     rootNodeId: conflicts.length > 0 ? null : rootNodeId,
     conflicts,
     changes,
     summary,
+  };
+  if (strategy !== "squash" || conflicts.length > 0) return combined;
+
+  // Squash is a deliberate snapshot replacement, not a second conflict
+  // resolver. Reuse the lineage and fresh-id allocations from the three-way
+  // pass, but discard target-only nodes and validate the resulting graph.
+  const squashIds = new Map<string, string>();
+  for (const branchNode of branchNodes) {
+    const targetId = lineage.get(branchNode.id) ?? additionIds.get(branchNode.id);
+    if (targetId) squashIds.set(branchNode.id, targetId);
+  }
+  const squashNodes = new Map<string, T>();
+  const squashChanges: MergeChange[] = [];
+  let added = 0;
+  let updated = 0;
+  let unchanged = 0;
+  for (const branchNode of branchNodes) {
+    const targetId = squashIds.get(branchNode.id);
+    if (!targetId) continue;
+    squashNodes.set(targetId, {
+      ...branchNode,
+      id: targetId,
+      forked_from_node_id: undefined,
+    } as T);
+    const mainNode = lineage.has(branchNode.id) ? mainById.get(lineage.get(branchNode.id)!) : undefined;
+    if (!mainNode) {
+      added += 1;
+      squashChanges.push({ kind: "added", nodeId: branchNode.id });
+    } else if (nodeFingerprint(branchNode, lineage) === nodeFingerprint(mainNode)) {
+      unchanged += 1;
+      squashChanges.push({ kind: "unchanged", nodeId: branchNode.id, targetId });
+    } else {
+      updated += 1;
+      squashChanges.push({
+        kind: "updated",
+        nodeId: branchNode.id,
+        targetId,
+        fields: changedFields(mainNode, branchNode),
+      });
+    }
+  }
+
+  const squashConflicts: MergeConflict[] = [];
+  const squashRemap = (id: string | null | undefined): string | null => {
+    if (!id) return null;
+    const mapped = squashIds.get(id) ?? lineage.get(id);
+    if (mapped && squashNodes.has(mapped)) return mapped;
+    if (squashNodes.has(id)) return id;
+    return null;
+  };
+  for (const node of [...squashNodes.values()]) {
+    const next = { ...node } as T;
+    for (const key of ["if_true_node_id", "if_false_node_id"] as const) {
+      const current = node[key] as string | null | undefined;
+      if (!current) {
+        (next as Record<string, unknown>)[key] = null;
+        continue;
+      }
+      const resolved = squashRemap(current);
+      if (!resolved) {
+        squashConflicts.push({
+          kind: "dangling_edge",
+          nodeId: node.id,
+          detail: `An answer points at a node that is not in the squashed result (${current}).`,
+        });
+        continue;
+      }
+      (next as Record<string, unknown>)[key] = resolved;
+    }
+    squashNodes.set(node.id, next);
+  }
+
+  const squashRequestedRoot = branchRootId ?? mainRootId;
+  const squashRootNodeId = squashRequestedRoot ? squashRemap(squashRequestedRoot) : null;
+  if (squashRequestedRoot && !squashRootNodeId) {
+    squashConflicts.push({
+      kind: "missing_root",
+      nodeId: squashRequestedRoot,
+      detail: "The starting question of this branch is not part of the squashed result.",
+    });
+  }
+
+  return {
+    nodes: squashConflicts.length > 0 ? [] : [...squashNodes.values()],
+    rootNodeId: squashConflicts.length > 0 ? null : squashRootNodeId,
+    conflicts: squashConflicts,
+    changes: squashChanges,
+    summary: { added, updated, unchanged, keptFromMain },
   };
 }
 

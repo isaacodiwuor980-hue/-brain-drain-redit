@@ -144,6 +144,7 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
       });
     }
     // joinSession is intentionally omitted: it changes identity on every render.
+    // Brain loading has a separate owner-checked effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, CURRENT_USER_ID, CURRENT_USER_NAME]);
 

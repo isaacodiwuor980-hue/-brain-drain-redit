@@ -836,3 +836,10 @@ The earlier November 25–26 entries saying non-vote XP and automatic streak upd
 - **Still not connected to the ordinary feed:** `GET /api/feed`, `fetchFeed`, `useSocial` and HomeFeed keep the existing feed contract. The new route is not used by a browser client.
 - **Still not full TSRG:** this endpoint stores one chronological bucket. No trusted Rising velocity, exposure-qualified Fairness, Discovery evidence, privacy-safe provenance, complete page mix or live performance/fairness acceptance is claimed. The source and runtime gates remain false and the new SQL remains unapplied.
 - The actual primary/staging migration histories remain 23/75, schemas 38/58 tables, and primary branch status remains `MIGRATIONS_FAILED`. Do not enable or apply the new RPCs until live catalog reconciliation, connected backup/restore and real signed-JWT/PostgREST tests pass.
+
+
+### 18 December 2026 — retire the unused local Hive-Mind ranker and maintenance module
+
+The only live application import from `lib/hive-mind.ts` was `countSourceLinks`, used to annotate comment writes. The remaining exports (`computeCommentRank`, `rankComments`, source-link reputation awards, pruning, fossilization, fork checks and reactivation) had no application callers; maintenance entry points were hard-disabled, but their vote-derived algorithm and mutation bodies remained present. Extracted the pure link counter to `lib/source-links.ts`, moved the hook and test mock, and removed the obsolete module and its disabled-entrypoint test. This removes a competing local comment-ranking/maintenance implementation without changing TSRG, comment votes, existing comment records, reputation history or fossilization fields. Added direct tests for HTTP(S)-only link counting.
+
+The unused `COLD_START_POSTS` fabricated starter dataset was also removed; the live cold-start banner dismissal helpers remain. `pages/home-feed-no-auto-seed.test.ts` continues to assert that the feed does not seed sample posts. No local data was deleted and no server/DB/feature-gate/deployment changes were made.

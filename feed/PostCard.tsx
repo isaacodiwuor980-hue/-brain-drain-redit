@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { format, formatDistanceToNow } from "date-fns";
 import {
   ArrowBigDown,
@@ -51,13 +51,15 @@ import { useAuth } from "@/components/auth/AuthContext";
 import { loadLocalBrainData } from "@/lib/local-brain-access";
 import { useBoards } from "@/hooks/use-boards";
 import { useSavedPosts } from "@/hooks/use-saved-posts";
-import { triggerHaptic } from "@/lib/device";
+import { triggerHaptic, confettiSuppressed } from "@/lib/device";
+import { rollVoteRewardTier } from "@/lib/vote-reward";
 import { useSocial } from "@/hooks/use-social";
 import { useCommunities } from "@/hooks/use-communities";
 import { useMessages } from "@/hooks/use-messages";
 import { useOnlineStatus } from "@/hooks/use-online-status";
 import { useWeightedPostVote } from "@/hooks/use-weighted-post-vote";
 import { postVoteActionCopy } from "@/lib/post-vote-action-copy";
+import { hidePostLocally, reportPostLocally } from "@/lib/local-post-prefs";
 import type { WeightedVoteDirection, WeightedVoteTier } from "@/lib/api/weighted-votes";
 
 // Duplicate-post/Room and direct-message delivery are not verified.
@@ -108,6 +110,42 @@ export function PostCard({
   const offline = useOnlineStatus() === "offline";
   const weightedVote = useWeightedPostVote(post.id);
   const votesEnabled = weightedVote.isAvailable && !weightedVote.isFetching && !offline;
+
+  // LEVER 1 variable-reward roll, applied only after the server confirms an
+  // upvote activation (see lib/vote-reward.ts for the tier contract). The
+  // confetti module is loaded lazily and only for the 5% top tiers.
+  const applyVoteReward = useCallback(async (clientX: number, clientY: number) => {
+    const tier = rollVoteRewardTier();
+    const suppressed = confettiSuppressed();
+    if (tier === "celebration" || tier === "jackpot") {
+      if (!suppressed) {
+        try {
+          const confetti = await import("@/lib/confetti");
+          if (tier === "jackpot") {
+            confetti.spawnJackpotBurst(clientX, clientY);
+          } else {
+            confetti.spawnCelebrationBurst(clientX, clientY);
+          }
+        } catch {
+          // The burst is a bonus — the haptic and toast below still reward.
+        }
+      }
+      triggerHaptic(suppressed ? "heavy" : "success");
+      toast(
+        tier === "jackpot"
+          ? { title: "Jackpot!", description: "A rare one — share the moment if it made you smile." }
+          : { title: "Celebration!", description: "That vote deserved a little sparkle." },
+      );
+      return;
+    }
+    if (tier === "success") {
+      triggerHaptic("success");
+      return;
+    }
+    // LIGHT tier: when confetti-style effects are suppressed, upgrade the
+    // haptic so the reward is never zero-feeling.
+    triggerHaptic(suppressed ? "medium" : "light");
+  }, [toast]);
   const [, setLocation] = useLocation();
   const { profile } = useProfile();
   const { user } = useAuth();
@@ -209,48 +247,22 @@ export function PostCard({
     triggerHaptic("warning");
     void trackEvent("post_moderation_waiting", { postId: post.id, action });
     if (action === "Hide Post") {
-      // Hide post locally — remove from the user's feed by marking it hidden.
-      try {
-        const hiddenIds = JSON.parse(
-          localStorage.getItem("brainDrain_hiddenPosts") || "[]",
-        ) as string[];
-        if (!hiddenIds.includes(post.id)) {
-          hiddenIds.push(post.id);
-          localStorage.setItem("brainDrain_hiddenPosts", JSON.stringify(hiddenIds));
-        }
-        toast({
-          title: "Post hidden",
-          description: "This post will no longer appear in your feed.",
-        });
-      } catch {
-        toast({
-          title: "Couldn't hide post",
-          description: "Please try again.",
-          variant: "destructive",
-        });
+      // Hide post locally — remove from the user's feed immediately and persist on this device.
+      const result = hidePostLocally(post.id);
+      if (result.ok) {
+        toast({ title: "Post hidden", description: "This post will no longer appear in your feed." });
+      } else {
+        toast({ title: "Couldn't hide post", description: "Please try again.", variant: "destructive" });
       }
     } else {
       // Report post — store the report locally for now.
-      try {
-        const reports = JSON.parse(
-          localStorage.getItem("brainDrain_reportedPosts") || "[]",
-        ) as string[];
-        if (!reports.includes(post.id)) {
-          reports.push(post.id);
-          localStorage.setItem("brainDrain_reportedPosts", JSON.stringify(reports));
-          toast({
-            title: "Saved on this device",
-            description: "This report was not sent to a moderation team.",
-          });
-        } else {
-          toast({ title: "Already reported", description: "You've already reported this post." });
-        }
-      } catch {
-        toast({
-          title: "Couldn't report post",
-          description: "Please try again.",
-          variant: "destructive",
-        });
+      const result = reportPostLocally(post.id);
+      if (!result.ok) {
+        toast({ title: "Couldn't report post", description: "Please try again.", variant: "destructive" });
+      } else if (result.added) {
+        toast({ title: "Saved on this device", description: "This report was not sent to a moderation team." });
+      } else {
+        toast({ title: "Already reported", description: "You've already reported this post." });
       }
     }
   };
@@ -474,12 +486,21 @@ export function PostCard({
                 <span className="text-muted-foreground text-[13px] sm:text-[14px] whitespace-nowrap hover:underline cursor-pointer">
                   {formatDistanceToNow(post.createdAt, { addSuffix: true })}
                 </span>
+                {post.localOnly && (
+                  <Badge
+                    variant="outline"
+                    className="shrink-0 text-[10px] h-5 px-1.5 rounded-full border-border/60 text-muted-foreground"
+                  >
+                    Device only
+                  </Badge>
+                )}
               </div>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
                     variant="ghost"
                     size="icon"
+                    aria-label="Post options"
                     className="w-7 h-7 rounded-full shrink-0 text-muted-foreground hover:text-foreground hover:bg-muted/50"
                   >
                     <MoreHorizontal className="w-4 h-4" />
@@ -961,15 +982,17 @@ export function PostCard({
                   className="w-full h-auto justify-between py-3"
                   variant="outline"
                   disabled={!votesEnabled || weightedVote.isSubmitting}
-                  onClick={async () => {
+                  onClick={async (e) => {
                     if (!pendingVoteDirection) return;
+                    const activating = pendingVoteDirection;
+                    const { clientX, clientY } = e;
                     try {
                       await weightedVote.submit({
                         direction: pendingVoteDirection,
                         tier: tier as WeightedVoteTier,
                       });
-                      if (pendingVoteDirection === "upvote") {
-                        triggerHaptic("success");
+                      if (activating === "upvote") {
+                        void applyVoteReward(clientX, clientY);
                       } else {
                         triggerHaptic("light");
                       }
@@ -1067,6 +1090,7 @@ export function PostCard({
                 <Button
                   variant="ghost"
                   size="icon"
+                  aria-label="Open share link"
                   className="w-8 h-8 rounded-full"
                   onClick={() => void handleSharePost()}
                 >
@@ -1120,6 +1144,7 @@ export function PostCard({
               <Button
                 variant="outline"
                 size="icon"
+                aria-label="Copy post link"
                 className="rounded-full w-12 h-12"
                 onClick={() => void handleCopyPostLink()}
               >

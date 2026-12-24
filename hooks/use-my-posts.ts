@@ -2,20 +2,6 @@ import { useEffect, useSyncExternalStore } from "react";
 import { idb } from "@/lib/db";
 import type { Post } from "@/lib/types";
 
-/**
- * The reader for the active account's own on-device posts (F2).
- *
- * When shared posting is gated (the default build), `addPost` writes the post
- * to IndexedDB and returns `saved-locally` — the server-backed feed never
- * returns it. Without a reader the composer appeared to succeed and the post
- * was unreachable. This module store mirrors `hooks/use-saved-posts.ts`:
- * one owner-scoped read per account shared by every subscriber, never one
- * IndexedDB read per row.
- *
- * Ownership is `post.localOwnerId === ownerId`, the same rule `addPost`
- * writes and `clearOwnedLocalData` clears. Unowned legacy rows are excluded.
- */
-
 interface MyPostsState {
   ownerId: string | null;
   posts: Post[];
@@ -31,14 +17,10 @@ function emit(next: MyPostsState): void {
   state = next;
   for (const listener of listeners) listener();
 }
-
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  return () => { listeners.delete(listener); };
 }
-
 function getSnapshot(): MyPostsState {
   return state;
 }
@@ -50,8 +32,9 @@ async function loadOwned(ownerId: string): Promise<Post[]> {
     .sort((a, b) => b.createdAt - a.createdAt);
 }
 
-/** Loads the active account's on-device posts. Concurrent callers share a read. */
+/** Concurrent readers for the same owner share one IndexedDB read. */
 export async function loadMyPosts(ownerId: string, options: { force?: boolean } = {}): Promise<void> {
+  if (!ownerId) return;
   const key = ownerId;
   if (!options.force && activeLoadKey === key) return;
   activeLoadKey = key;
@@ -69,25 +52,27 @@ export async function loadMyPosts(ownerId: string, options: { force?: boolean } 
   }
 }
 
-/** Deletes one post the active account owns. Refuses another owner's row. */
+/** Delete only a post explicitly owned by the active account. */
 export async function deleteMyLocalPost(ownerId: string, postId: string): Promise<void> {
+  if (!ownerId) throw new Error("Your account is not available yet. Please try again.");
   const currentPosts = state.ownerId === ownerId ? state.posts : await loadOwned(ownerId);
   const target = currentPosts.find((post) => post.id === postId);
-  // Only an explicitly owned row can be deleted from this surface.
   if (!target || target.localOwnerId !== ownerId) {
     throw new Error("Only a post owned by the active account can be deleted here.");
   }
-  storeRevision += 1;
+  const revision = ++storeRevision;
   emit({ ownerId, posts: currentPosts.filter((post) => post.id !== postId), isLoading: false });
   try {
     await idb.deleteStrict("posts", postId);
+    if (storeRevision !== revision || activeLoadKey !== ownerId) return;
   } catch (error) {
-    emit({ ownerId, posts: currentPosts, isLoading: false });
+    if (storeRevision === revision && activeLoadKey === ownerId) {
+      emit({ ownerId, posts: currentPosts, isLoading: false });
+    }
     throw error;
   }
 }
 
-/** Test hook: forgets module state between cases. */
 export function resetMyPostsStoreForTests(): void {
   state = { ownerId: null, posts: [], isLoading: false };
   activeLoadKey = null;
@@ -104,7 +89,6 @@ export interface UseMyPostsResult {
 
 export function useMyPosts(ownerId: string | null | undefined): UseMyPostsResult {
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
-
   useEffect(() => {
     if (!ownerId) return;
     void loadMyPosts(ownerId);
@@ -112,13 +96,11 @@ export function useMyPosts(ownerId: string | null | undefined): UseMyPostsResult
 
   const posts = snapshot.ownerId === ownerId ? snapshot.posts : [];
   const isLoading = Boolean(ownerId) && (snapshot.ownerId !== ownerId || snapshot.isLoading);
-
   return {
     posts,
     isLoading,
     refresh: async () => {
-      if (!ownerId) return;
-      await loadMyPosts(ownerId, { force: true });
+      if (ownerId) await loadMyPosts(ownerId, { force: true });
     },
     remove: async (postId: string) => {
       if (!ownerId) throw new Error("Your account is not available yet. Please try again.");

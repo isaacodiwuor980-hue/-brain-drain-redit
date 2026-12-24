@@ -14,6 +14,7 @@ import { ReasoningTree } from "@/components/ui/reasoning-tree";
 import { ViewErrorBoundary } from "@/components/ui/view-error-boundary";
 import { trackEvent } from "@/lib/analytics";
 import { triggerHaptic } from "@/lib/device";
+import { useTimeout } from "@/hooks/use-timeout";
 
 /**
  * ShareBrainModal — the receiver side of a shared brain link.
@@ -59,6 +60,7 @@ export function ShareBrainModal() {
   const importingRef = useRef(false);
   const [showPreview, setShowPreview] = useState(false);
   const { toast } = useToast();
+  const { schedule: scheduleClose } = useTimeout();
   const { user } = useAuth();
 
   const confidence = useMemo(
@@ -137,7 +139,7 @@ export function ShareBrainModal() {
 
       setImported(true);
       toast({ title: "Brain forked!", description: `"${newBrain.title}" is now yours to edit and improve.` });
-      setTimeout(handleClose, 1800);
+      scheduleClose(handleClose, 1800);
     } catch (error) {
       toast({
         title: "Import failed",

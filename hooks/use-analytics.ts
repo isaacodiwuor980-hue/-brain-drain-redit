@@ -26,7 +26,10 @@ export function useSessionAnalytics() {
     };
 
     const handlePageHide = () => {
-      void trackEvent("session_end").then(() => {
+      // Flush even if the terminal event fails to record — losing the queue
+      // on page-hide because one event rejected would be the worse bug
+      // (deep-debug 2026-12-18).
+      void trackEvent("session_end").catch(() => undefined).then(() => {
         if (!flushAnalyticsEventsWithBeacon()) {
           void flushAnalyticsEvents();
         }

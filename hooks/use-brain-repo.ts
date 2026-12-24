@@ -1,6 +1,24 @@
 import { useState, useEffect, useCallback } from "react";
-import type { Brain, BrainVersion, Branch, PullRequest } from "@/lib/types";
-import { idb } from "@/lib/db";
+import type { Brain, BrainVersion, Branch, Node, PullRequest } from "@/lib/types";
+import {
+  mergeBranchSnapshots,
+  type LocalBranchMergeStrategy,
+  type MergeNode,
+  type MergePlan,
+} from "@/lib/brain-branch-merge";
+import { idb, type LocalBranchMergeResult } from "@/lib/db";
+
+function previewResult(
+  plan: MergePlan<MergeNode>,
+  strategy: LocalBranchMergeStrategy,
+): LocalBranchMergeResult {
+  return {
+    status: plan.conflicts.length > 0 ? "conflicts" : "merged",
+    summary: plan.summary,
+    conflicts: plan.conflicts,
+    strategy,
+  };
+}
 
 /**
  * Device-local Brain repository metadata. Branch nodes and root pointers are
@@ -169,8 +187,70 @@ export function useBrainRepo(brainId: string, ownerId: string) {
     setBranches((previous) => previous.map((item) => item.id === branchId ? updated : item));
   }, [brainId, ownerId, branches]);
 
+  /**
+   * Read-only, strategy-aware preview. The write transaction computes the plan
+   * again from the latest rows, so a preview can never authorize a stale merge.
+   */
+  const previewBranchMerge = useCallback(async (
+    branchId: string,
+    strategy: LocalBranchMergeStrategy = "merge-commits",
+  ): Promise<LocalBranchMergeResult> => {
+    const target = branches.find((item) => item.id === branchId && item.brain_id === brainId);
+    if (!target || target.isMain) throw new Error("Choose a non-default branch to merge.");
+    const main = branches.find((item) => item.isMain);
+    if (!main) throw new Error("This Brain has no default branch to merge into.");
+    const mainSnap = await idb.readLocalBrainBranchSnapshot<Brain, Branch, Node>(brainId, main.id, ownerId);
+    const branchSnap = await idb.readLocalBrainBranchSnapshot<Brain, Branch, Node>(brainId, branchId, ownerId);
+    if (branchSnap.nodes.length === 0) throw new Error("This branch has no nodes to merge.");
+    const plan = mergeBranchSnapshots({
+      mainNodes: mainSnap.nodes as unknown as MergeNode[],
+      mainRootId: mainSnap.rootNodeId,
+      branchNodes: branchSnap.nodes as unknown as MergeNode[],
+      branchRootId: branchSnap.rootNodeId,
+      baseline: branchSnap.branch.baseline_node_fingerprints ?? null,
+      idFactory: () => crypto.randomUUID(),
+      strategy,
+    });
+    return previewResult(plan, strategy);
+  }, [brainId, ownerId, branches]);
+
+  /**
+   * Merge through the owner-checked storage transaction. Content, the optional
+   * local PullRequest, and source-branch cleanup commit or roll back together;
+   * conflicts leave every store unchanged.
+   */
+  const mergeBranch = useCallback(async (
+    branchId: string,
+    strategy: LocalBranchMergeStrategy,
+  ): Promise<LocalBranchMergeResult> => {
+    const target = branches.find((item) => item.id === branchId && item.brain_id === brainId);
+    if (!target || target.isMain) throw new Error("Choose a non-default branch to merge.");
+    const main = branches.find((item) => item.isMain);
+    if (!main) throw new Error("This Brain has no default branch to merge into.");
+    const result = await idb.mergeLocalBrainBranch<Branch, Node>(
+      brainId,
+      branchId,
+      ownerId,
+      main.id,
+      { strategy, deleteSource: true, recordPullRequest: strategy !== "rebase" },
+    );
+    if (result.status === "merged") {
+      setBranches((previous) => previous.filter((item) => item.id !== branchId));
+      if (result.pullRequest) {
+        const record = result.pullRequest;
+        setPullRequests((previous) => [...previous.filter((item) => item.id !== record.id), record]);
+      }
+      if (target.name === activeBranch) {
+        setActiveBranch(main.name);
+        setActiveBranchId(main.id);
+      }
+    }
+    return result;
+  }, [brainId, ownerId, branches, activeBranch]);
+
   return {
     branches, versions, pullRequests, activeBranch, activeBranchId, loadError, isLocalBrain,
     createBranch, switchBranch, deleteBranch, renameBranch, setDefaultBranch, createTag,
+    previewBranchMerge, mergeBranch,
   };
 }

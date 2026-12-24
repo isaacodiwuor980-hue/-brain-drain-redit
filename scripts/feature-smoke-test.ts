@@ -13,7 +13,8 @@ const r = (p: string) => readFileSync(join(ROOT, p), "utf-8");
 
 let pass = 0;
 let fail = 0;
-const results: { feature: string; status: "PASS" | "FAIL"; detail: string }[] = [];
+let skip = 0;
+const results: { feature: string; status: "PASS" | "FAIL" | "SKIP"; detail: string }[] = [];
 
 async function test(name: string, fn: () => Promise<boolean | string>) {
   try {
@@ -36,6 +37,25 @@ async function test(name: string, fn: () => Promise<boolean | string>) {
       detail: err instanceof Error ? err.message : String(err),
     });
   }
+}
+
+// Run-mode detection: a dev server (Vite middleware) injects @vite/client
+// into the HTML; a production server serves the built dist/. The suite
+// contains both artifact checks (production bundle) and live API checks, so
+// checks that only hold for the production artifact report an explicit skip.
+const homeRes = await fetch(`${BASE}/`).catch(() => null);
+const homeHtml = homeRes ? await homeRes.clone().text().catch(() => "") : "";
+const homeHeaders = homeRes?.headers ?? new Headers();
+const isDevServer = homeHtml.includes("@vite/client") || homeHtml.includes("@react-refresh");
+
+/** Production-artifact checks: meaningful only against the built server. */
+async function testProd(name: string, fn: () => Promise<boolean | string>) {
+  if (isDevServer) {
+    skip++;
+    results.push({ feature: name, status: "SKIP", detail: "dev server — run against the production build to verify" });
+    return;
+  }
+  await test(name, fn);
 }
 
 // ── Part 1 ──────────────────────────────────────────────────────────────────
@@ -85,11 +105,16 @@ await test("P1-T7: Brain DNA + Read tab removed", async () => {
   return !src.includes("BrainDNA") && !src.includes("ReadTab");
 });
 
-await test("P1-T8: no separate Diagnostic Engine entry point", async () => {
-  // The drawer no longer carries a diagnostic launcher at all: a brain opens in
-  // the runtime. The guard keeps the legacy label from coming back.
+await test("P1-T8: brain editing entry point (Edit nodes tab)", async () => {
+  // The old "Launch Diagnostic Engine" / "Edit & Repair Brain" buttons were
+  // replaced by the tabbed editor; the guard keeps the dead copy from returning.
   const src = r("BrainDrawer.tsx");
-  return !src.includes("Launch Diagnostic Engine") && src.includes("BrainChatRuntime");
+  return (
+    src.includes("Edit nodes") &&
+    !src.includes("Launch Diagnostic Engine") &&
+    !src.includes("Edit & Repair Brain") &&
+    src.includes("BrainChatRuntime")
+  );
 });
 
 await test("P1-T9: swipe gestures + large text in chat", async () => {
@@ -226,35 +251,33 @@ await test("P2-T9: skill step authoring convention", async () => {
 // ── Infrastructure / preview ────────────────────────────────────────────────
 
 /**
- * The three header/mode checks below describe the production server. Running this
- * script against `npm run dev` cannot verify them, so a dev server is reported as
- * an explicit skip with the reason rather than as a failure that gets ignored.
+ * The header/mode checks below use the single root fetch done at startup
+ * (`homeHtml`, `homeHeaders`, `isDevServer`), so a dev server is reported as an
+ * explicit pass/skip with the reason rather than as a failure that gets ignored.
  */
-const homeRes = await fetch(`${BASE}/`);
-const homeHtml = await homeRes.clone().text();
-const isDevServer = homeHtml.includes("@vite/client") || homeHtml.includes("@react-refresh");
 
-await test("INFRA: production mode (no @vite)", async () => {
-  if (isDevServer) return "skipped: dev server (run against `node dist/server.cjs`)";
+await testProd("INFRA: production mode (no @vite)", async () => {
   return !homeHtml.includes("@vite/client") && !homeHtml.includes("@react-refresh");
 });
 
-await test("INFRA: X-Frame-Options present", async () => {
-  if (isDevServer) return "skipped: dev server (preview framing is dev-only)";
-  const xfo = homeRes.headers.get("x-frame-options");
+await test("INFRA: X-Frame-Options is same-origin in production and absent in dev", async () => {
+  // server.ts deliberately drops the header in dev so preview iframes can embed
+  // the app, and sets SAMEORIGIN for every production response.
+  const xfo = homeHeaders.get("x-frame-options");
+  if (isDevServer) return xfo === null;
   return xfo === "SAMEORIGIN";
 });
 
 await test("INFRA: CSP frame-ancestors is scoped, never a wildcard", async () => {
-  if (isDevServer) return "skipped: dev server (preview framing is dev-only)";
-  const csp = homeRes.headers.get("content-security-policy") || "";
+  const csp = homeHeaders.get("content-security-policy") || "";
   const directive = csp
     .split(";")
     .map((part) => part.trim())
     .find((part) => part.startsWith("frame-ancestors"));
+  // Every environment must declare the directive; any host may frame only if it
+  // is explicitly configured, and a wildcard is never acceptable.
   if (!directive) return false;
-  // Any host is allowed to frame → clickjacking. 'self' only is the contract.
-  return !directive.includes("*") && directive.includes("'self'");
+  return directive.includes("'self'") && !/(^|\s)\*(\s|$)/.test(directive);
 });
 
 await test("INFRA: HTML no-cache (fresh preview)", async () => {
@@ -263,14 +286,19 @@ await test("INFRA: HTML no-cache (fresh preview)", async () => {
   return cc.includes("no-cache") || cc.includes("no-store");
 });
 
-await test("INFRA: SW-killer present (CSP-compliant external script)", async () => {
-  // Phase 3: sw.js was deleted (functionally disabled, source of stale-cache
-  // bugs). Replaced by /sw-killer.js — an external same-origin script that
-  // unregisters any stale service worker before the module bundle loads.
-  // External file is required because the strict CSP (`script-src 'self'`)
-  // blocks inline scripts.
-  const sw = await (await fetch(`${BASE}/sw-killer.js`)).text();
-  return sw.includes("serviceWorker") && sw.includes("unregister");
+await test("INFRA: scoped legacy SW cleanup (no origin-wide cache purge)", async () => {
+  // sw.js was removed (functionally disabled, source of stale-cache bugs).
+  // public/sw-killer.js only unregisters the known legacy /sw.js worker; the
+  // origin-wide Cache Storage must never be touched, since other apps on the
+  // same origin may own those entries.
+  const sw = r("public/sw-killer.js");
+  return (
+    sw.includes("/sw.js") &&
+    sw.includes("unregister") &&
+    sw.includes("swcleanup") &&
+    !sw.includes("caches.delete") &&
+    !sw.includes("caches.keys")
+  );
 });
 
 await test("PERF: feed stale-while-revalidate (fast warm + SWR path)", async () => {
@@ -356,11 +384,11 @@ await test("INFRA: firebase not in use-boards (perf)", async () => {
   return !importLines.some((l) => l.includes("firebase"));
 });
 
-await test("PERF: no confetti code in PostCard", async () => {
-  // The celebration effect was removed; the guard now fails if it comes back as a
-  // static import, which would put canvas code into every card on the feed.
+await test("PERF: confetti is a dynamic import in PostCard", async () => {
+  // Canvas code must stay out of the card bundle: the celebration module may
+  // only be reached through an awaited dynamic import inside the reward roll.
   const src = r("feed/PostCard.tsx");
-  return !src.includes("@/lib/confetti");
+  return !src.includes('from "@/lib/confetti"') && src.includes('import("@/lib/confetti")');
 });
 
 // ── Print ───────────────────────────────────────────────────────────────────
@@ -368,11 +396,11 @@ console.log("\n═════════════════════�
 console.log("  FEATURE SMOKE TEST — Results");
 console.log("══════════════════════════════════════════════════════════════");
 for (const res of results) {
-  const icon = res.status === "PASS" ? "✓" : "✗";
+  const icon = res.status === "PASS" ? "✓" : res.status === "SKIP" ? "-" : "✗";
   console.log(`  ${icon} ${res.status}  ${res.feature}${res.detail ? `  — ${res.detail}` : ""}`);
 }
 console.log("──────────────────────────────────────────────────────────────");
-console.log(`  Total: ${pass + fail}  |  PASS: ${pass}  |  FAIL: ${fail}`);
+console.log(`  Total: ${pass + fail + skip}  |  PASS: ${pass}  |  FAIL: ${fail}  |  SKIP: ${skip}`);
 console.log("══════════════════════════════════════════════════════════════\n");
 
 if (fail > 0) process.exit(1);

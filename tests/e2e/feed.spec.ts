@@ -30,7 +30,7 @@ test.describe("Home feed", () => {
     });
 
     await page.addInitScript(() => {
-      localStorage.setItem("brain-builder-guest", "e2e-browser-guest");
+      localStorage.setItem("brain-builder-guest", "guest-e2e-browser");
       localStorage.setItem("brain-drain-onboarded", "1");
     });
     await page.goto(BASE, { waitUntil: "domcontentloaded" });
@@ -60,7 +60,7 @@ test.describe("Home feed", () => {
       });
       try {
         await context.addInitScript(() => {
-          localStorage.setItem("brain-builder-guest", "e2e-mobile-guest");
+          localStorage.setItem("brain-builder-guest", "guest-e2e-mobile");
           localStorage.setItem("brain-drain-onboarded", "1");
         });
         const page = await context.newPage();
@@ -75,5 +75,68 @@ test.describe("Home feed", () => {
         await context.close();
       }
     }
+  });
+});
+
+test.describe("Create experience", () => {
+  test("keeps the working post flow enabled and disables unfinished board creation", async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem("brain-builder-guest", "guest-e2e-create");
+      localStorage.setItem("brain-drain-onboarded", "1");
+    });
+    await page.goto(BASE, { waitUntil: "domcontentloaded" });
+    await continueAsGuestWhenNeeded(page);
+
+    await page.getByRole("button", { name: "Create new post" }).click();
+    await expect(page.getByRole("heading", { name: "Create Experience" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Create Pin" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Create Board" })).toBeDisabled();
+  });
+
+  test("shows a device-only post to its owner and hides it after an account switch", async ({ page }) => {
+    const content = "Owner-scoped local post regression " + "A7C9";
+    await page.addInitScript(() => {
+      // Seed only once: addInitScript also runs on reload, and this test
+      // deliberately switches to a second guest identity before reloading.
+      if (!localStorage.getItem("brain-builder-guest")) {
+        localStorage.setItem("brain-builder-guest", "guest-e2e-local-post-a");
+      }
+      localStorage.setItem("brain-drain-onboarded", "1");
+    });
+    await page.goto(BASE, { waitUntil: "domcontentloaded" });
+    await continueAsGuestWhenNeeded(page);
+
+    await page.getByRole("button", { name: "Create new post" }).click();
+    await expect(page.getByRole("heading", { name: "Create Experience" })).toBeVisible();
+    // The first dialog is a creation chooser. Enter the Pin composer before
+    // looking for its content field.
+    await page.getByRole("button", { name: /Create Pin/ }).click();
+    const composer = page.getByPlaceholder("What are you thinking about, learning, working on, or trying to solve?");
+    await expect(composer).toBeVisible();
+    await composer.fill(content);
+    // Publishing requires an explicit audience confirmation.
+    page.once("dialog", async (dialog) => {
+      expect(dialog.type()).toBe("confirm");
+      await dialog.accept();
+    });
+    await page.getByRole("button", { name: "Post", exact: true }).last().click();
+
+    await expect(page.getByRole("dialog").getByText("Saved on this device only", { exact: true })).toBeVisible();
+    // Closing the composer must keep the persisted local post and clearly
+    // distinguish it from edits that were never submitted.
+    page.once("dialog", async (dialog) => {
+      expect(dialog.message()).toContain("last submitted version is saved on this device");
+      await dialog.accept();
+    });
+    await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
+    await expect(page.getByText(content, { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("Device only", { exact: true })).toBeVisible();
+
+    await page.evaluate(() => localStorage.setItem("brain-builder-guest", "guest-e2e-local-post-b"));
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await continueAsGuestWhenNeeded(page);
+
+    await expect(page.getByText(content, { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Device only", { exact: true })).toHaveCount(0);
   });
 });

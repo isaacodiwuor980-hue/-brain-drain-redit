@@ -8,7 +8,8 @@
  */
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { z } from "zod";
-import { supabase, SupabaseError } from "../lib/supabase";
+import { supabase } from "../lib/supabase";
+import { parseSupabaseErrorBody } from "../lib/http-errors";
 import { config } from "../lib/config";
 import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { requireAuth } from "../middleware/auth";
@@ -107,17 +108,7 @@ function parseMentorRow(value: unknown): MentorRow | null {
 }
 
 function databaseErrorCode(error: unknown): { code: string; message: string } {
-  if (!(error instanceof SupabaseError)) return { code: "", message: "" };
-  if (typeof error.body !== "string") return { code: "", message: "" };
-  try {
-    const parsed = JSON.parse(error.body) as Record<string, unknown>;
-    return {
-      code: typeof parsed.code === "string" ? parsed.code : "",
-      message: typeof parsed.message === "string" ? parsed.message : "",
-    };
-  } catch {
-    return { code: "", message: "" };
-  }
+  return parseSupabaseErrorBody(error);
 }
 
 function handleMutationFailure(res: Response, error: unknown) {

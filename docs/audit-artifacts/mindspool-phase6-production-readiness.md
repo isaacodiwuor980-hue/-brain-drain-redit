@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-17 (UTC)
 **Branch:** `arena/10f21561-brain-drain-redit`
-**Status:** **LOCAL CODE VALIDATION PASSED; PRODUCTION SIGN-OFF BLOCKED.**
+**Status:** **LOCAL MERGED-TREE VALIDATION PASSED; PRODUCTION SIGN-OFF BLOCKED.**
 
 ## Scope
 
@@ -27,6 +27,19 @@ Phase 6 M1 owner-scoped local-data hardening and the approved M2 core-flow fixes
 - Added strict personality-settings reads/writes and malformed-record rejection.
 - Preserved route-error navigation and bug-report recovery with strict storage operations.
 - Kept gated shared features and disabled legacy maintenance disabled.
+
+## Merged-tree rehearsal for PR #155
+
+The overlap with `origin/main` (`946bbb178f1ae4e6aef73c6fd85dbc7e87ba5140`) was resolved without resetting or rebasing either line. The final merged working tree was rehearsed again after restoring the owner-checked transactional Brain-connection writes and unified local-record ownership policy.
+
+| Check | Result | Log |
+| --- | --- | --- |
+| Full merged-tree Vitest suite | **PASS — 490 files, 2,524 tests** | `/tmp/mindspool-merge-full-final.log` |
+| Merged-tree ESLint and TypeScript | **PASS — zero errors; five existing React effect warnings** | `/tmp/mindspool-merge-lint-final.log` |
+| Merged-tree production build | **PASS** | `/tmp/mindspool-merge-build-final.log` |
+| Focused connection/ownership regressions | **PASS — 5 files, 35 tests** | `/tmp/mindspool-merge-connections-focused-1.log` |
+
+These are local merged-tree results, not a GitHub CI result for the eventual merge commit and not production approval. The earlier **434 files / 2,253 tests** rehearsal remains historical pre-merge evidence. Browser E2E, live two-account validation, shared-service configuration, and the remaining release gates below are still open.
 
 ## Verified local checks
 

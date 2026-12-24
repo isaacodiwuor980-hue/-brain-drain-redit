@@ -824,7 +824,7 @@ export function SettingsPage() {
           if (!isRefreshing) setIsRefreshOpen(open);
         }}
         title="Refresh local data"
-        description="This clears only local records explicitly owned by the active account. Other accounts, unowned legacy records, shared settings and cloud data are preserved. This cannot be undone."
+        description="This clears only local records explicitly owned by the active account. Other accounts on this browser and unowned legacy records are preserved, along with shared settings and cloud data. This cannot be undone."
         confirmLabel="Refresh data & reload"
         busy={isRefreshing}
         onConfirm={handleRefreshData}

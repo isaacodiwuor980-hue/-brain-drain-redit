@@ -149,6 +149,60 @@ describe("owner-checked local brain transactions", () => {
     expect(await idb.get("comments", "legacy-comment")).toBeDefined();
   });
 
+  it("clears every owned branch, skill, session and library row without touching another account", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    const other = "local-user-b";
+    await idb.saveBrainWithNodes(ownedBrain("brain-a"), [], owner);
+    await idb.saveBrainWithNodes(ownedBrain("brain-b", other), [], other);
+    await idb.putStrict("branches", { id: "branch-a", brain_id: "brain-a", name: "main" });
+    await idb.putStrict("branches", { id: "branch-b", brain_id: "brain-b", name: "main" });
+    await idb.putStrict("branches", { id: "branch-orphan", brain_id: "missing", name: "main" });
+    await idb.putStrict("skills", { id: "skill-a", localOwnerId: owner, title: "Mine" });
+    await idb.putStrict("skills", { id: "skill-b", localOwnerId: other, title: "Theirs" });
+    await idb.putStrict("skills", { id: "skill-legacy", title: "Unowned legacy" });
+    await idb.putStrict("realtime_sessions", { id: "session-a", hostUserId: owner } as never);
+    await idb.putStrict("realtime_sessions", { id: "session-b", hostUserId: other } as never);
+    await idb.putStrict("library_entries", { id: "entry-a", curatedBy: owner } as never);
+    await idb.putStrict("library_entries", { id: "entry-b", curatedBy: other } as never);
+    await idb.putStrict("boards", { id: "board-a", ownerId: owner });
+    await idb.putStrict("boards", { id: "board-b", ownerId: other });
+    await idb.putStrict("pins", { id: "pin-a", ownerId: owner, boardId: "board-a" });
+    await idb.putStrict("pins", { id: "pin-b", ownerId: other, boardId: "board-b" });
+    await idb.putStrict("pathways", { id: "path-a", authorId: owner });
+    await idb.putStrict("pathways", { id: "path-b", authorId: other });
+    await idb.putStrict("daily_challenges", { id: "daily-a", localOwnerId: owner });
+    await idb.putStrict("daily_challenges", { id: "daily-b", localOwnerId: other });
+    await idb.putStrict("user_challenge_attempts", { id: "attempt-a", userId: owner });
+    await idb.putStrict("user_challenge_attempts", { id: "attempt-b", userId: other });
+
+    const removed = await idb.clearOwnedLocalData(owner);
+
+    expect(removed.branches).toBe(1);
+    expect(removed.skills).toBe(1);
+    expect(removed.realtime_sessions).toBe(1);
+    expect(removed.library_entries).toBe(1);
+    expect(removed.boards).toBe(1);
+    expect(removed.pins).toBe(1);
+    expect(removed.pathways).toBe(1);
+    expect(removed.daily_challenges).toBe(1);
+    expect(removed.user_challenge_attempts).toBe(1);
+    for (const [store, id] of [
+      ["branches", "branch-a"], ["skills", "skill-a"], ["realtime_sessions", "session-a"],
+      ["library_entries", "entry-a"], ["boards", "board-a"], ["pins", "pin-a"],
+      ["pathways", "path-a"], ["daily_challenges", "daily-a"], ["user_challenge_attempts", "attempt-a"],
+    ] as const) {
+      expect(await idb.get(store, id)).toBeUndefined();
+    }
+    for (const [store, id] of [
+      ["branches", "branch-b"], ["branches", "branch-orphan"], ["skills", "skill-b"],
+      ["skills", "skill-legacy"], ["realtime_sessions", "session-b"], ["library_entries", "entry-b"],
+      ["boards", "board-b"], ["pins", "pin-b"], ["pathways", "path-b"],
+      ["daily_challenges", "daily-b"], ["user_challenge_attempts", "attempt-b"],
+    ] as const) {
+      expect(await idb.get(store, id)).toBeDefined();
+    }
+  });
+
   it("requires an account owner before clearing local data", async () => {
     vi.stubGlobal("indexedDB", new IDBFactory());
     await expect(idb.clearOwnedLocalData("")).rejects.toThrow(/owner/i);

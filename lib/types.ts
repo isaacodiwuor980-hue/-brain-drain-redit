@@ -101,6 +101,33 @@ export interface Brain {
   source_refs?: Array<{ type: "post" | "brain" | "url"; id: string; label?: string }>;
   /** Contributor attribution (who contributed to this brain). */
   contributors?: Array<{ name: string; role?: string }>;
+  /**
+   * Repository settings (BrainDrawer → Settings). All real, all local-first:
+   * each switch controls working behavior in this app, never decoration.
+   */
+  /** Template Brain: this Brain can seed new Brains with its structure and content. */
+  isTemplate?: boolean;
+  /** Release Immutability: content and tags are frozen on this device once released. */
+  releaseImmutability?: boolean;
+  /** Content fingerprint captured when Release Immutability froze this Brain. */
+  releasedFingerprint?: string;
+  /** Wiki pages section for this Brain. */
+  wikisEnabled?: boolean;
+  /** When true, only the owning account can edit wiki pages (enforced). */
+  wikisRestrictedToOwner?: boolean;
+  /** Issue tracker section for this Brain. */
+  issuesEnabled?: boolean;
+  /** Local discussion threads section for this Brain. */
+  discussionsEnabled?: boolean;
+  /**
+   * Local branch merge policy (Pull Requests settings). Snapshot semantics:
+   * - allowMergeCommits: combined merge, recorded as a merged PullRequest.
+   * - allowSquashMerging: branch replaces main wholesale, recorded as squashed.
+   * - allowRebaseMerging: combined merge WITHOUT a merge record (linear).
+   */
+  allowMergeCommits?: boolean;
+  allowSquashMerging?: boolean;
+  allowRebaseMerging?: boolean;
 }
 
 export interface Node {
@@ -1390,8 +1417,6 @@ export interface SkillStep {
  * gets published to the public skill store. Stays traceable to its source brain.
  */
 export interface SkillEntry {
-  /** Device-local owner; unowned legacy Skills are withheld from account pickers. */
-  localOwnerId?: string;
   /** Task 5: structured auto-generated ID, e.g. AUTO-TOYOTA-COROLLA-2015-FRONT_BRAKE-v01 */
   id: string;
   /** Source domain, e.g. "AUTO", "MEDICAL", "COOKING". */
@@ -1420,6 +1445,8 @@ export interface SkillEntry {
   status: "private" | "in_review" | "published";
   /** Reviewer who approved (Task 8 — PR-style review). */
   reviewerId?: string;
+  /** Account owner for this device-local skill; legacy unowned rows are retained and hidden. */
+  localOwnerId?: string;
   /** When published. */
   publishedAt?: number;
   /** When created. */

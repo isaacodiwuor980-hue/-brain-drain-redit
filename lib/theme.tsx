@@ -200,6 +200,10 @@ export function ThemeProvider({
           // whatever applyOsAccent just set so the next theme starts clean.
           clearOsAccent();
         }
+      }).catch(() => {
+        // Accent lookup failed — stay on the default theme override without
+        // surfacing an unhandled rejection (deep-debug 2026-12-18).
+        clearOsAccent();
       });
     } else {
       clearOsAccent();
@@ -220,7 +224,7 @@ export function ThemeProvider({
       const root = window.document.documentElement;
       root.classList.remove("light", "dark");
       root.classList.add(resolveSystemTheme());
-      if (theme === "dynamic") applyOsAccent();
+      if (theme === "dynamic") applyOsAccent().catch(() => clearOsAccent());
     };
     mql.addEventListener("change", handler);
     return () => mql.removeEventListener("change", handler);

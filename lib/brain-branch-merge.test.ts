@@ -252,3 +252,85 @@ describe("branch compare", () => {
     expect(diff.onlyOnTarget).toEqual(["m-added-later"]);
   });
 });
+
+describe("snapshot merge strategies", () => {
+  it("rejects an unknown strategy instead of silently using another merge behavior", () => {
+    const input = fork();
+    expect(() => mergeBranchSnapshots({
+      ...input,
+      strategy: "delete-everything" as "squash",
+    })).toThrow("Unknown local Brain branch merge strategy");
+  });
+
+  it("squash drops target-only nodes and rewires branch additions without bypassing lineage", () => {
+    const { mainNodes, branchNodes, baseline, mainRootId, branchRootId } = fork();
+    mainNodes.push(mainOutcome({ id: "m-later" }));
+    branchNodes.push(mainOutcome({ id: "f-new" }));
+    branchNodes[0] = { ...branchNodes[0], if_true_node_id: "f-new" };
+    let issued = 0;
+
+    const plan = mergeBranchSnapshots({
+      mainNodes,
+      branchNodes,
+      baseline,
+      mainRootId,
+      branchRootId,
+      strategy: "squash",
+      idFactory: () => `new-${++issued}`,
+    });
+
+    expect(plan.conflicts).toEqual([]);
+    expect(plan.nodes.map((node) => node.id).sort()).toEqual(["m-o", "m-q", "new-1"]);
+    expect(plan.nodes.find((node) => node.id === "m-q")?.if_true_node_id).toBe("new-1");
+    expect(plan.rootNodeId).toBe("m-q");
+    expect(plan.summary).toMatchObject({ added: 1, updated: 1, keptFromMain: 1 });
+  });
+
+  it("reports a fresh-id collision instead of overwriting a target node", () => {
+    const { mainNodes, branchNodes, baseline, mainRootId, branchRootId } = fork();
+    branchNodes.push(mainOutcome({ id: "f-new" }));
+
+    const plan = mergeBranchSnapshots({
+      mainNodes,
+      branchNodes,
+      baseline,
+      mainRootId,
+      branchRootId,
+      idFactory: () => "m-o",
+    });
+
+    expect(plan.conflicts.some((conflict) => conflict.kind === "id_collision")).toBe(true);
+    expect(plan.nodes).toEqual([]);
+  });
+
+  it("squash refuses dual edits instead of overwriting either side", () => {
+    const { mainNodes, branchNodes, baseline, mainRootId, branchRootId } = fork();
+    branchNodes[1] = { ...branchNodes[1], result_text: "Branch version" };
+    mainNodes[1] = { ...mainNodes[1], result_text: "Main version" };
+
+    const plan = mergeBranchSnapshots({
+      mainNodes,
+      branchNodes,
+      baseline,
+      mainRootId,
+      branchRootId,
+      strategy: "squash",
+    });
+
+    expect(plan.conflicts.some((conflict) => conflict.kind === "both_changed")).toBe(true);
+    expect(plan.nodes).toEqual([]);
+    expect(plan.rootNodeId).toBeNull();
+  });
+
+  it("rebase uses the same combined three-way content as merge-commits", () => {
+    const { mainNodes, branchNodes, baseline, mainRootId, branchRootId } = fork();
+    branchNodes[0] = { ...branchNodes[0], question_text: "Branch edit" };
+    const input = { mainNodes, branchNodes, baseline, mainRootId, branchRootId };
+
+    const combined = mergeBranchSnapshots(input);
+    const rebased = mergeBranchSnapshots({ ...input, strategy: "rebase" });
+
+    expect(rebased.nodes).toEqual(combined.nodes);
+    expect(rebased.rootNodeId).toBe(combined.rootNodeId);
+  });
+});

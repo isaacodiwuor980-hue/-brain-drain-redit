@@ -8,21 +8,15 @@ const fakeDb = vi.hoisted(() => {
   const stores = new Map<string, Map<string, unknown>>();
   const store = (name: string) => {
     let existing = stores.get(name);
-    if (!existing) {
-      existing = new Map();
-      stores.set(name, existing);
-    }
+    if (!existing) { existing = new Map(); stores.set(name, existing); }
     return existing;
   };
   return { stores, store };
 });
-
 vi.mock("@/lib/db", () => ({
   idb: {
     getAllStrict: vi.fn(async (name: string) => Array.from(fakeDb.store(name).values())),
-    deleteStrict: vi.fn(async (name: string, key: string) => {
-      fakeDb.store(name).delete(key);
-    }),
+    deleteStrict: vi.fn(async (name: string, key: string) => { fakeDb.store(name).delete(key); }),
   },
 }));
 
@@ -36,34 +30,30 @@ import {
 
 const OWNER = "owner-a";
 const OTHER = "owner-b";
-
 function post(id: string, localOwnerId: string | undefined, createdAt = 1_700_000_000_000): Post {
   return {
     id,
     userId: "user-1",
     topicId: "general",
-    content: `content ${id}`,
+    content: "content " + id,
     reactions: {},
     commentCount: 0,
     createdAt,
     localOwnerId,
   } as Post;
 }
-
 let latest: UseMyPostsResult | null = null;
 function Probe({ ownerId }: { ownerId: string }) {
   const value = useMyPosts(ownerId);
   useEffect(() => { latest = value; }, [value]);
   return <div>{value.posts.map((p) => p.id).join(",")}</div>;
 }
-
 beforeEach(() => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   fakeDb.stores.clear();
   resetMyPostsStoreForTests();
   latest = null;
 });
-
 async function mount(ownerId = OWNER) {
   const element = document.createElement("div");
   document.body.append(element);
@@ -72,9 +62,8 @@ async function mount(ownerId = OWNER) {
   await vi.waitFor(() => expect(latest && !latest.isLoading).toBe(true));
   return { element, root };
 }
-
-describe("on-device posts store (F2)", () => {
-  it("lists only the active account's own posts, newest first", async () => {
+describe("on-device posts store", () => {
+  it("lists only the active account's posts, newest first", async () => {
     fakeDb.store("posts").set("old", post("old", OWNER));
     fakeDb.store("posts").set("new", post("new", OWNER, 1_800_000_000_000));
     fakeDb.store("posts").set("theirs", post("theirs", OTHER));
@@ -94,12 +83,9 @@ describe("on-device posts store (F2)", () => {
     fakeDb.store("posts").set("theirs", post("theirs", OTHER));
     const { element, root } = await mount();
     try {
-      await act(async () => {
-        await latest?.remove("mine");
-      });
+      await act(async () => { await latest?.remove("mine"); });
       expect(fakeDb.store("posts").has("mine")).toBe(false);
       expect(latest?.posts.map((p) => p.id)).toEqual([]);
-
       await expect(deleteMyLocalPost(OWNER, "theirs")).rejects.toThrow(/owned by the active account/i);
       expect(fakeDb.store("posts").has("theirs")).toBe(true);
     } finally {
@@ -113,12 +99,11 @@ describe("on-device posts store (F2)", () => {
     await expect(deleteMyLocalPost(OWNER, "ghost")).rejects.toThrow(/owned by the active account/i);
   });
 
-  it("shows nothing for an unowned account and never loads another owner's rows", async () => {
+  it("shows no other owner's rows", async () => {
     fakeDb.store("posts").set("theirs", post("theirs", OTHER));
     const { element, root } = await mount(OWNER);
-    try {
-      expect(latest?.posts).toEqual([]);
-    } finally {
+    try { expect(latest?.posts).toEqual([]); }
+    finally {
       await act(async () => root.unmount());
       element.remove();
     }

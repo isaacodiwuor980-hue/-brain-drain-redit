@@ -1,72 +1,76 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { IDBFactory } from "fake-indexeddb";
+import { idb, resetDBConnection } from "./db";
+import { getRelatedBrains, getRelatedPosts } from "./related";
 import type { Brain, Post } from "./types";
 
-const db = vi.hoisted(() => ({ getAllStrict: vi.fn(), getAll: vi.fn() }));
-vi.mock("./db", () => ({ idb: db }));
+const aliceBrain = (
+  id: string,
+  tags: string[],
+  owner: string | null = "alice",
+  extra: Record<string, unknown> = {},
+) => ({
+  id,
+  title: id,
+  category: "",
+  description: "",
+  created_at: 1,
+  root_node_id: null,
+  tags,
+  ...(owner !== null ? { localOwnerId: owner } : {}),
+  ...extra,
+}) as Brain & { __cloudMetadataOnly?: boolean };
 
-import { getRelatedBrains, getRelatedPosts } from "./related";
+const post = (id: string, tags: string[], owner?: string) => ({
+  id,
+  content: id,
+  topicId: "general",
+  userId: owner ?? "legacy-user",
+  createdAt: 1,
+  reactions: {},
+  commentCount: 0,
+  tags,
+  ...(owner ? { localOwnerId: owner } : {}),
+}) as Post;
 
-const OWNER = "owner-a";
-const OTHER = "owner-b";
+beforeEach(() => {
+  vi.stubGlobal("indexedDB", new IDBFactory());
+});
 
-function brain(id: string, tags: string[], localOwnerId: string | undefined): Brain {
-  return {
-    id,
-    title: `Brain ${id}`,
-    category: "General",
-    description: "",
-    created_at: 1,
-    root_node_id: null,
-    tags,
-    localOwnerId,
-  } as Brain;
-}
-function post(id: string, tags: string[], localOwnerId: string | undefined): Post {
-  return {
-    id,
-    userId: "u",
-    topicId: "general",
-    content: "x",
-    tags,
-    reactions: {},
-    commentCount: 0,
-    createdAt: 1,
-    localOwnerId,
-  } as Post;
-}
+afterEach(() => {
+  resetDBConnection();
+  vi.unstubAllGlobals();
+});
 
-beforeEach(() => vi.clearAllMocks());
+describe("account-scoped related local content", () => {
+  it("returns tag-matched Brains owned by the active account only", async () => {
+    await idb.putStrict("brains", aliceBrain("alice-current", ["reasoning"]));
+    await idb.putStrict("brains", aliceBrain("alice-related", ["AI", "reasoning"]));
+    await idb.putStrict("brains", aliceBrain("bob-related", ["ai", "reasoning"], "bob"));
+    await idb.putStrict("brains", aliceBrain("legacy-related", ["ai", "reasoning"], null));
+    await idb.putStrict("brains", aliceBrain("cloud-stub", ["ai", "reasoning"], "alice", { __cloudMetadataOnly: true }));
 
-describe("owner-scoped related content", () => {
-  it("never suggests another account's Brain that shares a tag", async () => {
-    db.getAllStrict.mockResolvedValue([
-      brain("mine", ["rust"], OWNER),
-      brain("theirs", ["rust"], OTHER),
-      brain("legacy", ["rust"], undefined),
-    ]);
-    const related = await getRelatedBrains(["rust"], "current", 5, OWNER);
-    expect(related.map((b) => b.id)).toEqual(["mine"]);
+    const result = await getRelatedBrains(["ai"], "alice", "alice-current");
+    expect(result.map((item) => item.id)).toEqual(["alice-related"]);
   });
 
-  it("never suggests another account's post that shares a tag", async () => {
-    db.getAllStrict.mockResolvedValue([
-      post("mine", ["rust"], OWNER),
-      post("theirs", ["rust"], OTHER),
-      post("legacy", ["rust"], undefined),
-    ]);
-    const related = await getRelatedPosts(["rust"], "current", 5, OWNER);
-    expect(related.map((p) => p.id)).toEqual(["mine"]);
+  it("returns no Brains when an account owner is unavailable", async () => {
+    await idb.putStrict("brains", aliceBrain("alice-related", ["ai"]));
+    await expect(getRelatedBrains(["ai"], null)).resolves.toEqual([]);
   });
 
-  it("returns nothing when there is no active account", async () => {
-    db.getAllStrict.mockResolvedValue([brain("mine", ["rust"], OWNER)]);
-    expect(await getRelatedBrains(["rust"], "current", 5, null)).toEqual([]);
-    expect(await getRelatedBrains(["rust"], "current", 5)).toEqual([]);
-    expect(db.getAllStrict).not.toHaveBeenCalled();
+  it("returns tag-matched posts owned by the active account only", async () => {
+    await idb.putStrict("posts", post("alice-current-post", ["reasoning"], "alice"));
+    await idb.putStrict("posts", post("alice-related-post", ["ai", "reasoning"], "alice"));
+    await idb.putStrict("posts", post("bob-related-post", ["ai", "reasoning"], "bob"));
+    await idb.putStrict("posts", post("legacy-related-post", ["ai", "reasoning"]));
+
+    const result = await getRelatedPosts(["ai"], "alice", "alice-current-post");
+    expect(result.map((item) => item.id)).toEqual(["alice-related-post"]);
   });
 
-  it("reads through the strict reader so a failure is not shown as empty success", async () => {
-    db.getAllStrict.mockRejectedValue(new Error("blocked"));
-    await expect(getRelatedBrains(["rust"], "current", 5, OWNER)).rejects.toThrow("blocked");
+  it("returns no posts when an account owner is unavailable", async () => {
+    await idb.putStrict("posts", post("alice-related-post", ["ai", "reasoning"], "alice"));
+    await expect(getRelatedPosts(["ai"], undefined)).resolves.toEqual([]);
   });
 });

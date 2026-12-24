@@ -9,14 +9,11 @@
     <meta name="build-version" content="2026-12-17" />
     <title>MindSpool — Social Intelligence Network</title>
     <!--
-      PERMANENT PREVIEW FIX v3 (EXTERNAL SW-KILLER — CSP-compliant).
-      Why: the old inline SW-killer was blocked by the strict CSP
-      (`script-src 'self'` disallows inline scripts), so in strict-CSP
-      browsers it silently did nothing → stale SW served cached JS chunks
-      → version mismatch → blank page. Moving it to an external same-origin
-      file (`/sw-killer.js`) makes it CSP-compliant while keeping the
-      synchronous load (the parser blocks on this <script> before reaching
-      the module script at the bottom of <body>).
+      Legacy worker cleanup. This small same-origin script removes only the
+      old root /sw.js registration. It never purges origin-wide Cache Storage
+      and performs registration cleanup asynchronously, outside app startup.
+      If the legacy worker controls this document, it navigates once after
+      unregistering so the app shell is fetched without the stale controller.
     -->
     <script src="/sw-killer.js"></script>
     <!-- crypto.randomUUID polyfill — loaded SYNCHRONOUSLY in <head>, before

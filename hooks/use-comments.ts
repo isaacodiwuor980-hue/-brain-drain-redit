@@ -6,7 +6,7 @@ import { Comment, Post } from "@/lib/types";
 import { buildCommentTree } from "@/lib/comment-tree";
 export type { CommentWithChildren } from "@/lib/comment-tree";
 import { mergeCommentSources } from "@/lib/comment-source";
-import { countSourceLinks } from "@/lib/hive-mind";
+import { countSourceLinks } from "@/lib/source-links";
 import { votingAvailable } from "@/lib/vote-availability";
 import { env } from "@/lib/env";
 import { getAuthSession } from "@/lib/auth-token";
@@ -210,7 +210,7 @@ export function useComments(postId?: string) {
         parentId: variables.parentId,
         content: variables.content,
         authorName: variables.authorName,
-        authorId: ownerId ?? "me",
+        authorId: ownerId ?? undefined,
         localOwnerId: ownerId ?? undefined,
         reactions: {},
         createdAt: Date.now(),

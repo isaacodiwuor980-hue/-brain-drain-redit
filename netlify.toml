@@ -5,6 +5,9 @@
 [build.environment]
   NODE_VERSION = "22"
   BASE_PATH = "/"
+  # OWASP host-header hardening: canonical/SEO SSR output (sitemap.xml,
+  # llms.txt, /data-quality) uses this origin instead of the request Host.
+  CANONICAL_ORIGIN = "https://mindspool.app"
 
 [functions]
   directory = "netlify/functions"

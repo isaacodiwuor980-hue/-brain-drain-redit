@@ -1,29 +1,34 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const { clearOwnedLocalData } = vi.hoisted(() => ({
-  clearOwnedLocalData: vi.fn(),
-}));
-
-vi.mock("./db", () => ({
-  idb: { clearOwnedLocalData },
-}));
-
+const mocks = vi.hoisted(() => ({ clearOwnedLocalData: vi.fn(), clearAll: vi.fn(), storeNames: vi.fn() }));
+vi.mock("./db", () => ({ idb: mocks }));
 import { refreshLocalData } from "./data-maintenance";
 
-describe("refreshLocalData", () => {
+describe("refreshLocalData (owner scope)", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("clears only data owned by the active account", async () => {
-    const removed = { brains: 2, posts: 1 };
-    clearOwnedLocalData.mockResolvedValue(removed);
-
-    await expect(refreshLocalData("account-123")).resolves.toEqual(removed);
-    expect(clearOwnedLocalData).toHaveBeenCalledTimes(1);
-    expect(clearOwnedLocalData).toHaveBeenCalledWith("account-123");
+  it("clears only the active account's owned records", async () => {
+    mocks.clearOwnedLocalData.mockResolvedValueOnce({ brains: 2, posts: 1 });
+    const removed = await refreshLocalData("owner-a");
+    expect(mocks.clearOwnedLocalData).toHaveBeenCalledWith("owner-a");
+    expect(mocks.clearOwnedLocalData).toHaveBeenCalledTimes(1);
+    expect(removed).toEqual({ brains: 2, posts: 1 });
   });
 
-  it("refuses to run without an account owner", async () => {
-    await expect(refreshLocalData("   ")).rejects.toThrow("An active account owner is required.");
-    expect(clearOwnedLocalData).not.toHaveBeenCalled();
+  it("never performs a device-wide clear", async () => {
+    mocks.clearOwnedLocalData.mockResolvedValueOnce({});
+    await refreshLocalData("owner-a");
+    expect(mocks.clearAll).not.toHaveBeenCalled();
+    expect(mocks.storeNames).not.toHaveBeenCalled();
+  });
+
+  it("refuses to run without an active account", async () => {
+    await expect(refreshLocalData("")).rejects.toThrow(/active account owner is required/i);
+    expect(mocks.clearOwnedLocalData).not.toHaveBeenCalled();
+    expect(mocks.clearAll).not.toHaveBeenCalled();
+  });
+
+  it("propagates a storage failure instead of reporting success", async () => {
+    mocks.clearOwnedLocalData.mockRejectedValueOnce(new Error("blocked"));
+    await expect(refreshLocalData("owner-a")).rejects.toThrow("blocked");
   });
 });

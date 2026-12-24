@@ -38,8 +38,8 @@ import { SHARE_URL_WARN_LENGTH } from "@/lib/share-link";
 import { preparePortableBrainShare } from "@/lib/prepare-brain-share";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/auth/AuthContext";
+import { canLinkLocalBrains, isOwnedLocalBrain } from "@/lib/brain-connections-access";
 import { useBrainRepo } from "@/hooks/use-brain-repo";
-import { isOwnedLocalBrain } from "@/lib/local-search";
 import { BrainChatRuntime } from "./runtime/BrainChatRuntime";
 import { BranchManagerSidebar } from "./BranchManagerSidebar";
 import { NodeEditor } from "./NodeEditor";
@@ -52,8 +52,12 @@ import {
   DropdownMenuLabel,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-
 import { Switch } from "@/components/ui/switch";
+import { WikiPanel, IssuesPanel, DiscussionsPanel } from "./BrainWorkspacePanels";
+import { BrainList, loadBrainLists, createBrainList, toggleBrainInList } from "@/lib/brain-lists";
+import { DropdownMenuCheckboxItem } from "@/components/ui/dropdown-menu";
+import { saveBrainGuarded } from "@/lib/brain-freeze";
+
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -982,6 +986,7 @@ export function BrainDrawer({
   onDelete,
   onExport,
   onUpdated,
+  onFork,
 }: BrainDrawerProps) {
   const [nodes, setNodes] = useState<Node[]>([]);
   const [rootNodeId, setRootNodeId] = useState<string | null>(null);
@@ -1025,7 +1030,43 @@ export function BrainDrawer({
     renameBranch,
     setDefaultBranch,
     createTag,
+    previewBranchMerge,
+    mergeBranch,
   } = useBrainRepo(brain?.id || "", repoOwnerId);
+
+  // --- Settings (restored, real wiring) ---
+  const [nameDraft, setNameDraft] = useState(brain?.title ?? "");
+  const [descDraft, setDescDraft] = useState(brain?.description ?? "");
+  const [settingsBusy, setSettingsBusy] = useState(false);
+  const [unfreezeConfirm, setUnfreezeConfirm] = useState(false);
+  const [brainLists, setBrainLists] = useState<BrainList[]>([]);
+  const [newListName, setNewListName] = useState("");
+  useEffect(() => {
+    if (ownerId) setBrainLists(loadBrainLists(ownerId));
+  }, [ownerId, brain?.id]);
+  const canEditBrain = isOwnedLocalBrain(brain, ownerId);
+  const activeOwnerId = ownerId;
+  useEffect(() => {
+    setNameDraft(brain?.title ?? "");
+    setDescDraft(brain?.description ?? "");
+  }, [brain?.title, brain?.description]);
+  const saveSettings = async (updates: Partial<Brain>) => {
+    if (!brain || !ownerId || !isOwnedLocalBrain(brain, ownerId)) return;
+    setSettingsBusy(true);
+    try {
+      await saveBrainGuarded({ ...brain, ...updates }, nodes, ownerId);
+      onUpdated?.();
+      toast({ title: "Settings saved", description: "Stored in this browser (local state)." });
+    } catch (error) {
+      toast({
+        title: "Settings not saved",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setSettingsBusy(false);
+    }
+  };
 
   const selectedBrainId = brain?.id;
 
@@ -1085,12 +1126,15 @@ export function BrainDrawer({
     return idb.compareLocalBrainBranches(brain.id, branchId, ownerId);
   };
 
-  const handleMergeLocalBranch = async (branchId: string) => {
+  const handleMergeLocalBranch = async (
+    branchId: string,
+    strategy: Parameters<typeof mergeBranch>[1],
+  ) => {
     if (!ownerId) throw new Error("A verified local owner is required.");
-    const result = await idb.mergeLocalBrainBranch<Branch, Node>(brain.id, branchId, ownerId);
+    const result = await mergeBranch(branchId, strategy);
     if (result.status === "merged") {
-      // Main changed underneath the editor; reload it rather than keeping a
-      // snapshot that no longer matches what is stored.
+      // The hook consumed the source branch and updated its metadata. Reload
+      // the editor as well so its in-memory main snapshot cannot go stale.
       setLoadAttempt((attempt) => attempt + 1);
       onUpdated?.();
     }
@@ -1286,10 +1330,58 @@ export function BrainDrawer({
                     <ChevronDown className="w-3.5 h-3.5" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-48">
-                  <DropdownMenuLabel>Brain lists</DropdownMenuLabel>
+                <DropdownMenuContent align="end" className="w-72" data-testid="brain-lists-menu">
+                  <DropdownMenuLabel>
+                    Brain lists
+                    <span className="block text-[10px] font-normal normal-case text-muted-foreground">Saved on this device.</span>
+                  </DropdownMenuLabel>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem disabled>List management is not connected.</DropdownMenuItem>
+                  {brainLists.length === 0 && (
+                    <div className="px-2 py-1.5 text-xs text-muted-foreground">No lists yet — create one below.</div>
+                  )}
+                  {brainLists.map((list) => (
+                    <DropdownMenuCheckboxItem
+                      key={list.id}
+                      checked={list.brainIds.includes(brain.id)}
+                      onCheckedChange={() => {
+                        if (!ownerId) return;
+                        try {
+                          setBrainLists(toggleBrainInList(ownerId, list.id, brain.id));
+                        } catch (error) {
+                          toast({ title: "List not updated", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+                        }
+                      }}
+                    >
+                      <span className="flex-1 truncate">{list.name}</span>
+                      <span className="text-[10px] text-muted-foreground">{list.brainIds.length}</span>
+                    </DropdownMenuCheckboxItem>
+                  ))}
+                  <DropdownMenuSeparator />
+                  <div className="flex items-center gap-1 p-2">
+                    <Input
+                      value={newListName}
+                      placeholder="New list name"
+                      maxLength={80}
+                      className="h-8"
+                      onChange={(e) => setNewListName(e.target.value)}
+                    />
+                    <Button
+                      size="sm"
+                      className="h-8"
+                      disabled={!newListName.trim() || !ownerId}
+                      onClick={() => {
+                        if (!ownerId) return;
+                        try {
+                          setBrainLists(createBrainList(ownerId, newListName));
+                          setNewListName("");
+                        } catch (error) {
+                          toast({ title: "List not created", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+                        }
+                      }}
+                    >
+                      Create
+                    </Button>
+                  </div>
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
@@ -1347,6 +1439,11 @@ export function BrainDrawer({
             )}
           </div>
         )}
+        {brain.releaseImmutability === true && (
+          <div className="mx-6 mt-4 rounded-[10px] border border-[#B55736]/40 bg-[#F5E8E2] px-3 py-2 text-xs text-muted-foreground" data-testid="frozen-banner">
+            This Brain is frozen on this device (Release Immutability): saved content cannot change until an owner unfreezes it in Settings. Local state.
+          </div>
+        )}
         <Tabs defaultValue="overview" className="flex-1 flex flex-col overflow-hidden">
           <TabsList className="w-full rounded-none justify-start px-2 border-b bg-transparent h-12 overflow-x-auto flex-nowrap hide-scrollbar">
             <TabsTrigger
@@ -1380,10 +1477,16 @@ export function BrainDrawer({
             >
               <Users className="w-4 h-4" /> Work with Experts
             </TabsTrigger>
-            <TabsTrigger
-              value="settings"
-              className="data-[state=active]:bg-muted/50 data-[state=active]:shadow-none h-9 gap-2 whitespace-nowrap"
-            >
+            {brain.wikisEnabled !== false && (
+              <TabsTrigger value="wiki" className="data-[state=active]:bg-muted/50 data-[state=active]:shadow-none h-9 whitespace-nowrap">Wikis</TabsTrigger>
+            )}
+            {brain.issuesEnabled !== false && (
+              <TabsTrigger value="issues" className="data-[state=active]:bg-muted/50 data-[state=active]:shadow-none h-9 whitespace-nowrap">Issues</TabsTrigger>
+            )}
+            {brain.discussionsEnabled !== false && (
+              <TabsTrigger value="discussions" className="data-[state=active]:bg-muted/50 data-[state=active]:shadow-none h-9 whitespace-nowrap">Discussions</TabsTrigger>
+            )}
+            <TabsTrigger value="settings" className="data-[state=active]:bg-muted/50 data-[state=active]:shadow-none h-9 gap-2 whitespace-nowrap">
               <Settings className="w-4 h-4" /> Settings
             </TabsTrigger>
           </TabsList>
@@ -1515,6 +1618,16 @@ export function BrainDrawer({
             </div>
 
             <div className="flex flex-col gap-3 py-4 sm:justify-start">
+              {brain.isTemplate === true && onFork && (
+                <Button
+                  variant="outline"
+                  disabled={!dataReady}
+                  onClick={() => { triggerHaptic("success"); void trackEvent("brain_forked", { brainId: brain.id, source: "brain_drawer", via: "template" }); onFork(brain); }}
+                  className="w-full h-11 gap-2"
+                >
+                  <Sparkles className="w-4 h-4" /> Use template — create a new Brain from it
+                </Button>
+              )}
               <Button
                 disabled={!dataReady}
                 onClick={() => {
@@ -1659,7 +1772,7 @@ export function BrainDrawer({
 
           {/* Connections tab — link brains, add source refs, view related by tags */}
           <TabsContent value="connections" className="flex-1 overflow-y-auto m-0 p-6 space-y-6">
-            <ConnectionsTab brain={brain} onUpdated={onUpdated} ownerId={ownerId} />
+            <ConnectionsTab brain={brain} onUpdated={onUpdated} />
           </TabsContent>
 
           <TabsContent value="vc" className="flex-1 overflow-y-auto m-0 p-6 space-y-6">
@@ -1748,13 +1861,8 @@ export function BrainDrawer({
                         {pr.status}
                       </Badge>
                     </div>
-                    <p className="text-xs text-muted-foreground">
-                      {pr.source_branch} → {pr.target_branch}
-                    </p>
-                    <p className="mt-2 text-xs text-muted-foreground">
-                      Local record only. Server-backed diffs, comments and owner review are not
-                      connected yet.
-                    </p>
+                    <p className="text-xs text-muted-foreground">{pr.source_branch} → {pr.target_branch}</p>
+                    <p className="mt-2 text-xs text-muted-foreground">Merged locally after your owner review in the branch manager. Server-backed diffs, comments and shared review remain unavailable.</p>
                   </div>
                 ))}
                 {pullRequests.length === 0 && (
@@ -1781,17 +1889,54 @@ export function BrainDrawer({
             <BrainCollaborationPanel key={brain.id} brainId={brain.id} />
           </TabsContent>
 
+          <TabsContent value="wiki" className="flex-1 overflow-y-auto m-0 p-6 space-y-4">
+            <WikiPanel brain={brain} activeOwnerId={activeOwnerId} />
+          </TabsContent>
+          <TabsContent value="issues" className="flex-1 overflow-y-auto m-0 p-6 space-y-4">
+            <IssuesPanel brain={brain} activeOwnerId={activeOwnerId} />
+          </TabsContent>
+          <TabsContent value="discussions" className="flex-1 overflow-y-auto m-0 p-6 space-y-4">
+            <DiscussionsPanel brain={brain} activeOwnerId={activeOwnerId} />
+          </TabsContent>
           <TabsContent value="settings" className="flex-1 overflow-y-auto m-0 p-6 space-y-8">
             <div className="space-y-6">
               <div className="space-y-4">
                 <h3 className="font-semibold text-lg border-b pb-2">General</h3>
                 <div className="space-y-2">
-                  <Label>Repository Name</Label>
-                  <Input defaultValue={brain.title} />
+                  <Label htmlFor="brain-name-input">Repository Name</Label>
+                  <div className="flex gap-2">
+                    <Input
+                      id="brain-name-input"
+                      value={nameDraft}
+                      disabled={!canEditBrain || settingsBusy}
+                      onChange={(e) => setNameDraft(e.target.value)}
+                    />
+                    <Button
+                      size="sm"
+                      disabled={!canEditBrain || settingsBusy || !nameDraft.trim() || nameDraft.trim() === brain.title}
+                      onClick={() => void saveSettings({ title: nameDraft.trim() })}
+                    >
+                      Save name
+                    </Button>
+                  </div>
                 </div>
                 <div className="space-y-2">
-                  <Label>Description</Label>
-                  <Input defaultValue={brain.description} />
+                  <Label htmlFor="brain-desc-input">Description</Label>
+                  <textarea
+                    id="brain-desc-input"
+                    className="min-h-[80px] w-full rounded-[10px] border border-[#E5DED2] bg-white px-3 py-2 text-sm"
+                    value={descDraft}
+                    disabled={!canEditBrain || settingsBusy}
+                    onChange={(e) => setDescDraft(e.target.value)}
+                  />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!canEditBrain || settingsBusy || descDraft === brain.description}
+                    onClick={() => void saveSettings({ description: descDraft })}
+                  >
+                    Save description
+                  </Button>
                 </div>
                 <div className="space-y-2">
                   <Label>Default Branch</Label>
@@ -1831,97 +1976,118 @@ export function BrainDrawer({
                     merges.
                   </p>
                 </div>
-                <div className="flex items-center justify-between pt-2">
-                  <div className="space-y-0.5">
-                    <Label>Template Brain</Label>
-                    <p className="text-xs text-muted-foreground">
-                      Allows users to generate new Brains using the same directory structure, files,
-                      prompts and configuration.
-                    </p>
-                  </div>
-                  <Switch disabled aria-label="Setting not connected" />
-                </div>
-                <div className="flex items-center justify-between pt-2">
-                  <div className="space-y-0.5">
-                    <Label>Release Immutability</Label>
-                    <p className="text-xs text-muted-foreground">
-                      Prevent releases, assets and tags from being modified after publishing.
-                    </p>
-                  </div>
-                  <Switch defaultChecked disabled aria-label="Setting not connected" />
-                </div>
               </div>
-
-              <div className="space-y-4">
-                <h3 className="font-semibold text-lg border-b pb-2">Features</h3>
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <Label className="font-semibold">Wikis</Label>
-                    <Switch defaultChecked disabled aria-label="Setting not connected" />
-                  </div>
-                  <div className="pl-4 border-l-2 space-y-2">
-                    <Label className="text-sm font-normal flex items-center gap-2">
-                      <input type="checkbox" defaultChecked disabled className="rounded" /> Restrict
-                      editing to collaborators only
-                    </Label>
-                  </div>
-                </div>
-
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <Label className="font-semibold">Issues</Label>
-                    <Switch defaultChecked disabled aria-label="Setting not connected" />
-                  </div>
-                  <div className="pl-4 border-l-2 space-y-2 text-sm text-muted-foreground">
-                    <p>Includes issue permissions, templates, milestones, and labels.</p>
-                  </div>
-                </div>
-
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <Label className="font-semibold">Discussions</Label>
-                    <Switch disabled aria-label="Setting not connected" />
-                  </div>
-                  <Button variant="outline" size="sm" disabled>
-                    Discussions not connected
-                  </Button>
-                </div>
-              </div>
-
-              <div className="space-y-4">
-                <h3 className="font-semibold text-lg border-b pb-2">Pull Requests</h3>
+              <div className="space-y-4 pt-4">
+                <h3 className="font-semibold text-lg border-b pb-2">Repository features</h3>
                 <div className="space-y-3">
-                  <Label className="flex items-start gap-2 font-normal">
-                    <input type="checkbox" defaultChecked disabled className="mt-1" />
-                    <div>
-                      <div className="font-medium">Allow merge commits</div>
-                      <div className="text-xs text-muted-foreground">
-                        Add all commits from the head branch to the base branch with a merge commit.
-                      </div>
-                    </div>
-                  </Label>
-                  <Label className="flex items-start gap-2 font-normal">
-                    <input type="checkbox" defaultChecked disabled className="mt-1" />
-                    <div>
-                      <div className="font-medium">Allow squash merging</div>
-                      <div className="text-xs text-muted-foreground">
-                        Combine all commits from the head branch into a single commit in the base
-                        branch.
-                      </div>
-                    </div>
-                  </Label>
-                  <Label className="flex items-start gap-2 font-normal">
-                    <input type="checkbox" disabled className="mt-1" />
-                    <div>
-                      <div className="font-medium">Allow rebase merging</div>
-                      <div className="text-xs text-muted-foreground">
-                        Add all commits from the head branch onto the base branch individually.
-                      </div>
-                    </div>
-                  </Label>
+                  <label className="flex items-start gap-3 text-sm">
+                    <Switch
+                      checked={brain.isTemplate === true}
+                      disabled={!canEditBrain || settingsBusy}
+                      onCheckedChange={(checked) => void saveSettings({ isTemplate: checked })}
+                    />
+                    <span>
+                      <strong>Template Brain</strong>
+                      <span className="block text-xs text-muted-foreground">
+                        Shows a "Use template" action on this Brain that copies its nodes into a new Brain you own.
+                      </span>
+                    </span>
+                  </label>
+                  <label className="flex items-start gap-3 text-sm">
+                    <Switch
+                      checked={brain.releaseImmutability === true}
+                      disabled={!canEditBrain || settingsBusy || (brain.releaseImmutability === true && !unfreezeConfirm)}
+                      onCheckedChange={(checked) => {
+                        if (checked) {
+                          void saveSettings({ releaseImmutability: true });
+                        } else {
+                          setUnfreezeConfirm(true);
+                        }
+                      }}
+                    />
+                    <span>
+                      <strong>Release Immutability</strong>
+                      <span className="block text-xs text-muted-foreground">
+                        {brain.releaseImmutability === true
+                          ? "Frozen: saved content cannot change on this device. Turn the switch off to unfreeze (explicit owner action — this drops immutability)."
+                          : "Freezes this Brain's saved content on this device. Editable metadata stays editable; content edits are refused until you unfreeze."}
+                      </span>
+                      {brain.releaseImmutability === true && unfreezeConfirm && (
+                        <span className="mt-2 flex items-center gap-2">
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            disabled={settingsBusy}
+                            onClick={() => {
+                              setUnfreezeConfirm(false);
+                              void saveSettings({ releaseImmutability: false });
+                            }}
+                          >
+                            Confirm unfreeze
+                          </Button>
+                          <Button variant="outline" size="sm" disabled={settingsBusy} onClick={() => setUnfreezeConfirm(false)}>
+                            Keep frozen
+                          </Button>
+                        </span>
+                      )}
+                    </span>
+                  </label>
+                  <div className="rounded-[10px] border border-[#E5DED2] p-3 space-y-2">
+                    <p className="text-xs font-medium">Workspace tabs</p>
+                    <p className="text-xs text-muted-foreground">Turn off a tab to hide it from this Brain's Drawer. Data is kept.</p>
+                    {([
+                      { key: "wikisEnabled", label: "Wikis tab" },
+                      { key: "issuesEnabled", label: "Issues tab" },
+                      { key: "discussionsEnabled", label: "Discussions tab" },
+                    ] as const).map((item) => (
+                      <label key={item.key} className="flex items-center gap-2 text-sm">
+                        <Switch
+                          checked={brain[item.key] !== false}
+                          disabled={!canEditBrain || settingsBusy}
+                          onCheckedChange={(checked) => void saveSettings({ [item.key]: checked })}
+                        />
+                        {item.label}
+                      </label>
+                    ))}
+                    {brain.wikisEnabled !== false && (
+                      <label className="flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 rounded border-[#E5DED2]"
+                          checked={brain.wikisRestrictedToOwner !== false}
+                          disabled={!canEditBrain || settingsBusy}
+                          onChange={(e) => void saveSettings({ wikisRestrictedToOwner: e.target.checked })}
+                        />
+                        Restrict wiki edits to the owner
+                      </label>
+                    )}
+                  </div>
+                  <div className="rounded-[10px] border border-[#E5DED2] p-3 space-y-2">
+                    <p className="text-xs font-medium">Pull Requests policy</p>
+                    <p className="text-xs text-muted-foreground">
+                      Controls which merge strategies the branch manager offers. Merges combine full snapshots using branch provenance (no invented commit history):
+                      squash replaces the default branch with the branch's nodes; merge commits keep both sides and record a merged Pull Request;
+                      rebase lands the combined content without a merge record.
+                    </p>
+                    {([
+                      { key: "allowMergeCommits", label: "Create merge commits" },
+                      { key: "allowSquashMerging", label: "Squash and merge" },
+                      { key: "allowRebaseMerging", label: "Rebase and merge" },
+                    ] as const).map((item) => (
+                      <label key={item.key} className="flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 rounded border-[#E5DED2]"
+                          checked={item.key === "allowRebaseMerging" ? brain[item.key] === true : brain[item.key] !== false}
+                          disabled={!canEditBrain || settingsBusy}
+                          onChange={(e) => void saveSettings({ [item.key]: e.target.checked })}
+                        />
+                        {item.label}
+                      </label>
+                    ))}
+                  </div>
                 </div>
               </div>
-
               <div className="space-y-4 pt-4">
                 <h3 className="font-semibold text-lg border-b border-destructive/20 pb-2 text-destructive">
                   Danger Zone
@@ -2055,7 +2221,13 @@ export function BrainDrawer({
         onDeleteBranch={deleteBranch}
         onRenameBranch={handleRenameLocalBranch}
         onCompareBranch={isLocalBrain ? handleCompareLocalBranch : undefined}
-        onMergeBranch={isLocalBrain ? handleMergeLocalBranch : undefined}
+        onPreviewMerge={isLocalBrain ? previewBranchMerge : undefined}
+        onMerge={isLocalBrain ? handleMergeLocalBranch : undefined}
+        mergePolicy={{
+          mergeCommits: brain.allowMergeCommits !== false,
+          squash: brain.allowSquashMerging !== false,
+          rebase: brain.allowRebaseMerging === true,
+        }}
         onCreateTag={createTag}
       />
     </Sheet>
@@ -2063,202 +2235,230 @@ export function BrainDrawer({
 }
 
 /**
- * Connections tab — explicit brain-to-brain links, source references, and
- * tag-based related brain suggestions. All manual (no auto-linking).
+ * Connections tab — explicit brain-to-brain links, source references and
+ * tag-based suggestions. Every local read and write is account-scoped.
  */
-function ConnectionsTab({
-  brain,
-  onUpdated,
-  ownerId,
-}: {
-  brain: Brain;
-  onUpdated?: () => void;
-  ownerId: string | null;
-}) {
+function ConnectionsTab({ brain, onUpdated }: { brain: Brain; onUpdated?: () => void }) {
   const { toast } = useToast();
-  const [linkTarget, setLinkTarget] = useState("");
-  const [sourceUrl, setSourceUrl] = useState("");
-  const [sourceLabel, setSourceLabel] = useState("");
+  const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
+  const activeOwnerRef = useRef(ownerId);
+  useEffect(() => {
+    activeOwnerRef.current = ownerId;
+  }, [ownerId]);
 
-  // Loaded rows are tagged with the key they were read for. Reading the tag back
-  // means a changed account or tag set shows an empty list immediately instead of
-  // the previous account's brains, and no effect has to clear state synchronously.
-  const brainsKey = ownerId ?? "";
-  const tagsKey = `${ownerId ?? ""}|${(brain.tags ?? []).join(",")}`;
-  const [brainsState, setBrainsState] = useState<{ key: string; items: Brain[] }>({
-    key: "",
-    items: [],
-  });
-  const [relatedState, setRelatedState] = useState<{ key: string; items: Brain[] }>({
-    key: "",
-    items: [],
-  });
-  const allBrains = brainsState.key === brainsKey ? brainsState.items : [];
-  const relatedByTags = relatedState.key === tagsKey ? relatedState.items : [];
+  const canEditConnections = isOwnedLocalBrain(brain, ownerId);
+  const scopeKey = ownerId && canEditConnections ? `${ownerId}:${brain.id}` : "";
 
-  const updateBrain = async (update: (current: Brain) => Brain) => {
-    if (!ownerId || !isOwnedLocalBrain(brain, ownerId)) {
-      throw new Error("Only an owned local Brain can be changed.");
-    }
-    return idb.updateOwnedBrain<Brain>(brain.id, ownerId, update);
-  };
-  const reportUpdateError = (error: unknown, fallback: string) => {
-    toast({
-      title: "Brain update blocked",
-      description: error instanceof Error ? error.message : fallback,
-      variant: "destructive",
-    });
-  };
+  const [allBrainsState, setAllBrainsState] = useState<{ scopeKey: string; items: Brain[] }>({ scopeKey: "", items: [] });
+  const [relatedByTagsState, setRelatedByTagsState] = useState<{ scopeKey: string; items: Brain[] }>({ scopeKey: "", items: [] });
+  const [linkTargetState, setLinkTargetState] = useState<{ scopeKey: string; value: string }>({ scopeKey: "", value: "" });
+  const [sourceUrlState, setSourceUrlState] = useState<{ scopeKey: string; value: string }>({ scopeKey: "", value: "" });
+  const [sourceLabelState, setSourceLabelState] = useState<{ scopeKey: string; value: string }>({ scopeKey: "", value: "" });
+
+  // Scope all visible local state by both owner and source Brain. A switch to
+  // another account or Brain hides stale results in the same render, before
+  // any asynchronous effect or storage request completes.
+  const allBrains = canEditConnections && allBrainsState.scopeKey === scopeKey
+    ? allBrainsState.items.filter((item) => isOwnedLocalBrain(item, ownerId) && item.id !== brain.id)
+    : [];
+  const relatedByTags = canEditConnections && relatedByTagsState.scopeKey === scopeKey
+    ? relatedByTagsState.items.filter((item) => isOwnedLocalBrain(item, ownerId))
+    : [];
+  const linkTarget = linkTargetState.scopeKey === scopeKey ? linkTargetState.value : "";
+  const sourceUrl = sourceUrlState.scopeKey === scopeKey ? sourceUrlState.value : "";
+  const sourceLabel = sourceLabelState.scopeKey === scopeKey ? sourceLabelState.value : "";
+  const setLinkTarget = (value: string) => setLinkTargetState({ scopeKey, value });
+  const setSourceUrl = (value: string) => setSourceUrlState({ scopeKey, value });
+  const setSourceLabel = (value: string) => setSourceLabelState({ scopeKey, value });
 
   useEffect(() => {
     let active = true;
-    if (!ownerId)
-      return () => {
-        active = false;
-      };
+    if (!ownerId || !canEditConnections || !scopeKey) return () => { active = false; };
 
-    const key = ownerId;
-    void idb
-      .getAllStrict<Brain & { __cloudMetadataOnly?: boolean }>("brains")
-      .then((all) => {
-        if (!active) return;
-        setBrainsState({
-          key,
-          items: all.filter(
-            (candidate) => candidate.id !== brain.id && isOwnedLocalBrain(candidate, ownerId),
-          ),
-        });
-      })
-      .catch(() => {
-        if (active) setBrainsState({ key, items: [] });
+    void (async () => {
+      const all = await idb.getAllStrict<Brain>("brains");
+      if (!active || activeOwnerRef.current !== ownerId) return;
+
+      setAllBrainsState({
+        scopeKey,
+        items: all.filter((item) => isOwnedLocalBrain(item, ownerId) && item.id !== brain.id),
       });
 
-    const tags = brain.tags ?? [];
-    if (tags.length > 0) {
-      const relatedKey = `${key}|${tags.join(",")}`;
-      import("@/lib/related")
-        .then(({ getRelatedBrains }) => {
-          return getRelatedBrains(tags, brain.id, 5, ownerId);
-        })
-        .then((related) => {
-          if (active) setRelatedState({ key: relatedKey, items: related });
-        })
-        .catch(() => {
-          if (active) setRelatedState({ key: relatedKey, items: [] });
-        });
+      if (!brain.tags?.length) {
+        setRelatedByTagsState({ scopeKey, items: [] });
+        return;
+      }
+      const { getRelatedBrains } = await import("@/lib/related");
+      const related = await getRelatedBrains(brain.tags, ownerId, brain.id);
+      if (active && activeOwnerRef.current === ownerId) {
+        setRelatedByTagsState({ scopeKey, items: related });
+      }
+    })().catch(() => {
+      // Storage failure must not fall back to an unscoped read.
+      if (active && activeOwnerRef.current === ownerId) {
+        setAllBrainsState({ scopeKey, items: [] });
+        setRelatedByTagsState({ scopeKey, items: [] });
+      }
+    });
+
+    return () => { active = false; };
+  }, [brain.id, brain.tags, ownerId, canEditConnections, scopeKey]);
+
+  const getOwnedSourceBrain = async (): Promise<Brain> => {
+    if (!ownerId || activeOwnerRef.current !== ownerId || !isOwnedLocalBrain(brain, ownerId)) {
+      throw new Error("Only the active account owner can edit local Brain connections.");
     }
-    return () => {
-      active = false;
-    };
-  }, [brain.id, brain.tags, ownerId]);
+    const current = await idb.getStrict<Brain>("brains", brain.id);
+    if (!isOwnedLocalBrain(current, ownerId) || activeOwnerRef.current !== ownerId) {
+      throw new Error("Brain ownership changed. Refresh before editing its connections.");
+    }
+    return current;
+  };
+
+  const updateBrain = async (update: (current: Brain) => Brain): Promise<Brain> => {
+    if (!ownerId || activeOwnerRef.current !== ownerId || !isOwnedLocalBrain(brain, ownerId)) {
+      throw new Error("Only the active account owner can edit local Brain connections.");
+    }
+    return idb.updateOwnedBrain<Brain>(brain.id, ownerId, (current) => {
+      if (activeOwnerRef.current !== ownerId) {
+        throw new Error("The account changed before the Brain connections could be updated.");
+      }
+      return update(current);
+    });
+  };
 
   const handleLinkBrain = async () => {
     if (!linkTarget) return;
-    if (!allBrains.some((candidate) => candidate.id === linkTarget)) {
-      reportUpdateError(new Error("Choose a Brain owned by the active account."), "Choose an owned Brain.");
-      return;
-    }
-    const existing = brain.related_brain_ids ?? [];
-    if (existing.includes(linkTarget)) {
-      toast({ title: "Already linked", description: "This brain is already linked." });
-      return;
-    }
     try {
-      await updateBrain((current) => ({
-        ...current,
-        related_brain_ids: [...(current.related_brain_ids ?? []), linkTarget],
-      }));
+      const current = await getOwnedSourceBrain();
+      const target = await idb.getStrict<Brain>("brains", linkTarget);
+      if (!canLinkLocalBrains(current, target, ownerId) || activeOwnerRef.current !== ownerId) {
+        throw new Error("You can link only another Brain owned by the active account.");
+      }
+
+      const existing = current.related_brain_ids ?? [];
+      if (existing.includes(linkTarget)) {
+        toast({ title: "Already linked", description: "This Brain is already linked." });
+        return;
+      }
+
+      await updateBrain((latest) => {
+        if (!canLinkLocalBrains(latest, target, ownerId)) {
+          throw new Error("You can link only another Brain owned by the active account.");
+        }
+        const latestExisting = latest.related_brain_ids ?? [];
+        if (latestExisting.includes(linkTarget)) return latest;
+        return {
+          ...latest,
+          related_brain_ids: [...latestExisting, linkTarget],
+        };
+      });
+      if (activeOwnerRef.current !== ownerId) return;
       setLinkTarget("");
-      toast({ title: "Brain linked", description: "Explicit relationship created." });
+      toast({ title: "Brain linked", description: "The relationship is saved to this account's local Brain." });
       onUpdated?.();
     } catch (error) {
-      reportUpdateError(error, "The Brain could not be linked.");
+      toast({
+        title: "Could not link Brain",
+        description: error instanceof Error ? error.message : "Ownership could not be verified.",
+        variant: "destructive",
+      });
     }
   };
 
   const handleUnlinkBrain = async (id: string) => {
     try {
-      await updateBrain((current) => ({
-        ...current,
-        related_brain_ids: (current.related_brain_ids ?? []).filter((x) => x !== id),
+      const current = await getOwnedSourceBrain();
+      const target = await idb.getStrict<Brain>("brains", id);
+      if (!canLinkLocalBrains(current, target, ownerId) || activeOwnerRef.current !== ownerId) {
+        throw new Error("The linked Brain is not owned by the active account.");
+      }
+      await updateBrain((latest) => ({
+        ...latest,
+        related_brain_ids: (latest.related_brain_ids ?? []).filter((item) => item !== id),
       }));
+      if (activeOwnerRef.current !== ownerId) return;
       toast({ title: "Link removed" });
       onUpdated?.();
     } catch (error) {
-      reportUpdateError(error, "The link could not be removed.");
+      toast({
+        title: "Could not remove link",
+        description: error instanceof Error ? error.message : "Ownership could not be verified.",
+        variant: "destructive",
+      });
     }
   };
 
   const handleAddSource = async () => {
     if (!sourceUrl.trim()) return;
-    const ref = {
-      type: "url" as const,
-      id: sourceUrl.trim(),
-      label: sourceLabel.trim() || undefined,
-    };
     try {
-      await updateBrain((current) => ({
-        ...current,
-        source_refs: [...(current.source_refs ?? []), ref],
+      await getOwnedSourceBrain();
+      const ref = { type: "url" as const, id: sourceUrl.trim(), label: sourceLabel.trim() || undefined };
+      await updateBrain((latest) => ({
+        ...latest,
+        source_refs: [...(latest.source_refs ?? []), ref],
       }));
+      if (activeOwnerRef.current !== ownerId) return;
       setSourceUrl("");
       setSourceLabel("");
-      toast({ title: "Source added", description: "Attribution reference saved." });
+      toast({ title: "Source added", description: "Attribution reference saved to this local Brain." });
       onUpdated?.();
     } catch (error) {
-      reportUpdateError(error, "The source could not be added.");
+      toast({
+        title: "Could not add source",
+        description: error instanceof Error ? error.message : "Brain ownership could not be verified.",
+        variant: "destructive",
+      });
     }
   };
 
   const handleRemoveSource = async (idx: number) => {
     if (!Number.isInteger(idx) || idx < 0) return;
     try {
+      await getOwnedSourceBrain();
       await updateBrain((current) => {
         const refs = [...(current.source_refs ?? [])];
         if (idx >= refs.length) throw new Error("The source reference no longer exists.");
         refs.splice(idx, 1);
         return { ...current, source_refs: refs };
       });
+      if (activeOwnerRef.current !== ownerId) return;
       toast({ title: "Source removed" });
       onUpdated?.();
     } catch (error) {
-      reportUpdateError(error, "The source could not be removed.");
+      toast({
+        title: "Could not remove source",
+        description: error instanceof Error ? error.message : "Brain ownership could not be verified.",
+        variant: "destructive",
+      });
     }
   };
 
-  const linkedBrains = allBrains.filter((b) => brain.related_brain_ids?.includes(b.id));
+  const linkedBrains = allBrains.filter((item) => brain.related_brain_ids?.includes(item.id));
 
   return (
     <div className="space-y-6">
-      {/* Explicit brain links */}
-      <div className="space-y-3">
-        <h3 className="font-semibold text-sm flex items-center gap-2">
-          <Network className="w-4 h-4 text-primary" /> Linked Brains
-        </h3>
-        <p className="text-xs text-muted-foreground">
-          Explicit relationships to other brains. These are deliberate links, not tag-based
-          auto-suggestions.
+      {!canEditConnections && (
+        <p role="note" className="rounded-lg border border-border/50 bg-muted/20 p-3 text-xs text-muted-foreground">
+          Connections are account-local. Save a local copy owned by this account before linking Brains or changing source references.
         </p>
+      )}
+
+      {/* Explicit Brain links */}
+      <div className="space-y-3">
+        <h3 className="font-semibold text-sm flex items-center gap-2"><Network className="w-4 h-4 text-primary" /> Linked Brains</h3>
+        <p className="text-xs text-muted-foreground">Explicit relationships to other Brains owned by this account. These are deliberate links, not tag-based auto-suggestions.</p>
 
         {linkedBrains.length > 0 && (
           <div className="space-y-2">
-            {linkedBrains.map((b) => (
-              <div
-                key={b.id}
-                className="flex items-center justify-between p-2 border border-border/50 rounded-lg bg-card"
-              >
+            {linkedBrains.map((item) => (
+              <div key={item.id} className="flex items-center justify-between p-2 border border-border/50 rounded-lg bg-card">
                 <div className="min-w-0">
-                  <p className="text-sm font-medium truncate">{b.title}</p>
-                  <p className="text-[10px] text-muted-foreground">
-                    {b.brain_type ?? "brain"} · {getLocalBrainStatusLabel(b.repo_status)}
-                  </p>
+                  <p className="text-sm font-medium truncate">{item.title}</p>
+                  <p className="text-[10px] text-muted-foreground">{item.brain_type ?? "brain"} · {getLocalBrainStatusLabel(item.repo_status)}</p>
                 </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-xs text-muted-foreground hover:text-destructive shrink-0"
-                  onClick={() => void handleUnlinkBrain(b.id)}
-                >
+                <Button variant="ghost" size="sm" className="text-xs text-muted-foreground hover:text-destructive shrink-0" onClick={() => void handleUnlinkBrain(item.id)} disabled={!canEditConnections}>
                   Unlink
                 </Button>
               </div>
@@ -2267,21 +2467,15 @@ function ConnectionsTab({
         )}
 
         <div className="flex gap-2">
-          <Select value={linkTarget} onValueChange={setLinkTarget}>
-            <SelectTrigger className="flex-1 h-9 text-sm">
-              <SelectValue placeholder="Select a brain to link…" />
-            </SelectTrigger>
+          <Select value={linkTarget} onValueChange={setLinkTarget} disabled={!canEditConnections || allBrains.length === 0}>
+            <SelectTrigger className="flex-1 h-9 text-sm"><SelectValue placeholder="Select a Brain to link…" /></SelectTrigger>
             <SelectContent>
-              {allBrains.map((b) => (
-                <SelectItem key={b.id} value={b.id}>
-                  {b.title}
-                </SelectItem>
+              {allBrains.map((item) => (
+                <SelectItem key={item.id} value={item.id}>{item.title}</SelectItem>
               ))}
             </SelectContent>
           </Select>
-          <Button size="sm" onClick={() => void handleLinkBrain()} disabled={!linkTarget}>
-            Link
-          </Button>
+          <Button size="sm" onClick={() => void handleLinkBrain()} disabled={!canEditConnections || !linkTarget}>Link</Button>
         </div>
       </div>
 
@@ -2312,12 +2506,7 @@ function ConnectionsTab({
                     {ref.id}
                   </a>
                 </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-xs text-muted-foreground hover:text-destructive shrink-0"
-                  onClick={() => void handleRemoveSource(idx)}
-                >
+                <Button variant="ghost" size="sm" className="text-xs text-muted-foreground hover:text-destructive shrink-0" onClick={() => void handleRemoveSource(idx)} disabled={!canEditConnections}>
                   Remove
                 </Button>
               </div>
@@ -2326,47 +2515,26 @@ function ConnectionsTab({
         )}
 
         <div className="flex flex-col gap-2">
-          <Input
-            placeholder="https://source-url.com"
-            value={sourceUrl}
-            onChange={(e) => setSourceUrl(e.target.value)}
-            className="h-9 text-sm"
-          />
+          <Input placeholder="https://source-url.com" value={sourceUrl} onChange={(e) => setSourceUrl(e.target.value)} className="h-9 text-sm" disabled={!canEditConnections} />
           <div className="flex gap-2">
-            <Input
-              placeholder="Label (optional)"
-              value={sourceLabel}
-              onChange={(e) => setSourceLabel(e.target.value)}
-              className="flex-1 h-9 text-sm"
-            />
-            <Button size="sm" onClick={() => void handleAddSource()} disabled={!sourceUrl.trim()}>
-              Add
-            </Button>
+            <Input placeholder="Label (optional)" value={sourceLabel} onChange={(e) => setSourceLabel(e.target.value)} className="flex-1 h-9 text-sm" disabled={!canEditConnections} />
+            <Button size="sm" onClick={() => void handleAddSource()} disabled={!canEditConnections || !sourceUrl.trim()}>Add</Button>
           </div>
         </div>
       </div>
 
-      {/* Tag-based related suggestions (read-only, dismissible) */}
+      {/* Tag-based related suggestions are account-local and read-only. */}
       {relatedByTags.length > 0 && (
         <div className="space-y-3">
-          <h3 className="font-semibold text-sm flex items-center gap-2">
-            <TagIcon className="w-4 h-4 text-primary" /> Related by Tags
-          </h3>
-          <p className="text-xs text-muted-foreground">
-            Brains sharing tags with this one. Suggestions only — link explicitly above if relevant.
-          </p>
+          <h3 className="font-semibold text-sm flex items-center gap-2"><TagIcon className="w-4 h-4 text-primary" /> Related by Tags</h3>
+          <p className="text-xs text-muted-foreground">Your Brains sharing tags with this one. Suggestions only — link explicitly above if relevant.</p>
           <div className="space-y-2">
-            {relatedByTags.map((b) => (
-              <div key={b.id} className="p-2 border border-border/50 rounded-lg bg-muted/20">
-                <p className="text-sm font-medium">{b.title}</p>
+            {relatedByTags.map((item) => (
+              <div key={item.id} className="p-2 border border-border/50 rounded-lg bg-muted/20">
+                <p className="text-sm font-medium">{item.title}</p>
                 <div className="flex flex-wrap gap-1 mt-1">
-                  {(b.tags ?? []).slice(0, 5).map((t) => (
-                    <span
-                      key={t}
-                      className="text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-primary/10 text-primary"
-                    >
-                      {t}
-                    </span>
+                  {(item.tags ?? []).slice(0, 5).map((tag) => (
+                    <span key={tag} className="text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-primary/10 text-primary">{tag}</span>
                   ))}
                 </div>
               </div>
@@ -2375,10 +2543,10 @@ function ConnectionsTab({
         </div>
       )}
 
-      {relatedByTags.length === 0 && (!brain.tags || brain.tags.length === 0) && (
+      {canEditConnections && relatedByTags.length === 0 && (!brain.tags || brain.tags.length === 0) && (
         <div className="text-center py-8 text-muted-foreground text-sm">
           <TagIcon className="w-8 h-8 mx-auto mb-2 opacity-30" />
-          Add tags to this brain to see tag-based related suggestions.
+          Add tags to this Brain to see tag-based related suggestions.
         </div>
       )}
     </div>

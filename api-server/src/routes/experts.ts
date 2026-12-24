@@ -20,10 +20,10 @@ import { randomUUID } from "node:crypto";
 import { Router, type IRouter } from "express";
 import { z } from "zod";
 import { supabase, SupabaseError } from "../lib/supabase";
+import { escapePostgRESTLikePattern } from "../lib/validators";
 import { requireAuth, optionalAuth } from "../middleware/auth";
 import { requireMappedIdentity } from "../middleware/identity-map";
 import { requireRecentAuthentication } from "../middleware/recent-auth";
-import { escapePostgRESTLikePattern } from "../lib/validators";
 
 const router: IRouter = Router();
 router.use("/experts", (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); });
