@@ -255,11 +255,32 @@ router.get(
     }
 
     try {
-      const post = await supabase.getOne<{ id: string; user_id: string }>("posts", {
-        select: "id,user_id",
+      const post = await supabase.getOne<{ id: string; user_id: string; visibility?: string }>("posts", {
+        select: "id,user_id,visibility",
         filters: { id: `eq.${postId.data}` },
       });
-      if (!post) {
+      if (!post || post.id !== postId.data || typeof post.user_id !== "string") {
+        res.status(404).json({ error: "Post not found" });
+        return;
+      }
+
+      // Establish parent visibility before reading any comments. Public rows
+      // are readable anonymously; private/circle rows require a verified owner.
+      // Circle membership is deliberately not guessed in this route.
+      let viewerId: string | null = null;
+      const subject = req.auth?.uid;
+      if (subject) {
+        try {
+          viewerId = await lookupMappedIdentity(subject);
+        } catch {
+          if (post.visibility !== "public") {
+            res.status(404).json({ error: "Post not found" });
+            return;
+          }
+        }
+      }
+      const isOwner = Boolean(viewerId && viewerId === post.user_id);
+      if (post.visibility !== "public" && !isOwner) {
         res.status(404).json({ error: "Post not found" });
         return;
       }
@@ -300,18 +321,6 @@ router.get(
           })
         : [];
       const profileById = new Map(profiles.map((profile) => [profile.id, profile]));
-
-      let viewerId: string | null = null;
-      const subject = req.auth?.uid;
-      if (subject && rows.length) {
-        try {
-          viewerId = await lookupMappedIdentity(subject);
-        } catch {
-          // Public comment reading remains available if optional identity
-          // resolution is unavailable. Do not guess the caller's ownership.
-          viewerId = null;
-        }
-      }
 
       // Shared voting state is read only through vote-state-v2. Do not mix
       // legacy reaction rows into the shared comment representation.

@@ -16,9 +16,10 @@ import { collectLocalBrainExport } from "@/lib/brain-local-export";
 import { createLocalBrainBranchExport } from "@/lib/brain-local-branch-export";
 import { SampleBrainLibrary } from "@/components/ui/SampleBrainLibrary";
 import { useAuth } from "@/components/auth/AuthContext";
+import { isOwnedLocalBrain } from "@/lib/local-record-policy";
 
 export function Dashboard() {
-  const { brains, isLoading, saveBrainData, deleteBrain, exportData, getBrainData, refresh } = useDatabase();
+  const { localBrains: brains, isLoading, saveBrainData, deleteBrain, exportData, getBrainData, refresh } = useDatabase();
   const { toast } = useToast();
   const { user } = useAuth();
   const ownerId = user?.uid ?? user?.id ?? null;
@@ -43,14 +44,22 @@ export function Dashboard() {
 
   // Onboarding sets this flag when a new user taps "Try a sample brain".
   useEffect(() => {
+    let storedSampleRequest = false;
     try {
-      if (sessionStorage.getItem("brain-drain-open-sample") === "1") {
-        sessionStorage.removeItem("brain-drain-open-sample");
-        // eslint-disable-next-line react-hooks/set-state-in-effect -- legitimate mount-sync of external storage flag → open samples modal; refactoring to derived state would change behavior (one-time deep-link trigger, not a reactive derivation).
-        setIsSamplesOpen(true);
-      }
+      storedSampleRequest = sessionStorage.getItem("brain-drain-open-sample") === "1";
+      if (storedSampleRequest) sessionStorage.removeItem("brain-drain-open-sample");
     } catch {
-      // ignore private-mode storage errors
+      // The URL fallback below still works when storage is blocked.
+    }
+    const urlSampleRequested = new URLSearchParams(window.location.search).get("sample") === "1";
+    if (storedSampleRequest || urlSampleRequested) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time external deep-link trigger, not a reactive derivation.
+      setIsSamplesOpen(true);
+      if (urlSampleRequested) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("sample");
+        window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+      }
     }
     // CreateMenu deep links: /library?create=brain opens the brain wizard,
     // /library?create=interview opens the expert-interview sidebar (phase 3,
@@ -126,8 +135,8 @@ export function Dashboard() {
   // local component state, though, so resolve it against the *current* owner's
   // result before rendering. This prevents a prior account's selection from
   // lingering after a sign-out/sign-in transition.
-  const visibleSelectedBrain = selectedBrain
-    ? brains.find((brain) => brain.id === selectedBrain.id) ?? null
+  const visibleSelectedBrain = selectedBrain && isOwnedLocalBrain(selectedBrain, ownerId)
+    ? brains.find((brain) => brain.id === selectedBrain.id) ?? selectedBrain
     : null;
   const visibleBrainToFork = brainToFork
     ? brains.find((brain) => brain.id === brainToFork.id) ?? null
@@ -143,6 +152,14 @@ export function Dashboard() {
   };
 
   const launchEngine = (brain: Brain, snapshot?: { brainId: string; branchId: string; nodes: Node[]; rootNodeId: string | null }) => {
+    if (!ownerId || brain.localOwnerId !== ownerId) {
+      toast({
+        title: "Local Brain unavailable",
+        description: "Only a Brain owned by the active account can be run from this workspace.",
+        variant: "destructive",
+      });
+      return;
+    }
     setSelectedBrain(brain);
     setEngineSnapshot(snapshot ?? null);
     setIsEngineOpen(true);
@@ -161,24 +178,34 @@ export function Dashboard() {
     setIsForkOpen(true);
   };
 
-  const handleSampleAdded = async (data: BrainData) => {
+  const handleSampleAdded = async (data: BrainData): Promise<BrainData> => {
+    if (!ownerId) throw new Error("Sign in or continue as a guest before adding a sample.");
     await saveBrainData(data);
     toast({
       title: "Sample added",
       description: `"${data.brain.title}" is in your library. You can edit or run it anytime.`,
     });
+    // The sample dialog may immediately run the copy before React Query's
+    // invalidation returns. Return the same owner-bound projection that the
+    // transaction persisted rather than the unowned template object.
+    return { ...data, brain: { ...data.brain, localOwnerId: ownerId } };
   };
 
   const runBrain = (brain: Brain) => launchEngine(brain);
 
   const executeFork = async () => {
-    if (!brainToFork || !visibleBrainToFork || !forkTitle) return;
+    if (!brainToFork || !visibleBrainToFork || !forkTitle || !ownerId) return;
     if (isForking) return; // guard against rapid double-click
     setIsForking(true);
     try {
-      const data = await getBrainData(brainToFork.id);
-      if (!data) return;
+      const data = await getBrainData(visibleBrainToFork.id);
+      if (!data || data.brain.localOwnerId !== ownerId) {
+        throw new Error("Only a Brain owned by the active account can be forked.");
+      }
       const { brain, nodes } = data;
+      if (nodes.some((node) => node.localOwnerId !== ownerId || node.brain_id !== brain.id)) {
+        throw new Error("The source Brain contains nodes outside the active account.");
+      }
 
       const newBrainId = crypto.randomUUID();
       const newBrain = {
@@ -242,7 +269,7 @@ export function Dashboard() {
           />
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="ghost" size="sm" onClick={() => { if (!window.confirm("Export browser brains and nodes? This may include data from more than one account on this device. Cloud data and other local stores are not included; this is not a complete backup.")) return; void exportData().catch(() => toast({ title: "Export failed", description: "Export could not be completed. Check your downloads before retrying.", variant: "destructive" })); }} title="Export local brains" aria-label="Export local brains">
+          <Button variant="ghost" size="sm" onClick={() => { if (!window.confirm("Export the active account's browser brains and nodes? Cloud data, other accounts' records, and other local stores are not included; this is not a complete backup.")) return; void exportData().catch(() => toast({ title: "Export failed", description: "Export could not be completed. Check your downloads before retrying.", variant: "destructive" })); }} title="Export local brains" aria-label="Export local brains">
             <Share className="w-4 h-4" />
           </Button>
           <Button variant="ghost" size="sm" onClick={() => setIsImportOpen(true)} title="Import" aria-label="Import brains">

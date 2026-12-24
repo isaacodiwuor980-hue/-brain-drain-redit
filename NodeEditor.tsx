@@ -13,6 +13,7 @@ import { useSkills } from "@/hooks/use-skills";
 import { useHabits } from "@/hooks/use-habits";
 import { useAuth } from "@/components/auth/AuthContext";
 import { idb } from "@/lib/db";
+import { isOwnedLocalNode, isOwnedLocalSkill } from "@/lib/local-record-policy";
 
 const NEW_Q = "__new_q__";
 const NEW_O = "__new_o__";
@@ -32,8 +33,13 @@ interface NodeEditorProps {
 export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId, brainTitle = "", branchId }: NodeEditorProps) {
   const { toast } = useToast();
   const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
+  const ownerIdRef = useRef(ownerId);
+  useEffect(() => {
+    ownerIdRef.current = ownerId;
+  }, [ownerId]);
   const [activeNodeId, setActiveNodeId] = useState<string | null>(
-    nodes.length > 0 ? nodes[0].id : null
+    () => nodes.find((node) => isOwnedLocalNode(node, ownerId, brainId))?.id ?? null
   );
   // Stores the last deleted node + the exact branches that pointed to it,
   // so undo can restore both the node and its incoming links.
@@ -43,10 +49,21 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
   } | null>(null);
   const [showIssues, setShowIssues] = useState(false);
 
-  const activeNode = nodes.find(n => n.id === activeNodeId);
+  const canEditNode = (node: Node | null | undefined): boolean =>
+    Boolean(ownerId && node && isOwnedLocalNode(node, ownerId, brainId));
+  const editableNodes = nodes.filter((node): node is Node => canEditNode(node));
+  const activeNode = editableNodes.find(n => n.id === activeNodeId);
+  const updateRootNode = (nodeId: string | null) => {
+    if (nodeId && !editableNodes.some((node) => node.id === nodeId)) return;
+    setRootNodeId(nodeId);
+  };
 
   // ── Part 2 Task 3/7: @Skill mention picker state ───────────────────
   const { skills } = useSkills();
+  const activeSkillRef = activeNode?.skillRef && skills.some((skill) =>
+    skill.id === activeNode.skillRef?.skillId && isOwnedLocalSkill(skill, ownerId))
+    ? activeNode.skillRef
+    : null;
   const [skillPickerOpen, setSkillPickerOpen] = useState(false);
   const [skillPickerQuery, setSkillPickerQuery] = useState("");
   const skillPickerRef = useRef<HTMLDivElement>(null);
@@ -69,14 +86,14 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
     const nodeContext = (activeNode.question_text || "").toLowerCase();
     const q = skillPickerQuery.toLowerCase();
     return skills.filter((s) => {
-      if (s.status === "in_review") return false;
+      if (!isOwnedLocalSkill(s, ownerId) || s.status === "in_review") return false;
       const text = `${s.title} ${s.domain} ${s.make ?? ""} ${s.model ?? ""} ${s.steps.map(st => st.action).join(" ")}`.toLowerCase();
       if (q && !text.includes(q)) return false;
       if (!nodeContext) return true;
       const skillWords = text.split(/\s+/);
       return skillWords.some((w) => w.length > 3 && nodeContext.includes(w));
     }).slice(0, 8);
-  }, [skills, skillPickerQuery, activeNode]);
+  }, [skills, skillPickerQuery, activeNode, ownerId]);
 
   useEffect(() => {
     if (!skillPickerOpen) return undefined;
@@ -131,7 +148,7 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
   // the node (read-only summary). The real habit record lives in IDB, attached
   // to a Milestone — never inside the node (so brain edits can't overwrite it).
   const handleInsertHabit = (habit: { id: string; newRoutine: string; anchorHabit: string; timing: "before" | "after"; reward: string; }) => {
-    if (!activeNode) return;
+    if (!activeNode || !ownerId || !isOwnedLocalNode(activeNode, ownerId, brainId)) return;
     const summary = `I always ${habit.newRoutine} ${habit.timing} ${habit.anchorHabit}, then ${habit.reward}`;
     const habitNote: HabitNote = { habitId: habit.id, summary };
     updateNode(activeNode.id, { habitNote, question_text: summary });
@@ -141,12 +158,11 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
 
   // Task 4: create a new habit from the fill-in-the-blank template + attach.
   const [habitTemplate, setHabitTemplate] = useState({ newRoutine: "", anchorHabit: "", timing: "after" as "before" | "after", reward: "" });
-  const handleCreateHabitFromTemplate = () => {
+  const handleCreateHabitFromTemplate = async () => {
     if (!habitTemplate.newRoutine.trim() || !habitTemplate.anchorHabit.trim() || !habitTemplate.reward.trim()) {
       toast({ title: "Fill in all blanks", description: "Complete the habit-loop template.", variant: "destructive" });
       return;
     }
-    const ownerId = user?.uid ?? user?.id;
     if (!ownerId) {
       toast({ title: "Sign in first", description: "A habit must have an account owner before it can be saved.", variant: "destructive" });
       return;
@@ -165,14 +181,26 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
       // eslint-disable-next-line react-hooks/purity -- Date.now() inside an event handler (handleCreateHabitFromTemplate); fires only on user click, never during render.
       createdAt: Date.now(),
     };
-    // Persist the real habit record to IDB (separate from the node).
-    void idb.put("habits", newHabit);
-    handleInsertHabit(newHabit);
-    setHabitTemplate({ newRoutine: "", anchorHabit: "", timing: "after", reward: "" });
+    // Persist the real habit record before attaching its read-only reference.
+    // A failed or blocked write must not produce a false success state.
+    const requestedOwnerId = ownerId;
+    try {
+      await idb.putStrict("habits", {
+        ...newHabit,
+        status: "private",
+        cloudSync: "local",
+      });
+      if (ownerIdRef.current !== requestedOwnerId) return;
+      handleInsertHabit(newHabit);
+      setHabitTemplate({ newRoutine: "", anchorHabit: "", timing: "after", reward: "" });
+    } catch {
+      toast({ title: "Habit not saved", description: "Local storage could not save this habit.", variant: "destructive" });
+    }
   };
 
   const handleInsertSkill = (skill: SkillEntry) => {
-    if (!activeNode) return;
+    if (!activeNode || !ownerId || !isOwnedLocalNode(activeNode, ownerId, brainId) ||
+        !isOwnedLocalSkill(skill, ownerId)) return;
     const skillRef: NodeSkillReference = {
       skillId: skill.id,
       version: skill.version,
@@ -192,10 +220,11 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
   };
 
   const handleUpdateSkill = async () => {
-    if (!activeNode?.skillRef) return;
-    const latest = await idb.get<SkillEntry>("skills", activeNode.skillRef.skillId);
-    if (!latest) {
-      toast({ title: "Skill not found", description: "The source skill may have been deleted.", variant: "destructive" });
+    if (!activeNode?.skillRef || !ownerId || !isOwnedLocalNode(activeNode, ownerId, brainId)) return;
+    const requestedOwnerId = ownerId;
+    const latest = await idb.getStrict<SkillEntry>("skills", activeNode.skillRef.skillId);
+    if (!isOwnedLocalSkill(latest, requestedOwnerId) || ownerIdRef.current !== requestedOwnerId) {
+      toast({ title: "Skill not found", description: "The source skill is unavailable to the active account.", variant: "destructive" });
       return;
     }
     if (latest.version === activeNode.skillRef.version) {
@@ -218,9 +247,9 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
   const issues: BrainIssue[] = useMemo(
     () => validateBrain(
       { id: brainId, title: brainTitle, category: "", description: "", root_node_id: rootNodeId, created_at: 0 } as Brain,
-      nodes,
+      editableNodes,
     ),
-    [brainId, brainTitle, rootNodeId, nodes],
+    [brainId, brainTitle, rootNodeId, editableNodes],
   );
   const errorCount = issues.filter(i => i.level === "error").length;
   const warningCount = issues.filter(i => i.level === "warning").length;
@@ -228,7 +257,7 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
   const makeNewNode = (type: "question" | "outcome"): Node => ({
     id: crypto.randomUUID(),
     brain_id: brainId,
-    ...((user?.uid ?? user?.id) ? { localOwnerId: user?.uid ?? user?.id } : {}),
+    ...(ownerId ? { localOwnerId: ownerId } : {}),
     ...(branchId ? { branch_id: branchId } : {}),
     node_type: type,
     question_text: type === "question" ? "" : undefined,
@@ -239,40 +268,59 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
   });
 
   const addNode = () => {
+    if (!ownerId) {
+      toast({ title: "Sign in first", description: "A node must have an account owner before it can be added.", variant: "destructive" });
+      return;
+    }
     const n = makeNewNode("question");
     setNodes(prev => [...prev, n]);
-    if (!rootNodeId) setRootNodeId(n.id);
+    if (!rootNodeId || !editableNodes.some((node) => node.id === rootNodeId)) {
+      setRootNodeId(n.id);
+    }
     setActiveNodeId(n.id);
   };
 
   const updateNode = (id: string, updates: Partial<Node>) => {
-    setNodes(prev => prev.map(n => n.id === id ? { ...n, ...updates } : n));
+    if (!ownerId) return;
+    setNodes(prev => prev.map(n => {
+      if (!isOwnedLocalNode(n, ownerId, brainId) || n.id !== id) return n;
+      const updated = { ...n, ...updates };
+      // Identity and ownership are invariants, not editable form fields.
+      if (updated.id !== n.id || updated.brain_id !== n.brain_id ||
+          updated.localOwnerId !== ownerId) return n;
+      return updated;
+    }));
   };
 
   const deleteNode = (id: string) => {
-    // Capture the exact incoming branches so undo can restore them.
+    const nodeToDelete = editableNodes.find(n => n.id === id);
+    if (!nodeToDelete) return;
+    // Capture only owned incoming branches so undo cannot relink a foreign row.
     const links: Array<{ fromId: string; branch: "if_true_node_id" | "if_false_node_id" }> = [];
-    for (const n of nodes) {
+    for (const n of editableNodes) {
       if (n.if_true_node_id === id) links.push({ fromId: n.id, branch: "if_true_node_id" });
       if (n.if_false_node_id === id) links.push({ fromId: n.id, branch: "if_false_node_id" });
     }
-    const nodeToDelete = nodes.find(n => n.id === id);
-
     // Compute the next state OUTSIDE the setNodes updater. Calling
     // setRootNodeId / setActiveNodeId from inside another setter's updater
     // is a React anti-pattern that can produce stale-state warnings and
     // out-of-order batching bugs.
     const next = nodes
       .filter(n => n.id !== id)
-      .map(n => ({
+      .map(n => canEditNode(n) ? ({
         ...n,
         if_true_node_id: n.if_true_node_id === id ? null : n.if_true_node_id,
         if_false_node_id: n.if_false_node_id === id ? null : n.if_false_node_id,
-      }));
+      }) : n);
 
     setNodes(next);
-    if (rootNodeId === id) setRootNodeId(next.length > 0 ? next[0].id : null);
-    setActiveNodeId(next.length > 0 ? (next[0]?.id ?? null) : null);
+    const nextEditable = next.filter((node): node is Node => canEditNode(node));
+    const rootIsInvalid = rootNodeId !== null &&
+      !editableNodes.some((node) => node.id === rootNodeId);
+    if (rootNodeId === id || rootIsInvalid) {
+      updateRootNode(nextEditable[0]?.id ?? null);
+    }
+    setActiveNodeId(nextEditable[0]?.id ?? null);
 
     if (nodeToDelete) {
       setLastDeleted({ node: nodeToDelete, links });
@@ -286,13 +334,15 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
   };
 
   const undoDelete = () => {
-    if (!lastDeleted) return;
+    if (!lastDeleted || !ownerId || !canEditNode(lastDeleted.node)) return;
     const { node, links } = lastDeleted;
     setNodes(prev => {
-      // Restore the node and re-link the exact incoming branches.
+      // Never duplicate a row if another tab or an earlier undo restored it.
+      if (prev.some((n) => n.id === node.id)) return prev;
+      // Restore only owned records and re-link owned incoming branches.
       const restored = prev.map(n => {
         const match = links.find(l => l.fromId === n.id);
-        if (!match) return n;
+        if (!match || !isOwnedLocalNode(n, ownerId, brainId)) return n;
         return { ...n, [match.branch]: node.id };
       });
       return [...restored, node];
@@ -300,7 +350,11 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
     // If there was no root at all (the canvas was emptied by the delete),
     // restore this node as the root. Otherwise keep the current root to
     // avoid an unexpected jump.
-    setRootNodeId((currentRoot) => currentRoot ?? node.id);
+    setRootNodeId((currentRoot) =>
+      currentRoot && editableNodes.some((candidate) => candidate.id === currentRoot)
+        ? currentRoot
+        : node.id
+    );
     setActiveNodeId(node.id);
     setLastDeleted(null);
     toast({ title: "Node restored" });
@@ -314,7 +368,7 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
     prop: "if_true_node_id" | "if_false_node_id",
     val: string
   ) => {
-    if (!activeNodeId) return;
+    if (!activeNodeId || !canEditNode(activeNode)) return;
 
     if (val === NONE) {
       updateNode(activeNodeId, { [prop]: null });
@@ -322,17 +376,21 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
     }
 
     if (val === NEW_Q || val === NEW_O) {
+      if (!ownerId) return;
       const newNode = makeNewNode(val === NEW_Q ? "question" : "outcome");
       setNodes(prev => {
         const updated = prev.map(n =>
-          n.id === activeNodeId ? { ...n, [prop]: newNode.id } : n
+          n.id === activeNodeId && ownerId && isOwnedLocalNode(n, ownerId, brainId)
+            ? { ...n, [prop]: newNode.id }
+            : n
         );
-        return [...updated, newNode];
+        return ownerId ? [...updated, newNode] : updated;
       });
       setActiveNodeId(newNode.id);
       return;
     }
 
+    if (val === activeNodeId || !editableNodes.some((node) => node.id === val)) return;
     updateNode(activeNodeId, { [prop]: val });
   };
 
@@ -341,7 +399,7 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
     { value: NONE,  label: "— none —" },
     { value: NEW_Q, label: "+ Link to a New Question" },
     { value: NEW_O, label: "+ Link to a New Outcome" },
-    ...nodes
+    ...editableNodes
       .filter(n => n.id !== excludeId)
       .map(n => ({
         value: n.id,
@@ -372,7 +430,7 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
     reader.onload = (ev) => {
       const data = ev.target?.result as string;
       const newAtt = { type, name: file.name, data, size: file.size };
-      const activeNode = nodes.find(n => n.id === activeNodeId);
+      const activeNode = editableNodes.find(n => n.id === activeNodeId);
       if (activeNode) {
         const updatedAttachments = [...(activeNode.attachments || []), newAtt];
         updateNode(activeNodeId, { attachments: updatedAttachments });
@@ -387,7 +445,7 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
 
   const removeAttachment = (idx: number) => {
     if (!activeNodeId) return;
-    const activeNode = nodes.find(n => n.id === activeNodeId);
+    const activeNode = editableNodes.find(n => n.id === activeNodeId);
     if (activeNode && activeNode.attachments) {
       const updatedAttachments = [...activeNode.attachments];
       updatedAttachments.splice(idx, 1);
@@ -402,7 +460,7 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
       <div className="w-[220px] shrink-0 border-r border-border/50 flex flex-col bg-card/50">
         <div className="p-3 border-b border-border/50 flex justify-between items-center bg-card">
           <span className="text-xs font-mono text-muted-foreground uppercase tracking-wider">
-            Nodes ({nodes.length})
+            Nodes ({editableNodes.length})
           </span>
           <Button
             variant="ghost"
@@ -419,7 +477,7 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
 
         <ScrollArea className="flex-1">
           <div className="p-2 space-y-1">
-            {nodes.map((node, idx) => (
+            {editableNodes.map((node, idx) => (
               <button
                 key={node.id}
                 onClick={() => setActiveNodeId(node.id)}
@@ -445,7 +503,7 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
                 )}
               </button>
             ))}
-            {nodes.length === 0 && (
+            {editableNodes.length === 0 && (
               <p className="text-center p-4 text-xs text-muted-foreground">
                 No nodes yet. Click&nbsp;+ to add one.
               </p>
@@ -537,7 +595,7 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setRootNodeId(activeNode.id)}
+                onClick={() => updateRootNode(activeNode.id)}
                 aria-label={`Set ${activeNode.node_type === "question" ? "question" : "outcome"} as the starting node`}
                 className="h-8 text-xs font-mono"
                 data-testid="button-set-root"
@@ -604,12 +662,12 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
                     </div>
 
                     {/* Part 2 Task 3: "Built with Skill" badge + update action */}
-                    {activeNode.skillRef && (
+                    {activeSkillRef && (
                       <div className="flex items-center justify-between gap-2 p-3 bg-primary/5 border border-primary/20 rounded-lg">
                         <div className="flex items-center gap-2 min-w-0">
                           <Sparkles className="w-4 h-4 text-primary shrink-0" />
                           <div className="min-w-0">
-                            <p className="text-xs font-semibold text-primary">Built with Skill: {activeNode.skillRef.title} ({activeNode.skillRef.version})</p>
+                            <p className="text-xs font-semibold text-primary">Built with Skill: {activeSkillRef.title} ({activeSkillRef.version})</p>
                             <p className="text-[10px] text-muted-foreground">Snapshot copied — brain works standalone.</p>
                           </div>
                         </div>
@@ -687,7 +745,7 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
                               onChange={(e) => setHabitTemplate({ ...habitTemplate, reward: e.target.value })}
                             />
                           </div>
-                          <Button type="button" size="sm" className="w-full" onClick={handleCreateHabitFromTemplate}>
+                          <Button type="button" size="sm" className="w-full" onClick={() => void handleCreateHabitFromTemplate()}>
                             Create habit + attach
                           </Button>
                         </div>

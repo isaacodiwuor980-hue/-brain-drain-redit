@@ -6,6 +6,11 @@
  * grouping rules can be tested without a browser.
  */
 import type { Post, PostType, SavedPost } from "./types";
+import {
+  canReadCachedPost,
+  isExplicitlyPublicCachedPost,
+  isOwnedLocalPost,
+} from "./local-record-policy";
 
 export const SAVED_POST_STORE = "saved_posts";
 
@@ -39,7 +44,12 @@ export function savedTypeLabel(postType: PostType | undefined): string {
 }
 
 /** Builds the durable row for one saved post. */
-export function createSavedPost(ownerId: string, post: Post, savedAt = Date.now()): SavedPost {
+export function createSavedPost(
+  ownerId: string,
+  post: Post,
+  savedAt = Date.now(),
+  source: "owner-local" | "explicit-public" = "owner-local",
+): SavedPost {
   return {
     id: savedPostKey(ownerId, post.id),
     ownerId,
@@ -51,8 +61,65 @@ export function createSavedPost(ownerId: string, post: Post, savedAt = Date.now(
       authorName: post.authorName,
       postType: post.postType ?? post.type,
       createdAt: post.createdAt,
+      source,
     },
   };
+}
+
+function isValidSnapshot(snapshot: SavedPost["snapshot"] | undefined): snapshot is SavedPost["snapshot"] {
+  if (!snapshot || typeof snapshot !== "object") return false;
+  if (typeof snapshot.content !== "string" || typeof snapshot.createdAt !== "number" ||
+      !Number.isFinite(snapshot.createdAt)) return false;
+  if (snapshot.title !== undefined && typeof snapshot.title !== "string") return false;
+  if (snapshot.authorName !== undefined && typeof snapshot.authorName !== "string") return false;
+  if (snapshot.source !== undefined && snapshot.source !== "owner-local" && snapshot.source !== "explicit-public") {
+    return false;
+  }
+  return snapshot.postType === undefined || ["post", "question", "answer", "note"].includes(snapshot.postType);
+}
+
+/** Remove every potentially sensitive field, not just the visible body. */
+export function withholdSavedPost(item: SavedPost): SavedPost {
+  const createdAt = typeof item.snapshot?.createdAt === "number" && Number.isFinite(item.snapshot.createdAt)
+    ? item.snapshot.createdAt
+    : 0;
+  return {
+    ...item,
+    snapshot: { content: "", createdAt },
+  };
+}
+
+/**
+ * Project one owner-scoped saved row without trusting a stale or missing cache.
+ * A newly authorized public snapshot remains usable offline; owner-local and
+ * legacy snapshots require current owned cache evidence.
+ */
+export function projectSavedPost(
+  item: SavedPost,
+  ownerId: string,
+  cached: Post | undefined,
+): SavedPost | null {
+  if (!item || typeof item !== "object" || item.ownerId !== ownerId ||
+      typeof item.id !== "string" || typeof item.postId !== "string" ||
+      typeof item.savedAt !== "number" || !Number.isFinite(item.savedAt)) return null;
+  if (!isValidSnapshot(item.snapshot)) return withholdSavedPost(item);
+
+  const source = item.snapshot.source;
+  if (!cached) {
+    // Public content was explicitly authorized when this row was created. A
+    // missing cache cannot be used to reauthorize private/legacy content.
+    return source === "explicit-public" ? item : withholdSavedPost(item);
+  }
+  if (!canReadCachedPost(cached, ownerId)) return withholdSavedPost(item);
+  if (source === "owner-local") {
+    return isOwnedLocalPost(cached, ownerId) ? item : withholdSavedPost(item);
+  }
+  if (source === "explicit-public") {
+    return isExplicitlyPublicCachedPost(cached) ? item : withholdSavedPost(item);
+  }
+  // Legacy snapshots have no provenance marker. Only an owned local row is
+  // safe to re-expose; foreign public cache rows are not enough.
+  return isOwnedLocalPost(cached, ownerId) ? item : withholdSavedPost(item);
 }
 
 function startOfLocalDay(timestamp: number): number {

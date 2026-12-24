@@ -29,6 +29,7 @@ import { triggerHaptic } from "@/lib/device";
 import { CreateMenu } from "@/components/CreateMenu";
 import { isNavActive } from "@/lib/navigation";
 import { DiscoverRail } from "./DiscoverRail";
+import { AppNavigationContext } from "./navigation-context";
 import { Loader2 } from "lucide-react";
 
 // The mobile bottom-sheet uses framer-motion; lazy-load it so the ~130kB
@@ -147,8 +148,10 @@ export function AppShell({ children }: AppShellProps) {
   };
 
   /** Programmatic navigation for button-driven targets (no anchor to swallow). */
-  const navigate = (href: string) => {
-    if (requestNavigation(href)) setLocation(href);
+  const navigate = (href: string): boolean => {
+    if (!requestNavigation(href)) return false;
+    setLocation(href);
+    return true;
   };
 
   /**
@@ -219,6 +222,7 @@ export function AppShell({ children }: AppShellProps) {
   ];
 
   return (
+    <AppNavigationContext.Provider value={navigate}>
     <div className="min-h-screen bg-background text-foreground relative">
       <a
         href="#main-content"
@@ -293,7 +297,7 @@ export function AppShell({ children }: AppShellProps) {
               Collapsed sidebar shows the compact icon; expanded shows the
               full-width labelled button. */}
           <div className={cn("px-3 pt-1", isSidebarCollapsed && "flex justify-center")}>
-            <CreateMenu variant={isSidebarCollapsed ? "compact" : "sidebar"} />
+            <CreateMenu variant={isSidebarCollapsed ? "compact" : "sidebar"} onNavigate={navigate} />
           </div>
 
           {/* Primary & Secondary Nav - Compact, Short & Intact */}
@@ -394,7 +398,7 @@ export function AppShell({ children }: AppShellProps) {
             <span className="text-base tracking-tight">MindSpool</span>
           </Link>
           <div className="flex items-center gap-1">
-            <CreateMenu variant="compact" placement="bottom" />
+            <CreateMenu variant="compact" placement="bottom" onNavigate={navigate} />
           </div>
         </div>
 
@@ -465,7 +469,7 @@ export function AppShell({ children }: AppShellProps) {
           </div>
         </button>
         <div className="flex shrink-0 items-center justify-center pl-1">
-          <CreateMenu variant="compact" />
+          <CreateMenu variant="compact" onNavigate={navigate} />
         </div>
       </nav>
 
@@ -505,5 +509,6 @@ export function AppShell({ children }: AppShellProps) {
       )}
       </div>
     </div>
+    </AppNavigationContext.Provider>
   );
 }

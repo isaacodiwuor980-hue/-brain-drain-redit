@@ -2,6 +2,40 @@
 
 ## [Unreleased]
 
+### Settings → Advanced has a Diagnostics panel that reports only what it can prove — 2026-12-17
+
+- **New `Diagnostics` card** (`ui/diagnostics-card.tsx`, `lib/diagnostics.ts`, `lib/device-diagnostics.ts`) inside Settings → Advanced: the build tag the page was actually served with (`<meta name="build-version">`), storage use where the browser exposes `navigator.storage.estimate()`, and per-store counts of this account's local Brains, posts, brain nodes and practice scenarios.
+- **Limits are part of the report.** A browser without a storage estimate says so; a blocked IndexedDB says the counts could not be read; a signed-out visitor is told to sign in before counts can be attributed. No value is defaulted to zero, and "Copy report" produces the same plain text, including the limitations.
+- **Nothing is uploaded**, and there are no switches: the panel reports state instead of offering fake developer toggles.
+
+### Local Brain branches can be reviewed and merged, with conflicts that stop the write — 2026-12-17
+
+- **The branch manager's disabled “Compare” and “Merge (owner review required)” items are now a real review-and-merge flow.** A device-local branch can be compared with main and merged into it, and the dialog states plainly that this is local only: nothing is uploaded and nobody else's copy changes.
+- **The merge is a three-way merge, not a last-writer guess.** Forks now record `baseline_node_fingerprints`; a node the branch edited takes the branch's version, a node only main changed stays as it is, and a node **both** sides changed is a conflict. So are an id collision, an answer edge pointing at a node that is not in the result, and a starting question that does not survive. Any conflict means the merge writes nothing, and the dialog lists each one.
+- **Fork lineage is normalised before comparing.** A fork rewires every answer to the copied node's id, so a raw comparison would call every forked question "changed". Fingerprints map edges back through `forked_from_node_id`, which is what makes "untouched" detectable at all.
+- **Older forks are handled honestly:** a branch with no recorded baseline cannot prove which side edited a node, so its differences are reported for review instead of being overwritten.
+- **Storage stays consistent:** the merge runs read → merge → write in one IndexedDB transaction, and nodes the branch added are copied onto main under fresh ids so one node id never belongs to two branches. Deletions are not merged, and the UI says why: a node missing from a branch is indistinguishable from one main gained after the fork.
+
+### Practice scenarios survive the day boundary, and can be edited or deleted — 2026-12-17
+
+- **Bug: a scenario you wrote disappeared at the next UTC midnight.** Every stored challenge was filtered by `dateString === today`, so a written scenario was invisible the next day (and its own presence was the only thing suppressing the daily set). Written scenarios are now kept until you delete them, while daily seeds still rotate; rows saved before the `origin` field existed are recognised by their description. `selectVisibleChallenges` in `lib/practice-scenario.ts` is the single place that decides, and the hook test pins both directions.
+- **Scenarios can be reopened for editing.** `toPracticeDraft` rebuilds an editable draft from a saved scenario (preserving which answer is correct and each explanation), the editor opens prefilled from the card's **Edit** button, and saving rewrites the same row — same id, same creation time, same day — instead of creating a lookalike. A scenario the editor cannot represent (three answers, no recorded correct answer, more than ten questions) is refused with the reason instead of being silently reshaped.
+- **Scenarios can be deleted** from the device, behind a confirmation, with the ownership check re-run before the delete so a stale id cannot remove another account's row.
+- **The two standing lint warnings are gone**, and they were real: `BrainDrawer`'s connections tab and Circle moderation both set state synchronously inside an effect. The connections tab now tags loaded rows with the owner/tag key they were read for, so switching account shows an empty list rather than briefly the previous account's brains; the moderation panel clears after the commit. `npm run lint` now reports zero problems (previously 0 errors, 2 warnings, and both were cascading-render warnings).
+- **A formatter-sensitive guard was made whitespace-tolerant** (`hooks/points-ui-pause.test.ts`) instead of editing the prose back into a shape prettier had already re-wrapped.
+
+### The rest of the gated list: written, tested, still off — 2026-12-17
+
+Five more blocked items now exist as real server code and proposals, each proven on a disposable
+database and each inert until its flag or gate is opened. No gate was flipped and no DDL was applied.
+
+- **XP and leaderboards are server-authoritative, and off.** Proposal `0033_xp_ledger_and_leaderboard_v1.sql` (append-only ledger, amounts owned by the server, unique `(owner_id, idempotency_key)`, ranking computed by `leaderboard_v1` with a deterministic tie-break) and `POST /api/xp/events` + `GET /api/xp/leaderboard` behind the `xp_ledger_v1` / `xp_leaderboard_v1` flags. A client that sends an `amount` gets a 400 — the schema is `.strict()`. 18 tests.
+- **Phone verification exists, with an honest wall where the provider should be.** Proposal `0034_phone_verification_v1.sql` stores only HMAC digests; codes are single-use, expire in ten minutes and lock after five wrong guesses. `api-server/src/lib/sms.ts` has no fallback transport, so with no provider configured the request endpoint answers `503 SMS_PROVIDER_NOT_CONFIGURED` and creates nothing. 21 tests, and no test ever sees the code in a response body.
+- **Per-field profile audience is enforced by the server.** Proposal `0035_profile_field_visibility_v1.sql` plus `GET /api/profiles/:id/fields` and `PATCH /api/profiles/me/fields/:field`: `only_me` fields are absent for other readers (not blanked), the viewer is always the verified uid, and only `public`/`only_me` are offered because there is still no friends graph to promise anything else. 16 tests.
+- **Circle notifications have a durable outbox and a worker that refuses to lie.** Proposal `0036_circle_notification_outbox_v1.sql` (dedupe key per owner, `FOR UPDATE SKIP LOCKED` claims, exponential backoff, five-attempt ceiling with the last error kept), `src/lib/circle-notification-worker.ts` and `GET /api/notifications/circle`. With no email provider the worker claims nothing and the list reports `delivery: "unavailable"` with the reason. 19 tests.
+- **Shared Circles (join, roles, charter, settings) now have storage and rules behind the frozen gate.** Proposal `0037_shared_circle_membership_v1.sql`: one owner per Circle, joining is a request a moderator decides, repeated requests are idempotent, removed members cannot walk back in, only the owner changes roles, and only owners/moderators edit the charter or settings. 8 tests on a disposable database.
+- Still proposals only, for reasons that are not effort: **live rooms** need a realtime service and recording consent, and **brain-branch merge** needs a decision on merge semantics first. `docs/BLOCKED_WORK_PROPOSALS.md` says so in the same words.
+
 ### Gated work taken as far as the rules allow — 2026-12-17
 
 - **Owner content removal is implemented server-side, and stays off.** `POST /api/posts/:id/remove` plus proposal `0029_owner_post_removal_v1.sql`: an author can remove their own post, ownership failures are a flat 403 (no ownership probing), repeats are idempotent per request id, an already-removed post is a 409, and every removal writes its own audit row. It sits behind the frozen release gate, so the surface still answers `FEATURE_DISABLED`. 17 tests.

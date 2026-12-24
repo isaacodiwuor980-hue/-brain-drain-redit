@@ -12,17 +12,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mock = vi.hoisted(() => ({
   createChallenge: vi.fn(async () => undefined),
+  updateChallenge: vi.fn(async () => undefined),
+  deleteChallenge: vi.fn(async () => "scenario-1"),
   toast: vi.fn(),
+  challenges: [] as Record<string, unknown>[],
 }));
 
 vi.mock("@/hooks/use-daily-challenges", () => ({
   useDailyChallenges: () => ({
-    challenges: [],
+    challenges: mock.challenges,
     attempts: [],
     isLoading: false,
     submitAttempt: vi.fn(),
     isSubmitting: false,
     createChallenge: mock.createChallenge,
+    updateChallenge: mock.updateChallenge,
+    deleteChallenge: mock.deleteChallenge,
   }),
 }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: mock.toast }) }));
@@ -70,6 +75,7 @@ async function click(text: string, tag = "button") {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mock.challenges = [];
 });
 
 afterEach(async () => {
@@ -147,6 +153,146 @@ describe("practice scenario editor", () => {
     expect(mock.toast).toHaveBeenCalledWith(
       expect.objectContaining({ title: "Scenario needs a fix", variant: "destructive" }),
     );
+  });
+
+  it("reopens a saved scenario for editing and saves back to the same scenario", async () => {
+    mock.challenges = [
+      {
+        id: "scenario-1",
+        localOwnerId: "alice",
+        origin: "user",
+        dateString: "2026-01-05",
+        title: "Sepsis triage",
+        description: "User-created practice scenario",
+        category: "Practice",
+        difficulty: "beginner",
+        type: "diagnostic_tree",
+        rewardXp: 0,
+        createdAt: 1,
+        scenarios: [
+          {
+            id: "s1",
+            prompt: "Which reading is the blocker?",
+            options: [
+              { id: "a", label: "Platelets below 50", explanation: "Threshold", isCorrect: true },
+              { id: "b", label: "Normal CRP", explanation: "", isCorrect: false },
+            ],
+          },
+        ],
+      },
+    ];
+    await render();
+
+    await click("Edit", "button[aria-label]");
+
+    // The form opens prefilled from the saved scenario.
+    expect(byLabel("Scenario title")?.value).toBe("Sepsis triage");
+    expect(byLabel("Question 1")?.value).toBe("Which reading is the blocker?");
+    expect(byLabel("Answer A for question 1")?.value).toBe("Platelets below 50");
+
+    await type("Scenario title", "Sepsis triage, revised");
+    await click("Save changes");
+
+    expect(mock.createChallenge).not.toHaveBeenCalled();
+    expect(mock.updateChallenge).toHaveBeenCalledTimes(1);
+    const [id, challenge] = mock.updateChallenge.mock.calls[0] as [
+      string,
+      { title: string; id: string },
+    ];
+    expect(id).toBe("scenario-1");
+    expect(challenge.title).toBe("Sepsis triage, revised");
+    expect(challenge.id).toBe("scenario-1");
+    expect(mock.toast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Scenario updated on this device" }),
+    );
+  });
+
+  it("refuses to open a scenario the editor cannot represent, with an honest reason", async () => {
+    mock.challenges = [
+      {
+        id: "scenario-wide",
+        localOwnerId: "alice",
+        origin: "user",
+        dateString: "2026-01-05",
+        title: "Four-way triage",
+        description: "User-created practice scenario",
+        category: "Practice",
+        difficulty: "beginner",
+        type: "diagnostic_tree",
+        rewardXp: 0,
+        createdAt: 1,
+        scenarios: [
+          {
+            id: "s1",
+            prompt: "Pick one",
+            options: [
+              { id: "a", label: "One", explanation: "", isCorrect: true },
+              { id: "b", label: "Two", explanation: "", isCorrect: false },
+              { id: "c", label: "Three", explanation: "", isCorrect: false },
+            ],
+          },
+        ],
+      },
+    ];
+    await render();
+
+    await click("Edit", "button[aria-label]");
+
+    expect(byLabel("Scenario title")).toBeNull();
+    expect(mock.toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "This scenario can't be edited here",
+        variant: "destructive",
+      }),
+    );
+  });
+
+  it("deletes a saved scenario only after an explicit confirmation", async () => {
+    mock.challenges = [
+      {
+        id: "scenario-1",
+        localOwnerId: "alice",
+        origin: "user",
+        dateString: "2026-01-05",
+        title: "Sepsis triage",
+        description: "User-created practice scenario",
+        category: "Practice",
+        difficulty: "beginner",
+        type: "diagnostic_tree",
+        rewardXp: 0,
+        createdAt: 1,
+        scenarios: [
+          {
+            id: "s1",
+            prompt: "Which reading is the blocker?",
+            options: [
+              { id: "a", label: "Platelets below 50", explanation: "", isCorrect: true },
+              { id: "b", label: "Normal CRP", explanation: "", isCorrect: false },
+            ],
+          },
+        ],
+      },
+    ];
+    await render();
+
+    // happy-dom has no window.confirm, so the confirmation is supplied here.
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal("confirm", confirm);
+
+    await click("Delete", "button[aria-label]");
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(mock.deleteChallenge).not.toHaveBeenCalled();
+
+    confirm.mockReturnValue(true);
+    await click("Delete", "button[aria-label]");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(mock.deleteChallenge).toHaveBeenCalledWith("scenario-1");
+    expect(mock.toast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Scenario deleted from this device" }),
+    );
+    vi.unstubAllGlobals();
   });
 
   it("cannot remove the only question", async () => {

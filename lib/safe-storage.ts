@@ -43,6 +43,20 @@ export const safeStorage = {
     }
   },
 
+  /** Strict read for operations that must not claim success without storage. */
+  getItemStrict(key: string): string | null {
+    const store = ls();
+    if (!store) throw new Error("Local storage is unavailable.");
+    return store.getItem(key);
+  },
+
+  /** Strict write that reports blocked storage or quota failure to the caller. */
+  setItemStrict(key: string, value: string): void {
+    const store = ls();
+    if (!store) throw new Error("Local storage is unavailable.");
+    store.setItem(key, value);
+  },
+
   /** localStorage.setItem that is a silent no-op instead of throwing. */
   setItem(key: string, value: string): void {
     const store = ls();

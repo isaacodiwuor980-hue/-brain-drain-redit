@@ -28,8 +28,10 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { idb } from "@/lib/db";
 import { env } from "@/lib/env";
 import { useToast } from "@/hooks/use-toast";
-import { useAuth } from "@/auth/AuthContext";
-import type { SkillEntry, SkillStep, Brain, Node } from "@/lib/types";
+import { useAuth } from "@/components/auth/AuthContext";
+import { loadLocalBrainData } from "@/lib/local-brain-access";
+import { isOwnedLocalSkill } from "@/lib/local-record-policy";
+import type { Brain, Node, SkillEntry, SkillStep } from "@/lib/types";
 
 const STORE = "skills";
 
@@ -57,7 +59,7 @@ function extractStepsFromBrain(brain: Brain | undefined, nodes: Node[]): SkillSt
     .filter((n) => n.node_type === "outcome" && (n.result_text || n.next_steps))
     .map((n, idx) => ({
       order: idx + 1,
-      action: n.result_text || n.next_steps || "",
+      action: (n.result_text || n.next_steps || "").trim(),
       tool: undefined,
       why: n.question_text || brain.title,
       errorIfSkipped: undefined,
@@ -67,6 +69,73 @@ function extractStepsFromBrain(brain: Brain | undefined, nodes: Node[]): SkillSt
         ? n.question_text.split(/\s+/).filter((w) => w.length > 4).slice(0, 5)
         : [],
     }));
+}
+
+/** Reviewed drafts retain provenance without making it part of the stored Skill. */
+export interface ReviewedSkillStep extends SkillStep {
+  sourceNodeId?: string;
+  isUserAdded?: boolean;
+}
+
+function optionalStepString(value: unknown, field: string): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || value.length > 10_000) {
+    throw new Error(`Invalid Skill step ${field}.`);
+  }
+  return value;
+}
+
+/** Accept edits only with owned source provenance or an explicit new-step marker. */
+function normalizeReviewedSteps(
+  input: ReviewedSkillStep[],
+  brain: Brain,
+  nodes: Node[],
+): SkillStep[] {
+  if (!Array.isArray(input) || input.length === 0 || input.length > 100) {
+    throw new Error("A Skill needs between 1 and 100 reviewed steps.");
+  }
+  const extracted = extractStepsFromBrain(brain, nodes);
+  const ownedOutcomeIds = new Set(
+    nodes.filter((node) => node.node_type === "outcome").map((node) => node.id),
+  );
+  return input.map((candidate, index) => {
+    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate) ||
+        typeof candidate.action !== "string" || candidate.action.length > 10_000 ||
+        typeof candidate.why !== "string" || candidate.why.length > 10_000) {
+      throw new Error("A reviewed Skill step is malformed.");
+    }
+    const sourceNodeId = candidate.sourceNodeId;
+    const isUserAdded = candidate.isUserAdded === true;
+    if (sourceNodeId !== undefined) {
+      if (typeof sourceNodeId !== "string" || !ownedOutcomeIds.has(sourceNodeId) || isUserAdded) {
+        throw new Error("A reviewed Skill step references a node outside the active account.");
+      }
+    } else if (!isUserAdded) {
+      // Backwards-compatible callers may pass an unedited extraction. Never
+      // accept an unmarked edited/foreign step as if it were user-authored.
+      const canonical = extracted.find((step) =>
+        step.action === candidate.action && step.why === candidate.why);
+      if (!canonical) throw new Error("Reviewed Skill steps need owned source provenance.");
+      return { ...canonical, order: index + 1 };
+    }
+    const keywords = candidate.keywords;
+    if (keywords !== undefined && (!Array.isArray(keywords) ||
+        keywords.length > 50 || keywords.some((word) => typeof word !== "string" || word.length > 200))) {
+      throw new Error("A reviewed Skill step has invalid keywords.");
+    }
+    const action = candidate.action.trim();
+    if (!action) throw new Error("Every Skill step needs an action.");
+    return {
+      order: index + 1,
+      action,
+      tool: optionalStepString(candidate.tool, "tool"),
+      why: candidate.why.trim(),
+      errorIfSkipped: optionalStepString(candidate.errorIfSkipped, "errorIfSkipped"),
+      yesOutcome: optionalStepString(candidate.yesOutcome, "yesOutcome"),
+      noOutcome: optionalStepString(candidate.noOutcome, "noOutcome"),
+      keywords: keywords ? [...keywords] : [],
+    };
+  });
 }
 
 /** No trusted moderator, identity bridge or publication receipt is verified. */
@@ -98,21 +167,16 @@ export function useSkills() {
   const queryKey = ["skills", ownerId ?? "signed-out"];
   const { toast } = useToast();
 
-  /** Local skills (own + cached). */
-  const { data: skills = [], isLoading } = useQuery<SkillEntry[]>({
+  /** Only Skills explicitly owned by the active account are available. */
+  const { data: skills = [], isLoading, error } = useQuery<SkillEntry[]>({
     queryKey,
     enabled: Boolean(ownerId),
     staleTime: 30_000,
     queryFn: async () => {
       if (!ownerId) return [];
-      try {
-        // Private skills live in one browser-wide store. Never expose another
-        // account's records or legacy rows whose owner cannot be proven.
-        const records = await idb.getAll<SkillEntry>(STORE);
-        return records.filter((skill) => skill.localOwnerId === ownerId);
-      } catch {
-        return [];
-      }
+      const stored = await idb.getAllStrict<SkillEntry>(STORE);
+      if (ownerIdRef.current !== ownerId) return [];
+      return stored.filter((skill) => isOwnedLocalSkill(skill, ownerId));
     },
   });
 
@@ -126,16 +190,18 @@ export function useSkills() {
     mutationFn: async (input: {
       brainId: string;
       skillMetadata: Partial<Pick<SkillEntry, "domain" | "make" | "model" | "year" | "part" | "title" | "authorName" | "authorYearsExperience">>;
+      /** Optional reviewed steps; the modal uses this instead of a raw IDB rewrite. */
+      steps?: ReviewedSkillStep[];
     }): Promise<SkillEntry> => {
-      if (!ownerId) throw new Error("Sign in or continue as a guest before creating a skill.");
-      const brain = await idb.get<Brain>("brains", input.brainId);
-      if (!brain || brain.localOwnerId !== ownerId ||
-          (brain as Brain & { __cloudMetadataOnly?: boolean }).__cloudMetadataOnly === true) {
-        throw new Error("Only a Brain owned by the active account can be used to create a private skill.");
+      const activeOwnerId = ownerId;
+      if (!activeOwnerId) throw new Error("Sign in or continue as a guest before creating a skill.");
+      const data = await loadLocalBrainData(input.brainId, activeOwnerId);
+      if (!data || data.brain.localOwnerId !== activeOwnerId || ownerIdRef.current !== activeOwnerId) {
+        throw new Error("This brain is not available to the active account.");
       }
-      const nodes = await idb.getAllByIndex<Node>("nodes", "brain_id", input.brainId);
-      const ownedNodes = nodes.filter((node) => node.localOwnerId === undefined || node.localOwnerId === ownerId);
-      const steps = extractStepsFromBrain(brain, ownedNodes);
+      const steps = input.steps
+        ? normalizeReviewedSteps(input.steps, data.brain, data.nodes)
+        : extractStepsFromBrain(data.brain, data.nodes);
 
       if (steps.length === 0) {
         throw new Error("This brain has no outcome nodes — add some decision outcomes before extracting a skill.");
@@ -143,28 +209,26 @@ export function useSkills() {
 
       const now = Date.now();
       const skill: SkillEntry = {
-        // Deterministic: same brain + version → same row. Re-publishing
-        // updates the existing skill instead of duplicating it.
-        id: buildSkillId(input.brainId),
-        domain: input.skillMetadata.domain || brain?.category || "general",
+        // Include the owner in the local key so equal Brain IDs cannot
+        // overwrite another account's Skill. sourceBrainId stays unchanged.
+        id: `${encodeURIComponent(activeOwnerId)}:${buildSkillId(input.brainId)}`,
+        localOwnerId: activeOwnerId,
+        domain: input.skillMetadata.domain || data.brain.category || "general",
         make: input.skillMetadata.make,
         model: input.skillMetadata.model,
         year: input.skillMetadata.year,
         part: input.skillMetadata.part,
         version: "v1",
-        title: input.skillMetadata.title || brain?.title || "Untitled skill",
+        title: input.skillMetadata.title || data.brain.title || "Untitled skill",
         authorName: input.skillMetadata.authorName || "Me",
         authorYearsExperience: input.skillMetadata.authorYearsExperience,
         steps,
         sourceBrainId: input.brainId,
         status: "private",
-        localOwnerId: ownerId,
         createdAt: now,
       };
-      if (ownerIdRef.current !== ownerId) {
-        throw new Error("Your account changed before the skill could be saved.");
-      }
-      await idb.put(STORE, skill);
+      if (ownerIdRef.current !== activeOwnerId) throw new Error("The account changed before the skill could be saved.");
+      await idb.putStrict(STORE, skill);
       return skill;
     },
     onSuccess: (skill) => {
@@ -189,17 +253,18 @@ export function useSkills() {
    */
   const submitForReview = useMutation({
     mutationFn: async (skillId: string): Promise<SkillEntry> => {
-      if (!ownerId) throw new Error("Sign in or continue as a guest before submitting a skill.");
-      const existing = await idb.get<SkillEntry>(STORE, skillId);
-      if (!existing || existing.localOwnerId !== ownerId) throw new Error("Skill not found");
+      const activeOwnerId = ownerId;
+      if (!activeOwnerId) throw new Error("Sign in before changing a skill.");
+      const existing = await idb.getStrict<SkillEntry>(STORE, skillId);
+      if (!isOwnedLocalSkill(existing, activeOwnerId) || ownerIdRef.current !== activeOwnerId) {
+        throw new Error("Skill not found for the active account");
+      }
       if (existing.status !== "private") {
         throw new Error(`Skill is already ${existing.status} — only private skills can be submitted for review.`);
       }
       const updated: SkillEntry = { ...existing, status: "in_review" };
-      if (ownerIdRef.current !== ownerId) {
-        throw new Error("Your account changed before the skill could be submitted.");
-      }
-      await idb.put(STORE, updated);
+      if (ownerIdRef.current !== activeOwnerId) throw new Error("The account changed before the Skill could be updated.");
+      await idb.putStrict(STORE, updated);
       return updated;
     },
     onSuccess: (skill) => {
@@ -267,16 +332,17 @@ export function useSkills() {
     },
   });
 
-  /** Delete a skill (only the author should call this). */
+  /** Delete only a Skill owned by the active account. */
   const deleteSkill = useMutation({
     mutationFn: async (skillId: string): Promise<void> => {
-      if (!ownerId) throw new Error("Sign in or continue as a guest before deleting a skill.");
-      const existing = await idb.get<SkillEntry>(STORE, skillId);
-      if (!existing || existing.localOwnerId !== ownerId) throw new Error("Skill not found");
-      if (ownerIdRef.current !== ownerId) {
-        throw new Error("Your account changed before the skill could be deleted.");
+      const activeOwnerId = ownerId;
+      if (!activeOwnerId) throw new Error("Sign in before deleting a skill.");
+      const existing = await idb.getStrict<SkillEntry>(STORE, skillId);
+      if (!isOwnedLocalSkill(existing, activeOwnerId) || ownerIdRef.current !== activeOwnerId) {
+        throw new Error("Skill not found for the active account");
       }
-      await idb.delete(STORE, skillId);
+      if (ownerIdRef.current !== activeOwnerId) throw new Error("The account changed before the Skill could be deleted.");
+      await idb.deleteStrict(STORE, skillId);
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey });
@@ -286,6 +352,7 @@ export function useSkills() {
   return {
     skills,
     isLoading,
+    error: error ? "Local skills could not be loaded." : null,
     createSkillFromBrain: createSkillFromBrain.mutateAsync,
     submitForReview: submitForReview.mutateAsync,
     approveAndPublish: approveAndPublish.mutateAsync,

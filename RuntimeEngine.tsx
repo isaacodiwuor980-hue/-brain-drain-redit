@@ -103,26 +103,18 @@ export function RuntimeEngine({ brain, isOpen, snapshot, onClose }: RuntimeEngin
           // Local Brains are run from their selected default branch only. Remote
           // visibility-checked snapshots are already branch-free server data.
           if (ownerId && data.brain.localOwnerId === ownerId) {
-            const allBranches = await idb.getAllStrict<Branch>("branches");
-            let brainBranches = allBranches.filter((item) => item.brain_id === selectedBrainId);
-            if (brainBranches.length === 0) {
-              const mainBranch: Branch = {
+            const defaultBranch = await idb.ensureLocalBrainDefaultBranch<Brain, Branch>(
+              selectedBrainId,
+              ownerId,
+              {
                 id: crypto.randomUUID(),
                 brain_id: selectedBrainId,
                 name: "main",
                 isMain: true,
                 root_node_id: data.brain.root_node_id ?? null,
                 created_at: Date.now(),
-              };
-              await idb.putStrict("branches", mainBranch);
-              brainBranches = [mainBranch];
-            }
-            const defaultBranch = brainBranches.find((item) => item.isMain) ??
-              brainBranches.find((item) => item.name === "main");
-            if (!defaultBranch) throw new Error("This local Brain has no default branch to run.");
-            if (!defaultBranch.isMain) {
-              await idb.setLocalBrainDefaultBranch(selectedBrainId, defaultBranch.name, ownerId);
-            }
+              },
+            );
             const localSnapshot = await idb.readLocalBrainBranchSnapshot<Brain, Branch, Node>(
               selectedBrainId, defaultBranch.id, ownerId,
             );

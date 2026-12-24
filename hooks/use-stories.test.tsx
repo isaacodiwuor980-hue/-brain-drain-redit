@@ -5,13 +5,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Story } from "@/lib/types";
 
 const mock = vi.hoisted(() => ({
-  getAll: vi.fn(),
+  getAllStrict: vi.fn(),
+  getStrict: vi.fn(),
+  putStrict: vi.fn(),
   deleteAll: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => ({
   idb: {
-    getAll: mock.getAll,
+    getAllStrict: mock.getAllStrict,
+    getStrict: mock.getStrict,
+    putStrict: mock.putStrict,
     deleteAll: mock.deleteAll,
   },
 }));
@@ -93,7 +97,9 @@ async function mount(ownerId?: string) {
 beforeEach(() => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.spyOn(Date, "now").mockReturnValue(NOW);
-  mock.getAll.mockReset().mockResolvedValue([activeAlice, expiredAlice, expiredBob]);
+  mock.getAllStrict.mockReset().mockResolvedValue([activeAlice, expiredAlice, expiredBob]);
+  mock.getStrict.mockReset();
+  mock.putStrict.mockReset();
   mock.deleteAll.mockReset().mockResolvedValue(undefined);
   storyReferences = [];
   container = document.createElement("div");
@@ -108,11 +114,12 @@ afterEach(async () => {
 });
 
 describe("local Story expiry cleanup", () => {
-  it("purges expired media rows for the whole local store but only returns the active owner's live Stories", async () => {
+  it("purges only the active owner's expired rows and returns only that owner's live Stories", async () => {
     await mount("alice");
 
     expect(mock.deleteAll).toHaveBeenCalledOnce();
-    expect(mock.deleteAll).toHaveBeenCalledWith("stories", ["expired-alice", "expired-bob"]);
+    expect(mock.deleteAll).toHaveBeenCalledWith("stories", ["expired-alice"]);
+    expect(mock.deleteAll).not.toHaveBeenCalledWith("stories", expect.arrayContaining(["expired-bob"]));
     expect(result.stories.map((story) => story.id)).toEqual(["active-alice"]);
     expect(result.stories.some((story) => story.userId === "bob")).toBe(false);
     expect(result.storiesError).toBeNull();
@@ -123,7 +130,7 @@ describe("local Story expiry cleanup", () => {
 
     // Keep the next account's IndexedDB read pending so the old owner's
     // state remains present but must stay hidden for every intermediate render.
-    mock.getAll.mockImplementationOnce(() => new Promise<Story[]>(() => undefined));
+    mock.getAllStrict.mockImplementationOnce(() => new Promise<Story[]>(() => undefined));
     storyReferences = [];
 
     await act(async () => {
@@ -152,7 +159,7 @@ describe("local Story expiry cleanup", () => {
 
   it("expires and purges a Story while the feed remains open", async () => {
     const nearExpiry = { ...activeAlice, expiresAt: NOW + 25 };
-    mock.getAll.mockResolvedValue([nearExpiry]);
+    mock.getAllStrict.mockResolvedValue([nearExpiry]);
 
     await mount("alice");
     expect(result.stories.map((story) => story.id)).toEqual(["active-alice"]);
@@ -165,13 +172,13 @@ describe("local Story expiry cleanup", () => {
       await new Promise((resolve) => setTimeout(resolve, 60));
     });
 
-    expect(mock.getAll).toHaveBeenCalledTimes(2);
+    expect(mock.getAllStrict).toHaveBeenCalledTimes(2);
     expect(mock.deleteAll).toHaveBeenCalledWith("stories", ["active-alice"]);
     expect(result.stories).toEqual([]);
   });
 
-  it("schedules cleanup for another account's local Story when the active account has no Stories", async () => {
-    mock.getAll.mockResolvedValue([nearExpiryBob]);
+  it("does not schedule deletion or expose another account's Story", async () => {
+    mock.getAllStrict.mockResolvedValue([nearExpiryBob]);
 
     await mount("alice");
 
@@ -183,13 +190,13 @@ describe("local Story expiry cleanup", () => {
       await new Promise((resolve) => setTimeout(resolve, 60));
     });
 
-    expect(mock.getAll).toHaveBeenCalledTimes(2);
-    expect(mock.deleteAll).toHaveBeenCalledWith("stories", ["near-expiry-bob"]);
+    expect(mock.getAllStrict).toHaveBeenCalledTimes(1);
+    expect(mock.deleteAll).not.toHaveBeenCalled();
     expect(result.stories).toEqual([]);
   });
 
-  it("schedules cleanup for locally stored Stories while signed out", async () => {
-    mock.getAll.mockResolvedValue([nearExpiryBob]);
+  it("does not clean another account's local Story while signed out", async () => {
+    mock.getAllStrict.mockResolvedValue([nearExpiryBob]);
 
     await mount();
 
@@ -201,15 +208,15 @@ describe("local Story expiry cleanup", () => {
       await new Promise((resolve) => setTimeout(resolve, 60));
     });
 
-    expect(mock.getAll).toHaveBeenCalledTimes(2);
-    expect(mock.deleteAll).toHaveBeenCalledWith("stories", ["near-expiry-bob"]);
+    expect(mock.getAllStrict).toHaveBeenCalledTimes(1);
+    expect(mock.deleteAll).not.toHaveBeenCalled();
     expect(result.stories).toEqual([]);
   });
 
-  it("still cleans expired records without exposing any Story while signed out", async () => {
+  it("does not delete expired records while signed out", async () => {
     await mount();
 
-    expect(mock.deleteAll).toHaveBeenCalledWith("stories", ["expired-alice", "expired-bob"]);
+    expect(mock.deleteAll).not.toHaveBeenCalled();
     expect(result.stories).toEqual([]);
   });
 });

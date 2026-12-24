@@ -4,7 +4,10 @@ import {
   PRACTICE_LIMITS,
   emptyPracticeDraft,
   firstPracticeError,
+  isUserPracticeScenario,
+  selectVisibleChallenges,
   toPracticeChallenge,
+  toPracticeDraft,
   validatePracticeDraft,
   type PracticeQuestionDraft,
 } from "./practice-scenario";
@@ -103,5 +106,119 @@ describe("practice scenario drafts", () => {
     expect(() =>
       toPracticeChallenge("Triage", [question({ prompt: "" })], { id: "c", now: 1 }),
     ).toThrow(/question text/i);
+  });
+});
+
+describe("practice scenarios across days", () => {
+  const saved = (over: Record<string, unknown> = {}) => ({
+    localOwnerId: "alice",
+    dateString: "2026-12-10",
+    origin: "user" as const,
+    description: "User-created practice scenario",
+    ...over,
+  });
+
+  it("marks a saved scenario as written by the account", () => {
+    const challenge = toPracticeChallenge("Sepsis triage", [question()], {
+      id: "c1",
+      now: Date.now(),
+    });
+    expect(challenge.origin).toBe("user");
+    expect(isUserPracticeScenario(challenge)).toBe(true);
+    expect(isUserPracticeScenario({ origin: "seed", description: "Daily" })).toBe(false);
+  });
+
+  it("keeps a scenario written on an earlier day, and only today's seeds", () => {
+    const rows = [
+      saved(),
+      saved({ origin: "seed", dateString: "2026-12-01", description: "Old daily drill" }),
+      saved({ origin: "seed", dateString: "2026-12-17", description: "Today's drill" }),
+      saved({ localOwnerId: "bob" }),
+    ];
+
+    const visible = selectVisibleChallenges(rows, "alice", "2026-12-17");
+    expect(visible.map((row) => row.dateString)).toEqual(["2026-12-10", "2026-12-17"]);
+    expect(visible.every((row) => row.localOwnerId === "alice")).toBe(true);
+  });
+
+  it("recognises scenarios saved before the origin field existed", () => {
+    const legacy = {
+      localOwnerId: "alice",
+      dateString: "2026-11-02",
+      description: "User-created practice scenario",
+    };
+    expect(isUserPracticeScenario(legacy)).toBe(true);
+    expect(selectVisibleChallenges([legacy], "alice", "2026-12-17")).toHaveLength(1);
+  });
+
+  it("shows nothing for an empty or foreign account", () => {
+    expect(selectVisibleChallenges([saved()], "", "2026-12-17")).toEqual([]);
+    expect(selectVisibleChallenges([saved()], "bob", "2026-12-17")).toEqual([]);
+  });
+});
+
+describe("editing a saved scenario", () => {
+  const roundTrip = () =>
+    toPracticeChallenge(
+      "Sepsis triage",
+      [
+        { ...question(), correctIndex: 1 },
+        question({
+          prompt: "What is the next step?",
+          options: [
+            { label: "Reassess in an hour", explanation: "Too slow here." },
+            { label: "Give antibiotics now", explanation: "Time-critical." },
+          ],
+        }),
+      ],
+      { id: "c1", now: Date.UTC(2026, 11, 17, 10) },
+    );
+
+  it("rebuilds an editable draft that saves back to the same scenario", () => {
+    const draft = toPracticeDraft(roundTrip());
+    expect(draft.title).toBe("Sepsis triage");
+    expect(draft.questions).toHaveLength(2);
+    expect(draft.questions[0].correctIndex).toBe(1);
+    expect(draft.questions[0].options[1].explanation).toBe("");
+
+    // Saving the reopened draft produces the same questions, not a degraded copy.
+    const again = toPracticeChallenge(draft.title, draft.questions, { id: "c1", now: Date.now() });
+    expect(again.scenarios.map((s) => s.prompt)).toEqual(
+      roundTrip().scenarios.map((s) => s.prompt),
+    );
+    expect(again.scenarios.map((s) => s.options.map((o) => o.isCorrect))).toEqual([
+      [false, true],
+      [true, false],
+    ]);
+  });
+
+  it("refuses a scenario the editor cannot represent, and says why", () => {
+    const threeAnswers = {
+      ...roundTrip(),
+      scenarios: [
+        {
+          ...roundTrip().scenarios[0],
+          options: [
+            { id: "a", label: "One", explanation: "", isCorrect: true },
+            { id: "b", label: "Two", explanation: "", isCorrect: false },
+            { id: "c", label: "Three", explanation: "", isCorrect: false },
+          ],
+        },
+      ],
+    };
+    expect(() => toPracticeDraft(threeAnswers)).toThrow(/supports two/u);
+
+    const noCorrect = {
+      ...roundTrip(),
+      scenarios: [
+        {
+          ...roundTrip().scenarios[0],
+          options: roundTrip().scenarios[0].options.map((o) => ({ ...o, isCorrect: false })),
+        },
+      ],
+    };
+    expect(() => toPracticeDraft(noCorrect)).toThrow(/no correct answer/u);
+
+    expect(() => toPracticeDraft({ ...roundTrip(), scenarios: [] })).toThrow(/no questions/u);
   });
 });

@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useLocation } from "wouter";
+import { useAppNavigation } from "@/components/layout/navigation-context";
 import { useMissions } from "@/hooks/use-missions";
 import { useHabits } from "@/hooks/use-habits";
 import { computeCategoryStats, computeCompletionRate } from "@/lib/mission-stats";
@@ -57,6 +58,7 @@ async function fetchPersonalityRecommendation(user: AppUser): Promise<string | n
 
 export function MissionsPage() {
   const [, setLocation] = useLocation();
+  const navigate = useAppNavigation();
   const { user } = useAuth();
   const { missions, milestones, isLoading, createMission, updateMission, completeMission, deleteMission, toggleMilestone, updateMilestone, resetDailyMissions, refresh } = useMissions();
   // Daily Actions tab renders the user's REAL habits (created via mission
@@ -378,7 +380,7 @@ export function MissionsPage() {
                           )}
                         </SelectContent>
                       </Select>
-                      <Button variant="outline" size="sm" className="w-full gap-2" onClick={() => { setLocation("/library"); }}>
+                      <Button variant="outline" size="sm" className="w-full gap-2" onClick={() => { navigate("/library"); }}>
                         <PlusCircle className="w-4 h-4" /> Build a new brain
                       </Button>
                     </div>
@@ -844,7 +846,7 @@ export function MissionsPage() {
                       )}
                     </SelectContent>
                   </Select>
-                  <Button variant="outline" size="sm" className="w-full gap-2" onClick={() => { setIsEditOpen(false); setLocation("/library"); }}>
+                  <Button variant="outline" size="sm" className="w-full gap-2" onClick={() => { setIsEditOpen(false); navigate("/library"); }}>
                     <PlusCircle className="w-4 h-4" /> Build a new brain
                   </Button>
                 </div>

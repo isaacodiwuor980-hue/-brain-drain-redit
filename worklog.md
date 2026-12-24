@@ -4000,3 +4000,129 @@ Work Log:
 Stage Summary:
 The three most valuable blocked items are now code plus proposal plus tests instead of description.
 Nothing was enabled: no gate edited, no DDL applied, proposals still proposal-only.
+
+## 2026-12-17 — Third pass: the rest of the blocked list, written and proven inert
+
+Everything below is server code plus a proposal plus tests on a disposable database or mocked provider
+state. No gate was flipped, no DDL was applied, `supabase/proposals/*` is still proposal-only, and every
+new route is behind a server feature flag that is off.
+
+- **M. XP + leaderboard (proposal `0033`).** Append-only `xp_ledger_v1`, amounts server-owned in
+  `xp_action_values_v1`, `award_xp_v1` with unique `(owner_id, idempotency_key)` and replay detection,
+  `leaderboard_v1(window, limit)` with a deterministic tie-break. Route `api-server/src/routes/xp.ts`
+  (`POST /api/xp/events`, `GET /api/xp/leaderboard`) uses `.strict()` schemas so a client-sent amount is
+  a 400. 10 HTTP tests + 8 PGlite tests.
+- **J. Phone verification (proposal `0034`).** Digests only, single-use codes, ten-minute expiry, five
+  wrong guesses lock the request, newest request wins, one number per owner. `src/lib/sms.ts` has no
+  fallback transport: with no provider the request endpoint answers `503 SMS_PROVIDER_NOT_CONFIGURED`
+  before creating a row. 12 HTTP tests + 9 PGlite tests; no test ever sees the code in a response.
+- **I. Per-field profile audience (proposal `0035`).** `profile_field_visibility_v1` +
+  `list_profile_field_visibility_v1(p_owner, p_viewer)`; `only_me` fields are absent for other readers.
+  Route `src/routes/profile-fields.ts` takes the viewer from the verified uid only and offers just
+  `public`/`only_me` because there is still no friends graph. 9 HTTP tests + 7 PGlite tests.
+- **K. Circle notifications (proposal `0036`).** Outbox with per-owner dedupe key,
+  `claim_circle_notifications_v1` using `FOR UPDATE SKIP LOCKED`, backoff and a five-attempt ceiling that
+  keeps the last error. Worker `src/lib/circle-notification-worker.ts` claims nothing without a
+  transport; `GET /api/notifications/circle` reports `delivery: "unavailable"` with the reason. 5 HTTP +
+  8 PGlite + 6 worker tests.
+- **G/H. Shared Circles (proposal `0037`).** Membership, roles, charter and settings rules behind the
+  frozen `sharedCircles` gate: one owner, request-then-decide joins, idempotent requests, no re-entry for
+  removed members, owner-only role changes, moderator-or-owner charter/settings edits. 8 PGlite tests.
+- **N and O are still proposals only.** N needs a realtime SFU/provider plus recording consent; O needs a
+  product decision on merge semantics before storage can be specified. `docs/BLOCKED_WORK_PROPOSALS.md`
+  states both reasons rather than shipping a surface that pretends.
+
+Verified: `npm run lint` clean (0 errors; the 2 pre-existing react-hooks warnings are unchanged),
+`npm test` 408 files / 2113 tests, `npm run build` clean, `npm audit` 0 vulnerabilities, smoke 38/38
+against the dev server and 38/38 against `node dist/server.cjs`. `/`, `/saved`, `/settings` return 200;
+the new endpoints answer 503 in this sandbox because `/api/*` fails closed without a shared Redis
+rate-limit store — the same environment limit every API route reports here, and the reason those
+responses are reported as skips rather than passes.
+
+Stage Summary:
+The whole blocked list is now either code-plus-proposal-plus-tests or a written proposal with a plain
+reason. Two items (live room, branch merge) cannot be built here; both say why in the same document.
+
+## 2026-12-17 — Bug pass: practice scenarios, and the two standing lint warnings
+
+- **Fixed: a written practice scenario disappeared the next day.** Every stored challenge was filtered by
+  `dateString === todayString`, so a scenario created yesterday was invisible today and its presence was
+  the only thing that suppressed the daily set. Written scenarios now persist across days; seeds still
+  rotate. The decision lives in `selectVisibleChallenges` / `isUserPracticeScenario`
+  (`lib/practice-scenario.ts`), which also recognise rows saved before the `origin` field existed.
+- **Completed: editing a saved scenario.** `toPracticeDraft` rebuilds an editable draft (correct answer and
+  explanations preserved); the card's Edit button opens the same form prefilled; saving rewrites the same
+  row — id, creation time and day preserved. Scenarios the editor cannot represent (three answers, no
+  recorded correct answer, more than ten questions) are refused with the reason.
+- **Completed: deleting a saved scenario**, with a confirmation and an ownership re-check before the
+  delete, so a stale id cannot remove another account's row.
+- **Fixed: the last two lint warnings, which were real.** `BrainDrawer`'s connections tab and the Circle
+  moderation panel set state synchronously in an effect. The connections tab now tags loaded rows with the
+  owner/tag key they were read for, so switching account shows an empty list instead of briefly the
+  previous account's brains; the moderation panel clears after the commit. `npm run lint`: zero problems.
+- **Fixed: a formatter-sensitive source guard** (`hooks/points-ui-pause.test.ts`) now compares with
+  whitespace collapsed instead of failing when prettier re-wraps the prose.
+
+Verified: `npm run lint` clean with no warnings, `npm test` 409 files / 2130 tests, `npm run build` clean,
+`npm audit` 0 vulnerabilities, smoke 38/38 against `node dist/server.cjs`. `/`, `/saved`, `/settings`,
+`/community` return 200.
+
+Stage Summary:
+One real data-loss bug fixed, the scenario feature finished (edit + delete), and the codebase now lints
+with zero warnings. No gate was flipped and no DDL was applied.
+
+## 2026-12-17 — Item O: local branch compare and three-way merge
+
+- **The branch manager's two disabled items are gone.** “Compare (shared review unavailable)” and
+  “Merge (owner review required)” are replaced by one real flow: review the diff against main, then merge
+  into it on this device, with the dialog stating that nothing is uploaded and no other copy changes.
+- **A three-way merge, not a last-writer guess.** Forks record `baseline_node_fingerprints` (fork node id →
+  content fingerprint of the node it was copied from). A node the branch edited takes the branch version, a
+  node only main edited stays, and a node both sides edited is a conflict. So are an id collision, an answer
+  edge pointing at a node missing from the result, and a starting question that does not survive.
+- **Fork lineage is normalised before comparing.** A fork rewires every answer to the copied node's id, so a
+  raw comparison would mark every forked question “changed”. Fingerprints map edges back through
+  `forked_from_node_id`, which is what makes “untouched” detectable at all. Branches forked before baselines
+  existed report their differences for review instead of being overwritten.
+- **Atomicity:** `mergeLocalBrainBranch` performs read → merge → write in one IndexedDB transaction, so a
+  conflict leaves the store byte-for-byte unchanged; added nodes are copied onto main under fresh ids so one
+  node id never belongs to two branches. `compareLocalBrainBranches` is the read-only review.
+- **Deletions are not merged**, and the UI says why: a node missing from a branch cannot be told apart from
+  one main gained after the fork, so main-only nodes are always kept.
+
+Evidence: `lib/brain-branch-merge.test.ts` (12), `lib/db.brain-branch-merge.test.ts` (6).
+
+Verified: `npm run lint` clean with no warnings, `npm test` 411 files / 2148 tests, `npm run build` clean,
+`npm audit` 0 vulnerabilities, smoke 38/38 against `node dist/server.cjs`. `/`, `/library`, `/settings`
+return 200.
+
+Stage Summary:
+Item O's device-local half is complete — fork, compare and merge with explicit conflicts that stop the
+write. Only the live room (N) and cross-account branch authority remain blocked, both for infrastructure
+and decisions this deployment does not have.
+
+## 2026-12-17 — Settings → Advanced: diagnostics, and a truthful build tag
+
+- **New Diagnostics panel** in Settings → Advanced (`ui/diagnostics-card.tsx`): the build tag the page was
+  served with, storage use where the browser exposes `navigator.storage.estimate()`, and per-store counts
+  of this account's local Brains, posts, brain nodes and practice scenarios, with a copyable plain-text
+  report.
+- **Limits are part of the answer.** A browser with no storage estimate says so; a blocked IndexedDB says
+  the counts could not be read; a signed-out visitor is told to sign in before counts can be attributed.
+  Nothing defaults to zero, and nothing is uploaded.
+- **No switches.** The panel reports state instead of offering developer toggles that would not change
+  behaviour — the same rule that removed the fabricated leaderboard.
+- **The declared build tag was stale** ("2026-11-07-phase3-audit-fixes") and is now `2026-12-17`; the card
+  labels it "Build tag" so it does not imply a semantic version.
+
+Evidence: `lib/diagnostics.test.ts` (10, including the two failure paths) and
+`ui/diagnostics-card.render.test.tsx` (5, driving the real component incl. clipboard refusal).
+
+Verified: `npm run lint` clean with no warnings, `npm test` 413 files / 2163 tests (+15), `npm run build`
+clean, `npm audit` 0 vulnerabilities, smoke 38/38 against `node dist/server.cjs`, and the served
+`/settings` page now declares the current build tag.
+
+Stage Summary:
+Every locally actionable backlog item is now implemented. What remains is blocked by infrastructure or
+product decisions, not by missing code: the live room, cross-account branch authority, the Topics→Circles
+phase-2 DDL, and the provider keys for SMS/email.

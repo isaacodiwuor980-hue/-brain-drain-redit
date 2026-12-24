@@ -41,10 +41,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useProfile } from "@/hooks/use-profile";
+import { useAuth } from "@/components/auth/AuthContext";
 import { useSavedPosts } from "@/hooks/use-saved-posts";
 import { useBoards } from "@/hooks/use-boards";
 import { useToast } from "@/hooks/use-toast";
 import { idb } from "@/lib/db";
+import { isOwnedLocalPost } from "@/lib/local-record-policy";
 import type { Post, Pin, SavedPost } from "@/lib/types";
 import {
   availableSavedTypes,
@@ -76,9 +78,15 @@ function TypeIcon({ postType }: { postType: SavedPost["snapshot"]["postType"] })
 export function SavedPage() {
   const [, setLocation] = useLocation();
   const { profile } = useProfile();
+  const { user } = useAuth();
+  const activeOwnerId = user?.uid ?? user?.id ?? null;
+  const ownerId = activeOwnerId && profile?.id === activeOwnerId ? activeOwnerId : null;
   const { toast } = useToast();
-  const { items, isLoading, remove } = useSavedPosts(profile?.id, profile?.bookmarkedPostIds);
-  const { boards, createBoard, addPin, loadPins } = useBoards(profile?.id);
+  const { items, isLoading, remove } = useSavedPosts(
+    ownerId ?? undefined,
+    ownerId ? profile?.bookmarkedPostIds : undefined,
+  );
+  const { boards, createBoard, addPin, loadPins } = useBoards(ownerId ?? undefined);
 
   const [tab, setTab] = useState<"items" | "collections">("items");
   const [typeFilter, setTypeFilter] = useState<SavedTypeFilter>("all");
@@ -89,6 +97,7 @@ export function SavedPage() {
   // One cached read per opened board. Keyed by boardId so a stale response for
   // a previously opened collection can never render under the current one.
   const [boardData, setBoardData] = useState<{
+    ownerId: string;
     boardId: string;
     pins: Pin[];
     posts: Map<string, Post>;
@@ -101,7 +110,7 @@ export function SavedPage() {
   const selectedBoard = boards.find((board) => board.id === selectedBoardId) ?? null;
 
   useEffect(() => {
-    if (!selectedBoardId) return;
+    if (!selectedBoardId || !ownerId) return;
     const boardId = selectedBoardId;
     let cancelled = false;
     void (async () => {
@@ -111,19 +120,28 @@ export function SavedPage() {
           idb.getAllStrict<Post>("posts"),
         ]);
         if (cancelled) return;
-        setBoardData({ boardId, pins, posts: new Map(posts.map((post) => [post.id, post])) });
+        const ownedPosts = posts.filter((post) => isOwnedLocalPost(post, ownerId));
+        setBoardData({
+          ownerId,
+          boardId,
+          pins,
+          posts: new Map(ownedPosts.map((post) => [post.id, post])),
+        });
       } catch {
-        if (!cancelled) setBoardData({ boardId, pins: [], posts: new Map() });
+        if (!cancelled) setBoardData({ ownerId, boardId, pins: [], posts: new Map() });
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [selectedBoardId, loadPins]);
+  }, [selectedBoardId, loadPins, ownerId]);
 
-  const boardPins = boardData?.boardId === selectedBoardId ? boardData.pins : EMPTY_PINS;
-  const boardPosts = boardData?.boardId === selectedBoardId ? boardData.posts : EMPTY_POSTS;
-  const boardLoading = Boolean(selectedBoardId) && boardData?.boardId !== selectedBoardId;
+  const currentBoardData = boardData?.ownerId === ownerId && boardData.boardId === selectedBoardId
+    ? boardData
+    : null;
+  const boardPins = currentBoardData?.pins ?? EMPTY_PINS;
+  const boardPosts = currentBoardData?.posts ?? EMPTY_POSTS;
+  const boardLoading = Boolean(selectedBoardId && ownerId) && !currentBoardData;
 
   const handleRemove = async (item: SavedPost) => {
     try {
@@ -374,19 +392,24 @@ export function SavedPage() {
                 <ul className="divide-y divide-border/60">
                   {boardPins.map((pin) => {
                     const post = boardPosts.get(pin.postId);
+                    const savedSnapshot = items.find((item) => item.postId === pin.postId)?.snapshot;
+                    const postType = post?.postType ?? post?.type ?? savedSnapshot?.postType;
+                    const title = post?.title || savedSnapshot?.title;
+                    const content = post?.content ?? savedSnapshot?.content ?? "";
+                    const authorName = post?.authorName ?? savedSnapshot?.authorName;
                     return (
                       <li key={pin.id} className="flex items-center gap-3 py-3">
                         <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-muted">
-                          <TypeIcon postType={post?.postType ?? post?.type} />
+                          <TypeIcon postType={postType} />
                         </div>
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-medium">
-                            {post?.title || savedExcerpt(post?.content ?? "") || "Saved post"}
+                            {title || savedExcerpt(content) || "Saved post"}
                           </p>
                           <p className="truncate text-xs text-muted-foreground">
-                            {savedTypeLabel(post?.postType ?? post?.type)}
-                            {post?.authorName ? ` · ${post.authorName}` : ""}
-                            {!post ? " · Not available on this device" : ""}
+                            {savedTypeLabel(postType)}
+                            {authorName ? ` · ${authorName}` : ""}
+                            {!post && !savedSnapshot?.content ? " · Not available on this device" : ""}
                           </p>
                         </div>
                       </li>

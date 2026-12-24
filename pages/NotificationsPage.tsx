@@ -8,11 +8,17 @@ import { Button } from "@/components/ui/button";
 import { CheckCheck, MessageCircle, Heart, Zap, AtSign, BellOff } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useLocation } from "wouter";
+import { useAppNavigation } from "@/components/layout/navigation-context";
+import { useAuth } from "@/components/auth/AuthContext";
+import { canReadCachedPost } from "@/lib/local-record-policy";
 
 export function NotificationsPage() {
   const { notifications, markAsRead, markAllAsRead } = useNotifications();
   const [, setLocation] = useLocation();
+  const navigate = useAppNavigation();
   const { toast } = useToast();
+  const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
 
   // Filter tabs (All / Unread / Mentions) intentionally removed per the
   // dry-state design goal — the page just shows every notification in
@@ -33,16 +39,12 @@ export function NotificationsPage() {
   };
 
   const handleNotificationClick = async (notif: { id: string; read?: boolean; postId?: string; type: string }) => {
-    if (!notif.read) markAsRead(notif.id);
-
-    // Direct to the attached activity
-    if (notif.postId) {
-      // B5 stale-link guard: seeded/legacy notifications can reference posts
-      // that no longer exist (seed churn, deleted content). Verify before
-      // deep-linking so a dead notification never opens a broken state.
-      try {
-        const post = await idb.get<Post>("posts", notif.postId);
-        if (!post) {
+    try {
+      // A stale, foreign, malformed, or unreadable cached post must not become
+      // a deep link. Storage errors are not evidence that a post is missing.
+      if (notif.postId) {
+        const post = await idb.getStrict<Post>("posts", notif.postId);
+        if (!post || !canReadCachedPost(post, ownerId)) {
           toast({
             title: "That content is no longer available",
             description: "Opening your home feed instead.",
@@ -50,15 +52,23 @@ export function NotificationsPage() {
           setLocation("/");
           return;
         }
-      } catch {
-        // IDB unavailable — fall through to the deep link (harmless: the
-        // home feed already renders a missing-post state).
       }
-      setLocation(`/?postId=${notif.postId}`);
-    } else if (notif.type === "brain_run") {
-      setLocation("/library");
-    } else {
-      setLocation("/");
+
+      if (!notif.read) await markAsRead(notif.id);
+
+      if (notif.postId) {
+        setLocation(`/?postId=${encodeURIComponent(notif.postId)}`);
+      } else if (notif.type === "brain_run") {
+        navigate("/library");
+      } else {
+        setLocation("/");
+      }
+    } catch {
+      toast({
+        title: "Could not open this notification",
+        description: "Local data could not be verified. Try again when storage is available.",
+        variant: "destructive",
+      });
     }
   };
 

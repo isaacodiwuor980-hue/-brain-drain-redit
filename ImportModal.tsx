@@ -7,6 +7,8 @@ import { UploadCloud, FileJson, CheckSquare, Square, AlertTriangle } from "lucid
 import { useToast } from "@/hooks/use-toast";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { idb } from "@/lib/db";
+import { useAuth } from "@/components/auth/AuthContext";
+import { isOwnedLocalBrain, type StoredBrain } from "@/lib/local-record-policy";
 import { assertImportFileSize, validateBrainImport } from "@/lib/brain-import";
 
 interface ImportModalProps {
@@ -17,6 +19,8 @@ interface ImportModalProps {
 
 export function ImportModal({ isOpen, onClose, onImport }: ImportModalProps) {
   const { toast } = useToast();
+  const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
   const fileInputRef = useRef<HTMLInputElement>(null);
   
   const [parsedData, setParsedData] = useState<{ brains: Brain[]; nodes: Node[] } | null>(null);
@@ -38,14 +42,16 @@ export function ImportModal({ isOpen, onClose, onImport }: ImportModalProps) {
     reader.onload = async (event) => {
       try {
         const json = JSON.parse(event.target?.result as string);
-        // Deep-debug 2026-12-18: full shape validation with precise reasons —
-        // the old truthy check accepted `{"brains":[5],"nodes":{}}` and wrote
-        // broken records into IndexedDB.
+        if (!ownerId) throw new Error("Sign in or continue as a guest before importing a Brain.");
+        // Validate the complete portable shape before checking or writing any rows.
         const validated = validateBrainImport(json);
         const eIds = new Set<string>();
         for (const b of validated.brains) {
-          const existing = await idb.get<Brain>("brains", b.id);
+          const existing = await idb.getStrict<StoredBrain>("brains", b.id);
           if (existing) {
+            if (!isOwnedLocalBrain(existing, ownerId)) {
+              throw new Error("This file contains a Brain ID that is not available to the active account. No records were imported.");
+            }
             eIds.add(b.id);
           }
         }
@@ -56,10 +62,15 @@ export function ImportModal({ isOpen, onClose, onImport }: ImportModalProps) {
         setSelectedIds(new Set(toSelect));
       } catch (error) {
         const detail = error instanceof Error ? error.message : "Failed to read the JSON file.";
+        const blocked = error instanceof Error && /not available|Sign in or continue as a guest/.test(error.message);
         const message = error instanceof SyntaxError
           ? detail
           : `${detail} Only valid MindSpool Brain data can be imported.`;
-        toast({ title: error instanceof SyntaxError ? "Parse Error" : "Invalid Format", description: message, variant: "destructive" });
+        toast({
+          title: blocked ? "Import Blocked" : error instanceof SyntaxError ? "Parse Error" : "Invalid Format",
+          description: blocked ? detail : message,
+          variant: "destructive",
+        });
       }
     };
     reader.readAsText(file);

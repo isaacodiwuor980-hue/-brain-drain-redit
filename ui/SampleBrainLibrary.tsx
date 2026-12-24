@@ -16,8 +16,9 @@ import type { Brain, Node } from "@/lib/types";
 interface SampleBrainLibraryProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Called after a sample is added to the library. */
-  onSampleAdded: (data: { brain: Brain; nodes: Node[] }) => void | Promise<void>;
+  /** Called after a sample is added; may return the owner-bound saved copy. */
+  onSampleAdded: (data: { brain: Brain; nodes: Node[] }) =>
+    void | { brain: Brain; nodes: Node[] } | Promise<void | { brain: Brain; nodes: Node[] }>;
   /** If provided, called to immediately run the brain instead of only adding it. */
   onRunBrain?: (brain: Brain) => void;
 }
@@ -46,10 +47,11 @@ export function SampleBrainLibrary({
     setAddingId(sample.id);
     try {
       const data = instantiateSample(sample);
-      await onSampleAdded(data);
+      const saved = await onSampleAdded(data);
       setAddedIds((prev) => new Set(prev).add(sample.id));
       if (run && onRunBrain) {
-        onRunBrain(data.brain);
+        const savedData = saved as { brain: Brain; nodes: Node[] } | undefined;
+        onRunBrain((savedData ?? data).brain);
         onOpenChange(false);
       }
     } finally {

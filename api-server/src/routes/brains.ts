@@ -149,6 +149,39 @@ function jsonRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
+function isNullableString(value: unknown): boolean {
+  return value === null || typeof value === "string";
+}
+
+/** Validate the privileged database projection before exposing any of it. */
+function isBrainRow(value: unknown): value is BrainRow {
+  const row = jsonRecord(value);
+  if (!row) return false;
+  return typeof row.id === "string" && row.id.length > 0 &&
+    (row.author_id === null || typeof row.author_id === "string") &&
+    typeof row.title === "string" && typeof row.category === "string" &&
+    typeof row.description === "string" && isNullableString(row.root_node_id) &&
+    typeof row.is_public === "boolean" && typeof row.is_favorite === "boolean" &&
+    isNullableString(row.repo_status) && isNullableString(row.active_branch) &&
+    typeof row.created_at === "string" && Number.isFinite(Date.parse(row.created_at));
+}
+
+function isBrainNodeRow(value: unknown, brainId: string): value is BrainNodeRow {
+  const row = jsonRecord(value);
+  return row !== null && typeof row.id === "string" && row.id.length > 0 &&
+    row.brain_id === brainId && (row.node_type === "question" || row.node_type === "outcome");
+}
+
+function isBrainDetail(brain: unknown, nodes: unknown, brainId: string): boolean {
+  if (!isBrainRow(brain) || brain.id !== brainId || !Array.isArray(nodes)) return false;
+  const nodeIds = new Set<string>();
+  return nodes.every((node) => {
+    if (!isBrainNodeRow(node, brainId) || nodeIds.has(node.id)) return false;
+    nodeIds.add(node.id);
+    return true;
+  });
+}
+
 function stringArray(value: unknown): string[] | undefined {
   return Array.isArray(value) && value.every(item => typeof item === "string")
     ? value as string[]
@@ -269,7 +302,10 @@ router.get("/brains", optionalAuth, async (req, res) => {
     });
     // This query uses a privileged client; never trust a malformed upstream
     // result to have obeyed the requested visibility/owner filter.
-    if (rows.some(row => mine ? row.author_id?.toLowerCase() !== mappedOwner?.toLowerCase() : row.is_public !== true)) {
+    if (!Array.isArray(rows) || rows.some(row => !isBrainRow(row) ||
+      (mine
+        ? typeof row.author_id !== "string" || row.author_id.toLowerCase() !== mappedOwner?.toLowerCase()
+        : row.is_public !== true))) {
       res.set("Cache-Control", "no-store").status(502).json({ error: "Brains unavailable" }); return;
     }
     res.set("Cache-Control", "no-store").json({
@@ -312,6 +348,10 @@ router.get("/brains/:id", (_req, res, next) => { res.setHeader("Cache-Control", 
         if (req.auth) {
           try { mappedOwner = await lookupMappedIdentity(req.auth.uid); }
           catch { res.status(503).json({ error: "Identity service unavailable" }); return; }
+          if (!mappedOwner) {
+            res.status(403).json({ error: "Authenticated account identity is invalid" });
+            return;
+          }
         }
         type DetailV3 = {
           brain: BrainRow & { client_metadata?: unknown };
@@ -323,7 +363,7 @@ router.get("/brains/:id", (_req, res, next) => { res.setHeader("Cache-Control", 
           p_uid: mappedOwner,
         });
         if (!versioned) { res.status(404).json({ error: "Brain not found" }); return; }
-        if (!versioned.brain || !Array.isArray(versioned.nodes) ||
+        if (!isBrainDetail(versioned.brain, versioned.nodes, id) ||
             !versioned.sync || !Number.isSafeInteger(versioned.sync.revision) ||
             versioned.sync.revision < 0) {
           res.status(502).json({ error: "Brain unavailable" }); return;
@@ -355,9 +395,17 @@ router.get("/brains/:id", (_req, res, next) => { res.setHeader("Cache-Control", 
     if (req.auth) {
       try { mappedOwner = await lookupMappedIdentity(req.auth.uid); }
       catch { res.status(503).json({ error: "Identity service unavailable" }); return; }
+      if (!mappedOwner) {
+        res.status(403).json({ error: "Authenticated account identity is invalid" });
+        return;
+      }
     }
     const detail = await supabase.rpc<Detail | null>("read_brain_detail_v2", { p_id: id, p_uid: mappedOwner });
     if (!detail) { res.status(404).json({ error: "Brain not found" }); return; }
+    if (!isBrainDetail(detail.brain, detail.nodes, id)) {
+      res.status(502).json({ error: "Brain unavailable" });
+      return;
+    }
     const viewerIsOwner = Boolean(
       mappedOwner &&
       typeof detail.brain.author_id === "string" &&

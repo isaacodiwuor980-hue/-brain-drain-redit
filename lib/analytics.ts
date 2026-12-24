@@ -1,6 +1,12 @@
 import { idb } from "./db";
 import { env } from "./env";
-import { LOCAL_ANALYTICS_CHANGE, getLocalAnalyticsControl, recordLocalAnalytics } from "./local-analytics-control";
+import {
+  LOCAL_ANALYTICS_CHANGE,
+  getLocalAnalyticsControl,
+  getLocalAnalyticsOwner,
+  getLocalAnalyticsRecords,
+  recordLocalAnalytics,
+} from "./local-analytics-control";
 
 export type AnalyticsEventType =
   | "session_start"
@@ -57,7 +63,7 @@ const BACKEND_FLUSH_DELAY_MS = 1_500;
 // bound in memory.
 const MAX_QUEUE_SIZE = 200;
 
-type QueuedEvent = { event: AnalyticsEvent; epoch: number };
+type QueuedEvent = { event: AnalyticsEvent; epoch: number; ownerId: string };
 let backendQueue: QueuedEvent[] = [];
 let activeRequest: AbortController | null = null;
 
@@ -81,12 +87,17 @@ function createId() {
   return `event-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-export function getAnalyticsSessionId() {
+export function getAnalyticsSessionId(ownerId?: string | null) {
+  const resolvedOwner = ownerId === undefined ? getLocalAnalyticsOwner() : ownerId;
+  // Never reuse the legacy browser-wide session or create one for a signed-out
+  // transition. A caller without a resolved owner cannot collect analytics.
+  if (!resolvedOwner) return "session-unavailable";
+  const key = `${SESSION_KEY}:${encodeURIComponent(resolvedOwner)}`;
   try {
-    const existing = sessionStorage.getItem(SESSION_KEY);
+    const existing = sessionStorage.getItem(key);
     if (existing) return existing;
     const next = createId();
-    sessionStorage.setItem(SESSION_KEY, next);
+    sessionStorage.setItem(key, next);
     return next;
   } catch {
     return "session-unavailable";
@@ -95,17 +106,27 @@ export function getAnalyticsSessionId() {
 
 function sanitizePayload(payload?: Record<string, unknown>) {
   if (!payload) return undefined;
-
-  return Object.fromEntries(
-    Object.entries(payload)
-      .filter(([, value]) => value !== undefined)
-      .map(([key, value]) => {
-        if (typeof value === "string") {
-          return [key, value.slice(0, 160)];
-        }
-        return [key, value];
-      }),
-  );
+  const sanitized: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(payload)) {
+    if (value === undefined) continue;
+    const lowerKey = key.toLowerCase();
+    // Search text and browser URLs are not needed for local recommendations.
+    if (lowerKey === "query" || lowerKey === "querylength") {
+      if (typeof value === "string") sanitized.queryLength = value.length;
+      else if (lowerKey === "querylength" && typeof value === "number") sanitized.queryLength = value;
+      continue;
+    }
+    if (lowerKey.includes("search") || lowerKey.includes("query") ||
+        lowerKey.includes("referrer") || lowerKey.includes("url") ||
+        lowerKey.includes("href") || lowerKey === "location") continue;
+    if ((lowerKey === "path" || lowerKey === "route") && typeof value === "string") {
+      sanitized[key] = value.split(/[?#]/, 1)[0].slice(0, 160);
+      continue;
+    }
+    if (typeof value === "string") sanitized[key] = value.slice(0, 160);
+    else sanitized[key] = value;
+  }
+  return sanitized;
 }
 
 function getEventsEndpoint() {
@@ -135,12 +156,15 @@ function sanitizePayloadForBackend(payload?: Record<string, unknown>) {
     // Browser query strings and referrers can contain search terms, tokens or
     // personal data. They remain in local browser history but are not
     // included in the outbound activity payload.
-    if (lowerKey === "query") {
+    if (lowerKey === "query" || lowerKey === "querylength") {
       if (typeof value === "string") sanitized.queryLength = value.length;
+      else if (lowerKey === "querylength" && typeof value === "number") sanitized.queryLength = value;
       continue;
     }
-    if (lowerKey === "search" || lowerKey === "referrer") continue;
-    if (lowerKey === "path" && typeof value === "string") {
+    if (lowerKey.includes("search") || lowerKey.includes("query") ||
+        lowerKey.includes("referrer") || lowerKey.includes("url") ||
+        lowerKey.includes("href") || lowerKey === "location") continue;
+    if ((lowerKey === "path" || lowerKey === "route") && typeof value === "string") {
       sanitized[key] = value.split(/[?#]/, 1)[0].slice(0, 80);
       continue;
     }
@@ -160,8 +184,8 @@ function requeueBatch(batch: QueuedEvent[]) {
   backendQueue = [...batch, ...backendQueue].slice(0, MAX_QUEUE_SIZE);
 }
 
-function queueBackendEvent(event: AnalyticsEvent, epoch: number) {
-  if (!isAnalyticsEnabled()) return;
+function queueBackendEvent(event: AnalyticsEvent, epoch: number, ownerId: string) {
+  if (!isAnalyticsEnabled() || getLocalAnalyticsOwner() !== ownerId) return;
 
   const backendEvent: AnalyticsEvent = {
     ...event,
@@ -169,7 +193,7 @@ function queueBackendEvent(event: AnalyticsEvent, epoch: number) {
     payload: sanitizePayloadForBackend(event.payload),
   };
 
-  backendQueue.push({ event: backendEvent, epoch });
+  backendQueue.push({ event: backendEvent, epoch, ownerId });
   if (backendQueue.length > MAX_QUEUE_SIZE) {
     backendQueue = backendQueue.slice(-MAX_QUEUE_SIZE);
   }
@@ -184,19 +208,26 @@ function queueBackendEvent(event: AnalyticsEvent, epoch: number) {
 export async function flushAnalyticsEvents() {
   if (typeof window === "undefined" || isFlushing || backendQueue.length === 0) return;
   if (!isAnalyticsEnabled()) return;
+  const ownerId = getLocalAnalyticsOwner();
+  if (!ownerId) {
+    backendQueue = [];
+    return;
+  }
+  let batch = backendQueue.filter(item => item.ownerId === ownerId).slice(0, MAX_BACKEND_BATCH_SIZE);
+  if (batch.length === 0) return;
+  backendQueue = backendQueue.filter(item => item.ownerId !== ownerId || !batch.includes(item));
 
   isFlushing = true;
-  let batch = backendQueue.splice(0, MAX_BACKEND_BATCH_SIZE);
   const controller = new AbortController();
   activeRequest = controller;
   try {
     // If preference storage is unavailable, discard pending events rather than
     // retrying them against a later, possibly reset, browser database.
     let control: Awaited<ReturnType<typeof getLocalAnalyticsControl>>;
-    try { control = await getLocalAnalyticsControl(); }
+    try { control = await getLocalAnalyticsControl(ownerId); }
     catch { backendQueue = []; return; }
-    if (controller.signal.aborted || !control.enabled) return;
-    batch = batch.filter(item => item.epoch === control.epoch);
+    if (controller.signal.aborted || !control.enabled || getLocalAnalyticsOwner() !== ownerId) return;
+    batch = batch.filter(item => item.ownerId === ownerId && item.epoch === control.epoch);
     if (batch.length === 0) return;
     const response = await fetch(getEventsEndpoint(), {
       method: "POST",
@@ -240,24 +271,27 @@ export async function trackEvent(type: AnalyticsEventType, payload?: Record<stri
   // Vote analytics are paused, including classification and reward signals.
   // Existing historical data is not deleted by this guard.
   if (type === "post_reaction" || type === "comment_reaction" || type === "comment_classified" || type === "vote_reward") return;
+  const ownerId = getLocalAnalyticsOwner();
+  // No resolved account means no local collection and no outbound queue.
+  if (!ownerId) return;
   const event: AnalyticsEvent = {
     id: createId(),
     type,
-    sessionId: getAnalyticsSessionId(),
+    sessionId: getAnalyticsSessionId(ownerId),
     createdAt: Date.now(),
-    route: typeof window !== "undefined" ? `${window.location.pathname}${window.location.search}` : "unknown",
+    route: typeof window !== "undefined" ? window.location.pathname : "unknown",
     payload: sanitizePayload(payload),
   };
 
   let epoch: number | null;
   try {
-    epoch = await recordLocalAnalytics(event);
+    epoch = await recordLocalAnalytics(event, ownerId);
   } catch {
     // If the local preference cannot be checked, do not collect or transmit.
     return;
   }
-  if (epoch === null) return;
-  queueBackendEvent(event, epoch);
+  if (epoch === null || getLocalAnalyticsOwner() !== ownerId) return;
+  queueBackendEvent(event, epoch, ownerId);
 
   // PERF: prune old events on every write to prevent unbounded growth.
   // Without this, the analytics_events store grows forever and
@@ -281,12 +315,13 @@ export const MAX_ANALYTICS_EVENTS = 500;
  */
 export async function pruneOldEvents(): Promise<void> {
   try {
-    const all = await idb.getAll<AnalyticsEvent>(STORE);
+    if (!getLocalAnalyticsOwner()) return;
+    // Stored IDs are owner-namespaced; never prune another account's rows.
+    const all = await getLocalAnalyticsRecords<AnalyticsEvent & { id: string }>();
     if (all.length <= MAX_ANALYTICS_EVENTS) return;
-    // Sort by createdAt descending, keep the newest MAX, delete the rest.
     all.sort((a, b) => b.createdAt - a.createdAt);
     const toDelete = all.slice(MAX_ANALYTICS_EVENTS);
-    await idb.deleteAll(STORE, toDelete.map((e) => e.id));
+    await idb.deleteAll(STORE, toDelete.map((event) => event.id));
   } catch {
     // Pruning is best-effort — never break the product experience.
   }

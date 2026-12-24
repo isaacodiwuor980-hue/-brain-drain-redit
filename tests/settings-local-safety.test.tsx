@@ -54,7 +54,7 @@ describe("settings local data controls", () => {
     const activitySwitch = container.querySelector<HTMLButtonElement>('[aria-labelledby="local-activity-label"]');
     expect(activitySwitch?.getAttribute("aria-checked")).toBe("true");
     await act(async () => activitySwitch?.click());
-    expect(mock.setLocalAnalyticsEnabled).toHaveBeenCalledWith(false);
+    expect(mock.setLocalAnalyticsEnabled).toHaveBeenCalledWith(false, "local-user-a");
     vi.stubGlobal("confirm", vi.fn().mockReturnValue(false));
     await act(async () => [...container.querySelectorAll("button")].find(button => button.textContent?.includes("Clear saved browser activity"))?.click());
     expect(mock.clearLocalAnalytics).not.toHaveBeenCalled();

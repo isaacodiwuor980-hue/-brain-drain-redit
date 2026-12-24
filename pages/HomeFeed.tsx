@@ -10,6 +10,7 @@ import { Post, PostType } from "@/lib/types";
 import { useCommunities } from "@/hooks/use-communities";
 import { MomentumWidget } from "@/components/momentum/MomentumWidget";
 import { useLocation } from "wouter";
+import { useAppNavigation } from "@/components/layout/navigation-context";
 import { trackEvent } from "@/lib/analytics";
 import { useAuth } from "@/components/auth/AuthContext";
 import { userIdOr, displayNameOr } from "@/lib/user-data";
@@ -57,6 +58,7 @@ export function HomeFeed() {
   const { posts, isLoading, addPost, reactToPost, feedFailed, refetchFeed, fetchNextPage, hasNextPage, isFetchingNextPage, ranking: serverRanking } = useSocial(activeFeed, null);
   const { communities } = useCommunities();
   const [location, setLocation] = useLocation();
+  const navigate = useAppNavigation();
   const { toast } = useToast();
   // Phase 2: real user identity.
   const { user } = useAuth();
@@ -275,7 +277,7 @@ export function HomeFeed() {
             onSaveBrain={handleQuickDecisionSave}
             onCreateOwn={() => {
               window.dispatchEvent(new CustomEvent("bd:open-brain-wizard"));
-              setLocation("/library?create=brain");
+              navigate("/library?create=brain");
             }}
           />
         </div>
@@ -311,7 +313,7 @@ export function HomeFeed() {
             // The brain wizard lives in the library; the event handles the
             // "already there" case and the query param handles navigation.
             window.dispatchEvent(new CustomEvent("bd:open-brain-wizard"));
-            setLocation("/library?create=brain");
+            navigate("/library?create=brain");
           }}
           onExploreSamples={() => {
             try {
@@ -319,7 +321,7 @@ export function HomeFeed() {
             } catch {
               /* private mode — the library still opens normally */
             }
-            setLocation("/library");
+            navigate("/library");
           }}
         />
       </div>
@@ -624,7 +626,7 @@ export function HomeFeed() {
                 <ReasoningTree
                   brain={FEATURED_BRAIN.brain}
                   nodes={FEATURED_BRAIN.nodes}
-                  onNodeClick={() => setLocation("/library")}
+                  onNodeClick={() => navigate("/library")}
                 />
               </ViewErrorBoundary>
             </Suspense>

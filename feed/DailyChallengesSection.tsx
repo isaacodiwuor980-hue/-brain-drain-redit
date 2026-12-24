@@ -22,20 +22,33 @@ import {
   emptyPracticeDraft,
   emptyPracticeQuestion,
   firstPracticeError,
+  isUserPracticeScenario,
   toPracticeChallenge,
+  toPracticeDraft,
   validatePracticeDraft,
   type PracticeErrors,
   type PracticeQuestionDraft,
 } from "@/lib/practice-scenario";
 
 export function DailyChallengesSection() {
-  const { challenges, attempts, isLoading, submitAttempt, isSubmitting, createChallenge } = useDailyChallenges();
+  const {
+    challenges,
+    attempts,
+    isLoading,
+    submitAttempt,
+    isSubmitting,
+    createChallenge,
+    updateChallenge,
+    deleteChallenge,
+  } = useDailyChallenges();
   const startedAt = useRef(0);
   const [creating, setCreating] = useState(false);
   const [title, setTitle] = useState("");
   const [questions, setQuestions] = useState<PracticeQuestionDraft[]>(emptyPracticeDraft);
   const [practiceErrors, setPracticeErrors] = useState<PracticeErrors>({});
   const [creatingBusy, setCreatingBusy] = useState(false);
+  /** Id of the saved scenario being edited; null means the form creates a new one. */
+  const [editingId, setEditingId] = useState<string | null>(null);
   const { toast } = useToast();
   const [activeChallenge, setActiveChallenge] = useState<DailyChallenge | null>(null);
   const [currentScenarioIndex, setCurrentScenarioIndex] = useState(0);
@@ -56,10 +69,58 @@ export function DailyChallengesSection() {
     );
   }
 
+  const resetEditor = () => {
+    setEditingId(null);
+    setTitle("");
+    setQuestions(emptyPracticeDraft());
+    setPracticeErrors({});
+  };
+
+  const openEditorFor = (challenge: DailyChallenge) => {
+    try {
+      const draft = toPracticeDraft(challenge);
+      setEditingId(challenge.id);
+      setTitle(draft.title);
+      setQuestions(draft.questions);
+      setPracticeErrors({});
+      setCreating(true);
+    } catch (error) {
+      toast({
+        title: "This scenario can't be edited here",
+        description:
+          error instanceof Error
+            ? error.message
+            : "The scenario uses a shape this editor does not support.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleDeleteScenario = async (challenge: DailyChallenge) => {
+    if (!window.confirm(`Delete "${challenge.title}" from this device? This cannot be undone.`))
+      return;
+    try {
+      await deleteChallenge(challenge.id);
+      if (editingId === challenge.id) {
+        resetEditor();
+        setCreating(false);
+      }
+      toast({
+        title: "Scenario deleted from this device",
+        description: "Nothing was shared, so nothing was removed anywhere else.",
+      });
+    } catch (error) {
+      toast({
+        title: "Couldn't delete scenario",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
+    }
+  };
+
   const handleStartChallenge = (challenge: DailyChallenge) => {
     triggerHaptic("selection");
     // Timestamp is captured by the Start button handler, not during render.
-    // eslint-disable-next-line react-hooks/purity
     startedAt.current = Date.now();
     setActiveChallenge(challenge);
     setCurrentScenarioIndex(0);
@@ -101,7 +162,11 @@ export function DailyChallengesSection() {
         });
         setShowResults(true);
       } catch (error) {
-        toast({ title: "Couldn't submit attempt", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+        toast({
+          title: "Couldn't submit attempt",
+          description: error instanceof Error ? error.message : "Please try again.",
+          variant: "destructive",
+        });
       }
     }
   };
@@ -123,123 +188,174 @@ export function DailyChallengesSection() {
             </p>
           </div>
         </div>
-        <Badge variant="secondary" className="bg-amber-500/10 text-amber-600 dark:text-amber-400 text-xs font-semibold px-2.5 py-1 rounded-full border-none">
+        <Badge
+          variant="secondary"
+          className="bg-amber-500/10 text-amber-600 dark:text-amber-400 text-xs font-semibold px-2.5 py-1 rounded-full border-none"
+        >
           Daily Reset
         </Badge>
       </div>
 
-      {!activeChallenge && <div className="space-y-3">
-        <Button variant="outline" size="sm" onClick={() => setCreating(!creating)}>{creating ? "Close creator" : "Create a scenario"}</Button>
-        {creating && (
-          <form
-            className="space-y-3 rounded-xl border p-4"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (creatingBusy) return;
-              const check = validatePracticeDraft(title, questions);
-              setPracticeErrors(check.errors);
-              if (!check.ok) {
-                toast({
-                  title: "Scenario needs a fix",
-                  description: firstPracticeError(check.errors),
-                  variant: "destructive",
-                });
+      {!activeChallenge && (
+        <div className="space-y-3">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              if (creating) {
+                setCreating(false);
+                resetEditor();
                 return;
               }
-              setCreatingBusy(true);
-              try {
-                const now = Date.now();
-                await createChallenge(
-                  toPracticeChallenge(title, questions, { id: crypto.randomUUID(), now }),
-                );
-                setTitle("");
-                setQuestions(emptyPracticeDraft());
-                setPracticeErrors({});
-                setCreating(false);
-                toast({
-                  title: "Scenario saved on this device",
-                  description: "This practice scenario is not shared or synced.",
-                });
-              } catch (error) {
-                toast({
-                  title: "Couldn't save scenario",
-                  description: error instanceof Error ? error.message : "Please try again.",
-                  variant: "destructive",
-                });
-              } finally {
-                setCreatingBusy(false);
-              }
+              resetEditor();
+              setCreating(true);
             }}
           >
-            <p className="text-xs text-muted-foreground">
-              Create a local practice scenario — up to {PRACTICE_LIMITS.maxQuestions} questions,
-              each with two answers and an optional explanation. It is not shared, not moderated and
-              earns no XP.
-            </p>
+            {creating ? "Close creator" : "Create a scenario"}
+          </Button>
+          {creating && (
+            <form
+              className="space-y-3 rounded-xl border p-4"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (creatingBusy) return;
+                const check = validatePracticeDraft(title, questions);
+                setPracticeErrors(check.errors);
+                if (!check.ok) {
+                  toast({
+                    title: "Scenario needs a fix",
+                    description: firstPracticeError(check.errors),
+                    variant: "destructive",
+                  });
+                  return;
+                }
+                setCreatingBusy(true);
+                const wasEditing = editingId;
+                try {
+                  const now = Date.now();
+                  const challenge = toPracticeChallenge(title, questions, {
+                    id: wasEditing ?? crypto.randomUUID(),
+                    now,
+                  });
+                  if (wasEditing) {
+                    await updateChallenge(wasEditing, challenge);
+                  } else {
+                    await createChallenge(challenge);
+                  }
+                  resetEditor();
+                  setCreating(false);
+                  toast({
+                    title: wasEditing
+                      ? "Scenario updated on this device"
+                      : "Scenario saved on this device",
+                    description: "This practice scenario is not shared or synced.",
+                  });
+                } catch (error) {
+                  toast({
+                    title: wasEditing ? "Couldn't update scenario" : "Couldn't save scenario",
+                    description: error instanceof Error ? error.message : "Please try again.",
+                    variant: "destructive",
+                  });
+                } finally {
+                  setCreatingBusy(false);
+                }
+              }}
+            >
+              <p className="text-xs text-muted-foreground">
+                {editingId
+                  ? "Editing this local practice scenario. Changes stay on this device; nothing is shared, moderated or scored."
+                  : `Create a local practice scenario — up to ${PRACTICE_LIMITS.maxQuestions} questions, each with two answers and an optional explanation. It is not shared, not moderated and earns no XP.`}
+              </p>
 
-            <div className="space-y-1">
-              <Input
-                aria-label="Scenario title"
-                placeholder="Title"
-                maxLength={PRACTICE_LIMITS.title}
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                aria-invalid={Boolean(practiceErrors.title)}
-              />
-              {practiceErrors.title && (
-                <p className="text-xs text-destructive">{practiceErrors.title}</p>
-              )}
-            </div>
+              <div className="space-y-1">
+                <Input
+                  aria-label="Scenario title"
+                  placeholder="Title"
+                  maxLength={PRACTICE_LIMITS.title}
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  aria-invalid={Boolean(practiceErrors.title)}
+                />
+                {practiceErrors.title && (
+                  <p className="text-xs text-destructive">{practiceErrors.title}</p>
+                )}
+              </div>
 
-            {questions.map((q, index) => (
-              <fieldset key={index} className="space-y-2 rounded-lg border border-border/60 p-3">
-                <legend className="px-1 text-xs font-medium text-muted-foreground">
-                  Question {index + 1}
-                </legend>
+              {questions.map((q, index) => (
+                <fieldset key={index} className="space-y-2 rounded-lg border border-border/60 p-3">
+                  <legend className="px-1 text-xs font-medium text-muted-foreground">
+                    Question {index + 1}
+                  </legend>
 
-                <div className="space-y-1">
-                  <Input
-                    aria-label={`Question ${index + 1}`}
-                    placeholder="Question"
-                    maxLength={PRACTICE_LIMITS.prompt}
-                    value={q.prompt}
-                    onChange={(e) =>
-                      setQuestions((prev) =>
-                        prev.map((item, i) => (i === index ? { ...item, prompt: e.target.value } : item)),
-                      )
-                    }
-                    aria-invalid={Boolean(practiceErrors[`q${index}.prompt`])}
-                  />
-                  {practiceErrors[`q${index}.prompt`] && (
-                    <p className="text-xs text-destructive">{practiceErrors[`q${index}.prompt`]}</p>
-                  )}
-                </div>
+                  <div className="space-y-1">
+                    <Input
+                      aria-label={`Question ${index + 1}`}
+                      placeholder="Question"
+                      maxLength={PRACTICE_LIMITS.prompt}
+                      value={q.prompt}
+                      onChange={(e) =>
+                        setQuestions((prev) =>
+                          prev.map((item, i) =>
+                            i === index ? { ...item, prompt: e.target.value } : item,
+                          ),
+                        )
+                      }
+                      aria-invalid={Boolean(practiceErrors[`q${index}.prompt`])}
+                    />
+                    {practiceErrors[`q${index}.prompt`] && (
+                      <p className="text-xs text-destructive">
+                        {practiceErrors[`q${index}.prompt`]}
+                      </p>
+                    )}
+                  </div>
 
-                {(["A", "B"] as const).map((letter, optionIndex) => {
-                  const option = q.options[optionIndex];
-                  return (
-                    <div key={letter} className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="radio"
-                          name={`correct-${index}`}
-                          aria-label={`Answer ${letter} is correct for question ${index + 1}`}
-                          checked={q.correctIndex === optionIndex}
-                          onChange={() =>
-                            setQuestions((prev) =>
-                              prev.map((item, i) =>
-                                i === index
-                                  ? { ...item, correctIndex: optionIndex === 0 ? 0 : 1 }
-                                  : item,
-                              ),
-                            )
-                          }
-                        />
+                  {(["A", "B"] as const).map((letter, optionIndex) => {
+                    const option = q.options[optionIndex];
+                    return (
+                      <div key={letter} className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="radio"
+                            name={`correct-${index}`}
+                            aria-label={`Answer ${letter} is correct for question ${index + 1}`}
+                            checked={q.correctIndex === optionIndex}
+                            onChange={() =>
+                              setQuestions((prev) =>
+                                prev.map((item, i) =>
+                                  i === index
+                                    ? { ...item, correctIndex: optionIndex === 0 ? 0 : 1 }
+                                    : item,
+                                ),
+                              )
+                            }
+                          />
+                          <Input
+                            aria-label={`Answer ${letter} for question ${index + 1}`}
+                            placeholder={`Answer ${letter}`}
+                            maxLength={PRACTICE_LIMITS.option}
+                            value={option.label}
+                            onChange={(e) =>
+                              setQuestions((prev) =>
+                                prev.map((item, i) =>
+                                  i === index
+                                    ? {
+                                        ...item,
+                                        options: item.options.map((o, oi) =>
+                                          oi === optionIndex ? { ...o, label: e.target.value } : o,
+                                        ) as PracticeQuestionDraft["options"],
+                                      }
+                                    : item,
+                                ),
+                              )
+                            }
+                            aria-invalid={Boolean(practiceErrors[`q${index}.option${letter}`])}
+                          />
+                        </div>
                         <Input
-                          aria-label={`Answer ${letter} for question ${index + 1}`}
-                          placeholder={`Answer ${letter}`}
-                          maxLength={PRACTICE_LIMITS.option}
-                          value={option.label}
+                          aria-label={`Explanation for answer ${letter} of question ${index + 1}`}
+                          placeholder="Why (optional)"
+                          maxLength={PRACTICE_LIMITS.explanation}
+                          value={option.explanation}
                           onChange={(e) =>
                             setQuestions((prev) =>
                               prev.map((item, i) =>
@@ -247,90 +363,69 @@ export function DailyChallengesSection() {
                                   ? {
                                       ...item,
                                       options: item.options.map((o, oi) =>
-                                        oi === optionIndex ? { ...o, label: e.target.value } : o,
+                                        oi === optionIndex
+                                          ? { ...o, explanation: e.target.value }
+                                          : o,
                                       ) as PracticeQuestionDraft["options"],
                                     }
                                   : item,
                               ),
                             )
                           }
-                          aria-invalid={Boolean(practiceErrors[`q${index}.option${letter}`])}
                         />
+                        {practiceErrors[`q${index}.option${letter}`] && (
+                          <p className="text-xs text-destructive">
+                            {practiceErrors[`q${index}.option${letter}`]}
+                          </p>
+                        )}
                       </div>
-                      <Input
-                        aria-label={`Explanation for answer ${letter} of question ${index + 1}`}
-                        placeholder="Why (optional)"
-                        maxLength={PRACTICE_LIMITS.explanation}
-                        value={option.explanation}
-                        onChange={(e) =>
-                          setQuestions((prev) =>
-                            prev.map((item, i) =>
-                              i === index
-                                ? {
-                                    ...item,
-                                    options: item.options.map((o, oi) =>
-                                      oi === optionIndex ? { ...o, explanation: e.target.value } : o,
-                                    ) as PracticeQuestionDraft["options"],
-                                  }
-                                : item,
-                            ),
-                          )
-                        }
-                      />
-                      {practiceErrors[`q${index}.option${letter}`] && (
-                        <p className="text-xs text-destructive">
-                          {practiceErrors[`q${index}.option${letter}`]}
-                        </p>
-                      )}
-                    </div>
-                  );
-                })}
+                    );
+                  })}
 
-                <p className="text-[11px] text-muted-foreground">
-                  Selecting the radio button marks that answer correct.
-                </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Selecting the radio button marks that answer correct.
+                  </p>
 
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={questions.length === 1}
+                    onClick={() => setQuestions((prev) => prev.filter((_, i) => i !== index))}
+                  >
+                    Remove question
+                  </Button>
+                </fieldset>
+              ))}
+
+              {practiceErrors.questions && (
+                <p className="text-xs text-destructive">{practiceErrors.questions}</p>
+              )}
+
+              <div className="flex flex-wrap gap-2">
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="outline"
                   size="sm"
-                  disabled={questions.length === 1}
+                  disabled={questions.length >= PRACTICE_LIMITS.maxQuestions}
                   onClick={() =>
-                    setQuestions((prev) => prev.filter((_, i) => i !== index))
+                    setQuestions((prev) =>
+                      prev.length >= PRACTICE_LIMITS.maxQuestions
+                        ? prev
+                        : [...prev, emptyPracticeQuestion()],
+                    )
                   }
                 >
-                  Remove question
+                  Add another question
                 </Button>
-              </fieldset>
-            ))}
-
-            {practiceErrors.questions && (
-              <p className="text-xs text-destructive">{practiceErrors.questions}</p>
-            )}
-
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={questions.length >= PRACTICE_LIMITS.maxQuestions}
-                onClick={() =>
-                  setQuestions((prev) =>
-                    prev.length >= PRACTICE_LIMITS.maxQuestions
-                      ? prev
-                      : [...prev, emptyPracticeQuestion()],
-                  )
-                }
-              >
-                Add another question
-              </Button>
-              <Button type="submit" size="sm" disabled={creatingBusy}>
-                {creatingBusy ? "Saving…" : "Save scenario"}
-              </Button>
-            </div>
-          </form>
-        )}
-      </div>}
+                <Button type="submit" size="sm" disabled={creatingBusy}>
+                  {creatingBusy ? "Saving…" : editingId ? "Save changes" : "Save scenario"}
+                </Button>
+              </div>
+            </form>
+          )}
+        </div>
+      )}
 
       {/* Main Challenge Interface */}
       {!activeChallenge ? (
@@ -351,7 +446,10 @@ export function DailyChallengesSection() {
                       {challenge.category}
                     </span>
                     <div className="flex items-center gap-1.5">
-                      <Badge variant="outline" className="text-[10px] h-4.5 px-1.5 rounded-full capitalize">
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] h-4.5 px-1.5 rounded-full capitalize"
+                      >
                         {challenge.difficulty}
                       </Badge>
                       <span className="text-xs font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1">
@@ -373,21 +471,45 @@ export function DailyChallengesSection() {
                     <Clock className="w-3.5 h-3.5" /> {challenge.scenarios.length} questions
                   </span>
 
-                  {isCompleted ? (
-                    <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 text-xs font-semibold">
-                      <CheckCircle2 className="w-4 h-4" />
-                      <span>Completed ({attempt.score}%)</span>
-                    </div>
-                  ) : (
-                    <Button
-                      size="sm"
-                      onClick={() => handleStartChallenge(challenge)}
-                      className="rounded-full text-xs h-7 px-3.5 bg-amber-500 hover:bg-amber-600 text-white font-semibold gap-1"
-                    >
-                      <span>Start Challenge</span>
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </Button>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {isUserPracticeScenario(challenge) && (
+                      <>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="rounded-full text-xs h-7 px-2.5"
+                          aria-label={`Edit scenario ${challenge.title}`}
+                          onClick={() => openEditorFor(challenge)}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="rounded-full text-xs h-7 px-2.5 text-destructive"
+                          aria-label={`Delete scenario ${challenge.title}`}
+                          onClick={() => void handleDeleteScenario(challenge)}
+                        >
+                          Delete
+                        </Button>
+                      </>
+                    )}
+                    {isCompleted ? (
+                      <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 text-xs font-semibold">
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>Completed ({attempt.score}%)</span>
+                      </div>
+                    ) : (
+                      <Button
+                        size="sm"
+                        onClick={() => handleStartChallenge(challenge)}
+                        className="rounded-full text-xs h-7 px-3.5 bg-amber-500 hover:bg-amber-600 text-white font-semibold gap-1"
+                      >
+                        <span>Start Challenge</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </Card>
             );
@@ -421,7 +543,8 @@ export function DailyChallengesSection() {
               <div className="space-y-2.5">
                 {activeChallenge.scenarios[currentScenarioIndex].options.map((option) => {
                   const isSelected =
-                    selectedAnswers[activeChallenge.scenarios[currentScenarioIndex].id] === option.id;
+                    selectedAnswers[activeChallenge.scenarios[currentScenarioIndex].id] ===
+                    option.id;
 
                   return (
                     <button
@@ -448,7 +571,8 @@ export function DailyChallengesSection() {
               <div className="pt-3 border-t border-border/40 flex justify-end">
                 <Button
                   disabled={
-                    !selectedAnswers[activeChallenge.scenarios[currentScenarioIndex].id] || isSubmitting
+                    !selectedAnswers[activeChallenge.scenarios[currentScenarioIndex].id] ||
+                    isSubmitting
                   }
                   onClick={handleNextOrSubmit}
                   className="rounded-full text-xs font-semibold px-5 h-8 bg-amber-500 hover:bg-amber-600 text-white"
@@ -456,8 +580,8 @@ export function DailyChallengesSection() {
                   {currentScenarioIndex < activeChallenge.scenarios.length - 1
                     ? "Next Question"
                     : isSubmitting
-                    ? "Submitting..."
-                    : "Complete Scenario"}
+                      ? "Submitting..."
+                      : "Complete Scenario"}
                 </Button>
               </div>
             </div>
@@ -479,7 +603,8 @@ export function DailyChallengesSection() {
               </h4>
 
               <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                You achieved a score of <strong>{attemptOutcome?.score}%</strong>. Points are temporarily paused.
+                You achieved a score of <strong>{attemptOutcome?.score}%</strong>. Points are
+                temporarily paused.
               </p>
 
               <div className="pt-2">

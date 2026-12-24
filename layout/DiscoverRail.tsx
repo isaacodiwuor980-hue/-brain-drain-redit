@@ -100,7 +100,7 @@ export function DiscoverRail({ onNavigate }: DiscoverRailProps) {
                 <button
                   key={brain.id}
                   type="button"
-                  onClick={() => onNavigate("/library")}
+                  onClick={() => onNavigate(`/library?brainId=${encodeURIComponent(brain.id)}`)}
                   className="w-full text-left flex items-center gap-3 cursor-pointer group hover:bg-muted/40 focus-visible:bg-muted/40 p-2 -mx-2 rounded-xl transition-all outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98]"
                 >
                   <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-primary/10 text-primary">

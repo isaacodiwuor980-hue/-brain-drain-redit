@@ -5,8 +5,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Post } from "../lib/types";
 import { ApiError } from "../lib/api-client";
-const m=vi.hoisted(()=>({session:vi.fn(),putStrict:vi.fn(),getAll:vi.fn(),get:vi.fn(),create:vi.fn(),queue:vi.fn(),toast:vi.fn(),track:vi.fn(),online:true,apiEnabled:true,sharedPosts:true}));
-vi.mock("../lib/db",()=>({idb:{getAll:m.getAll,get:m.get,putStrict:m.putStrict}}));
+const m=vi.hoisted(()=>({session:vi.fn(),putStrict:vi.fn(),get:vi.fn(),getStrict:vi.fn(),getAll:vi.fn(),create:vi.fn(),queue:vi.fn(),toast:vi.fn(),track:vi.fn(),online:true,apiEnabled:true,sharedPosts:true}));
+vi.mock("../lib/db",()=>({idb:{get:m.get,getStrict:m.getStrict,getAll:m.getAll,putStrict:m.putStrict}}));
 vi.mock("../lib/auth-token",()=>({getAuthSession:m.session,getAuthToken:vi.fn()}));
 vi.mock("../lib/api/feed",()=>({fetchFeed:vi.fn().mockResolvedValue({posts:[],hasMore:false}),createPost:m.create,toCreatePostInput:(post:Post)=>({id:post.id}),reactToPost:vi.fn(),isApiError:()=>false}));
 vi.mock("../lib/offline-sync",()=>({queueOfflineAction:m.queue}));
@@ -21,7 +21,7 @@ function Probe({mode="foryou"}:{mode?:"foryou"|"following"}){const value=useSoci
 const post={id:"p",userId:"a",content:"synthetic",topicId:"t",createdAt:1,reactions:{}} as Post;
 beforeEach(async()=>{
   (globalThis as typeof globalThis & {IS_REACT_ACT_ENVIRONMENT:boolean}).IS_REACT_ACT_ENVIRONMENT=true;
-  vi.clearAllMocks();m.online=true;m.apiEnabled=true;m.sharedPosts=true;m.queue.mockReturnValue(true);m.getAll.mockResolvedValue([]);m.get.mockResolvedValue({...post,localOwnerId:"a",localOnly:true});m.putStrict.mockResolvedValue(undefined);m.track.mockResolvedValue(undefined);m.create.mockResolvedValue({post});
+  vi.clearAllMocks();m.online=true;m.apiEnabled=true;m.sharedPosts=true;m.queue.mockReturnValue(true);m.getAll.mockResolvedValue([]);m.get.mockResolvedValue({...post,localOwnerId:"a",localOnly:true});m.getStrict.mockResolvedValue({...post,localOwnerId:"a",localOnly:true});m.putStrict.mockResolvedValue(undefined);m.track.mockResolvedValue(undefined);m.create.mockResolvedValue({post});
   client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});el=document.createElement("div");document.body.append(el);root=createRoot(el);
   await act(async()=>root.render(<QueryClientProvider client={client}><Probe/></QueryClientProvider>));
 });
@@ -210,6 +210,34 @@ describe("post sending on account change",()=>{
     expect(m.create).not.toHaveBeenCalled();
     expect(m.queue).toHaveBeenCalledWith("create_post",{postId:"p"},"a");
   });
+  it("clears localOnly only after the server confirms the matching post and preserves concurrent local edits",async()=>{
+    m.session.mockResolvedValue({uid:"a",token:"token-a"});
+    m.create.mockResolvedValue({post});
+    m.getStrict.mockResolvedValue({...post,content:"latest local edit",localOwnerId:"a",localOnly:true});
+    await act(async()=>{await api.addPost(post);});
+    expect(m.putStrict).toHaveBeenNthCalledWith(1,"posts",{...post,localOwnerId:"a",localOnly:true});
+    expect(m.putStrict).toHaveBeenNthCalledWith(2,"posts",{...post,content:"latest local edit",localOwnerId:"a",localOnly:false});
+  });
+
+  it("keeps a post device-only when the API does not confirm the matching post ID",async()=>{
+    m.session.mockResolvedValue({uid:"a",token:"token-a"});
+    m.create.mockResolvedValue({post:{...post,id:"different-id"}});
+    await act(async()=>{await api.addPost(post);});
+    expect(m.putStrict).toHaveBeenCalledTimes(1);
+    expect(m.putStrict).toHaveBeenCalledWith("posts",{...post,localOwnerId:"a",localOnly:true});
+    expect(m.getStrict).not.toHaveBeenCalled();
+    expect(m.queue).toHaveBeenCalledWith("create_post",{postId:"p"},"a");
+    expect(m.toast).toHaveBeenCalledWith(expect.objectContaining({title:"Post not published"}));
+  });
+
+  it("keeps the device-only marker when publication throws",async()=>{
+    m.session.mockResolvedValue({uid:"a",token:"token-a"});
+    m.create.mockRejectedValueOnce(new Error("lost response"));
+    await act(async()=>{await api.addPost(post);});
+    expect(m.putStrict).toHaveBeenCalledTimes(1);
+    expect(m.putStrict).toHaveBeenCalledWith("posts",{...post,localOwnerId:"a",localOnly:true});
+  });
+
   it("sends only when both checks match the post owner",async()=>{
     m.session.mockResolvedValue({uid:"a",token:"token-a"});
     let outcome: Awaited<ReturnType<typeof api.addPost>> | undefined;

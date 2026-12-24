@@ -14,9 +14,12 @@ describe("owner-scoped local search privacy", () => {
 
   it("keeps the local reader owner-filtered and read-only", () => {
     const reader = readFileSync(new URL("../lib/local-search.ts", import.meta.url), "utf8");
-    expect(reader).toContain("brain.localOwnerId === ownerId");
-    expect(reader).toContain("post.localOwnerId === ownerId");
+    expect(reader).toContain("isOwnedLocalBrain");
+    expect(reader).toContain("isOwnedLocalPost");
     expect(reader).toContain("getAllStrict");
+    const policy = readFileSync(new URL("../lib/local-record-policy.ts", import.meta.url), "utf8");
+    expect(policy).toContain("brain.localOwnerId === ownerId");
+    expect(policy).toContain("post.localOwnerId === ownerId");
     expect(reader).not.toContain("idb.put");
     expect(reader).not.toContain("idb.delete");
     expect(reader).not.toContain("idb.clear");

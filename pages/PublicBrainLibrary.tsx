@@ -1,14 +1,37 @@
 import { useEffect, useState } from "react";
-import { getBrain, listBrains, type BrainDetailResponse, type CloudBrain } from "@/lib/api/brains";
+import { getBrain, listBrains, type BrainDetailResponse, type CloudBrain, type ListBrainsResponse } from "@/lib/api/brains";
+import { isStoredBrain, isStoredNode } from "@/lib/local-record-policy";
 import { Button } from "@/components/ui/button";
 
 const PAGE_SIZE = 30;
 type Result<T> = { key: string; value: T | null };
+
+function isVerifiedPublicList(result: ListBrainsResponse): boolean {
+  if (result.source !== "supabase" || !Array.isArray(result.brains) || typeof result.hasMore !== "boolean") return false;
+  const ids = new Set<string>();
+  return result.brains.every((brain) => {
+    if (!isStoredBrain(brain) || brain.isPublic !== true || ids.has(brain.id)) return false;
+    ids.add(brain.id);
+    return true;
+  });
+}
+
+function isVerifiedPublicDetail(result: BrainDetailResponse, brainId: string): boolean {
+  if (result?.source !== "supabase" || !result.brain || result.brain.id !== brainId || !isStoredBrain(result.brain) ||
+      result.brain.isPublic !== true || !Array.isArray(result.nodes)) return false;
+  const nodeIds = new Set<string>();
+  return result.nodes.every((node) => {
+    if (!isStoredNode(node) || node.brain_id !== brainId || nodeIds.has(node.id)) return false;
+    nodeIds.add(node.id);
+    return true;
+  });
+}
+
 /** Public-only, server-backed view. It never reads device-local brain caches. */
-export function PublicBrainLibrary() {
+export function PublicBrainLibrary({ initialBrainId = null }: { initialBrainId?: string | null }) {
   const [page, setPage] = useState(0);
   const [list, setList] = useState<Result<{items: CloudBrain[]; hasMore: boolean}> | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(initialBrainId);
   const [detail, setDetail] = useState<Result<BrainDetailResponse> | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [network, setNetwork] = useState(() => ({ online: typeof navigator === "undefined" || navigator.onLine !== false, generation: 0 }));
@@ -30,8 +53,7 @@ export function PublicBrainLibrary() {
     void listBrains({ mine: false, limit: PAGE_SIZE, offset: page * PAGE_SIZE, signal: controller.signal })
       .then(result => {
         if (!active) return;
-        if (result.source === "degraded" || !Array.isArray(result.brains) ||
-            result.brains.some(brain => brain.isPublic !== true) || typeof result.hasMore !== "boolean") throw new Error("Unverified public library");
+        if (!isVerifiedPublicList(result)) throw new Error("Unverified public library");
         setList({key:listKey,value:{items:result.brains,hasMore:result.hasMore}});
       }).catch(() => { if (active) setList({key:listKey,value:null}); });
     return () => { active = false; controller.abort(); };
@@ -43,7 +65,7 @@ export function PublicBrainLibrary() {
     let active = true;
     void getBrain(selected, controller.signal).then(result => {
       if (!active) return;
-      if (!result?.brain || result.brain.id !== selected || result.brain.isPublic !== true || !Array.isArray(result.nodes)) throw new Error("Unverified public brain");
+      if (!isVerifiedPublicDetail(result, selected)) throw new Error("Unverified public brain");
       setDetail({key:detailKey,value:result});
     }).catch(() => { if (active) setDetail({key:detailKey,value:null}); });
     return () => { active = false; controller.abort(); };
@@ -52,7 +74,7 @@ export function PublicBrainLibrary() {
   return <div className="container mx-auto p-6 space-y-6">
     <header className="space-y-2"><h1 className="text-2xl font-bold">Public brain library</h1>
       <p className="text-muted-foreground">Browse brains shared publicly. Your device-only and private brains are not shown here.</p></header>
-    <p role="status" className="text-sm text-muted-foreground">Private and device-only library views remain paused; existing work is retained on this device.</p>
+    <p role="status" className="text-sm text-muted-foreground">This view shows only server-verified public Brains. Your private workspace remains separate.</p>
     {!network.online ? <p role="status">Connect to view public brains.</p> : <>
       {visibleList === undefined && <p role="status">Loading public brains…</p>}
       {visibleList === null && <div role="alert"><p>Public brains are unavailable right now.</p><Button variant="outline" onClick={() => setRefresh(n => n + 1)}>Try again</Button></div>}

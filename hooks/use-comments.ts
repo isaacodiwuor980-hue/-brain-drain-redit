@@ -12,6 +12,7 @@ import { env } from "@/lib/env";
 import { getAuthSession } from "@/lib/auth-token";
 import { getVerifiedAuthToken } from "@/lib/verified-auth-token";
 import { isGuestUser } from "@/lib/user-data";
+import { isOwnedLocalPost } from "@/lib/local-record-policy";
 import {
   createPostComment,
   deletePostComment,
@@ -282,8 +283,8 @@ export function useComments(postId?: string) {
       // roll back the optimistic cache and hide the comment from the UI).
       // Wrap in its own try/catch so the mutation still succeeds (B.4 fix).
       try {
-        const post = await idb.get<Post>("posts", targetPostId);
-        if (post) {
+        const post = await idb.getStrict<Post>("posts", targetPostId);
+        if (post && isOwnedLocalPost(post, ownerId)) {
           await idb.putStrict("posts", {
             ...post,
             commentCount: (post.commentCount || 0) + 1,

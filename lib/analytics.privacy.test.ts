@@ -2,12 +2,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IDBFactory } from "fake-indexeddb";
 import { idb, resetDBConnection } from "./db";
-import { clearLocalAnalytics, getVisibleAnalyticsEvents, setLocalAnalyticsEnabled } from "./local-analytics-control";
+import { clearLocalAnalytics, getVisibleAnalyticsEvents, setLocalAnalyticsEnabled, setLocalAnalyticsOwner } from "./local-analytics-control";
 import { flushAnalyticsEvents, trackEvent } from "./analytics";
 import * as analyticsApi from "./analytics";
 
-beforeEach(() => { vi.stubGlobal("indexedDB", new IDBFactory()); vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}", {status:200, headers:{"content-type":"application/json"}}))); });
-afterEach(async () => { await clearLocalAnalytics().catch(() => undefined); resetDBConnection(); vi.unstubAllGlobals(); });
+beforeEach(async () => {
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}", {status:200, headers:{"content-type":"application/json"}})));
+  setLocalAnalyticsOwner("owner-a");
+  await setLocalAnalyticsEnabled(true);
+});
+afterEach(async () => {
+  await clearLocalAnalytics().catch(() => undefined);
+  setLocalAnalyticsOwner(null);
+  resetDBConnection();
+  vi.unstubAllGlobals();
+});
 describe("local activity privacy integration", () => {
   it("does not expose an unscoped activity reader or obsolete query-cache bridge", () => {
     expect("getAnalyticsEvents" in analyticsApi).toBe(false);

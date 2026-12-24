@@ -1,22 +1,18 @@
 import type { Brain } from "./types";
+import { isOwnedLocalBrain as isOwnedLocalRecord } from "./local-record-policy";
 
 export type LocalBrainRecord = Brain & { __cloudMetadataOnly?: boolean };
 
 /**
- * A browser IndexedDB Brain is editable/visible in account-local tools only
- * when its owner marker matches the active account. A cloud metadata stub is
- * never considered a locally owned Brain.
+ * Use the same fail-closed local-record policy as Library and the editor.
+ * Cloud stubs, malformed rows and records without a verified owner are never
+ * treated as editable local Brains.
  */
 export function isOwnedLocalBrain(
   brain: LocalBrainRecord | null | undefined,
   ownerId: string | null | undefined,
 ): brain is LocalBrainRecord & { localOwnerId: string } {
-  return Boolean(
-    ownerId &&
-    brain &&
-    brain.localOwnerId === ownerId &&
-    brain.__cloudMetadataOnly !== true,
-  );
+  return isOwnedLocalRecord(brain, ownerId);
 }
 
 /** Links are allowed only between two distinct Brains owned by this account. */

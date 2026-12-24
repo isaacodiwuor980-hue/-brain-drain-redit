@@ -1,14 +1,14 @@
-import { useState, useEffect, useCallback } from "react";
-import { RealtimeSession, RealtimeSessionParticipant, LiveMediaMode, LiveChatMessage } from "../lib/extension-types";
+import { useState, useEffect, useCallback, useRef } from "react";
+import {
+  RealtimeSession,
+  RealtimeSessionParticipant,
+  LiveMediaMode,
+  LiveChatMessage,
+} from "../lib/extension-types";
 import { idb } from "../lib/db";
 import { trackEvent } from "../lib/analytics";
 import { useAuth } from "@/components/auth/AuthContext";
-import { userIdOr, displayNameOr } from "@/lib/user-data";
-
-// Monotonic request id shared across all useRealtimeSession instances in
-// this JS context. The most recent fetch wins; older fetches short-circuit
-// their setState calls.
-let activeRequestId = 0;
+import { isStoredRealtimeSession } from "@/lib/local-record-policy";
 
 // Simple in-memory chat rate limit: max 5 messages per 10 seconds per user.
 // Prevents chat spam in the local-only demo. Real deployment would do this
@@ -20,79 +20,119 @@ export function useRealtimeSession(sessionId: string | null) {
   const [session, setSession] = useState<RealtimeSession | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
-  // Phase 2: real user ID + display name for session participants.
+  // Each hook instance owns its request sequence; one component must not
+  // cancel another component's session read.
+  const requestIdRef = useRef(0);
+  // Phase 2: real user ID for session ownership. Never use the shared "me"
+  // fallback to expose another guest's device-local records.
   const { user } = useAuth();
-  const currentUserId = userIdOr(user);
-  const currentDisplayName = displayNameOr(user);
+  const currentUserId = user?.uid ?? null;
+  const currentUserIdRef = useRef(currentUserId);
+  const sessionIdRef = useRef(sessionId);
+  const sessionRef = useRef(session);
+
+  // Keep the latest committed identity available to callbacks that were
+  // captured before an account or session change. The session ref itself is
+  // updated by each read/write below, avoiding a stale render overwriting a
+  // newer durable update.
+  useEffect(() => {
+    currentUserIdRef.current = currentUserId;
+    sessionIdRef.current = sessionId;
+  }, [currentUserId, sessionId]);
 
   const fetchSession = useCallback(async () => {
-    if (!sessionId) {
+    // Invalidate the previous read even when the new session ID is null.
+    const requestId = ++requestIdRef.current;
+    if (!sessionId || !currentUserId) {
+      sessionRef.current = null;
       setSession(null);
       setIsLoading(false);
-      setError(null);
+      setError(sessionId ? "Sign in or start a local session to view this session." : null);
       return;
     }
-    // Each fetch gets a unique request id; if a newer fetch starts before this
-    // one resolves, the older one's setState calls are skipped. Prevents
-    // stale responses overwriting fresher state when sessionId changes
-    // rapidly (e.g. user clicks back/forward quickly).
-    const requestId = ++activeRequestId;
     try {
-      if (requestId === activeRequestId) setIsLoading(true);
-      if (requestId === activeRequestId) setError(null);
-      const stored = await idb.get<RealtimeSession>("realtime_sessions", sessionId);
-      if (requestId !== activeRequestId) return; // superseded
-      if (stored) {
-        setSession(stored);
-      } else {
-        const fallback: RealtimeSession = {
-          id: sessionId,
-          title: "Live Brain Synthesis Session",
-          brainId: "brain-1",
-          hostUserId: currentUserId,
-          status: "active",
-          activeNodeId: "root",
-          participants: {
-            me: {
-              userId: currentUserId,
-              displayName: currentDisplayName,
-              role: "host",
-              joinedAt: Date.now(),
-              currentNodeId: "root",
-              canSpeak: true,
-              isMuted: false,
-            },
-          },
-          mediaMode: "idle",
-          chatMessages: [],
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        };
-        await idb.put("realtime_sessions", fallback);
-        if (requestId !== activeRequestId) return; // superseded
-        setSession(fallback);
+      setIsLoading(true);
+      setError(null);
+      const stored = await idb.getStrict<RealtimeSession>("realtime_sessions", sessionId);
+      if (requestId !== requestIdRef.current) return; // superseded
+      if (currentUserIdRef.current !== currentUserId || sessionIdRef.current !== sessionId) return;
+      if (!stored) {
+        sessionRef.current = null;
+        setSession(null);
+        setError("Session not found on this device.");
+        return;
       }
+      if (!isStoredRealtimeSession(stored) || stored.id !== sessionId) {
+        sessionRef.current = null;
+        setSession(null);
+        setError("This cached session is malformed or does not match the requested session.");
+        return;
+      }
+      if (stored.hostUserId !== currentUserId) {
+        sessionRef.current = null;
+        setSession(null);
+        setError("You do not have access to this session on this device.");
+        return;
+      }
+      sessionRef.current = stored;
+      setSession(stored);
     } catch (err: unknown) {
-      if (requestId !== activeRequestId) return; // superseded
+      if (requestId !== requestIdRef.current) return; // superseded
+      sessionRef.current = null;
+      setSession(null);
       const message = err instanceof Error ? err.message : String(err);
       setError(message || "Failed to load real-time session");
     } finally {
-      if (requestId === activeRequestId) setIsLoading(false);
+      if (requestId === requestIdRef.current) setIsLoading(false);
     }
-  }, [sessionId, currentDisplayName, currentUserId]);
+  }, [sessionId, currentUserId]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- legitimate session lifecycle: load the real-time session from IDB on mount / sessionId change; refactoring to derived state would change behavior (fetchSession drives async IDB reads + error/loading state).
     fetchSession();
+    return () => {
+      // A late IndexedDB result must not update an unmounted or replaced hook.
+      requestIdRef.current += 1;
+    };
   }, [fetchSession]);
 
+  const assertSessionAccess = () => {
+    const activeSession = sessionRef.current;
+    if (
+      !currentUserIdRef.current ||
+      !activeSession ||
+      activeSession.hostUserId !== currentUserIdRef.current ||
+      sessionIdRef.current !== activeSession.id
+    ) {
+      throw new Error("You do not have access to this session on this device.");
+    }
+  };
+
   const persist = async (updated: RealtimeSession) => {
-    await idb.put("realtime_sessions", updated);
-    setSession(updated);
+    if (!session) throw new Error("You do not have access to this session on this device.");
+    assertSessionAccess();
+    if (
+      updated.id !== sessionRef.current?.id ||
+      updated.hostUserId !== currentUserIdRef.current
+    ) {
+      throw new Error("The session changed before this update could be saved.");
+    }
+    await idb.putStrict("realtime_sessions", updated);
+    // Do not render a stale write if the account or session changed while
+    // the durable transaction was in flight.
+    if (
+      sessionRef.current?.id === updated.id &&
+      currentUserIdRef.current === updated.hostUserId &&
+      sessionIdRef.current === updated.id
+    ) {
+      sessionRef.current = updated;
+      setSession(updated);
+    }
   };
 
   const joinSession = async (participant: RealtimeSessionParticipant) => {
-    if (!session) return;
+    if (!session) throw new Error("You do not have access to this session on this device.");
+    assertSessionAccess();
     const updated: RealtimeSession = {
       ...session,
       participants: {
@@ -117,7 +157,8 @@ export function useRealtimeSession(sessionId: string | null) {
   };
 
   const navigateNode = async (nodeId: string) => {
-    if (!session) return;
+    if (!session) throw new Error("You do not have access to this session on this device.");
+    assertSessionAccess();
     const updated: RealtimeSession = {
       ...session,
       activeNodeId: nodeId,
@@ -133,11 +174,12 @@ export function useRealtimeSession(sessionId: string | null) {
    * new one.
    *
    * The actual MediaStream capture happens in the RealtimeSessionView
-   * component (it owns the <video> / <audio> refs). This hook just
-   * records the intent so all participants see the same mode.
+   * component (it owns the <video> / <audio> refs). This hook records the
+   * intent in the device-local session; it does not establish a network stream.
    */
   const setMediaMode = async (mode: LiveMediaMode, peerScreenSharerId?: string) => {
-    if (!session) return;
+    if (!session) throw new Error("You do not have access to this session on this device.");
+    assertSessionAccess();
     const updated: RealtimeSession = {
       ...session,
       mediaMode: mode,
@@ -152,7 +194,8 @@ export function useRealtimeSession(sessionId: string | null) {
    * The participant can then unmute themselves and speak.
    */
   const grantMic = async (participantId: string, granted: boolean) => {
-    if (!session) return;
+    if (!session) throw new Error("You do not have access to this session on this device.");
+    assertSessionAccess();
     const participant = session.participants[participantId];
     if (!participant) return;
     const updated: RealtimeSession = {
@@ -192,7 +235,8 @@ export function useRealtimeSession(sessionId: string | null) {
    * themselves. A participant without canSpeak cannot unmute.
    */
   const setMuted = async (participantId: string, muted: boolean) => {
-    if (!session) return;
+    if (!session) throw new Error("You do not have access to this session on this device.");
+    assertSessionAccess();
     const participant = session.participants[participantId];
     if (!participant) return;
     if (!participant.canSpeak && !muted) {
@@ -214,7 +258,8 @@ export function useRealtimeSession(sessionId: string | null) {
    * spam in the local-only demo. System messages bypass the limit.
    */
   const sendChat = async (senderId: string, senderName: string, content: string) => {
-    if (!session) return;
+    if (!session) throw new Error("You do not have access to this session on this device.");
+    assertSessionAccess();
     const trimmed = content.trim();
     if (!trimmed) return;
     if (trimmed.length > 500) {
@@ -222,7 +267,9 @@ export function useRealtimeSession(sessionId: string | null) {
     }
     // Rate limit check.
     const now = Date.now();
-    const recent = (chatTimestamps.get(senderId) ?? []).filter(t => now - t < CHAT_RATE_LIMIT.windowMs);
+    const recent = (chatTimestamps.get(senderId) ?? []).filter(
+      (t) => now - t < CHAT_RATE_LIMIT.windowMs,
+    );
     if (recent.length >= CHAT_RATE_LIMIT.max) {
       throw new Error("You're sending messages too fast. Wait a moment.");
     }
@@ -245,7 +292,14 @@ export function useRealtimeSession(sessionId: string | null) {
   };
 
   return {
-    session,
+    // Hide the previous account's session while a new account load is pending.
+    session:
+      session &&
+      currentUserId &&
+      session.id === sessionId &&
+      session.hostUserId === currentUserId
+        ? session
+        : null,
     isLoading,
     error,
     joinSession,
