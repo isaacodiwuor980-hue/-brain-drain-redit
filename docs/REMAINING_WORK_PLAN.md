@@ -41,7 +41,7 @@ Each item is classified by what it actually needs:
 | L   | Cross-device saved posts                                                             | SERVER (bookmark column/table)     | **Blocked — proposal** |
 | M   | Server-authoritative points, streaks, badges, leaderboards                           | SERVER                             | **Blocked — proposal** |
 | N   | Full-screen live room (participants, media, recording consent)                       | SERVER (realtime + media)          | **Blocked — proposal** |
-| O   | Brain branches: atomic fork, review/merge with conflict handling                     | SERVER (authority) + local fork    | **Blocked — proposal** |
+| O   | Brain branches: atomic fork, review/merge with conflict handling                     | SERVER (authority) for shared merges | **Local delivered; server — proposal** |
 | P   | Moderation self-service ("Manage your content")                                      | GATE (moderation ops)              | **Blocked — proposal** |
 
 Blocked items are not silently dropped: each gets a written proposal with the exact change and the

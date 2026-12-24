@@ -2,7 +2,13 @@
 
 This checklist records verified repository work and remaining acceptance gates. A checked item means the change is present and its stated verification was completed; it does not imply that a separate connected-service or deployment gate has passed.
 
-## Latest verified checkpoint — 18 December 2026
+## Current repository checkpoint — post-PR #155 follow-up
+
+- [x] Merged PR #155 into `main` as `5973933f557cef9ec6051c59152d151380dcf14e`; its exact-head pull-request and post-merge CI runs passed. Supabase Preview was skipped.
+- [x] Added local import-race and final-ownership regression coverage. The follow-up working tree passed **490 Vitest files / 2,535 tests**, lint/typecheck with five existing React effect warnings, and the production build (`/tmp/mindspool-followup-full-final.log`, `/tmp/mindspool-followup-lint-final.log`, `/tmp/mindspool-followup-build-final.log`).
+- These local results do not establish hosted CI or production acceptance for any later commit. No migration, connected-database write, deployment, or real two-account production test was performed for this local fix.
+
+## Latest verified historical checkpoint — 18 December 2026
 
 This section supersedes earlier dated status statements below where branch, database, or hosting state has since changed. Historical entries remain for traceability.
 
@@ -518,3 +524,4 @@ This section supersedes earlier dated status statements below where branch, data
 - [x] Merged docs PRs on this line since the integration: #149 (`62a8120`, run 51085188869), #152 (`37c29cd`, run 51113947271), #153 (`6effabf`, run 51117530157). Code PRs: #150 (`a93cb74`, run 51091278959), #151 (`5d59d25`, run 51109679809). All seven jobs passed on each post-merge run.
 - [ ] Still open, owned by other Arena sessions: #146 `work/circle-invitations-v1` (head `9433439`, currently failing Lint+Typecheck+Test+Audit+Build — mid-edit) and #147 `arena/02300caf-brain-drain-redit` (head `83f7f07`, 7 of 8 jobs pass, `PostgreSQL 17 Mutual Match Two-Account Handshake Acceptance` fails). Not touched here.
 - [ ] Owner-gated work remains blocked and must not be faked: Supabase Auth leaked-password protection, `supabase_admin` default-ACL correction, connected primary/staging migrations and ledger drift, signed-JWT two-account acceptance, primary-derived DB+Auth+Storage backup/restore, GitHub `main` branch protection, and Cloudflare/Netlify secrets and deployment.
+s and deployment.

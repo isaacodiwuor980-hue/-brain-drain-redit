@@ -28,13 +28,30 @@ Phase 6 M1 owner-scoped local-data hardening and the approved M2 core-flow fixes
 - Preserved route-error navigation and bug-report recovery with strict storage operations.
 - Kept gated shared features and disabled legacy maintenance disabled.
 
-## Merged-tree rehearsal for PR #155
+## Current repository checkpoint — 24 December 2026
 
-The overlap with `origin/main` (`946bbb178f1ae4e6aef73c6fd85dbc7e87ba5140`) was resolved without resetting or rebasing either line. The final merged working tree was rehearsed again after restoring the owner-checked transactional Brain-connection writes and unified local-record ownership policy.
+PR #155 merged into `main` as `5973933f557cef9ec6051c59152d151380dcf14e`; its hosted pull-request and post-merge CI runs passed. The following import hardening is a separate, later local change and must not be attributed to that merge.
+
+- Recheck cached Brain ownership immediately before import, fail closed if the active account changed, and surface the actual rejection reason.
+- Add a synchronous in-flight guard so two clicks in the same event turn cannot start duplicate imports.
+- Cover both the double-click race and a foreign collision introduced after file preview.
 
 | Check | Result | Log |
 | --- | --- | --- |
-| Full merged-tree Vitest suite | **PASS — 490 files, 2,524 tests** | `/tmp/mindspool-merge-full-final.log` |
+| Full follow-up Vitest suite | **PASS — 490 files, 2,536 tests** | `/tmp/mindspool-followup-full-final-2.log` |
+| Follow-up ESLint and TypeScript | **PASS — zero errors; five existing React effect warnings** | `/tmp/mindspool-followup-lint-final-2.log` |
+| Follow-up production build | **PASS** | `/tmp/mindspool-followup-build-final-2.log` |
+| Focused import regressions | **PASS — 2 files, 8 tests** | `/tmp/mindspool-import-final-review-3.log` |
+
+These are local results for the follow-up working tree, not hosted CI or production approval. The 22 December owner runbook still requires owner-authorized ACL/Auth changes, reconciled migrations, backup/restore rehearsal, and real two-account/deployment acceptance. None of those external gates is changed by this local fix.
+
+## Historical merged-tree rehearsal for PR #155
+
+The overlap with `origin/main` (`946bbb178f1ae4e6aef73c6fd85dbc7e87ba5140`) was resolved without resetting or rebasing either line. The final merged working tree was rehearsed again after restoring the owner-checked transactional Brain-connection writes and unified local-record ownership policy. This section predates the import follow-up above.
+
+| Check | Result | Log |
+| --- | --- | --- |
+| Full merged-tree Vitest suite | **PASS — 490 files, 2,533 tests** | `/tmp/mindspool-merge-full-final.log` |
 | Merged-tree ESLint and TypeScript | **PASS — zero errors; five existing React effect warnings** | `/tmp/mindspool-merge-lint-final.log` |
 | Merged-tree production build | **PASS** | `/tmp/mindspool-merge-build-final.log` |
 | Focused connection/ownership regressions | **PASS — 5 files, 35 tests** | `/tmp/mindspool-merge-connections-focused-1.log` |
