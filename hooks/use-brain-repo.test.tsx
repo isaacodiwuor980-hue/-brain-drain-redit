@@ -90,3 +90,81 @@ describe("local Brain branch registry ownership", () => {
     expect(mock.putStrict).not.toHaveBeenCalled();
   });
 });
+
+describe("local branch merge safety (deep-debug 2026-12-18)", () => {
+  const mainBranch = { id: "b-main", brain_id: "cloud-brain", name: "main", isMain: true, created_at: 1 };
+  const featureBranch = { id: "b-feat", brain_id: "cloud-brain", name: "feature", isMain: false, created_at: 2 };
+  const mainSnap = {
+    brain: { id: "cloud-brain", localOwnerId: "owner-1" },
+    nodes: [{ id: "m1", brain_id: "cloud-brain", node_type: "question", question_text: "main one" }],
+    rootNodeId: "m1",
+  };
+  const featureSnap = {
+    brain: { id: "cloud-brain", localOwnerId: "owner-1" },
+    nodes: [
+      { id: "f1", brain_id: "cloud-brain", node_type: "question", question_text: "edited", forked_from_node_id: "m1" },
+    ],
+    rootNodeId: "f1",
+  };
+
+  const mountLocalRepo = async () => {
+    mock.getStrict.mockResolvedValue({ id: "cloud-brain", localOwnerId: "owner-1" });
+    mock.getAllStrict.mockImplementation(async (store: string) =>
+      store === "branches" ? [mainBranch, featureBranch] : [],
+    );
+    mock.readLocalBrainBranchSnapshot.mockImplementation(async (_b: string, branchId: string) =>
+      branchId === "b-main" ? mainSnap : featureSnap,
+    );
+    mock.saveBrainWithNodes = vi.fn(async () => undefined);
+    (mock as Record<string, unknown>).saveBrainWithNodes = mock.saveBrainWithNodes;
+    await mount();
+    await act(async () => {
+      latest.switchBranch("feature");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  };
+
+  it("merging the branch you are standing on switches to main before deleting", async () => {
+    await mountLocalRepo();
+    expect(latest.activeBranch).toBe("feature");
+
+    await act(async () => {
+      await latest.mergeBranch("b-feat", "merge-commits");
+    });
+
+    // The delete call must not target the active branch (the store refuses),
+    // and the hook must have moved the session onto the default branch.
+    expect(mock.deleteLocalBrainBranch).toHaveBeenCalledWith("b-feat", "cloud-brain", "main", "owner-1");
+    expect(latest.activeBranch).toBe("main");
+    expect(latest.branches.map((b) => b.id)).toEqual(["b-main"]);
+  });
+
+  it("records the merge with a deterministic PR id so retries cannot duplicate it", async () => {
+    await mountLocalRepo();
+    await act(async () => {
+      await latest.mergeBranch("b-feat", "merge-commits");
+    });
+    const prCalls = mock.putStrict.mock.calls.filter(([store]) => store === "pull_requests");
+    expect(prCalls).toHaveLength(1);
+    expect(prCalls[0][1].id).toBe("merge-pr-b-feat");
+    expect(latest.pullRequests.map((pr) => pr.id)).toEqual(["merge-pr-b-feat"]);
+  });
+
+  it("refuses to merge an empty branch (a squash would wipe main)", async () => {
+    await mountLocalRepo();
+    mock.readLocalBrainBranchSnapshot.mockImplementation(async (_b: string, branchId: string) =>
+      branchId === "b-main" ? mainSnap : { brain: featureSnap.brain, nodes: [], rootNodeId: null },
+    );
+    await expect(
+      (async () => {
+        let plan: unknown;
+        await act(async () => {
+          plan = await latest.mergeBranch("b-feat", "squash");
+        });
+        return plan;
+      })(),
+    ).rejects.toThrow("no nodes to merge");
+    expect(mock.saveBrainWithNodes).not.toHaveBeenCalled();
+    expect(mock.deleteLocalBrainBranch).not.toHaveBeenCalled();
+  });
+});

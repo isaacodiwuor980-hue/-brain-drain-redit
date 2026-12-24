@@ -75,6 +75,53 @@ export async function shareNative(data: {
 }
 
 /**
+ * Device-capability gate for celebration effects (confetti). Single source of
+ * truth shared by lib/confetti.ts (burst gate) and lib/vote-reward.ts (reward
+ * roll). Kept here — NOT in lib/confetti.ts — so the 80% LIGHT vote tier can
+ * ask the question without ever loading the canvas confetti module (PERF-002).
+ *
+ * Suppressed when the user prefers reduced motion, the connection is in
+ * save-data mode, or the battery is low (<15% and not charging). The Battery
+ * API is async and non-standard, so low-battery state is warmed in the
+ * background and consulted on later calls (same semantics as the original
+ * confetti.ts gate it replaces).
+ */
+let lowBatteryCache = false;
+let batteryProbeStarted = false;
+
+export function confettiSuppressed(): boolean {
+  if (typeof window === "undefined" || typeof navigator === "undefined") {
+    return true;
+  }
+  try {
+    const reducedMotion =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const saveData = navigator.connection?.saveData === true;
+    if (!batteryProbeStarted && typeof navigator.getBattery === "function") {
+      batteryProbeStarted = true;
+      navigator
+        .getBattery()
+        .then((battery) => {
+          lowBatteryCache =
+            typeof battery.level === "number" && battery.level < 0.15 && !battery.charging;
+        })
+        .catch(() => {});
+    }
+    return reducedMotion || saveData || lowBatteryCache;
+  } catch {
+    // A capability probe must never break voting; suppress the effect instead.
+    return true;
+  }
+}
+
+/** Test hook: reset the module-level battery probe state. */
+export function resetConfettiSuppressionStateForTests(): void {
+  lowBatteryCache = false;
+  batteryProbeStarted = false;
+}
+
+/**
  * Device Hardware Diagnostics and Capabilities.
  */
 export interface DeviceHardwareInfo {

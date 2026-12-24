@@ -569,3 +569,53 @@ div[role="button"]:focus-visible {
     border: 1px solid ButtonText !important;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Display & accessibility preferences (lib/display-preferences.ts)
+   Each attribute is written on <html> only while the option is enabled, so
+   these rules are additive and the defaults cost nothing.
+   --------------------------------------------------------------------------- */
+
+/* Larger text: scale the root so every rem-based size grows together. */
+:root[data-text-scale="large"] {
+  font-size: 112.5%;
+}
+
+/* Reduce motion: keep state changes instant, but do not hide content. */
+:root[data-reduce-motion="on"] *,
+:root[data-reduce-motion="on"] *::before,
+:root[data-reduce-motion="on"] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+
+/* Higher contrast: strengthen borders and secondary text (WCAG AA on body text). */
+:root[data-contrast="high"] {
+  --border: 240 5.9% 62%;
+  --card-border: 240 5.9% 62%;
+  --input: 240 5.9% 62%;
+  --muted-foreground: 240 6% 30%;
+  --foreground: 240 10% 0%;
+}
+
+.dark[data-contrast="high"] {
+  --border: 240 5% 72%;
+  --card-border: 240 5% 72%;
+  --input: 240 5% 72%;
+  --muted-foreground: 240 6% 78%;
+  --foreground: 0 0% 100%;
+}
+
+/* Route-transition top loader (was an inline <style> in ui/connection-loader.tsx,
+   which violated the report-only nonce style policy). */
+@keyframes bd-loader {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(400%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  @keyframes bd-loader {
+    0%, 100% { transform: translateX(0); opacity: 0.6; }
+  }
+}

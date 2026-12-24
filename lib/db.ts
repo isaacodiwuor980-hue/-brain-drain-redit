@@ -1,5 +1,7 @@
+import { formatLocalDate } from "./local-date";
+
 const DB_NAME = "brainBuilder";
-const DB_VERSION = 21;
+const DB_VERSION = 22;
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -252,7 +254,10 @@ export function openDB(): Promise<IDBDatabase> {
         if (!db.objectStoreNames.contains("brain_contributions")) {
           db.createObjectStore("brain_contributions", { keyPath: "id" });
         }
-        // Phase 4: Bookmark collections
+        // Phase 4: Bookmark collections.
+        // DEPRECATED: nothing reads or writes this store. Collections ship as
+        // `boards` + `pins`, and the Saved screen uses `saved_posts` (v22).
+        // It is kept to avoid a destructive store-deletion upgrade.
         if (!db.objectStoreNames.contains("bookmark_collections")) {
           db.createObjectStore("bookmark_collections", { keyPath: "id" });
         }
@@ -466,6 +471,18 @@ export function openDB(): Promise<IDBDatabase> {
           libStore.createIndex("roomId", "roomId", { unique: false });
         }
       }
+      // v22: Saved posts. One row per (account, post) so the Saved screen can
+      // group by save time and filter by type without rewriting the whole
+      // profile document. `ownerId` scopes every read; `savedAt` backs the
+      // Today / Past Week / Past Month buckets. Purely additive: no existing
+      // store is renamed, removed or re-keyed.
+      if (oldVersion < 22) {
+        if (!db.objectStoreNames.contains("saved_posts")) {
+          const savedStore = db.createObjectStore("saved_posts", { keyPath: "id" });
+          savedStore.createIndex("ownerId", "ownerId", { unique: false });
+          savedStore.createIndex("savedAt", "savedAt", { unique: false });
+        }
+      }
     };
   });
 
@@ -615,9 +632,11 @@ export const idb = {
     if (!brainId || !ownerId) throw new Error("Brain and account IDs are required.");
     const db = await openDB();
     return new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(["brains", "nodes"], "readwrite");
+      const tx = db.transaction(["brains", "nodes", "branches", "pull_requests"], "readwrite");
       const brainStore = tx.objectStore("brains");
       const nodeStore = tx.objectStore("nodes");
+      const branchStore = tx.objectStore("branches");
+      const prStore = tx.objectStore("pull_requests");
       let failure: Error | null = null;
       const abortWith = (error: Error) => {
         if (failure) return;
@@ -643,6 +662,22 @@ export const idb = {
             const node = cursor.result.value as { localOwnerId?: string };
             if (node.localOwnerId === ownerId) cursor.result.delete();
             cursor.result.continue();
+          }
+        };
+        const branchCursor = branchStore.index("brain_id").openCursor(brainId);
+        branchCursor.onerror = () => abortWith(branchCursor.error ?? new Error("Could not delete brain branches."));
+        branchCursor.onsuccess = () => {
+          if (branchCursor.result) {
+            branchCursor.result.delete();
+            branchCursor.result.continue();
+          }
+        };
+        const prCursor = prStore.index("brain_id").openCursor(brainId);
+        prCursor.onerror = () => abortWith(prCursor.error ?? new Error("Could not delete brain pull requests."));
+        prCursor.onsuccess = () => {
+          if (prCursor.result) {
+            prCursor.result.delete();
+            prCursor.result.continue();
           }
         };
       };
@@ -776,28 +811,31 @@ export const idb = {
         try { tx.abort(); } catch { /* transaction may already be inactive */ }
       };
       const build = () => {
-        if (failure || !brain || !branch || !allNodes) return;
-        if (brain.localOwnerId !== ownerId || brain.__cloudMetadataOnly) {
+        const currentBrain = brain;
+        const currentBranch = branch;
+        const currentNodes = allNodes;
+        if (failure || !currentBrain || !currentBranch || !currentNodes) return;
+        if (currentBrain.localOwnerId !== ownerId || currentBrain.__cloudMetadataOnly) {
           fail(new Error("Brain belongs to another or unverified account."));
           return;
         }
-        if (branch.brain_id !== brainId) {
+        if (currentBranch.brain_id !== brainId) {
           fail(new Error("Branch does not belong to this Brain."));
           return;
         }
-        const isDefault = branch.isMain === true;
-        const scoped = allNodes.filter((node) =>
+        const isDefault = currentBranch.isMain === true;
+        const scoped = currentNodes.filter((node) =>
           node.localOwnerId === ownerId &&
           (node.branch_id === branchId ||
-            node.branch_id === branch.name ||
+            node.branch_id === currentBranch.name ||
             (isDefault && !node.branch_id))
         );
-        const rootNodeId = branch.root_node_id ??
-          (isDefault ? brain.root_node_id : null) ??
+        const rootNodeId = currentBranch.root_node_id ??
+          (isDefault ? currentBrain.root_node_id : null) ??
           scoped.find((node) => node.node_type === "question")?.id ??
           scoped[0]?.id ??
           null;
-        output = { brain, branch, nodes: scoped, rootNodeId };
+        output = { brain: currentBrain, branch: currentBranch, nodes: scoped, rootNodeId };
       };
       brainRequest.onsuccess = () => { brain = brainRequest.result as TBrain | undefined; build(); };
       branchRequest.onsuccess = () => { branch = branchRequest.result as TBranch | undefined; build(); };
@@ -847,6 +885,9 @@ export const idb = {
       let brain: TBrain | undefined;
       let branch: TBranch | undefined;
       let allNodes: TNode[] | undefined;
+      let brainDone = false;
+      let branchDone = false;
+      let nodesDone = false;
       let failure: Error | null = null;
       let saved = false;
       const fail = (error: Error) => {
@@ -855,26 +896,33 @@ export const idb = {
         try { tx.abort(); } catch { /* transaction may already be inactive */ }
       };
       const write = () => {
-        if (failure || saved || !brain || !branch || !allNodes) return;
+        if (failure || saved || !brainDone || !branchDone || !nodesDone) return;
+        const currentBrain = brain;
+        const currentBranch = branch;
+        const currentNodes = allNodes;
+        if (!currentBrain || !currentBranch || !currentNodes) {
+          fail(new Error(!currentBrain ? "Brain not found." : "Branch not found in this Brain."));
+          return;
+        }
         saved = true;
-        if (brain.localOwnerId !== ownerId || brain.__cloudMetadataOnly) {
+        if (currentBrain.localOwnerId !== ownerId || currentBrain.__cloudMetadataOnly) {
           fail(new Error("Brain belongs to another or unverified account."));
           return;
         }
-        if (branch.brain_id !== brainId) {
+        if (currentBranch.brain_id !== brainId) {
           fail(new Error("Branch does not belong to this Brain."));
           return;
         }
-        const isDefault = branch.isMain === true;
+        const isDefault = currentBranch.isMain === true;
         const belongsToBranch = (node: TNode) =>
           node.localOwnerId === ownerId &&
           (node.branch_id === branchId ||
-            node.branch_id === branch.name ||
+            node.branch_id === currentBranch.name ||
             (isDefault && !node.branch_id));
-        const current = allNodes.filter((node) => belongsToBranch(node));
+        const current = currentNodes.filter((node) => belongsToBranch(node));
         const currentIds = new Set(current.map((node) => node.id));
         for (const node of nodes) {
-          const collision = allNodes.find((existing) => existing.id === node.id);
+          const collision = currentNodes.find((existing) => existing.id === node.id);
           if (collision && !currentIds.has(collision.id)) {
             fail(new Error("A node ID already belongs to a different local branch."));
             return;
@@ -884,13 +932,13 @@ export const idb = {
         for (const node of nodes) {
           nodeStore.put({ ...node, localOwnerId: ownerId, branch_id: branchId });
         }
-        const updatedBranch = { ...branch, root_node_id: rootNodeId };
+        const updatedBranch = { ...currentBranch, root_node_id: rootNodeId };
         branchStore.put(updatedBranch);
-        if (isDefault) brainStore.put({ ...brain, root_node_id: rootNodeId });
+        if (isDefault) brainStore.put({ ...currentBrain, root_node_id: rootNodeId });
       };
-      brainRequest.onsuccess = () => { brain = brainRequest.result as TBrain | undefined; write(); };
-      branchRequest.onsuccess = () => { branch = branchRequest.result as TBranch | undefined; write(); };
-      nodesRequest.onsuccess = () => { allNodes = nodesRequest.result as TNode[]; write(); };
+      brainRequest.onsuccess = () => { brain = brainRequest.result as TBrain | undefined; brainDone = true; write(); };
+      branchRequest.onsuccess = () => { branch = branchRequest.result as TBranch | undefined; branchDone = true; write(); };
+      nodesRequest.onsuccess = () => { allNodes = nodesRequest.result as TNode[]; nodesDone = true; write(); };
       brainRequest.onerror = () => fail(brainRequest.error ?? new Error("Could not verify Brain ownership."));
       branchRequest.onerror = () => fail(branchRequest.error ?? new Error("Could not verify branch ownership."));
       nodesRequest.onerror = () => fail(nodesRequest.error ?? new Error("Could not read existing Brain nodes."));
@@ -1141,6 +1189,8 @@ export const idb = {
       const branchRequest = branchStore.get(branchId);
       let brain: { localOwnerId?: string; __cloudMetadataOnly?: boolean } | undefined;
       let branch: { brain_id?: string; name?: string; isMain?: boolean } | undefined;
+      let brainDone = false;
+      let branchDone = false;
       let failure: Error | null = null;
       const abortWith = (error: Error) => {
         if (failure) return;
@@ -1148,16 +1198,22 @@ export const idb = {
         try { tx.abort(); } catch { /* transaction may already be inactive */ }
       };
       const remove = () => {
-        if (failure || !brain || !branch) return;
-        if (brain.localOwnerId !== ownerId || brain.__cloudMetadataOnly) {
+        if (failure || !brainDone || !branchDone) return;
+        const currentBrain = brain;
+        const currentBranch = branch;
+        if (!currentBrain) {
+          abortWith(new Error("Brain not found."));
+          return;
+        }
+        if (currentBrain.localOwnerId !== ownerId || currentBrain.__cloudMetadataOnly) {
           abortWith(new Error("Brain belongs to another or unverified account."));
           return;
         }
-        if (branch.brain_id !== brainId) {
+        if (!currentBranch || currentBranch.brain_id !== brainId) {
           abortWith(new Error("Branch not found in this Brain."));
           return;
         }
-        if (branch.isMain === true || branch.name === activeBranchName) {
+        if (currentBranch.isMain === true || currentBranch.name === activeBranchName) {
           abortWith(new Error("The default or active branch cannot be deleted."));
           return;
         }
@@ -1168,12 +1224,12 @@ export const idb = {
           const cursor = cursorRequest.result;
           if (!cursor) return;
           const node = cursor.value as { branch_id?: string; localOwnerId?: string };
-          if (node.localOwnerId === ownerId && (node.branch_id === branchId || node.branch_id === branch.name)) cursor.delete();
+          if (node.localOwnerId === ownerId && (node.branch_id === branchId || node.branch_id === currentBranch.name)) cursor.delete();
           cursor.continue();
         };
       };
-      brainRequest.onsuccess = () => { brain = brainRequest.result; remove(); };
-      branchRequest.onsuccess = () => { branch = branchRequest.result; remove(); };
+      brainRequest.onsuccess = () => { brain = brainRequest.result; brainDone = true; remove(); };
+      branchRequest.onsuccess = () => { branch = branchRequest.result; branchDone = true; remove(); };
       brainRequest.onerror = () => abortWith(brainRequest.error ?? new Error("Could not verify Brain ownership."));
       branchRequest.onerror = () => abortWith(branchRequest.error ?? new Error("Could not verify branch ownership."));
       tx.oncomplete = () => resolve();
@@ -1199,6 +1255,9 @@ export const idb = {
       let brain: { localOwnerId?: string; __cloudMetadataOnly?: boolean } | undefined;
       let branches: Array<{ id: string; brain_id: string; name: string; root_node_id?: string | null }> | undefined;
       let nodes: Array<{ id: string; localOwnerId?: string; branch_id?: string }> | undefined;
+      let brainDone = false;
+      let branchesDone = false;
+      let nodesDone = false;
       let failure: Error | null = null;
       let applied = false;
       const abortWith = (error: Error) => {
@@ -1207,18 +1266,25 @@ export const idb = {
         try { tx.abort(); } catch { /* transaction may already be inactive */ }
       };
       const apply = () => {
-        if (failure || applied || !brain || !branches || !nodes) return;
+        if (failure || applied || !brainDone || !branchesDone || !nodesDone) return;
+        const currentBrain = brain;
+        const currentBranches = branches;
+        const currentNodes = nodes;
+        if (!currentBrain || !currentBranches || !currentNodes) {
+          abortWith(new Error("Brain not found."));
+          return;
+        }
         applied = true;
-        if (brain.localOwnerId !== ownerId || brain.__cloudMetadataOnly) {
+        if (currentBrain.localOwnerId !== ownerId || currentBrain.__cloudMetadataOnly) {
           abortWith(new Error("Brain belongs to another or unverified account."));
           return;
         }
-        const current = branches.find((item) => item.id === branchId && item.brain_id === brainId);
+        const current = currentBranches.find((item) => item.id === branchId && item.brain_id === brainId);
         if (!current) {
           abortWith(new Error("Branch not found in this Brain."));
           return;
         }
-        if (branches.some((item) =>
+        if (currentBranches.some((item) =>
           item.brain_id === brainId &&
           item.id !== branchId &&
           item.name.toLowerCase() === cleanName.toLowerCase()
@@ -1227,15 +1293,15 @@ export const idb = {
           return;
         }
         branchStore.put({ ...current, name: cleanName });
-        for (const node of nodes) {
+        for (const node of currentNodes) {
           if (node.localOwnerId === ownerId && node.branch_id === current.name) {
             nodeStore.put({ ...node, branch_id: branchId });
           }
         }
       };
-      brainRequest.onsuccess = () => { brain = brainRequest.result; apply(); };
-      branchesRequest.onsuccess = () => { branches = branchesRequest.result; apply(); };
-      nodesRequest.onsuccess = () => { nodes = nodesRequest.result; apply(); };
+      brainRequest.onsuccess = () => { brain = brainRequest.result; brainDone = true; apply(); };
+      branchesRequest.onsuccess = () => { branches = branchesRequest.result; branchesDone = true; apply(); };
+      nodesRequest.onsuccess = () => { nodes = nodesRequest.result; nodesDone = true; apply(); };
       brainRequest.onerror = () => abortWith(brainRequest.error ?? new Error("Could not verify Brain ownership."));
       branchesRequest.onerror = () => abortWith(branchesRequest.error ?? new Error("Could not validate branch names."));
       nodesRequest.onerror = () => abortWith(nodesRequest.error ?? new Error("Could not read branch nodes."));
@@ -1260,6 +1326,9 @@ export const idb = {
       let brain: { id: string; localOwnerId?: string; __cloudMetadataOnly?: boolean; root_node_id?: string | null } | undefined;
       let branches: Array<{ id: string; name: string; isMain?: boolean; root_node_id?: string | null }> | undefined;
       let nodes: Array<{ id: string; localOwnerId?: string; branch_id?: string; node_type?: string }> | undefined;
+      let brainDone = false;
+      let branchesDone = false;
+      let nodesDone = false;
       let failure: Error | null = null;
       let applied = false;
       const abortWith = (error: Error) => {
@@ -1268,15 +1337,22 @@ export const idb = {
         try { tx.abort(); } catch { /* transaction may already be inactive */ }
       };
       const apply = () => {
-        if (failure || applied || !brain || !branches || !nodes) return;
+        if (failure || applied || !brainDone || !branchesDone || !nodesDone) return;
+        const currentBrain = brain;
+        const currentBranches = branches;
+        const currentNodes = nodes;
+        if (!currentBrain || !currentBranches || !currentNodes) {
+          abortWith(new Error("Brain not found."));
+          return;
+        }
         applied = true;
-        if (brain.localOwnerId !== ownerId || brain.__cloudMetadataOnly) {
+        if (currentBrain.localOwnerId !== ownerId || currentBrain.__cloudMetadataOnly) {
           abortWith(new Error("Brain belongs to another or unverified account."));
           return;
         }
-        const target = branches.find((item) => item.name === name);
-        const previous = branches.find((item) => item.isMain === true) ??
-          branches.find((item) => item.name === "main");
+        const target = currentBranches.find((item) => item.name === name);
+        const previous = currentBranches.find((item) => item.isMain === true) ??
+          currentBranches.find((item) => item.name === "main");
         if (!target) {
           abortWith(new Error("Default branch not found in this Brain."));
           return;
@@ -1286,36 +1362,36 @@ export const idb = {
           return;
         }
         if (previous.id !== target.id) {
-          const legacyMainRoot = previous.root_node_id ?? brain.root_node_id ?? null;
-          for (const node of nodes) {
+          const legacyMainRoot = previous.root_node_id ?? currentBrain.root_node_id ?? null;
+          for (const node of currentNodes) {
             if (!node.branch_id && node.localOwnerId === ownerId) {
               nodeStore.put({ ...node, branch_id: previous.id });
             }
           }
           branchStore.put({ ...previous, root_node_id: legacyMainRoot, isMain: false });
         }
-        const targetNodes = nodes.filter((node) =>
+        const targetNodes = currentNodes.filter((node) =>
           node.localOwnerId === ownerId &&
           (node.branch_id === target.id ||
             node.branch_id === target.name ||
             (target.id === previous.id && !node.branch_id))
         );
         const targetRoot = target.root_node_id ??
-          (target.id === previous.id ? brain.root_node_id : null) ??
+          (target.id === previous.id ? currentBrain.root_node_id : null) ??
           targetNodes.find((node) => node.node_type === "question")?.id ??
           targetNodes[0]?.id ??
           null;
         branchStore.put({ ...target, root_node_id: targetRoot, isMain: true });
-        for (const item of branches) {
+        for (const item of currentBranches) {
           if (item.id !== previous.id && item.id !== target.id) {
             branchStore.put({ ...item, isMain: false });
           }
         }
-        brainStore.put({ ...brain, root_node_id: targetRoot });
+        brainStore.put({ ...currentBrain, root_node_id: targetRoot });
       };
-      brainRequest.onsuccess = () => { brain = brainRequest.result; apply(); };
-      branchRequest.onsuccess = () => { branches = branchRequest.result; apply(); };
-      nodeRequest.onsuccess = () => { nodes = nodeRequest.result; apply(); };
+      brainRequest.onsuccess = () => { brain = brainRequest.result; brainDone = true; apply(); };
+      branchRequest.onsuccess = () => { branches = branchRequest.result; branchesDone = true; apply(); };
+      nodeRequest.onsuccess = () => { nodes = nodeRequest.result; nodesDone = true; apply(); };
       brainRequest.onerror = () => abortWith(brainRequest.error ?? new Error("Could not verify Brain ownership."));
       branchRequest.onerror = () => abortWith(branchRequest.error ?? new Error("Could not load Brain branches."));
       nodeRequest.onerror = () => abortWith(nodeRequest.error ?? new Error("Could not load Brain nodes."));
@@ -1350,6 +1426,19 @@ export const idb = {
         request.onerror = () => reject(request.error);
       });
     }, []);
+  },
+
+  /** Indexed query failing loudly when local storage is unreadable. */
+  async getAllByIndexStrict<T>(storeName: string, indexName: string, key: string): Promise<T[]> {
+    const db = await openDB();
+    return new Promise<T[]>((resolve, reject) => {
+      const tx = db.transaction(storeName, "readonly");
+      const store = tx.objectStore(storeName);
+      const index = store.index(indexName);
+      const request = index.getAll(key);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error ?? new Error("Indexed local read failed"));
+    });
   },
 
   /** Authoritative local writes must fail if persistence is unavailable. */
@@ -1618,14 +1707,18 @@ export const idb = {
       missionRequest.onsuccess = () => {
         const mission = missionRequest.result as {
           id: string; localOwnerId?: string; repeatsDaily?: boolean;
-          lastDailyReset?: string; progress: number; [key: string]: unknown;
+          lastDailyReset?: string; createdAt?: number; progress: number; [key: string]: unknown;
         } | undefined;
         if (!mission || mission.localOwnerId !== ownerId) {
           abortWith(new Error("Daily mission not found for the active account."));
           return;
         }
-        if (!mission.repeatsDaily || !mission.lastDailyReset ||
-            mission.lastDailyReset >= today || mission.progress <= 0) {
+        const effectiveLastReset = mission.lastDailyReset ??
+          (typeof mission.createdAt === "number" && Number.isFinite(mission.createdAt)
+            ? formatLocalDate(mission.createdAt)
+            : undefined);
+        if (!mission.repeatsDaily || !effectiveLastReset ||
+            effectiveLastReset >= today || mission.progress <= 0) {
           reset = false;
           return;
         }
@@ -1722,9 +1815,11 @@ export const idb = {
     if (!ownerId) throw new Error("An active account owner is required.");
     const db = await openDB();
     const ownerStores = [
-      "brains", "nodes", "posts", "stories", "comments", "conversations",
+      "brains", "nodes", "branches", "posts", "stories", "comments", "conversations",
       "messages", "notifications", "communities", "checkins", "missions",
-      "milestones", "habits", "xp_events", "reputation",
+      "milestones", "habits", "xp_events", "reputation", "skills",
+      "realtime_sessions", "library_entries", "boards", "pins", "pathways",
+      "daily_challenges", "user_challenge_attempts",
     ].filter((name) => db.objectStoreNames.contains(name));
     if (ownerStores.length === 0) return {};
     return new Promise((resolve, reject) => {
@@ -1764,14 +1859,20 @@ export const idb = {
             let removed = 0;
             for (const record of records) {
               const isOwned =
-                storeName === "nodes"
+                storeName === "nodes" || storeName === "branches"
                   ? ownedBrainIds.has(String(record.brain_id)) &&
                     (record.localOwnerId === undefined || record.localOwnerId === ownerId)
-                  : storeName === "habits"
+                  : storeName === "habits" || storeName === "pathways"
                     ? record.authorId === ownerId
-                    : storeName === "stories"
+                    : storeName === "stories" || storeName === "user_challenge_attempts"
                       ? record.userId === ownerId
-                      : record.localOwnerId === ownerId;
+                      : storeName === "realtime_sessions"
+                        ? record.hostUserId === ownerId
+                        : storeName === "library_entries"
+                          ? record.curatedBy === ownerId
+                          : storeName === "boards" || storeName === "pins"
+                            ? record.ownerId === ownerId
+                            : record.localOwnerId === ownerId;
               if (!isOwned || record.id === undefined) continue;
               store.delete(record.id as IDBValidKey);
               removed += 1;

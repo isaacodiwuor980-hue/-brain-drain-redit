@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { idb } from "@/lib/db";
-import type { Board } from "@/lib/types";
+import type { Board, Pin } from "@/lib/types";
 
 interface BoardState {
   ownerId: string | undefined;
@@ -27,7 +27,7 @@ export function useBoards(userId: string | undefined) {
       return;
     }
     try {
-      const all = await idb.getAllStrict<Board>("boards");
+      const all = await idb.getAllByIndexStrict<Board>("boards", "ownerId", userId);
       const owned = all
         .filter((board) => board.ownerId === userId)
         .sort((a, b) => b.createdAt - a.createdAt);
@@ -42,7 +42,7 @@ export function useBoards(userId: string | undefined) {
     let cancelled = false;
     if (!userId) return () => { cancelled = true; };
 
-    void idb.getAllStrict<Board>("boards").then((all) => {
+    void idb.getAllByIndexStrict<Board>("boards", "ownerId", userId).then((all) => {
       if (cancelled) return;
       setState({
         ownerId: userId,
@@ -79,7 +79,11 @@ export function useBoards(userId: string | undefined) {
     if (!boardId || !postId) throw new Error("Board and post are required.");
     const board = await idb.getStrict<Board>("boards", boardId);
     if (!board || board.ownerId !== userId) throw new Error("Board not found for the active account.");
-    const existingPins = await idb.getAllStrict<{ id: string; boardId: string; postId: string; ownerId: string }>("pins");
+    const existingPins = await idb.getAllByIndexStrict<{ id: string; boardId: string; postId: string; ownerId: string }>(
+      "pins",
+      "boardId",
+      boardId,
+    );
     if (existingPins.some((pin) => pin.boardId === boardId && pin.postId === postId && pin.ownerId === userId)) {
       return;
     }
@@ -92,5 +96,20 @@ export function useBoards(userId: string | undefined) {
     });
   }, [userId]);
 
-  return { boards, createBoard, addPin, isLoading, refresh };
+  /**
+   * Board contents for the Saved screen's Collections tab. Pins are read on
+   * demand (one board at a time) via the boardId index so opening Saved never
+   * scans every pin across boards.
+   */
+  const loadPins = useCallback(async (boardId: string): Promise<Pin[]> => {
+    if (!userId) return [];
+    const board = await idb.getStrict<Board>("boards", boardId);
+    if (!board || board.ownerId !== userId) return [];
+    const pins = await idb.getAllByIndexStrict<Pin>("pins", "boardId", boardId);
+    return pins
+      .filter((pin) => pin.boardId === boardId && pin.ownerId === userId)
+      .sort((a, b) => b.createdAt - a.createdAt);
+  }, [userId]);
+
+  return { boards, createBoard, addPin, loadPins, isLoading, refresh };
 }

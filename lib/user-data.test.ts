@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   apiPost: vi.fn(),
   getVerifiedToken: vi.fn(),
 }));
-vi.mock("@/lib/db", () => ({ idb: { get: mocks.localGet, put: mocks.localPut } }));
+vi.mock("@/lib/db", () => ({ idb: { get: mocks.localGet, put: mocks.localPut, putStrict: mocks.localPut } }));
 vi.mock("@/lib/api-client", () => ({ api: { get: mocks.apiGet, post: mocks.apiPost } }));
 vi.mock("@/lib/verified-auth-token", () => ({ getVerifiedAuthToken: mocks.getVerifiedToken }));
 
@@ -66,5 +66,10 @@ describe("Supabase-backed personality-test persistence", () => {
     await loadPersonalityTest(alice);
     expect(mocks.apiGet).not.toHaveBeenCalled();
     expect(mocks.localGet).toHaveBeenCalledWith("settings", "personality-test:alice");
+  });
+  it("aborts cloud sync and surfaces an error if strict local storage write fails", async () => {
+    mocks.localPut.mockRejectedValueOnce(new Error("QuotaExceededError"));
+    await expect(savePersonalityTest(alice, completed)).rejects.toThrow("QuotaExceededError");
+    expect(mocks.apiPost).not.toHaveBeenCalled();
   });
 });

@@ -115,7 +115,7 @@ export async function loadPersonalityTest(user: AppUser): Promise<PersonalityTes
  */
 export async function savePersonalityTest(user: AppUser, data: PersonalityTestData): Promise<void> {
   const settingsId = personalitySettingsId(user.uid);
-  await idb.put("settings", { ...data, id: settingsId });
+  await idb.putStrict("settings", { ...data, id: settingsId });
   if (isGuestUser(user) || !isCompleteBfi10(data)) return;
 
   try {

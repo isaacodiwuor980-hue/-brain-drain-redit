@@ -244,33 +244,52 @@ export function useMessages(activeConversationId?: string) {
       return message;
     },
     onSuccess: (message) => {
-      queryClient.setQueryData<MessageHistoryPage>(latestMessagesKey, (old) => {
-        const byId = new Map((old?.messages ?? []).map((item) => [item.id, item]));
-        byId.set(message.id, message);
-        return {
-          messages: [...byId.values()].sort((a, b) =>
-            a.createdAt - b.createdAt || a.id.localeCompare(b.id)),
-          hasMore: old?.hasMore ?? false,
-          nextCursor: old?.nextCursor ?? null,
-        };
-      });
-      // Refresh only the newest page to resolve uncertain server outcomes.
-      void queryClient.invalidateQueries({ queryKey: latestMessagesKey });
+      const conversationIsShared = queryClient
+        .getQueryData<Conversation[]>(conversationsKey)
+        ?.find((item) => item.id === message.conversationId)?.isShared === true;
+      if (conversationIsShared) {
+        const latestKey = [STORES.MESSAGES, ownerId ?? "signed-out", message.conversationId, "latest"];
+        queryClient.setQueryData<MessageHistoryPage>(latestKey, (old) => {
+          const byId = new Map((old?.messages ?? []).map((item) => [item.id, item]));
+          byId.set(message.id, message);
+          return {
+            messages: [...byId.values()].sort((a, b) =>
+              a.createdAt - b.createdAt || a.id.localeCompare(b.id)),
+            hasMore: old?.hasMore ?? false,
+            nextCursor: old?.nextCursor ?? null,
+          };
+        });
+        // Refresh only the newest bounded page; never refetch all shared history pages.
+        void queryClient.invalidateQueries({ queryKey: latestKey });
+      } else {
+        // Local conversations use the infinite-query history as their source of truth.
+        // Refresh that local snapshot so a successful write appears immediately.
+        void queryClient.invalidateQueries({
+          queryKey: [STORES.MESSAGES, ownerId ?? "signed-out", message.conversationId],
+        });
+      }
       void queryClient.invalidateQueries({ queryKey: conversationsKey });
     },
     onError: (_error, variables) => {
-      // Never automatically replay after an uncertain transport result. A
-      // refetch reveals whether the stable message ID committed on the server.
+      const conversationIsShared = queryClient
+        .getQueryData<Conversation[]>(conversationsKey)
+        ?.find((item) => item.id === variables.conversationId)?.isShared === true;
+      // Never automatically replay after an uncertain transport result. Refresh
+      // only the local history or shared latest page to discover committed writes.
       void queryClient.invalidateQueries({
-        queryKey: [STORES.MESSAGES, ownerId ?? "signed-out", variables.conversationId, "latest"],
+        queryKey: conversationIsShared
+          ? [STORES.MESSAGES, ownerId ?? "signed-out", variables.conversationId, "latest"]
+          : [STORES.MESSAGES, ownerId ?? "signed-out", variables.conversationId],
       });
     },
   });
 
   useEffect(() => {
     if (!import.meta.env.DEV || !ownerId || isShared) return;
+    let cancelled = false;
     const seed = async () => {
       const existing = await idb.getAllStrict<Conversation>(STORES.CONVERSATIONS);
+      if (cancelled) return;
       if (!existing.some((conversation) => conversation.localOwnerId === ownerId)) {
         const conv1Id = crypto.randomUUID();
         const conv2Id = crypto.randomUUID();
@@ -298,10 +317,11 @@ export function useMessages(activeConversationId?: string) {
           idb.putAllStrict(STORES.CONVERSATIONS, convs.map((conversation) => ({ ...conversation, localOwnerId: ownerId }))),
           idb.putAllStrict(STORES.MESSAGES, msgs.map((message) => ({ ...message, localOwnerId: ownerId }))),
         ]);
-        void queryClient.invalidateQueries({ queryKey: conversationsKey });
+        if (!cancelled) void queryClient.invalidateQueries({ queryKey: conversationsKey });
       }
     };
     void seed().catch(() => undefined);
+    return () => { cancelled = true; };
   }, [queryClient, ownerId, isShared, conversationsKey]);
 
   const queryError = conversationsError ?? messagesError ?? latestMessagesError;

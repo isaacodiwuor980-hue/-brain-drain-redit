@@ -7,6 +7,8 @@ import { UploadCloud, FileJson, CheckSquare, Square, AlertTriangle } from "lucid
 import { useToast } from "@/hooks/use-toast";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { idb } from "@/lib/db";
+import { useAuth } from "@/components/auth/AuthContext";
+import { assertImportFileSize, validateBrainImport } from "@/lib/brain-import";
 
 interface ImportModalProps {
   isOpen: boolean;
@@ -16,6 +18,8 @@ interface ImportModalProps {
 
 export function ImportModal({ isOpen, onClose, onImport }: ImportModalProps) {
   const { toast } = useToast();
+  const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
   const fileInputRef = useRef<HTMLInputElement>(null);
   
   const [parsedData, setParsedData] = useState<{ brains: Brain[]; nodes: Node[] } | null>(null);
@@ -26,29 +30,41 @@ export function ImportModal({ isOpen, onClose, onImport }: ImportModalProps) {
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    try {
+      assertImportFileSize(file.size);
+    } catch (error) {
+      toast({ title: "File too large", description: error instanceof Error ? error.message : "Choose a smaller export file.", variant: "destructive" });
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = async (event) => {
       try {
         const json = JSON.parse(event.target?.result as string);
-        if (json.brains && json.nodes) {
-          const eIds = new Set<string>();
-          for (const b of json.brains) {
-            const existing = await idb.get<Brain>("brains", b.id);
-            if (existing) {
+        // Deep-debug 2026-12-18: full shape validation with precise reasons —
+        // the old truthy check accepted `{"brains":[5],"nodes":{}}` and wrote
+        // broken records into IndexedDB.
+        const validated = validateBrainImport(json);
+        const eIds = new Set<string>();
+        if (ownerId) {
+          for (const b of validated.brains) {
+            const existing = await idb.get<Brain & { __cloudMetadataOnly?: boolean }>("brains", b.id);
+            if (existing && existing.localOwnerId === ownerId && !existing.__cloudMetadataOnly) {
               eIds.add(b.id);
             }
           }
-          setExistingIds(eIds);
-          setParsedData(json);
-          // By default, don't check already existing brains
-          const toSelect = json.brains.map((b: Brain) => b.id).filter((id: string) => !eIds.has(id));
-          setSelectedIds(new Set(toSelect));
-        } else {
-          toast({ title: "Invalid Format", description: "The file doesn't contain valid MindSpool Brain data.", variant: "destructive" });
         }
-      } catch {
-        toast({ title: "Parse Error", description: "Failed to read the JSON file.", variant: "destructive" });
+        setExistingIds(eIds);
+        setParsedData(validated);
+        // By default, don't check already existing brains
+        const toSelect = validated.brains.map((b: Brain) => b.id).filter((id: string) => !eIds.has(id));
+        setSelectedIds(new Set(toSelect));
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : "Failed to read the JSON file.";
+        const message = error instanceof SyntaxError
+          ? detail
+          : `${detail} Only valid MindSpool Brain data can be imported.`;
+        toast({ title: error instanceof SyntaxError ? "Parse Error" : "Invalid Format", description: message, variant: "destructive" });
       }
     };
     reader.readAsText(file);
@@ -65,10 +81,12 @@ export function ImportModal({ isOpen, onClose, onImport }: ImportModalProps) {
   };
 
   const toggleBrain = (id: string) => {
-    const next = new Set(selectedIds);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setSelectedIds(next);
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   };
 
   const handleImport = async () => {
@@ -81,18 +99,66 @@ export function ImportModal({ isOpen, onClose, onImport }: ImportModalProps) {
     
     try {
       const selectedBrains = parsedData.brains.filter(b => selectedIds.has(b.id));
-      const brainsToImport: BrainData[] = selectedBrains.map(b => ({
-        brain: b,
-        nodes: parsedData.nodes.filter(n => n.brain_id === b.id)
-      }));
+      const brainsToImport: BrainData[] = selectedBrains.map((b) => {
+        const newBrainId = crypto.randomUUID();
+        const sourceNodes = parsedData.nodes.filter((n) => n.brain_id === b.id);
+        const idMap = new Map<string, string>();
+        for (const n of sourceNodes) {
+          idMap.set(n.id, crypto.randomUUID());
+        }
+        const newNodes: Node[] = sourceNodes.map((n) => {
+          const {
+            branch_id: _branchId,
+            forked_from_node_id: _forkedFrom,
+            isDevelopmentSample: _nodeDevSample,
+            localOwnerId: _nodeOwnerId,
+            ...nodeBase
+          } = n as Node & {
+            branch_id?: string;
+            forked_from_node_id?: string;
+            isDevelopmentSample?: boolean;
+          };
+          return {
+            ...nodeBase,
+            id: idMap.get(n.id)!,
+            brain_id: newBrainId,
+            if_true_node_id: n.if_true_node_id ? idMap.get(n.if_true_node_id) ?? null : null,
+            if_false_node_id: n.if_false_node_id ? idMap.get(n.if_false_node_id) ?? null : null,
+          };
+        });
+        const {
+          cloudRevision: _cloudRevision,
+          isDevelopmentSample: _isDevSample,
+          localOwnerId: _localOwnerId,
+          __cloudMetadataOnly: _cloudStub,
+          ...brainBase
+        } = b as Brain & {
+          cloudRevision?: number;
+          isDevelopmentSample?: boolean;
+          __cloudMetadataOnly?: boolean;
+        };
+        const mappedRoot = brainBase.root_node_id ? idMap.get(brainBase.root_node_id) : undefined;
+        const newBrain: Brain = {
+          ...brainBase,
+          id: newBrainId,
+          created_at: Date.now(),
+          repo_status: "private",
+          root_node_id: mappedRoot ?? newNodes.find((n) => n.node_type === "question")?.id ?? newNodes[0]?.id ?? null,
+        };
+        return { brain: newBrain, nodes: newNodes };
+      });
       
       await onImport(brainsToImport);
       toast({ title: "Import Successful", description: `Digested ${brainsToImport.length} brains into the system.` });
       setParsedData(null);
       setSelectedIds(new Set());
       onClose();
-    } catch {
-      toast({ title: "Import Failed", description: "An error occurred writing to the database.", variant: "destructive" });
+    } catch (error) {
+      toast({
+        title: "Import Failed",
+        description: error instanceof Error ? error.message : "An error occurred writing to the database.",
+        variant: "destructive",
+      });
     } finally {
       setIsImporting(false);
     }
@@ -144,7 +210,12 @@ export function ImportModal({ isOpen, onClose, onImport }: ImportModalProps) {
                   const isExisting = existingIds.has(brain.id);
                   return (
                     <div key={brain.id} className="flex items-start gap-3 p-3 rounded-md hover:bg-muted/50 cursor-pointer transition-colors" onClick={() => toggleBrain(brain.id)}>
-                      <Checkbox checked={selectedIds.has(brain.id)} onCheckedChange={() => toggleBrain(brain.id)} className="mt-1" />
+                      <Checkbox
+                        checked={selectedIds.has(brain.id)}
+                        onClick={(e) => e.stopPropagation()}
+                        onCheckedChange={() => toggleBrain(brain.id)}
+                        className="mt-1"
+                      />
                       <div className="flex-1">
                         <div className="flex items-center justify-between">
                           <p className="text-sm font-medium text-foreground leading-none mb-1">{brain.title}</p>

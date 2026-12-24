@@ -15,6 +15,8 @@
  *  - Pointer-events: none on the canvas so it never blocks taps mid-burst.
  */
 
+import { confettiSuppressed } from "./device";
+
 type Particle = {
   x: number;
   y: number;
@@ -36,32 +38,9 @@ let sharedCtx: CanvasRenderingContext2D | null = null;
 let activeParticles: Particle[] = [];
 let rafId: number | null = null;
 
-// APEX-OMEGA: device-capability gate. Cached for the page lifetime —
-// re-checking on every vote would cost ~0.1ms but feels wasteful when
-// the answer doesn't change.
-let capabilityCache: { reducedMotion: boolean; saveData: boolean; lowBattery: boolean } | null = null;
-function getCapabilities() {
-  if (capabilityCache) return capabilityCache;
-  const nav = navigator;
-  capabilityCache = {
-    reducedMotion:
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-    saveData: typeof nav.connection?.saveData === "boolean" ? nav.connection.saveData : false,
-    lowBattery: false, // populated async by Battery API if available
-  };
-  // Battery API is async + non-standard; best-effort, no await.
-  try {
-    if (typeof nav.getBattery === "function") {
-      nav.getBattery().then((battery) => {
-        capabilityCache!.lowBattery =
-          typeof battery.level === "number" && battery.level < 0.15 && !battery.charging;
-      }).catch(() => {});
-    }
-  } catch { /* ignore */ }
-  return capabilityCache;
-}
+// The device-capability gate (reduced-motion / save-data / low-battery) lives
+// in lib/device.ts so callers that only need the answer (e.g. the vote reward
+// roll in PostCard) never load this module. See confettiSuppressed().
 
 function ensureCanvas(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
   if (typeof document === "undefined") return null;
@@ -144,10 +123,9 @@ function spawnBurst(
   palette: string[],
   spread: number,
 ) {
-  const cap = getCapabilities();
   // Hard gate: reduce-motion / save-data / low-battery users get NO confetti.
   // The haptic still fires (separately gated), so the reward isn't zero.
-  if (cap.reducedMotion || cap.saveData || cap.lowBattery) return;
+  if (confettiSuppressed()) return;
 
   const ensured = ensureCanvas();
   if (!ensured) return;
@@ -222,6 +200,5 @@ export function spawnJackpotBurst(originX: number, originY: number) {
  * fire a stronger haptic when confetti is suppressed.
  */
 export function isConfettiAllowed(): boolean {
-  const cap = getCapabilities();
-  return !cap.reducedMotion && !cap.saveData && !cap.lowBattery;
+  return !confettiSuppressed();
 }

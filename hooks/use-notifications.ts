@@ -93,8 +93,10 @@ export function useNotifications() {
   // click-through takes the user to the actual post (Task 14 fix).
   useEffect(() => {
     if (!import.meta.env.DEV || !ownerId) return;
+    let cancelled = false;
     const seed = async () => {
       const existing = await idb.getAllStrict<Notification>(STORE);
+      if (cancelled) return;
       if (!existing.some((notification) => notification.localOwnerId === ownerId)) {
         const seedData: Notification[] = [
           {
@@ -149,10 +151,11 @@ export function useNotifications() {
         ];
 
         await idb.putAllStrict(STORE, seedData.map((notification) => ({ ...notification, localOwnerId: ownerId })));
-        queryClient.invalidateQueries({ queryKey: [STORE, ownerId ?? "signed-out"] });
+        if (!cancelled) queryClient.invalidateQueries({ queryKey: [STORE, ownerId ?? "signed-out"] });
       }
     };
-    seed();
+    void seed().catch(() => undefined);
+    return () => { cancelled = true; };
   }, [queryClient, ownerId]);
 
   return {

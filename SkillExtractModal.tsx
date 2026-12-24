@@ -119,6 +119,20 @@ function scrapeHabitFromBrain(brain: Brain, nodes: Node[]): {
 // ── Main component ────────────────────────────────────────────────────────
 
 export function SkillExtractModal({ brain, nodes, mode, isOpen, onClose }: SkillExtractModalProps) {
+  if (!isOpen) return null;
+  return (
+    <SkillExtractModalContent
+      key={`${brain.id}-${mode}`}
+      brain={brain}
+      nodes={nodes}
+      mode={mode}
+      isOpen={isOpen}
+      onClose={onClose}
+    />
+  );
+}
+
+function SkillExtractModalContent({ brain, nodes, mode, isOpen, onClose }: SkillExtractModalProps) {
   const { user } = useAuth();
   const skills = useSkills();
   const habits = useHabits();
@@ -221,7 +235,7 @@ export function SkillExtractModal({ brain, nodes, mode, isOpen, onClose }: Skill
       //    (the hook extracts from the brain; we let the user edit here).
       const { idb } = await import("@/lib/db");
       const withEditedSteps: SkillEntry = { ...created, steps };
-      await idb.put("skills", withEditedSteps);
+      await idb.putStrict("skills", withEditedSteps);
 
       // 3. Submit for review (private → in_review).
       await skills.submitForReview(withEditedSteps.id);

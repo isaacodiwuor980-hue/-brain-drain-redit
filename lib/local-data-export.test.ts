@@ -6,6 +6,21 @@ import { collectLocalExport, LOCAL_EXPORT_STORES } from "./local-data-export";
 afterEach(() => { resetDBConnection(); vi.unstubAllGlobals(); });
 
 describe("account-scoped local browser export", () => {
+  it("states the exclusions the Settings button implies", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    const result = await collectLocalExport("alice");
+
+    // "Export selected local data" must not read as a full backup: the payload
+    // itself names what it leaves out, including posts and private settings.
+    expect(result.scope).toBe("active-account-owned-local-records-only");
+    expect(result.notice).toMatch(/not a complete account export or backup/i);
+    expect(result.notice).toMatch(/excludes/i);
+    expect(result.notice).toMatch(/posts/i);
+    expect(result.notice).toMatch(/private settings/i);
+    expect(result.includedStores).not.toContain("posts");
+  });
+
+
   it("exports only explicitly owned records for the active account", async () => {
     vi.stubGlobal("indexedDB", new IDBFactory());
     await idb.saveBrainWithNodes({ id: "brain-a", title: "Alice", localOwnerId: "alice" }, [], "alice");
@@ -33,6 +48,25 @@ describe("account-scoped local browser export", () => {
     await idb.putStrict("xp_events", { id: "xp-a", localOwnerId: "alice", xpGained: 10, createdAt: 1 });
     await idb.putStrict("xp_events", { id: "xp-b", localOwnerId: "bob", xpGained: 20, createdAt: 2 });
     await idb.putStrict("reputation", { id: "me", localOwnerId: "alice", xp: 10 });
+    await idb.putStrict("branches", { id: "branch-a", brain_id: "brain-a" });
+    await idb.putStrict("branches", { id: "branch-b", brain_id: "brain-b" });
+    await idb.putStrict("skills", { id: "skill-a", localOwnerId: "alice", title: "Mine" });
+    await idb.putStrict("skills", { id: "skill-b", localOwnerId: "bob", title: "Other" });
+    await idb.putStrict("skills", { id: "skill-legacy", title: "Unowned" });
+    await idb.putStrict("realtime_sessions", { id: "session-a", hostUserId: "alice" } as never);
+    await idb.putStrict("realtime_sessions", { id: "session-b", hostUserId: "bob" } as never);
+    await idb.putStrict("library_entries", { id: "entry-a", curatedBy: "alice" } as never);
+    await idb.putStrict("library_entries", { id: "entry-b", curatedBy: "bob" } as never);
+    await idb.putStrict("boards", { id: "board-a", ownerId: "alice", name: "Mine", createdAt: 1 });
+    await idb.putStrict("boards", { id: "board-b", ownerId: "bob", name: "Other", createdAt: 2 });
+    await idb.putStrict("pins", { id: "pin-a", ownerId: "alice", boardId: "board-a", postId: "post-a", createdAt: 1 });
+    await idb.putStrict("pins", { id: "pin-b", ownerId: "bob", boardId: "board-b", postId: "post-b", createdAt: 2 });
+    await idb.putStrict("pathways", { id: "path-a", authorId: "alice", title: "Mine" });
+    await idb.putStrict("pathways", { id: "path-b", authorId: "bob", title: "Other" });
+    await idb.putStrict("daily_challenges", { id: "daily-a", localOwnerId: "alice", title: "Mine" });
+    await idb.putStrict("daily_challenges", { id: "daily-b", localOwnerId: "bob", title: "Other" });
+    await idb.putStrict("user_challenge_attempts", { id: "attempt-a", userId: "alice" });
+    await idb.putStrict("user_challenge_attempts", { id: "attempt-b", userId: "bob" });
 
     const result = await collectLocalExport("alice");
     expect(result.data.brains).toEqual([{ id: "brain-a", title: "Alice", localOwnerId: "alice" }]);
@@ -47,6 +81,15 @@ describe("account-scoped local browser export", () => {
     expect(result.data.habits).toEqual([{ id: "habit-a", authorId: "alice", newRoutine: "walk" }]);
     expect(result.data.xp_events).toEqual([{ id: "xp-a", localOwnerId: "alice", xpGained: 10, createdAt: 1 }]);
     expect(result.data.reputation).toEqual([{ id: "me", localOwnerId: "alice", xp: 10 }]);
+    expect(result.data.branches).toEqual([{ id: "branch-a", brain_id: "brain-a" }]);
+    expect(result.data.skills).toEqual([{ id: "skill-a", localOwnerId: "alice", title: "Mine" }]);
+    expect(result.data.realtime_sessions).toEqual([{ id: "session-a", hostUserId: "alice" }]);
+    expect(result.data.library_entries).toEqual([{ id: "entry-a", curatedBy: "alice" }]);
+    expect(result.data.boards).toEqual([{ id: "board-a", ownerId: "alice", name: "Mine", createdAt: 1 }]);
+    expect(result.data.pins).toEqual([{ id: "pin-a", ownerId: "alice", boardId: "board-a", postId: "post-a", createdAt: 1 }]);
+    expect(result.data.pathways).toEqual([{ id: "path-a", authorId: "alice", title: "Mine" }]);
+    expect(result.data.daily_challenges).toEqual([{ id: "daily-a", localOwnerId: "alice", title: "Mine" }]);
+    expect(result.data.user_challenge_attempts).toEqual([{ id: "attempt-a", userId: "alice" }]);
     expect(result.includedStores).toEqual(["brains", "nodes", ...LOCAL_EXPORT_STORES, "reputation"]);
     expect(result.notice).toMatch(/explicit owner match/i);
     expect(result.notice).toMatch(/unowned legacy data/i);

@@ -37,7 +37,7 @@ export function LiveSessionBanner() {
         status: "active",
         activeNodeId: "",
         participants: {
-          "me": {
+          [currentUserId]: {
             userId: currentUserId,
             displayName: `${currentDisplayName} (Host)`,
             role: "host",
@@ -51,7 +51,7 @@ export function LiveSessionBanner() {
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
-      await idb.put("realtime_sessions", newSession);
+      await idb.putStrict("realtime_sessions", newSession);
       setActiveSessionId(newSessionId);
       void trackEvent("live_session_started", { sessionId: newSessionId });
     } catch (error) {

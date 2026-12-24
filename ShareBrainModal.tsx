@@ -14,6 +14,7 @@ import { ReasoningTree } from "@/components/ui/reasoning-tree";
 import { ViewErrorBoundary } from "@/components/ui/view-error-boundary";
 import { trackEvent } from "@/lib/analytics";
 import { triggerHaptic } from "@/lib/device";
+import { useTimeout } from "@/hooks/use-timeout";
 
 /**
  * ShareBrainModal — the receiver side of a shared brain link.
@@ -59,6 +60,7 @@ export function ShareBrainModal() {
   const importingRef = useRef(false);
   const [showPreview, setShowPreview] = useState(false);
   const { toast } = useToast();
+  const { schedule: scheduleClose, cancel: cancelScheduledClose } = useTimeout();
   const { user } = useAuth();
 
   const confidence = useMemo(
@@ -71,6 +73,7 @@ export function ShareBrainModal() {
   );
 
   const handleClose = () => {
+    cancelScheduledClose();
     setDecoded(null);
     setImported(false);
     setShowPreview(false);
@@ -90,14 +93,54 @@ export function ShareBrainModal() {
     try {
       const newBrainId = crypto.randomUUID();
       const forkedFrom = decoded.brain.title;
+      const {
+        cloudRevision: _cloudRevision,
+        isDevelopmentSample: _isDevSample,
+        localOwnerId: _localOwnerId,
+        __cloudMetadataOnly: _cloudStub,
+        ...brainBase
+      } = decoded.brain as Brain & {
+        cloudRevision?: number;
+        isDevelopmentSample?: boolean;
+        __cloudMetadataOnly?: boolean;
+      };
+      const newNodes: Node[] = decoded.nodes.map((n) => {
+        const {
+          branch_id: _branchId,
+          forked_from_node_id: _forkedFrom,
+          isDevelopmentSample: _nodeDevSample,
+          localOwnerId: _nodeOwnerId,
+          ...nodeBase
+        } = n as Node & {
+          branch_id?: string;
+          forked_from_node_id?: string;
+          isDevelopmentSample?: boolean;
+        };
+        return {
+          ...nodeBase,
+          id: crypto.randomUUID(),
+          brain_id: newBrainId,
+          localOwnerId: ownerId,
+        };
+      });
+
+      // Remap node references to use new IDs
+      const oldToNew = new Map<string, string>();
+      decoded.nodes.forEach((oldN, i) => oldToNew.set(oldN.id, newNodes[i].id));
+      for (const n of newNodes) {
+        if (n.if_true_node_id) n.if_true_node_id = oldToNew.get(n.if_true_node_id) ?? null;
+        if (n.if_false_node_id) n.if_false_node_id = oldToNew.get(n.if_false_node_id) ?? null;
+      }
+      const mappedRoot = brainBase.root_node_id ? oldToNew.get(brainBase.root_node_id) : undefined;
       const newBrain: Brain = {
-        ...decoded.brain,
+        ...brainBase,
         id: newBrainId,
         localOwnerId: ownerId,
         created_at: Date.now(),
         title: decoded.brain.title.endsWith(" (imported)")
           ? decoded.brain.title
           : decoded.brain.title + " (imported)",
+        root_node_id: mappedRoot ?? newNodes.find((n) => n.node_type === "question")?.id ?? newNodes[0]?.id ?? null,
         // FORK ATTRIBUTION: keep the lineage visible in the reader's library.
         contributors: [{ name: forkedFrom, role: "original brain" }, ...(decoded.brain.contributors ?? [])],
         source_refs: [
@@ -107,22 +150,6 @@ export function ShareBrainModal() {
         // A fork is private until the new owner deliberately publishes it.
         repo_status: "private",
       };
-      const newNodes: Node[] = decoded.nodes.map((n) => ({
-        ...n,
-        id: crypto.randomUUID(),
-        brain_id: newBrainId,
-      }));
-
-      // Remap node references to use new IDs
-      const oldToNew = new Map<string, string>();
-      decoded.nodes.forEach((oldN, i) => oldToNew.set(oldN.id, newNodes[i].id));
-      for (const n of newNodes) {
-        if (n.if_true_node_id) n.if_true_node_id = oldToNew.get(n.if_true_node_id) ?? n.if_true_node_id;
-        if (n.if_false_node_id) n.if_false_node_id = oldToNew.get(n.if_false_node_id) ?? n.if_false_node_id;
-      }
-      if (newBrain.root_node_id) {
-        newBrain.root_node_id = oldToNew.get(newBrain.root_node_id) ?? newBrain.root_node_id;
-      }
 
       // Local-first: IDB write is the source of truth for a fork; cloud sync
       // happens later through the normal brain-sync path.
@@ -137,7 +164,7 @@ export function ShareBrainModal() {
 
       setImported(true);
       toast({ title: "Brain forked!", description: `"${newBrain.title}" is now yours to edit and improve.` });
-      setTimeout(handleClose, 1800);
+      scheduleClose(handleClose, 1800);
     } catch (error) {
       toast({
         title: "Import failed",

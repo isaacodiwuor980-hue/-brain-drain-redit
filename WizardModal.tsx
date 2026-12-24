@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { Brain, Node, BrainData } from "@/lib/types";
 import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { NodeEditor } from "./NodeEditor";
-import { BrainCircuit, Tags, GitMerge, X, Plus } from "lucide-react";
+import { BrainCircuit, GitMerge } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import {
   AlertDialog,
@@ -35,15 +35,17 @@ export function WizardModal({ isOpen, onClose, onSave }: WizardModalProps) {
   const [description, setDescription] = useState("");
   const [brainType, setBrainType] = useState<"knowledge" | "method" | "project" | "decision">("knowledge");
   const [summary, setSummary] = useState("");
-  const [traits, setTraits] = useState<string[]>([]);
-  const [traitInput, setTraitInput] = useState("");
-  const traitInputRef = useRef<HTMLInputElement>(null);
 
   const [nodes, setNodes] = useState<Node[]>([]);
   const [rootNodeId, setRootNodeId] = useState<string | null>(null);
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
 
-  const isDirty = title.trim() !== "" || category.trim() !== "" || description.trim() !== "" || traits.length > 0 || nodes.length > 0;
+  const isDirty =
+    title.trim() !== "" ||
+    category.trim() !== "" ||
+    description.trim() !== "" ||
+    summary.trim() !== "" ||
+    nodes.length > 0;
 
   useEffect(() => {
     if (isOpen && isDirty) {
@@ -61,8 +63,8 @@ export function WizardModal({ isOpen, onClose, onSave }: WizardModalProps) {
     setTitle("");
     setCategory("");
     setDescription("");
-    setTraits([]);
-    setTraitInput("");
+    setBrainType("knowledge");
+    setSummary("");
     setNodes([]);
     setRootNodeId(null);
   };
@@ -89,18 +91,6 @@ export function WizardModal({ isOpen, onClose, onSave }: WizardModalProps) {
   };
 
   const handleBack = () => setStep(s => s - 1);
-
-  const addTrait = () => {
-    const v = traitInput.trim();
-    if (!v) return;
-    setTraits(prev => [...prev, v]);
-    setTraitInput("");
-    traitInputRef.current?.focus();
-  };
-
-  const removeTrait = (index: number) => {
-    setTraits(prev => prev.filter((_, i) => i !== index));
-  };
 
   const [isSaving, setIsSaving] = useState(false);
 
@@ -155,8 +145,7 @@ export function WizardModal({ isOpen, onClose, onSave }: WizardModalProps) {
 
   const steps = [
     { num: 1, label: "Basics", icon: BrainCircuit },
-    { num: 2, label: "Factors", icon: Tags },
-    { num: 3, label: "Questions", icon: GitMerge }
+    { num: 2, label: "Questions", icon: GitMerge }
   ];
 
   return (
@@ -261,70 +250,8 @@ export function WizardModal({ isOpen, onClose, onSave }: WizardModalProps) {
             </div>
           )}
 
-          {/* ── Step 2: Trait Library ── */}
+          {/* ── Step 2: Logic Couplet Mapping ── */}
           {step === 2 && (
-            <div className="space-y-4 max-w-2xl mx-auto">
-              <div className="space-y-1">
-                <Label className="text-sm font-medium text-foreground">
-                  Factors to consider
-                </Label>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Optional. List the variables your questions will depend on
-                  (e.g. "budget", "roof type", "symptom").
-                </p>
-              </div>
-
-              {/* Tag chip display */}
-              <div className="min-h-[56px] flex flex-wrap gap-2 p-3 bg-muted/20 border border-border/50 rounded-[16px]">
-                {traits.length === 0 && (
-                  <span className="text-xs text-muted-foreground italic self-center">
-                    No traits added yet — type one below and click Add.
-                  </span>
-                )}
-                {traits.map((t, i) => (
-                  <span
-                    key={i}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm bg-primary/10 border border-primary/20 text-primary"
-                    data-testid={`tag-trait-${i}`}
-                  >
-                    {t}
-                    <button
-                      onClick={() => removeTrait(i)}
-                      className="hover:text-destructive transition-colors"
-                      aria-label={`Remove trait ${t}`}
-                      data-testid={`button-remove-trait-${i}`}
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  </span>
-                ))}
-              </div>
-
-              {/* Add trait input row */}
-              <div className="flex gap-2">
-                <Input
-                  ref={traitInputRef}
-                  data-testid="input-trait"
-                  value={traitInput}
-                  onChange={e => setTraitInput(e.target.value)}
-                  onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); addTrait(); } }}
-                  placeholder="Add trait (e.g., roof_angle, wind_load, symptom_fever)"
-                  className="flex-1"
-                />
-                <Button
-                  data-testid="button-add-trait"
-                  onClick={addTrait}
-                  variant="outline"
-                >
-                  <Plus className="w-4 h-4 mr-1" />
-                  Add
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {/* ── Step 3: Logic Couplet Mapping ── */}
-          {step === 3 && (
             <NodeEditor
               nodes={nodes}
               setNodes={setNodes}
@@ -346,7 +273,7 @@ export function WizardModal({ isOpen, onClose, onSave }: WizardModalProps) {
                 Back
               </Button>
             )}
-            {step < 3 ? (
+            {step < 2 ? (
               <Button onClick={handleNext} data-testid="button-wizard-next">
                 Next Step
               </Button>
@@ -371,7 +298,7 @@ export function WizardModal({ isOpen, onClose, onSave }: WizardModalProps) {
         <AlertDialogHeader>
           <AlertDialogTitle>Discard Unsaved Changes?</AlertDialogTitle>
           <AlertDialogDescription>
-            You have unsaved edits in this brain creation wizard. Closing now will permanently discard all your configured traits and logic nodes.
+            You have unsaved edits in this brain creation wizard. Closing now will permanently discard your configured logic nodes.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

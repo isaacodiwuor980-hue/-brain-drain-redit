@@ -35,12 +35,6 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
   const [activeNodeId, setActiveNodeId] = useState<string | null>(
     nodes.length > 0 ? nodes[0].id : null
   );
-  // Stores the last deleted node + the exact branches that pointed to it,
-  // so undo can restore both the node and its incoming links.
-  const [lastDeleted, setLastDeleted] = useState<{
-    node: Node;
-    links: Array<{ fromId: string; branch: "if_true_node_id" | "if_false_node_id" }>;
-  } | null>(null);
   const [showIssues, setShowIssues] = useState(false);
 
   const activeNode = nodes.find(n => n.id === activeNodeId);
@@ -52,7 +46,7 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
   const skillPickerRef = useRef<HTMLDivElement>(null);
 
   // ── Part 2 Task 4: @Habit mention picker state ─────────────────────
-  const { habits, habitsByTopic } = useHabits();
+  const { habits, habitsByTopic, createHabit } = useHabits();
   const [habitPickerOpen, setHabitPickerOpen] = useState(false);
   const habitPickerRef = useRef<HTMLDivElement>(null);
   // The brain's topic = its title. @habit scans this for matching habits.
@@ -141,34 +135,24 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
 
   // Task 4: create a new habit from the fill-in-the-blank template + attach.
   const [habitTemplate, setHabitTemplate] = useState({ newRoutine: "", anchorHabit: "", timing: "after" as "before" | "after", reward: "" });
-  const handleCreateHabitFromTemplate = () => {
+  const handleCreateHabitFromTemplate = async () => {
     if (!habitTemplate.newRoutine.trim() || !habitTemplate.anchorHabit.trim() || !habitTemplate.reward.trim()) {
       toast({ title: "Fill in all blanks", description: "Complete the habit-loop template.", variant: "destructive" });
       return;
     }
-    const ownerId = user?.uid ?? user?.id;
-    if (!ownerId) {
-      toast({ title: "Sign in first", description: "A habit must have an account owner before it can be saved.", variant: "destructive" });
-      return;
+    try {
+      const newHabit = await createHabit({
+        newRoutine: habitTemplate.newRoutine.trim(),
+        anchorHabit: habitTemplate.anchorHabit.trim(),
+        timing: habitTemplate.timing,
+        reward: habitTemplate.reward.trim(),
+        topic: brainTopic,
+      });
+      handleInsertHabit(newHabit);
+      setHabitTemplate({ newRoutine: "", anchorHabit: "", timing: "after", reward: "" });
+    } catch {
+      // createHabit surfaces error toasts.
     }
-    const newHabit = {
-      id: crypto.randomUUID(),
-      authorId: ownerId,
-      authorName: user?.displayName || "Anonymous",
-      newRoutine: habitTemplate.newRoutine.trim(),
-      anchorHabit: habitTemplate.anchorHabit.trim(),
-      timing: habitTemplate.timing,
-      reward: habitTemplate.reward.trim(),
-      topic: brainTopic,
-      completionLog: [],
-      targetStreak: 7,
-      // eslint-disable-next-line react-hooks/purity -- Date.now() inside an event handler (handleCreateHabitFromTemplate); fires only on user click, never during render.
-      createdAt: Date.now(),
-    };
-    // Persist the real habit record to IDB (separate from the node).
-    void idb.put("habits", newHabit);
-    handleInsertHabit(newHabit);
-    setHabitTemplate({ newRoutine: "", anchorHabit: "", timing: "after", reward: "" });
   };
 
   const handleInsertSkill = (skill: SkillEntry) => {
@@ -275,25 +259,48 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
     setActiveNodeId(next.length > 0 ? (next[0]?.id ?? null) : null);
 
     if (nodeToDelete) {
-      setLastDeleted({ node: nodeToDelete, links });
+      const deletedSnapshot = { node: nodeToDelete, links };
+      let restoredAlready = false;
       toast({
         title: "Node deleted",
         description: "Tap undo to restore it.",
-        action: <Button size="sm" variant="outline" onClick={undoDelete} className="gap-1"><Undo2 className="w-3 h-3" /> Undo</Button>,
+        action: (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              if (restoredAlready) return;
+              restoredAlready = true;
+              restoreDeletedNode(deletedSnapshot);
+            }}
+            className="gap-1"
+          >
+            <Undo2 className="w-3 h-3" /> Undo
+          </Button>
+        ),
         duration: 6000,
       });
     }
   };
 
-  const undoDelete = () => {
-    if (!lastDeleted) return;
-    const { node, links } = lastDeleted;
+  const restoreDeletedNode = ({
+    node,
+    links,
+  }: {
+    node: Node;
+    links: Array<{ fromId: string; branch: "if_true_node_id" | "if_false_node_id" }>;
+  }) => {
     setNodes(prev => {
-      // Restore the node and re-link the exact incoming branches.
+      if (prev.some(n => n.id === node.id)) return prev;
+      // Restore the node and re-link every incoming branch (including when both YES and NO pointed to it).
       const restored = prev.map(n => {
-        const match = links.find(l => l.fromId === n.id);
-        if (!match) return n;
-        return { ...n, [match.branch]: node.id };
+        const matches = links.filter(l => l.fromId === n.id);
+        if (matches.length === 0) return n;
+        const patched = { ...n };
+        for (const match of matches) {
+          patched[match.branch] = node.id;
+        }
+        return patched;
       });
       return [...restored, node];
     });
@@ -302,7 +309,6 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
     // avoid an unexpected jump.
     setRootNodeId((currentRoot) => currentRoot ?? node.id);
     setActiveNodeId(node.id);
-    setLastDeleted(null);
     toast({ title: "Node restored" });
   };
 
@@ -368,15 +374,18 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
       return;
     }
 
+    const targetNodeId = activeNodeId;
     const reader = new FileReader();
     reader.onload = (ev) => {
       const data = ev.target?.result as string;
       const newAtt = { type, name: file.name, data, size: file.size };
-      const activeNode = nodes.find(n => n.id === activeNodeId);
-      if (activeNode) {
-        const updatedAttachments = [...(activeNode.attachments || []), newAtt];
-        updateNode(activeNodeId, { attachments: updatedAttachments });
-      }
+      setNodes((prev) =>
+        prev.map((n) =>
+          n.id === targetNodeId
+            ? { ...n, attachments: [...(n.attachments || []), newAtt] }
+            : n,
+        ),
+      );
     };
     if (type === "html") reader.readAsText(file);
     else reader.readAsDataURL(file);
@@ -687,7 +696,7 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
                               onChange={(e) => setHabitTemplate({ ...habitTemplate, reward: e.target.value })}
                             />
                           </div>
-                          <Button type="button" size="sm" className="w-full" onClick={handleCreateHabitFromTemplate}>
+                          <Button type="button" size="sm" className="w-full" onClick={() => void handleCreateHabitFromTemplate()}>
                             Create habit + attach
                           </Button>
                         </div>

@@ -25,7 +25,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Plus, PencilLine, Brain, Sparkles, UserPlus } from "lucide-react";
+import { Plus, PencilLine, Brain, Sparkles, UserPlus, MessagesSquare } from "lucide-react";
 import { triggerHaptic } from "@/lib/device";
 
 interface CreateMenuProps {
@@ -93,6 +93,13 @@ export function CreateMenu({ variant = "sidebar", placement = "top" }: CreateMen
           <div className="flex flex-col">
             <span className="text-sm font-medium">New Brain</span>
             <span className="text-xs text-muted-foreground">Build a yes/no decision guide</span>
+          </div>
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => go("/library?create=interview", "bd:open-expert-interview")} className="gap-3 cursor-pointer">
+          <MessagesSquare className="w-4 h-4 text-primary" aria-hidden />
+          <div className="flex flex-col">
+            <span className="text-sm font-medium">Brain Interview</span>
+            <span className="text-xs text-muted-foreground">Talk it through — AI drafts, you confirm</span>
           </div>
         </DropdownMenuItem>
         <DropdownMenuItem onClick={() => go("/personality-test")} className="gap-3 cursor-pointer">

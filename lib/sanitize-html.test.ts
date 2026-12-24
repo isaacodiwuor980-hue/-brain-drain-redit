@@ -81,4 +81,13 @@ describe("sanitizeHtml (B2 XSS fix)", () => {
     expect(out).not.toContain("fetch");
     expect(out).not.toContain("document.cookie");
   });
+
+  it("strips srcset smuggling and restricts href/src to A and IMG", () => {
+    const out = sanitizeHtml('<img src="https://x/a.png" srcset="https://x/a.png 1x, javascript:alert(1) 2x"><div href="https://evil.example" background="https://evil.example/bg.png">ok</div>');
+    expect(out).not.toContain("srcset");
+    expect(out).not.toContain("javascript:");
+    expect(out).not.toContain("background");
+    expect(out).not.toContain("href=");
+    expect(out).toContain("ok");
+  });
 });

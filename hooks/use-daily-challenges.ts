@@ -1,12 +1,13 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { DailyChallenge, UserChallengeAttempt } from "../lib/extension-types";
 import { idb } from "../lib/db";
+import { formatLocalDate } from "../lib/local-date";
 import { useAuth } from "@/components/auth/AuthContext";
 
 const SEED_DAILY_CHALLENGES: DailyChallenge[] = [
   {
     id: "challenge-2026-08-29-react",
-    dateString: new Date().toISOString().split("T")[0],
+    dateString: formatLocalDate(),
     title: "Diagnostic: Memory Leak in Event Bus Graph",
     description: "Identify the critical node where cyclic reference prevents garbage collection in a real-time decision graph.",
     category: "Architecture",
@@ -62,7 +63,7 @@ const SEED_DAILY_CHALLENGES: DailyChallenge[] = [
   },
   {
     id: "challenge-2026-08-29-inference",
-    dateString: new Date().toISOString().split("T")[0],
+    dateString: formatLocalDate(),
     title: "Epistemic Tie-Breaking in Conflicting Heuristics",
     description: "Resolve an epistemic divergence where two specialist decision models recommend opposite clinical actions.",
     category: "Philosophy & AI",
@@ -99,7 +100,7 @@ export function useDailyChallenges() {
   // Phase 2: real user ID for challenge attempts.
   const { user } = useAuth();
   const currentUserId = user?.uid ?? null;
-  const todayString = new Date().toISOString().split("T")[0];
+  const todayString = formatLocalDate();
 
   const {
     data: challenges = [],
@@ -110,10 +111,15 @@ export function useDailyChallenges() {
     queryFn: async () => {
       if (!currentUserId) return [];
       const stored = await idb.getAllStrict<DailyChallenge>("daily_challenges");
-      const owned = stored.filter((challenge) =>
-        challenge.localOwnerId === currentUserId && challenge.dateString === todayString
+      const visible = stored.filter(
+        (challenge) =>
+          challenge.localOwnerId === currentUserId &&
+          (challenge.dateString === todayString || challenge.category === "Practice"),
       );
-      if (owned.length > 0) return owned;
+      const hasTodaysSeed = visible.some(
+        (challenge) => challenge.dateString === todayString && challenge.category !== "Practice",
+      );
+      if (hasTodaysSeed) return visible;
       const seed = SEED_DAILY_CHALLENGES.map((challenge) => ({
         ...challenge,
         id: crypto.randomUUID(),
@@ -122,7 +128,7 @@ export function useDailyChallenges() {
         rewardXp: 0,
       }));
       await idb.putAllStrict("daily_challenges", seed);
-      return seed;
+      return [...visible, ...seed];
     },
     staleTime: 1000 * 60 * 5,
   });
@@ -193,16 +199,29 @@ export function useDailyChallenges() {
     },
   });
 
-  const createChallenge = async (challenge: DailyChallenge) => {
-    if (!currentUserId) throw new Error("Sign in or continue as a guest before creating a challenge.");
-    if (!challenge.title.trim() || challenge.title.length > 160 || challenge.scenarios.length === 0 ||
-        challenge.scenarios.length > 30 ||
-        challenge.scenarios.some((scenario) => !scenario.prompt.trim() || scenario.prompt.length > 2000 ||
-          scenario.options.length < 2 || scenario.options.length > 8 ||
+  const validatePracticeChallenge = (challenge: DailyChallenge) => {
+    if (
+      !challenge.title.trim() ||
+      challenge.title.length > 160 ||
+      challenge.scenarios.length === 0 ||
+      challenge.scenarios.length > 30 ||
+      challenge.scenarios.some(
+        (scenario) =>
+          !scenario.prompt.trim() ||
+          scenario.prompt.length > 2000 ||
+          scenario.options.length < 2 ||
+          scenario.options.length > 8 ||
           scenario.options.some((option) => !option.label.trim() || option.label.length > 500) ||
-          scenario.options.filter((option) => option.isCorrect).length !== 1)) {
+          scenario.options.filter((option) => option.isCorrect).length !== 1,
+      )
+    ) {
       throw new Error("Add a title, valid question, 2–8 answers and exactly one correct answer.");
     }
+  };
+
+  const createChallenge = async (challenge: DailyChallenge) => {
+    if (!currentUserId) throw new Error("Sign in or continue as a guest before creating a challenge.");
+    validatePracticeChallenge(challenge);
     const ownedChallenge = {
       ...challenge,
       id: crypto.randomUUID(),
@@ -214,8 +233,45 @@ export function useDailyChallenges() {
     await queryClient.invalidateQueries({ queryKey: ["daily_challenges", currentUserId] });
   };
 
+  const updateChallenge = async (challengeId: string, challenge: DailyChallenge) => {
+    if (!currentUserId) throw new Error("Sign in or continue as a guest before editing a challenge.");
+    validatePracticeChallenge(challenge);
+    const existing = await idb.getStrict<DailyChallenge>("daily_challenges", challengeId);
+    if (!existing || existing.localOwnerId !== currentUserId || existing.category !== "Practice") {
+      throw new Error("Only your saved practice scenarios on this device can be edited.");
+    }
+    const updatedChallenge: DailyChallenge = {
+      ...existing,
+      ...challenge,
+      id: existing.id,
+      localOwnerId: currentUserId,
+      dateString: existing.dateString,
+      category: "Practice",
+      rewardXp: 0,
+      createdAt: existing.createdAt,
+    };
+    await idb.putStrict("daily_challenges", updatedChallenge);
+    await idb.deleteStrict("user_challenge_attempts", `${currentUserId}_${challengeId}`);
+    await queryClient.invalidateQueries({ queryKey: ["daily_challenges", currentUserId] });
+    await queryClient.invalidateQueries({ queryKey: ["user_challenge_attempts", currentUserId] });
+  };
+
+  const deleteChallenge = async (challengeId: string) => {
+    if (!currentUserId) throw new Error("Sign in or continue as a guest before deleting a challenge.");
+    const existing = await idb.getStrict<DailyChallenge>("daily_challenges", challengeId);
+    if (!existing || existing.localOwnerId !== currentUserId || existing.category !== "Practice") {
+      throw new Error("Only your saved practice scenarios on this device can be deleted.");
+    }
+    await idb.deleteStrict("daily_challenges", challengeId);
+    await idb.deleteStrict("user_challenge_attempts", `${currentUserId}_${challengeId}`);
+    await queryClient.invalidateQueries({ queryKey: ["daily_challenges", currentUserId] });
+    await queryClient.invalidateQueries({ queryKey: ["user_challenge_attempts", currentUserId] });
+  };
+
   return {
     createChallenge,
+    updateChallenge,
+    deleteChallenge,
     challenges,
     attempts,
     isLoading: isLoadingChallenges || isLoadingAttempts,

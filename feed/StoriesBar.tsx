@@ -552,7 +552,7 @@ export function StoriesBar() {
       <Dialog open={!!viewerState} onOpenChange={(open) => !open && closeViewer()}>
         <DialogContent className="max-w-md p-0 overflow-hidden bg-black/95 border-border shadow-2xl h-[80vh] flex flex-col justify-between">
           <AnimatePresence mode="wait">
-            {activeStory && !runningBrainId && (
+            {viewerState && activeStory && !runningBrainId && (
               <motion.div 
                 key={activeStory.id}
                 initial={{ opacity: 0, scale: 0.95 }}
@@ -714,6 +714,7 @@ export function StoriesBar() {
                       </div>
                       <Button 
                         size="icon"
+                        aria-label="Run attached Brain"
                         className="rounded-full bg-white text-black hover:bg-white/90 pointer-events-none"
                       >
                         <Play className="w-4 h-4 ml-0.5" />

@@ -83,7 +83,13 @@ function cleanElement(el: Element): void {
       el.removeAttribute(attr.name);
       continue;
     }
-    if (name === "href" || name === "src" || name === "srcset" || name === "xlink:href" || name === "poster" || name === "background") {
+    if (name === "href" && tag === "A") {
+      const safe = safeUrl(attr.value);
+      if (safe === null) el.removeAttribute(attr.name);
+      else el.setAttribute(attr.name, safe);
+      continue;
+    }
+    if (name === "src" && tag === "IMG") {
       const safe = safeUrl(attr.value);
       if (safe === null) el.removeAttribute(attr.name);
       else el.setAttribute(attr.name, safe);

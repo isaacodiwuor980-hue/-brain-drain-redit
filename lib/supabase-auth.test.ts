@@ -267,6 +267,50 @@ describe("Supabase Auth PKCE lifecycle", () => {
     expect(localStorage.getItem("brain-drain.supabase.auth.v1")).toBeNull();
   });
 
+  it("clears only the browser's cached session without calling global logout", async () => {
+    localStorage.setItem("brain-drain.supabase.auth.v1", JSON.stringify(session()));
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const { supabaseAuth } = await import("./supabase-auth");
+
+    expect(supabaseAuth.getCurrentSession()?.user.id).toBe(alice);
+    supabaseAuth.clearLocalSession();
+
+    expect(supabaseAuth.getCurrentSession()).toBeNull();
+    expect(localStorage.getItem("brain-drain.supabase.auth.v1")).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("does not restore a stored session when local guest selection wins in-flight Auth validation", async () => {
+    const stored = session();
+    localStorage.setItem("brain-drain.supabase.auth.v1", JSON.stringify(stored));
+
+    let finishUserRequest!: (response: Response) => void;
+    const userResponse = new Promise<Response>((resolve) => { finishUserRequest = resolve; });
+    const fetchMock = vi.fn().mockImplementation((input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes("/auth/v1/user")) return userResponse;
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const { supabaseAuth } = await import("./supabase-auth");
+
+    const initialization = supabaseAuth.initialize();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+    // The user explicitly selected guest while the previous account was
+    // still being checked. The late /user response must not resurrect it.
+    supabaseAuth.clearLocalSession();
+    finishUserRequest(new Response(JSON.stringify(stored.user), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    }));
+
+    await expect(initialization).resolves.toBeNull();
+    expect(supabaseAuth.getCurrentSession()).toBeNull();
+    expect(localStorage.getItem("brain-drain.supabase.auth.v1")).toBeNull();
+  });
+
   it("does not accept a missing or mismatched local PKCE verifier", async () => {
     sessionStorage.removeItem("brain-drain.supabase.pkce.v1");
     window.history.replaceState({}, "", "/?code=callback-code");

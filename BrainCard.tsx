@@ -20,7 +20,7 @@ export const BrainCard = memo(function BrainCard({ brain, onClick, onFork, onUpd
     triggerHaptic("light");
     try {
       const updatedBrain = { ...brain, isFavorite: !brain.isFavorite };
-      await idb.put("brains", updatedBrain);
+      await idb.putStrict("brains", updatedBrain);
       toast({
         title: updatedBrain.isFavorite ? "Brain favorited" : "Brain unfavorited",
         description: updatedBrain.isFavorite ? "Updates will be pushed to your messages." : "Removed from favorites."

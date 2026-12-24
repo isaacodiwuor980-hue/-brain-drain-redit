@@ -53,7 +53,7 @@ export function useRealtimeSession(sessionId: string | null) {
           status: "active",
           activeNodeId: "root",
           participants: {
-            me: {
+            [currentUserId]: {
               userId: currentUserId,
               displayName: currentDisplayName,
               role: "host",
@@ -87,7 +87,7 @@ export function useRealtimeSession(sessionId: string | null) {
   }, [fetchSession]);
 
   const persist = async (updated: RealtimeSession) => {
-    await idb.put("realtime_sessions", updated);
+    await idb.putStrict("realtime_sessions", updated);
     setSession(updated);
   };
 

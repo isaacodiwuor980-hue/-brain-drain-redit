@@ -68,7 +68,9 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
   // duplicate MediaStreams open or send duplicate chat messages.
   const [isSwitchingMode, setIsSwitchingMode] = useState(false);
   const [isSendingChat, setIsSendingChat] = useState(false);
+  const [hasPraised, setHasPraised] = useState(false);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
+  const localStreamRef = useRef<MediaStream | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const chatScrollRef = useRef<HTMLDivElement>(null);
@@ -92,11 +94,13 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
   }>>([]);
   const [isDrawingAnnotation, setIsDrawingAnnotation] = useState(false);
   const annotationStartRef = useRef<{ x: number; y: number } | null>(null);
+  const activeAnnotationIdRef = useRef<string | null>(null);
 
   // FRAG-4: Picture-in-picture webcam bubble.
   // When screen+cam are both active, the camera feed floats as a
   // small draggable circle on top of the screen share (like OBS/Zoom).
   const [pipStream, setPipStream] = useState<MediaStream | null>(null);
+  const pipStreamRef = useRef<MediaStream | null>(null);
   const pipVideoRef = useRef<HTMLVideoElement>(null);
   const [pipPosition, setPipPosition] = useState({ x: 20, y: 20 });
   const [isDraggingPip, setIsDraggingPip] = useState(false);
@@ -108,6 +112,9 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
   const [lastRecordingUrl, setLastRecordingUrl] = useState<string | null>(null);
+  const lastRecordingUrlRef = useRef<string | null>(null);
+  const isMountedRef = useRef(true);
+  const isTogglingPipRef = useRef(false);
   // Timestamp captured when a recording finishes (in the recorder.onstop
   // callback) so the download filename stays pure during render — deriving it
   // from Date.now() in JSX was an impure render-time read.
@@ -139,8 +146,12 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
       idb.get<Brain>("brains", session.brainId).then((b) => {
         if (b) {
           setBrain(b);
-          idb.getAllByIndex<Node>("nodes", "brain_id", b.id).then((n) => setNodes(n));
+          idb.getAllByIndex<Node>("nodes", "brain_id", b.id).then((n) => setNodes(n))
+            .catch(() => setNodes([]));
         }
+      }).catch(() => {
+        // Brain unavailable on this device — session view stays brain-free
+        // instead of surfacing an unhandled rejection (deep-debug 2026-12-18).
       });
     }
     // BUG FIX: removed joinSession from deps. joinSession is recreated every
@@ -160,11 +171,18 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
     if (!session) return undefined;
     const mode = session.mediaMode ?? "idle";
 
-    // Stop any existing stream.
-    if (localStream) {
-      localStream.getTracks().forEach(t => t.stop());
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- legitimate stream lifecycle: tear down the previous MediaStream when mediaMode changes; refactoring to derived state would change behavior (setLocalStream(null) is the cleanup half of a capture/teardown cycle).
+    // Stop any existing recording/stream before acquiring the next source.
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+      mediaRecorderRef.current.stop();
+    }
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach(t => t.stop());
+      localStreamRef.current = null;
       setLocalStream(null);
+    }
+    if (mode !== "screen" && pipStreamRef.current) {
+      pipStreamRef.current.getTracks().forEach((t) => t.stop());
+      pipStreamRef.current = null;
     }
 
     // Only capture if we're the host and mode isn't idle.
@@ -195,21 +213,34 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
             duration: 5000,
           });
         }
-        if (cancelled && stream) {
+        if ((cancelled || !isMountedRef.current) && stream) {
           stream.getTracks().forEach(t => t.stop());
           return;
         }
         if (stream) {
+          if (mode === "screen" || mode === "peer-screen") {
+            const videoTrack = stream.getVideoTracks()[0];
+            videoTrack?.addEventListener(
+              "ended",
+              () => {
+                if (localStreamRef.current === stream && isMountedRef.current) {
+                  if (pipStreamRef.current) {
+                    pipStreamRef.current.getTracks().forEach((t) => t.stop());
+                    pipStreamRef.current = null;
+                  }
+                  setPipStream(null);
+                  setShowPip(false);
+                  void setMediaMode("idle");
+                }
+              },
+              { once: true },
+            );
+          }
+          localStreamRef.current = stream;
           setLocalStream(stream);
-          // Attach to the <video> element for visual modes.
-          if (videoRef.current && (mode === "screen" || mode === "peer-screen" || mode === "cam")) {
-            videoRef.current.srcObject = stream;
-          }
-          if (audioRef.current && (mode === "voice" || mode === "cam" || mode === "screen")) {
-            audioRef.current.srcObject = stream;
-          }
         }
       } catch (err) {
+        if (cancelled || !isMountedRef.current) return;
         // User denied permission, or the API isn't available.
         toast({
           title: "Couldn't start media",
@@ -227,6 +258,33 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.mediaMode]);
+
+  // Attach primary media stream after <video>/<audio> mount or stream changes.
+  useEffect(() => {
+    const mode = session?.mediaMode ?? "idle";
+    if (videoRef.current) {
+      videoRef.current.srcObject =
+        localStream && (mode === "screen" || mode === "peer-screen" || mode === "cam")
+          ? localStream
+          : null;
+    }
+    if (audioRef.current) {
+      audioRef.current.srcObject =
+        localStream && (mode === "voice" || mode === "cam" || mode === "screen")
+          ? localStream
+          : null;
+    }
+  }, [localStream, session?.mediaMode]);
+
+  const activeMode = session?.mediaMode ?? "idle";
+  const isPipOpen = showPip && activeMode === "screen";
+
+  // Attach PiP camera stream after the conditional PiP <video> element mounts.
+  useEffect(() => {
+    if (isPipOpen && pipVideoRef.current) {
+      pipVideoRef.current.srcObject = pipStream;
+    }
+  }, [isPipOpen, pipStream]);
 
   // Auto-scroll chat to bottom on new messages.
   useEffect(() => {
@@ -247,12 +305,22 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
     };
   }, [pipStream]);
 
-  // Cleanup recording + PiP on unmount. (Moved above the early return to
+  // Cleanup recording + local media + PiP on unmount. (Moved above the early return to
   // satisfy the hook-order guard — hooks must never be after a conditional return.)
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
         mediaRecorderRef.current.stop();
+      }
+      if (localStreamRef.current) {
+        localStreamRef.current.getTracks().forEach(t => t.stop());
+        localStreamRef.current = null;
+      }
+      if (pipStreamRef.current) {
+        pipStreamRef.current.getTracks().forEach(t => t.stop());
+        pipStreamRef.current = null;
       }
       if (document.pictureInPictureElement) {
         document.exitPictureInPicture().catch(() => {});
@@ -260,11 +328,11 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
       if (pipWindowRef.current) {
         pipWindowRef.current.close();
       }
-      if (lastRecordingUrl) {
-        URL.revokeObjectURL(lastRecordingUrl);
+      if (lastRecordingUrlRef.current) {
+        URL.revokeObjectURL(lastRecordingUrlRef.current);
+        lastRecordingUrlRef.current = null;
       }
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (!session) return null;
@@ -274,7 +342,6 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
   const isHost = me?.role === "host";
   const participants = Object.values(session.participants);
   const chatMessages = session.chatMessages ?? [];
-  const activeMode = session.mediaMode ?? "idle";
 
   const handleHostDecision = (decision: boolean) => {
     if (!currentNode || !isHost) return;
@@ -296,8 +363,24 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
     triggerHaptic("selection");
     if (activeMode === mode) {
       // Tapping the active mode stops it.
+      if (mode === "screen") {
+        if (pipStreamRef.current) {
+          pipStreamRef.current.getTracks().forEach((t) => t.stop());
+          pipStreamRef.current = null;
+        }
+        setPipStream(null);
+        setShowPip(false);
+      }
       void setMediaMode("idle").finally(() => setIsSwitchingMode(false));
     } else {
+      if (mode !== "screen") {
+        if (pipStreamRef.current) {
+          pipStreamRef.current.getTracks().forEach((t) => t.stop());
+          pipStreamRef.current = null;
+        }
+        setPipStream(null);
+        setShowPip(false);
+      }
       void setMediaMode(mode).finally(() => setIsSwitchingMode(false));
     }
   };
@@ -328,8 +411,17 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
         if (e.data.size > 0) recordedChunksRef.current.push(e.data);
       };
       recorder.onstop = () => {
-        const blob = new Blob(recordedChunksRef.current, { type: mimeType || "video/webm" });
+        const chunks = recordedChunksRef.current;
+        recordedChunksRef.current = [];
+        mediaRecorderRef.current = null;
+        if (!isMountedRef.current) return;
+        setIsRecording(false);
+        const blob = new Blob(chunks, { type: mimeType || "video/webm" });
         const url = URL.createObjectURL(blob);
+        if (lastRecordingUrlRef.current) {
+          URL.revokeObjectURL(lastRecordingUrlRef.current);
+        }
+        lastRecordingUrlRef.current = url;
         setLastRecordingUrl(url);
         setLastRecordingTimestamp(Date.now());
         toast({ title: "Recording saved", description: "Download it from the controls below." });
@@ -459,8 +551,17 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
       cropStartRef.current = { x, y };
       setCropRect({ x, y, w: 0, h: 0 });
     } else if (annotationTool !== "none" && !isDrawingAnnotation) {
+      const id = crypto.randomUUID();
       setIsDrawingAnnotation(true);
       annotationStartRef.current = { x, y };
+      activeAnnotationIdRef.current = id;
+      const tool = annotationTool;
+      setAnnotations(prev => [
+        ...prev,
+        tool === "blur"
+          ? { id, type: "blur", x, y, w: 0, h: 0 }
+          : { id, type: "arrow", x, y, x2: x, y2: y },
+      ]);
     }
   };
 
@@ -478,33 +579,27 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
         w: Math.abs(x - start.x),
         h: Math.abs(y - start.y),
       });
-    } else if (isDrawingAnnotation && annotationStartRef.current) {
+    } else if (isDrawingAnnotation && annotationStartRef.current && activeAnnotationIdRef.current) {
       const start = annotationStartRef.current;
+      const activeId = activeAnnotationIdRef.current;
       if (annotationTool === "blur") {
-        // Update the last blur annotation
-        setAnnotations(prev => {
-          const next = [...prev];
-          const last = next[next.length - 1];
-          if (last && last.type === "blur") {
-            next[next.length - 1] = {
-              ...last,
-              x: Math.min(start.x, x),
-              y: Math.min(start.y, y),
-              w: Math.abs(x - start.x),
-              h: Math.abs(y - start.y),
-            };
-          }
-          return next;
-        });
+        setAnnotations(prev => prev.map(ann =>
+          ann.id === activeId && ann.type === "blur"
+            ? {
+                ...ann,
+                x: Math.min(start.x, x),
+                y: Math.min(start.y, y),
+                w: Math.abs(x - start.x),
+                h: Math.abs(y - start.y),
+              }
+            : ann,
+        ));
       } else if (annotationTool === "arrow") {
-        setAnnotations(prev => {
-          const next = [...prev];
-          const last = next[next.length - 1];
-          if (last && last.type === "arrow") {
-            next[next.length - 1] = { ...last, x2: x, y2: y };
-          }
-          return next;
-        });
+        setAnnotations(prev => prev.map(ann =>
+          ann.id === activeId && ann.type === "arrow"
+            ? { ...ann, x2: x, y2: y }
+            : ann,
+        ));
       }
     }
   };
@@ -517,6 +612,7 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
     if (isDrawingAnnotation) {
       setIsDrawingAnnotation(false);
       annotationStartRef.current = null;
+      activeAnnotationIdRef.current = null;
     }
   };
 
@@ -556,28 +652,42 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
   // "Camera", instead of switching to cam-only, we ADD a camera stream
   // as a PiP overlay on top of the screen share.
   const handleTogglePipCamera = async () => {
-    if (showPip) {
+    if (isTogglingPipRef.current) return;
+    if (isPipOpen) {
       // Turn off PiP
+      if (pipStreamRef.current) {
+        pipStreamRef.current.getTracks().forEach(t => t.stop());
+        pipStreamRef.current = null;
+      }
       if (pipStream) {
         pipStream.getTracks().forEach(t => t.stop());
-        setPipStream(null);
       }
+      setPipStream(null);
       setShowPip(false);
     } else {
+      isTogglingPipRef.current = true;
       // Turn on PiP camera
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        if (!isMountedRef.current) {
+          stream.getTracks().forEach(t => t.stop());
+          return;
+        }
+        if (pipStreamRef.current) {
+          pipStreamRef.current.getTracks().forEach(t => t.stop());
+        }
+        pipStreamRef.current = stream;
         setPipStream(stream);
         setShowPip(true);
-        if (pipVideoRef.current) {
-          pipVideoRef.current.srcObject = stream;
-        }
       } catch (err) {
+        if (!isMountedRef.current) return;
         toast({
           title: "Couldn't start camera",
           description: err instanceof Error ? err.message : "Permission denied.",
           variant: "destructive",
         });
+      } finally {
+        isTogglingPipRef.current = false;
       }
     }
   };
@@ -696,7 +806,7 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
 
                   {/* FRAG-4: Picture-in-picture webcam bubble — floats on
                       top of the screen share like OBS/Zoom. Draggable. */}
-                  {showPip && (
+                  {isPipOpen && (
                     <div
                       className="absolute z-30 rounded-full overflow-hidden border-2 border-white shadow-2xl"
                       style={{
@@ -722,7 +832,7 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
                   {/* Recording indicator */}
                   <div className="absolute top-3 left-3 bg-black/70 text-white text-[10px] font-mono uppercase tracking-wider px-2 py-1 rounded-full flex items-center gap-1.5 z-20">
                     <Radio className="w-3 h-3 animate-pulse" />
-                    {activeMode}{showPip ? " + cam" : ""}
+                    {activeMode}{isPipOpen ? " + cam" : ""}
                   </div>
                 </div>
               )}
@@ -751,7 +861,7 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
               )}
 
               {/* Hidden audio element for voice/cam/screen audio */}
-              <audio ref={audioRef} autoPlay />
+              <audio ref={audioRef} autoPlay muted={isHost} />
 
               {/* ── Host media controls ────────────────────────────── */}
               {isHost && (
@@ -926,13 +1036,13 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
                         onClick={() => void handleTogglePipCamera()}
                         title="Floating camera bubble"
                         className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-semibold transition-all active:scale-95 ${
-                          showPip
+                          isPipOpen
                             ? "bg-sky-500 text-white shadow"
                             : "bg-muted/60 text-foreground hover:bg-muted border border-border/50"
                         }`}
                       >
                         <Camera className="w-3.5 h-3.5" />
-                        {showPip ? "Cam On" : "Cam Bubble"}
+                        {isPipOpen ? "Cam On" : "Cam Bubble"}
                       </button>
                     </div>
                   )}
@@ -992,8 +1102,28 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
                         {!isHost && (
                           <div className="pt-4">
                             <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2">Rate this logic</p>
-                            <Button variant="outline" className="rounded-full gap-2 text-amber-500 border-amber-500/30 hover:bg-amber-500/10">
-                              <Flame className="w-4 h-4" /> Brilliant Reasoning
+                            <Button
+                              variant={hasPraised ? "default" : "outline"}
+                              disabled={hasPraised}
+                              onClick={() => {
+                                triggerHaptic("success");
+                                setHasPraised(true);
+                                void sendChat(CURRENT_USER_ID, CURRENT_USER_NAME, "🔥 Brilliant reasoning!")
+                                  .then(() => {
+                                    toast({ title: "Praise sent", description: "Your feedback was shared in the session chat." });
+                                  })
+                                  .catch((err) => {
+                                    setHasPraised(false);
+                                    toast({
+                                      title: "Couldn't send reaction",
+                                      description: err instanceof Error ? err.message : "Please try again.",
+                                      variant: "destructive",
+                                    });
+                                  });
+                              }}
+                              className="rounded-full gap-2 text-amber-500 border-amber-500/30 hover:bg-amber-500/10"
+                            >
+                              <Flame className="w-4 h-4" /> {hasPraised ? "Brilliant Reasoning Sent" : "Brilliant Reasoning"}
                             </Button>
                           </div>
                         )}

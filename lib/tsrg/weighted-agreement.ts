@@ -42,6 +42,8 @@ export interface AgreementEstimate {
   weightedShare: number;
   /** Wilson-style lower-bound heuristic, not probability of truth. */
   lowerBound: number;
+  /** Symmetric Wilson-adjusted support center; neutral evidence is 0.5. */
+  wilsonAdjustedShare: number;
   /** Number of distinct valid voter identities, including zero-weight Mouth votes. */
   voteCount: number;
   /** Total trusted weighted evidence mass after the caller-supplied dampening factor. */
@@ -114,6 +116,14 @@ export function estimateWeightedAgreement(
 
   const weightedShare = positiveWeight / totalWeight;
   const z2 = Z * Z;
+  // The Wilson interval center is symmetric around 0.5: no evidence is
+  // represented by null (the ranker supplies a neutral 0.5), balanced
+  // evidence remains 0.5, and positive/negative evidence moves in opposite
+  // directions. Unlike the one-sided lower bound, this avoids ranking a
+  // single positive Life vote below a no-evidence candidate.
+  const wilsonAdjustedShare = (
+    weightedShare + z2 / (2 * evidenceMass)
+  ) / (1 + z2 / evidenceMass);
   const lowerBound = (
     weightedShare +
     z2 / (2 * evidenceMass) -
@@ -129,6 +139,7 @@ export function estimateWeightedAgreement(
     negativeWeight,
     weightedShare,
     lowerBound: Math.max(0, Math.min(1, lowerBound)),
+    wilsonAdjustedShare: Math.max(0, Math.min(1, wilsonAdjustedShare)),
     voteCount,
     evidenceMass,
   };

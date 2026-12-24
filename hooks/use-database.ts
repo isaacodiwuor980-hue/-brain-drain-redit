@@ -1,9 +1,12 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../auth/AuthContext";
+import { isVisibleLocalBrain } from "@/lib/local-brain-visibility";
 import { idb } from "@/lib/db";
 import { Brain, Node, BrainData } from "@/lib/types";
 import { env } from "@/lib/env";
 import { listBrains, isBrainsError } from "@/lib/api/brains";
+import { markFirstBrainCreated } from "@/lib/onboarding-metrics";
+import { saveBrainGuarded } from "@/lib/brain-freeze";
 import { getVerifiedAuthToken } from "@/lib/verified-auth-token";
 import { mergeCloudWithLocal } from "@/lib/brain-merge";
 import { loadBrainData } from "@/lib/load-brain-data";
@@ -16,14 +19,6 @@ const generateId = () => crypto.randomUUID();
 // Module-level guard so concurrent `useDatabase` mounts in the same JS
 // context don't both try to seed IDB at once.
 const seedInProgress = new Set<string>();
-const LEGACY_DEVELOPMENT_BRAIN_TITLES = new Set([
-  "Solar Panel Installation Expert",
-  "Medical Triage - Fever Pathway",
-]);
-function isVisibleLocalBrain(brain: Brain): boolean {
-  return import.meta.env.DEV ||
-    (brain.isDevelopmentSample !== true && !LEGACY_DEVELOPMENT_BRAIN_TITLES.has(brain.title));
-}
 
 export function useDatabase() {
   const queryClient = useQueryClient();
@@ -93,8 +88,12 @@ export function useDatabase() {
       // Local-first data must be committed together; cache-style no-op writes
       // would otherwise report success even when IndexedDB is unavailable.
       if (!ownerId) throw new Error("Sign in or continue as a guest before saving a brain.");
-      const ownedBrain = { ...data.brain, localOwnerId: ownerId };
-      await idb.saveBrainWithNodes(ownedBrain, data.nodes, ownerId);
+      // Release Immutability + fingerprint transitions live in the single
+      // write gate (lib/brain-freeze.ts) — shared with Drawer settings saves.
+      const isNewBrain = !brains.some((b) => b.id === data.brain.id);
+      await saveBrainGuarded({ ...data.brain, localOwnerId: ownerId }, data.nodes, ownerId);
+      // E6: local-only value-moment measurement (once-only, never sent).
+      if (isNewBrain) markFirstBrainCreated();
       toast({ title: "Saved on this device", description: "This brain is private to the active account on this browser. Cloud saving and backup are paused." });
     },
     onSuccess: () => {

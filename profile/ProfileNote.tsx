@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useStories } from "@/hooks/use-stories";
 import { useAuth } from "@/components/auth/AuthContext";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -9,6 +9,7 @@ import { Plus } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useDatabase } from "@/hooks/use-database";
 import { useToast } from "@/hooks/use-toast";
+import { useVisibleInterval } from "@/hooks/use-visible-interval";
 
 export function ProfileNote() {
   const { addStory, stories } = useStories();
@@ -21,15 +22,11 @@ export function ProfileNote() {
   // Publish guard — prevents duplicate notes on rapid double-click.
   const [isPublishing, setIsPublishing] = useState(false);
 
-  // A clock value read in an effect (not during render) so the expiry check
-  // below stays pure. Refreshed on a 60s timer — expired notes drop off within
-  // a minute of expiry, behaviorally equivalent to the previous per-render
-  // Date.now() check for a human-readable "active note" badge.
+  // Refresh the expiry clock only while the tab is visible so hidden tabs do
+  // not wake every 60s; useVisibleInterval also triggers an immediate refresh
+  // upon returning to visibility so expired notes clear right away.
   const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(id);
-  }, []);
+  useVisibleInterval(() => setNow(Date.now()), 60_000);
 
   // Get active note for current user
   const activeNote = stories.find(s => s.userId === user?.id && s.type === "note" && s.expiresAt > now);

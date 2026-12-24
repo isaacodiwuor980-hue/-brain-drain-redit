@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const store = vi.hoisted(() => ({
   getAllStrict: vi.fn(),
+  getAllByIndexStrict: vi.fn(),
   getStrict: vi.fn(),
   putStrict: vi.fn(),
 }));
@@ -28,6 +29,12 @@ beforeEach(async () => {
   vi.clearAllMocks();
   ownerId = "alice";
   store.getAllStrict.mockResolvedValue([aliceBoard, bobBoard]);
+  store.getAllByIndexStrict.mockImplementation(async (storeName: string, indexName: string, key: string) => {
+    if (storeName === "boards" && indexName === "ownerId") {
+      return [aliceBoard, bobBoard].filter((b) => b.ownerId === key);
+    }
+    return [];
+  });
   store.getStrict.mockImplementation(async (_store: string, id: string) =>
     id === aliceBoard.id ? aliceBoard : id === bobBoard.id ? bobBoard : undefined);
   store.putStrict.mockResolvedValue(undefined);

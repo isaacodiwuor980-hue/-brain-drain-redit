@@ -23,6 +23,21 @@ function auth(token: string) {
   if (!token.trim()) throw new Error("Sign in before changing Circle membership.");
   return { Authorization: `Bearer ${token}` };
 }
+const pendingGovernanceRequestIds = new Map<string, string>();
+function governanceRequestId(operation: string, supplied?: string): string {
+  const candidate = supplied ?? pendingGovernanceRequestIds.get(operation) ?? crypto.randomUUID();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(candidate)) {
+    throw new Error("Circle governance request ID must be a UUID.");
+  }
+  if (!supplied) pendingGovernanceRequestIds.set(operation, candidate);
+  return candidate;
+}
+function completeGovernanceRequest(operation: string, supplied?: string) {
+  if (!supplied) pendingGovernanceRequestIds.delete(operation);
+}
+function idempotentAuth(token: string, requestId: string) {
+  return { ...auth(token), "Idempotency-Key": requestId };
+}
 export interface SharedCircleMember {
   username: string;
   displayName: string;
@@ -142,6 +157,48 @@ export async function transferSharedCommunityStewardship(
   if (!isRecord(response) || response.transferred !== true) throw new Error("Stewardship transfer was not confirmed.");
 }
 
+/**
+ * Circle settings (name / description / curated tags / privacy). Only the fields
+ * present are sent; the server treats absent fields as "leave alone".
+ */
+export interface SharedCircleSettings {
+  name?: string;
+  description?: string;
+  tags?: string[];
+  privacy?: "public" | "restricted";
+}
+
+export async function updateSharedCommunitySettings(
+  communityId: string,
+  settings: SharedCircleSettings,
+  token: string,
+): Promise<Community> {
+  const response = await api.request<unknown>(
+    `/api/communities/${encodeURIComponent(communityId)}/settings`,
+    { method: "PATCH", json: settings, headers: auth(token) },
+  );
+  if (!isRecord(response) || !isRecord(response.community) || response.source !== "supabase") {
+    throw new Error("Circle settings update was not confirmed.");
+  }
+  assertCommunity(response.community);
+  const community = response.community as Community;
+  if (community.id !== communityId) {
+    throw new Error("Circle settings update returned a different Circle.");
+  }
+  if (settings.name !== undefined && community.name !== settings.name) {
+    throw new Error("Circle name change was not confirmed.");
+  }
+  if (settings.privacy !== undefined && community.privacy !== settings.privacy) {
+    throw new Error("Circle privacy change was not confirmed.");
+  }
+  if (settings.tags !== undefined) {
+    const expected = [...settings.tags].sort().join(",");
+    const actual = [...(community.tags ?? [])].sort().join(",");
+    if (expected !== actual) throw new Error("Circle tags change was not confirmed.");
+  }
+  return community;
+}
+
 export async function updateSharedCommunityCharter(
   communityId: string, charter: { mission: string; scope: string }, token: string,
 ): Promise<void> {
@@ -154,4 +211,306 @@ export async function updateSharedCommunityCharter(
       response.charter.scope !== charter.scope) {
     throw new Error("Circle charter update was not confirmed.");
   }
+}
+
+
+
+export interface SharedCircleBan {
+  username: string;
+  displayName: string;
+  reasonCode: CircleModerationReason;
+  createdAt: number;
+  expiresAt: number | null;
+  createdByUsername: string;
+}
+export interface SharedCircleModerationEvent {
+  id: string;
+  actorUsername: string;
+  targetUsername: string;
+  action: "membership_declined" | "member_removed" | "member_banned" | "member_unbanned";
+  reasonCode: CircleModerationReason | null;
+  metadata: Record<string, unknown>;
+  createdAt: number;
+}
+
+export async function listSharedCommunityBans(
+  communityId: string,
+  token: string,
+): Promise<SharedCircleBan[]> {
+  const response = await api.get<unknown>(
+    `/api/communities/${encodeURIComponent(communityId)}/bans`,
+    { cache: "no-store", retries: 0, headers: auth(token) },
+  );
+  if (!isRecord(response) || response.source !== "supabase" || !Array.isArray(response.bans) || response.bans.length > 100) {
+    throw new Error("Invalid Circle ban roster response.");
+  }
+  return response.bans.map((raw) => {
+    if (!isRecord(raw) || typeof raw.username !== "string" ||
+        typeof raw.displayName !== "string" ||
+        !["spam", "harassment", "safety", "off_topic", "repeated_disruption", "other"].includes(String(raw.reasonCode)) ||
+        typeof raw.createdAt !== "number" || !Number.isFinite(raw.createdAt) ||
+        (raw.expiresAt !== null && (typeof raw.expiresAt !== "number" || !Number.isFinite(raw.expiresAt))) ||
+        typeof raw.createdByUsername !== "string") {
+      throw new Error("Invalid Circle ban record.");
+    }
+    return raw as unknown as SharedCircleBan;
+  });
+}
+
+export async function listSharedCommunityModerationAudit(
+  communityId: string,
+  token: string,
+): Promise<SharedCircleModerationEvent[]> {
+  const response = await api.get<unknown>(
+    `/api/communities/${encodeURIComponent(communityId)}/moderation/audit`,
+    { cache: "no-store", retries: 0, headers: auth(token) },
+  );
+  if (!isRecord(response) || response.source !== "supabase" || !Array.isArray(response.events) || response.events.length > 50) {
+    throw new Error("Invalid Circle moderation audit response.");
+  }
+  return response.events.map((raw) => {
+    if (!isRecord(raw) || typeof raw.id !== "string" ||
+        typeof raw.actorUsername !== "string" || typeof raw.targetUsername !== "string" ||
+        !["membership_declined", "member_removed", "member_banned", "member_unbanned"].includes(String(raw.action)) ||
+        (raw.reasonCode !== null && !["spam", "harassment", "safety", "off_topic", "repeated_disruption", "other"].includes(String(raw.reasonCode))) ||
+        !isRecord(raw.metadata) || typeof raw.createdAt !== "number" || !Number.isFinite(raw.createdAt)) {
+      throw new Error("Invalid Circle moderation audit event.");
+    }
+    return raw as unknown as SharedCircleModerationEvent;
+  });
+}
+
+export type CircleModerationReason =
+  | "spam" | "harassment" | "safety" | "off_topic" | "repeated_disruption" | "other";
+export type CircleBanDurationDays = 1 | 7 | 30 | 90 | 365 | null;
+
+const pendingBanExpiries = new Map<string, string | null>();
+
+export async function declineSharedCommunityMember(
+  communityId: string,
+  memberUsername: string,
+  token: string,
+): Promise<void> {
+  const operation = `decline-member:${communityId}:${memberUsername.toLowerCase()}`;
+  const requestId = governanceRequestId(operation);
+  const response = await api.post<unknown>(
+    `/api/communities/${encodeURIComponent(communityId)}/members/${encodeURIComponent(memberUsername)}/decline`,
+    {},
+    { headers: idempotentAuth(token, requestId) },
+  );
+  if (!isRecord(response) || response.declined !== true) {
+    throw new Error("Circle membership decline was not confirmed.");
+  }
+  completeGovernanceRequest(operation);
+}
+
+export async function removeSharedCommunityMember(
+  communityId: string,
+  memberUsername: string,
+  reasonCode: CircleModerationReason,
+  token: string,
+): Promise<void> {
+  const operation = `remove-member:${communityId}:${memberUsername.toLowerCase()}:${reasonCode}`;
+  const requestId = governanceRequestId(operation);
+  const response = await api.request<unknown>(
+    `/api/communities/${encodeURIComponent(communityId)}/members/${encodeURIComponent(memberUsername)}`,
+    { method: "DELETE", json: { reasonCode }, headers: idempotentAuth(token, requestId) },
+  );
+  if (!isRecord(response) || response.removed !== true) {
+    throw new Error("Circle member removal was not confirmed.");
+  }
+  completeGovernanceRequest(operation);
+}
+
+export async function banSharedCommunityMember(
+  communityId: string,
+  memberUsername: string,
+  reasonCode: CircleModerationReason,
+  durationDays: CircleBanDurationDays,
+  token: string,
+): Promise<void> {
+  const operation = `ban-member:${communityId}:${memberUsername.toLowerCase()}:${reasonCode}:${durationDays ?? "permanent"}`;
+  const requestId = governanceRequestId(operation);
+  if (!pendingBanExpiries.has(operation)) {
+    pendingBanExpiries.set(
+      operation,
+      durationDays === null
+        ? null
+        : new Date(Date.now() + durationDays * 24 * 60 * 60 * 1000).toISOString(),
+    );
+  }
+  const expiresAt = pendingBanExpiries.get(operation) ?? null;
+  const response = await api.post<unknown>(
+    `/api/communities/${encodeURIComponent(communityId)}/members/${encodeURIComponent(memberUsername)}/ban`,
+    { reasonCode, expiresAt },
+    { headers: idempotentAuth(token, requestId) },
+  );
+  if (!isRecord(response) || response.banned !== true ||
+      (expiresAt === null ? response.expiresAt !== null : response.expiresAt !== expiresAt)) {
+    throw new Error("Circle member ban was not confirmed.");
+  }
+  completeGovernanceRequest(operation);
+  pendingBanExpiries.delete(operation);
+}
+
+export async function unbanSharedCommunityMember(
+  communityId: string,
+  memberUsername: string,
+  token: string,
+): Promise<void> {
+  const operation = `unban-member:${communityId}:${memberUsername.toLowerCase()}`;
+  const requestId = governanceRequestId(operation);
+  const response = await api.request<unknown>(
+    `/api/communities/${encodeURIComponent(communityId)}/bans/${encodeURIComponent(memberUsername)}`,
+    { method: "DELETE", headers: idempotentAuth(token, requestId) },
+  );
+  if (!isRecord(response) || response.unbanned !== true) {
+    throw new Error("Circle member unban was not confirmed.");
+  }
+  completeGovernanceRequest(operation);
+}
+
+export type SharedCircleAdminRole = "owner" | "co_owner" | "admin" | "moderator";
+export interface SharedCircleAdminCapabilities {
+  membershipApproval: boolean;
+  roleAssignment: boolean;
+  contentModeration: boolean;
+}
+export interface SharedCircleAdminAssignment {
+  username: string;
+  displayName: string;
+  avatarUrl?: string;
+  role: SharedCircleAdminRole;
+  capabilities: SharedCircleAdminCapabilities;
+  assignedAt: number;
+}
+export interface SharedCircleAdminRoster {
+  admins: SharedCircleAdminAssignment[];
+  viewerRole: SharedCircleAdminRole | null;
+  viewerCapabilities: SharedCircleAdminCapabilities | null;
+}
+export interface SharedCircleAdminInput {
+  memberUsername: string;
+  role: Exclude<SharedCircleAdminRole, "owner">;
+  capabilities: SharedCircleAdminCapabilities;
+}
+
+export async function listSharedCommunityAdmins(
+  communityId: string,
+  token: string,
+): Promise<SharedCircleAdminRoster> {
+  const response = await api.get<unknown>(
+    `/api/communities/${encodeURIComponent(communityId)}/admins`,
+    { cache: "no-store", retries: 0, headers: auth(token) },
+  );
+  if (!isRecord(response) || response.source !== "supabase" || !Array.isArray(response.admins)) {
+    throw new Error("Invalid Circle admin list response.");
+  }
+  if (response.viewerRole !== null &&
+      !["owner", "co_owner", "admin", "moderator"].includes(String(response.viewerRole))) {
+    throw new Error("Invalid Circle viewer admin role.");
+  }
+  let viewerCapabilities: SharedCircleAdminCapabilities | null = null;
+  if (response.viewerCapabilities !== null) {
+    if (!isRecord(response.viewerCapabilities) ||
+        typeof response.viewerCapabilities.membershipApproval !== "boolean" ||
+        typeof response.viewerCapabilities.roleAssignment !== "boolean" ||
+        typeof response.viewerCapabilities.contentModeration !== "boolean") {
+      throw new Error("Invalid Circle viewer capabilities.");
+    }
+    viewerCapabilities = response.viewerCapabilities as unknown as SharedCircleAdminCapabilities;
+  }
+  const admins = response.admins.map((raw) => {
+    if (!isRecord(raw) || typeof raw.username !== "string" ||
+        typeof raw.displayName !== "string" ||
+        !["owner", "co_owner", "admin", "moderator"].includes(String(raw.role)) ||
+        !isRecord(raw.capabilities) ||
+        typeof raw.capabilities.membershipApproval !== "boolean" ||
+        typeof raw.capabilities.roleAssignment !== "boolean" ||
+        typeof raw.capabilities.contentModeration !== "boolean" ||
+        typeof raw.assignedAt !== "number" || !Number.isFinite(raw.assignedAt)) {
+      throw new Error("Invalid Circle admin record.");
+    }
+    return raw as unknown as SharedCircleAdminAssignment;
+  });
+  return {
+    admins,
+    viewerRole: response.viewerRole as SharedCircleAdminRole | null,
+    viewerCapabilities,
+  };
+}
+
+export async function bootstrapSharedCommunityOwner(communityId: string, token: string, requestId?: string): Promise<void> {
+  const operation = `bootstrap:${communityId}`;
+  const stableRequestId = governanceRequestId(operation, requestId);
+  const response = await api.post<unknown>(
+    `/api/communities/${encodeURIComponent(communityId)}/admin-owner/bootstrap`,
+    {}, { headers: idempotentAuth(token, stableRequestId) },
+  );
+  if (!isRecord(response) || response.bootstrapped !== true || response.role !== "owner") {
+    throw new Error("Circle Owner bootstrap was not confirmed.");
+  }
+  completeGovernanceRequest(operation, requestId);
+}
+
+export async function assignSharedCommunityAdmin(
+  communityId: string,
+  input: SharedCircleAdminInput,
+  token: string,
+  requestId?: string,
+): Promise<void> {
+  const operation = `assign:${communityId}:${input.memberUsername.toLowerCase()}:${input.role}:${input.capabilities.membershipApproval}:${input.capabilities.roleAssignment}:${input.capabilities.contentModeration}`;
+  const stableRequestId = governanceRequestId(operation, requestId);
+  const response = await api.post<unknown>(
+    `/api/communities/${encodeURIComponent(communityId)}/admins`,
+    {
+      memberUsername: input.memberUsername,
+      role: input.role,
+      membershipApproval: input.capabilities.membershipApproval,
+      roleAssignment: input.capabilities.roleAssignment,
+      contentModeration: input.capabilities.contentModeration,
+    },
+    { headers: idempotentAuth(token, stableRequestId) },
+  );
+  if (!isRecord(response) || response.assigned !== true || response.role !== input.role) {
+    throw new Error("Circle admin assignment was not confirmed.");
+  }
+  completeGovernanceRequest(operation, requestId);
+}
+
+export async function revokeSharedCommunityAdmin(
+  communityId: string,
+  memberUsername: string,
+  token: string,
+  requestId?: string,
+): Promise<void> {
+  const operation = `revoke:${communityId}:${memberUsername.toLowerCase()}`;
+  const stableRequestId = governanceRequestId(operation, requestId);
+  const response = await api.request<unknown>(
+    `/api/communities/${encodeURIComponent(communityId)}/admins/${encodeURIComponent(memberUsername)}`,
+    { method: "DELETE", headers: idempotentAuth(token, stableRequestId) },
+  );
+  if (!isRecord(response) || response.revoked !== true) {
+    throw new Error("Circle admin revocation was not confirmed.");
+  }
+  completeGovernanceRequest(operation, requestId);
+}
+
+export async function transferSharedCommunityOwner(
+  communityId: string,
+  memberUsername: string,
+  token: string,
+  requestId?: string,
+): Promise<void> {
+  const operation = `transfer-owner:${communityId}:${memberUsername.toLowerCase()}`;
+  const stableRequestId = governanceRequestId(operation, requestId);
+  const response = await api.post<unknown>(
+    `/api/communities/${encodeURIComponent(communityId)}/admin-owner/transfer`,
+    { memberUsername },
+    { headers: idempotentAuth(token, stableRequestId) },
+  );
+  if (!isRecord(response) || response.transferred !== true) {
+    throw new Error("Circle Owner transfer was not confirmed.");
+  }
+  completeGovernanceRequest(operation, requestId);
 }

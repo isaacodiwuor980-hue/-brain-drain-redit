@@ -1,7 +1,7 @@
 import { idb } from "./db";
 import type { Brain, Node, Reputation } from "./types";
 
-/** Stores containing an explicit local owner field; unowned rows are excluded. */
+/** Stores containing an explicit owner marker; unowned rows are excluded. */
 export const LOCAL_EXPORT_STORES = [
   "missions",
   "milestones",
@@ -13,9 +13,32 @@ export const LOCAL_EXPORT_STORES = [
   "checkins",
   "habits",
   "xp_events",
+  "branches",
+  "skills",
+  "realtime_sessions",
+  "library_entries",
+  "boards",
+  "pins",
+  "pathways",
+  "daily_challenges",
+  "user_challenge_attempts",
 ] as const;
 
-type OwnerRecord = { id?: string; localOwnerId?: string; authorId?: string; isDevelopmentSample?: boolean; title?: string; description?: string; missionId?: string; conversationId?: string };
+type OwnerRecord = {
+  id?: string;
+  localOwnerId?: string;
+  authorId?: string;
+  userId?: string;
+  ownerId?: string;
+  hostUserId?: string;
+  curatedBy?: string;
+  brain_id?: string;
+  isDevelopmentSample?: boolean;
+  title?: string;
+  description?: string;
+  missionId?: string;
+  conversationId?: string;
+};
 
 /**
  * Export the supported owner-scoped browser records for the active account.
@@ -29,6 +52,7 @@ export async function collectLocalExport(ownerId: string) {
   const { brains, nodes } = await idb.readBrainExportSnapshot<Brain, Node>(ownerId);
   data.brains = brains;
   data.nodes = nodes;
+  const ownedBrainIds = new Set(brains.map((brain) => brain.id));
 
   const developmentMissionIds = new Set<string>();
   const legacySampleMissionTitles = new Set(["Master React Architecture", "Build a SaaS Product"]);
@@ -37,9 +61,18 @@ export async function collectLocalExport(ownerId: string) {
 
   for (const store of LOCAL_EXPORT_STORES) {
     const records = await idb.getAllStrict<OwnerRecord & Record<string, unknown>>(store);
-    const owned = records.filter((record) =>
-      store === "habits" ? record.authorId === ownerId : record.localOwnerId === ownerId
-    );
+    const owned = records.filter((record) => {
+      if (store === "habits" || store === "pathways") return record.authorId === ownerId;
+      if (store === "user_challenge_attempts") return record.userId === ownerId;
+      if (store === "realtime_sessions") return record.hostUserId === ownerId;
+      if (store === "library_entries") return record.curatedBy === ownerId;
+      if (store === "boards" || store === "pins") return record.ownerId === ownerId;
+      if (store === "branches") {
+        return ownedBrainIds.has(String(record.brain_id)) &&
+          (record.localOwnerId === undefined || record.localOwnerId === ownerId);
+      }
+      return record.localOwnerId === ownerId;
+    });
 
     if (store === "missions") {
       for (const record of owned) {

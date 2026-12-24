@@ -1,26 +1,34 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { Brain, Node, NodeAttachment } from "@/lib/types";
+import { Brain, Branch, Node, NodeAttachment } from "@/lib/types";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { idb } from "@/lib/db";
+import { resolveBranchDecision, resolveStartNodeId } from "@/lib/brain-runtime";
+import { useAuth } from "@/components/auth/AuthContext";
 import { Bot, RotateCcw, AlertTriangle, CheckCircle2, X, FileCode2, FileText, Copy, Check, Share2, ArrowLeft, ArrowRight } from "lucide-react";
 import { motion, AnimatePresence, type PanInfo } from "framer-motion";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { useToast } from "@/hooks/use-toast";
 import { trackEvent } from "@/lib/analytics";
 import { triggerHaptic } from "@/lib/device";
+import { useTimeout } from "@/hooks/use-timeout";
 
 interface BrainChatRuntimeProps {
   brain: Brain | null;
+  initialNodes?: Node[];
   isOpen: boolean;
   onClose: () => void;
 }
 
-export function BrainChatRuntime({ brain, isOpen, onClose }: BrainChatRuntimeProps) {
+export function BrainChatRuntime({ brain, initialNodes, isOpen, onClose }: BrainChatRuntimeProps) {
+  const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
   const [nodes, setNodes] = useState<Node[]>([]);
+  const [runtimeRootNodeId, setRuntimeRootNodeId] = useState<string | null>(null);
   const [currentNodeId, setCurrentNodeId] = useState<string | null>(null);
   const [path, setPath] = useState<{ node: Node; decision?: boolean }[]>([]);
   const [isCopied, setIsCopied] = useState(false);
+  const { schedule: scheduleCopiedReset } = useTimeout();
   const { toast } = useToast();
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -35,49 +43,75 @@ export function BrainChatRuntime({ brain, isOpen, onClose }: BrainChatRuntimePro
   const resumeKey = brain ? `brainRunResume:${brain.id}` : null;
 
   useEffect(() => {
-    if (brain && isOpen) {
-      idb.getAllByIndex<Node>("nodes", "brain_id", brain.id).then(loadedNodes => {
-        setNodes(loadedNodes);
-        // Try to resume an in-progress session for this brain.
-        let restoredNodeId: string | null = brain.root_node_id;
-        let restoredPath: { node: Node; decision?: boolean }[] = [];
-        if (resumeKey) {
-          try {
-            const raw = sessionStorage.getItem(resumeKey);
-            if (raw) {
-              const saved = JSON.parse(raw) as {
-                currentNodeId: string;
-                pathNodeIds: { id: string; decision?: boolean }[];
-              };
-              // Only restore if the saved currentNodeId still exists in
-              // the brain (the brain may have been edited since the save).
-              const exists = loadedNodes.some(n => n.id === saved.currentNodeId);
-              if (exists) {
-                restoredNodeId = saved.currentNodeId;
-                // Re-hydrate path nodes from IDs. Skip any IDs that no
-                // longer exist (brain edited) — partial restore is better
-                // than no restore.
-                const nodeMap = new Map(loadedNodes.map(n => [n.id, n]));
-                restoredPath = saved.pathNodeIds
-                  .map(p => {
-                    const node = nodeMap.get(p.id);
-                    if (!node) return null;
-                    const entry: { node: Node; decision?: boolean } = { node };
-                    if (typeof p.decision === "boolean") entry.decision = p.decision;
-                    return entry;
-                  })
-                  .filter((p): p is { node: Node; decision?: boolean } => p !== null);
-              }
+    if (!brain || !isOpen) return;
+    let cancelled = false;
+
+    const hydrate = (loadedNodes: Node[], defaultRootId: string | null) => {
+      if (cancelled) return;
+      setNodes(loadedNodes);
+      setRuntimeRootNodeId(defaultRootId);
+      // Try to resume an in-progress session for this brain.
+      let restoredNodeId: string | null = resolveStartNodeId(loadedNodes, defaultRootId);
+      let restoredPath: { node: Node; decision?: boolean }[] = [];
+      if (resumeKey) {
+        try {
+          const raw = sessionStorage.getItem(resumeKey);
+          if (raw) {
+            const saved = JSON.parse(raw) as {
+              currentNodeId: string;
+              pathNodeIds: { id: string; decision?: boolean }[];
+            };
+            const exists = loadedNodes.some(n => n.id === saved.currentNodeId);
+            if (exists) {
+              restoredNodeId = saved.currentNodeId;
+              const nodeMap = new Map(loadedNodes.map(n => [n.id, n]));
+              restoredPath = saved.pathNodeIds
+                .map(p => {
+                  const node = nodeMap.get(p.id);
+                  if (!node) return null;
+                  const entry: { node: Node; decision?: boolean } = { node };
+                  if (typeof p.decision === "boolean") entry.decision = p.decision;
+                  return entry;
+                })
+                .filter((p): p is { node: Node; decision?: boolean } => p !== null);
             }
-          } catch {
-            // Corrupted resume data — ignore and start fresh.
           }
+        } catch {
+          // Corrupted resume data — ignore and start fresh.
         }
-        setCurrentNodeId(restoredNodeId);
-        setPath(restoredPath);
-      });
+      }
+      setCurrentNodeId(restoredNodeId);
+      setPath(restoredPath);
+    };
+
+    if (initialNodes) {
+      hydrate(initialNodes, brain.root_node_id ?? null);
+      return () => { cancelled = true; };
     }
-  }, [brain, isOpen, resumeKey]);
+
+    const load = async () => {
+      if (!ownerId || brain.localOwnerId !== ownerId) {
+        hydrate([], null);
+        return;
+      }
+      try {
+        const branches = await idb.getAllByIndex<Branch>("branches", "brain_id", brain.id);
+        const preferred = branches.find((b) => b.isMain) ?? branches.find((b) => b.name === "main");
+        if (preferred) {
+          const snapshot = await idb.readLocalBrainBranchSnapshot<Brain, Branch, Node>(brain.id, preferred.id, ownerId);
+          hydrate(snapshot.nodes, snapshot.rootNodeId);
+          return;
+        }
+      } catch {
+        // Fall back to owner-scoped nodes if no branch snapshot exists yet.
+      }
+      const loadedNodes = (await idb.getAllByIndex<Node>("nodes", "brain_id", brain.id))
+        .filter((node) => node.localOwnerId === ownerId);
+      hydrate(loadedNodes, brain.root_node_id);
+    };
+    void load();
+    return () => { cancelled = true; };
+  }, [brain, initialNodes, isOpen, ownerId, resumeKey]);
 
   // APEX-OMEGA R3: persist current state to sessionStorage on every change.
   // Throttled via rAF so rapid decisions don't hammer sessionStorage.
@@ -116,34 +150,46 @@ export function BrainChatRuntime({ brain, isOpen, onClose }: BrainChatRuntimePro
 
   const currentNode = nodes.find(n => n.id === currentNodeId);
 
-  const handleDecision = (decision: boolean) => {
+  const handleDecision = useCallback((decision: boolean) => {
     if (!currentNode) return;
 
-    setPath(prev => [...prev, { node: currentNode, decision }]);
-
-    const nextNodeId = decision ? currentNode.if_true_node_id : currentNode.if_false_node_id;
-    if (nextNodeId) {
-      const nextNode = nodes.find(n => n.id === nextNodeId);
-      if (nextNode?.node_type === "outcome") {
-        triggerHaptic("success");
-        // APEX-OMEGA R3: clear resume state on outcome — the run is complete.
-        // Don't restore a finished session next time the user opens the brain.
-        if (resumeKey) {
-          try { sessionStorage.removeItem(resumeKey); } catch { /* ignore */ }
-        }
-      } else {
-        triggerHaptic("selection");
-      }
-      setCurrentNodeId(nextNodeId);
-    } else {
+    const resolution = resolveBranchDecision(nodes, currentNode, decision);
+    if (resolution.status === "missing_target") {
       triggerHaptic("warning");
-      setCurrentNodeId(null);
+      toast({
+        title: "Broken branch",
+        description: `The ${decision ? "Yes" : "No"} branch points to a node that no longer exists.`,
+        variant: "destructive",
+      });
+      return;
     }
-  };
+    if (resolution.status === "unwired") {
+      triggerHaptic("warning");
+      toast({
+        title: "No branch wired",
+        description: `This question has no ${decision ? "Yes" : "No"} branch yet.`,
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setPath(prev => [...prev, { node: currentNode, decision }]);
+    if (resolution.nextNode.node_type === "outcome") {
+      triggerHaptic("success");
+      // APEX-OMEGA R3: clear resume state on outcome — the run is complete.
+      // Don't restore a finished session next time the user opens the brain.
+      if (resumeKey) {
+        try { sessionStorage.removeItem(resumeKey); } catch { /* ignore */ }
+      }
+    } else {
+      triggerHaptic("selection");
+    }
+    setCurrentNodeId(resolution.nextNodeId);
+  }, [currentNode, nodes, resumeKey, toast]);
 
   const handleRestart = () => {
     triggerHaptic("light");
-    setCurrentNodeId(brain?.root_node_id || null);
+    setCurrentNodeId(resolveStartNodeId(nodes, runtimeRootNodeId ?? brain?.root_node_id));
     setPath([]);
     // APEX-OMEGA R3: explicit restart clears resume state too.
     if (resumeKey) {
@@ -157,8 +203,7 @@ export function BrainChatRuntime({ brain, isOpen, onClose }: BrainChatRuntimePro
   const handleSwipeEnd = useCallback((_e: unknown, info: PanInfo) => {
     if (Math.abs(info.offset.x) < SWIPE_THRESHOLD) return;
     handleDecision(info.offset.x > 0);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- handleDecision already closes over currentNode (listed); adding it would re-create this callback on every render and re-trigger swipe handlers downstream.
-  }, [currentNode]);
+  }, [handleDecision]);
 
   // Task 9b: helper — does a node have an image attachment?
   // Used to decide text sizing (large when no image, normal when image present).
@@ -352,18 +397,23 @@ export function BrainChatRuntime({ brain, isOpen, onClose }: BrainChatRuntimePro
                   triggerHaptic("selection");
                   const shareText = `🧠 Brain Diagnostic Result: ${brain.title}\n✅ Result: ${currentNode?.result_text || "Complete"}\n📋 Next Steps: ${currentNode?.next_steps || "None"}\n\nRan with MindSpool: ${window.location.origin}`;
                   try {
-                    if (navigator.clipboard && navigator.clipboard.writeText) {
-                      await navigator.clipboard.writeText(shareText);
+                    if (!navigator.clipboard?.writeText) {
+                      throw new Error("Clipboard unavailable");
                     }
+                    await navigator.clipboard.writeText(shareText);
                     setIsCopied(true);
-                    setTimeout(() => setIsCopied(false), 2500);
+                    scheduleCopiedReset(() => setIsCopied(false), 2500);
                     toast({
                       title: "Result Copied to Clipboard! 📋",
                       description: "Your diagnostic conclusion and next steps are copied.",
                     });
                     void trackEvent("puzzle_score_copied", { type: "diagnostic_chat", brainId: brain.id });
-                  } catch (e) {
-                    console.error(e);
+                  } catch {
+                    toast({
+                      title: "Clipboard unavailable",
+                      description: "Could not copy result automatically.",
+                      variant: "destructive",
+                    });
                   }
                 }}
               >
@@ -388,7 +438,7 @@ export function BrainChatRuntime({ brain, isOpen, onClose }: BrainChatRuntimePro
                       return;
                     } catch {}
                   }
-                  window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(window.location.origin)}`, "_blank");
+                  window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(window.location.origin)}`, "_blank", "noopener,noreferrer");
                 }}
               >
                 <Share2 className="w-3.5 h-3.5" />

@@ -104,6 +104,8 @@ export function CommentThread({
   const {
     comments,
     isLoadingComments,
+    isCommentsError,
+    refetchComments,
     hasMoreComments,
     isLoadingMoreComments,
     loadMoreComments,
@@ -119,6 +121,8 @@ export function CommentThread({
   const [inlineContent, setInlineContent] = useState(""); // inline reply (A.7 fix — separate state)
   // Submit guard — prevents duplicate comments on rapid Enter pressing.
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // Re-entrancy guard for destructive comment actions (delete/restore).
+  const [mutatingId, setMutatingId] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [isConfidentialReply, setIsConfidentialReply] = useState(false);
   const [sortMode, setSortMode] = useState<SortMode>("newest");
@@ -224,30 +228,42 @@ export function CommentThread({
   };
   const cancelEdit = () => { setEditingId(null); setEditDraft(""); };
   const saveEdit = async (node: CommentWithChildren) => {
+    if (isSubmitting) return;
     if (!editDraft.trim()) { toast({ title: "Reply can't be empty", variant: "destructive" }); return; }
+    setIsSubmitting(true);
     try {
       await editComment({ id: node.id, postId, content: editDraft.trim() });
       setEditingId(null); setEditDraft("");
       toast({ title: "Reply updated" });
     } catch (error) {
       toast({ title: "Couldn't save edit", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const handleDelete = async (node: CommentWithChildren) => {
+    if (mutatingId) return;
+    setMutatingId(node.id);
     try {
       await deleteComment({ id: node.id, postId, restore: false });
       toast({ title: "Reply hidden", description: "The reply and its thread are hidden here. Recovery is not yet available." });
     } catch (error) {
       toast({ title: "Couldn't delete reply", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+    } finally {
+      setMutatingId(null);
     }
   };
   const handleRestore = async (node: CommentWithChildren) => {
+    if (mutatingId) return;
+    setMutatingId(node.id);
     try {
       await deleteComment({ id: node.id, postId, restore: true });
       toast({ title: "Reply restored" });
     } catch (error) {
       toast({ title: "Couldn't restore", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+    } finally {
+      setMutatingId(null);
     }
   };
 
@@ -279,8 +295,8 @@ export function CommentThread({
           <Avatar className="w-7 h-7 grayscale opacity-50 shrink-0"><AvatarFallback className="text-[10px] bg-muted">··</AvatarFallback></Avatar>
           <span className="flex-1">Reply deleted by author.</span>
           {canEditOrDelete(node) && (
-            <Button variant="ghost" size="sm" className="h-7 px-2 text-[12px] rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/50" onClick={() => void handleRestore(node)}>
-              <RotateCcw className="w-3 h-3 mr-1" /> Restore
+            <Button variant="ghost" size="sm" className="h-7 px-2 text-[12px] rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/50" disabled={mutatingId !== null} aria-busy={mutatingId === node.id} onClick={() => void handleRestore(node)}>
+              <RotateCcw className="w-3 h-3 mr-1" /> {mutatingId === node.id ? "Working…" : "Restore"}
             </Button>
           )}
         </div>
@@ -340,7 +356,7 @@ export function CommentThread({
                 <Textarea value={editDraft} onChange={(e) => setEditDraft(e.target.value)} className="min-h-[50px] text-[14px] resize-none py-2 px-3 bg-transparent border border-border/50 rounded-xl" autoFocus />
                 <div className="flex justify-end gap-2">
                   <Button variant="ghost" size="sm" className="rounded-full text-xs" onClick={cancelEdit}>Cancel</Button>
-                  <Button size="sm" className="rounded-full px-4 font-semibold" onClick={() => void saveEdit(node)} disabled={!editDraft.trim()}>Save</Button>
+                  <Button size="sm" className="rounded-full px-4 font-semibold" onClick={() => void saveEdit(node)} disabled={!editDraft.trim() || isSubmitting} aria-busy={isSubmitting}>{isSubmitting ? "Saving…" : "Save"}</Button>
                 </div>
               </div>
             ) : (
@@ -374,7 +390,17 @@ export function CommentThread({
                   <Button variant="ghost" size="sm" className="h-7 w-7 rounded-full p-0" aria-label="More actions"><MoreHorizontal className="w-3.5 h-3.5" /></Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  <DropdownMenuItem onClick={() => { try { navigator.clipboard.writeText(node.content || ""); triggerHaptic("success"); toast({ title: "Copied" }); } catch { toast({ title: "Couldn't copy", variant: "destructive" }); } }}>
+                  <DropdownMenuItem onClick={() => {
+                    void (async () => {
+                      try {
+                        await navigator.clipboard.writeText(node.content || "");
+                        triggerHaptic("success");
+                        toast({ title: "Copied" });
+                      } catch {
+                        toast({ title: "Couldn't copy", variant: "destructive" });
+                      }
+                    })();
+                  }}>
                     <Copy className="w-3.5 h-3.5 mr-2" /> Copy
                   </DropdownMenuItem>
                   {canPin(node) && (
@@ -387,11 +413,11 @@ export function CommentThread({
                     <>
                       <DropdownMenuSeparator />
                       <DropdownMenuItem onClick={() => startEdit(node)}><Pencil className="w-3.5 h-3.5 mr-2" /> Edit</DropdownMenuItem>
-                      <DropdownMenuItem className="text-destructive focus:text-destructive" onClick={() => void handleDelete(node)}><Trash2 className="w-3.5 h-3.5 mr-2" /> Delete</DropdownMenuItem>
+                      <DropdownMenuItem disabled={mutatingId !== null} className="text-destructive focus:text-destructive" onClick={() => void handleDelete(node)}><Trash2 className="w-3.5 h-3.5 mr-2" /> Delete</DropdownMenuItem>
                     </>
                   )}
                   {canEditOrDelete(node) && node.isDeleted && (
-                    <DropdownMenuItem onClick={() => void handleRestore(node)}><RotateCcw className="w-3.5 h-3.5 mr-2" /> Restore</DropdownMenuItem>
+                    <DropdownMenuItem disabled={mutatingId !== null} onClick={() => void handleRestore(node)}><RotateCcw className="w-3.5 h-3.5 mr-2" /> Restore</DropdownMenuItem>
                   )}
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -409,7 +435,7 @@ export function CommentThread({
                       </button>
                       <div className="flex gap-2">
                         <Button type="button" variant="ghost" size="sm" className="rounded-full text-xs" onClick={() => { setReplyToId(null); setIsConfidentialReply(false); setInlineContent(""); }}>Cancel</Button>
-                        <Button type="submit" size="sm" className="rounded-full px-4 font-semibold" disabled={!inlineContent.trim()}>Post</Button>
+                        <Button type="submit" size="sm" className="rounded-full px-4 font-semibold" disabled={!inlineContent.trim() || isSubmitting} aria-busy={isSubmitting}>{isSubmitting ? "Posting…" : "Post"}</Button>
                       </div>
                     </div>
                   </div>
@@ -469,15 +495,27 @@ export function CommentThread({
               <button type="button" disabled title="Confidential replies are unavailable" className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all active:scale-95 ${isConfidentialReply ? "bg-amber-500/15 text-amber-600 border border-amber-500/40" : "text-muted-foreground hover:text-foreground hover:bg-muted/50 border border-transparent"}`}>
                 {isConfidentialReply ? <Lock className="w-3 h-3" /> : <Shield className="w-3 h-3" />} {isConfidentialReply ? "Confidential" : "Public"}
               </button>
-              <Button type="submit" size="sm" className="rounded-full px-4 font-semibold" disabled={!content.trim()}>Post</Button>
+              <Button type="submit" size="sm" className="rounded-full px-4 font-semibold" disabled={!content.trim() || isSubmitting} aria-busy={isSubmitting}>{isSubmitting ? "Posting…" : "Post"}</Button>
             </div>
           </div>
         </div>
       </form>
 
+      {isCommentsError && (
+        <div
+          role="alert"
+          className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm"
+        >
+          <span>Comments couldn’t be loaded. Check your connection and try again.</span>
+          <Button type="button" size="sm" variant="outline" onClick={() => void refetchComments()}>
+            Retry
+          </Button>
+        </div>
+      )}
+
       {/* Unified thread — roots sorted per sortMode, children keep their
           buildCommentTree order (pinned-first, newest). */}
-      {tree.length === 0 ? (
+      {tree.length === 0 && !isCommentsError ? (
         <p className="text-[13px] text-muted-foreground/60 text-center py-6 italic">
           No replies yet — start the thread.
         </p>

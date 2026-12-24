@@ -19,6 +19,41 @@ describe("offline diversity pass", () => {
     for (let i = 0; i < 100; i++) expect(diversify!(data, caps).map(p => p.id)).toEqual(["a", "b"]);
     expect(diversify!([], caps)).toEqual([]);
   });
+  it("matches the prior rolling-window semantics across varied caps", () => {
+    expect(typeof diversify).toBe("function");
+    const data = Array.from({ length: 31 }, (_, index) =>
+      post("post-" + index, "author-" + (index % 5), "topic-" + (index % 7), "source-" + (index % 4)),
+    );
+
+    for (let windowSize = 1; windowSize <= 9; windowSize++) {
+      for (let author = 1; author <= windowSize; author++) {
+        const caps = {
+          windowSize,
+          author,
+          topic: Math.min(windowSize, 3),
+          source: Math.min(windowSize, 2),
+        };
+        const remaining = [...data];
+        const expected: FeedCandidate[] = [];
+        while (remaining.length) {
+          const recent = expected.slice(-Math.min(expected.length, windowSize - 1));
+          if (windowSize === 1) recent.length = 0;
+          const eligible = remaining.findIndex(
+            (candidate) =>
+              recent.filter((item) => item.author === candidate.author).length < caps.author &&
+              recent.filter((item) => item.topic === candidate.topic).length < caps.topic &&
+              recent.filter((item) => item.source === candidate.source).length < caps.source,
+          );
+          expected.push(remaining.splice(eligible < 0 ? 0 : eligible, 1)[0]);
+        }
+
+        expect(diversify!(data, caps).map((item) => item.id)).toEqual(
+          expected.map((item) => item.id),
+        );
+      }
+    }
+  });
+
   it("rejects malformed caps and duplicate candidates", () => {
     expect(typeof diversify).toBe("function");
     const a = post("a", "u", "t", "s");

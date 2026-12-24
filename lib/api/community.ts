@@ -5,6 +5,7 @@
  */
 import { ApiError, api, type RequestOptions } from "@/lib/api-client";
 import { getAuthToken } from "@/lib/auth-token";
+import { markOnboardingCompleted, markOnboardingStarted, readOnboardingMetrics } from "@/lib/onboarding-metrics";
 
 /**
  * ROOT-CAUSE FIX (B1): every community endpoint is `requireAuth` server-side
@@ -360,13 +361,26 @@ export const onboardingApi = {
   get: () => authedApi.get<OnboardingState>("/api/onboarding", { cache: "no-store" }),
 
   start: () =>
-    authedApi.post<{ ok: boolean; currentStep: OnboardingStep; existed: boolean; revision: number }>("/api/onboarding/start"),
+    authedApi
+      .post<{ ok: boolean; currentStep: OnboardingStep; existed: boolean; revision: number }>(
+        "/api/onboarding/start",
+      )
+      .then((state) => {
+        // E6: local-only value-moment measurement (labelled local, never sent).
+        markOnboardingStarted();
+        return state;
+      }),
 
   advance: (step: OnboardingStep, expectedRevision: number, operationId: string, scratch: Record<string, unknown> = {}) =>
-    authedApi.request<{ ok: boolean; replayed: boolean; currentStep: OnboardingStep; revision: number }>(
-      `/api/onboarding/step/${step}`,
-      { method: "PATCH", json: { expectedRevision, operationId, scratch } },
-    ),
+    authedApi
+      .request<{ ok: boolean; replayed: boolean; currentStep: OnboardingStep; revision: number; completedAt?: string | null }>(
+        `/api/onboarding/step/${step}`,
+        { method: "PATCH", json: { expectedRevision, operationId, scratch } },
+      )
+      .then((state) => {
+        if (state.completedAt && readOnboardingMetrics().completions === 0) markOnboardingCompleted();
+        return state;
+      }),
 };
 
 // ===========================================================================
@@ -463,11 +477,11 @@ export const expertsApi = {
   me: () => authedApi.get<ExpertSelf | null>("/api/experts/me", { cache: "no-store" }),
 
   submitForReview: (id: string) =>
-    authedApi.post<{ ok: boolean; status: "pending_review" }>(`/api/experts/${id}/submit`),
+    authedApi.post<{ ok: boolean; status: "pending_review" }>(`/api/experts/${encodeURIComponent(id)}/submit`),
 
   adminReview: (id: string, decision: "verified" | "rejected", notes?: string) =>
     authedApi.post<{ ok: boolean; status: "verified" | "rejected" }>(
-      `/api/experts/${id}/verify`,
+      `/api/experts/${encodeURIComponent(id)}/verify`,
       { decision, notes },
     ),
 };
@@ -526,19 +540,19 @@ export const mentorsApi = {
     authedApi.get<{ mentorships: Mentorship[] }>("/api/mentors/me/mentor", { cache: "no-store" }),
 
   accept: (id: string, input: MentorshipTransitionInput) =>
-    authedApi.post<MentorshipMutationResponse>(`/api/mentors/${id}/accept`, input),
+    authedApi.post<MentorshipMutationResponse>(`/api/mentors/${encodeURIComponent(id)}/accept`, input),
 
   start: (id: string, input: MentorshipTransitionInput) =>
-    authedApi.post<MentorshipMutationResponse>(`/api/mentors/${id}/start`, input),
+    authedApi.post<MentorshipMutationResponse>(`/api/mentors/${encodeURIComponent(id)}/start`, input),
 
   complete: (id: string, input: MentorshipTransitionInput) =>
-    authedApi.post<MentorshipMutationResponse>(`/api/mentors/${id}/complete`, input),
+    authedApi.post<MentorshipMutationResponse>(`/api/mentors/${encodeURIComponent(id)}/complete`, input),
 
   decline: (id: string, input: MentorshipTransitionInput) =>
-    authedApi.post<MentorshipMutationResponse>(`/api/mentors/${id}/decline`, input),
+    authedApi.post<MentorshipMutationResponse>(`/api/mentors/${encodeURIComponent(id)}/decline`, input),
 
   cancel: (id: string, input: MentorshipTransitionInput) =>
-    authedApi.post<MentorshipMutationResponse>(`/api/mentors/${id}/cancel`, input),
+    authedApi.post<MentorshipMutationResponse>(`/api/mentors/${encodeURIComponent(id)}/cancel`, input),
 };
 
 // ===========================================================================

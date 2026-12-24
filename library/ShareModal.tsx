@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Brain, Node } from "@/lib/types";
+import type { Brain, Branch, Node } from "@/lib/types";
 import { idb } from "@/lib/db";
 import { useAuth } from "@/components/auth/AuthContext";
 import { preparePortableBrainShare } from "@/lib/prepare-brain-share";
@@ -50,10 +50,27 @@ export function ShareModal({ isOpen, onClose, brain }: ShareModalProps) {
     setIsCopied(false);
     try {
       const ownerId = user?.uid ?? user?.id ?? null;
-      const nodes = await idb.getAllByIndex<Node>("nodes", "brain_id", brain.id);
+      if (!ownerId) {
+        throw new Error("Only the verified owner of this local Brain can create a portable share link.");
+      }
+      const allBranches = await idb.getAllStrict<Branch>("branches");
+      const brainBranches = allBranches.filter((item) => item.brain_id === brain.id);
+      const branch =
+        (brain.active_branch ? brainBranches.find((item) => item.name === brain.active_branch) : undefined) ??
+        brainBranches.find((item) => item.isMain) ??
+        brainBranches.find((item) => item.name === "main") ??
+        await idb.ensureLocalBrainDefaultBranch<Brain, Branch>(brain.id, ownerId, {
+          id: crypto.randomUUID(),
+          brain_id: brain.id,
+          name: "main",
+          isMain: true,
+          root_node_id: brain.root_node_id ?? null,
+          created_at: Date.now(),
+        });
+      const snapshot = await idb.readLocalBrainBranchSnapshot<Brain, Branch, Node>(brain.id, branch.id, ownerId);
       const url = preparePortableBrainShare(
-        brain,
-        nodes,
+        { ...snapshot.brain, root_node_id: snapshot.rootNodeId },
+        snapshot.nodes,
         ownerId,
         window.location.origin,
         window.location.pathname,
