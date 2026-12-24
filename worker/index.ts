@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 import { handleAsNodeRequest } from "cloudflare:node";
+import { buildCspReportOnly, createCspNonce, injectStyleNonces } from "../lib/csp";
 import { renderDataQualityPage } from "../lib/data-quality-page";
 import { createWorkerRateLimitStore } from "./rate-limit-store";
 import { createTrustedApiRequest } from "./request-security";
@@ -183,13 +184,28 @@ function buildHtmlCsp(env: WorkerEnv): string {
   ].join("; ");
 }
 
-function withSecurityHeaders(response: Response, env: WorkerEnv): Response {
+function withSecurityHeaders(
+  response: Response,
+  env: WorkerEnv,
+  cspNonce?: string,
+): Response {
   const headers = new Headers(response.headers);
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("Referrer-Policy", "no-referrer");
   headers.set("X-Frame-Options", "SAMEORIGIN");
   headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   headers.set("Content-Security-Policy", buildHtmlCsp(env));
+  headers.set("Reporting-Endpoints", 'csp-endpoint="/api/csp-report"');
+  if (cspNonce) {
+    headers.set(
+      "Content-Security-Policy-Report-Only",
+      buildCspReportOnly({
+        nonce: cspNonce,
+        supabaseAuthOrigin: getSupabaseOrigin(env),
+        frameAncestors: getFrameAncestors(env.CSP_FRAME_ANCESTORS),
+      }),
+    );
+  }
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
@@ -239,14 +255,16 @@ function llmsResponse(origin: string, env: WorkerEnv): Response {
 }
 
 function dataQualityResponse(origin: string, env: WorkerEnv): Response {
+  const cspNonce = createCspNonce();
   return withSecurityHeaders(
-    new Response(renderDataQualityPage({ origin }), {
+    new Response(injectStyleNonces(renderDataQualityPage({ origin }), cspNonce), {
       headers: {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-cache, no-store, must-revalidate",
       },
     }),
     env,
+    cspNonce,
   );
 }
 

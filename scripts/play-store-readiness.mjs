@@ -106,25 +106,29 @@ console.log("\n=== 2. Icons ===");
 }
 
 // ============================================================
-console.log("\n=== 3. Service Worker ===");
+console.log("\n=== 3. Service Worker Cleanup & Offline Strategy ===");
 {
-  const r = await fetchText("/sw.js");
-  if (r.ok) {
-    if (r.text.includes("install") && r.text.includes("activate") && r.text.includes("fetch")) {
-      line("PASS", "service worker has install/activate/fetch handlers");
-    } else { line("FAIL", "service worker missing required handlers"); bugs.push("SW handlers"); }
+  const killer = await fetchText("/sw-killer.js");
+  if (killer.ok && killer.text.includes("unregister") && killer.text.includes("/sw.js")) {
+    line("PASS", "/sw-killer.js served (unregisters legacy /sw.js worker)");
+  } else {
+    line("FAIL", `/sw-killer.js missing or invalid (status=${killer.status})`);
+    bugs.push("sw-killer.js missing");
+  }
 
-    if (r.text.includes("manifest.webmanifest")) line("PASS", "service worker caches the manifest");
-    else { line("WARN", "service worker does not cache the manifest"); }
+  const legacySw = await fetchText("/sw.js");
+  if (legacySw.status === 404) {
+    line("PASS", "legacy /sw.js intentionally retired (404, prevents stale-cache bugs)");
+  } else if (legacySw.ok) {
+    line("WARN", "legacy /sw.js is still served; confirm cache invalidation strategy");
+  } else {
+    line("WARN", `/sw.js returned unexpected status=${legacySw.status}`);
+  }
 
-    if (r.text.includes("icon-192") && r.text.includes("icon-512")) line("PASS", "service worker caches critical icons");
-    else { line("WARN", "service worker does not cache icons"); }
-
-    // Check version
-    const versionMatch = r.text.match(/CACHE_VERSION\s*=\s*["']([^"']+)["']/);
-    if (versionMatch) line("PASS", `service worker version: ${versionMatch[1]}`);
-    else line("WARN", "service worker version not found");
-  } else { line("FAIL", `/sw.js not served (status=${r.status})`); bugs.push("SW missing"); }
+  line(
+    "WARN",
+    "No active caching service worker (intentional per sw-killer.js); verify TWA offline fallback page behavior before Play Store submission",
+  );
 }
 
 // ============================================================
@@ -133,12 +137,20 @@ console.log("\n=== 4. HTTPS + Security Headers ===");
   const r = await fetchHeaders("/");
   if (r.status === 200) {
     const csp = r.headers.get("content-security-policy") || "";
+    const cspReportOnly = r.headers.get("content-security-policy-report-only") || "";
+    const reportingEndpoints = r.headers.get("reporting-endpoints") || "";
     const hsts = r.headers.get("strict-transport-security") || "";
     const xfo = r.headers.get("x-frame-options") || "";
     const xcto = r.headers.get("x-content-type-options") || "";
 
     if (csp) line("PASS", `CSP header present (${csp.length} chars)`);
     else { line("FAIL", "CSP header missing"); bugs.push("CSP"); }
+
+    if (cspReportOnly) line("PASS", `CSP-Report-Only header present (${cspReportOnly.length} chars)`);
+    else line("WARN", "CSP-Report-Only header missing");
+
+    if (reportingEndpoints) line("PASS", `Reporting-Endpoints: ${reportingEndpoints}`);
+    else line("WARN", "Reporting-Endpoints header missing");
 
     if (hsts) line("PASS", `HSTS header: ${hsts}`);
     else { line("WARN", "HSTS header missing (will be enforced by reverse proxy in prod)"); }
@@ -180,10 +192,25 @@ console.log("\n=== 5. Digital Asset Links (TWA) ===");
 // ============================================================
 console.log("\n=== 6. Legal Pages ===");
 {
-  for (const page of ["/privacy-policy", "/terms-of-service"]) {
+  for (const page of ["/privacy-policy", "/terms-of-service", "/legal.css"]) {
     const r = await fetchHeaders(page);
     if (r.status === 200) line("PASS", `${page} is served`);
     else { line("FAIL", `${page} returned status ${r.status}`); bugs.push(`legal ${page}`); }
+  }
+  for (const page of ["/privacy-policy.html", "/terms-of-service.html"]) {
+    const r = await fetchText(page);
+    if (r.status !== 200) {
+      line("FAIL", `${page} returned status ${r.status}`);
+      bugs.push(`legal ${page}`);
+    } else if (/<style\b/i.test(r.text)) {
+      line("FAIL", `${page} contains inline <style> (violates hardened style CSP)`);
+      bugs.push(`legal inline style ${page}`);
+    } else if (!r.text.includes('/legal.css')) {
+      line("FAIL", `${page} missing /legal.css stylesheet link`);
+      bugs.push(`legal css link ${page}`);
+    } else {
+      line("PASS", `${page} is served CSP-clean with /legal.css`);
+    }
   }
 }
 

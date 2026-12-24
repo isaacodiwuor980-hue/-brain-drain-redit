@@ -39,7 +39,8 @@ export function buildCsp(opts: Omit<CspOptions, "nonce">): string {
  * header already carries the authoritative value.
  */
 export function buildCspReportOnly(opts: CspOptions): string {
-  return `default-src 'self'; script-src 'self'; style-src-elem 'self' 'nonce-${opts.nonce}' https://fonts.googleapis.com; style-src-attr 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; media-src 'self' blob: data: https:; connect-src 'self' ${opts.supabaseAuthOrigin}; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; report-uri /api/csp-report;`;
+  const connectSources = ["'self'", opts.supabaseAuthOrigin].filter(Boolean).join(" ");
+  return `default-src 'self'; script-src 'self'; style-src-elem 'self' 'nonce-${opts.nonce}' https://fonts.googleapis.com; style-src-attr 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; media-src 'self' blob: data: https:; connect-src ${connectSources}; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; report-uri /api/csp-report;`;
 }
 
 /**
