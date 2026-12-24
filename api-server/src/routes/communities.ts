@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { z } from "zod";
 import { supabase } from "../lib/supabase";
@@ -6,6 +6,7 @@ import { isSafeHttpUrl } from "../lib/validators";
 import { parseSupabaseErrorBody } from "../lib/http-errors";
 import { config } from "../lib/config";
 import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
+import { CIRCLE_RELEASE_GATES } from "../lib/circle-release-gates";
 import { optionalAuth, requireAuth } from "../middleware/auth";
 import { lookupMappedIdentity, requireMappedIdentity } from "../middleware/identity-map";
 import { requireServerFeature } from "../middleware/server-feature-flag";
@@ -21,7 +22,7 @@ const CreateCircleSchema = z.object({
   icon: z.string().max(60).nullable().optional(),
   image: z.string().url().max(2000).refine(isSafeHttpUrl, "Image URL must use HTTP or HTTPS").nullable().optional(),
   weeklyGoal: z.string().max(160).nullable().optional(),
-  privacy: z.enum(["public", "restricted"]).default("public"),
+  privacy: z.enum(["public", "restricted", "private"]).default("public"),
   category: z.string().max(80).nullable().optional(),
   // Same curated taxonomy and cap the app enforces (lib/circle-admin.ts), so a
   // Circle can never be created with tags its own editor would drop.
@@ -37,11 +38,7 @@ const CreateCircleSchema = z.object({
   allowMature: z.boolean().default(false),
 }).strict();
 
-/**
- * Circle settings write surface. `private` is deliberately absent: creation
- * rejects it too, because invite-only access needs a verified invitation
- * workflow that does not exist yet.
- */
+/** Circle settings write surface. Private privacy is separately hard-gated by CIRCLE_RELEASE_GATES.invitations. */
 const CircleSettingsSchema = z.object({
   name: z.string().trim().min(3).max(60).optional(),
   description: z.string().max(2000).optional(),
@@ -52,7 +49,7 @@ const CircleSettingsSchema = z.object({
       "Unknown Circle tag",
     )
     .optional(),
-  privacy: z.enum(["public", "restricted"]).optional(),
+  privacy: z.enum(["public", "restricted", "private"]).optional(),
 }).strict().refine((body) => Object.keys(body).length > 0, "No Circle settings supplied");
 
 const CharterSchema = z.object({
@@ -63,6 +60,122 @@ const CharterSchema = z.object({
 const RoleSchema = z.object({
   role: z.enum(["curator", "contributor", "observer"]),
 }).strict();
+
+const EventIdSchema = z.string().uuid();
+const CircleEventInputSchema = z.object({
+  title: z.string().trim().min(3).max(120),
+  description: z.string().max(3000).default(""),
+  location: z.string().trim().max(200).default(""),
+  startsAt: z.string().datetime({ offset: true }),
+  endsAt: z.string().datetime({ offset: true }),
+}).strict().superRefine((event, context) => {
+  const start = Date.parse(event.startsAt);
+  const end = Date.parse(event.endsAt);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["endsAt"], message: "Event end must be after its start." });
+  } else if (end - start > 7 * 24 * 60 * 60 * 1000) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["endsAt"], message: "Circle events cannot exceed seven days." });
+  }
+});
+const CircleEventRsvpSchema = z.object({
+  status: z.enum(["going", "interested", "not_going"]),
+}).strict();
+
+const InvitationTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+const CreateInvitationSchema = z.object({
+  targetUsername: UsernameSchema.optional().nullable(),
+  maxUses: z.number().int().min(1).max(50).default(1),
+  expiresInDays: z.number().int().min(1).max(90).default(7),
+}).strict().superRefine((input, context) => {
+  if (input.targetUsername && input.maxUses !== 1) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["maxUses"],
+      message: "Targeted invitations must be single-use.",
+    });
+  }
+});
+const InvitationTokenBodySchema = z.object({ token: InvitationTokenSchema }).strict();
+const InvitationIdSchema = z.string().uuid();
+
+interface CommunityEventRow {
+  event_id: string;
+  community_id: string;
+  title: string;
+  description: string;
+  location: string;
+  starts_at: string;
+  ends_at: string;
+  status: "scheduled" | "cancelled";
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  going_count: number;
+  interested_count: number;
+  viewer_rsvp: "going" | "interested" | null;
+  viewer_can_manage: boolean;
+}
+interface CommunityEventWriteRow {
+  event_id: string;
+  title: string;
+  description: string;
+  location: string;
+  starts_at: string;
+  ends_at: string;
+  status: "scheduled" | "cancelled";
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface CommunityInvitationRow {
+  invitation_id: string;
+  created_by: string | null;
+  target_user_id: string | null;
+  max_uses: number;
+  use_count: number;
+  expires_at: string;
+  revoked_at: string | null;
+  created_at: string;
+}
+interface CommunityInvitationPreviewRow {
+  community_id: string;
+  name: string;
+  description: string;
+  icon: string | null;
+  image: string | null;
+  member_count: number;
+  privacy: "public" | "restricted" | "private";
+  expires_at: string;
+  max_uses: number;
+  use_count: number;
+}
+interface CommunityInvitationCreateRow {
+  invitation_id: string;
+  expires_at: string;
+  max_uses: number;
+  use_count: number;
+  revoked_at: string | null;
+}
+
+function hashCommunityInvitationToken(token: string): string {
+  return createHash("sha256").update(token, "utf8").digest("hex");
+}
+function deriveCommunityInvitationToken(communityId: string, actorId: string, requestId: string): string {
+  const secret = config.circleInvitations.tokenSecret;
+  if (new TextEncoder().encode(secret).byteLength < 32) {
+    throw new Error("Circle invitation token secret is not configured");
+  }
+  return createHmac("sha256", secret)
+    .update(`mindspool-circle-invitation:v1\n${communityId}\n${actorId}\n${requestId}`, "utf8")
+    .digest("base64url");
+}
+function invitationStatus(row: Pick<CommunityInvitationRow, "expires_at" | "max_uses" | "use_count" | "revoked_at">): "active" | "used" | "expired" | "revoked" {
+  if (row.revoked_at) return "revoked";
+  if (Date.parse(row.expires_at) <= Date.now()) return "expired";
+  if (row.use_count >= row.max_uses) return "used";
+  return "active";
+}
 
 const RequestIdSchema = z.string().uuid();
 function readIdempotencyKey(req: Request, res: Response): string | null {
@@ -141,6 +254,26 @@ function requireSharedCircles(_req: Request, res: Response, next: NextFunction) 
   }
   return requireServerFeature("shared_communities_v1")(_req, res, next);
 }
+function requireCircleEvents(_req: Request, res: Response, next: NextFunction) {
+  res.setHeader("Cache-Control", "no-store");
+  if (!CIRCLE_RELEASE_GATES.events || !config.features.sharedCircleEventsEnabled) {
+    res.status(404).json({ error: "Circle events are disabled", code: "FEATURE_DISABLED" });
+    return;
+  }
+  return requireServerFeature("shared_community_events_v1")(_req, res, next);
+}
+function requireCircleInvitations(_req: Request, res: Response, next: NextFunction) {
+  res.setHeader("Cache-Control", "no-store");
+  if (!CIRCLE_RELEASE_GATES.invitations || !config.features.sharedCircleInvitationsEnabled) {
+    res.status(404).json({ error: "Circle invitations are disabled", code: "FEATURE_DISABLED" });
+    return;
+  }
+  return requireServerFeature("shared_community_invitations_v1")(_req, res, next);
+}
+function requirePrivateCircleInvitations(req: Request, res: Response, next: NextFunction) {
+  if (req.body?.privacy !== "private") return next();
+  return requireCircleInvitations(req, res, next);
+}
 function inFilter(values: string[]) {
   return `in.(${values.map((value) => `"${value}"`).join(",")})`;
 }
@@ -184,7 +317,7 @@ router.get("/communities", requireSharedCircles, optionalAuth, async (req, res) 
     return;
   }
   try {
-    const rows = await supabase.get<CircleRow>("communities", {
+    const publicRows = await supabase.get<CircleRow>("communities", {
       select: "id,name,description,image,icon,member_count,weekly_goal,created_at,created_by,privacy,category,tags,language,location,allow_mature,cover_image,charter_mission,charter_scope,is_active",
       filters: { is_active: "eq.true", privacy: "in.(public,restricted)" },
       order: [
@@ -193,6 +326,42 @@ router.get("/communities", requireSharedCircles, optionalAuth, async (req, res) 
       ],
       limit: 101,
     });
+    let rows = publicRows;
+    let memberships: MembershipRow[] = [];
+    if (req.auth?.uid) {
+      try {
+        const mapped = await lookupMappedIdentity(req.auth.uid);
+        if (mapped) {
+          memberships = await supabase.get<MembershipRow>("community_members", {
+            select: "community_id,user_id,role,membership_status,joined_at",
+            filters: { user_id: `eq.${mapped}`, membership_status: "in.(active,pending)" },
+            limit: 501,
+          });
+          if (memberships.length > 500) {
+            res.status(503).json({ error: "Circle membership catalogue needs pagination", code: "CIRCLES_MEMBERSHIP_PAGE_LIMIT" });
+            return;
+          }
+          const privateIds = memberships
+            .filter((membership) => membership.membership_status === "active")
+            .map((membership) => membership.community_id);
+          if (privateIds.length > 0) {
+            const privateRows = await supabase.get<CircleRow>("communities", {
+              select: "id,name,description,image,icon,member_count,weekly_goal,created_at,created_by,privacy,category,tags,language,location,allow_mature,cover_image,charter_mission,charter_scope,is_active",
+              filters: { id: inFilter(privateIds), is_active: "eq.true", privacy: "eq.private" },
+              order: [
+                { column: "member_count", ascending: false },
+                { column: "created_at", ascending: false },
+              ],
+              limit: 101,
+            });
+            rows = [...publicRows, ...privateRows];
+          }
+        }
+      } catch {
+        // The public catalogue remains useful without personalization.
+        memberships = [];
+      }
+    }
     if (rows.length > 100) {
       res.status(503).json({ error: "Circle catalogue needs pagination", code: "CIRCLES_PAGE_LIMIT" });
       return;
@@ -201,21 +370,9 @@ router.get("/communities", requireSharedCircles, optionalAuth, async (req, res) 
       handleUnavailable(res);
       return;
     }
-    let memberships: MembershipRow[] = [];
-    if (req.auth?.uid && rows.length > 0) {
-      try {
-        const mapped = await lookupMappedIdentity(req.auth.uid);
-        if (mapped) {
-          memberships = await supabase.get<MembershipRow>("community_members", {
-            select: "community_id,user_id,role,membership_status,joined_at",
-            filters: { user_id: `eq.${mapped}`, community_id: inFilter(rows.map((row) => row.id)) },
-            limit: rows.length,
-          });
-        }
-      } catch {
-        // The public catalogue remains useful without personalization.
-      }
-    }
+    rows = [...rows].sort((left, right) =>
+      right.member_count - left.member_count || Date.parse(right.created_at) - Date.parse(left.created_at)
+    );
     const memberByCircle = new Map(memberships.map((membership) => [membership.community_id, membership]));
     res.json({
       communities: rows.map((row) => mapCircle(row, memberByCircle.get(row.id))),
@@ -250,7 +407,7 @@ router.get("/communities/:id", requireSharedCircles, optionalAuth, async (req, r
         filters: { community_id: `eq.${parsed.data}`, user_id: `eq.${mapped}` },
       }) ?? undefined;
     }
-    if (row.privacy === "private" && !membership) {
+    if (row.privacy === "private" && membership?.membership_status !== "active") {
       res.status(404).json({ error: "Circle not found" });
       return;
     }
@@ -330,7 +487,7 @@ router.get("/communities/:id/members", requireSharedCircles, requireAuth, requir
   }
 });
 
-router.post("/communities", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+router.post("/communities", requireSharedCircles, requireAuth, requireMappedIdentity, requirePrivateCircleInvitations, async (req, res) => {
   const parsed = CreateCircleSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid Circle", details: parsed.error.flatten() });
@@ -551,7 +708,7 @@ router.post("/communities/:id/transfer-stewardship", (_req, res, next) => {
  * optional but at least one is required; the RPC re-checks stewardship itself so
  * this endpoint cannot be used to write another steward's Circle.
  */
-router.patch("/communities/:id/settings", requireSharedCircles, requireAuth, requireMappedIdentity, async (req, res) => {
+router.patch("/communities/:id/settings", requireSharedCircles, requireAuth, requireMappedIdentity, requirePrivateCircleInvitations, async (req, res) => {
   const id = IdSchema.safeParse(req.params.id);
   const body = CircleSettingsSchema.safeParse(req.body);
   if (!id.success || !body.success) {
@@ -1110,6 +1267,540 @@ router.delete("/communities/:id/bans/:username", requireSharedCircles, requireAu
     res.json({ communityId: id.data, username: target.username, unbanned: true, source: "supabase" });
   } catch (error) {
     handleCircleLifecycleError(error, res);
+  }
+});
+
+// Circle invitation links are bearer credentials. Only the HMAC-derived
+// token is returned at creation time; the database stores its SHA-256 hash.
+router.post("/communities/:id/invitations/preview", requireSharedCircles, requireCircleInvitations, optionalAuth, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const id = IdSchema.safeParse(req.params.id);
+  const body = InvitationTokenBodySchema.safeParse(req.body);
+  if (!id.success || !body.success) {
+    res.status(400).json({ error: "Invalid Circle invitation", code: "INVALID_INVITATION" });
+    return;
+  }
+  try {
+    let previewUserId: string | null = null;
+    if (req.auth?.uid) {
+      try {
+        previewUserId = await lookupMappedIdentity(req.auth.uid);
+      } catch {
+        previewUserId = null;
+      }
+    }
+    const rows = await supabase.rpc<CommunityInvitationPreviewRow[]>("preview_community_invitation_v1", {
+      p_community_id: id.data,
+      p_token_hash: hashCommunityInvitationToken(body.data.token),
+      p_user_id: previewUserId,
+    });
+    const preview = Array.isArray(rows) ? rows[0] : undefined;
+    if (!preview) {
+      res.status(404).json({ error: "Invitation is invalid or no longer available", code: "INVITE_INVALID" });
+      return;
+    }
+    res.json({
+      community: {
+        id: preview.community_id,
+        name: preview.name,
+        description: preview.description,
+        icon: preview.icon ?? undefined,
+        image: preview.image ?? undefined,
+        memberCount: preview.member_count,
+        privacy: preview.privacy,
+      },
+      expiresAt: preview.expires_at,
+      maxUses: preview.max_uses,
+      useCount: preview.use_count,
+      source: "supabase",
+    });
+  } catch {
+    handleUnavailable(res);
+  }
+});
+
+router.post("/communities/:id/invitations", requireSharedCircles, requireCircleInvitations, requireAuth, requireMappedIdentity, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const id = IdSchema.safeParse(req.params.id);
+  const body = CreateInvitationSchema.safeParse(req.body);
+  const requestId = readIdempotencyKey(req, res);
+  if (!id.success || !body.success || !requestId) {
+    if (!res.headersSent) res.status(400).json({ error: "Invalid Circle invitation request", code: "INVALID_INVITATION" });
+    return;
+  }
+  try {
+    let targetUserId: string | null = null;
+    if (body.data.targetUsername) {
+      const target = await supabase.getOne<{ id: string; username: string }>("profiles", {
+        select: "id,username",
+        filters: { username: `eq.${body.data.targetUsername.toLowerCase()}` },
+      });
+      if (!target?.id) {
+        res.status(404).json({ error: "Invitation recipient not found", code: "INVITE_TARGET_NOT_FOUND" });
+        return;
+      }
+      targetUserId = target.id;
+    }
+
+    let token: string;
+    try {
+      token = deriveCommunityInvitationToken(id.data, req.mappedUserId!, requestId);
+    } catch {
+      res.status(503).json({ error: "Circle invitation service is not configured", code: "INVITATIONS_UNAVAILABLE" });
+      return;
+    }
+    const expiresAt = new Date(Date.now() + body.data.expiresInDays * 24 * 60 * 60 * 1000).toISOString();
+    const requestFingerprint = createHash("sha256").update(JSON.stringify({
+      communityId: id.data,
+      targetUserId,
+      maxUses: body.data.maxUses,
+      expiresInDays: body.data.expiresInDays,
+    }), "utf8").digest("hex");
+    const rows = await supabase.rpc<CommunityInvitationCreateRow[]>("create_community_invitation_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_token_hash: hashCommunityInvitationToken(token),
+      p_target_user_id: targetUserId,
+      p_max_uses: body.data.maxUses,
+      p_expires_at: expiresAt,
+      p_request_id: requestId,
+      p_request_fingerprint: requestFingerprint,
+    });
+    const invitation = Array.isArray(rows) ? rows[0] : undefined;
+    if (!invitation) {
+      handleUnavailable(res);
+      return;
+    }
+    res.status(201).json({
+      invitation: {
+        id: invitation.invitation_id,
+        expiresAt: invitation.expires_at,
+        maxUses: invitation.max_uses,
+        useCount: invitation.use_count,
+        revokedAt: invitation.revoked_at,
+        status: invitationStatus({
+          expires_at: invitation.expires_at,
+          max_uses: invitation.max_uses,
+          use_count: invitation.use_count,
+          revoked_at: invitation.revoked_at,
+        }),
+      },
+      token,
+      source: "supabase",
+    });
+  } catch (error) {
+    const code = databaseErrorCode(error);
+    if (code === "42501") {
+      res.status(403).json({ error: "Circle invitation capability required", code: "INVITATION_FORBIDDEN" });
+      return;
+    }
+    if (code === "23505") {
+      res.status(409).json({ error: "Invitation request conflicts with an earlier request", code: "IDEMPOTENCY_CONFLICT" });
+      return;
+    }
+    if (code === "P0002") {
+      res.status(404).json({ error: "Circle not found", code: "CIRCLE_NOT_FOUND" });
+      return;
+    }
+    handleUnavailable(res);
+  }
+});
+
+router.get("/communities/:id/invitations", requireSharedCircles, requireCircleInvitations, requireAuth, requireMappedIdentity, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const id = IdSchema.safeParse(req.params.id);
+  if (!id.success) {
+    res.status(400).json({ error: "Invalid Circle ID" });
+    return;
+  }
+  try {
+    const rows = await supabase.rpc<CommunityInvitationRow[]>("list_community_invitations_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_limit: 50,
+    });
+    if (!Array.isArray(rows) || rows.length > 50) {
+      handleUnavailable(res);
+      return;
+    }
+    const profileIds = [...new Set(rows.flatMap((row) => [row.created_by, row.target_user_id]).filter((value): value is string => Boolean(value)))];
+    const profiles = profileIds.length
+      ? await supabase.get<{ id: string; username: string; display_name: string | null }>("profiles", {
+          select: "id,username,display_name",
+          filters: { id: inFilter(profileIds) },
+          limit: profileIds.length,
+        })
+      : [];
+    const profileById = new Map(profiles.map((profile) => [profile.id, profile]));
+    res.json({
+      invitations: rows.map((row) => ({
+        id: row.invitation_id,
+        createdByUsername: row.created_by ? profileById.get(row.created_by)?.username ?? "deleted-member" : "deleted-member",
+        targetUsername: row.target_user_id ? profileById.get(row.target_user_id)?.username ?? "deleted-member" : null,
+        maxUses: row.max_uses,
+        useCount: row.use_count,
+        expiresAt: row.expires_at,
+        revokedAt: row.revoked_at,
+        createdAt: row.created_at,
+        status: invitationStatus(row),
+      })),
+      source: "supabase",
+    });
+  } catch (error) {
+    if (databaseErrorCode(error) === "42501") {
+      res.status(403).json({ error: "Circle invitation capability required", code: "INVITATION_FORBIDDEN" });
+      return;
+    }
+    handleUnavailable(res);
+  }
+});
+
+router.delete("/communities/:id/invitations/:invitationId", requireSharedCircles, requireCircleInvitations, requireAuth, requireMappedIdentity, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const id = IdSchema.safeParse(req.params.id);
+  const invitationId = InvitationIdSchema.safeParse(req.params.invitationId);
+  const requestId = readIdempotencyKey(req, res);
+  if (!id.success || !invitationId.success || !requestId) {
+    if (!res.headersSent) res.status(400).json({ error: "Invalid Circle invitation revocation", code: "INVALID_INVITATION" });
+    return;
+  }
+  try {
+    const revoked = await supabase.rpc<boolean>("revoke_community_invitation_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_invitation_id: invitationId.data,
+      p_request_id: requestId,
+    });
+    if (!revoked) {
+      res.status(404).json({ error: "Invitation not found", code: "INVITE_NOT_FOUND" });
+      return;
+    }
+    res.json({ invitationId: invitationId.data, revoked: true, source: "supabase" });
+  } catch (error) {
+    if (databaseErrorCode(error) === "42501") {
+      res.status(403).json({ error: "Circle invitation capability required", code: "INVITATION_FORBIDDEN" });
+      return;
+    }
+    handleUnavailable(res);
+  }
+});
+
+router.post("/communities/:id/invitations/accept", requireSharedCircles, requireCircleInvitations, requireAuth, requireMappedIdentity, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const id = IdSchema.safeParse(req.params.id);
+  const body = InvitationTokenBodySchema.safeParse(req.body);
+  const requestId = readIdempotencyKey(req, res);
+  if (!id.success || !body.success || !requestId) {
+    if (!res.headersSent) res.status(400).json({ error: "Invalid Circle invitation acceptance", code: "INVALID_INVITATION" });
+    return;
+  }
+  try {
+    const status = await supabase.rpc<string>("accept_community_invitation_v1", {
+      p_community_id: id.data,
+      p_user_id: req.mappedUserId!,
+      p_token_hash: hashCommunityInvitationToken(body.data.token),
+      p_request_id: requestId,
+    });
+    if (status === "active" || status === "already_member") {
+      res.status(200).json({
+        communityId: id.data,
+        joinStatus: "member",
+        accepted: status === "active",
+        alreadyMember: status === "already_member",
+        source: "supabase",
+      });
+      return;
+    }
+    if (status === "already_accepted") {
+      res.status(409).json({ error: "This invitation was already used by this account", code: "INVITE_ALREADY_USED" });
+      return;
+    }
+    if (status === "not_eligible") {
+      res.status(409).json({ error: "This account's previous Circle membership must be resolved before accepting an invitation", code: "INVITE_MEMBERSHIP_CONFLICT" });
+      return;
+    }
+    if (status === "banned") {
+      res.status(403).json({ error: "This invitation is not available to this account", code: "INVITE_INVALID" });
+      return;
+    }
+    if (status === "invalid") {
+      res.status(404).json({ error: "Invitation is invalid or no longer available", code: "INVITE_INVALID" });
+      return;
+    }
+    handleUnavailable(res);
+  } catch (error) {
+    const code = databaseErrorCode(error);
+    if (code === "42501") {
+      res.status(404).json({ error: "Circle invitations are disabled", code: "FEATURE_DISABLED" });
+      return;
+    }
+    if (code === "23505") {
+      res.status(409).json({ error: "Invitation acceptance request conflicts with an earlier account request", code: "IDEMPOTENCY_CONFLICT" });
+      return;
+    }
+    handleUnavailable(res);
+  }
+});
+
+// Circle Events are private to active Circle members. The database RPCs repeat
+// membership checks and are executable only by the server service role.
+router.get("/communities/:id/events", requireSharedCircles, requireCircleEvents, requireAuth, requireMappedIdentity, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const id = IdSchema.safeParse(req.params.id);
+  if (!id.success) {
+    res.status(400).json({ error: "Invalid Circle ID" });
+    return;
+  }
+  try {
+    const rows = await supabase.rpc<CommunityEventRow[]>("list_community_events_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_include_past: req.query.includePast === "true",
+      p_limit: 50,
+    });
+    if (!Array.isArray(rows) || rows.length > 50) {
+      handleUnavailable(res);
+      return;
+    }
+    res.json({
+      events: rows.map((row) => ({
+        id: row.event_id,
+        communityId: row.community_id,
+        title: row.title,
+        description: row.description,
+        location: row.location,
+        startsAt: row.starts_at,
+        endsAt: row.ends_at,
+        status: row.status,
+        createdBy: row.created_by,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+        rsvpCounts: { going: row.going_count, interested: row.interested_count },
+        viewerRsvp: row.viewer_rsvp,
+        viewerCanManage: row.viewer_can_manage,
+      })),
+      source: "supabase",
+    });
+  } catch (error) {
+    if (databaseErrorCode(error) === "42501") {
+      res.status(403).json({ error: "Active Circle membership required", code: "CIRCLE_MEMBERSHIP_REQUIRED" });
+      return;
+    }
+    handleUnavailable(res);
+  }
+});
+
+router.post("/communities/:id/events", requireSharedCircles, requireCircleEvents, requireAuth, requireMappedIdentity, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const id = IdSchema.safeParse(req.params.id);
+  const body = CircleEventInputSchema.safeParse(req.body);
+  const requestId = readIdempotencyKey(req, res);
+  if (!id.success || !body.success || !requestId) {
+    if (!res.headersSent) res.status(400).json({ error: "Invalid Circle event", code: "INVALID_EVENT" });
+    return;
+  }
+  try {
+    const requestFingerprint = createHash("sha256").update(JSON.stringify({
+      communityId: id.data,
+      title: body.data.title,
+      description: body.data.description,
+      location: body.data.location,
+      startsAt: body.data.startsAt,
+      endsAt: body.data.endsAt,
+    }), "utf8").digest("hex");
+    const rows = await supabase.rpc<CommunityEventWriteRow[]>("create_community_event_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_title: body.data.title,
+      p_description: body.data.description,
+      p_location: body.data.location,
+      p_starts_at: body.data.startsAt,
+      p_ends_at: body.data.endsAt,
+      p_request_id: requestId,
+      p_request_fingerprint: requestFingerprint,
+    });
+    const event = Array.isArray(rows) ? rows[0] : undefined;
+    if (!event) {
+      handleUnavailable(res);
+      return;
+    }
+    res.status(201).json({
+      event: {
+        id: event.event_id,
+        title: event.title,
+        description: event.description,
+        location: event.location,
+        startsAt: event.starts_at,
+        endsAt: event.ends_at,
+        status: event.status,
+        createdBy: event.created_by,
+        createdAt: event.created_at,
+        updatedAt: event.updated_at,
+      },
+      source: "supabase",
+    });
+  } catch (error) {
+    const code = databaseErrorCode(error);
+    if (code === "42501") {
+      res.status(403).json({ error: "Active Circle membership required", code: "CIRCLE_MEMBERSHIP_REQUIRED" });
+      return;
+    }
+    if (code === "23505") {
+      res.status(409).json({ error: "Event request conflicts with an earlier request", code: "IDEMPOTENCY_CONFLICT" });
+      return;
+    }
+    if (code === "P0002") {
+      res.status(404).json({ error: "Circle not found", code: "CIRCLE_NOT_FOUND" });
+      return;
+    }
+    if (code === "22023") {
+      res.status(400).json({ error: "Event dates or details are invalid", code: "INVALID_EVENT" });
+      return;
+    }
+    handleUnavailable(res);
+  }
+});
+
+router.patch("/communities/:id/events/:eventId", requireSharedCircles, requireCircleEvents, requireAuth, requireMappedIdentity, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const id = IdSchema.safeParse(req.params.id);
+  const eventId = EventIdSchema.safeParse(req.params.eventId);
+  const body = CircleEventInputSchema.safeParse(req.body);
+  const requestId = readIdempotencyKey(req, res);
+  if (!id.success || !eventId.success || !body.success || !requestId) {
+    if (!res.headersSent) res.status(400).json({ error: "Invalid Circle event update", code: "INVALID_EVENT" });
+    return;
+  }
+  try {
+    const requestFingerprint = createHash("sha256").update(JSON.stringify({
+      communityId: id.data,
+      eventId: eventId.data,
+      title: body.data.title,
+      description: body.data.description,
+      location: body.data.location,
+      startsAt: body.data.startsAt,
+      endsAt: body.data.endsAt,
+    }), "utf8").digest("hex");
+    const updated = await supabase.rpc<boolean>("update_community_event_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_event_id: eventId.data,
+      p_title: body.data.title,
+      p_description: body.data.description,
+      p_location: body.data.location,
+      p_starts_at: body.data.startsAt,
+      p_ends_at: body.data.endsAt,
+      p_request_id: requestId,
+      p_request_fingerprint: requestFingerprint,
+    });
+    if (updated !== true) {
+      res.status(403).json({ error: "Only the event creator or a Circle moderator can update this event", code: "EVENT_UPDATE_FORBIDDEN" });
+      return;
+    }
+    res.json({ eventId: eventId.data, updated: true, source: "supabase" });
+  } catch (error) {
+    const code = databaseErrorCode(error);
+    if (code === "42501") {
+      res.status(403).json({ error: "Active Circle membership required", code: "CIRCLE_MEMBERSHIP_REQUIRED" });
+      return;
+    }
+    if (code === "23505") {
+      res.status(409).json({ error: "Event request conflicts with an earlier request", code: "IDEMPOTENCY_CONFLICT" });
+      return;
+    }
+    if (code === "22023") {
+      res.status(400).json({ error: "Event dates or details are invalid", code: "INVALID_EVENT" });
+      return;
+    }
+    handleUnavailable(res);
+  }
+});
+
+router.post("/communities/:id/events/:eventId/cancel", requireSharedCircles, requireCircleEvents, requireAuth, requireMappedIdentity, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const id = IdSchema.safeParse(req.params.id);
+  const eventId = EventIdSchema.safeParse(req.params.eventId);
+  const requestId = readIdempotencyKey(req, res);
+  if (!id.success || !eventId.success || !requestId) {
+    if (!res.headersSent) res.status(400).json({ error: "Invalid Circle event cancellation", code: "INVALID_EVENT" });
+    return;
+  }
+  try {
+    const requestFingerprint = createHash("sha256").update(JSON.stringify({
+      communityId: id.data, eventId: eventId.data, action: "cancel",
+    }), "utf8").digest("hex");
+    const cancelled = await supabase.rpc<boolean>("cancel_community_event_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_event_id: eventId.data,
+      p_request_id: requestId,
+      p_request_fingerprint: requestFingerprint,
+    });
+    if (cancelled !== true) {
+      res.status(403).json({ error: "Only the event creator or a Circle moderator can cancel this event", code: "EVENT_CANCEL_FORBIDDEN" });
+      return;
+    }
+    res.json({ eventId: eventId.data, cancelled: true, source: "supabase" });
+  } catch (error) {
+    const code = databaseErrorCode(error);
+    if (code === "42501") {
+      res.status(403).json({ error: "Active Circle membership required", code: "CIRCLE_MEMBERSHIP_REQUIRED" });
+      return;
+    }
+    if (code === "23505") {
+      res.status(409).json({ error: "Event request conflicts with an earlier request", code: "IDEMPOTENCY_CONFLICT" });
+      return;
+    }
+    handleUnavailable(res);
+  }
+});
+
+router.put("/communities/:id/events/:eventId/rsvp", requireSharedCircles, requireCircleEvents, requireAuth, requireMappedIdentity, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const id = IdSchema.safeParse(req.params.id);
+  const eventId = EventIdSchema.safeParse(req.params.eventId);
+  const body = CircleEventRsvpSchema.safeParse(req.body);
+  const requestId = readIdempotencyKey(req, res);
+  if (!id.success || !eventId.success || !body.success || !requestId) {
+    if (!res.headersSent) res.status(400).json({ error: "Invalid Circle event RSVP", code: "INVALID_EVENT_RSVP" });
+    return;
+  }
+  try {
+    const requestFingerprint = createHash("sha256").update(JSON.stringify({
+      communityId: id.data, eventId: eventId.data, status: body.data.status,
+    }), "utf8").digest("hex");
+    const status = await supabase.rpc<string>("set_community_event_rsvp_v1", {
+      p_community_id: id.data,
+      p_actor_id: req.mappedUserId!,
+      p_event_id: eventId.data,
+      p_status: body.data.status,
+      p_request_id: requestId,
+      p_request_fingerprint: requestFingerprint,
+    });
+    if (status === "not_found") {
+      res.status(404).json({ error: "Circle event not found", code: "EVENT_NOT_FOUND" });
+      return;
+    }
+    if (status === "closed") {
+      res.status(409).json({ error: "This event is closed for RSVPs", code: "EVENT_CLOSED" });
+      return;
+    }
+    if (!["going", "interested", "not_going"].includes(status)) {
+      handleUnavailable(res);
+      return;
+    }
+    res.json({ eventId: eventId.data, status, source: "supabase" });
+  } catch (error) {
+    const code = databaseErrorCode(error);
+    if (code === "42501") {
+      res.status(403).json({ error: "Active Circle membership required", code: "CIRCLE_MEMBERSHIP_REQUIRED" });
+      return;
+    }
+    if (code === "23505") {
+      res.status(409).json({ error: "RSVP request conflicts with an earlier request", code: "IDEMPOTENCY_CONFLICT" });
+      return;
+    }
+    handleUnavailable(res);
   }
 });
 

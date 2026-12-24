@@ -189,13 +189,14 @@ describe("shared Circle API", () => {
     }));
   });
 
-  it("rejects private creation and forged role/ownership fields", async () => {
+  it("rejects private creation while invitations are disabled and rejects forged role/ownership fields", async () => {
     let response = await fetch(`${baseUrl}/api/communities`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer supabase-token" },
       body: JSON.stringify({ name: "Private Club", description: "", privacy: "private" }),
     });
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(404);
+    expect((await response.json()).code).toBe("FEATURE_DISABLED");
     response = await fetch(`${baseUrl}/api/communities`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer supabase-token" },
