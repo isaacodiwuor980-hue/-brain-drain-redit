@@ -1,6 +1,7 @@
 import { Router, type IRouter, type Request } from "express";
 import { z } from "zod";
 import { supabase, SupabaseError } from "../lib/supabase";
+import { isSafeHttpUrl } from "../lib/validators";
 import { requireAuth } from "../middleware/auth";
 import { mappedIdentity } from "../middleware/identity-map";
 
@@ -32,7 +33,19 @@ const categories = [
   "Developer", "Student", "Researcher", "Public Figure", "Personal", "Other",
 ] as const;
 
-const ProfilePatchSchema = z.object({
+/** Bounded interest list shared by every Interests category. */
+const interestList = z.array(z.string().trim().min(1).max(40)).max(30).optional();
+/** Audience vocabulary MindSpool can actually enforce. */
+const audience = z.enum(["public", "only_me"]).optional();
+
+/** Profile links are rendered into href attributes; reject executable URL schemes and embedded credentials. */
+const profileLink = z.string().trim().max(2000).refine(
+  (value) => /^https?:\/\/[^\s]+$/i.test(value) && isSafeHttpUrl(value),
+  "Profile links must use HTTP or HTTPS",
+);
+
+/** Exported so tests can pin the exact contract `buildProfilePatch` must mirror. */
+export const ProfilePatchSchema = z.object({
   username: z.string().trim().min(3).max(32).regex(/^[A-Za-z0-9_]+$/).optional(),
   displayName: z.string().trim().min(1).max(80).optional(),
   bio: z.string().max(1000).optional(),
@@ -45,11 +58,52 @@ const ProfilePatchSchema = z.object({
     location: z.string().max(160).optional(),
     birthday: z.string().max(40).optional(),
     gender: z.string().max(40).optional(),
+    // Audience for the gender field only: MindSpool has no friends graph, so
+    // "public" and "only_me" are the only honest values.
+    genderVisibility: z.enum(["public", "only_me"]).optional(),
+    // Optional contact number collected at sign-up. Stored unverified; there is
+    // no SMS verification channel in this product yet.
+    phone: z.string().trim().min(7).max(32).optional(),
     languages: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
-    websiteLinks: z.array(z.string().url().max(2000)).max(10).optional(),
-    socialLinks: z.array(z.string().url().max(2000)).max(20).optional(),
+    websiteLinks: z.array(profileLink).max(10).optional(),
+    socialLinks: z.array(profileLink).max(20).optional(),
+    // Edit-profile sections added in Phase 3. All live in the existing
+    // personal_details jsonb — no DDL, no migration.
+    hobbies: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
+    places: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
+    interests: z.object({
+      music: interestList,
+      tvShows: interestList,
+      movies: interestList,
+      games: interestList,
+      sports: interestList,
+    }).strict().optional(),
+    work: z.array(z.object({
+      title: z.string().trim().min(1).max(120),
+      company: z.string().trim().max(120).optional(),
+      years: z.string().trim().max(40).optional(),
+    }).strict()).max(10).optional(),
+    education: z.array(z.object({
+      school: z.string().trim().min(1).max(120),
+      year: z.string().trim().max(40).optional(),
+    }).strict()).max(10).optional(),
+    // Per-field audience. Limited to the values this product can actually
+    // honour; a "friends" audience would be a lie with no friends graph.
+    visibility: z.object({
+      location: audience,
+      birthday: audience,
+      gender: audience,
+      phone: audience,
+      relationship: audience,
+      work: audience,
+      education: audience,
+      hobbies: audience,
+      interests: audience,
+      places: audience,
+    }).partial().strict().optional(),
   }).strict().optional(),
   family: z.object({
+    relationship: z.string().max(80).optional(),
     spouse: z.string().max(120).optional(),
     parents: z.array(z.string().max(120)).max(10).optional(),
     children: z.array(z.string().max(120)).max(30).optional(),

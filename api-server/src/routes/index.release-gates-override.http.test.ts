@@ -1,0 +1,302 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import express from "express";
+import type { Server } from "node:http";
+
+const db = vi.hoisted(() => ({
+  isConfigured: vi.fn(() => true),
+  get: vi.fn(),
+  getOne: vi.fn(),
+  insert: vi.fn(),
+  update: vi.fn(),
+  delete: vi.fn(),
+  deleteMatchingIds: vi.fn(),
+  rpc: vi.fn(),
+}));
+
+vi.mock("../lib/config", () => ({
+  config: {
+    port: 3000,
+    nodeEnv: "test",
+    isProduction: false,
+    logLevel: "silent",
+    corsOrigins: [],
+    frameAncestors: ["'self'"],
+    bodyLimit: "256kb",
+    trustProxy: "false",
+    rateLimit: { windowMs: 60_000, max: 60 },
+    redis: { url: "" },
+    stories: { cleanupSecret: "test-only-cleanup-secret-with-at-least-32-bytes" },
+    tsrg: { cursorSecret: "test-only-cursor-secret-with-at-least-32-bytes" },
+    analytics: { disableSupabase: true, disableFileStorage: true, eventsFile: "" },
+    supabase: {
+      url: "https://release-gate.invalid",
+      serviceRoleKey: "test-only-service-role-key",
+      publishableKey: "test-only-publishable-key",
+      analyticsTable: "analytics_events",
+      timeoutMs: 2500,
+      isConfigured: true,
+      isAuthConfigured: true,
+    },
+    features: {
+      postModerationEnabled: true,
+      tsrgSnapshotCandidatesEnabled: true,
+      sharedPostsEnabled: true,
+      sharedCommentsEnabled: true,
+      weightedAgreementEnabled: true,
+      tsrgLiveEnabled: true,
+      followingEnabled: true,
+      sharedStoriesEnabled: true,
+      sharedMessagingEnabled: true,
+      sharedHabitsEnabled: true,
+      sharedCommunitiesEnabled: true,
+      mentorshipEnabled: true,
+      brainCollaborationEnabled: true,
+      brainSnapshotCasEnabled: true,
+    },
+  },
+}));
+
+vi.mock("../lib/supabase", () => ({
+  supabase: db,
+  SupabaseError: class SupabaseError extends Error {
+    constructor(message: string, public status: number, public body?: unknown) {
+      super(message);
+    }
+  },
+}));
+
+vi.mock("../middleware/auth", () => ({
+  requireAuth(req: express.Request, _res: express.Response, next: express.NextFunction) {
+    req.auth = {
+      uid: "00000000-0000-4000-8000-000000000001",
+      email: "mod@example.com",
+      emailVerified: true,
+      authTime: Math.floor(Date.now() / 1000),
+    };
+    next();
+  },
+  optionalAuth(req: express.Request, _res: express.Response, next: express.NextFunction) {
+    req.auth = {
+      uid: "00000000-0000-4000-8000-000000000001",
+      email: "mod@example.com",
+      emailVerified: true,
+      authTime: Math.floor(Date.now() / 1000),
+    };
+    next();
+  },
+}));
+
+vi.mock("../middleware/identity-map", () => ({
+  lookupMappedIdentity: vi.fn(async () => "00000000-0000-4000-8000-000000000001"),
+  requireMappedIdentity(req: express.Request, _res: express.Response, next: express.NextFunction) {
+    req.mappedUserId = "00000000-0000-4000-8000-000000000001";
+    next();
+  },
+  mappedIdentity() {
+    return (req: express.Request, _res: express.Response, next: express.NextFunction) => {
+      req.mappedUserId = "00000000-0000-4000-8000-000000000001";
+      next();
+    };
+  },
+}));
+
+vi.mock("../middleware/recent-auth", () => ({
+  requireRecentAuthentication(_req: express.Request, _res: express.Response, next: express.NextFunction) {
+    next();
+  },
+}));
+
+vi.mock("../middleware/server-feature-flag", () => ({
+  requireServerFeature(_name: string) {
+    return (_req: express.Request, _res: express.Response, next: express.NextFunction) => next();
+  },
+}));
+
+import apiRouter from "./index";
+
+let server: Server;
+let baseUrl = "";
+
+beforeAll(async () => {
+  const app = express();
+  app.use(express.json());
+  app.use("/api", apiRouter);
+
+  await new Promise<void>((resolve) => {
+    server = app.listen(0, "127.0.0.1", resolve);
+  });
+
+  const address = server.address();
+  if (!address || typeof address === "string") {
+    throw new Error("Could not determine central override test server port");
+  }
+  baseUrl = "http://127.0.0.1:" + address.port;
+});
+
+afterAll(async () => {
+  await new Promise<void>((resolve, reject) => {
+    server.close((error) => (error ? reject(error) : resolve()));
+  });
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  db.isConfigured.mockReturnValue(true);
+  db.getOne.mockResolvedValue({ enabled: true });
+});
+
+describe("central root router source-owned release gates under simulated env + DB overrides", () => {
+  it("blocks every source-gated surface through the real root apiRouter even when env and DB flags are true", async () => {
+    const gated404Requests: Array<{ path: string; init?: RequestInit; expectedCode?: string }> = [
+      { path: "/feed" },
+      { path: "/feed?mode=following" },
+      { path: "/feed?ranking=tsrg" },
+      {
+        path: "/feed/snapshots/candidates-v1",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ limit: 20 }),
+        },
+      },
+      {
+        path: "/posts",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id: "post-1", topicId: "general", content: "Hello", audience: "public" }),
+        },
+      },
+      { path: "/posts/post-1/vote-state-v2" },
+      {
+        path: "/posts/post-1/vote-state-v2",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            direction: "upvote",
+            tier: "life",
+            expectedRevision: 0,
+            operationId: "00000000-0000-4000-8000-000000000001",
+          }),
+        },
+      },
+      {
+        path: "/moderation/posts/post-1/decision",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            decision: "visible",
+            reasonCode: "approved",
+            requestId: "00000000-0000-4000-8000-000000000001",
+          }),
+        },
+      },
+      { path: "/comments/comment-1/vote", expectedCode: "COMMENT_VOTING_DISABLED" },
+      {
+        path: "/comments/comment-1/vote",
+        init: {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            direction: "upvote",
+            expectedRevision: 0,
+            operationId: "00000000-0000-4000-8000-000000000001",
+          }),
+        },
+        expectedCode: "COMMENT_VOTING_DISABLED",
+      },
+      { path: "/posts/post-1/comments" },
+      { path: "/stories" },
+      {
+        path: "/stories/media",
+        init: { method: "POST", headers: { "content-type": "image/jpeg" } },
+      },
+      { path: "/communities" },
+      { path: "/conversations" },
+      { path: "/v1/habits" },
+      { path: "/discover/following" },
+      {
+        path: "/discover/follow",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ userId: "00000000-0000-4000-8000-000000000002", following: true }),
+        },
+      },
+      { path: "/discover/by-topics" },
+      {
+        path: "/topics/follow",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ topicId: "general" }),
+        },
+      },
+      {
+        path: "/feed-privacy",
+        init: {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ enabled: true }),
+        },
+      },
+      {
+        path: "/mentors",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            expertId: "00000000-0000-4000-8000-000000000002",
+            operationId: "00000000-0000-4000-8000-000000000003",
+          }),
+        },
+      },
+      { path: "/brains/brain-1/sync-state" },
+      {
+        path: "/brains/brain-1/snapshot",
+        init: {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            expectedRevision: 0,
+            operationId: "00000000-0000-4000-8000-000000000001",
+            brain: { id: "brain-1", title: "Private" },
+            nodes: [],
+          }),
+        },
+      },
+      { path: "/brains/shared" },
+      {
+        path: "/brains/brain-1/access-grants",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            expertId: "00000000-0000-4000-8000-000000000002",
+            permission: "view",
+            operationId: "00000000-0000-4000-8000-000000000003",
+          }),
+        },
+      },
+    ];
+
+    for (const reqSpec of gated404Requests) {
+      const response = await fetch(`${baseUrl}/api${reqSpec.path}`, reqSpec.init);
+      expect(response.status, `${reqSpec.init?.method ?? "GET"} ${reqSpec.path}`).toBe(404);
+      expect(response.headers.get("cache-control"), reqSpec.path).toContain("no-store");
+      expect(await response.json(), reqSpec.path).toMatchObject({
+        code: reqSpec.expectedCode ?? "FEATURE_DISABLED",
+      });
+    }
+
+    expect(db.get).not.toHaveBeenCalled();
+    expect(db.getOne).not.toHaveBeenCalled();
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(db.update).not.toHaveBeenCalled();
+    expect(db.delete).not.toHaveBeenCalled();
+    expect(db.deleteMatchingIds).not.toHaveBeenCalled();
+    expect(db.rpc).not.toHaveBeenCalled();
+  });
+});

@@ -23,6 +23,7 @@ interface WorkerEnv {
 }
 
 const WORKER_ENV_KEYS = [
+  "NODE_ENV",
   "SUPABASE_URL",
   "SUPABASE_PUBLISHABLE_KEY",
   "SUPABASE_ANON_KEY",

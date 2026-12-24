@@ -9,6 +9,7 @@
 import { Router, type IRouter, type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
 import { supabase, SupabaseError } from "../lib/supabase";
+import { parseSupabaseErrorBody } from "../lib/http-errors";
 import { config } from "../lib/config";
 import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { requireAuth } from "../middleware/auth";
@@ -125,9 +126,7 @@ router.post(
       });
     } catch (error) {
       if (error instanceof SupabaseError) {
-        const pgCode = typeof error.body === "object" && error.body !== null && "code" in error.body
-          ? String((error.body as { code?: unknown }).code ?? "")
-          : "";
+        const pgCode = parseSupabaseErrorBody(error).code;
         if (error.status === 404 || pgCode === "P0002") {
           res.status(404).json({ error: "Post not found", code: "POST_NOT_FOUND" });
           return;

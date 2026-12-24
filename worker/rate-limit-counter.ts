@@ -26,6 +26,21 @@ interface FixedWindowCounterState {
   resetAtMs: number;
 }
 
+/**
+ * Bound expired-row maintenance per `/consume` call so normal traffic amortizes
+ * table cleanup without triggering large SQLite row-write spikes against the
+ * Cloudflare Workers Free daily write allowance.
+ */
+export const MAX_EXPIRED_CLEANUP_BATCH = 25;
+
+/**
+ * Minimum milliseconds between bounded cleanup sweeps per Durable Object
+ * isolate. Skipping redundant DELETE sweeps during bursts saves SQLite row
+ * reads/writes and Worker CPU while `nextFixedWindowCounter` still resets
+ * any expired active counter key immediately on read.
+ */
+export const EXPIRED_CLEANUP_INTERVAL_MS = 15_000;
+
 /** Pure fixed-window transition, shared by the Durable Object and unit tests. */
 export function nextFixedWindowCounter(
   current: FixedWindowCounterState | null,
@@ -46,6 +61,7 @@ export function nextFixedWindowCounter(
  */
 export class RateLimitCounter {
   private readonly ready: Promise<void>;
+  private lastCleanupAtMs = Number.NEGATIVE_INFINITY;
 
   constructor(private readonly ctx: DurableObjectState) {
     this.ready = ctx.blockConcurrencyWhile(() => {
@@ -106,10 +122,21 @@ export class RateLimitCounter {
 
     const nowMs = Date.now();
     const next = this.ctx.storage.transactionSync(() => {
-      this.ctx.storage.sql.exec(
-        "DELETE FROM rate_limit_counters WHERE reset_at_ms <= ?",
-        nowMs,
-      );
+      if (nowMs - this.lastCleanupAtMs >= EXPIRED_CLEANUP_INTERVAL_MS) {
+        this.ctx.storage.sql.exec(
+          `DELETE FROM rate_limit_counters
+           WHERE counter_key IN (
+             SELECT counter_key
+             FROM rate_limit_counters
+             WHERE reset_at_ms <= ?
+             ORDER BY reset_at_ms ASC
+             LIMIT ?
+           )`,
+          nowMs,
+          MAX_EXPIRED_CLEANUP_BATCH,
+        );
+        this.lastCleanupAtMs = nowMs;
+      }
 
       const existing = this.ctx.storage.sql
         .exec<CounterRow>(

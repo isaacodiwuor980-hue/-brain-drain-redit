@@ -157,11 +157,66 @@ describe("discovery identity and follow containment", () => {
     }));
   });
 
+  it("escapes LIKE wildcards in public people search queries", async () => {
+    db.get.mockResolvedValueOnce([]);
+    const response = await get("/discover/search-users?q=" + encodeURIComponent("a_b%c*"));
+    expect(response.status).toBe(200);
+    expect(db.get).toHaveBeenCalledWith("profiles", expect.objectContaining({
+      filters: { username: "ilike.*a\\_b\\%c\\**", is_discoverable: "eq.true" },
+    }));
+  });
+
   it("does not query storage when discovery is unconfigured", async () => {
     db.isConfigured.mockReturnValueOnce(false);
     const response = await get("/discover/by-topics");
     expect(response.status).toBe(503);
     expect(db.get).not.toHaveBeenCalled();
+  });
+
+  it("escapes LIKE wildcards in people search so `_`, `%` and `*` match literally", async () => {
+    db.get.mockResolvedValueOnce([]);
+    const response = await get("/discover/search-users?q=" + encodeURIComponent("u_%*"));
+    expect(response.status).toBe(200);
+    expect(db.get).toHaveBeenCalledWith("profiles", expect.objectContaining({
+      // `_` matches any char and `%`/`*` match any sequence unless escaped.
+      filters: { username: "ilike.*u\\_\\%\\**", is_discoverable: "eq.true" },
+    }));
+  });
+
+  it("reports people search as unavailable rather than empty when storage is unconfigured", async () => {
+    db.isConfigured.mockReturnValueOnce(false);
+    const response = await get("/discover/search-users?q=discoverable");
+    expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toMatchObject({ code: "PEOPLE_SEARCH_UNAVAILABLE" });
+    expect(db.get).not.toHaveBeenCalled();
+  });
+
+  it("rejects short or oversized people-search queries before touching storage", async () => {
+    expect((await get("/discover/search-users?q=ab")).status).toBe(400);
+    expect((await get("/discover/search-users?q=" + "a".repeat(81))).status).toBe(400);
+    expect(db.get).not.toHaveBeenCalled();
+  });
+
+  it("never exposes a non-discoverable or malformed profile row", async () => {
+    db.get.mockResolvedValueOnce([{
+      id: "00000000-0000-4000-8000-000000000002",
+      username: "discoverable_user",
+      display_name: "",
+      avatar_url: null,
+      follower_count: 0,
+    }]);
+    const response = await get("/discover/search-users?q=discoverable");
+    const body = await response.json() as { results: Array<Record<string, unknown>> };
+    expect(body.results).toEqual([{
+      id: "00000000-0000-4000-8000-000000000002",
+      username: "discoverable_user",
+      displayName: "discoverable_user",
+      avatarUrl: null,
+      followerCount: 0,
+    }]);
+    // No personal_details / bio / email fields leak into people search.
+    expect(JSON.stringify(body)).not.toContain("personal");
   });
 
   it("rejects malformed recommendation limits", async () => {

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { config } from "../lib/config";
 import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { supabase, SupabaseError } from "../lib/supabase";
+import { parseSupabaseErrorBody } from "../lib/http-errors";
 import { optionalAuth, requireAuth } from "../middleware/auth";
 import { requireRecentAuthentication } from "../middleware/recent-auth";
 import { lookupMappedIdentity, requireMappedIdentity } from "../middleware/identity-map";
@@ -67,13 +68,7 @@ function brainSnapshotFeatureGate(req: Request, res: Response, next: NextFunctio
 }
 
 function brainSnapshotErrorCode(error: unknown): string {
-  if (!(error instanceof SupabaseError) || typeof error.body !== "string") return "";
-  try {
-    const parsed = JSON.parse(error.body) as Record<string, unknown>;
-    return typeof parsed.code === "string" ? parsed.code : "";
-  } catch {
-    return "";
-  }
+  return parseSupabaseErrorBody(error).code;
 }
 
 function failBrainSnapshot(res: Response, error: unknown, fallback: string, hideForbidden = false): void {
@@ -294,11 +289,12 @@ router.get("/brains", optionalAuth, async (req, res) => {
 /** Fetch a single brain with all of its nodes. Public brains are readable by
  *  anyone; private brains only by their author. */
 router.get("/brains/:id", (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); }, optionalAuth, async (req, res) => {
-  const id = String(req.params.id ?? "");
-  if (!/^[A-Za-z0-9_-]+$/.test(id)) {
+  const parsedId = BrainIdSchema.safeParse(req.params.id);
+  if (!parsedId.success) {
     res.status(400).json({ error: "Invalid brain id" });
     return;
   }
+  const id = parsedId.data;
   if (!supabase.isConfigured()) {
     res.status(503).json({ error: "Brains not configured" });
     return;
@@ -363,6 +359,10 @@ router.get("/brains/:id", (_req, res, next) => { res.setHeader("Cache-Control", 
     }
     const detail = await supabase.rpc<Detail | null>("read_brain_detail_v2", { p_id: id, p_uid: mappedOwner });
     if (!detail) { res.status(404).json({ error: "Brain not found" }); return; }
+    if (!detail.brain || !Array.isArray(detail.nodes)) {
+      res.status(502).json({ error: "Brain unavailable" });
+      return;
+    }
     const viewerIsOwner = Boolean(
       mappedOwner &&
       typeof detail.brain.author_id === "string" &&
@@ -466,11 +466,12 @@ router.post("/brains", (_req, res) => {
 
 /** Delete a brain (author only). Cascades to nodes via the schema. */
 router.delete("/brains/:id", requireAuth, requireRecentAuthentication, requireMappedIdentity, async (req, res) => {
-  const id = String(req.params.id ?? "");
-  if (!/^[A-Za-z0-9_-]+$/.test(id)) {
+  const parsedId = BrainIdSchema.safeParse(req.params.id);
+  if (!parsedId.success) {
     res.status(400).json({ error: "Invalid brain id" });
     return;
   }
+  const id = parsedId.data;
   if (!supabase.isConfigured()) {
     res.status(503).json({ error: "Brains not configured" });
     return;

@@ -1,8 +1,15 @@
 import { Router, type IRouter, type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
 import { config } from "../lib/config";
+import {
+  authorizeCommentAccess,
+  authorizePostAccess,
+  ContentAuthorizationError,
+  filterBlockedAuthorRows,
+} from "../lib/content-authorization";
 import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { supabase, SupabaseError } from "../lib/supabase";
+import { parseSupabaseErrorBody } from "../lib/http-errors";
 import { optionalAuth, requireAuth } from "../middleware/auth";
 import { requireMappedIdentity, lookupMappedIdentity } from "../middleware/identity-map";
 import { BINARY_COMMENT_VOTE_RELEASE_APPROVED } from "../lib/binary-comment-vote-release";
@@ -128,6 +135,10 @@ function mapComment(
 }
 
 function mapFailure(res: Response, error: unknown, action: string) {
+  if (error instanceof ContentAuthorizationError) {
+    res.status(error.status).json({ error: action, code: error.code });
+    return;
+  }
   if (error instanceof SupabaseError) {
     const status = error.status === 401 || error.status === 403 || error.status === 404 || error.status === 409
       ? error.status
@@ -177,18 +188,8 @@ function parseBinaryCommentVoteOperation(
 
 function mapBinaryCommentVoteFailure(res: Response, error: unknown) {
   if (error instanceof SupabaseError) {
-    let code = "";
-    if (typeof error.body === "string") {
-      try {
-        const body = JSON.parse(error.body) as { code?: unknown };
-        if (typeof body.code === "string") code = body.code;
-      } catch {
-        // Never return the raw upstream database response.
-      }
-    } else if (error.body && typeof error.body === "object" && !Array.isArray(error.body)) {
-      const body = error.body as Record<string, unknown>;
-      if (typeof body.code === "string") code = body.code;
-    }
+    // Never return the raw upstream database response.
+    const { code } = parseSupabaseErrorBody(error);
 
     if (code === "40001") {
       res.status(409).json({
@@ -264,10 +265,19 @@ router.get(
     }
 
     try {
-      const post = await supabase.getOne<{ id: string; user_id: string }>("posts", {
-        select: "id,user_id",
-        filters: { id: `eq.${postId.data}` },
-      });
+      let viewerId: string | null = null;
+      const subject = req.auth?.uid;
+      if (subject) {
+        try {
+          viewerId = await lookupMappedIdentity(subject);
+        } catch {
+          // Public comment reading remains available if optional identity
+          // resolution is unavailable. Do not guess the caller's ownership.
+          viewerId = null;
+        }
+      }
+
+      const post = await authorizePostAccess(postId.data, viewerId);
       if (!post) {
         res.status(404).json({ error: "Post not found" });
         return;
@@ -300,7 +310,8 @@ router.get(
           })).toString("base64url")
         : null;
 
-      const userIds = [...new Set(rows.map((row) => row.user_id))];
+      const visibleRows = await filterBlockedAuthorRows(viewerId, rows);
+      const userIds = [...new Set(visibleRows.map((row) => row.user_id))];
       const profiles = userIds.length
         ? await supabase.get<ProfileRow>("profiles", {
             select: "id,display_name,avatar_url",
@@ -310,26 +321,14 @@ router.get(
         : [];
       const profileById = new Map(profiles.map((profile) => [profile.id, profile]));
 
-      let viewerId: string | null = null;
-      const subject = req.auth?.uid;
-      if (subject && rows.length) {
-        try {
-          viewerId = await lookupMappedIdentity(subject);
-        } catch {
-          // Public comment reading remains available if optional identity
-          // resolution is unavailable. Do not guess the caller's ownership.
-          viewerId = null;
-        }
-      }
-
       // Shared voting state is read only through vote-state-v2. Do not mix
       // legacy reaction rows into the shared comment representation.
       res.json({
-        comments: rows.map((row) => mapComment(
+        comments: visibleRows.map((row) => mapComment(
           row,
           profileById.get(row.user_id),
           viewerId,
-          post.user_id,
+          post.authorId,
         )),
         source: "supabase",
         hasMore,
@@ -362,6 +361,12 @@ router.post(
     }
 
     try {
+      const authorizedPost = await authorizePostAccess(postId.data, req.mappedUserId!);
+      if (!authorizedPost) {
+        res.status(404).json({ error: "Post not found" });
+        return;
+      }
+
       const result = await supabase.rpc<Record<string, unknown>>("create_post_comment_idempotent", {
         p_user_id: req.mappedUserId,
         p_comment_id: parsed.data.id,
@@ -415,6 +420,12 @@ router.get(
     }
 
     try {
+      const authorizedComment = await authorizeCommentAccess(commentId.data, req.mappedUserId!);
+      if (!authorizedComment || authorizedComment.isDeleted) {
+        res.status(404).json({ error: "Comment vote target unavailable", code: "COMMENT_VOTE_TARGET_UNAVAILABLE" });
+        return;
+      }
+
       const result = await supabase.rpc<unknown>("get_own_binary_comment_vote", {
         p_user_id: req.mappedUserId,
         p_comment_id: commentId.data,
@@ -454,6 +465,12 @@ router.put(
     }
 
     try {
+      const authorizedComment = await authorizeCommentAccess(commentId.data, req.mappedUserId!);
+      if (!authorizedComment || authorizedComment.isDeleted) {
+        res.status(404).json({ error: "Comment vote target unavailable", code: "COMMENT_VOTE_TARGET_UNAVAILABLE" });
+        return;
+      }
+
       const result = await supabase.rpc<unknown>("set_binary_comment_vote", {
         p_user_id: req.mappedUserId,
         p_comment_id: commentId.data,
@@ -487,6 +504,12 @@ router.patch(
       return;
     }
     try {
+      const authorizedComment = await authorizeCommentAccess(commentId.data, req.mappedUserId!);
+      if (!authorizedComment || authorizedComment.isDeleted) {
+        res.status(404).json({ error: "Comment not found" });
+        return;
+      }
+
       const comment = await supabase.rpc("edit_post_comment", {
         p_user_id: req.mappedUserId,
         p_comment_id: commentId.data,
@@ -537,6 +560,12 @@ router.post(
       return;
     }
     try {
+      const authorizedComment = await authorizeCommentAccess(commentId.data, req.mappedUserId!);
+      if (!authorizedComment) {
+        res.status(404).json({ error: "Comment not found" });
+        return;
+      }
+
       const comment = await supabase.rpc("restore_post_comment", {
         p_user_id: req.mappedUserId,
         p_comment_id: commentId.data,
@@ -561,6 +590,12 @@ router.post(
       return;
     }
     try {
+      const authorizedComment = await authorizeCommentAccess(commentId.data, req.mappedUserId!);
+      if (!authorizedComment || authorizedComment.isDeleted) {
+        res.status(404).json({ error: "Comment not found" });
+        return;
+      }
+
       const result = await supabase.rpc<{ commentId: string; isPinned: boolean }>("toggle_post_comment_pin", {
         p_user_id: req.mappedUserId,
         p_comment_id: commentId.data,

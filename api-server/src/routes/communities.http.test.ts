@@ -215,6 +215,36 @@ describe("shared Circle API", () => {
     expect((await call()).status).toBe(403);
   });
 
+  it("shows pending requests to an active admin with membership-approval capability", async () => {
+    state.getOne
+      .mockResolvedValueOnce({
+        community_id: "circle-1", user_id: state.mappedId, role: "contributor",
+        membership_status: "active", joined_at: "2026-12-20T00:00:00.000Z",
+      })
+      .mockResolvedValueOnce({ user_id: state.mappedId });
+    state.get.mockImplementation(async (table: string) => {
+      if (table === "community_members") return [
+        { community_id: "circle-1", user_id: state.mappedId, role: "contributor", membership_status: "active", joined_at: "2026-12-20T00:00:00.000Z" },
+        { community_id: "circle-1", user_id: "00000000-0000-4000-8000-000000000002", role: "contributor", membership_status: "pending", joined_at: "2026-12-21T00:00:00.000Z" },
+      ];
+      if (table === "profiles") return [
+        { id: state.mappedId, username: "actor", display_name: "Actor", avatar_url: null },
+        { id: "00000000-0000-4000-8000-000000000002", username: "pending_user", display_name: "Pending User", avatar_url: null },
+      ];
+      return [];
+    });
+
+    const response = await fetch(`${baseUrl}/api/communities/circle-1/members`, {
+      headers: { authorization: "Bearer supabase-token" },
+    });
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.members.map((member: { membershipStatus: string }) => member.membershipStatus)).toContain("pending");
+    expect(state.getOne).toHaveBeenCalledWith("community_admin_assignments", expect.objectContaining({
+      filters: expect.objectContaining({ membership_approval: "eq.true", revoked_at: "is.null" }),
+    }));
+  });
+
   it("does not allow unauthorized users to approve members or change roles", async () => {
     state.rpc.mockResolvedValue(false);
     state.getOne.mockImplementation(async (table: string) =>
@@ -229,5 +259,15 @@ describe("shared Circle API", () => {
       body: JSON.stringify({ role: "curator" }),
     });
     expect(role.status).toBe(403);
+  });
+
+  it("rejects non-HTTP image URLs when creating a Circle", async () => {
+    const response = await fetch(`${baseUrl}/api/communities`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer supabase-token" },
+      body: JSON.stringify({ name: "Test Circle", description: "", image: "javascript:alert(1)" }),
+    });
+    expect(response.status).toBe(400);
+    expect(state.rpc).not.toHaveBeenCalled();
   });
 });

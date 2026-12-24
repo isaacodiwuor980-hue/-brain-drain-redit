@@ -1,0 +1,41 @@
+-- PROPOSAL ONLY — HISTORICAL AND PARTIALLY SUPERSEDED. Do not apply this file to any project.
+-- The settings RPC (update_community_admin_v1) is now implemented by
+-- supabase/migrations/20261221140000_circle_settings_rpc_v1.sql and extended
+-- for Owner/Co-Owner authorization by 20261221150000_circle_admin_governance_v1.sql.
+--
+-- Phase 4 (Circles) needs three server capabilities that do not exist yet. The
+-- UI is built so that each one degrades to a written reason instead of a dead
+-- control, and this file records the shape those endpoints should take so the
+-- gap is reviewable rather than implied. Nothing here is wired into the app.
+--
+-- What already exists and is NOT redefined here:
+--   * public.communities (id, name, description, tags, privacy, category, ...)
+--   * PATCH /api/communities/:id/charter  -> RPC update_community_charter_v1
+--   * RPCs for join / leave / approve / set role / transfer stewardship
+--
+-- 1) Circle settings (implemented; do not re-apply from this historical file).
+--    The route PATCH /api/communities/:id/settings calls
+--    public.update_community_admin_v1(text,uuid,text,text,text[],text).
+--    The authoritative definition is in the forward-only migrations listed
+--    above. The original proposal signature used incompatible uuid/text types
+--    and must not be copied into a connected database.
+
+-- 2) Circle rules (UI: Circle settings -> Manage discussion).
+--    Rules must be their own ordered, authored rows; a JSON blob on the Circle
+--    would make review impossible to audit. Deliberately NOT created: this is a
+--    proposal, and the review workflow it feeds does not exist.
+--
+-- CREATE TABLE public.community_rules (
+--   community_id uuid NOT NULL REFERENCES public.communities(id) ON DELETE CASCADE,
+--   position integer NOT NULL CHECK (position >= 1 AND position <= 20),
+--   title text NOT NULL CHECK (length(btrim(title)) BETWEEN 1 AND 120),
+--   detail text NOT NULL CHECK (length(detail) <= 600),
+--   author_id text NOT NULL,
+--   created_at timestamptz NOT NULL DEFAULT now(),
+--   updated_at timestamptz NOT NULL DEFAULT now(),
+--   PRIMARY KEY (community_id, position)
+-- );
+--
+-- Grants for the function above would follow the existing pattern: EXECUTE
+-- only to `authenticated`, with `anon` revoked, plus a live authorization test
+-- against two real accounts before the shared Circles gate is opened.

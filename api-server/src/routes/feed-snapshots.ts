@@ -33,13 +33,16 @@ const RequestSchema = z.object({
   cursor: z.string().min(1).max(2048).optional(),
 }).strict();
 
+// Candidate rows are reduced to identifiers; unexpected database fields are stripped.
 const CandidateSchema = z.object({
   id: z.string().min(1).max(120),
-}).passthrough();
+});
 
 const CandidateListSchema = z.array(CandidateSchema).max(MAX_CANDIDATES);
 const ExistingSnapshotSchema = z.string().uuid().nullable();
 
+// This is the exact public projection returned by read_tsrg_feed_snapshot_page_v1.
+// Strict objects prevent a future RPC projection change from leaking internal fields.
 const SnapshotPageSchema = z.object({
   snapshotId: z.string().uuid(),
   expiresAt: z.string().datetime({ offset: true }),
@@ -48,10 +51,39 @@ const SnapshotPageSchema = z.object({
     bucket: z.enum(["top", "rising", "fairness", "discovery"]),
     id: z.string().min(1).max(120),
     userId: z.string().uuid(),
-  }).passthrough()),
+    topicId: z.string().min(1),
+    content: z.string(),
+    tags: z.array(z.string()).nullable(),
+    postType: z.string(),
+    event: z.unknown(),
+    mediaUrls: z.array(z.string()).nullable(),
+    brainId: z.string().min(1).nullable(),
+    repostCount: z.number().int().nonnegative(),
+    createdAt: z.string().datetime({ offset: true }),
+    commentCount: z.number().int().nonnegative(),
+    topicName: z.string().nullable(),
+    authorDisplayName: z.string().nullable(),
+    authorAvatarUrl: z.string().nullable(),
+  }).strict()).max(MAX_CANDIDATES),
   nextPosition: z.number().int().min(-1).max(MAX_CANDIDATES - 1),
   hasMore: z.boolean(),
-}).passthrough();
+}).strict().superRefine((page, context) => {
+  if (page.items.some((item, index) =>
+    (index > 0 && page.items[index - 1].position >= item.position) ||
+    item.position > page.nextPosition
+  )) {
+    context.addIssue({
+      code: "custom",
+      message: "Snapshot items must be strictly ordered before the scan cursor",
+    });
+  }
+  if (page.hasMore && (page.nextPosition < 0 || page.nextPosition >= MAX_CANDIDATES - 1)) {
+    context.addIssue({
+      code: "custom",
+      message: "Snapshot continuation cursor is outside the candidate window",
+    });
+  }
+});
 
 interface RequestAuth {
   uid: string;

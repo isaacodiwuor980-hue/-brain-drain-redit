@@ -28,6 +28,39 @@ import { SupabaseError } from "./supabase";
  * The `throw error` fallback lets the centralized error handler in app.ts
  * turn truly unexpected errors into 500s with Sentry capture.
  */
+export interface ParsedSupabaseError {
+  code: string;
+  message: string;
+}
+
+/**
+ * Safely extract PostgreSQL/PostgREST `code` and `message` fields from a
+ * SupabaseError body (string JSON or pre-parsed plain object). Never throws and
+ * never leaks raw upstream bodies.
+ */
+export function parseSupabaseErrorBody(error: unknown): ParsedSupabaseError {
+  if (!(error instanceof SupabaseError)) return { code: "", message: "" };
+  const raw = error.body;
+  let parsed: unknown = null;
+  if (typeof raw === "string") {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return { code: "", message: "" };
+    }
+  } else if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    parsed = raw;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { code: "", message: "" };
+  }
+  const record = parsed as Record<string, unknown>;
+  return {
+    code: typeof record.code === "string" ? record.code : "",
+    message: typeof record.message === "string" ? record.message : "",
+  };
+}
+
 export function handleSupabaseError(
   res: Response,
   error: unknown,

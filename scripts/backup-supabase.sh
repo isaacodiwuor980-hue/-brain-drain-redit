@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Encrypted PostgreSQL-only logical backup.
-# This does NOT back up Firebase Auth/Firestore, Supabase Storage objects,
-# Edge Functions, project settings, secrets, or prove that a restore works.
+# This does NOT back up Supabase Storage object bytes, Edge Functions, project
+# settings, secrets or prove that a restore works. Database/Auth schema objects
+# are included only when visible to pg_dump; inspect the archive and verify them
+# in an isolated restore. Project-level Auth settings require a separate export.
 # Restore must be rehearsed separately in an isolated destination.
 set -euo pipefail
 umask 077
@@ -101,4 +103,4 @@ chmod 600 "$BACKUP_FILE"
 
 SIZE="$(du -h "$BACKUP_FILE" | cut -f1)"
 echo "Encrypted PostgreSQL backup created: $BACKUP_FILE ($SIZE)"
-echo "No old backups were pruned. This archive does not include Storage objects, Firebase data, or project configuration."
+echo "No old backups were pruned. This archive does not include Storage object bytes, Edge Functions, project settings or secrets."

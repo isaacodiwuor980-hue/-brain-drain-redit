@@ -24,19 +24,19 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await new Promise<void>((resolve, reject) => {
-    server.close((error) => error ? reject(error) : resolve());
+    server.close((error) => (error ? reject(error) : resolve()));
   });
 });
 
-async function get(path: string) {
-  const response = await fetch(baseUrl + "/api" + path);
+async function request(path: string, init?: RequestInit) {
+  const response = await fetch(baseUrl + "/api" + path, init);
   const body: unknown = await response.json().catch(() => null);
   return { response, body };
 }
 
 describe("central API release-gate wiring", () => {
   it("mounts weighted post voting but stops at the source-owned release gate", async () => {
-    const { response, body } = await get("/posts/post-1/vote-state-v2");
+    const { response, body } = await request("/posts/post-1/vote-state-v2");
 
     expect(response.status).toBe(404);
     expect(response.headers.get("cache-control")).toBe("no-store");
@@ -47,7 +47,7 @@ describe("central API release-gate wiring", () => {
   });
 
   it("keeps binary comment voting behind its independent source-owned interlock", async () => {
-    const { response, body } = await get("/comments/comment-1/vote");
+    const { response, body } = await request("/comments/comment-1/vote");
 
     expect(response.status).toBe(404);
     expect(response.headers.get("cache-control")).toBe("no-store");
@@ -57,21 +57,121 @@ describe("central API release-gate wiring", () => {
     });
   });
 
-  it("keeps shared comments, Stories, and Circles closed before database access", async () => {
-    const cases = [
+  it("keeps all pre-auth source-gated shared surfaces closed on the central router", async () => {
+    const cases: Array<{ path: string; init?: RequestInit; error: string }> = [
+      {
+        path: "/posts",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ content: "test" }),
+        },
+        error: "Shared posts are disabled",
+      },
       { path: "/posts/post-1/comments", error: "Shared comments are disabled" },
       { path: "/stories", error: "Shared Stories are disabled" },
       { path: "/communities", error: "Shared Circles are disabled" },
+      { path: "/conversations", error: "Shared messaging is disabled" },
+      { path: "/v1/habits", error: "Shared habits are disabled" },
+      { path: "/discover/following", error: "Following is disabled" },
+      {
+        path: "/discover/follow",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ userId: "00000000-0000-4000-8000-000000000002", following: true }),
+        },
+        error: "Following is disabled",
+      },
+      { path: "/discover/by-topics", error: "Topic discovery is disabled" },
+      {
+        path: "/topics/follow",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ topicId: "general" }),
+        },
+        error: "Topic following is disabled",
+      },
     ];
 
     for (const testCase of cases) {
-      const { response, body } = await get(testCase.path);
+      const { response, body } = await request(testCase.path, testCase.init);
       expect(response.status, testCase.path).toBe(404);
-      expect(response.headers.get("cache-control"), testCase.path).toBe("no-store");
+      expect(response.headers.get("cache-control"), testCase.path).toContain("no-store");
       expect(body, testCase.path).toMatchObject({
         error: testCase.error,
         code: "FEATURE_DISABLED",
       });
+    }
+
+    const forYouFeed = await request("/feed");
+    expect(forYouFeed.response.status).toBe(200);
+    expect(forYouFeed.body).toMatchObject({ posts: [], hasMore: false, source: "degraded" });
+
+    const followingFeed = await request("/feed?mode=following");
+    expect(followingFeed.response.status).toBe(503);
+    expect(followingFeed.body).toMatchObject({ code: "FOLLOW_BACKEND_UNAVAILABLE" });
+  });
+
+  it("keeps legacy kill-switches and untrusted telemetry sinks closed on the central router", async () => {
+    const unavailable503 = [
+      { path: "/feed/following-v2", method: "GET" },
+      { path: "/brains", method: "POST" },
+    ];
+    for (const entry of unavailable503) {
+      const { response } = await request(entry.path, { method: entry.method });
+      expect(response.status, `${entry.method} ${entry.path}`).toBe(503);
+      expect(response.headers.get("cache-control"), `${entry.method} ${entry.path}`).toContain("no-store");
+    }
+
+    const events = await request("/events", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ events: [] }),
+    });
+    expect(events.response.status).toBe(403);
+
+    const clientErrors = await request("/client-errors", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ message: "test" }),
+    });
+    expect(clientErrors.response.status).toBe(403);
+
+    const tsrgStatus = await request("/tsrg/status");
+    expect(tsrgStatus.response.status).toBe(200);
+    expect(tsrgStatus.body).toMatchObject({ experimental_feed_available: false });
+
+    const recommendations = await request("/recommendations/brains");
+    expect(recommendations.response.status).toBe(200);
+    expect(recommendations.body).toMatchObject({
+      source: { currentMode: "disabled" },
+      recommendations: [],
+    });
+  });
+
+  it("fails closed with 401 before database access on auth-first gated endpoints", async () => {
+    const authFirstPaths = [
+      { path: "/feed/snapshots/candidates-v1", method: "POST" },
+      { path: "/posts/post-1/react", method: "POST" },
+      { path: "/moderation/posts/post-1/decision", method: "POST" },
+      { path: "/feed-privacy", method: "PUT" },
+      { path: "/mentors", method: "POST" },
+      { path: "/brains/brain-1/sync-state", method: "GET" },
+      { path: "/brains/brain-1/snapshot", method: "PUT" },
+      { path: "/brains/shared", method: "GET" },
+      { path: "/brains/brain-1/access-grants", method: "POST" },
+      { path: "/topics", method: "POST" },
+    ];
+
+    for (const entry of authFirstPaths) {
+      const { response } = await request(entry.path, {
+        method: entry.method,
+        headers: { "content-type": "application/json" },
+        body: entry.method === "GET" ? undefined : "{}",
+      });
+      expect(response.status, `${entry.method} ${entry.path}`).toBe(401);
     }
   });
 });

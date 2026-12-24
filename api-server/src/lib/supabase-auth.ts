@@ -49,12 +49,31 @@ function decodeClaims(token: string): Record<string, unknown> {
   }
 }
 
+/**
+ * Local JWT-shape validation. Anything that cannot be a JWT is invalid
+ * credentials — regardless of whether Supabase Auth is configured. Without
+ * this check, dot-count garbage like "not.a.jwt" slipped past the token gate
+ * and surfaced the server's configuration error (HTTP 500) for user input.
+ */
+function looksLikeJwt(token: string): boolean {
+  const parts = token.split(".");
+  if (parts.length !== 3 || parts.some((part) => !part)) return false;
+  try {
+    const header: unknown = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
+    const payload: unknown = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+    return Boolean(header) && typeof header === "object" && !Array.isArray(header) &&
+      Boolean(payload) && typeof payload === "object" && !Array.isArray(payload);
+  } catch {
+    return false;
+  }
+}
+
 function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
 export async function verifySupabaseToken(token: string): Promise<VerifiedAuth> {
-  if (!token || token.length > 16_384 || token.split(".").length !== 3) {
+  if (!token || token.length > 16_384 || !looksLikeJwt(token)) {
     throw new SupabaseAuthInvalidTokenError("Invalid access token");
   }
   const { url, publishableKey } = config.supabase;

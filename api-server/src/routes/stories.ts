@@ -2,8 +2,10 @@ import express, { Router, type IRouter, type Request, type Response } from "expr
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { config } from "../lib/config";
+import { filterBlockedAuthorRows } from "../lib/content-authorization";
 import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { supabase, SupabaseError } from "../lib/supabase";
+import { parseSupabaseErrorBody } from "../lib/http-errors";
 import { requireAuth, optionalAuth } from "../middleware/auth";
 import { requireMappedIdentity, lookupMappedIdentity } from "../middleware/identity-map";
 
@@ -75,22 +77,15 @@ const CreateStorySchema = z.object({
 });
 
 type StoryAttachment = z.infer<typeof StoryAttachmentSchema>;
+const SafeId = z.string().min(1).max(120).regex(/^[A-Za-z0-9_-]+$/);
 
 function sendUnavailable(res: Response, status = 503) {
   res.status(status).json({ error: "Stories service unavailable", code: "STORIES_SERVICE_UNAVAILABLE" });
 }
 
 function postgresErrorCode(error: unknown): string | null {
-  if (!(error instanceof SupabaseError) || typeof error.body !== "string") return null;
-  try {
-    const body: unknown = JSON.parse(error.body);
-    return body && typeof body === "object" && !Array.isArray(body) &&
-      typeof (body as Record<string, unknown>).code === "string"
-      ? (body as Record<string, string>).code
-      : null;
-  } catch {
-    return null;
-  }
+  const { code } = parseSupabaseErrorBody(error);
+  return code === "" ? null : code;
 }
 
 async function requireSharedStories(_req: Request, res: Response, next: () => void) {
@@ -546,8 +541,14 @@ router.get(
         limit: MAX_STORIES,
       });
 
-      const viewerId = await mappedViewer(req).catch(() => null);
-      const ids = rows.map((row) => row.id);
+      const viewerId = req.auth?.uid ? await mappedViewer(req) : null;
+      if (req.auth?.uid && !viewerId) {
+        sendUnavailable(res);
+        return;
+      }
+
+      const visibleRows = await filterBlockedAuthorRows(viewerId, rows);
+      const ids = visibleRows.map((row) => row.id);
       let viewed = new Set<string>();
       if (viewerId && ids.length) {
         const viewRows = await supabase.get<{ story_id: string }>("story_views", {
@@ -562,7 +563,7 @@ router.get(
       // current public state before returning any Brain reference. If this
       // optional lookup is unavailable, fail closed by omitting all Brain IDs
       // while keeping the public Story content readable.
-      const brainIds = [...new Set(rows
+      const brainIds = [...new Set(visibleRows
         .map((row) => row.brain_id)
         .filter((id): id is string => typeof id === "string" && /^[A-Za-z0-9_-]{1,120}$/.test(id)))];
       let publicBrainIds = new Set<string>();
@@ -583,7 +584,7 @@ router.get(
       }
 
       const mediaPaths: string[] = [];
-      for (const row of rows) {
+      for (const row of visibleRows) {
         for (const attachment of row.attachments ?? []) {
           if (["image", "video", "file"].includes(attachment.kind)) {
             if (!safeObjectPath(row.user_id, attachment.url)) throw new Error("Invalid stored Story media path");
@@ -592,7 +593,7 @@ router.get(
         }
       }
       const signed = await signMediaPaths(mediaPaths);
-      const stories = rows.map((row) => ({
+      const stories = visibleRows.map((row) => ({
         id: row.id,
         userId: row.user_id,
         authorName: row.author_name,
@@ -808,7 +809,7 @@ router.delete(
   requireAuth,
   requireMappedIdentity,
   async (req, res) => {
-    const id = z.string().min(1).max(120).regex(/^[A-Za-z0-9_-]+$/).safeParse(req.params.id);
+    const id = SafeId.safeParse(req.params.id);
     if (!id.success) {
       res.status(400).json({ error: "Invalid Story ID", code: "INVALID_STORY_ID" });
       return;
@@ -842,5 +843,4 @@ router.delete(
   },
 );
 
-const SafeId = z.string().min(1).max(120).regex(/^[A-Za-z0-9_-]+$/);
 export default router;
