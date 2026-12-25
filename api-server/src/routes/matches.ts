@@ -430,13 +430,21 @@ router.post(
       return;
     }
     try {
-      const updated = await supabase.updateMatchingIds<Record<string, unknown>>(
-        "profiles",
-        { id: req.mappedUserId! },
-        { h3_res8: cells.res8, h3_res6: cells.res6 },
-      );
-      if (updated.length === 0) {
+      const outcome = await supabase.rpc<string>("set_mutual_match_h3_cells_v1", {
+        p_uid: req.mappedUserId!,
+        p_h3_res8: cells.res8,
+        p_h3_res6: cells.res6,
+      });
+      if (outcome === "profile_missing") {
         res.status(409).json({ error: "Create your profile first", code: "PROFILE_REQUIRED" });
+        return;
+      }
+      if (outcome === "consent_required") {
+        res.status(403).json({ error: "Mutual-match consent changed before location was saved", code: "MATCHING_CONSENT_REQUIRED" });
+        return;
+      }
+      if (outcome !== "updated") {
+        res.status(502).json({ error: "Location could not be saved" });
         return;
       }
       res.json({ source: "supabase", cells: { res8: cells.res8, res6: cells.res6 } });
