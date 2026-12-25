@@ -26,6 +26,7 @@ import {
   UsersRound,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { env } from "@/lib/env";
 import { useCommunities } from "@/hooks/use-communities";
 import type {
   SharedCircleAdminRoster,
@@ -36,6 +37,7 @@ import type {
   SharedCircleModerationEvent,
   CircleModerationReason,
   CircleBanDurationDays,
+  SharedCircleInvitation,
 } from "@/lib/api/communities";
 import { CircleMemberList } from "./CircleMemberList";
 import {
@@ -100,6 +102,9 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
     fetchMembers,
     fetchBans,
     fetchModerationAudit,
+    fetchInvitations,
+    createInvitation,
+    revokeInvitation,
     fetchAdmins,
     bootstrapOwner,
     assignAdmin,
@@ -115,6 +120,13 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
   const [bannedMembers, setBannedMembers] = useState<SharedCircleBan[]>([]);
   const [moderationEvents, setModerationEvents] = useState<SharedCircleModerationEvent[]>([]);
   const [moderationDirectoryError, setModerationDirectoryError] = useState<string | null>(null);
+  const [circleInvitations, setCircleInvitations] = useState<SharedCircleInvitation[]>([]);
+  const [invitationDirectoryError, setInvitationDirectoryError] = useState<string | null>(null);
+  const [invitationTargetUsername, setInvitationTargetUsername] = useState("");
+  const [invitationMaxUses, setInvitationMaxUses] = useState("1");
+  const [invitationExpiresInDays, setInvitationExpiresInDays] = useState("7");
+  const [createdInvitationUrl, setCreatedInvitationUrl] = useState<string | null>(null);
+  const [isLoadingInvitations, setIsLoadingInvitations] = useState(false);
   const [moderationReason, setModerationReason] = useState<CircleModerationReason>("other");
   const [banDurationDays, setBanDurationDays] = useState<CircleBanDurationDays>(7);
   const [adminUsernameDraft, setAdminUsernameDraft] = useState("");
@@ -150,7 +162,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
   const [descriptionDraft, setDescriptionDraft] = useState(community?.description ?? "");
   const [tagDraft, setTagDraft] = useState<string[]>(community?.tags ?? []);
   const [privacyDraft, setPrivacyDraft] = useState<EditableCirclePrivacy>(
-    community?.privacy === "restricted" ? "restricted" : "public",
+    community?.privacy === "private" ? "private" : community?.privacy === "restricted" ? "restricted" : "public",
   );
   const [tagError, setTagError] = useState<string | null>(null);
 
@@ -162,7 +174,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
   const savedDescription = community?.description ?? "";
   const savedTagsKey = (community?.tags ?? []).join(",");
   const savedPrivacy: EditableCirclePrivacy =
-    community?.privacy === "restricted" ? "restricted" : "public";
+    community?.privacy === "private" ? "private" : community?.privacy === "restricted" ? "restricted" : "public";
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- synchronize edit drafts when the selected persisted Circle changes; typing does not mutate the source record.
     setMissionDraft(savedMission);
@@ -181,6 +193,27 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
     savedTagsKey,
     savedPrivacy,
   ]);
+
+  useEffect(() => {
+    if (!open || !isShared || !env.features.sharedCircleInvitations || !canApproveMembers || activeTab !== "settings") return;
+    let active = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- loading state reflects the active invitation-list request.
+    setIsLoadingInvitations(true);
+    void fetchInvitations(communityId)
+      .then((items) => {
+        if (!active) return;
+        setCircleInvitations(items);
+        setInvitationDirectoryError(null);
+      })
+      .catch((error) => {
+        if (!active) return;
+        setInvitationDirectoryError(error instanceof Error ? error.message : "Invitation list unavailable.");
+      })
+      .finally(() => {
+        if (active) setIsLoadingInvitations(false);
+      });
+    return () => { active = false; };
+  }, [open, isShared, canApproveMembers, activeTab, communityId, fetchInvitations]);
 
   useEffect(() => {
     if (!open || !isShared) return;
@@ -814,8 +847,9 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                         ))}
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        Invite-only is not offered: it needs a verified invitation workflow, so the
-                        server refuses it too.
+                        {isShared && env.features.sharedCircleInvitations
+                          ? "Invite-only access is enforced by single-use or bounded-use invitation links."
+                          : "Invite-only is not offered until the secure invitation release gate is enabled."}
                         {isShared
                           ? " Saving writes to the shared Circle through the gated Circle settings endpoint."
                           : " Saving keeps this on this device only."}
@@ -838,6 +872,98 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                       >
                         Save privacy
                       </Button>
+                      {isShared && (
+                        <section className="mt-6 space-y-3 rounded-2xl border p-4" aria-label="Circle invitations">
+                          <div className="space-y-1">
+                            <h4 className="text-sm font-semibold">Invitation links</h4>
+                            <p className="text-xs text-muted-foreground">
+                              {env.features.sharedCircleInvitations
+                                ? "Create bounded-use links, optionally target one username, and revoke links at any time."
+                                : "Invitation management is implemented but remains unavailable until its server, database, and security release gates are approved."}
+                            </p>
+                          </div>
+                          {env.features.sharedCircleInvitations && canApproveMembers && (
+                            <>
+                              <div className="grid gap-2 sm:grid-cols-3">
+                                <div className="space-y-1">
+                                  <Label htmlFor="circle-invite-target">Username (optional)</Label>
+                                  <Input id="circle-invite-target" value={invitationTargetUsername} onChange={(event) => setInvitationTargetUsername(event.target.value)} placeholder="Any account" />
+                                </div>
+                                <div className="space-y-1">
+                                  <Label htmlFor="circle-invite-uses">Maximum uses</Label>
+                                  <Input id="circle-invite-uses" type="number" min="1" max="50" value={invitationTargetUsername.trim() ? "1" : invitationMaxUses} disabled={Boolean(invitationTargetUsername.trim())} onChange={(event) => setInvitationMaxUses(event.target.value)} />
+                                </div>
+                                <div className="space-y-1">
+                                  <Label htmlFor="circle-invite-expiry">Expires in days</Label>
+                                  <Input id="circle-invite-expiry" type="number" min="1" max="90" value={invitationExpiresInDays} onChange={(event) => setInvitationExpiresInDays(event.target.value)} />
+                                </div>
+                              </div>
+                              <Button
+                                size="sm"
+                                disabled={!/^\d+$/.test(invitationMaxUses) || Number(invitationMaxUses) < 1 || Number(invitationMaxUses) > 50 || !/^\d+$/.test(invitationExpiresInDays) || Number(invitationExpiresInDays) < 1 || Number(invitationExpiresInDays) > 90}
+                                onClick={() => {
+                                  setCreatedInvitationUrl(null);
+                                  void createInvitation({
+                                    communityId,
+                                    targetUsername: invitationTargetUsername.trim() || null,
+                                    maxUses: invitationTargetUsername.trim() ? 1 : Number(invitationMaxUses),
+                                    expiresInDays: Number(invitationExpiresInDays),
+                                    requestId: crypto.randomUUID(),
+                                  }).then((created) => {
+                                    const url = new URL(`/circles/${encodeURIComponent(communityId)}`, window.location.origin);
+                                    // URL fragments never reach the HTTP server or Referer header.
+                                    url.hash = new URLSearchParams({ invite: created.token }).toString();
+                                    setCreatedInvitationUrl(url.toString());
+                                    toast({ title: "Invitation created", description: "Copy and share this link. It is shown only once." });
+                                    return fetchInvitations(communityId).then(setCircleInvitations);
+                                  }).catch((error) => {
+                                    toast({ title: "Invitation not created", description: error instanceof Error ? error.message : "Try again.", variant: "destructive" });
+                                  });
+                                }}
+                              >
+                                Create invitation link
+                              </Button>
+                              {createdInvitationUrl && (
+                                <div className="space-y-2 rounded-xl border bg-muted/30 p-3">
+                                  <Label htmlFor="created-circle-invitation">New invitation link — copy it now</Label>
+                                  <Input id="created-circle-invitation" readOnly value={createdInvitationUrl} />
+                                  <Button size="sm" variant="outline" onClick={() => {
+                                    void navigator.clipboard.writeText(createdInvitationUrl).then(
+                                      () => toast({ title: "Invitation link copied" }),
+                                      () => toast({ title: "Copy failed", description: "Select and copy the link manually.", variant: "destructive" }),
+                                    );
+                                  }}>Copy link</Button>
+                                </div>
+                              )}
+                              {invitationDirectoryError && <p className="text-xs text-destructive">{invitationDirectoryError}</p>}
+                              {isLoadingInvitations ? (
+                                <p className="text-xs text-muted-foreground">Loading invitations…</p>
+                              ) : circleInvitations.length === 0 ? (
+                                <p className="text-xs text-muted-foreground">No invitation links have been created.</p>
+                              ) : (
+                                <ul className="space-y-2">
+                                  {circleInvitations.map((invitation) => (
+                                    <li key={invitation.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-xs">
+                                      <span>
+                                        <strong>{invitation.targetUsername ? `@ ${invitation.targetUsername}` : "Anyone with the link"}</strong>
+                                        {" · "}{invitation.useCount}/{invitation.maxUses} uses · {invitation.status}
+                                        <span className="block text-muted-foreground">Expires {new Date(invitation.expiresAt).toLocaleString()}</span>
+                                      </span>
+                                      {invitation.status === "active" && (
+                                        <Button size="sm" variant="outline" onClick={() => {
+                                          void revokeInvitation({ communityId, invitationId: invitation.id, requestId: crypto.randomUUID() })
+                                            .then(() => fetchInvitations(communityId).then(setCircleInvitations))
+                                            .catch((error) => toast({ title: "Revocation failed", description: error instanceof Error ? error.message : "Try again.", variant: "destructive" }));
+                                        }}>Revoke</Button>
+                                      )}
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </>
+                          )}
+                        </section>
+                      )}
                     </section>
 
                     <section className="space-y-2 border-t pt-5">
