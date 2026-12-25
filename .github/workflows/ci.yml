@@ -3,8 +3,8 @@
 # Every branch and pull request is checked. The repository's default branch
 # is discovered from the GitHub event payload; do not hard-code "main".
 #
-# CI verifies source, tests and the Netlify Function bundle but never deploys.
-# Site settings, runtime secrets and production publication remain owner-controlled.
+# Cloudflare Workers + Static Assets is the single intended hosting target.
+# Cloudflare account secrets, DNS and release promotion remain owner-controlled.
 
 name: CI
 
@@ -55,7 +55,7 @@ jobs:
         if: always() && steps.install.outcome == 'success'
         env:
           # Fixture Supabase values exercise the browser build only.
-          # Empty API base is the intended same-origin Function setup.
+          # Empty API base is the intended same-origin Cloudflare Worker setup.
           VITE_API_BASE_URL: ""
           VITE_SUPABASE_URL: https://supabase.example.invalid
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
@@ -64,22 +64,6 @@ jobs:
       - name: Bundle budget
         if: steps.build.outcome == 'success'
         run: node scripts/bundle-budget.mjs
-      - name: Prepare Netlify-safe static publish artifact
-        if: steps.build.outcome == 'success'
-        env:
-          # Fixture Supabase browser values only; /api is same-origin.
-          # Never deploy this CI artifact.
-          VITE_API_BASE_URL: ""
-          VITE_SUPABASE_URL: https://supabase.example.invalid
-          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
-          VITE_LOCAL_ONLY: "false"
-        run: node scripts/prepare-netlify-site.mjs
-      - name: Bundle Netlify API Function
-        id: netlify_function
-        if: steps.build.outcome == 'success'
-        run: |
-          npx esbuild netlify/functions/api.mts --bundle --platform=node --target=node22 --format=esm --external:express --outfile=/tmp/mindspool-netlify-api.mjs
-          node --check /tmp/mindspool-netlify-api.mjs
       - name: Bundle and validate Cloudflare Worker (dry-run only)
         if: steps.build.outcome == 'success'
         env:
@@ -200,15 +184,8 @@ jobs:
             fi
           done
           echo "Cloudflare Worker local runtime smoke test passed. No deployment occurred."
-      - name: Upload Netlify publish artifact
-        if: steps.netlify_function.outcome == 'success'
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
-        with:
-          name: netlify-site
-          path: dist-netlify/
-          retention-days: 7
       - name: Upload build artifact
-        if: steps.netlify_function.outcome == 'success'
+        if: steps.build.outcome == 'success'
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: dist
