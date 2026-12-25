@@ -820,7 +820,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                     <section className="space-y-3 border-t pt-5">
                       <h4 className="text-sm font-semibold">Who can join</h4>
                       <div className="space-y-2">
-                        {editableCirclePrivacies().map((option) => (
+                        {editableCirclePrivacies(env.features.sharedCircleInvitations).map((option) => (
                           <label
                             key={option.value}
                             className={`flex cursor-pointer items-start gap-3 rounded-[16px] border p-3 text-sm ${
