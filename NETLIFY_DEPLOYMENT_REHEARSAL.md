@@ -1,3 +1,5 @@
+> **SUPERSEDED — NOT AN ACTIVE DEPLOYMENT GUIDE.** Cloudflare Workers + Workers Static Assets is the selected target. Do not follow these Netlify instructions or configure/deploy Netlify. Use [docs/CLOUDFLARE_RUNTIME.md](docs/CLOUDFLARE_RUNTIME.md) instead.
+
 # Netlify deployment rehearsal — same-site Function integration
 
 **Status checked 17 December 2026 after merge.** Netlify remains the selected beta host. PR #106 is merged to main as 44a3d49a2e5b1fa5ec949039b435c7940fb48a0d. The exact-head PR CI run 50013423858 passed all six jobs. The separate post-merge main push CI run 50015030464 also passed all six jobs. A second push run 50015200488 was cancelled and is not counted as a pass. No production publishing is authorized by this code merge.
