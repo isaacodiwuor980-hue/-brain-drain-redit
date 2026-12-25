@@ -9,7 +9,7 @@ import { recordStylometry } from "../lib/stylometry";
 const router: IRouter = Router();
 
 const PROFILE_SELECT =
-  "id,username,display_name,bio,avatar_url,cover_url,category,pinned_details,personal_details,family,tags,offers_tags,needs_tags,accessibility_tags,follower_count,following_count,is_discoverable";
+  "id,username,display_name,bio,avatar_url,cover_url,category,pinned_details,personal_details,family,tags,offers_tags,needs_tags,accessibility_tags,follower_count,following_count,is_discoverable,mutual_match_opt_in";
 
 interface ProfileRow {
   id: string;
@@ -29,6 +29,7 @@ interface ProfileRow {
   follower_count: number;
   following_count: number;
   is_discoverable: boolean;
+  mutual_match_opt_in: boolean;
 }
 type UserProfileJson = Record<string, unknown>;
 
@@ -54,6 +55,7 @@ export const ProfilePatchSchema = z.object({
   displayName: z.string().trim().min(1).max(80).optional(),
   bio: z.string().max(1000).optional(),
   isDiscoverable: z.boolean().optional(),
+  mutualMatchOptIn: z.boolean().optional(),
   avatarUrl: z.string().url().max(2000).refine(value => value.startsWith("https://"), "Avatar URL must use HTTPS").nullable().optional(),
   coverUrl: z.string().url().max(2000).refine(value => value.startsWith("https://"), "Cover URL must use HTTPS").nullable().optional(),
   category: z.enum(categories).nullable().optional(),
@@ -134,6 +136,7 @@ function serializeProfile(row: ProfileRow) {
     displayName: row.display_name,
     bio: row.bio,
     isDiscoverable: row.is_discoverable === true,
+    mutualMatchOptIn: row.mutual_match_opt_in === true,
     avatarUrl: row.avatar_url || undefined,
     coverUrl: row.cover_url || undefined,
     category: row.category || undefined,
@@ -178,6 +181,7 @@ async function getOrCreateProfile(req: Request): Promise<ProfileRow> {
     follower_count: 0,
     following_count: 0,
     is_discoverable: true,
+    mutual_match_opt_in: false,
   };
 
   try {
@@ -259,6 +263,16 @@ router.patch("/me/profile", (_req, res, next) => {
     // Initialize the row first so a first profile edit is not silently lost.
     const before = await getOrCreateProfile(req);
     await supabase.update("profiles", { id: req.mappedUserId! }, changes);
+    if (input.mutualMatchOptIn !== undefined) {
+      const consentUpdated = await supabase.rpc<unknown>("set_mutual_match_opt_in_v1", {
+        p_uid: req.mappedUserId!,
+        p_enabled: input.mutualMatchOptIn,
+      });
+      if (consentUpdated !== true) {
+        res.status(409).json({ error: "Mutual-match consent could not be confirmed", code: "CONSENT_UPDATE_FAILED" });
+        return;
+      }
+    }
     const saved = await supabase.getOne<ProfileRow>("profiles", {
       select: PROFILE_SELECT,
       filters: { id: "eq." + req.mappedUserId! },
