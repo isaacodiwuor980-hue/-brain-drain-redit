@@ -114,25 +114,25 @@ function EventCard({
       {isEditing ? (
         <form className="mt-4 space-y-3 border-t pt-4" aria-label="Edit Circle event" onSubmit={submitEdit}>
           <div className="space-y-1.5">
-            <Label htmlFor={\`circle-event-edit-title-\${event.id}\`}>Event title</Label>
-            <Input id={\`circle-event-edit-title-\${event.id}\`} value={editTitle} onChange={(input) => setEditTitle(input.target.value)} maxLength={120} required />
+            <Label htmlFor={`circle-event-edit-title-${event.id}`}>Event title</Label>
+            <Input id={`circle-event-edit-title-${event.id}`} value={editTitle} onChange={(input) => setEditTitle(input.target.value)} maxLength={120} required />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor={\`circle-event-edit-description-\${event.id}\`}>Description</Label>
-            <Textarea id={\`circle-event-edit-description-\${event.id}\`} value={editDescription} onChange={(input) => setEditDescription(input.target.value)} maxLength={3000} rows={3} />
+            <Label htmlFor={`circle-event-edit-description-${event.id}`}>Description</Label>
+            <Textarea id={`circle-event-edit-description-${event.id}`} value={editDescription} onChange={(input) => setEditDescription(input.target.value)} maxLength={3000} rows={3} />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor={\`circle-event-edit-location-\${event.id}\`}>Location or meeting link</Label>
-            <Input id={\`circle-event-edit-location-\${event.id}\`} value={editLocation} onChange={(input) => setEditLocation(input.target.value)} maxLength={200} />
+            <Label htmlFor={`circle-event-edit-location-${event.id}`}>Location or meeting link</Label>
+            <Input id={`circle-event-edit-location-${event.id}`} value={editLocation} onChange={(input) => setEditLocation(input.target.value)} maxLength={200} />
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor={\`circle-event-edit-start-\${event.id}\`}>Starts</Label>
-              <Input id={\`circle-event-edit-start-\${event.id}\`} type="datetime-local" value={editStartsAt} onChange={(input) => setEditStartsAt(input.target.value)} required />
+              <Label htmlFor={`circle-event-edit-start-${event.id}`}>Starts</Label>
+              <Input id={`circle-event-edit-start-${event.id}`} type="datetime-local" value={editStartsAt} onChange={(input) => setEditStartsAt(input.target.value)} required />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor={\`circle-event-edit-end-\${event.id}\`}>Ends</Label>
-              <Input id={\`circle-event-edit-end-\${event.id}\`} type="datetime-local" value={editEndsAt} onChange={(input) => setEditEndsAt(input.target.value)} required />
+              <Label htmlFor={`circle-event-edit-end-${event.id}`}>Ends</Label>
+              <Input id={`circle-event-edit-end-${event.id}`} type="datetime-local" value={editEndsAt} onChange={(input) => setEditEndsAt(input.target.value)} required />
             </div>
           </div>
           {editError && <p role="alert" className="text-sm text-destructive">{editError}</p>}
