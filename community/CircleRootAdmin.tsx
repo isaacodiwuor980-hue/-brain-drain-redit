@@ -127,6 +127,10 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
   const [invitationExpiresInDays, setInvitationExpiresInDays] = useState("7");
   const [createdInvitationUrl, setCreatedInvitationUrl] = useState<string | null>(null);
   const [isLoadingInvitations, setIsLoadingInvitations] = useState(false);
+  const [invitationRequestId, setInvitationRequestId] = useState<string | null>(null);
+  const [isCreatingInvitation, setIsCreatingInvitation] = useState(false);
+  const [revokeRequestIds, setRevokeRequestIds] = useState<Record<string, string>>({});
+  const [revokingInvitationId, setRevokingInvitationId] = useState<string | null>(null);
   const [moderationReason, setModerationReason] = useState<CircleModerationReason>("other");
   const [banDurationDays, setBanDurationDays] = useState<CircleBanDurationDays>(7);
   const [adminUsernameDraft, setAdminUsernameDraft] = useState("");
@@ -184,6 +188,17 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
     setTagDraft(tagsFromKey(savedTagsKey));
     setTagError(null);
     setPrivacyDraft(savedPrivacy);
+    setCircleInvitations([]);
+    setInvitationDirectoryError(null);
+    setInvitationTargetUsername("");
+    setInvitationMaxUses("1");
+    setInvitationExpiresInDays("7");
+    setCreatedInvitationUrl(null);
+    setInvitationRequestId(null);
+    setIsCreatingInvitation(false);
+    setRevokeRequestIds({});
+    setRevokingInvitationId(null);
+    setIsLoadingInvitations(false);
   }, [
     communityId,
     savedMission,
@@ -887,41 +902,50 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                               <div className="grid gap-2 sm:grid-cols-3">
                                 <div className="space-y-1">
                                   <Label htmlFor="circle-invite-target">Username (optional)</Label>
-                                  <Input id="circle-invite-target" value={invitationTargetUsername} onChange={(event) => setInvitationTargetUsername(event.target.value)} placeholder="Any account" />
+                                  <Input id="circle-invite-target" value={invitationTargetUsername} disabled={isCreatingInvitation} onChange={(event) => { setInvitationTargetUsername(event.target.value); setInvitationRequestId(null); }} placeholder="Any account" />
                                 </div>
                                 <div className="space-y-1">
                                   <Label htmlFor="circle-invite-uses">Maximum uses</Label>
-                                  <Input id="circle-invite-uses" type="number" min="1" max="50" value={invitationTargetUsername.trim() ? "1" : invitationMaxUses} disabled={Boolean(invitationTargetUsername.trim())} onChange={(event) => setInvitationMaxUses(event.target.value)} />
+                                  <Input id="circle-invite-uses" type="number" min="1" max="50" value={invitationTargetUsername.trim() ? "1" : invitationMaxUses} disabled={Boolean(invitationTargetUsername.trim()) || isCreatingInvitation} onChange={(event) => { setInvitationMaxUses(event.target.value); setInvitationRequestId(null); }} />
                                 </div>
                                 <div className="space-y-1">
                                   <Label htmlFor="circle-invite-expiry">Expires in days</Label>
-                                  <Input id="circle-invite-expiry" type="number" min="1" max="90" value={invitationExpiresInDays} onChange={(event) => setInvitationExpiresInDays(event.target.value)} />
+                                  <Input id="circle-invite-expiry" type="number" min="1" max="90" value={invitationExpiresInDays} disabled={isCreatingInvitation} onChange={(event) => { setInvitationExpiresInDays(event.target.value); setInvitationRequestId(null); }} />
                                 </div>
                               </div>
                               <Button
                                 size="sm"
-                                disabled={!/^\d+$/.test(invitationMaxUses) || Number(invitationMaxUses) < 1 || Number(invitationMaxUses) > 50 || !/^\d+$/.test(invitationExpiresInDays) || Number(invitationExpiresInDays) < 1 || Number(invitationExpiresInDays) > 90}
+                                disabled={isCreatingInvitation || !/^\d+$/.test(invitationMaxUses) || Number(invitationMaxUses) < 1 || Number(invitationMaxUses) > 50 || !/^\d+$/.test(invitationExpiresInDays) || Number(invitationExpiresInDays) < 1 || Number(invitationExpiresInDays) > 90}
                                 onClick={() => {
+                                  const requestId = invitationRequestId ?? crypto.randomUUID();
+                                  setInvitationRequestId(requestId);
+                                  setIsCreatingInvitation(true);
                                   setCreatedInvitationUrl(null);
                                   void createInvitation({
                                     communityId,
                                     targetUsername: invitationTargetUsername.trim() || null,
                                     maxUses: invitationTargetUsername.trim() ? 1 : Number(invitationMaxUses),
                                     expiresInDays: Number(invitationExpiresInDays),
-                                    requestId: crypto.randomUUID(),
+                                    requestId,
                                   }).then((created) => {
                                     const url = new URL(`/circles/${encodeURIComponent(communityId)}`, window.location.origin);
                                     // URL fragments never reach the HTTP server or Referer header.
                                     url.hash = new URLSearchParams({ invite: created.token }).toString();
                                     setCreatedInvitationUrl(url.toString());
+                                    setInvitationRequestId(null);
                                     toast({ title: "Invitation created", description: "Copy and share this link. It is shown only once." });
-                                    return fetchInvitations(communityId).then(setCircleInvitations);
+                                    void fetchInvitations(communityId).then((items) => {
+                                      setCircleInvitations(items);
+                                      setInvitationDirectoryError(null);
+                                    }).catch((error) => {
+                                      setInvitationDirectoryError(error instanceof Error ? error.message : "Invitation list unavailable.");
+                                    });
                                   }).catch((error) => {
-                                    toast({ title: "Invitation not created", description: error instanceof Error ? error.message : "Try again.", variant: "destructive" });
-                                  });
+                                    toast({ title: "Invitation not created", description: error instanceof Error ? error.message : "Try again with the same settings.", variant: "destructive" });
+                                  }).finally(() => setIsCreatingInvitation(false));
                                 }}
                               >
-                                Create invitation link
+                                {isCreatingInvitation ? "Creating…" : "Create invitation link"}
                               </Button>
                               {createdInvitationUrl && (
                                 <div className="space-y-2 rounded-xl border bg-muted/30 p-3">
@@ -950,11 +974,28 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                                         <span className="block text-muted-foreground">Expires {new Date(invitation.expiresAt).toLocaleString()}</span>
                                       </span>
                                       {invitation.status === "active" && (
-                                        <Button size="sm" variant="outline" onClick={() => {
-                                          void revokeInvitation({ communityId, invitationId: invitation.id, requestId: crypto.randomUUID() })
-                                            .then(() => fetchInvitations(communityId).then(setCircleInvitations))
-                                            .catch((error) => toast({ title: "Revocation failed", description: error instanceof Error ? error.message : "Try again.", variant: "destructive" }));
-                                        }}>Revoke</Button>
+                                        <Button size="sm" variant="outline" disabled={revokingInvitationId === invitation.id} onClick={() => {
+                                          if (!window.confirm("Revoke this invitation link? It will no longer allow anyone to join.")) return;
+                                          const requestId = revokeRequestIds[invitation.id] ?? crypto.randomUUID();
+                                          setRevokeRequestIds((current) => ({ ...current, [invitation.id]: requestId }));
+                                          setRevokingInvitationId(invitation.id);
+                                          void revokeInvitation({ communityId, invitationId: invitation.id, requestId })
+                                            .then(() => {
+                                              setRevokeRequestIds((current) => {
+                                                const next = { ...current };
+                                                delete next[invitation.id];
+                                                return next;
+                                              });
+                                              setCircleInvitations((current) => current.map((item) =>
+                                                item.id === invitation.id ? { ...item, status: "revoked" } : item,
+                                              ));
+                                              void fetchInvitations(communityId).then(setCircleInvitations).catch((error) => {
+                                                setInvitationDirectoryError(error instanceof Error ? error.message : "Invitation list unavailable.");
+                                              });
+                                            })
+                                            .catch((error) => toast({ title: "Revocation failed", description: error instanceof Error ? error.message : "Retry to confirm revocation.", variant: "destructive" }))
+                                            .finally(() => setRevokingInvitationId(null));
+                                        }}>{revokingInvitationId === invitation.id ? "Revoking…" : "Revoke"}</Button>
                                       )}
                                     </li>
                                   ))}
