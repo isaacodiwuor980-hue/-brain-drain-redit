@@ -15,27 +15,11 @@
  * fail the user's write, so every path is swallowed and logged.
  */
 
-import { computeCommunicationVector, emaUpdate } from "../../../lib/mutual-match/communication";
+import { computeCommunicationVector } from "../../../lib/mutual-match/communication";
 import { CONTENT_RELEASE_GATES } from "./content-release-gates";
 import { config } from "./config";
 import { logger } from "./logger";
 import { supabase } from "./supabase";
-
-/**
- * Coerces a stored comm_vector (PostgREST may hand back numeric strings)
- * into a clean 4-float array in [0,1]. Anything malformed → null, which
- * the EMA treats as "no stored signal yet" (adopt the incoming sample).
- */
-export function normalizeCommVector(value: unknown): number[] | null {
-  if (!Array.isArray(value) || value.length !== 4) return null;
-  const floats = value.map((entry) =>
-    typeof entry === "string" ? Number(entry) : entry,
-  );
-  if (!floats.every((entry) => Number.isFinite(entry) && entry >= 0 && entry <= 1)) {
-    return null;
-  }
-  return floats;
-}
 
 /**
  * Records one stylometry sample for `userId`. No-ops when the feature is
@@ -52,20 +36,13 @@ export async function recordStylometry(userId: string, text: string): Promise<vo
       filters: { name: "eq.mutual_match_v1", enabled: "eq.true" },
     });
     if (releaseFlag?.enabled !== true) return;
-    const row = await supabase.getOne<{ comm_vector: unknown; mutual_match_opt_in: boolean }>("profiles", {
-      select: "comm_vector,mutual_match_opt_in",
-      filters: { id: "eq." + userId },
+    // The RPC checks consent inside the same UPDATE that writes the EMA.
+    // A concurrent opt-out therefore cannot be followed by a stale signal write.
+    await supabase.rpc<boolean>("record_mutual_match_comm_vector_v1", {
+      p_uid: userId,
+      p_sample: incoming,
+      p_alpha: 0.2,
     });
-    // is_discoverable is public search visibility, not consent to derived
-    // communication analysis. Collect only after the explicit match opt-in.
-    if (!row || row.mutual_match_opt_in !== true) return;
-
-    const previous = normalizeCommVector(row.comm_vector);
-    await supabase.update(
-      "profiles",
-      { id: userId },
-      { comm_vector: emaUpdate(previous, incoming) },
-    );
   } catch (error) {
     logger.warn({ err: error instanceof Error ? error.message : String(error) },
       "Stylometry update failed");
