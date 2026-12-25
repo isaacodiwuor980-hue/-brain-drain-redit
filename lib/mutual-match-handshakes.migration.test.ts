@@ -369,6 +369,7 @@ describe("mutual-match handshakes migration", () => {
   });
 
   it("filters mutual-match candidates and activity writes by explicit consent", async () => {
+    await db.query("UPDATE public.profiles SET mutual_match_opt_in = true WHERE id = $1", [CALLER]);
     await db.query(
       `UPDATE public.profiles
           SET offers_tags = ARRAY['design'], needs_tags = ARRAY['research']
