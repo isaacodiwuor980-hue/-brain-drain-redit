@@ -547,7 +547,7 @@ describe("complete local migration chain (no vector)", () => {
       expect((await db.query("SELECT to_regclass('public.tiered_post_votes') AS votes")).rows).toEqual([{ votes: "tiered_post_votes" }]);
     } finally { await db.close(); }
   }, 60000);
-  it("keeps direct content access and legacy Firebase provisioning disabled", async () => {
+  it("keeps direct content access and retired identity provisioning disabled", async () => {
     const db = await freshDb();
     try {
       for (const { name, sql } of await migrations()) {
@@ -606,7 +606,7 @@ describe("complete local migration chain (no vector)", () => {
         FROM public.server_feature_flags
       `);
       expect(featureFlags.rows).toEqual([{
-        total: 27,
+        total: 29,
         enabled_count: 0,
         anon_select: false,
         auth_select: false,
