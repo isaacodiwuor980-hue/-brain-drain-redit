@@ -2,7 +2,9 @@
  * Brigade and voting-ring heuristics that produce post_flag_state damping.
  * A flag is a ranking brake with an expiry, never a finding of abuse.
  * Only upvotes are assessed: damping a post for a downvote pile-on would
- * reward the people piling on.
+ * reward the people piling on. Callers pass only votes that carry ranking
+ * weight (Lunch, House, Life): Mouth votes lift nothing, so they must not be
+ * able to push anyone down.
  */
 import { cusumBrigade, detectRings } from "./index";
 
@@ -83,7 +85,9 @@ export function detectCoordination(input: CoordinationInput): Map<string, Coordi
       const until = ordered[end][1] + L.brigadeHoldMs;
       if (
         until > input.now && size >= L.brigadeMinVotes &&
-        newInWindow / size >= L.brigadeNewAccountShare && cusumBrigade([size], mean, stdev)
+        newInWindow / size >= L.brigadeNewAccountShare &&
+        // A post with wide support cannot be pushed down by adding new accounts to it.
+        newInWindow / voters.size >= L.brigadeNewAccountShare && cusumBrigade([size], mean, stdev)
       ) flag(postId).brigade = { damping: L.brigadeDamping, until };
     }
   }

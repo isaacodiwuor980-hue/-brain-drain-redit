@@ -196,7 +196,7 @@ beforeEach(() => {
     return [];
   });
   state.rpc.mockImplementation(async (fn: string) => {
-    if (fn === "mutual_match_candidates_v1") return [candidateA, candidateB, candidateC];
+    if (fn === "mutual_match_candidates_v2") return [candidateA, candidateB, candidateC];
     if (fn === "bump_hourly_activity") return true;
     throw new Error(`Unexpected RPC ${fn}`);
   });
@@ -344,8 +344,10 @@ describe("GET /matches/daily", () => {
 
   it("passes the caller's H3 rings and pool size to the candidate RPC", async () => {
     await get("/api/matches/daily");
-    expect(state.rpc).toHaveBeenCalledWith("mutual_match_candidates_v1", {
+    expect(state.rpc).toHaveBeenCalledWith("mutual_match_candidates_v2", {
       p_uid: me,
+      p_offer_variants: expect.any(Array),
+      p_need_variants: expect.any(Array),
       p_ring6: expect.arrayContaining([callerRow.h3_res6]),
       p_ring8: expect.arrayContaining([callerRow.h3_res8]),
       p_limit: 200,

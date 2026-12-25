@@ -48,9 +48,9 @@ describe("offline migration provenance audit", () => {
       readFile(new URL("../docs/audit-artifacts/supabase-staging-migrations-2026-12-22.json", import.meta.url), "utf8").then(JSON.parse),
     ]);
     const report = await buildMigrationProvenanceReport(primary, staging);
-    // 94 on 2026-12-22 + 3 mutual-match + mutual-followers, profile-label and
-    // comment-source source-only migrations (unapplied, repository-only rows).
-    expect(report.repository.fileCount).toBe(100);
+    // 94 on 2026-12-22 + 3 mutual-match + mutual-followers, profile-label,
+    // comment-source and match-candidate source-only migrations (unapplied, repository-only rows).
+    expect(report.repository.fileCount).toBe(101);
     expect(report.primaryHistoryArchive.fileCount).toBe(12);
     expect(report.projects[0].counts).toMatchObject({
       exact_filename_match: 7,

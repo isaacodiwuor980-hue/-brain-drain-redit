@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { domainLabel, socialStyleLabel, trustRank, type EvidenceEvent } from "./labels";
+import { canonicalDomain, domainLabel, socialStyleLabel, trustRank, type EvidenceEvent } from "./labels";
 
 const NOW = Date.parse("2026-12-20T00:00:00Z");
 const DAY = 86_400_000;
@@ -40,6 +40,18 @@ describe("domain labels", () => {
     const med = events("u", 16, ["s1", "s2"], 25, { domain: "medicine" });
     expect(domainLabel("u", "medicine", med, seeds, NOW)?.level).toBe("contributor");
     expect(domainLabel("u", "medicine", med, new Set([...seeds, "u"]), NOW)?.label).toBe("Expert in medicine");
+  });
+
+  test("other spellings of a sensitive field need a credential too", () => {
+    const med = events("u", 16, ["s1", "s2"], 25, { domain: "medical" });
+    const label = domainLabel("u", canonicalDomain("Cardiology"), med, seeds, NOW);
+    expect(label?.level).toBe("contributor");
+    expect(label?.missing).toContain("a verified credential");
+  });
+
+  test("re-checking one source does not add up, and the latest result wins", () => {
+    const same = events("u", 16, ["s1", "s2"]).map((e) => ({ ...e, sourceId: "one" }));
+    expect(domainLabel("u", "gardening", same, seeds, NOW)).toBeNull();
   });
 
   test("debunked claims remove the label", () => {

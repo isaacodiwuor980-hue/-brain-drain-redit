@@ -153,6 +153,13 @@ export function DailyTopMatches() {
               </ul>
             )}
 
+            {(match.youGet?.length || match.theyGet?.length) ? (
+              <dl className="text-xs grid grid-cols-[auto_1fr] gap-x-2">
+                {match.youGet?.length ? (<><dt className="font-semibold">You get</dt><dd>{match.youGet.join(", ").replaceAll("_", " ")}</dd></>) : null}
+                {match.theyGet?.length ? (<><dt className="font-semibold">They get</dt><dd>{match.theyGet.join(", ").replaceAll("_", " ")}</dd></>) : null}
+              </dl>
+            ) : null}
+
             {match.matchedTags.length > 0 && (
               <div className="flex items-center gap-1.5 flex-wrap">
                 {match.matchedTags.slice(0, 4).map((tag) => (

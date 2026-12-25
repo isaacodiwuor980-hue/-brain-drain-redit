@@ -35,6 +35,7 @@ import {
   type MatchInputs,
   type OceanTraits,
 } from "../../../lib/mutual-match/score";
+import { canonicalTags, tagVariants } from "../../../lib/mutual-match/tags";
 import { normalizeHistogram } from "../../../lib/mutual-match/activity";
 import {
   cellsFromLatLng,
@@ -182,8 +183,10 @@ router.get(
       // here must refuse to serve rather than rank an unverified pool.
       let candidateIds: string[];
       try {
-        const ids = await supabase.rpc<unknown>("mutual_match_candidates_v1", {
+        const ids = await supabase.rpc<unknown>("mutual_match_candidates_v2", {
           p_uid: me,
+          p_offer_variants: tagVariants(asTagArray(caller?.offers_tags)),
+          p_need_variants: tagVariants(asTagArray(caller?.needs_tags)),
           p_ring6: ring6,
           p_ring8: ring8,
           p_limit: CANDIDATE_POOL,
@@ -220,19 +223,21 @@ router.get(
       const myOcean = latestOcean(callerPersonality ?? undefined);
       const myComm = normalizeCommVector(caller?.comm_vector ?? null);
       const myHourly = normalizeHistogram(caller?.hourly_activity ?? null);
-      const myOffers = asTagArray(caller?.offers_tags);
-      const myNeeds = asTagArray(caller?.needs_tags);
+      const myOffers = canonicalTags(asTagArray(caller?.offers_tags));
+      const myNeeds = canonicalTags(asTagArray(caller?.needs_tags));
       const myTrust = asTrust(caller?.trust_score ?? 0.5);
       const myH3 = caller?.h3_res8 ?? null;
 
       const matches = rows.map((row) => {
         const h3GridDistance =
           myH3 && row.h3_res8 ? gridDistanceRes8(myH3, row.h3_res8) : null;
+        const theirOffers = canonicalTags(asTagArray(row.offers_tags));
+        const theirNeeds = canonicalTags(asTagArray(row.needs_tags));
         const inputs: MatchInputs = {
           myOffers,
           myNeeds,
-          theirOffers: asTagArray(row.offers_tags),
-          theirNeeds: asTagArray(row.needs_tags),
+          theirOffers,
+          theirNeeds,
           myOcean,
           theirOcean: oceanByUser.get(row.id) ?? null,
           myCommVector: myComm,
@@ -258,13 +263,18 @@ router.get(
           breakdown: result.breakdown,
           isMutual: result.isMutual,
           matchedTags: result.matchedTags,
+          youGet: myNeeds.filter((tag) => theirOffers.includes(tag)),
+          theyGet: theirNeeds.filter((tag) => myOffers.includes(tag)),
           distanceMeters: metres === null ? null : Math.round(metres / 100) * 100,
           reasons: explainMatch(result, displayName),
         };
       });
 
-      // Deterministic order: score desc, then userId asc for exact ties.
+      // Mutual benefit first: two-way, then one-way, then nearby with no
+      // exchange; within each, score then userId.
+      const benefit = (m: (typeof matches)[number]) => Number(m.youGet.length > 0) + Number(m.theyGet.length > 0);
       matches.sort((a, b) => {
+        if (benefit(b) !== benefit(a)) return benefit(b) - benefit(a);
         if (b.score !== a.score) return b.score - a.score;
         return a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0;
       });

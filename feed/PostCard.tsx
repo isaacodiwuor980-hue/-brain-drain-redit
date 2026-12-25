@@ -57,6 +57,7 @@ import { useSocial } from "@/hooks/use-social";
 import { useCommunities } from "@/hooks/use-communities";
 import { useMessages } from "@/hooks/use-messages";
 import { useOnlineStatus } from "@/hooks/use-online-status";
+import { POST_TIERS } from "@/lib/post-tiers";
 import { useWeightedPostVote } from "@/hooks/use-weighted-post-vote";
 import { postVoteActionCopy } from "@/lib/post-vote-action-copy";
 import { hidePostLocally, reportPostLocally } from "@/lib/local-post-prefs";
@@ -969,14 +970,7 @@ export function PostCard({
             </div>
           ) : (
             <div className="space-y-2">
-              {(
-                [
-                  ["mouth", "Mouth", "Lightest-weight signal"],
-                  ["lunch", "Lunch", "Moderate-weight signal"],
-                  ["house", "House", "Strong-weight signal"],
-                  ["life", "Life", "Highest-weight signal"],
-                ] as const
-              ).map(([tier, label, description]) => (
+              {POST_TIERS.map(({ tier, label, description, shown }) => (
                 <Button
                   key={tier}
                   className="w-full h-auto justify-between py-3"
@@ -1006,7 +1000,7 @@ export function PostCard({
                     <span className="font-semibold">{label}</span>
                     <span className="text-xs text-muted-foreground">{description}</span>
                   </span>
-                  <span className="text-xs text-muted-foreground capitalize">{tier}</span>
+                  <span className="text-xs text-muted-foreground" aria-label={`weight ${shown}`}>{shown}</span>
                 </Button>
               ))}
             </div>

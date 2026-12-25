@@ -11,6 +11,8 @@ export interface EvidenceEvent {
   method: "automated_rubric" | "human_adjudication" | "artifact_verified" | "external_outcome";
   verifiedBy: string | null;
   resolution?: "verified" | "contested_unresolved" | "debunked" | "incorrect_honest" | null;
+  /** What was checked. Re-checks of one source count once; the latest wins. */
+  sourceId?: string;
   probability?: number | null;
   outcome?: number | null;
   at: number;
@@ -20,6 +22,8 @@ export interface DomainLabel {
   level: "contributor" | "expert";
   label: string;
   verifiedEvidence: number;
+  /** What is still missing for "expert"; empty once earned. */
+  missing: string[];
 }
 
 const DAY = 86_400_000;
@@ -38,7 +42,22 @@ export const EXPERTISE_LIMITS = {
   minPredictions: 20,
 } as const;
 /** Domains where a track record alone is not enough to say "expert". */
-export const CREDENTIAL_DOMAINS = new Set(["medicine", "health", "nursing", "pharmacy", "law", "finance"]);
+export const CREDENTIAL_DOMAINS = new Set(["medicine", "law", "finance"]);
+const DOMAIN_ALIASES: Record<string, readonly string[]> = {
+  medicine: [
+    "medical", "health", "healthcare", "clinical", "nursing", "pharmacy", "surgery", "cardiology",
+    "pediatrics", "paediatrics", "dentistry", "psychiatry", "psychology", "mental-health", "oncology", "nutrition",
+  ],
+  law: ["legal", "lawyer"],
+  finance: ["financial", "investing", "investment", "tax", "taxation"],
+};
+const DOMAIN_BY_ALIAS = new Map(Object.entries(DOMAIN_ALIASES).flatMap(([d, list]) => list.map((a) => [a, d] as const)));
+
+/** One spelling per field, so "medical" cannot dodge the rule for "medicine". */
+export function canonicalDomain(tag: string): string {
+  const key = tag.trim().toLowerCase().replace(/[\s_]+/g, "-");
+  return DOMAIN_BY_ALIAS.get(key) ?? key;
+}
 
 /** null = neither for nor against (unresolved or honest mistake). */
 function polarity(e: EvidenceEvent): boolean | null {
@@ -92,7 +111,14 @@ export function domainLabel(
   now: number,
 ): DomainLabel | null {
   const L = EXPERTISE_LIMITS;
-  const scoped = events.filter((e) => e.domain === domain && e.at <= now);
+  const latest = new Map<string, EvidenceEvent>();
+  events.forEach((e, i) => {
+    if (canonicalDomain(e.domain) !== domain || e.at > now) return;
+    const key = e.sourceId ? `${e.userId}\n${e.type}\n${e.sourceId}` : String(i);
+    const seen = latest.get(key);
+    if (!seen || e.at >= seen.at) latest.set(key, e);
+  });
+  const scoped = [...latest.values()];
   const trust = trustRank(scoped, seeds);
   const threshold = seeds.size ? L.verifierTrust / seeds.size : Infinity;
   const counted = scoped.filter((e) => {
@@ -133,16 +159,23 @@ export function domainLabel(
   const months = new Set(times.map((t) => new Date(t).toISOString().slice(0, 7))).size;
   const span = Math.max(...times) - Math.min(...times);
   const brierOk = briers.length < L.minPredictions || briers.reduce((a, b) => a + b, 0) / briers.length <= L.maxBrier;
-  const expert =
-    score >= L.expertScore && months >= L.expertMonths && span >= L.expertSpanMs &&
-    verifiers.size >= L.expertVerifiers && failureRate <= L.maxFailureRate && brierOk &&
-    (!CREDENTIAL_DOMAINS.has(domain) || seeds.has(userId));
+  const missing = [
+    score < L.expertScore && "more verified work",
+    months < L.expertMonths && `work in at least ${L.expertMonths} different months`,
+    span < L.expertSpanMs && "a record spanning six months",
+    verifiers.size < L.expertVerifiers && "a second independent verifier",
+    failureRate > L.maxFailureRate && "fewer disproved claims",
+    !brierOk && "more accurate predictions",
+    CREDENTIAL_DOMAINS.has(domain) && !seeds.has(userId) && "a verified credential",
+  ].filter((m): m is string => typeof m === "string");
+  const expert = missing.length === 0;
   const name = domain.replace(/[-_.:]+/g, " ");
   return {
     domain,
     level: expert ? "expert" : "contributor",
     label: expert ? `Expert in ${name}` : `Active contributor in ${name}`,
     verifiedEvidence: positives,
+    missing,
   };
 }
 

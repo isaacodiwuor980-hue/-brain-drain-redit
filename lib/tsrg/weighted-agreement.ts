@@ -17,6 +17,8 @@
  * a heuristic; it is not calibrated factual confidence, a truth classifier,
  * or a substitute for independent authority verification.
  */
+import { POST_TIER_WEIGHTS } from "../post-tiers";
+
 export type AgreementTier = "mouth" | "lunch" | "house" | "life";
 export type AgreementVote = {
   /** Stable, trusted voter identity. Duplicate voters are rejected. */
@@ -27,12 +29,7 @@ export type AgreementVote = {
   trust: number;
 };
 
-const WEIGHTS: Record<AgreementTier, number> = {
-  mouth: 0,
-  lunch: 1 / 3,
-  house: 2 / 3,
-  life: 1,
-};
+const WEIGHTS: Record<AgreementTier, number> = POST_TIER_WEIGHTS;
 const Z = 1.96;
 
 export interface AgreementEstimate {

@@ -20,6 +20,9 @@ export async function runCoordinationScan(now = Date.now()): Promise<{ assessedV
     filters: {
       target_type: "eq.post",
       reaction_type: "eq.upvote",
+      // Only votes the ranker counts: see coordination-detector.ts.
+      reaction_tier_source: "eq.explicit_choice",
+      tier: "in.(lunch,house,life)",
       created_at: `gte.${new Date(now - WINDOW_MS).toISOString()}`,
     },
     order: [{ column: "created_at" }, { column: "id" }],

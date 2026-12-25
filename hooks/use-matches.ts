@@ -22,6 +22,9 @@ export interface DailyMatch {
   };
   isMutual: boolean;
   matchedTags: string[];
+  /** Topics they offer that you need, and the reverse. */
+  youGet?: string[];
+  theyGet?: string[];
   distanceMeters: number | null;
   reasons: string[];
   handshake: HandshakeState;

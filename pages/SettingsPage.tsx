@@ -41,6 +41,7 @@ import { FindFriendsFromContacts } from "@/feed/FindFriendsFromContacts";
 import { FindFriendsFromGmail } from "@/feed/FindFriendsFromGmail";
 import { FollowingList } from "@/feed/FollowingList";
 import { DisplayPreferencesCard } from "@/components/ui/display-preferences-card";
+import { MyLabels } from "@/profile/MyLabels";
 import { DiagnosticsCard } from "@/components/ui/diagnostics-card";
 
 interface SavedSettings {
@@ -526,6 +527,8 @@ export function SettingsPage() {
               </CardContent>
             </Card>
           </section>
+
+          <MyLabels />
 
           <Separator />
 

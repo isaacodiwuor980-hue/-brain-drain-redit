@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { z } from "zod";
-import { domainLabel, socialStyleLabel, type DomainLabel, type EvidenceEvent } from "../../../lib/expertise/labels";
+import { canonicalDomain, domainLabel, socialStyleLabel, type DomainLabel, type EvidenceEvent } from "../../../lib/expertise/labels";
 import { supabase, SupabaseError } from "../lib/supabase";
 import { getAllRows } from "../lib/supabase-pages";
 import { isAdminAuth } from "../lib/admin";
@@ -16,7 +16,6 @@ import { requireRecentAuthentication } from "../middleware/recent-auth";
 
 const router: IRouter = Router();
 const UUID = z.string().uuid();
-const domainKey = (tag: string) => tag.trim().toLowerCase().replace(/\s+/g, "-");
 
 async function expertSeeds(): Promise<Map<string, Set<string>>> {
   const rows = await getAllRows<{ user_id: string; expertise_tags: string[] | null }>("experts", {
@@ -25,7 +24,7 @@ async function expertSeeds(): Promise<Map<string, Set<string>>> {
   const seeds = new Map<string, Set<string>>();
   for (const row of rows) {
     for (const tag of row.expertise_tags ?? []) {
-      const key = domainKey(tag);
+      const key = canonicalDomain(tag);
       seeds.set(key, (seeds.get(key) ?? new Set()).add(row.user_id));
     }
   }
@@ -33,7 +32,7 @@ async function expertSeeds(): Promise<Map<string, Set<string>>> {
 }
 
 interface EvidenceRow {
-  user_id: string; domain_key: string; event_type: EvidenceEvent["type"];
+  user_id: string; domain_key: string; source_id: string; event_type: EvidenceEvent["type"];
   verification_method: EvidenceEvent["method"]; verified_by: string | null;
   resolution: EvidenceEvent["resolution"]; prediction_probability: number | null;
   resolved_outcome: number | null; created_at: string; resolved_at: string | null;
@@ -43,17 +42,19 @@ async function expertiseFor(userId: string, now = Date.now()): Promise<DomainLab
   const own = await getAllRows<{ domain_key: string }>("tsrg_domain_evidence_events", {
     select: "domain_key", filters: { user_id: `eq.${userId}` }, order: { column: "id" },
   });
-  const domains = [...new Set(own.map((r) => r.domain_key))].sort().slice(0, 20);
+  // Stored keys may use different spellings of one field; read them together.
+  const keys = [...new Set(own.map((r) => r.domain_key))];
+  const domains = [...new Set(keys.map(canonicalDomain))].sort().slice(0, 20);
   if (!domains.length) return [];
   const seeds = await expertSeeds();
   const labels: DomainLabel[] = [];
   for (const domain of domains) {
     const rows = await getAllRows<EvidenceRow>("tsrg_domain_evidence_events", {
-      select: "user_id,domain_key,event_type,verification_method,verified_by,resolution,prediction_probability,resolved_outcome,created_at,resolved_at",
-      filters: { domain_key: `eq.${domain}` }, order: { column: "id" },
+      select: "user_id,domain_key,source_id,event_type,verification_method,verified_by,resolution,prediction_probability,resolved_outcome,created_at,resolved_at",
+      filters: { domain_key: `in.(${keys.filter((k) => canonicalDomain(k) === domain).map((k) => `"${k}"`).join(",")})` }, order: { column: "id" },
     });
     const events = rows.map((r): EvidenceEvent => ({
-      userId: r.user_id, domain: r.domain_key, type: r.event_type, method: r.verification_method,
+      userId: r.user_id, domain: r.domain_key, sourceId: r.source_id, type: r.event_type, method: r.verification_method,
       verifiedBy: r.verified_by, resolution: r.resolution,
       probability: r.prediction_probability === null ? null : Number(r.prediction_probability),
       outcome: r.resolved_outcome === null ? null : Number(r.resolved_outcome),
@@ -160,13 +161,13 @@ router.post("/expertise/evidence", noStore, requireAuth, requireRecentAuthentica
   if (input.userId.toLowerCase() === verifier) { res.status(403).json({ error: "You cannot verify yourself" }); return; }
   try {
     const admin = isAdminAuth(req.auth);
-    if (!admin && !(await expertSeeds()).get(input.domain)?.has(verifier)) {
+    if (!admin && !(await expertSeeds()).get(canonicalDomain(input.domain))?.has(verifier)) {
       res.status(403).json({ error: "Only a verified expert in this domain or an admin can record evidence" });
       return;
     }
     await supabase.insert("tsrg_domain_evidence_events", {
       user_id: input.userId,
-      domain_key: input.domain,
+      domain_key: canonicalDomain(input.domain),
       event_type: input.type,
       source_id: input.sourceId,
       source_version: input.sourceVersion,

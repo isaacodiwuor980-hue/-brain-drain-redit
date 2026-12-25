@@ -43,6 +43,17 @@ describe("brigade detection", () => {
     expect(flags.size).toBe(0);
   });
 
+  test("new accounts cannot drag down a post that already has wide support", () => {
+    const fans = names("fan", 40);
+    const fake = names("fake", 15);
+    const flags = detectCoordination({
+      upvotes: [...votes("rival", fans, (i) => NOW - 3 * DAY + i * HOUR), ...votes("rival", fake, (i) => NOW - HOUR + i * 60_000)],
+      accountCreatedAt: new Map([...accounts(fans, 300), ...accounts(fake, 1)]),
+      authorByPost: new Map([["rival", "writer"]]), now: NOW,
+    });
+    expect(flags.size).toBe(0);
+  });
+
   test("an old burst has expired", () => {
     const fake = names("fake", 20);
     const flags = detectCoordination({
