@@ -35,6 +35,10 @@ import type {
 } from "@/lib/api/communities";
 import { CircleMemberList } from "./CircleMemberList";
 import {
+  CircleAdminParityControls,
+  CircleBadgeEvidenceSection,
+} from "./CircleParityPanels";
+import {
   CURATED_CIRCLE_TAGS,
   UNAVAILABLE_ADMIN_COUNTERS,
   dashboardCounts,
@@ -993,6 +997,27 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                         exist.
                       </p>
                     </section>
+
+                    {isShared &&
+                    (env.features.sharedCircleModerationQueue ||
+                      env.features.sharedCircleContent) ? (
+                      <CircleAdminParityControls
+                        communityId={communityId}
+                        sharedCircle={isShared}
+                        canModerate={canModerateMembers}
+                      />
+                    ) : (
+                      <section className="space-y-2 border-t pt-5" role="status">
+                        <h4 className="text-sm font-semibold">
+                          Circle moderation queue, rules &amp; scheduling
+                        </h4>
+                        <p className="text-xs text-muted-foreground">
+                          Reported-content queues, Admin Assist rules, ordered Circle rules, and
+                          scheduled posts stay paused until their migration proposals and release
+                          gates are approved.
+                        </p>
+                      </section>
+                    )}
                   </div>
                 )}
 
@@ -1518,6 +1543,12 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                     <p className="text-xs text-muted-foreground">
                       See the Badges section of your profile to review what you have earned.
                     </p>
+                    {isShared && env.features.sharedCirclePlatform && (
+                      <CircleBadgeEvidenceSection
+                        communityId={communityId}
+                        sharedCircle={isShared}
+                      />
+                    )}
                   </div>
                 )}
 

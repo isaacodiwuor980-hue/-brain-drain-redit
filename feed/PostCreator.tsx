@@ -1408,7 +1408,7 @@ export function PostCreator({
                           onClick={() => setIsWizardOpen(true)}
                         >
                           <BrainCircuit className="w-3.5 h-3.5" />
-                          {attachedBrainId ? "Brain Attached" : "Attach Decision Brain"}
+                          {attachedBrainId ? "Brain Attached" : "Create Brain from Answer"}
                         </Button>
                       </div>
                     </div>
@@ -2094,6 +2094,17 @@ export function PostCreator({
             isOpen={isWizardOpen}
             onClose={() => setIsWizardOpen(false)}
             onSave={handleBrainSave}
+            initialTitle={
+              postType === "answer" && selectedQuestion
+                ? selectedQuestion.title.slice(0, 80)
+                : undefined
+            }
+            initialDescription={
+              postType === "answer" && content.trim()
+                ? content.trim()
+                : undefined
+            }
+            initialBrainType={postType === "answer" ? "decision" : undefined}
           />
         </Suspense>
       )}

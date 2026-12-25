@@ -26,6 +26,12 @@ import { CircleMemberList } from "@/components/community/CircleMemberList";
 import { CircleOverflowMenu } from "@/components/community/CircleOverflowMenu";
 import { CircleRootAdmin } from "@/components/community/CircleRootAdmin";
 import { CircleEventsPanel } from "@/components/community/CircleEventsPanel";
+import {
+  CircleChannelsAndSearchPanel,
+  CircleMediaGalleryPanel,
+  CircleRulesPanel,
+} from "@/components/community/CircleParityPanels";
+import { env } from "@/lib/env";
 import { MembershipButton } from "@/components/community/MembershipButton";
 import type { SharedCircleMember, SharedCircleInvitationPreview } from "@/lib/api/communities";
 import { privacyExplanation, rolePresentation } from "@/lib/circle-admin";
@@ -778,6 +784,12 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
                 </div>
               )}
 
+              <CircleChannelsAndSearchPanel
+                communityId={community.id}
+                sharedCircle={isShared}
+                isMember={Boolean(isMember)}
+              />
+
               <div className="rounded-[16px] border border-dashed p-4" role="status">
                 <h3 className="text-sm font-semibold">Ask the Circle relay is unavailable</h3>
                 <p className="mt-1 text-sm text-muted-foreground">
@@ -897,6 +909,8 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
                   </div>
                 ))}
               </dl>
+              <CircleRulesPanel communityId={community.id} sharedCircle={isShared} />
+
               <div className="space-y-2">
                 <h3 className="text-sm font-semibold">Not connected yet</h3>
                 <div className="divide-y rounded-[16px] border">
@@ -920,15 +934,23 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
           )}
 
           {activeTab === "files" && (
-            <div className="space-y-3 rounded-[16px] border border-dashed p-6" role="status">
-              <FolderX className="h-8 w-8 text-muted-foreground" />
-              <h2 className="text-lg font-semibold">{filesGap.label} are not available</h2>
-              <p className="text-sm text-muted-foreground">{filesGap.reason}</p>
-              <p className="text-sm text-muted-foreground">
-                The same is true for events and photos: this build will not show an empty library or
-                a placeholder folder.
-              </p>
-            </div>
+            isShared && env.features.sharedCircleContent ? (
+              <CircleMediaGalleryPanel
+                communityId={community.id}
+                sharedCircle={isShared}
+                canDelete={role === "steward" || role === "curator"}
+              />
+            ) : (
+              <div className="space-y-3 rounded-[16px] border border-dashed p-6" role="status">
+                <FolderX className="h-8 w-8 text-muted-foreground" />
+                <h2 className="text-lg font-semibold">{filesGap.label} are not available</h2>
+                <p className="text-sm text-muted-foreground">{filesGap.reason}</p>
+                <p className="text-sm text-muted-foreground">
+                  The same is true for events and photos: this build will not show an empty library or
+                  a placeholder folder.
+                </p>
+              </div>
+            )
           )}
         </div>
 

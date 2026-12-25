@@ -157,13 +157,9 @@ Included in that source slice:
 - Enforce the role boundary: curator membership grants request review only, not member removal, bans, unbans or moderation-audit access. Stewardship or an active admin assignment with content-moderation capability is required for those actions.
 - Index the moderation tables' user, actor and target foreign keys and the active-ban roster order.
 
-Still outstanding for Circle parity:
-- Secure invite creation, delivery, revocation, acceptance and invite-only Circle access.
-- Mute/suspension lifecycle, appeals and policy enforcement across posts/comments.
-- User reports, moderator queue, post/comment removal and moderation decisions.
-- Circle events and RSVP, shared photos/albums, files/resources and pinned resources.
-- Circle chat, Circle-scoped search and scheduled posts.
-- Verified admin qualification sources and the remaining Facebook-Groups-level UX details.
+Still outstanding before production release of Circle parity:
+- Proposal-only SQL migrations (`0036`–`0040`), Express routes (`communities.ts`, `circle-{moderation,content,platform}.ts`), and client API/hooks/fail-closed UI panels (`lib/api/circle-parity.ts`, `hooks/use-circle-parity.ts`, `community/CircleParityPanels.tsx`, `community/CircleEventsPanel.tsx`, `community/CircleRootAdmin.tsx`, `pages/CirclePage.tsx`) are implemented behind frozen default-off gates (`CIRCLE_RELEASE_GATES`).
+- Remaining owner/infrastructure gates before flipping flags: reconciling primary migration provenance (`0035`), applying approved proposals to isolated staging/primary, running real two-account signed-JWT acceptance (`scripts/acceptance-two-account.ts`), verifying paid provider compliance before any paid event ticketing, and authorizing Cloudflare deployment.
 
 The new migration files are source proposals only. Do not apply them to primary or staging until migration provenance is reconciled, a primary-derived DB/Auth/Storage backup is verified, isolated restore passes, and two-account signed-JWT tests pass. Shared Circle feature gates remain off.
 

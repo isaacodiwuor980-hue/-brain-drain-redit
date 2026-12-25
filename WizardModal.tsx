@@ -24,16 +24,28 @@ interface WizardModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSave: (data: BrainData) => Promise<void>;
+  initialTitle?: string;
+  initialDescription?: string;
+  initialBrainType?: "knowledge" | "method" | "project" | "decision";
 }
 
-export function WizardModal({ isOpen, onClose, onSave }: WizardModalProps) {
+export function WizardModal({
+  isOpen,
+  onClose,
+  onSave,
+  initialTitle,
+  initialDescription,
+  initialBrainType,
+}: WizardModalProps) {
   const [step, setStep] = useState(1);
   const { toast } = useToast();
 
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(initialTitle ?? "");
   const [category, setCategory] = useState("");
-  const [description, setDescription] = useState("");
-  const [brainType, setBrainType] = useState<"knowledge" | "method" | "project" | "decision">("knowledge");
+  const [description, setDescription] = useState(initialDescription ?? "");
+  const [brainType, setBrainType] = useState<"knowledge" | "method" | "project" | "decision">(
+    initialBrainType ?? "knowledge",
+  );
   const [summary, setSummary] = useState("");
 
   const [nodes, setNodes] = useState<Node[]>([]);

@@ -73,4 +73,14 @@ describe("settings local data controls", () => {
     await act(async () => [...container.querySelectorAll("button")].find(button => button.textContent?.includes("Clear local browser data"))?.click());
     expect(mock.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Could not clear account data", variant: "destructive" }));
   });
+  it("renders a read-only Developer & Diagnostics section showing frozen gate posture", async () => {
+    await act(async () => root.render(<SettingsPage />));
+    const developer = container.querySelector<HTMLButtonElement>("#developer > button");
+    expect(developer).not.toBeNull();
+    await act(async () => developer?.click());
+    expect(container.textContent).toContain("Developer & Diagnostics");
+    expect(container.textContent).toContain("Client feature gates cannot override server-side release authorization");
+    expect(container.textContent).toContain("All frozen (false)");
+    expect(container.querySelector('a[href="/data-quality"]')).not.toBeNull();
+  });
 });

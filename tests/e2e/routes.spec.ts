@@ -79,6 +79,8 @@ test.describe("Core application routes", () => {
 
       await page.goto(`${BASE}${route}`, { waitUntil: "domcontentloaded" });
       await expect(page.getByRole("heading").first(), `${route} should render a heading`).toBeVisible({ timeout: 20_000 });
+      await expect(page.locator("main#main-content"), `${route} should expose a main landmark`).toBeVisible();
+      await expect(page.getByRole("link", { name: "Skip to content" }), `${route} should provide a skip link`).toHaveAttribute("href", "#main-content");
       await expect(page.getByText("This screen hit a snag", { exact: true }), `${route} must not hit the route error boundary`).toHaveCount(0);
       expect(pageErrors, `${route} should not throw uncaught browser errors`).toEqual([]);
 

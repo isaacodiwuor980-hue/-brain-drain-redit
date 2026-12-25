@@ -16,14 +16,14 @@ The TSRG implementation is left unchanged. This document records work still need
 
 ## Remaining requested work
 
-- Replace topics with circles throughout navigation, feed, search, APIs and storage. Preserve existing user data, old links and migration/rollback; the requested permanent removal has not been performed.
-- Post composition: create a custom decision brain from an answer; configurable readable backgrounds for text notes; verify publishing and media persistence end-to-end.
-- Scenario creator: **multiple questions, per-answer explanations and field-level validation are implemented** (`lib/practice-scenario.ts`, 1–10 questions, local only). Still open: editing a saved scenario, moderated sharing, authoritative scoring and privacy/permissions — all need a server (see `docs/BLOCKED_WORK_PROPOSALS.md`).
-- Brain branches: atomic fork and graph/root remapping, isolated branch editor/runtime, authenticated author review and merge with conflict handling. Current branch storage is local and does not establish author authorization or cloud collaboration.
+- Replace topics with circles throughout navigation, feed, search, APIs and storage. Proposal SQL (`0030`) exists; migration/rollback execution on Primary remains owner-gated.
+- Post composition: **answer-to-decision-brain prefill is implemented** (`WizardModal` pre-populates title, description, and `"decision"` brain type from the active question + draft answer in `feed/PostCreator.tsx`, covered by `tests/answer-brain-prefill.test.tsx`); configurable readable note backgrounds (`lib/note-backgrounds.ts`) and local persistence (`use-posts` / IndexedDB) are verified.
+- Scenario creator: **multiple questions, per-answer explanations, local editing/deletion, and field-level validation are implemented** (`lib/practice-scenario.ts`, `feed/DailyChallengesSection.tsx`, 1–10 questions, local only). Still open: moderated sharing, authoritative scoring and privacy/permissions — all need a server (see `docs/BLOCKED_WORK_PROPOSALS.md`).
+- Brain branches: atomic fork and graph/root remapping, isolated branch editor/runtime, authenticated author review and merge with conflict handling. Current branch storage is local (`0046` holds proposal SQL); server-authoritative collaboration requires migration and release approval.
 - Pathways and real-human coordination: inspect and test user journeys and persistence; do not represent local-only collaboration as live multi-user coordination.
-- Circles: real circle detail routes, membership, content and moderation; full-screen three-panel live room with library, participants and controls. Existing sessions are local-only and need a real-time service, media permissions, recording consent and access control before claiming live operation.
-- Settings: **display and accessibility options are implemented** (reduce motion, larger text, higher contrast — device-local, applied at boot, `lib/display-preferences.ts`). Data portability exists as an explicitly scoped "selected local data" export. Still open: a full developer-options panel and a screen-reader pass on every route.
-- Dependency audit: `npm audit` (all levels) reports 0 vulnerabilities as of 2026-12-17; the unused `recharts` dependency was removed. Re-check before each release.
+- Circles: **5-tab `CirclePage`, Events/RSVPs, Invitations, and Circle parity client API + React Query hooks + fail-closed UI panels (`lib/api/circle-parity.ts`, `hooks/use-circle-parity.ts`, `community/CircleParityPanels.tsx`, `community/CircleRootAdmin.tsx`) are implemented behind frozen default-off gates** (`CIRCLE_RELEASE_GATES` + `env.features.sharedCircle*`, proposals `0036`–`0040`). Full-screen three-panel live room with participants/media/recording consent (`0045`) needs realtime transport, media permissions and access verification before claiming live operation.
+- Settings: **display and accessibility options (`lib/display-preferences.ts`), scoped local export, read-only Developer & Diagnostics section (`pages/SettingsPage.tsx` `#developer`), and automated route landmark assertions (`tests/e2e/routes.spec.ts`) are implemented.** Manual assistive-technology / screen-reader pass on physical devices remains open.
+- Dependency audit: `npm audit --audit-level=low` reports 0 vulnerabilities as of this branch pass; re-check before each release.
 
 ## Safety references
 
