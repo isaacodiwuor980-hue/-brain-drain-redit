@@ -1,46 +1,39 @@
 -- Explicit, revocable consent for mutual matching and its derived signals.
 --
--- is_discoverable controls public people search only and defaults true for
--- existing accounts. It is NOT consent to mutual matching, stylometry,
--- activity histograms or proximity matching. This separate flag defaults
--- false for every existing and new account.
+-- is_discoverable controls public people search only. It is not consent to
+-- matching, communication-style analysis, activity rhythm or proximity.
+-- Existing and new accounts default to no mutual-match consent.
 --
--- Opt-out is atomic: clear the server-derived communication vector, activity
--- histogram and H3 cells so no stale signal remains available for matching.
--- User-entered offers/needs tags and completed handshakes are retained.
---
--- Source-only until the canonical migration chain, backup/restore and
--- two-account acceptance gates are complete.
+-- Opt-out atomically clears all derived signals and pending handshakes.
+-- User-entered offers/needs tags and confirmed handshake history are retained.
+-- This migration is source-only until the canonical migration chain,
+-- backup/restore and signed-JWT two-account acceptance gates are complete.
 
 BEGIN;
 
 DO $preflight$
 BEGIN
-  IF to_regclass('public.profiles') IS NULL THEN
-    RAISE EXCEPTION 'Mutual-match consent requires public.profiles';
+  IF to_regclass('public.profiles') IS NULL
+     OR to_regclass('public.mutual_handshakes') IS NULL THEN
+    RAISE EXCEPTION 'Mutual-match consent requires profiles and mutual_handshakes';
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM information_schema.columns
-     WHERE table_schema = 'public'
-       AND table_name = 'profiles'
-       AND column_name = 'comm_vector'
+     WHERE table_schema = 'public' AND table_name = 'profiles' AND column_name = 'comm_vector'
   ) OR NOT EXISTS (
     SELECT 1 FROM information_schema.columns
-     WHERE table_schema = 'public'
-       AND table_name = 'profiles'
-       AND column_name = 'hourly_activity'
+     WHERE table_schema = 'public' AND table_name = 'profiles' AND column_name = 'hourly_activity'
   ) OR NOT EXISTS (
     SELECT 1 FROM information_schema.columns
-     WHERE table_schema = 'public'
-       AND table_name = 'profiles'
-       AND column_name = 'h3_res8'
+     WHERE table_schema = 'public' AND table_name = 'profiles' AND column_name = 'h3_res8'
   ) OR NOT EXISTS (
     SELECT 1 FROM information_schema.columns
-     WHERE table_schema = 'public'
-       AND table_name = 'profiles'
-       AND column_name = 'h3_res6'
-  ) OR to_regclass('public.mutual_handshakes') IS NULL THEN
-    RAISE EXCEPTION 'Mutual-match consent requires the 20261218130000 signal columns';
+     WHERE table_schema = 'public' AND table_name = 'profiles' AND column_name = 'h3_res6'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'profiles' AND column_name = 'trust_score'
+  ) THEN
+    RAISE EXCEPTION 'Mutual-match consent requires the 20261218130000 signals migration';
   END IF;
 END
 $preflight$;
@@ -48,9 +41,12 @@ $preflight$;
 ALTER TABLE public.profiles
   ADD COLUMN IF NOT EXISTS mutual_match_opt_in boolean NOT NULL DEFAULT false;
 
--- Also normalize a partially-created column from an earlier interrupted
--- rollout without resetting existing explicit user preferences.
-UPDATE public.profiles SET mutual_match_opt_in = false WHERE mutual_match_opt_in IS NULL;
+-- Normalize a partially-created column from an interrupted rollout without
+-- resetting existing explicit preferences.
+UPDATE public.profiles
+   SET mutual_match_opt_in = false
+ WHERE mutual_match_opt_in IS NULL;
+
 ALTER TABLE public.profiles
   ALTER COLUMN mutual_match_opt_in SET DEFAULT false,
   ALTER COLUMN mutual_match_opt_in SET NOT NULL;
@@ -59,6 +55,8 @@ CREATE INDEX IF NOT EXISTS profiles_mutual_match_opt_in_idx
   ON public.profiles (id)
   WHERE mutual_match_opt_in = true AND is_discoverable = true;
 
+-- Service-role-only consent transition. The row update and derived-signal
+-- purge share one transaction; pending handshakes are revoked with consent.
 CREATE OR REPLACE FUNCTION public.set_mutual_match_opt_in_v1(
   p_uid uuid,
   p_enabled boolean
@@ -97,20 +95,17 @@ END;
 $fn$;
 
 COMMENT ON COLUMN public.profiles.mutual_match_opt_in IS
-  'Explicit user consent for mutual matching. False by default. Distinct from is_discoverable, which only controls public people search. Opt-out clears server-derived communication, activity and H3 signals.';
+  'Explicit consent for mutual matching, distinct from public people-search visibility. False by default; opt-out clears derived communication, activity and H3 signals.';
 COMMENT ON FUNCTION public.set_mutual_match_opt_in_v1(uuid, boolean) IS
-  'Service-role-only consent transition. Opt-out atomically clears communication, activity and H3 matching signals; opt-in does not restore prior signals.';
+  'Service-role-only consent transition. Opt-out atomically clears derived signals and pending handshakes; confirmed history and user-entered tags are retained.';
 
 REVOKE ALL ON FUNCTION public.set_mutual_match_opt_in_v1(uuid, boolean)
   FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.set_mutual_match_opt_in_v1(uuid, boolean)
   TO service_role;
 
--- ADD COLUMN's false default is verified by the migration contract test.
-
-
-
--- Reassert every write/read boundary after adding explicit consent.
+-- Chronotype increment remains atomic and is additionally conditioned on
+-- explicit consent. If opt-out wins the row lock, no bucket is incremented.
 CREATE OR REPLACE FUNCTION public.bump_hourly_activity(p_uid uuid, p_hour smallint)
 RETURNS boolean
 LANGUAGE plpgsql
@@ -120,23 +115,25 @@ BEGIN
   IF p_uid IS NULL OR p_hour IS NULL OR p_hour < 0 OR p_hour > 23 THEN
     RAISE EXCEPTION 'bump_hourly_activity requires a user id and an hour in 0..23';
   END IF;
+
   UPDATE public.profiles
      SET hourly_activity[p_hour + 1] =
            LEAST(COALESCE(hourly_activity[p_hour + 1], 0) + 1, 10000)
    WHERE id = p_uid
      AND mutual_match_opt_in = true
      AND cardinality(hourly_activity) = 24;
+
   RETURN FOUND;
 END;
 $fn$;
 
--- Service-role only: browser roles must not bump their own (or anyone's)
--- histogram directly; the authenticated API is the sole writer.
-
 REVOKE ALL ON FUNCTION public.bump_hourly_activity(uuid, smallint)
   FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.bump_hourly_activity(uuid, smallint) TO service_role;
+GRANT EXECUTE ON FUNCTION public.bump_hourly_activity(uuid, smallint)
+  TO service_role;
 
+-- Candidate enumeration requires bilateral opt-in as well as public
+-- discoverability. Block exclusion remains enforced in SQL.
 CREATE OR REPLACE FUNCTION public.mutual_match_candidates_v1(
   p_uid uuid,
   p_ring6 text[],
@@ -156,6 +153,7 @@ BEGIN
   IF p_uid IS NULL THEN
     RAISE EXCEPTION 'mutual_match_candidates_v1 requires a user id';
   END IF;
+
   v_limit := LEAST(GREATEST(COALESCE(p_limit, 200), 1), 500);
 
   SELECT c.offers_tags, c.needs_tags
@@ -163,6 +161,7 @@ BEGIN
     FROM public.profiles c
    WHERE c.id = p_uid
      AND c.mutual_match_opt_in = true;
+
   IF NOT FOUND THEN
     RETURN;
   END IF;
@@ -179,18 +178,11 @@ BEGIN
      AND cand.mutual_match_opt_in = true
      AND cand.id <> p_uid
      AND (
-       -- Caller carries no signals at all: rank the whole discoverable set.
        (NOT v_has_tag_signal AND NOT v_has_geo_signal)
-       -- Their offers satisfy my needs, or their needs match my offers.
-       OR (COALESCE(cardinality(v_needs), 0) > 0
-           AND cand.offers_tags && v_needs)
-       OR (COALESCE(cardinality(v_offers), 0) > 0
-           AND cand.needs_tags && v_offers)
-       -- Proximity ring membership (partial H3 indexes).
-       OR (COALESCE(cardinality(p_ring6), 0) > 0
-           AND cand.h3_res6 = ANY(p_ring6))
-       OR (COALESCE(cardinality(p_ring8), 0) > 0
-           AND cand.h3_res8 = ANY(p_ring8))
+       OR (COALESCE(cardinality(v_needs), 0) > 0 AND cand.offers_tags && v_needs)
+       OR (COALESCE(cardinality(v_offers), 0) > 0 AND cand.needs_tags && v_offers)
+       OR (COALESCE(cardinality(p_ring6), 0) > 0 AND cand.h3_res6 = ANY(p_ring6))
+       OR (COALESCE(cardinality(p_ring8), 0) > 0 AND cand.h3_res8 = ANY(p_ring8))
      )
      AND NOT EXISTS (
        SELECT 1
@@ -203,13 +195,14 @@ BEGIN
 END;
 $fn$;
 
--- Service-role only: browser roles must never enumerate the candidate pool
--- (it leaks offers/needs and H3 membership of other accounts).
-
 REVOKE ALL ON FUNCTION public.mutual_match_candidates_v1(uuid, text[], text[], integer)
   FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.mutual_match_candidates_v1(uuid, text[], text[], integer) TO service_role;
+GRANT EXECUTE ON FUNCTION public.mutual_match_candidates_v1(uuid, text[], text[], integer)
+  TO service_role;
 
+-- A handshake is unavailable unless both accounts still consent and remain
+-- discoverable. The existing row-locked exactly-once trust transition is
+-- preserved; only the bilateral eligibility check is added.
 CREATE OR REPLACE FUNCTION public.mutual_handshake_v1(p_caller uuid, p_other uuid)
 RETURNS text
 LANGUAGE plpgsql
@@ -226,8 +219,6 @@ BEGIN
     RAISE EXCEPTION 'mutual_handshake_v1 requires two distinct user ids';
   END IF;
 
-  -- Bilateral blocks refuse handshakes before anything is written (fail
-  -- closed, mirroring the block predicates in mutual_match_candidates_v1).
   IF EXISTS (
     SELECT 1 FROM public.user_blocks AS b
      WHERE (b.blocker_id = p_caller AND b.blocked_id = p_other)
@@ -236,8 +227,6 @@ BEGIN
     RETURN 'blocked';
   END IF;
 
-  -- Matching requires current, bilateral consent and discoverability. Do
-  -- not reveal which side opted out; return the same unavailable result.
   IF NOT EXISTS (
     SELECT 1 FROM public.profiles
      WHERE id = p_caller AND mutual_match_opt_in = true AND is_discoverable = true
@@ -251,12 +240,7 @@ BEGIN
   v_low := LEAST(p_caller, p_other);
   v_high := GREATEST(p_caller, p_other);
 
-  -- Two passes: one for the settled path, one for the race where both sides
-  -- click at once and the counterparty's row lands between our confirm
-  -- attempt and our insert.
   FOR v_attempt IN 1..2 LOOP
-    -- Confirm path: the other side already initiated; this UPDATE (and its
-    -- row lock) is the only place trust moves, and only pending -> confirmed.
     UPDATE public.mutual_handshakes
        SET status = 'confirmed',
            confirmed_at = now()
@@ -264,6 +248,7 @@ BEGIN
        AND user_high_id = v_high
        AND status = 'pending'
        AND initiated_by <> p_caller;
+
     IF FOUND THEN
       UPDATE public.profiles
          SET trust_score = LEAST(trust_score + 0.05, 1.0)
@@ -276,6 +261,7 @@ BEGIN
       FROM public.mutual_handshakes
      WHERE user_low_id = v_low
        AND user_high_id = v_high;
+
     IF NOT FOUND THEN
       INSERT INTO public.mutual_handshakes
         (user_low_id, user_high_id, initiated_by, status)
@@ -284,28 +270,30 @@ BEGIN
       IF FOUND THEN
         RETURN 'initiated';
       END IF;
-      CONTINUE; -- row appeared concurrently — loop to re-read and settle
+      CONTINUE;
     END IF;
 
     IF v_status = 'confirmed' THEN
       RETURN 'already_confirmed';
     END IF;
-    RETURN 'already_pending'; -- pending row whose initiator is p_caller
+    RETURN 'already_pending';
   END LOOP;
 
   RETURN 'already_pending';
 END;
 $fn$;
 
+COMMENT ON FUNCTION public.mutual_handshake_v1(uuid, uuid) IS
+  'Service-role-only bilateral handshake. Requires both accounts to remain opted in and discoverable; confirms a pair and applies +0.05 trust exactly once, capped at 1.0.';
 
 REVOKE ALL ON FUNCTION public.mutual_handshake_v1(uuid, uuid)
   FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.mutual_handshake_v1(uuid, uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.mutual_handshake_v1(uuid, uuid)
+  TO service_role;
 
- 
--- Atomically update approximate H3 cells only while consent remains enabled.
--- The API's earlier read is for user-facing error handling; this RPC is the
--- authorization boundary that closes the read-then-write opt-out race.
+-- H3 cells are written only by the API's one-time geolocation flow. This
+-- function closes the race between the API consent read and the location
+-- write by checking opt-in in the same UPDATE.
 CREATE OR REPLACE FUNCTION public.set_mutual_match_h3_cells_v1(
   p_uid uuid,
   p_h3_res8 text,
@@ -317,98 +305,8 @@ SET search_path = ''
 AS $fn$
 BEGIN
   IF p_uid IS NULL OR p_h3_res8 IS NULL OR p_h3_res6 IS NULL
-     OR p_h3_res8 !~ '^[0-9a-f]{15}
--- still enabled. This closes the read-then-write race where an in-flight
--- post/comment could otherwise repopulate signals after an opt-out.
-CREATE OR REPLACE FUNCTION public.record_mutual_match_comm_vector_v1(
-  p_uid uuid,
-  p_sample real[],
-  p_alpha double precision DEFAULT 0.2
-) RETURNS boolean
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $fn$
-BEGIN
-  IF p_uid IS NULL OR p_sample IS NULL OR cardinality(p_sample) <> 4
-     OR p_alpha IS NULL OR p_alpha < 0 OR p_alpha > 1
-     OR EXISTS (SELECT 1 FROM unnest(p_sample) AS sample(value) WHERE sample.value < 0 OR sample.value > 1) THEN
-    RAISE EXCEPTION 'record_mutual_match_comm_vector_v1 requires a user id, four normalized values and alpha in 0..1';
-  END IF;
-
-  UPDATE public.profiles
-     SET comm_vector = CASE
-       WHEN cardinality(comm_vector) = 4 THEN ARRAY[
-         COALESCE(comm_vector[1], p_sample[1]) * (1 - p_alpha) + p_sample[1] * p_alpha,
-         COALESCE(comm_vector[2], p_sample[2]) * (1 - p_alpha) + p_sample[2] * p_alpha,
-         COALESCE(comm_vector[3], p_sample[3]) * (1 - p_alpha) + p_sample[3] * p_alpha,
-         COALESCE(comm_vector[4], p_sample[4]) * (1 - p_alpha) + p_sample[4] * p_alpha
-       ]::real[]
-       ELSE p_sample
-     END
-   WHERE id = p_uid
-     AND mutual_match_opt_in = true;
-
-  RETURN FOUND;
-END;
-$fn$;
-
-COMMENT ON FUNCTION public.record_mutual_match_comm_vector_v1(uuid, real[], double precision) IS
-  'Atomically applies the communication-vector EMA only while mutual-match consent remains enabled; prevents in-flight writes from restoring derived signals after opt-out.';
-
-REVOKE ALL ON FUNCTION public.record_mutual_match_comm_vector_v1(uuid, real[], double precision)
-  FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.record_mutual_match_comm_vector_v1(uuid, real[], double precision)
-  TO service_role;
-
-COMMIT;
-
-     OR p_h3_res6 !~ '^[0-9a-f]{15}
--- still enabled. This closes the read-then-write race where an in-flight
--- post/comment could otherwise repopulate signals after an opt-out.
-CREATE OR REPLACE FUNCTION public.record_mutual_match_comm_vector_v1(
-  p_uid uuid,
-  p_sample real[],
-  p_alpha double precision DEFAULT 0.2
-) RETURNS boolean
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $fn$
-BEGIN
-  IF p_uid IS NULL OR p_sample IS NULL OR cardinality(p_sample) <> 4
-     OR p_alpha IS NULL OR p_alpha < 0 OR p_alpha > 1
-     OR EXISTS (SELECT 1 FROM unnest(p_sample) AS value WHERE value < 0 OR value > 1) THEN
-    RAISE EXCEPTION 'record_mutual_match_comm_vector_v1 requires a user id, four normalized values and alpha in 0..1';
-  END IF;
-
-  UPDATE public.profiles
-     SET comm_vector = CASE
-       WHEN cardinality(comm_vector) = 4 THEN ARRAY[
-         COALESCE(comm_vector[1], p_sample[1]) * (1 - p_alpha) + p_sample[1] * p_alpha,
-         COALESCE(comm_vector[2], p_sample[2]) * (1 - p_alpha) + p_sample[2] * p_alpha,
-         COALESCE(comm_vector[3], p_sample[3]) * (1 - p_alpha) + p_sample[3] * p_alpha,
-         COALESCE(comm_vector[4], p_sample[4]) * (1 - p_alpha) + p_sample[4] * p_alpha
-       ]::real[]
-       ELSE p_sample
-     END
-   WHERE id = p_uid
-     AND mutual_match_opt_in = true;
-
-  RETURN FOUND;
-END;
-$fn$;
-
-COMMENT ON FUNCTION public.record_mutual_match_comm_vector_v1(uuid, real[], double precision) IS
-  'Atomically applies the communication-vector EMA only while mutual-match consent remains enabled; prevents in-flight writes from restoring derived signals after opt-out.';
-
-REVOKE ALL ON FUNCTION public.record_mutual_match_comm_vector_v1(uuid, real[], double precision)
-  FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.record_mutual_match_comm_vector_v1(uuid, real[], double precision)
-  TO service_role;
-
-COMMIT;
- THEN
+     OR p_h3_res8 !~ '^[0-9a-f]{15}$'
+     OR p_h3_res6 !~ '^[0-9a-f]{15}$' THEN
     RAISE EXCEPTION 'set_mutual_match_h3_cells_v1 requires a user id and valid H3 cells';
   END IF;
 
@@ -417,6 +315,7 @@ COMMIT;
          h3_res6 = p_h3_res6
    WHERE id = p_uid
      AND mutual_match_opt_in = true;
+
   IF FOUND THEN
     RETURN 'updated';
   END IF;
@@ -429,16 +328,16 @@ END;
 $fn$;
 
 COMMENT ON FUNCTION public.set_mutual_match_h3_cells_v1(uuid, text, text) IS
-  'Writes only approximate H3 cells and only while mutual-match consent remains enabled; closes the opt-out race for location signals.';
+  'Service-role-only H3 write, conditioned on explicit mutual-match consent in the same row update.';
 
 REVOKE ALL ON FUNCTION public.set_mutual_match_h3_cells_v1(uuid, text, text)
   FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.set_mutual_match_h3_cells_v1(uuid, text, text)
   TO service_role;
 
--- Atomically blend a derived communication sample only while consent is
--- still enabled. This closes the read-then-write race where an in-flight
--- post/comment could otherwise repopulate signals after an opt-out.
+-- Derived communication-style EMA. The row-level consent predicate is in
+-- the same UPDATE, so an in-flight bio/post/comment cannot restore signals
+-- after a concurrent opt-out.
 CREATE OR REPLACE FUNCTION public.record_mutual_match_comm_vector_v1(
   p_uid uuid,
   p_sample real[],
@@ -451,7 +350,10 @@ AS $fn$
 BEGIN
   IF p_uid IS NULL OR p_sample IS NULL OR cardinality(p_sample) <> 4
      OR p_alpha IS NULL OR p_alpha < 0 OR p_alpha > 1
-     OR EXISTS (SELECT 1 FROM unnest(p_sample) AS value WHERE value < 0 OR value > 1) THEN
+     OR EXISTS (
+       SELECT 1 FROM unnest(p_sample) AS sample(value)
+        WHERE sample.value < 0 OR sample.value > 1
+     ) THEN
     RAISE EXCEPTION 'record_mutual_match_comm_vector_v1 requires a user id, four normalized values and alpha in 0..1';
   END IF;
 
@@ -473,7 +375,7 @@ END;
 $fn$;
 
 COMMENT ON FUNCTION public.record_mutual_match_comm_vector_v1(uuid, real[], double precision) IS
-  'Atomically applies the communication-vector EMA only while mutual-match consent remains enabled; prevents in-flight writes from restoring derived signals after opt-out.';
+  'Service-role-only communication-style EMA; updates only while explicit mutual-match consent remains enabled.';
 
 REVOKE ALL ON FUNCTION public.record_mutual_match_comm_vector_v1(uuid, real[], double precision)
   FROM PUBLIC, anon, authenticated;
