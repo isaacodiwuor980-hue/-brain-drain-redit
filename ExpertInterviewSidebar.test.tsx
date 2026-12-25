@@ -125,4 +125,59 @@ describe("InterviewSidebarBody (render)", () => {
       vi.useRealTimers();
     }
   });
+
+  it("renders file import in Interview mode and runs interactive Replay validation in Refine mode", async () => {
+    (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT =
+      true;
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          <InterviewSidebarBody
+            ownerId="owner-1"
+            onSave={async () => {}}
+            onDiscard={() => {}}
+            initialSession={readyToSaveSession()}
+          />,
+        );
+      });
+
+      const fileInput = container.querySelector('[data-testid="input-transcript-file"]') as HTMLInputElement;
+      expect(fileInput).toBeTruthy();
+      expect(fileInput.getAttribute("accept")).toContain(".json");
+
+      const refineBtn = container.querySelector('[data-testid="mode-refine"]') as HTMLButtonElement;
+      await act(async () => {
+        refineBtn.click();
+      });
+
+      const replayPanel = container.querySelector('[data-testid="replay-validation-panel"]');
+      expect(replayPanel).toBeTruthy();
+      expect(replayPanel?.textContent).toContain("Not a probability of truth");
+
+      const yesButton = Array.from(replayPanel!.querySelectorAll("button")).find(
+        (btn) => btn.textContent?.trim() === "YES",
+      ) as HTMLButtonElement;
+      await act(async () => {
+        yesButton.click();
+      });
+
+      const addCaseBtn = container.querySelector('[data-testid="button-add-replay-case"]') as HTMLButtonElement;
+      await act(async () => {
+        addCaseBtn.click();
+      });
+
+      const summaryBadge = container.querySelector('[data-testid="replay-summary-badge"]');
+      expect(summaryBadge?.textContent).toContain("1/1 match (100%)");
+      expect(container.querySelector('[data-testid="replay-sample-warning"]')?.textContent).toContain("1/10");
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      container.remove();
+    }
+  });
 });

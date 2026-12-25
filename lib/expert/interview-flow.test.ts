@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import { validateBrain } from "../brain-validator";
 import { expertUpsertNode, proposeNode, setRoot } from "./draft-session";
 import {
+  addTranscriptFile,
   addTranscriptText,
   createSidebarSession,
+  MAX_INTAKE_BYTES,
   resolveGhost,
   saveDraft,
   undo,
@@ -178,5 +180,51 @@ describe("saveDraft vs broken topology (deep debugging)", () => {
     expect(r.ok).toBe(false);
     if (r.ok) return;
     expect(r.blockers.some((b) => b.toLowerCase().includes("loop"))).toBe(true);
+  });
+});
+
+describe("addTranscriptFile & multi-batch snippet id uniqueness", () => {
+  it("imports valid transcript files and assigns non-colliding snippet ids across batches", () => {
+    const s0 = createSidebarSession("owner-1");
+    const first = addTranscriptText(s0, "[expert] First rule.");
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+
+    const jsonContent = JSON.stringify([
+      { speaker: "interviewer", text: "What happens next?" },
+      { speaker: "expert", text: "Escalate immediately." },
+    ]);
+    const second = addTranscriptFile(first.session, {
+      filename: "notes.json",
+      byteLength: Buffer.byteLength(jsonContent),
+      content: jsonContent,
+    });
+    expect(second.ok).toBe(true);
+    if (!second.ok) return;
+    expect(second.value).toBe(2);
+    expect(second.session.transcript.map((item) => item.id)).toEqual(["t1", "t2", "t3"]);
+  });
+
+  it("rejects disallowed extensions and oversized files without altering the session", () => {
+    const s0 = createSidebarSession("owner-1");
+    const badExt = addTranscriptFile(s0, {
+      filename: "transcript.exe",
+      byteLength: 42,
+      content: "[expert] Hello",
+    });
+    expect(badExt.ok).toBe(false);
+    if (badExt.ok) return;
+    expect(badExt.errors[0]).toMatch(/extension/i);
+    expect(badExt.session.transcript).toHaveLength(0);
+
+    const oversized = addTranscriptFile(s0, {
+      filename: "transcript.md",
+      byteLength: MAX_INTAKE_BYTES + 1,
+      content: "",
+    });
+    expect(oversized.ok).toBe(false);
+    if (oversized.ok) return;
+    expect(oversized.errors[0]).toMatch(/256 KiB/);
+    expect(oversized.session.transcript).toHaveLength(0);
   });
 });

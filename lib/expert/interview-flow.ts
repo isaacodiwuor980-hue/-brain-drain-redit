@@ -19,8 +19,17 @@ import {
   type DraftResult,
   type DraftSession,
   type NodeInput,
+  type TranscriptSnippet,
 } from "./draft-session";
-import { parseTranscript } from "./transcript-parse";
+import { ingestExpertTranscriptFile, MAX_INTAKE_BYTES } from "./file-intake";
+import { parseTranscript, type TranscriptParseError } from "./transcript-parse";
+import {
+  MAX_CASES,
+  MIN_CASES_FOR_CLAIM,
+  replayCases,
+  type ReplayCase,
+  type ReplaySummary,
+} from "./replay-validation";
 
 /** Result-style type mirroring DraftResult, with per-line parse errors. */
 export type FlowResult<T> =
@@ -48,22 +57,51 @@ export function createSidebarSession(ownerId: string): DraftSession {
   return createDraftSession("draft", ownerId.trim() || "local-device");
 }
 
-/** Parses a pasted transcript block and adds every valid snippet in order. */
-export function addTranscriptText(session: DraftSession, raw: string): FlowResult<number> {
-  const { snippets, errors } = parseTranscript(raw);
+function appendParsedSnippets(
+  session: DraftSession,
+  snippets: TranscriptSnippet[],
+  errors: TranscriptParseError[],
+): FlowResult<number> {
   const problems: string[] = errors.map((e) => `line ${e.line}: ${e.reason}`);
+  const existingIds = new Set(session.transcript.map((item) => item.id));
+  let nextIndex = session.transcript.length;
   let working = session;
   let added = 0;
   for (const snippet of snippets) {
-    const r = addSnippet(working, snippet);
+    let candidateId = snippet.id;
+    while (existingIds.has(candidateId)) {
+      nextIndex += 1;
+      candidateId = `t${nextIndex}`;
+    }
+    const uniqueSnippet = candidateId === snippet.id ? snippet : { ...snippet, id: candidateId };
+    const r = addSnippet(working, uniqueSnippet);
     if (r.ok) {
+      existingIds.add(uniqueSnippet.id);
       working = r.session;
       added += 1;
     } else {
-      problems.push(reasonText(r, `snippet ${snippet.id}`));
+      problems.push(reasonText(r, `snippet ${uniqueSnippet.id}`));
     }
   }
   return added === 0 && problems.length > 0 ? failFlow(working, problems) : okFlow(added, working);
+}
+
+/** Parses a pasted transcript block and adds every valid snippet in order. */
+export function addTranscriptText(session: DraftSession, raw: string): FlowResult<number> {
+  const { snippets, errors } = parseTranscript(raw);
+  return appendParsedSnippets(session, snippets, errors);
+}
+
+/** Validates and imports a bounded `.txt`/`.md`/`.json` transcript file into the draft. */
+export function addTranscriptFile(
+  session: DraftSession,
+  input: { filename: string; byteLength: number; content: string },
+): FlowResult<number> {
+  const intake = ingestExpertTranscriptFile(input);
+  if (intake.rejectedReason) {
+    return failFlow(session, [intake.rejectedReason]);
+  }
+  return appendParsedSnippets(session, intake.snippets, intake.errors);
 }
 
 /** One expert edit/confirm/reject over a ghost proposal. */
@@ -144,4 +182,10 @@ export {
   undo,
   redo,
   validateBrain,
+  MAX_INTAKE_BYTES,
+  MIN_CASES_FOR_CLAIM,
+  MAX_CASES,
+  replayCases,
+  type ReplayCase,
+  type ReplaySummary,
 };

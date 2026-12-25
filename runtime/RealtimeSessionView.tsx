@@ -109,6 +109,7 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
 
   // ── Part 2 Task 2: Recording + Background (PiP) state ──────────────
   const [isRecording, setIsRecording] = useState(false);
+  const [showRecordConsentPrompt, setShowRecordConsentPrompt] = useState(false);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
   const [lastRecordingUrl, setLastRecordingUrl] = useState<string | null>(null);
@@ -394,8 +395,13 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
    * getDisplayMedia already captures the screen — the recording
    * captures whatever the stream sees.
    */
-  const handleStartRecording = () => {
+  const handleStartRecording = (consentConfirmed = false) => {
     if (!localStream || isRecording) return;
+    if (participants.length > 1 && !consentConfirmed) {
+      setShowRecordConsentPrompt(true);
+      return;
+    }
+    setShowRecordConsentPrompt(false);
     // Pick the best-supported mime type.
     const candidates = [
       "video/webm;codecs=vp9,opus",
@@ -430,13 +436,21 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
       mediaRecorderRef.current = recorder;
       setIsRecording(true);
       triggerHaptic("success");
-      toast({ title: "Recording started", description: "Recording the active stream. Tap Stop when done." });
+      toast({ title: "Recording started", description: "Recording the active local stream. Tap Stop when done." });
+      if (participants.length > 1) {
+        void sendChat(
+          CURRENT_USER_ID,
+          CURRENT_USER_NAME,
+          "Local recording started after confirming participant consent.",
+        ).catch(() => {});
+      }
     } catch (err) {
       toast({ title: "Couldn't start recording", description: err instanceof Error ? err.message : "MediaRecorder unavailable.", variant: "destructive" });
     }
   };
 
   const handleStopRecording = () => {
+    setShowRecordConsentPrompt(false);
     if (!mediaRecorderRef.current || !isRecording) return;
     mediaRecorderRef.current.stop();
     setIsRecording(false);
@@ -705,7 +719,7 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
             <div>
               <h2 className="text-sm font-bold text-foreground leading-none">{session.title}</h2>
               <span className="text-[10px] font-mono text-destructive uppercase tracking-wider font-bold">
-                Live Broadcast · {activeMode === "idle" ? "paused" : `${activeMode} mode`}
+                Local Session Room (no realtime server) · {activeMode === "idle" ? "paused" : `${activeMode} mode`}
               </span>
             </div>
           </div>
@@ -917,12 +931,43 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
                       ) : (
                         <button
                           type="button"
-                          onClick={handleStartRecording}
+                          onClick={() => handleStartRecording(false)}
                           title="Start recording"
                           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-semibold bg-muted/60 text-foreground hover:bg-muted border border-border/50"
                         >
                           <Circle className="w-3.5 h-3.5 text-red-500 fill-red-500" /> Record
                         </button>
+                      )}
+                      {showRecordConsentPrompt && (
+                        <div
+                          role="alertdialog"
+                          aria-label="Recording consent confirmation"
+                          data-testid="record-consent-banner"
+                          className="w-full max-w-xl rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-foreground space-y-2"
+                        >
+                          <p>
+                            {participants.length - 1} other participant{participants.length - 1 === 1 ? "" : "s"} present. Confirm everyone consents before starting local recording.
+                          </p>
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              type="button"
+                              size="sm"
+                              data-testid="confirm-record-consent"
+                              onClick={() => handleStartRecording(true)}
+                            >
+                              Confirm consent &amp; record
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              data-testid="cancel-record-consent"
+                              onClick={() => setShowRecordConsentPrompt(false)}
+                            >
+                              Cancel
+                            </Button>
+                          </div>
+                        </div>
                       )}
                       <button
                         type="button"

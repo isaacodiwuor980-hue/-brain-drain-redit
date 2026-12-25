@@ -123,3 +123,42 @@ test.describe("Profile truthfulness", () => {
     }
   });
 });
+
+test.describe("Settings diagnostics, accessibility persistence, Saved & Search reactivity", () => {
+  test("persists display preferences across reload and keeps developer diagnostics read-only", async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem("brain-builder-guest", "guest-e2e-settings");
+      localStorage.setItem("brain-drain-onboarded", "1");
+    });
+
+    await page.goto(`${BASE}/settings`, { waitUntil: "domcontentloaded" });
+    const reduceMotionSwitch = page.locator("#a11y-reduce-motion");
+    await expect(reduceMotionSwitch).toBeVisible({ timeout: 20_000 });
+    await reduceMotionSwitch.click();
+    await expect(page.locator("html")).toHaveAttribute("data-reduce-motion", "on");
+
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(page.locator("html")).toHaveAttribute("data-reduce-motion", "on", { timeout: 20_000 });
+
+    await page.getByRole("button", { name: /developer & diagnostics/i }).click();
+    await expect(page.getByText("Local-only offline build", { exact: true })).toBeVisible();
+    await expect(page.getByText("All frozen (false)", { exact: true })).toBeVisible();
+  });
+
+  test("renders Saved tabs truthfully and updates Search input on query changes", async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem("brain-builder-guest", "guest-e2e-search-saved");
+      localStorage.setItem("brain-drain-onboarded", "1");
+    });
+
+    await page.goto(`${BASE}/saved`, { waitUntil: "domcontentloaded" });
+    await expect(page.getByRole("tab", { name: "Saved items" })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("tab", { name: "Collections" })).toBeVisible();
+
+    await page.goto(`${BASE}/search?q=alpha`, { waitUntil: "domcontentloaded" });
+    const searchInput = page.getByRole("textbox", { name: "Search brains, Circles, people, and posts" });
+    await expect(searchInput).toHaveValue("alpha", { timeout: 20_000 });
+    await page.goto(`${BASE}/search?q=beta`, { waitUntil: "domcontentloaded" });
+    await expect(searchInput).toHaveValue("beta", { timeout: 20_000 });
+  });
+});

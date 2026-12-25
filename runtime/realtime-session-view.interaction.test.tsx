@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   setMediaMode: vi.fn(async (mode: LiveMediaMode) => {
     if (state.session) state.session = { ...state.session, mediaMode: mode };
   }),
+  sendChat: vi.fn(async () => {}),
   toast: vi.fn(),
 }));
 
@@ -37,7 +38,7 @@ vi.mock("@/hooks/use-realtime-session", () => ({
     setMediaMode: state.setMediaMode,
     grantMic: vi.fn(),
     setMuted: vi.fn(),
-    sendChat: vi.fn(),
+    sendChat: state.sendChat,
   }),
 }));
 vi.mock("@/components/ui/dialog", () => {
@@ -216,5 +217,65 @@ describe("RealtimeSessionView media lifecycle", () => {
     expect(createObjectURLSpy).toHaveBeenCalledTimes(2);
     expect(screen.track.stop).toHaveBeenCalled();
     expect(cam.track.stop).toHaveBeenCalled();
+  });
+
+  it("requires explicit consent before recording when other participants are present", async () => {
+    const screen = makeFakeStream();
+    vi.stubGlobal("navigator", {
+      ...navigator,
+      mediaDevices: {
+        getDisplayMedia: vi.fn(async () => screen.stream),
+        getUserMedia: vi.fn(async () => screen.stream),
+      },
+    });
+    state.session = {
+      ...state.session!,
+      participants: {
+        ...state.session!.participants,
+        "guest-2": {
+          userId: "guest-2",
+          displayName: "Guest Two",
+          role: "spectator",
+          joinedAt: Date.now(),
+          canSpeak: false,
+          isMuted: true,
+        },
+      },
+    };
+
+    await act(async () => {
+      root.render(<RealtimeSessionView sessionId="sess-1" onClose={vi.fn()} />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(container.textContent).toContain("Local Session Room (no realtime server)");
+
+    const recBtn = Array.from(container.querySelectorAll("button")).find((btn) =>
+      btn.textContent?.includes("Record"),
+    )!;
+    act(() => recBtn.click());
+
+    // Recording must NOT start before consent confirmation.
+    expect(FakeMediaRecorder.instances).toHaveLength(0);
+    const banner = container.querySelector('[data-testid="record-consent-banner"]');
+    expect(banner?.textContent).toContain("1 other participant present");
+
+    const cancelBtn = container.querySelector('[data-testid="cancel-record-consent"]') as HTMLButtonElement;
+    act(() => cancelBtn.click());
+    expect(container.querySelector('[data-testid="record-consent-banner"]')).toBeNull();
+    expect(FakeMediaRecorder.instances).toHaveLength(0);
+
+    act(() => recBtn.click());
+    const confirmBtn = container.querySelector('[data-testid="confirm-record-consent"]') as HTMLButtonElement;
+    await act(async () => {
+      confirmBtn.click();
+    });
+    expect(FakeMediaRecorder.instances).toHaveLength(1);
+    expect(state.sendChat).toHaveBeenCalledWith(
+      "host-1",
+      "Host",
+      expect.stringContaining("participant consent"),
+    );
   });
 });
