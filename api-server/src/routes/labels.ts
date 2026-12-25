@@ -6,10 +6,12 @@ import { createHash } from "node:crypto";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { z } from "zod";
 import { canonicalDomain, domainLabel, socialStyleLabel, type DomainLabel, type EvidenceEvent } from "../../../lib/expertise/labels";
+import { selectKnowledgeCalls } from "../../../lib/knowledge/calls";
+import { POST_TIER_WEIGHTS, type PostTier } from "../../../lib/post-tiers";
 import { supabase, SupabaseError } from "../lib/supabase";
 import { getAllRows } from "../lib/supabase-pages";
 import { isAdminAuth } from "../lib/admin";
-import { PUBLIC_LABELS_RELEASE_APPROVED } from "../lib/label-release";
+import { KNOWLEDGE_CALLS_RELEASE_APPROVED, PUBLIC_LABELS_RELEASE_APPROVED } from "../lib/label-release";
 import { requireAuth } from "../middleware/auth";
 import { requireMappedIdentity } from "../middleware/identity-map";
 import { requireRecentAuthentication } from "../middleware/recent-auth";
@@ -134,6 +136,71 @@ router.get("/profiles/:userId/labels", noStore, (_req, res, next) => {
       expertise: show.showExpertise ? await expertiseFor(target.data) : [],
       socialStyle: show.showSocialStyle ? await socialStyleFor(target.data) : null,
     });
+  } catch (error) { fail(req, res, error); }
+});
+
+interface FeedRow { id: string; user_id: string; topic_id: string | null; content: string; tags: string[] | null; created_at: string }
+
+/** Open posts that need what this person verifiably knows. */
+async function knowledgeCallsFor(userId: string, now = Date.now()) {
+  const domains = (await expertiseFor(userId, now)).map((l) => l.domain);
+  if (!domains.length) return [];
+  // The same authorised query the feed uses: visibility and blocks apply.
+  const posts = await supabase.rpc<FeedRow[]>("get_tsrg_feed_candidates_v1", { p_viewer_id: userId, p_limit: 200 });
+  const matching = posts
+    .map((p) => ({ ...p, domains: [...new Set([p.topic_id ?? "", ...(p.tags ?? [])].filter(Boolean).map(canonicalDomain))].filter((d) => domains.includes(d)) }))
+    .filter((p) => p.domains.length)
+    .slice(0, 50);
+  if (!matching.length) return [];
+
+  const seeds = await expertSeeds();
+  const records = await getAllRows<{ user_id: string; domain_key: string }>("tsrg_domain_evidence_events", {
+    select: "user_id,domain_key", order: { column: "id" },
+  });
+  const holders = new Map(domains.map((d) => [d, new Set([userId, ...(seeds.get(d) ?? [])])]));
+  for (const r of records) holders.get(canonicalDomain(r.domain_key))?.add(r.user_id);
+
+  const ids = `in.(${matching.map((p) => `"${p.id.replace(/["\\]/g, "")}"`).join(",")})`;
+  const [votes, comments, flags] = await Promise.all([
+    getAllRows<{ target_id: string; reaction_type: string; tier: PostTier }>("reactions", {
+      select: "target_id,reaction_type,tier",
+      filters: { target_type: "eq.post", target_id: ids, reaction_tier_source: "eq.explicit_choice" },
+      order: { column: "id" },
+    }),
+    getAllRows<{ post_id: string; user_id: string }>("comments", {
+      select: "post_id,user_id", filters: { post_id: ids, deleted_at: "is.null" }, order: { column: "id" },
+    }),
+    supabase.get<{ post_id: string; brigade_until: string | null; ring_until: string | null }>("post_flag_state", {
+      select: "post_id,brigade_until,ring_until", filters: { post_id: ids }, limit: matching.length,
+    }),
+  ]);
+  const active = (until: string | null) => until !== null && Date.parse(until) > now;
+  const weight = (postId: string, type: string) =>
+    votes.filter((v) => v.target_id === postId && v.reaction_type === type)
+      .reduce((sum, v) => sum + (POST_TIER_WEIGHTS[v.tier] ?? 0), 0);
+
+  const calls = selectKnowledgeCalls(userId, holders, matching.map((p) => ({
+    postId: p.id,
+    authorId: p.user_id,
+    domains: p.domains,
+    createdAt: Date.parse(p.created_at),
+    agreeWeight: weight(p.id, "upvote"),
+    disagreeWeight: weight(p.id, "downvote"),
+    responderIds: comments.filter((c) => c.post_id === p.id).map((c) => c.user_id),
+    damped: flags.some((f) => f.post_id === p.id && (active(f.brigade_until) || active(f.ring_until))),
+  })), now);
+  return calls.map((call) => ({
+    ...call,
+    excerpt: matching.find((p) => p.id === call.postId)!.content.slice(0, 160),
+  }));
+}
+
+router.get("/me/knowledge-calls", noStore, (_req, res, next) => {
+  if (!KNOWLEDGE_CALLS_RELEASE_APPROVED) { res.status(404).json({ error: "Knowledge calls are disabled", code: "FEATURE_DISABLED" }); return; }
+  next();
+}, requireAuth, requireMappedIdentity, configured, async (req, res) => {
+  try {
+    res.json({ calls: await knowledgeCallsFor(req.mappedUserId!) });
   } catch (error) { fail(req, res, error); }
 });
 

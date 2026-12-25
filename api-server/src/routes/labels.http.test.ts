@@ -48,6 +48,7 @@ describe("labels API", () => {
   it("keeps other people's labels and the scan behind their gates", async () => {
     expect((await call(`/profiles/${bob}/labels`)).status).toBe(404);
     expect((await call("/moderation/coordination/scan", "POST")).status).toBe(404);
+    expect((await call("/me/knowledge-calls")).status).toBe(404);
     expect(db.get).not.toHaveBeenCalled();
   });
 
@@ -63,5 +64,34 @@ describe("labels API", () => {
     expect(db.insert).toHaveBeenCalledWith("tsrg_domain_evidence_events", expect.objectContaining({
       user_id: bob, verified_by: alice, verification_method: "human_adjudication",
     }));
+  });
+});
+
+describe("knowledge calls when released", () => {
+  it("offers only posts in the person's field, without vote numbers", async () => {
+    vi.resetModules();
+    vi.doMock("../lib/label-release", () => ({ KNOWLEDGE_CALLS_RELEASE_APPROVED: true, PUBLIC_LABELS_RELEASE_APPROVED: false }));
+    const app = express();
+    app.use("/api", (await import("./labels")).default);
+    const released = await new Promise<Server>((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
+    const now = new Date().toISOString();
+    db.get.mockImplementation(async (table: string) => {
+      if (table === "tsrg_domain_evidence_events") {
+        return Array.from({ length: 4 }, (_, i) => ({
+          user_id: alice, domain_key: "farming", source_id: `s${i}`, event_type: "correction_accepted",
+          verification_method: "artifact_verified", verified_by: bob, resolution: null,
+          prediction_probability: null, resolved_outcome: null, created_at: now, resolved_at: null,
+        }));
+      }
+      return [];
+    });
+    const post = (id: string, tags: string[]) => ({ id, user_id: bob, topic_id: null, content: "How do I stop blight?", tags, created_at: now });
+    db.rpc.mockResolvedValue([post("p1", ["Farming"]), post("p2", ["law"])]);
+    const response = await fetch(`http://127.0.0.1:${(released.address() as { port: number }).port}/api/me/knowledge-calls`, { headers: { "x-synthetic-user": alice } });
+    const body = await response.json() as { calls: { postId: string; reasons: string[] }[] };
+    expect(body.calls.map((c) => c.postId)).toEqual(["p1"]);
+    expect(db.rpc).toHaveBeenCalledWith("get_tsrg_feed_candidates_v1", { p_viewer_id: alice, p_limit: 200 });
+    released.close();
+    vi.doUnmock("../lib/label-release");
   });
 });

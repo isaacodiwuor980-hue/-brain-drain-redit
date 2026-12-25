@@ -4,6 +4,7 @@ import { useAuth } from "@/components/auth/AuthContext";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
+import { Link } from "wouter";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api-client";
 import { env } from "@/lib/env";
@@ -17,6 +18,8 @@ interface MyLabelsResponse {
   visibility: Visibility;
 }
 
+interface Call { postId: string; excerpt: string; reasons: string[] }
+
 export function MyLabels() {
   const { user } = useAuth();
   const { toast } = useToast();
@@ -24,6 +27,7 @@ export function MyLabels() {
   const enabled = Boolean(env.apiEnabled && ownerId && !isGuestUser(user));
   const [loaded, setLoaded] = useState<{ ownerId: string; data: MyLabelsResponse } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [calls, setCalls] = useState<{ ownerId: string; list: Call[] } | null>(null);
   const auth = async () => ({ Authorization: `Bearer ${await getVerifiedAuthToken(ownerId)}` });
 
   useEffect(() => {
@@ -34,6 +38,9 @@ export function MyLabels() {
         const headers = { Authorization: `Bearer ${await getVerifiedAuthToken(ownerId)}` };
         const data = await api.get<MyLabelsResponse>("/api/me/labels", { headers, signal: controller.signal, retries: 0 });
         if (!controller.signal.aborted) setLoaded({ ownerId, data });
+        if (!data.expertise?.length) return;
+        const open = await api.get<{ calls: Call[] }>("/api/me/knowledge-calls", { headers, signal: controller.signal, retries: 0 });
+        if (!controller.signal.aborted && Array.isArray(open.calls)) setCalls({ ownerId, list: open.calls });
       } catch {
         // Unavailable labels hide the card; nothing is guessed.
       }
@@ -43,6 +50,7 @@ export function MyLabels() {
 
   // Tagged with its owner so one account never sees another's after a switch.
   const data = enabled && loaded?.ownerId === ownerId ? loaded.data : null;
+  const openCalls = enabled && calls?.ownerId === ownerId ? calls.list : [];
   const save = async (visibility: Visibility) => {
     if (!ownerId || !data) return;
     setSaving(true);
@@ -83,6 +91,17 @@ export function MyLabels() {
             </p>
           </div>
         ))}
+        {openCalls.length > 0 && (
+          <div className="space-y-2">
+            <h4 className="text-sm font-medium">Questions that could use your knowledge</h4>
+            {openCalls.map((call) => (
+              <Link key={call.postId} href={`/?postId=${encodeURIComponent(call.postId)}`} className="block rounded-md border p-2 text-sm">
+                {call.excerpt}
+                <span className="block text-xs text-muted-foreground">{call.reasons.join(" ")}</span>
+              </Link>
+            ))}
+          </div>
+        )}
         {socialStyle && <Badge variant="outline">{socialStyle} (from your test)</Badge>}
         {toggle("showExpertise", "Allow expertise on my profile")}
         {toggle("showSocialStyle", "Allow social style on my profile")}

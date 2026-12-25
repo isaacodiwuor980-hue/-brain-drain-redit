@@ -9,7 +9,7 @@ import { CircleHelp, MessageSquare, PenSquare, BrainCircuit, Users, X } from "lu
 import { Post, PostType } from "@/lib/types";
 import { useCommunities } from "@/hooks/use-communities";
 import { MomentumWidget } from "@/components/momentum/MomentumWidget";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { useAppNavigation } from "@/components/layout/navigation-context";
 import { trackEvent } from "@/lib/analytics";
 import { useAuth } from "@/components/auth/AuthContext";
@@ -59,6 +59,8 @@ export function HomeFeed() {
   const { posts, isLoading, addPost, reactToPost, feedFailed, refetchFeed, fetchNextPage, hasNextPage, isFetchingNextPage, ranking: serverRanking } = useSocial(activeFeed, null);
   const { communities } = useCommunities();
   const [location, setLocation] = useLocation();
+  // wouter's location is the path only; the query string comes separately.
+  const search = useSearch();
   const navigate = useAppNavigation();
   const { toast } = useToast();
   // Phase 2: real user identity.
@@ -251,15 +253,13 @@ export function HomeFeed() {
     return readHiddenPostIds();
   }, [hiddenPostsRevision]);
   const displayedPosts = useMemo(() => {
-    const searchParams = new URLSearchParams(
-      typeof location === "string" && location.includes("?") ? location.split("?")[1] ?? "" : ""
-    );
+    const searchParams = new URLSearchParams(search);
     const postId = searchParams.get("postId");
     const visiblePosts = hiddenIds.size > 0 ? posts.filter(p => !hiddenIds.has(p.id)) : posts;
     return serverRanking === "tsrg_live_v1"
       ? selectRankedHomePosts(visiblePosts, null, postId, displayLimit)
       : selectChronologicalHomePosts(visiblePosts, null, postId, displayLimit);
-  }, [posts, displayLimit, location, serverRanking, hiddenIds]);
+  }, [posts, displayLimit, search, serverRanking, hiddenIds]);
   const homeFeedEmptyState = resolveHomeFeedEmptyState({
     mode: activeFeed,
     postCount: displayedPosts.length,
@@ -578,7 +578,7 @@ export function HomeFeed() {
                   <BrainCircuit className="w-4 h-4 mr-2" /> Build a Decision Brain
                 </Button>
               </div>
-              {location.includes("postId=") ? (
+              {search.includes("postId=") ? (
                 <Button variant="ghost" className="mt-1" onClick={() => setLocation("/")}>View All Posts</Button>
               ) : null}
             </div>
