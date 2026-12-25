@@ -65,7 +65,7 @@ const CANDIDATE_POOL = 200;
 const PERSONALITY_CHUNK = 50;
 
 const SIGNAL_COLUMNS =
-  "id,username,display_name,avatar_url,offers_tags,needs_tags,h3_res8,h3_res6,comm_vector,hourly_activity,trust_score";
+  "id,username,display_name,avatar_url,offers_tags,needs_tags,h3_res8,h3_res6,comm_vector,hourly_activity,trust_score,mutual_match_opt_in";
 
 const GeoSchema = z.object({ lat: z.number(), lng: z.number() }).strict();
 const ActivitySchema = z.object({ hour: z.number().int().min(0).max(23) }).strict();
@@ -92,6 +92,7 @@ interface SignalRow {
   comm_vector: unknown;
   hourly_activity: unknown;
   trust_score: unknown;
+  mutual_match_opt_in: boolean;
 }
 
 interface PersonalityRow {
@@ -174,6 +175,11 @@ router.get(
         }),
       ]);
 
+      if (caller?.mutual_match_opt_in !== true) {
+        res.status(403).json({ error: "Enable mutual matching in Privacy settings first", code: "MATCHING_CONSENT_REQUIRED" });
+        return;
+      }
+
       const ring6 = localRingRes6(caller?.h3_res6 ?? null);
       const ring8 = localRingRes8(caller?.h3_res8 ?? null);
 
@@ -209,7 +215,7 @@ router.get(
       const [rows, oceanByUser] = await Promise.all([
         supabase.get<SignalRow>("profiles", {
           select: SIGNAL_COLUMNS,
-          filters: { id: inFilter(candidateIds), is_discoverable: "eq.true" },
+          filters: { id: inFilter(candidateIds), is_discoverable: "eq.true", mutual_match_opt_in: "eq.true" },
           limit: CANDIDATE_POOL,
         }),
         fetchOceans(candidateIds),
@@ -396,6 +402,14 @@ router.post(
       res.status(503).json({ error: "Matching service unavailable" });
       return;
     }
+    const consent = await supabase.getOne<{ mutual_match_opt_in: boolean }>("profiles", {
+      select: "mutual_match_opt_in",
+      filters: { id: `eq.${req.mappedUserId!}` },
+    });
+    if (consent?.mutual_match_opt_in !== true) {
+      res.status(403).json({ error: "Enable mutual matching before sharing approximate location", code: "MATCHING_CONSENT_REQUIRED" });
+      return;
+    }
     const cells = cellsFromLatLng(parsed.data.lat, parsed.data.lng);
     if (!cells) {
       res.status(400).json({ error: "Invalid coordinates", code: "INVALID_COORDINATES" });
@@ -442,6 +456,14 @@ router.post(
     }
     if (!supabase.isConfigured()) {
       res.status(503).json({ error: "Matching service unavailable" });
+      return;
+    }
+    const consent = await supabase.getOne<{ mutual_match_opt_in: boolean }>("profiles", {
+      select: "mutual_match_opt_in",
+      filters: { id: `eq.${req.mappedUserId!}` },
+    });
+    if (consent?.mutual_match_opt_in !== true) {
+      res.status(403).json({ error: "Enable mutual matching before sharing activity rhythm", code: "MATCHING_CONSENT_REQUIRED" });
       return;
     }
     try {
@@ -510,12 +532,12 @@ router.post(
       // identity, and the counterparty check keeps the RPC's FK asserts from
       // ever firing (profiles.id references auth.users).
       const [callerProfile, otherProfile] = await Promise.all([
-        supabase.getOne<{ id: string }>("profiles", {
-          select: "id",
+        supabase.getOne<{ id: string; mutual_match_opt_in: boolean }>("profiles", {
+          select: "id,mutual_match_opt_in",
           filters: { id: `eq.${me}` },
         }),
-        supabase.getOne<{ id: string }>("profiles", {
-          select: "id",
+        supabase.getOne<{ id: string; mutual_match_opt_in: boolean; is_discoverable: boolean }>("profiles", {
+          select: "id,mutual_match_opt_in,is_discoverable",
           filters: { id: `eq.${otherId}` },
         }),
       ]);
@@ -526,7 +548,11 @@ router.post(
         });
         return;
       }
-      if (!otherProfile) {
+      if (callerProfile.mutual_match_opt_in !== true) {
+        res.status(403).json({ error: "Enable mutual matching in Privacy settings first", code: "MATCHING_CONSENT_REQUIRED" });
+        return;
+      }
+      if (!otherProfile || otherProfile.mutual_match_opt_in !== true || otherProfile.is_discoverable !== true) {
         res.status(404).json({ error: "Match not found", code: "MATCH_NOT_FOUND" });
         return;
       }
@@ -543,6 +569,9 @@ router.post(
       switch (outcome) {
         case "blocked":
           res.status(403).json({ error: "Handshake unavailable for this account", code: "HANDSHAKE_BLOCKED" });
+          return;
+        case "not_available":
+          res.status(404).json({ error: "Match not found", code: "MATCH_NOT_FOUND" });
           return;
         case "initiated":
         case "already_pending":
