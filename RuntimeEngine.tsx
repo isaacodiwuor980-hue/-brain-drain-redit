@@ -19,6 +19,7 @@ import { trackEvent } from "@/lib/analytics";
 import { triggerHaptic } from "@/lib/device";
 import { useAuth } from "@/components/auth/AuthContext";
 import { useTimeout } from "@/hooks/use-timeout";
+import { safeStorage } from "@/lib/safe-storage";
 
 interface RuntimeEngineProps {
   brain: Brain | null;
@@ -47,12 +48,8 @@ export function RuntimeEngine({ brain, isOpen, snapshot, onClose }: RuntimeEngin
    * Persisted so a reader who prefers the walkthrough keeps it between runs.
    */
   const [mode, setMode] = useState<ReasoningMode>(() => {
-    try {
-      const saved = localStorage.getItem("brain-drain-reasoning-mode");
-      if (saved === "tree" || saved === "walkthrough" || saved === "focus") return saved;
-    } catch {
-      /* storage blocked — fall through to the default */
-    }
+    const saved = safeStorage.getItem("brain-drain-reasoning-mode");
+    if (saved === "tree" || saved === "walkthrough" || saved === "focus") return saved;
     return "focus";
   });
   const confidence = useMemo(
@@ -178,11 +175,7 @@ export function RuntimeEngine({ brain, isOpen, snapshot, onClose }: RuntimeEngin
   const changeMode = useCallback((next: ReasoningMode) => {
     setMode(next);
     triggerHaptic("selection");
-    try {
-      localStorage.setItem("brain-drain-reasoning-mode", next);
-    } catch {
-      /* storage blocked — in-memory only */
-    }
+    safeStorage.setItem("brain-drain-reasoning-mode", next);
     void trackEvent("reasoning_view_changed", { mode: next, brainId: brain?.id ?? null });
   }, [brain?.id]);
 

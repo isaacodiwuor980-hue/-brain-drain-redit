@@ -9,6 +9,15 @@ describe("home feed discovery placement", () => {
     expect(source).not.toContain("FindFriendsFromGmail");
   });
 
+  it("mounts the Phase 3 Daily Top Mutual Matches module directly in the feed", () => {
+    const source = readFileSync(new URL("./HomeFeed.tsx", import.meta.url), "utf8");
+    expect(source).toContain('import { DailyTopMatches } from "@/feed/DailyTopMatches";');
+    expect(source).toContain("<DailyTopMatches />");
+    // The component owns its section chrome so a gates-off render leaves no
+    // empty bordered wrapper behind in the feed flow.
+    expect(source).not.toMatch(/<div[^>]*>\s*<DailyTopMatches\s*\/>\s*<\/div>/);
+  });
+
   it("does not promise people suggestions while Circle-backed discovery is paused", () => {
     const settings = readFileSync(new URL("./SettingsPage.tsx", import.meta.url), "utf8");
     expect(settings).toContain(

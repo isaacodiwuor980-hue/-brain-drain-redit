@@ -30,4 +30,5 @@ export const CONTENT_RELEASE_GATES = Object.freeze({
   brainCollaboration: false,
   mentorship: false,
   feedInterestTracking: false,
+  mutualMatch: false,
 });
