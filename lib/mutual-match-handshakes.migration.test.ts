@@ -316,8 +316,8 @@ describe("mutual-match handshakes migration", () => {
     await db.query(
       `UPDATE public.profiles
           SET offers_tags = ARRAY['design'], needs_tags = ARRAY['research']
-        WHERE id = $1`,
-      [NEIGHBOR],
+        WHERE id IN ($1, $2)`,
+      [NEIGHBOR, STRANGER],
     );
     await db.query(
       `UPDATE public.profiles
@@ -347,7 +347,7 @@ describe("mutual-match handshakes migration", () => {
 
     await db.query("UPDATE public.profiles SET mutual_match_opt_in = true WHERE id = $1", [CALLER]);
     const allowed = await db.query<{ bumped: boolean }>(
-      "SELECT public.bump_hourly_activity($1::uuid, 5) AS bumped",
+      "SELECT public.bump_hourly_activity($1::uuid, 5::smallint) AS bumped",
       [CALLER],
     );
     expect(allowed.rows[0].bumped).toBe(true);
@@ -370,12 +370,16 @@ describe("mutual-match handshakes migration", () => {
       [CALLER],
     );
     await db.query(
+      "DELETE FROM public.mutual_handshakes WHERE (user_low_id = $1 AND user_high_id = $2) OR (user_low_id = $3 AND user_high_id = $4)",
+      [CALLER, NEIGHBOR, BLOCKER, STRANGER],
+    );
+    await db.query(
       `INSERT INTO public.mutual_handshakes
         (user_low_id, user_high_id, initiated_by, status)
        VALUES ($1, $2, $1, 'pending')`,
       [CALLER, NEIGHBOR],
     );
-    await db.exec(
+    await db.query(
       `INSERT INTO public.mutual_handshakes
         (user_low_id, user_high_id, initiated_by, status, confirmed_at)
        VALUES ($1, $2, $1, 'confirmed', now())`,
@@ -400,10 +404,11 @@ describe("mutual-match handshakes migration", () => {
       [CALLER],
     );
     expect(handshakes.rows).toHaveLength(0);
-    const confirmed = await db.query<{ count: string }>(
-      "SELECT count(*)::text AS count FROM public.mutual_handshakes WHERE status = 'confirmed'",
+    const confirmed = await db.query<{ status: string }>(
+      "SELECT status FROM public.mutual_handshakes WHERE user_low_id = $1 AND user_high_id = $2",
+      [BLOCKER, STRANGER],
     );
-    expect(confirmed.rows[0].count).toBe("1");
+    expect(confirmed.rows[0].status).toBe("confirmed");
   });
 
   it("keeps the consent migration idempotent after users have opted in or out", async () => {
