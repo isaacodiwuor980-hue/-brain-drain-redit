@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useTheme } from "@/lib/theme";
+import { env } from "@/lib/env";
 import {
   User,
   Users,
@@ -47,6 +48,7 @@ interface SavedSettings {
   bio: string;
   notifications: boolean;
   isDiscoverable: boolean;
+  mutualMatchOptIn: boolean;
 }
 
 const DEFAULT_SETTINGS: SavedSettings = {
@@ -54,6 +56,7 @@ const DEFAULT_SETTINGS: SavedSettings = {
   bio: "",
   notifications: true,
   isDiscoverable: true,
+  mutualMatchOptIn: false,
 };
 
 export function SettingsPage() {
@@ -70,8 +73,12 @@ export function SettingsPage() {
   const [bio, setBio] = useState(savedSettings.bio);
   const [notifications, setNotifications] = useState(savedSettings.notifications);
   const [isDiscoverable, setIsDiscoverable] = useState(DEFAULT_SETTINGS.isDiscoverable);
+  const [mutualMatchOptIn, setMutualMatchOptIn] = useState(DEFAULT_SETTINGS.mutualMatchOptIn);
   const canManageDiscoverability = Boolean(
     user && !isGuestUser(user) && typeof profile?.isDiscoverable === "boolean",
+  );
+  const canManageMutualMatchConsent = Boolean(
+    user && !isGuestUser(user) && typeof profile?.mutualMatchOptIn === "boolean",
   );
   const [localActivity, setLocalActivity] = useState<boolean | null>(null);
   const [activityBusy, setActivityBusy] = useState(false);
@@ -164,6 +171,7 @@ export function SettingsPage() {
         next.displayName = profile.displayName || user?.displayName || "";
         next.bio = profile.bio || "";
         next.isDiscoverable = profile.isDiscoverable ?? true;
+        next.mutualMatchOptIn = profile.mutualMatchOptIn ?? false;
       }
       try {
         const privacy = await idb.getStrict<Partial<SavedSettings>>("settings", privacySettingsId);
@@ -180,6 +188,7 @@ export function SettingsPage() {
       setBio(next.bio);
       setNotifications(next.notifications);
       setIsDiscoverable(next.isDiscoverable);
+      setMutualMatchOptIn(next.mutualMatchOptIn);
     };
     void hydrate();
     return () => {
@@ -225,7 +234,8 @@ export function SettingsPage() {
     displayName !== savedSettings.displayName ||
     bio !== savedSettings.bio ||
     notifications !== savedSettings.notifications ||
-    isDiscoverable !== savedSettings.isDiscoverable;
+    isDiscoverable !== savedSettings.isDiscoverable ||
+    mutualMatchOptIn !== savedSettings.mutualMatchOptIn;
 
   useEffect(() => {
     window.__isAppDirty = isDirty;
@@ -239,6 +249,7 @@ export function SettingsPage() {
     setBio(savedSettings.bio);
     setNotifications(savedSettings.notifications);
     setIsDiscoverable(savedSettings.isDiscoverable);
+    setMutualMatchOptIn(savedSettings.mutualMatchOptIn);
     toast({
       title: "Changes Discarded",
       description: "Settings reverted to their previously saved state.",
@@ -252,6 +263,7 @@ export function SettingsPage() {
       bio,
       notifications,
       isDiscoverable,
+      mutualMatchOptIn,
     };
     try {
       // Signed-in profile fields go through AuthContext to the Supabase API;
@@ -260,6 +272,7 @@ export function SettingsPage() {
         displayName: displayName.trim() || "Builder",
         bio,
         ...(canManageDiscoverability ? { isDiscoverable } : {}),
+        ...(canManageMutualMatchConsent ? { mutualMatchOptIn } : {}),
       });
       // Preserve legacy fields, including an earlier saved-off activity
       // preference, until the separate activity control is explicitly set.
@@ -669,6 +682,31 @@ export function SettingsPage() {
                       checked={isDiscoverable}
                       disabled={!canManageDiscoverability || isSaving}
                       onCheckedChange={setIsDiscoverable}
+                    />
+                  </div>
+
+                  <div className="p-6 flex items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <h3 className="font-medium">Allow mutual matching</h3>
+                      <p className="text-sm text-muted-foreground">
+                        When enabled, MindSpool may use your offers, needs, communication style from your profile/posts/comments, and activity rhythm to suggest complementary people. It does not analyse private messages. Location is a separate opt-in. Turning this off stops new signal collection and clears stored communication, activity and location signals. This is separate from appearing in public people search above.
+                      </p>
+                      {!canManageMutualMatchConsent && (
+                        <p className="text-xs text-muted-foreground">
+                          Sign in to a permanent account and load your server profile to change this setting.
+                        </p>
+                      )}
+                      {!env.features.mutualMatch && (
+                        <p className="text-xs text-muted-foreground">
+                          Mutual matching is not currently released. Your consent preference is saved, but no matching signals are collected until the feature is enabled.
+                        </p>
+                      )}
+                    </div>
+                    <Switch
+                      aria-label="Allow mutual matching"
+                      checked={mutualMatchOptIn}
+                      disabled={!canManageMutualMatchConsent || isSaving}
+                      onCheckedChange={setMutualMatchOptIn}
                     />
                   </div>
 
