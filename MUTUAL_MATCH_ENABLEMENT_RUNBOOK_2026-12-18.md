@@ -11,7 +11,7 @@ owner's reviewed window (AGENTS.md §2; PRODUCTION_READINESS_CHECKLIST.md).
 | # | Gate | Where | Current |
 |---|------|-------|---------|
 | 1 | Source gate `CONTENT_RELEASE_GATES.mutualMatch` | `api-server/src/lib/content-release-gates.ts` (+ test pin) | `false` |
-| 2 | Server env `SUPABASE_MUTUAL_MATCH_ENABLED` | API host environment (`api-server/src/lib/config.ts`) | unset / `false` |
+| 2 | Server env `SUPABASE_MUTUAL_MATCH_ENABLED` | Cloudflare Worker secret/variable (`wrangler.jsonc`, `worker/index.ts`) | unset / `false` |
 | 3 | DB flag `mutual_match_v1` | `server_feature_flags` row | `enabled = false` |
 | 4 | Client env `VITE_ENABLE_MUTUAL_MATCH` | Frontend build environment (`lib/env.ts`) | unset / `false` (build-time) |
 
@@ -42,7 +42,7 @@ cheap 429s before any PostgREST work.
 ## 3. Migration apply sequence (ordered — dependencies are enforced)
 
 Apply **in this order** on staging, then primary in the reviewed window.
-All three are additive, source-only, and each is idempotent (re-apply safe).
+All four are additive, source-only, and each is idempotent (re-apply safe). The fourth migration adds explicit per-account consent; do not enable the feature before it is applied.
 
 1. `supabase/migrations/20261218120000_mutual_match_profile_fields_v1.sql`
    — `offers_tags` / `needs_tags` / `accessibility_tags` + GIN indexes.
@@ -53,6 +53,12 @@ All three are additive, source-only, and each is idempotent (re-apply safe).
 3. `supabase/migrations/20261218140000_mutual_match_handshakes_v1.sql`
    — `mutual_handshakes` + `mutual_handshake_v1`.
    Hard-fails if `profiles.trust_score` or `user_blocks` is missing.
+4. `supabase/migrations/20261218150000_mutual_match_explicit_opt_in_v1.sql`
+   — `profiles.mutual_match_opt_in` (default false), atomic opt-out purge
+   of communication/activity/H3 signals and pending handshakes, bilateral
+   opt-in checks for candidate/handshake RPCs, and service-role-only atomic
+   RPCs for communication EMA and H3 cell writes. It hard-fails unless the
+   signals columns and handshake table are already present.
 
 Verification after apply (run as postgres/service role):
 
@@ -61,7 +67,8 @@ Verification after apply (run as postgres/service role):
 SELECT column_name FROM information_schema.columns
  WHERE table_schema = 'public' AND table_name = 'profiles'
    AND column_name IN ('offers_tags','needs_tags','accessibility_tags',
-                       'comm_vector','hourly_activity','h3_res8','h3_res6','trust_score');
+                       'comm_vector','hourly_activity','h3_res8','h3_res6','trust_score',
+                       'mutual_match_opt_in');
 -- Handshake table: RLS on, zero policies, no browser grants
 SELECT relrowsecurity FROM pg_class WHERE oid = 'public.mutual_handshakes'::regclass; -- t
 SELECT count(*) FROM pg_policies WHERE tablename = 'mutual_handshakes';            -- 0
@@ -69,13 +76,22 @@ SELECT has_table_privilege('authenticated', 'public.mutual_handshakes', 'SELECT'
 -- RPCs service-role only
 SELECT has_function_privilege('service_role', 'public.mutual_handshake_v1(uuid, uuid)', 'EXECUTE'); -- t
 SELECT has_function_privilege('authenticated', 'public.mutual_handshake_v1(uuid, uuid)', 'EXECUTE'); -- f
+SELECT has_function_privilege('service_role', 'public.set_mutual_match_opt_in_v1(uuid, boolean)', 'EXECUTE'); -- t
+SELECT has_function_privilege('authenticated', 'public.set_mutual_match_opt_in_v1(uuid, boolean)', 'EXECUTE'); -- f
+SELECT has_function_privilege('service_role', 'public.set_mutual_match_h3_cells_v1(uuid, text, text)', 'EXECUTE'); -- t
+SELECT has_function_privilege('authenticated', 'public.record_mutual_match_comm_vector_v1(uuid, real[], double precision)', 'EXECUTE'); -- f
+-- Existing accounts default to no consent; inspect explicit opt-ins separately.
+SELECT column_default, is_nullable FROM information_schema.columns
+ WHERE table_schema = 'public' AND table_name = 'profiles'
+   AND column_name = 'mutual_match_opt_in'; -- false / NO
 -- Flag still closed
 SELECT enabled FROM public.server_feature_flags WHERE name = 'mutual_match_v1';     -- f
 ```
 
-The disposable equivalent of this whole sequence is
-`lib/mutual-match-migration-sequence.test.ts` (steps 1→2→3, functional
-handshake, idempotent re-run).
+The disposable equivalent is `lib/mutual-match-migration-sequence.test.ts`
+for the first three migrations and `lib/mutual-match-handshakes.migration.test.ts`
+for the fourth migration's consent defaults, opt-out cleanup, atomic EMA/H3
+writes, candidate filtering, handshake eligibility, grants and idempotent re-run.
 
 ## 4. Enablement sequence (staging first, then production)
 
@@ -83,7 +99,7 @@ Intermediate states are safe: with gate 1 (source) still `false`, nothing
 below it is reachable.
 
 1. **Database done** (section 3 on the target environment).
-2. **API host env**: set `SUPABASE_MUTUAL_MATCH_ENABLED=true`, redeploy API.
+2. **Cloudflare Worker env**: set `SUPABASE_MUTUAL_MATCH_ENABLED=true` only after the migration and backup gates pass. Keep `wrangler.jsonc` default false until then.
    Verify (still dark): `POST /api/matches/handshake` → `404 FEATURE_DISABLED`.
 3. **DB flag**: `UPDATE public.server_feature_flags SET enabled = true WHERE name = 'mutual_match_v1';`
    (still dark — source gate off). Verify: same 404.
@@ -111,8 +127,8 @@ below it is reachable.
 
 ## 6. What was verified where
 
-- Disposable PGlite: all three migrations individually, the exact
-  1→2→3 sequence with a live handshake and idempotent re-run
+- Disposable PGlite: all four migrations; the exact 1→2→3 sequence and
+  fourth-migration consent, opt-out, candidate and signal-write contracts
   (`lib/mutual-match-*.test.ts` — 10 + 5 + 17 + 61 + … tests).
 - HTTP contracts: `matches.http.test.ts` (36 tests) incl. gate chain,
   fail-closed RPC, handshake outcomes, fail-soft daily handshake state,
