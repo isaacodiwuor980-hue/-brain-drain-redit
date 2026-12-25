@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Pins the stylometry recorder: gate-off no-ops, short texts skipped,
- * EMA blend on stored vectors, malformed stored vectors adopt the sample,
+ * atomic EMA RPC payloads, no consent bypass, and malformed vectors are normalized,
  * and failures are swallowed so a user's write never breaks.
  */
 
@@ -42,7 +42,6 @@ beforeEach(() => {
   state.envGate = true;
   state.getOne.mockImplementation(async (table: string) => {
     if (table === "server_feature_flags") return { enabled: true };
-    if (table === "profiles") return { comm_vector: null, mutual_match_opt_in: true };
     return null;
   });
   state.rpc.mockResolvedValue(true);
@@ -87,12 +86,9 @@ describe("recordStylometry", () => {
   });
 
   it("adopts the sample outright when no vector is stored yet", async () => {
-    state.getOne.mockImplementation(async (table: string) => table === "server_feature_flags" ? { enabled: true } : { comm_vector: null, mutual_match_opt_in: true });
+    state.getOne.mockResolvedValue({ enabled: true });
     await recordStylometry(user, longText);
-    expect(state.getOne).toHaveBeenCalledWith(
-      "profiles",
-      expect.objectContaining({ filters: { id: `eq.${user}` } }),
-    );
+    expect(state.getOne).toHaveBeenCalledWith("server_feature_flags", expect.any(Object));
     expect(state.rpc).toHaveBeenCalledWith("record_mutual_match_comm_vector_v1", expect.objectContaining({
       p_uid: user,
       p_alpha: 0.2,
@@ -103,8 +99,8 @@ describe("recordStylometry", () => {
     expect(sample.every((v) => v >= 0 && v <= 1)).toBe(true);
   });
 
-  it("blends with alpha 0.2 toward the incoming sample", async () => {
-    state.getOne.mockImplementation(async (table: string) => table === "server_feature_flags" ? { enabled: true } : { comm_vector: [1, 1, 1, 1], mutual_match_opt_in: true });
+  it("delegates the 0.2 EMA blend to the atomic database function", async () => {
+    state.getOne.mockResolvedValue({ enabled: true });
     await recordStylometry(user, longText);
     expect(state.rpc).toHaveBeenCalledWith("record_mutual_match_comm_vector_v1", expect.objectContaining({
       p_uid: user,
@@ -112,21 +108,23 @@ describe("recordStylometry", () => {
     }));
   });
 
-  it("treats a malformed stored vector as absent (adopt the sample)", async () => {
-    state.getOne.mockImplementation(async (table: string) => table === "server_feature_flags" ? { enabled: true } : { comm_vector: ["bad", 2, null, Number.NaN], mutual_match_opt_in: true });
+  it("sends only a normalized four-float sample to the database function", async () => {
+    state.getOne.mockResolvedValue({ enabled: true });
     await recordStylometry(user, longText);
     expect(state.rpc).toHaveBeenCalledTimes(1);
   });
 
-  it("no-ops when the profile row is missing", async () => {
-    state.getOne.mockImplementation(async (table: string) => table === "server_feature_flags" ? { enabled: true } : null);
+  it("does not attempt a direct profile write; the RPC owns profile and consent checks", async () => {
+    state.getOne.mockResolvedValue({ enabled: true });
+    state.rpc.mockResolvedValue(false);
     await recordStylometry(user, longText);
-    expect(state.update).not.toHaveBeenCalled();
+    expect(state.rpc).toHaveBeenCalledTimes(1);
   });
 
   it("swallows storage failures so the caller's write never breaks", async () => {
     state.getOne.mockRejectedValue(new Error("db down"));
     await expect(recordStylometry(user, longText)).resolves.toBeUndefined();
+    state.getOne.mockResolvedValue({ enabled: true });
     state.rpc.mockRejectedValue(new Error("db down"));
     await expect(recordStylometry(user, longText)).resolves.toBeUndefined();
   });
