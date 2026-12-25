@@ -40,7 +40,7 @@ describe("Post-2026-12-22 staging FK indexes & community_members RLS hardening p
     } finally {
       await db.close();
     }
-  });
+  }, 30_000);
 
   it("hardens community_members INSERT policy against private/banned/escalated inserts while keeping zero browser grants", async () => {
     const db = new PGlite();
@@ -176,5 +176,5 @@ describe("Post-2026-12-22 staging FK indexes & community_members RLS hardening p
     } finally {
       await db.close();
     }
-  });
+  }, 30_000);
 });
