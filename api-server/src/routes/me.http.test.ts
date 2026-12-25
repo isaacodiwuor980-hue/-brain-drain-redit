@@ -50,6 +50,7 @@ const profileRow = {
   follower_count: 0,
   following_count: 0,
   is_discoverable: true,
+  mutual_match_opt_in: true,
 };
 
 let server: Server, base: string;
@@ -72,7 +73,7 @@ beforeEach(() => {
   mock.isConfigured.mockReturnValue(true);
   mock.insert.mockResolvedValue(undefined);
   mock.update.mockResolvedValue(undefined);
-  mock.getOne.mockResolvedValue(profileRow);
+  mock.getOne.mockImplementation(async (table: string) => table === "server_feature_flags" ? { enabled: mock.mutualMatch } : profileRow);
 });
 const auth = { authorization: "Bearer supabase-token" };
 
@@ -152,7 +153,7 @@ describe("Supabase-backed profile endpoints", () => {
 
     // Released: bio change blends the EMA (getOne returns the pre-update row).
     mock.mutualMatch = true;
-    mock.getOne.mockResolvedValue({ ...profileRow, bio: "old bio" });
+    mock.getOne.mockImplementation(async (table: string) => table === "server_feature_flags" ? { enabled: true } : { ...profileRow, bio: "old bio" });
     response = await fetch(`${base}/api/me/profile`, {
       method: "PATCH",
       headers: { ...auth, "content-type": "application/json" },
@@ -171,7 +172,7 @@ describe("Supabase-backed profile endpoints", () => {
 
     // Released but unchanged bio: no redundant blend.
     mock.update.mockClear();
-    mock.getOne.mockResolvedValue({ ...profileRow, bio: newBio });
+    mock.getOne.mockImplementation(async (table: string) => table === "server_feature_flags" ? { enabled: true } : { ...profileRow, bio: newBio });
     response = await fetch(`${base}/api/me/profile`, {
       method: "PATCH",
       headers: { ...auth, "content-type": "application/json" },
