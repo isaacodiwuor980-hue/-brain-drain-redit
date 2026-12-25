@@ -1,3 +1,5 @@
+> **Superseded hosting decision:** Cloudflare Workers + Workers Static Assets is now the selected deployment target. Netlify is not an active target. This file records historical research only; follow [docs/CLOUDFLARE_RUNTIME.md](docs/CLOUDFLARE_RUNTIME.md). No Netlify configuration or deployment is authorized.
+
 # Zero-budget deployment review (planning only)
 
 No hosting account, app-store account, project, paid service or deployment has been created. The owner asks whether to use Vercel at zero cost or skip it for now. They chose no paid features without review, both native Android and iOS for the first pilot, and waiting for both if web is ready sooner. They report no separate native repository, no public deployment and no domain; these reports are not independently verified. The owner can test on both kinds of device and plans to use support email (address and operation not yet verified).
