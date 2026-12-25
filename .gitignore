@@ -23,6 +23,7 @@ data/analytics-events*.jsonl
 
 # Logs & OS junk
 *.log
+logs/
 .DS_Store
 Thumbs.db
 *.swp

@@ -15,12 +15,14 @@
 #   2. bash scripts/deploy.sh  (syntax-checks, kills node, waits for health)
 
 set -u
-cd /home/z/my-project/BRAIN-DRAIN-latest-
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+cd "$REPO_ROOT"
 
 # Logs persist under the project dir so they SURVIVE container recycles.
 # /tmp is wiped on every recycle — persisting logs here means crash history
 # is diagnosable after the fact (which it wasn't before). Verified 2026-11-14.
-LOG_DIR=/home/z/my-project/BRAIN-DRAIN-latest-/logs
+LOG_DIR="${LOG_DIR:-$REPO_ROOT/logs}"
 mkdir -p "$LOG_DIR" 2>/dev/null
 LOG="$LOG_DIR/bd-server.log"
 # Cap log size — logs now persist across recycles, so trim to the last 2000
@@ -32,7 +34,8 @@ if [ -f "$LOG" ]; then
     tail -2000 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
   fi
 fi
-HEALTH_URL=http://localhost:3000/api/healthz
+PORT="${PORT:-3000}"
+HEALTH_URL="${HEALTH_URL:-http://localhost:${PORT}/api/healthz}"
 HEALTH_CHECK_INTERVAL=60   # seconds between health checks
 HEALTH_TIMEOUT=5           # seconds to wait for a health response
 
@@ -40,7 +43,7 @@ echo "[$(date -Iseconds)] keep-server-alive wrapper started (with health checks)
 
 while true; do
   # Start the server.
-  PORT=3000 NODE_ENV=production node dist/server.cjs >> "$LOG" 2>&1 &
+  PORT="$PORT" NODE_ENV=production node dist/server.cjs >> "$LOG" 2>&1 &
   NODE_PID=$!
   echo "[$(date -Iseconds)] node started (PID $NODE_PID)" >> "$LOG"
 

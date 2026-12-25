@@ -8,7 +8,9 @@
 # the script runner's cmdline is `bash scripts/clean-restart.sh`, which
 # contains neither search pattern. Verified 2026-11-14.
 set -u
-cd /home/z/my-project/BRAIN-DRAIN-latest-
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+cd "$REPO_ROOT"
 
 echo "▶ killing wrapper(s)…"
 for p in $(pgrep -f "keep-server-alive.sh" 2>/dev/null); do

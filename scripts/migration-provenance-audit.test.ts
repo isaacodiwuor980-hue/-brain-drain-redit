@@ -81,6 +81,21 @@ describe("offline migration provenance audit", () => {
     });
   });
 
+  it("reconciles the post-upgrade 2026-12-25 staging snapshot with zero missing active migrations", async () => {
+    const [primary, staging20261225] = await Promise.all([
+      readFile(new URL("../docs/audit-artifacts/supabase-primary-migrations-2026-12-22.json", import.meta.url), "utf8").then(JSON.parse),
+      readFile(new URL("../docs/audit-artifacts/supabase-staging-migrations-2026-12-25.json", import.meta.url), "utf8").then(JSON.parse),
+    ]);
+    const report = await buildMigrationProvenanceReport(primary, staging20261225);
+    expect(report.projects[1].provenanceResolution).toMatchObject({
+      totalLedgerEntries: 102,
+      resolvedCount: 102,
+      unresolvedCount: 0,
+      missingFromEnvironmentCount: 0,
+      missingFromEnvironment: [],
+    });
+  });
+
   it("rejects malformed ledgers instead of silently reporting a partial comparison", async () => {
     await expect(
       buildMigrationProvenanceReport(

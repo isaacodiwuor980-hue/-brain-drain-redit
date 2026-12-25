@@ -20,10 +20,15 @@
 # this script.
 
 set -euo pipefail
-cd /home/z/my-project/BRAIN-DRAIN-latest-
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+cd "$REPO_ROOT"
 
-LOG=/tmp/bd-server.log
-HEALTH_URL=http://localhost:3000/api/healthz
+PORT="${PORT:-3000}"
+LOG_DIR="${LOG_DIR:-$REPO_ROOT/logs}"
+mkdir -p "$LOG_DIR" 2>/dev/null || true
+LOG="${LOG:-$LOG_DIR/bd-server.log}"
+HEALTH_URL="${HEALTH_URL:-http://localhost:${PORT}/api/healthz}"
 
 echo "▶ Building…"
 if ! npm run build 2>&1 | tail -15; then

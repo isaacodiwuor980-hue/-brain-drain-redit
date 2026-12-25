@@ -5,9 +5,10 @@ They currently work only because Vite bundles them into the client build;
 any future `npm install --production` or SSR/prerender tooling would break.
 Versions are unchanged — this is pure metadata placement.
 """
+from pathlib import Path
 import json
 
-PKG = "/home/z/my-project/BRAIN-DRAIN-latest-/package.json"
+PKG = Path(__file__).resolve().parent.parent / "package.json"
 
 MOVE = [
     "react", "react-dom", "wouter", "@tanstack/react-query", "firebase",

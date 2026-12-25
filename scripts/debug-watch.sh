@@ -4,7 +4,10 @@
 # pgrep -f self-match footgun). Truncates the server log so we see only
 # this run's events.
 set -u
-cd /home/z/my-project/BRAIN-DRAIN-latest-
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+cd "$REPO_ROOT"
+mkdir -p logs
 
 self=$$
 echo "▶ killing existing bd procs (excluding self=$self)…"

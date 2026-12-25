@@ -1,7 +1,16 @@
 # Owner-controlled production acceptance runbook
 
-**Updated:** 22 December 2026  
+**Updated:** 25 December 2026  
 **Scope:** owner-only connected-project and GitHub settings. These steps are deliberately separate from repository changes. Do not paste secrets into chat or commit them.
+
+## Status update (25 December 2026)
+
+Completed on connected projects while keeping all `28` `server_feature_flags` strictly `false` and leaving Primary DDL/data untouched:
+
+- **Staging (`gscuwaoyipuujkbvdefr`, `0` users):** upgraded across all `15` pending repository migrations + `0032` + `central_content_authorization_v1` + `0049` (closing all `12` remaining unindexed FKs -> `0` unindexed FKs) + `0050` (hardening `community_members` INSERT policy while preserving `0` browser grants), raising Staging to `102` migrations (`docs/audit-artifacts/supabase-staging-migrations-2026-12-25.json`, `0` unresolved / `0` missing active migrations). Verified live via rolled-back (`ROLLBACK`) two-account/governance/interlock SQL checks.
+- **Primary (`reemwkxwtchqsjjmtjuh`) & Staging Auth URLs:** set `site_url: "https://mindspool.app"`, `uri_allow_list: "https://mindspool.app/**"`, and `mailer_autoconfirm: false` on both projects (`password_hibp_enabled` and `smtp_host` remain owner-controlled).
+
+The remaining items below still require owner credentials, Dashboard permissions, or an explicit deployment window.
 
 ## 1. Staging-only two-account Auth/API smoke
 
