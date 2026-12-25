@@ -189,14 +189,16 @@ describe("W5 account lifecycle routes (/api/me/export & DELETE /api/me)", () => 
     await expect(del.json()).resolves.toMatchObject({ erased: true, requestId: reqId });
     expect(adminCalls).toEqual([
       `DELETE https://account-lifecycle.example.invalid/storage/v1/object/stories-media/${alice}/pic.jpg`,
+      `DELETE https://account-lifecycle.example.invalid/storage/v1/object/profile-media/${alice}/profile/avatar`,
+      `DELETE https://account-lifecycle.example.invalid/storage/v1/object/profile-media/${alice}/profile/cover`,
       `DELETE https://account-lifecycle.example.invalid/auth/v1/admin/users/${alice}`,
     ]);
 
-    // Fail closed if Supabase Auth deletion fails!
+    // Fail closed if Supabase Auth deletion fails or throws!
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.includes("/auth/v1/admin/users/")) {
-        return new Response("error", { status: 502 });
+        throw new Error("network reset");
       }
       if (url.startsWith("https://account-lifecycle.example.invalid/")) {
         return new Response("{}", { status: 200 });

@@ -26,6 +26,11 @@ beforeAll(async () => {
       following_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
       PRIMARY KEY (follower_id, following_id)
     );
+    CREATE TABLE public.user_blocks (
+      blocker_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+      blocked_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+      PRIMARY KEY (blocker_id, blocked_id)
+    );
     CREATE TABLE public.communities (
       id text PRIMARY KEY,
       name text NOT NULL
@@ -41,10 +46,11 @@ beforeAll(async () => {
       ('00000000-0000-4000-8000-000000000001'),
       ('00000000-0000-4000-8000-000000000002'),
       ('00000000-0000-4000-8000-000000000003');
-    INSERT INTO public.communities(id, name) VALUES ('circle-1', 'Circle One');
+    INSERT INTO public.communities(id, name) VALUES ('circle-1', 'Circle One'), ('circle-2', 'Circle Two');
     INSERT INTO public.community_members(community_id, user_id, role, membership_status) VALUES
       ('circle-1', '00000000-0000-4000-8000-000000000001', 'steward', 'active'),
-      ('circle-1', '00000000-0000-4000-8000-000000000002', 'contributor', 'active');
+      ('circle-1', '00000000-0000-4000-8000-000000000002', 'contributor', 'active'),
+      ('circle-2', '00000000-0000-4000-8000-000000000003', 'steward', 'active');
     INSERT INTO public.posts(id, user_id, content) VALUES ('post-1', '00000000-0000-4000-8000-000000000001', 'Alice insight');
   `);
 
@@ -64,6 +70,7 @@ beforeEach(async () => {
   await db.exec(`
     DELETE FROM public.post_field_audiences_v1;
     DELETE FROM public.user_follows;
+    DELETE FROM public.user_blocks;
     DELETE FROM public.phone_verifications_v1;
     DELETE FROM public.circle_notification_outbox_v1;
     DELETE FROM public.circle_notification_preferences_v1;
@@ -114,9 +121,20 @@ describe("Blocked work proposals I, J, K, M, N, O (0041-0046)", () => {
     // Carol is not in circle-1.
     expect((await db.query<{ v: boolean }>("SELECT public.can_view_post_field_v1('post-1','attachments',$1) AS v", [carol])).rows[0].v).toBe(false);
 
+    // Non-member cannot assign a post field to a Circle they do not belong to.
+    await expect(db.query(
+      "SELECT public.set_post_field_audience_v1('post-1',$1,'attachments','circle_members','circle-2')",
+      [alice],
+    )).rejects.toMatchObject({ code: "42501" });
+
     // Once Bob follows Alice, followers field becomes visible.
     await db.query("INSERT INTO public.user_follows(follower_id, following_id) VALUES ($1,$2)", [bob, alice]);
     expect((await db.query<{ v: boolean }>("SELECT public.can_view_post_field_v1('post-1','evidence',$1) AS v", [bob])).rows[0].v).toBe(true);
+
+    // Bilateral block immediately revokes field visibility even for followers / Circle members.
+    await db.query("INSERT INTO public.user_blocks(blocker_id, blocked_id) VALUES ($1,$2)", [alice, bob]);
+    expect((await db.query<{ v: boolean }>("SELECT public.can_view_post_field_v1('post-1','evidence',$1) AS v", [bob])).rows[0].v).toBe(false);
+    expect((await db.query<{ v: boolean }>("SELECT public.can_view_post_field_v1('post-1','attachments',$1) AS v", [bob])).rows[0].v).toBe(false);
   });
 
   it("Proposal J (0042): handles single-use OTP verification, expiry, and attempt lockouts", async () => {
@@ -174,29 +192,48 @@ describe("Blocked work proposals I, J, K, M, N, O (0041-0046)", () => {
     ]);
   });
 
-  it("Proposal N (0045): enforces Circle membership on live room join and unanimous recording consent", async () => {
+  it("Proposal N (0045): enforces Circle path matching, membership, host check, and unanimous consent", async () => {
     const room = await db.query<{ id: string }>(
       "INSERT INTO public.circle_live_rooms_v1(community_id, host_user_id, title) VALUES ('circle-1',$1,'Session') RETURNING id",
       [alice],
     );
     const roomId = room.rows[0].id;
 
-    // Non-member Carol is rejected.
-    await expect(db.query("SELECT public.join_circle_live_room_v1($1,$2)", [roomId, carol])).rejects.toMatchObject({ code: "42501" });
+    // Cross-Circle roomId spoofing (room belongs to circle-1, route says circle-2) fails closed.
+    expect((await db.query<{ ok: boolean }>("SELECT public.join_circle_live_room_v1($1,'circle-2',$2) AS ok", [roomId, carol])).rows[0].ok).toBe(false);
 
-    await db.query("SELECT public.join_circle_live_room_v1($1,$2)", [roomId, alice]);
-    await db.query("SELECT public.join_circle_live_room_v1($1,$2)", [roomId, bob]);
+    // Non-member Carol is rejected on circle-1.
+    await expect(db.query("SELECT public.join_circle_live_room_v1($1,'circle-1',$2)", [roomId, carol])).rejects.toMatchObject({ code: "42501" });
+
+    await db.query("SELECT public.join_circle_live_room_v1($1,'circle-1',$2)", [roomId, alice]);
+    await db.query("SELECT public.join_circle_live_room_v1($1,'circle-1',$2)", [roomId, bob]);
 
     // Recording blocked while Bob has not consented.
-    await db.query("SELECT public.set_live_room_recording_consent_v1($1,$2,true)", [roomId, alice]);
-    await expect(db.query("SELECT public.start_circle_live_room_recording_v1($1,$2)", [roomId, alice])).rejects.toMatchObject({ code: "42501" });
+    await db.query("SELECT public.set_live_room_recording_consent_v1($1,'circle-1',$2,true)", [roomId, alice]);
+    await expect(db.query("SELECT public.start_circle_live_room_recording_v1($1,'circle-1',$2)", [roomId, alice])).rejects.toMatchObject({ code: "42501" });
 
     // Once Bob consents, recording starts; if Bob withdraws consent, recording pauses immediately.
-    await db.query("SELECT public.set_live_room_recording_consent_v1($1,$2,true)", [roomId, bob]);
-    expect((await db.query<{ ok: boolean }>("SELECT public.start_circle_live_room_recording_v1($1,$2) AS ok", [roomId, alice])).rows[0].ok).toBe(true);
-    await db.query("SELECT public.set_live_room_recording_consent_v1($1,$2,false)", [roomId, bob]);
+    await db.query("SELECT public.set_live_room_recording_consent_v1($1,'circle-1',$2,true)", [roomId, bob]);
+    expect((await db.query<{ ok: boolean }>("SELECT public.start_circle_live_room_recording_v1($1,'circle-1',$2) AS ok", [roomId, alice])).rows[0].ok).toBe(true);
+    await db.query("SELECT public.set_live_room_recording_consent_v1($1,'circle-1',$2,false)", [roomId, bob]);
     const rec = await db.query<{ recording_active: boolean }>("SELECT recording_active FROM public.circle_live_rooms_v1 WHERE id=$1", [roomId]);
     expect(rec.rows[0].recording_active).toBe(false);
+
+    // Cross-Circle consent & start attempts also fail closed.
+    expect((await db.query<{ ok: boolean }>("SELECT public.set_live_room_recording_consent_v1($1,'circle-2',$2,true) AS ok", [roomId, alice])).rows[0].ok).toBe(false);
+    expect((await db.query<{ ok: boolean }>("SELECT public.start_circle_live_room_recording_v1($1,'circle-2',$2) AS ok", [roomId, alice])).rows[0].ok).toBe(false);
+
+    // NULL host_user_id must still reject any actor rather than bypassing <> NULL.
+    const orphanRoom = await db.query<{ id: string }>(
+      "INSERT INTO public.circle_live_rooms_v1(community_id, host_user_id, title) VALUES ('circle-1',NULL,'Orphan') RETURNING id",
+    );
+    await db.query("SELECT public.join_circle_live_room_v1($1,'circle-1',$2)", [orphanRoom.rows[0].id, bob]);
+    await db.query("SELECT public.set_live_room_recording_consent_v1($1,'circle-1',$2,true)", [orphanRoom.rows[0].id, bob]);
+    await expect(db.query("SELECT public.start_circle_live_room_recording_v1($1,'circle-1',$2)", [orphanRoom.rows[0].id, bob])).rejects.toMatchObject({ code: "42501" });
+
+    // Ended rooms reject late consent updates.
+    await db.query("UPDATE public.circle_live_rooms_v1 SET ended_at = now() WHERE id = $1", [roomId]);
+    expect((await db.query<{ ok: boolean }>("SELECT public.set_live_room_recording_consent_v1($1,'circle-1',$2,true) AS ok", [roomId, alice])).rows[0].ok).toBe(false);
   });
 
   it("Proposal O (0046): enforces CAS revisions, owner-only merge, and deterministic conflict detection", async () => {

@@ -116,7 +116,11 @@ describe("proposal 0048: account export and erasure lifecycle", () => {
       erased: true,
       replayed: false,
       requestId: reqId,
-      storagePaths: [{ bucket: "stories-media", path: `${alice}/photo.jpg` }],
+      storagePaths: [
+        { bucket: "stories-media", path: `${alice}/photo.jpg` },
+        { bucket: "profile-media", path: `${alice}/profile/avatar` },
+        { bucket: "profile-media", path: `${alice}/profile/cover` },
+      ],
       deletedCounts: {
         userBlocks: 1,
         posts: 1,

@@ -47,6 +47,7 @@ router.post(
     try {
       const joined = await supabase.rpc<boolean>("join_circle_live_room_v1", {
         p_room_id: roomId.data,
+        p_community_id: circleId.data,
         p_user_id: req.mappedUserId!,
       });
       if (!joined) {
@@ -84,6 +85,7 @@ router.put(
     try {
       const ok = await supabase.rpc<boolean>("set_live_room_recording_consent_v1", {
         p_room_id: roomId.data,
+        p_community_id: circleId.data,
         p_user_id: req.mappedUserId!,
         p_consent: body.data.consent,
       });
@@ -117,6 +119,7 @@ router.post(
     try {
       const started = await supabase.rpc<boolean>("start_circle_live_room_recording_v1", {
         p_room_id: roomId.data,
+        p_community_id: circleId.data,
         p_actor_id: req.mappedUserId!,
       });
       if (!started) {

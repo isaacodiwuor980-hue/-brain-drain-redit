@@ -43,6 +43,15 @@ BEGIN
     RAISE EXCEPTION 'Only the post author can change per-field audience' USING ERRCODE = '42501';
   END IF;
 
+  IF p_audience = 'circle_members' AND NOT EXISTS (
+    SELECT 1 FROM public.community_members
+    WHERE community_id = btrim(p_circle_id)
+      AND user_id = p_actor_id
+      AND membership_status = 'active'
+  ) THEN
+    RAISE EXCEPTION 'Active Circle membership required for Circle field audience' USING ERRCODE = '42501';
+  END IF;
+
   INSERT INTO public.post_field_audiences_v1 (post_id, field_key, audience, circle_id, updated_at)
   VALUES (p_post_id, p_field_key, p_audience, CASE WHEN p_audience = 'circle_members' THEN btrim(p_circle_id) ELSE NULL END, now())
   ON CONFLICT (post_id, field_key) DO UPDATE
@@ -72,6 +81,16 @@ BEGIN
   SELECT user_id INTO v_author_id FROM public.posts WHERE id = p_post_id;
   IF NOT FOUND THEN RETURN false; END IF;
   IF p_viewer_id IS NOT NULL AND v_author_id = p_viewer_id THEN RETURN true; END IF;
+
+  IF p_viewer_id IS NOT NULL AND to_regclass('public.user_blocks') IS NOT NULL THEN
+    IF EXISTS (
+      SELECT 1 FROM public.user_blocks AS ub
+      WHERE (ub.blocker_id = v_author_id AND ub.blocked_id = p_viewer_id)
+         OR (ub.blocker_id = p_viewer_id AND ub.blocked_id = v_author_id)
+    ) THEN
+      RETURN false;
+    END IF;
+  END IF;
 
   SELECT * INTO v_rule FROM public.post_field_audiences_v1
   WHERE post_id = p_post_id AND field_key = p_field_key;

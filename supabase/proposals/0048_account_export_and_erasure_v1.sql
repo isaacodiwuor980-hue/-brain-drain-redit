@@ -44,12 +44,17 @@ DECLARE
   v_habits jsonb := '[]'::jsonb;
   v_skills jsonb := '[]'::jsonb;
   v_personality jsonb := '[]'::jsonb;
+  v_personality_progress jsonb := 'null'::jsonb;
   v_recall jsonb := '[]'::jsonb;
   v_onboarding jsonb := 'null'::jsonb;
   v_saved jsonb := '[]'::jsonb;
   v_blocks jsonb := '[]'::jsonb;
   v_follows jsonb := '[]'::jsonb;
   v_stories jsonb := '[]'::jsonb;
+  v_circle_memberships jsonb := '[]'::jsonb;
+  v_circle_notification_prefs jsonb := '[]'::jsonb;
+  v_mentorships jsonb := '[]'::jsonb;
+  v_field_audiences jsonb := '[]'::jsonb;
 BEGIN
   IF p_owner_id IS NULL THEN
     RAISE EXCEPTION 'Owner identity required' USING ERRCODE = '22023';
@@ -65,9 +70,7 @@ BEGIN
 
   IF to_regclass('public.profiles') IS NOT NULL THEN
     EXECUTE $q$
-      SELECT COALESCE(to_jsonb(p), 'null'::jsonb)
-      FROM public.profiles AS p
-      WHERE p.id = $1
+      SELECT COALESCE((SELECT to_jsonb(p) FROM public.profiles AS p WHERE p.id = $1 LIMIT 1), 'null'::jsonb)
     $q$ INTO v_profile USING p_owner_id;
   END IF;
 
@@ -136,6 +139,12 @@ BEGIN
     $q$ INTO v_personality USING p_owner_id;
   END IF;
 
+  IF to_regclass('public.personality_progress') IS NOT NULL THEN
+    EXECUTE $q$
+      SELECT COALESCE((SELECT to_jsonb(pp) FROM public.personality_progress AS pp WHERE pp.user_id = $1 LIMIT 1), 'null'::jsonb)
+    $q$ INTO v_personality_progress USING p_owner_id;
+  END IF;
+
   IF to_regclass('public.recall_events') IS NOT NULL THEN
     EXECUTE $q$
       SELECT COALESCE(jsonb_agg(to_jsonb(re) ORDER BY re.created_at DESC), '[]'::jsonb)
@@ -146,9 +155,7 @@ BEGIN
 
   IF to_regclass('public.onboarding') IS NOT NULL THEN
     EXECUTE $q$
-      SELECT COALESCE(to_jsonb(o), 'null'::jsonb)
-      FROM public.onboarding AS o
-      WHERE o.user_id = $1
+      SELECT COALESCE((SELECT to_jsonb(o) FROM public.onboarding AS o WHERE o.user_id = $1 LIMIT 1), 'null'::jsonb)
     $q$ INTO v_onboarding USING p_owner_id;
   END IF;
 
@@ -177,6 +184,39 @@ BEGIN
     $q$ INTO v_follows USING p_owner_id;
   END IF;
 
+  IF to_regclass('public.community_members') IS NOT NULL THEN
+    EXECUTE $q$
+      SELECT COALESCE(jsonb_agg(to_jsonb(cm) ORDER BY cm.community_id), '[]'::jsonb)
+      FROM public.community_members AS cm
+      WHERE cm.user_id = $1
+    $q$ INTO v_circle_memberships USING p_owner_id;
+  END IF;
+
+  IF to_regclass('public.circle_notification_preferences_v1') IS NOT NULL THEN
+    EXECUTE $q$
+      SELECT COALESCE(jsonb_agg(to_jsonb(cnp) ORDER BY cnp.community_id), '[]'::jsonb)
+      FROM public.circle_notification_preferences_v1 AS cnp
+      WHERE cnp.user_id = $1
+    $q$ INTO v_circle_notification_prefs USING p_owner_id;
+  END IF;
+
+  IF to_regclass('public.mentors') IS NOT NULL THEN
+    EXECUTE $q$
+      SELECT COALESCE(jsonb_agg(to_jsonb(m) ORDER BY m.id), '[]'::jsonb)
+      FROM public.mentors AS m
+      WHERE m.mentee_user_id = $1 OR m.mentor_user_id = $1
+    $q$ INTO v_mentorships USING p_owner_id;
+  END IF;
+
+  IF to_regclass('public.post_field_audiences_v1') IS NOT NULL AND to_regclass('public.posts') IS NOT NULL THEN
+    EXECUTE $q$
+      SELECT COALESCE(jsonb_agg(to_jsonb(pfa) ORDER BY pfa.post_id, pfa.field_key), '[]'::jsonb)
+      FROM public.post_field_audiences_v1 AS pfa
+      JOIN public.posts AS p ON p.id = pfa.post_id
+      WHERE p.user_id = $1
+    $q$ INTO v_field_audiences USING p_owner_id;
+  END IF;
+
   RETURN jsonb_build_object(
     'schemaVersion', 1,
     'ownerId', p_owner_id,
@@ -190,11 +230,16 @@ BEGIN
     'habits', v_habits,
     'skills', v_skills,
     'personalityResults', v_personality,
+    'personalityProgress', v_personality_progress,
     'recallEvents', v_recall,
     'onboarding', v_onboarding,
     'savedPosts', v_saved,
     'blockedAccounts', v_blocks,
-    'following', v_follows
+    'following', v_follows,
+    'circleMemberships', v_circle_memberships,
+    'circleNotificationPreferences', v_circle_notification_prefs,
+    'mentorships', v_mentorships,
+    'postFieldAudiences', v_field_audiences
   );
 END;
 $export_fn$;
@@ -212,6 +257,7 @@ DECLARE
   v_existing public.account_erasure_receipts_v1%ROWTYPE;
   v_storage_paths jsonb := '[]'::jsonb;
   v_story_paths text[] := '{}'::text[];
+  v_registry_paths text[] := '{}'::text[];
   v_deleted integer := 0;
   v_counts jsonb := '{}'::jsonb;
 BEGIN
@@ -253,18 +299,52 @@ BEGIN
         AND att->>'path' IS NOT NULL
         AND att->>'path' LIKE ($1::text || '/%')
     $collect_stories$ INTO v_story_paths USING p_owner_id;
+  END IF;
 
-    SELECT COALESCE(jsonb_agg(jsonb_build_object('bucket', 'stories-media', 'path', p)), '[]'::jsonb)
-    INTO v_storage_paths
-    FROM unnest(v_story_paths) AS p;
+  IF to_regclass('public.story_media_upload_registry') IS NOT NULL THEN
+    EXECUTE $collect_registry$
+      SELECT COALESCE(array_agg(DISTINCT r.object_path), '{}'::text[])
+      FROM public.story_media_upload_registry AS r
+      WHERE r.owner_id = $1
+        AND r.object_path LIKE ($1::text || '/%')
+    $collect_registry$ INTO v_registry_paths USING p_owner_id;
+  END IF;
 
-    IF array_length(v_story_paths, 1) IS NOT NULL AND to_regclass('public.story_media_delete_outbox') IS NOT NULL THEN
-      EXECUTE $queue_media$
-        INSERT INTO public.story_media_delete_outbox(object_path)
-        SELECT p FROM unnest($1) AS p
-        ON CONFLICT DO NOTHING
-      $queue_media$ USING v_story_paths;
-    END IF;
+  v_story_paths := ARRAY(
+    SELECT DISTINCT p FROM unnest(v_story_paths || v_registry_paths) AS p
+    WHERE p IS NOT NULL AND p <> ''
+    ORDER BY p
+  );
+
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('bucket', 'stories-media', 'path', p)), '[]'::jsonb)
+  INTO v_storage_paths
+  FROM unnest(v_story_paths) AS p;
+
+  IF to_regclass('public.profiles') IS NOT NULL THEN
+    v_storage_paths := v_storage_paths || jsonb_build_array(
+      jsonb_build_object('bucket', 'profile-media', 'path', p_owner_id::text || '/profile/avatar'),
+      jsonb_build_object('bucket', 'profile-media', 'path', p_owner_id::text || '/profile/cover')
+    );
+  END IF;
+
+  IF array_length(v_story_paths, 1) IS NOT NULL AND to_regclass('public.story_media_delete_outbox') IS NOT NULL THEN
+    EXECUTE $queue_media$
+      INSERT INTO public.story_media_delete_outbox(object_path)
+      SELECT p FROM unnest($1) AS p
+      ON CONFLICT DO NOTHING
+    $queue_media$ USING v_story_paths;
+  END IF;
+
+  IF to_regclass('public.story_views') IS NOT NULL THEN
+    EXECUTE 'DELETE FROM public.story_views WHERE viewer_id = $1' USING p_owner_id;
+    GET DIAGNOSTICS v_deleted = ROW_COUNT;
+    v_counts := v_counts || jsonb_build_object('storyViews', v_deleted);
+  END IF;
+
+  IF to_regclass('public.story_media_upload_registry') IS NOT NULL THEN
+    EXECUTE 'DELETE FROM public.story_media_upload_registry WHERE owner_id = $1' USING p_owner_id;
+    GET DIAGNOSTICS v_deleted = ROW_COUNT;
+    v_counts := v_counts || jsonb_build_object('storyMediaUploadRegistry', v_deleted);
   END IF;
 
   IF to_regclass('public.saved_posts_v1') IS NOT NULL THEN
@@ -283,6 +363,48 @@ BEGIN
     EXECUTE 'DELETE FROM public.user_follows WHERE follower_id = $1 OR following_id = $1' USING p_owner_id;
     GET DIAGNOSTICS v_deleted = ROW_COUNT;
     v_counts := v_counts || jsonb_build_object('userFollows', v_deleted);
+  END IF;
+
+  IF to_regclass('public.circle_notification_preferences_v1') IS NOT NULL THEN
+    EXECUTE 'DELETE FROM public.circle_notification_preferences_v1 WHERE user_id = $1' USING p_owner_id;
+    GET DIAGNOSTICS v_deleted = ROW_COUNT;
+    v_counts := v_counts || jsonb_build_object('circleNotificationPreferences', v_deleted);
+  END IF;
+
+  IF to_regclass('public.circle_live_room_participants_v1') IS NOT NULL THEN
+    EXECUTE 'DELETE FROM public.circle_live_room_participants_v1 WHERE user_id = $1' USING p_owner_id;
+    GET DIAGNOSTICS v_deleted = ROW_COUNT;
+    v_counts := v_counts || jsonb_build_object('circleLiveRoomParticipants', v_deleted);
+  END IF;
+
+  IF to_regclass('public.community_members') IS NOT NULL THEN
+    EXECUTE 'DELETE FROM public.community_members WHERE user_id = $1' USING p_owner_id;
+    GET DIAGNOSTICS v_deleted = ROW_COUNT;
+    v_counts := v_counts || jsonb_build_object('circleMemberships', v_deleted);
+  END IF;
+
+  IF to_regclass('public.mentors') IS NOT NULL THEN
+    EXECUTE 'DELETE FROM public.mentors WHERE mentee_user_id = $1 OR mentor_user_id = $1' USING p_owner_id;
+    GET DIAGNOSTICS v_deleted = ROW_COUNT;
+    v_counts := v_counts || jsonb_build_object('mentorships', v_deleted);
+  END IF;
+
+  IF to_regclass('public.phone_verifications_v1') IS NOT NULL THEN
+    EXECUTE 'DELETE FROM public.phone_verifications_v1 WHERE user_id = $1' USING p_owner_id;
+    GET DIAGNOSTICS v_deleted = ROW_COUNT;
+    v_counts := v_counts || jsonb_build_object('phoneVerifications', v_deleted);
+  END IF;
+
+  IF to_regclass('public.xp_events_v1') IS NOT NULL THEN
+    EXECUTE 'DELETE FROM public.xp_events_v1 WHERE user_id = $1' USING p_owner_id;
+    GET DIAGNOSTICS v_deleted = ROW_COUNT;
+    v_counts := v_counts || jsonb_build_object('xpEvents', v_deleted);
+  END IF;
+
+  IF to_regclass('public.personality_progress') IS NOT NULL THEN
+    EXECUTE 'DELETE FROM public.personality_progress WHERE user_id = $1' USING p_owner_id;
+    GET DIAGNOSTICS v_deleted = ROW_COUNT;
+    v_counts := v_counts || jsonb_build_object('personalityProgress', v_deleted);
   END IF;
 
   IF to_regclass('public.personality_results') IS NOT NULL THEN
@@ -331,6 +453,24 @@ BEGIN
     EXECUTE 'DELETE FROM public.posts WHERE user_id = $1' USING p_owner_id;
     GET DIAGNOSTICS v_deleted = ROW_COUNT;
     v_counts := v_counts || jsonb_build_object('posts', v_deleted);
+  END IF;
+
+  IF to_regclass('public.brain_collaboration_grants') IS NOT NULL THEN
+    EXECUTE 'DELETE FROM public.brain_collaboration_grants WHERE owner_id = $1 OR collaborator_id = $1' USING p_owner_id;
+    GET DIAGNOSTICS v_deleted = ROW_COUNT;
+    v_counts := v_counts || jsonb_build_object('brainCollaborationGrants', v_deleted);
+  END IF;
+
+  IF to_regclass('public.brain_branches_v1') IS NOT NULL THEN
+    EXECUTE 'DELETE FROM public.brain_branches_v1 WHERE owner_id = $1' USING p_owner_id;
+    GET DIAGNOSTICS v_deleted = ROW_COUNT;
+    v_counts := v_counts || jsonb_build_object('brainBranches', v_deleted);
+  END IF;
+
+  IF to_regclass('public.brain_sync_state') IS NOT NULL AND to_regclass('public.brains') IS NOT NULL THEN
+    EXECUTE 'DELETE FROM public.brain_sync_state WHERE brain_id IN (SELECT id FROM public.brains WHERE author_id = $1)' USING p_owner_id;
+    GET DIAGNOSTICS v_deleted = ROW_COUNT;
+    v_counts := v_counts || jsonb_build_object('brainSyncState', v_deleted);
   END IF;
 
   IF to_regclass('public.brain_nodes') IS NOT NULL AND to_regclass('public.brains') IS NOT NULL THEN

@@ -48,14 +48,18 @@ function requireAccountLifecycle(req: Request, res: Response, next: NextFunction
 async function deleteSupabaseAuthUser(ownerId: string): Promise<boolean> {
   const baseUrl = config.supabase.url.replace(/\/+$/, "");
   if (!baseUrl || !config.supabase.serviceRoleKey) return false;
-  const response = await fetch(`${baseUrl}/auth/v1/admin/users/${encodeURIComponent(ownerId)}`, {
-    method: "DELETE",
-    headers: {
-      apikey: config.supabase.serviceRoleKey,
-      Authorization: `Bearer ${config.supabase.serviceRoleKey}`,
-    },
-  });
-  return response.ok || response.status === 404;
+  try {
+    const response = await fetch(`${baseUrl}/auth/v1/admin/users/${encodeURIComponent(ownerId)}`, {
+      method: "DELETE",
+      headers: {
+        apikey: config.supabase.serviceRoleKey,
+        Authorization: `Bearer ${config.supabase.serviceRoleKey}`,
+      },
+    });
+    return response.ok || response.status === 404;
+  } catch {
+    return false;
+  }
 }
 
 async function purgeOwnedStorageObjects(
@@ -64,7 +68,12 @@ async function purgeOwnedStorageObjects(
 ): Promise<boolean> {
   const baseUrl = config.supabase.url.replace(/\/+$/, "");
   if (!baseUrl || !config.supabase.serviceRoleKey) return false;
-  for (const item of storagePaths) {
+  const deduped = new Map<string, { bucket: string; path: string }>();
+  for (const item of [
+    ...storagePaths,
+    { bucket: "profile-media", path: `${ownerId}/profile/avatar` },
+    { bucket: "profile-media", path: `${ownerId}/profile/cover` },
+  ]) {
     if (
       !item ||
       (item.bucket !== "stories-media" && item.bucket !== "profile-media") ||
@@ -73,17 +82,24 @@ async function purgeOwnedStorageObjects(
     ) {
       continue;
     }
-    const response = await fetch(
-      `${baseUrl}/storage/v1/object/${item.bucket}/${item.path.split("/").map(encodeURIComponent).join("/")}`,
-      {
-        method: "DELETE",
-        headers: {
-          apikey: config.supabase.serviceRoleKey,
-          Authorization: `Bearer ${config.supabase.serviceRoleKey}`,
+    deduped.set(`${item.bucket}:${item.path}`, item);
+  }
+  for (const item of deduped.values()) {
+    try {
+      const response = await fetch(
+        `${baseUrl}/storage/v1/object/${item.bucket}/${item.path.split("/").map(encodeURIComponent).join("/")}`,
+        {
+          method: "DELETE",
+          headers: {
+            apikey: config.supabase.serviceRoleKey,
+            Authorization: `Bearer ${config.supabase.serviceRoleKey}`,
+          },
         },
-      },
-    );
-    if (!response.ok && response.status !== 404) {
+      );
+      if (!response.ok && response.status !== 404) {
+        return false;
+      }
+    } catch {
       return false;
     }
   }

@@ -91,6 +91,11 @@ describe("Circle live room presence & unanimous recording consent (Proposal 0045
     });
     expect(join.status).toBe(200);
     await expect(join.json()).resolves.toMatchObject({ joined: true, recordingConsent: false });
+    expect(state.rpc).toHaveBeenCalledWith("join_circle_live_room_v1", {
+      p_room_id: roomId,
+      p_community_id: "c1",
+      p_user_id: "00000000-0000-4000-8000-000000000001",
+    });
 
     state.rpc.mockResolvedValueOnce(true);
     const consent = await fetch(`${base}/api/communities/c1/live-rooms/${roomId}/recording-consent`, {
@@ -99,6 +104,25 @@ describe("Circle live room presence & unanimous recording consent (Proposal 0045
       body: JSON.stringify({ consent: true }),
     });
     expect(consent.status).toBe(200);
+    expect(state.rpc).toHaveBeenCalledWith("set_live_room_recording_consent_v1", {
+      p_room_id: roomId,
+      p_community_id: "c1",
+      p_user_id: "00000000-0000-4000-8000-000000000001",
+      p_consent: true,
+    });
+
+    // Cross-circle roomId mismatch fails closed with 404 on join.
+    state.rpc.mockResolvedValueOnce(false);
+    const crossCircle = await fetch(`${base}/api/communities/other-circle/live-rooms/${roomId}/join`, {
+      method: "POST",
+      headers: { authorization: "Bearer s" },
+    });
+    expect(crossCircle.status).toBe(404);
+    expect(state.rpc).toHaveBeenLastCalledWith("join_circle_live_room_v1", {
+      p_room_id: roomId,
+      p_community_id: "other-circle",
+      p_user_id: "00000000-0000-4000-8000-000000000001",
+    });
 
     state.recentAuth = false;
     expect((await fetch(`${base}/api/communities/c1/live-rooms/${roomId}/recording/start`, {

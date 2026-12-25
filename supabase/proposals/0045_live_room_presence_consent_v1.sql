@@ -1,7 +1,7 @@
 -- PROPOSAL ONLY — do not apply.
 --
--- Item N: Circle-bound live rooms with membership enforcement and unanimous
--- recording consent gating.
+-- Item N: Circle-bound live rooms with Circle-ID path matching, active membership
+-- enforcement, and unanimous recording consent gating.
 
 BEGIN;
 
@@ -29,8 +29,13 @@ REVOKE ALL ON TABLE public.circle_live_room_participants_v1 FROM PUBLIC, anon, a
 ALTER TABLE public.circle_live_rooms_v1 ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.circle_live_room_participants_v1 ENABLE ROW LEVEL SECURITY;
 
+DROP FUNCTION IF EXISTS public.join_circle_live_room_v1(uuid, uuid);
+DROP FUNCTION IF EXISTS public.set_live_room_recording_consent_v1(uuid, uuid, boolean);
+DROP FUNCTION IF EXISTS public.start_circle_live_room_recording_v1(uuid, uuid);
+
 CREATE OR REPLACE FUNCTION public.join_circle_live_room_v1(
   p_room_id uuid,
+  p_community_id text,
   p_user_id uuid
 )
 RETURNS boolean
@@ -41,8 +46,14 @@ AS $fn$
 DECLARE
   v_room public.circle_live_rooms_v1%ROWTYPE;
 BEGIN
+  IF p_room_id IS NULL OR length(btrim(coalesce(p_community_id, ''))) = 0 OR p_user_id IS NULL THEN
+    RETURN false;
+  END IF;
+
   SELECT * INTO v_room FROM public.circle_live_rooms_v1
-  WHERE id = p_room_id AND ended_at IS NULL
+  WHERE id = p_room_id
+    AND community_id = btrim(p_community_id)
+    AND ended_at IS NULL
   FOR UPDATE;
   IF NOT FOUND THEN RETURN false; END IF;
 
@@ -70,6 +81,7 @@ $fn$;
 
 CREATE OR REPLACE FUNCTION public.set_live_room_recording_consent_v1(
   p_room_id uuid,
+  p_community_id text,
   p_user_id uuid,
   p_consent boolean
 )
@@ -79,6 +91,19 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $fn$
 BEGIN
+  IF p_room_id IS NULL OR length(btrim(coalesce(p_community_id, ''))) = 0 OR p_user_id IS NULL THEN
+    RETURN false;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.circle_live_rooms_v1 AS r
+    WHERE r.id = p_room_id
+      AND r.community_id = btrim(p_community_id)
+      AND r.ended_at IS NULL
+  ) THEN
+    RETURN false;
+  END IF;
+
   UPDATE public.circle_live_room_participants_v1
   SET recording_consent = coalesce(p_consent, false)
   WHERE room_id = p_room_id AND user_id = p_user_id AND left_at IS NULL;
@@ -93,6 +118,7 @@ $fn$;
 
 CREATE OR REPLACE FUNCTION public.start_circle_live_room_recording_v1(
   p_room_id uuid,
+  p_community_id text,
   p_actor_id uuid
 )
 RETURNS boolean
@@ -103,8 +129,18 @@ AS $fn$
 DECLARE
   v_room public.circle_live_rooms_v1%ROWTYPE;
 BEGIN
-  SELECT * INTO v_room FROM public.circle_live_rooms_v1 WHERE id = p_room_id AND ended_at IS NULL FOR UPDATE;
-  IF NOT FOUND OR v_room.host_user_id <> p_actor_id THEN
+  IF p_room_id IS NULL OR length(btrim(coalesce(p_community_id, ''))) = 0 OR p_actor_id IS NULL THEN
+    RETURN false;
+  END IF;
+
+  SELECT * INTO v_room FROM public.circle_live_rooms_v1
+  WHERE id = p_room_id
+    AND community_id = btrim(p_community_id)
+    AND ended_at IS NULL
+  FOR UPDATE;
+  IF NOT FOUND THEN RETURN false; END IF;
+
+  IF v_room.host_user_id IS DISTINCT FROM p_actor_id THEN
     RAISE EXCEPTION 'Only the active live room host can start recording' USING ERRCODE = '42501';
   END IF;
 
@@ -124,11 +160,11 @@ BEGIN
 END;
 $fn$;
 
-REVOKE ALL ON FUNCTION public.join_circle_live_room_v1(uuid, uuid) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.set_live_room_recording_consent_v1(uuid, uuid, boolean) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.start_circle_live_room_recording_v1(uuid, uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.join_circle_live_room_v1(uuid, uuid) TO service_role;
-GRANT EXECUTE ON FUNCTION public.set_live_room_recording_consent_v1(uuid, uuid, boolean) TO service_role;
-GRANT EXECUTE ON FUNCTION public.start_circle_live_room_recording_v1(uuid, uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.join_circle_live_room_v1(uuid, text, uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.set_live_room_recording_consent_v1(uuid, text, uuid, boolean) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.start_circle_live_room_recording_v1(uuid, text, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.join_circle_live_room_v1(uuid, text, uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.set_live_room_recording_consent_v1(uuid, text, uuid, boolean) TO service_role;
+GRANT EXECUTE ON FUNCTION public.start_circle_live_room_recording_v1(uuid, text, uuid) TO service_role;
 
 COMMIT;
