@@ -421,8 +421,8 @@ describe("mutual-match handshakes migration", () => {
       `UPDATE public.profiles
           SET comm_vector = array_fill(0.5::real, ARRAY[4]),
               hourly_activity = array_fill(2, ARRAY[24]),
-              h3_res8 = 123456789,
-              h3_res6 = 123456
+              h3_res8 = '887a6e42ddfffff',
+              h3_res6 = '867f0000fffffff'
         WHERE id = $1`,
       [CALLER],
     );
@@ -447,7 +447,7 @@ describe("mutual-match handshakes migration", () => {
       [CALLER],
     );
     expect(rows[0].changed).toBe(true);
-    const profile = await db.query<{ mutual_match_opt_in: boolean; comm_vector: unknown; hourly_activity: number[]; h3_res8: number | null; h3_res6: number | null }>(
+    const profile = await db.query<{ mutual_match_opt_in: boolean; comm_vector: unknown; hourly_activity: number[]; h3_res8: string | null; h3_res6: string | null }>(
       "SELECT mutual_match_opt_in, comm_vector, hourly_activity, h3_res8, h3_res6 FROM public.profiles WHERE id = $1",
       [CALLER],
     );
