@@ -179,6 +179,41 @@ describe("Supabase-backed profile endpoints", () => {
     expect(mock.rpc.mock.calls.some(([name]: unknown[]) => name === "record_mutual_match_comm_vector_v1")).toBe(false);
   });
 
+  it("allows consent withdrawal while matching is disabled and never writes the preference directly", async () => {
+    mock.rpc.mockResolvedValue(true);
+    mock.getOne.mockImplementation(async (table: string) => {
+      if (table === "server_feature_flags") return { enabled: false };
+      if (table === "profiles") return { ...profileRow, mutual_match_opt_in: false };
+      return null;
+    });
+    const response = await fetch(`${base}/api/me/profile`, {
+      method: "PATCH",
+      headers: { ...auth, "content-type": "application/json" },
+      body: JSON.stringify({ mutualMatchOptIn: false }),
+    });
+    expect(response.status).toBe(200);
+    expect(mock.rpc).toHaveBeenCalledWith("set_mutual_match_opt_in_v1", {
+      p_uid: uid,
+      p_enabled: false,
+    });
+    expect(mock.update.mock.calls.some(([, , changes]: unknown[]) =>
+      typeof changes === "object" && changes !== null && "mutual_match_opt_in" in changes)).toBe(false);
+    expect((await response.json()).profile.mutualMatchOptIn).toBe(false);
+  });
+
+  it("does not permit new matching consent until all release gates are open", async () => {
+    mock.mutualMatch = false;
+    const response = await fetch(`${base}/api/me/profile`, {
+      method: "PATCH",
+      headers: { ...auth, "content-type": "application/json" },
+      body: JSON.stringify({ mutualMatchOptIn: true }),
+    });
+    expect(response.status).toBe(404);
+    expect((await response.json()).code).toBe("FEATURE_DISABLED");
+    expect(mock.rpc).not.toHaveBeenCalled();
+    expect(mock.update).not.toHaveBeenCalled();
+  });
+
   it("rejects malformed or privileged fields before writing", async () => {
     const response = await fetch(`${base}/api/me/profile`, {
       method: "PATCH",
