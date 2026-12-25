@@ -78,7 +78,10 @@ export function SettingsPage() {
     user && !isGuestUser(user) && typeof profile?.isDiscoverable === "boolean",
   );
   const canManageMutualMatchConsent = Boolean(
-    user && !isGuestUser(user) && typeof profile?.mutualMatchOptIn === "boolean",
+    user &&
+      !isGuestUser(user) &&
+      typeof profile?.mutualMatchOptIn === "boolean" &&
+      (env.features.mutualMatch || profile.mutualMatchOptIn),
   );
   const [localActivity, setLocalActivity] = useState<boolean | null>(null);
   const [activityBusy, setActivityBusy] = useState(false);
@@ -698,7 +701,7 @@ export function SettingsPage() {
                       )}
                       {!env.features.mutualMatch && (
                         <p className="text-xs text-muted-foreground">
-                          Mutual matching is not currently released. Your consent preference is saved, but no matching signals are collected until the feature is enabled.
+                          Mutual matching is not currently released. No new matching signals are collected; if you previously opted in, you can still turn this off to clear stored signals.
                         </p>
                       )}
                     </div>
