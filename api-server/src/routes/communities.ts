@@ -192,25 +192,6 @@ function readIdempotencyKey(req: Request, res: Response): string | null {
   return parsed.data;
 }
 
-function hashCommunityInvitationToken(token: string): string {
-  return createHash("sha256").update(token, "utf8").digest("hex");
-}
-function deriveCommunityInvitationToken(communityId: string, actorId: string, requestId: string): string {
-  const secret = config.circleInvitations.tokenSecret;
-  if (new TextEncoder().encode(secret).byteLength < 32) {
-    throw new Error("Circle invitation token secret is not configured");
-  }
-  return createHmac("sha256", secret)
-    .update(`mindspool-circle-invitation:v1\n${communityId}\n${actorId}\n${requestId}`, "utf8")
-    .digest("base64url");
-}
-function invitationStatus(row: Pick<CommunityInvitationRow, "expires_at" | "max_uses" | "use_count" | "revoked_at">): "active" | "used" | "expired" | "revoked" {
-  if (row.revoked_at) return "revoked";
-  if (Date.parse(row.expires_at) <= Date.now()) return "expired";
-  if (row.use_count >= row.max_uses) return "used";
-  return "active";
-}
-
 interface CircleRow {
   id: string;
   name: string;
