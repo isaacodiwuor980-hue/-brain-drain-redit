@@ -83,6 +83,10 @@ vi.mock("@/components/community/CircleRootAdmin", () => ({
   CircleRootAdmin: () => <div>Admin tools</div>,
 }));
 
+vi.mock("@/components/community/CircleEventsPanel", () => ({
+  CircleEventsPanel: () => <div>Events panel</div>,
+}));
+
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 import CirclePage from "./CirclePage";
@@ -189,9 +193,9 @@ describe("Circle page", () => {
       discussion.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
     });
     expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain(
-      "People",
+      "Events",
     );
-    expect(document.activeElement?.id).toBe("circle-tab-people");
+    expect(document.activeElement?.id).toBe("circle-tab-events");
   });
 
   it("resets per-Circle state when the reader moves to another Circle", () => {
