@@ -45,6 +45,8 @@ describe("prepareCloudflareAssets", () => {
     expect(headers).toContain("connect-src 'self' https://project.supabase.co");
     expect(headers).toContain("frame-ancestors 'self' https://admin.example.com");
     expect(headers).toContain("Strict-Transport-Security: max-age=31536000; includeSubDomains");
+    expect(headers).toContain("Cache-Control: no-cache, no-store, must-revalidate");
+    expect(headers).toContain("Cache-Control: public, max-age=31536000, immutable");
   });
 
   it("rejects wildcard frame ancestors, local-only mode, external API origins, and invalid Supabase URLs", async () => {

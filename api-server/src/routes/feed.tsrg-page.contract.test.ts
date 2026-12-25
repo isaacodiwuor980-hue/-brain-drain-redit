@@ -3,17 +3,27 @@ import type { Request } from "express";
 
 const state = vi.hoisted(() => ({
   get: vi.fn(),
+  getOne: vi.fn(),
+  rpc: vi.fn(),
   lookupMappedIdentity: vi.fn(),
+  feedInterestTrackingGate: false,
 }));
 
 vi.mock("../lib/supabase", () => ({
   supabase: {
     get: state.get,
+    getOne: state.getOne,
+    rpc: state.rpc,
     isConfigured: () => true,
-    getOne: vi.fn(),
   },
   SupabaseError: class SupabaseError extends Error {
     constructor(message: string, public status: number) { super(message); }
+  },
+}));
+
+vi.mock("../lib/content-release-gates", () => ({
+  CONTENT_RELEASE_GATES: {
+    get feedInterestTracking() { return state.feedInterestTrackingGate; },
   },
 }));
 
@@ -27,13 +37,61 @@ vi.mock("../middleware/identity-map", () => ({
 
 import { fetchTsrgFeedPage } from "./feed";
 
-const posts = [
-  { id: "post-supported", user_id: "author-1", topic_id: "topic-a", content: "supported", tags: [], post_type: "post", event: null, media_urls: [], brain_id: null, repost_count: 0, created_at: "2026-12-16T10:00:00.000Z", comment_count: 0, topic: null, author: null },
-  { id: "post-unknown", user_id: "author-2", topic_id: "topic-a", content: "unknown", tags: [], post_type: "post", event: null, media_urls: [], brain_id: null, repost_count: 0, created_at: "2026-12-16T10:00:00.000Z", comment_count: 0, topic: null, author: null },
-  { id: "post-opposed", user_id: "author-3", topic_id: "topic-a", content: "opposed", tags: [], post_type: "post", event: null, media_urls: [], brain_id: null, repost_count: 0, created_at: "2026-12-16T10:00:00.000Z", comment_count: 0, topic: null, author: null },
+const candidatePosts = [
+  {
+    id: "post-supported",
+    user_id: "00000000-0000-4000-8000-000000000011",
+    topic_id: "topic-a",
+    content: "supported",
+    tags: [],
+    post_type: "post",
+    event: null,
+    media_urls: [],
+    brain_id: null,
+    repost_count: 0,
+    created_at: "2026-12-16T10:00:00.000Z",
+    comment_count: 0,
+    topic_name: null,
+    author_display_name: null,
+    author_avatar_url: null,
+  },
+  {
+    id: "post-unknown",
+    user_id: "00000000-0000-4000-8000-000000000012",
+    topic_id: "topic-a",
+    content: "unknown",
+    tags: [],
+    post_type: "post",
+    event: null,
+    media_urls: [],
+    brain_id: null,
+    repost_count: 0,
+    created_at: "2026-12-16T10:00:00.000Z",
+    comment_count: 0,
+    topic_name: null,
+    author_display_name: null,
+    author_avatar_url: null,
+  },
+  {
+    id: "post-opposed",
+    user_id: "00000000-0000-4000-8000-000000000013",
+    topic_id: "topic-a",
+    content: "opposed",
+    tags: [],
+    post_type: "post",
+    event: null,
+    media_urls: [],
+    brain_id: null,
+    repost_count: 0,
+    created_at: "2026-12-16T10:00:00.000Z",
+    comment_count: 0,
+    topic_name: null,
+    author_display_name: null,
+    author_avatar_url: null,
+  },
 ];
 
-const signals = posts.map(post => ({
+const signals = candidatePosts.map((post) => ({
   post_id: post.id,
   brigade_damping: 1,
   brigade_until: null,
@@ -48,17 +106,29 @@ const votes = [
 ];
 
 function installDatabase(overrides: {
-  postRows?: typeof posts;
+  candidateRows?: typeof candidatePosts;
   reactionRows?: typeof votes;
   coordinationRows?: typeof signals;
   topicRows?: Array<{ topic_id: string }>;
+  personalizationPref?: { enabled: boolean } | null;
 } = {}) {
-  const postRows = overrides.postRows ?? posts;
+  const candidateRows = overrides.candidateRows ?? candidatePosts;
   const reactionRows = overrides.reactionRows ?? votes;
   const coordinationRows = overrides.coordinationRows ?? signals;
   const topicRows = overrides.topicRows ?? [];
+  const personalizationPref = overrides.personalizationPref ?? { enabled: false };
+
+  state.rpc.mockImplementation(async (name: string) => {
+    if (name === "get_tsrg_feed_candidates_v1") return candidateRows;
+    throw new Error(`Unexpected RPC call: ${name}`);
+  });
+
+  state.getOne.mockImplementation(async (table: string) => {
+    if (table === "feed_personalization_preferences") return personalizationPref;
+    throw new Error(`Unexpected getOne read: ${table}`);
+  });
+
   state.get.mockImplementation(async (table: string, options: { filters?: Record<string, string> }) => {
-    if (table === "posts") return postRows;
     if (table === "post_flag_state") return coordinationRows;
     if (table === "topic_followers") return topicRows;
     if (table === "reactions") {
@@ -68,17 +138,26 @@ function installDatabase(overrides: {
   });
 }
 
-describe("TSRG server feed-page adapter (synthetic database contract)", () => {
+describe("TSRG server feed-page adapter (central pre-ranking auth + personalization contract)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    state.feedInterestTrackingGate = false;
     state.lookupMappedIdentity.mockResolvedValue(null);
     installDatabase();
   });
 
-  it("ranks a complete page from server-owned post votes and keeps internal signals private", async () => {
+  it("retrieves pre-authorized candidates via get_tsrg_feed_candidates_v1 before ranking and never reads raw posts", async () => {
     const page = await fetchTsrgFeedPage({} as Request, undefined, 20, 0, null);
 
-    expect(page.posts.map(post => post.id)).toEqual([
+    expect(state.rpc).toHaveBeenCalledWith("get_tsrg_feed_candidates_v1", {
+      p_viewer_id: null,
+      p_topic_id: null,
+      p_after_created_at: null,
+      p_after_id: null,
+      p_limit: 21,
+    });
+    expect(state.get.mock.calls.some(([table]) => table === "posts")).toBe(false);
+    expect(page.posts.map((post) => post.id)).toEqual([
       "post-supported",
       "post-unknown",
       "post-opposed",
@@ -97,6 +176,18 @@ describe("TSRG server feed-page adapter (synthetic database contract)", () => {
       }),
       limit: 999,
     }));
+  });
+
+  it("rejects offset > 0 pagination so unindexed offsets cannot bypass cursor candidate authorization", async () => {
+    await expect(fetchTsrgFeedPage({} as Request, undefined, 20, 20, null))
+      .rejects.toThrow("TSRG live ranking requires cursor pagination");
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it("rejects malformed or duplicate candidate rows from get_tsrg_feed_candidates_v1", async () => {
+    installDatabase({ candidateRows: [candidatePosts[0], candidatePosts[0]] });
+    await expect(fetchTsrgFeedPage({} as Request, undefined, 20, 0, null))
+      .rejects.toThrow("Invalid TSRG candidate row");
   });
 
   it("fails closed when any candidate lacks a coordination-signal row", async () => {
@@ -125,30 +216,67 @@ describe("TSRG server feed-page adapter (synthetic database contract)", () => {
       .rejects.toThrow("Invalid TSRG vote aggregate row");
   });
 
-  it("uses only a mapped identity's explicit followed topics for relevance", async () => {
+  it("uses mapped viewer identity for candidate authorization and respects personalization opt-in", async () => {
     const topicPosts = [
-      { ...posts[0], topic_id: "topic-followed" },
-      { ...posts[1], topic_id: "topic-other" },
+      { ...candidatePosts[0], topic_id: "topic-followed" },
+      { ...candidatePosts[1], topic_id: "topic-other" },
     ];
-    const topicSignals = topicPosts.map(post => ({
-      post_id: post.id, brigade_damping: 1, brigade_until: null, ring_damping: 1, ring_until: null,
+    const topicSignals = topicPosts.map((post) => ({
+      post_id: post.id,
+      brigade_damping: 1,
+      brigade_until: null,
+      ring_damping: 1,
+      ring_until: null,
     }));
     installDatabase({
-      postRows: topicPosts,
+      candidateRows: topicPosts,
       reactionRows: [],
       coordinationRows: topicSignals,
       topicRows: [{ topic_id: "topic-followed" }],
+      personalizationPref: { enabled: true },
     });
     state.lookupMappedIdentity.mockResolvedValue("00000000-0000-4000-8000-000000000999");
 
     const req = { auth: { uid: "00000000-0000-4000-8000-000000000998" } } as unknown as Request;
     const page = await fetchTsrgFeedPage(req, undefined, 20, 0, null);
 
+    expect(state.rpc).toHaveBeenCalledWith("get_tsrg_feed_candidates_v1", expect.objectContaining({
+      p_viewer_id: "00000000-0000-4000-8000-000000000999",
+    }));
     expect(page.posts[0].id).toBe("post-supported");
     expect(state.lookupMappedIdentity).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000998");
+    expect(state.getOne).toHaveBeenCalledWith("feed_personalization_preferences", expect.objectContaining({
+      filters: { user_id: "eq.00000000-0000-4000-8000-000000000999" },
+    }));
     expect(state.get).toHaveBeenCalledWith("topic_followers", expect.objectContaining({
       filters: { user_id: "eq.00000000-0000-4000-8000-000000000999" },
       limit: 501,
     }));
+  });
+
+  it("never reads topic_followers when the viewer has personalization disabled", async () => {
+    installDatabase({
+      candidateRows: candidatePosts,
+      reactionRows: [],
+      coordinationRows: signals,
+      topicRows: [{ topic_id: "topic-a" }],
+      personalizationPref: { enabled: false },
+    });
+    state.lookupMappedIdentity.mockResolvedValue("00000000-0000-4000-8000-000000000999");
+
+    const req = { auth: { uid: "00000000-0000-4000-8000-000000000999" } } as unknown as Request;
+    await fetchTsrgFeedPage(req, undefined, 20, 0, null);
+
+    expect(state.getOne).toHaveBeenCalledWith("feed_personalization_preferences", expect.anything());
+    expect(state.get.mock.calls.some(([table]) => table === "topic_followers")).toBe(false);
+  });
+
+  it("fails closed when reading personalization preference errors unexpectedly", async () => {
+    state.lookupMappedIdentity.mockResolvedValue("00000000-0000-4000-8000-000000000999");
+    state.getOne.mockRejectedValueOnce(new Error("preference store unavailable"));
+
+    const req = { auth: { uid: "00000000-0000-4000-8000-000000000999" } } as unknown as Request;
+    await expect(fetchTsrgFeedPage(req, undefined, 20, 0, null))
+      .rejects.toThrow("preference store unavailable");
   });
 });

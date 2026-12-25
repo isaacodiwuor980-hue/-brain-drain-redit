@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { handleAsNodeRequest } from "cloudflare:node";
 import { buildCspReportOnly, createCspNonce, injectStyleNonces } from "../lib/csp";
 import { renderDataQualityPage } from "../lib/data-quality-page";
+import { safeRequestOrigin } from "../lib/request-origin";
 import { createWorkerRateLimitStore } from "./rate-limit-store";
 import { createTrustedApiRequest } from "./request-security";
 
@@ -20,11 +21,13 @@ interface WorkerEnv {
   ASSETS: AssetsBinding;
   RATE_LIMITER: DurableObjectNamespaceBinding;
   RATE_LIMIT_HASH_SECRET: string;
+  CANONICAL_ORIGIN?: string;
   [key: string]: unknown;
 }
 
-const WORKER_ENV_KEYS = [
+export const WORKER_ENV_KEYS = [
   "NODE_ENV",
+  "CANONICAL_ORIGIN",
   "SUPABASE_URL",
   "SUPABASE_PUBLISHABLE_KEY",
   "SUPABASE_ANON_KEY",
@@ -41,7 +44,10 @@ const WORKER_ENV_KEYS = [
   "ANALYTICS_DISABLE_FILE_STORAGE",
   "STORY_CLEANUP_SECRET",
   "TSRG_CURSOR_SECRET",
+  "CIRCLE_INVITATION_TOKEN_SECRET",
   "ADMIN_EMAILS",
+  "SENTRY_DSN",
+  "SENTRY_RELEASE",
   "MAINTENANCE_MODE",
   "SUPABASE_POST_MODERATION_ENABLED",
   "SUPABASE_TSRG_SNAPSHOT_CANDIDATES_ENABLED",
@@ -54,6 +60,11 @@ const WORKER_ENV_KEYS = [
   "SUPABASE_SHARED_MESSAGING_ENABLED",
   "SUPABASE_SHARED_HABITS_ENABLED",
   "SUPABASE_SHARED_COMMUNITIES_ENABLED",
+  "SUPABASE_SHARED_CIRCLE_INVITATIONS_ENABLED",
+  "SUPABASE_SHARED_CIRCLE_EVENTS_ENABLED",
+  "SUPABASE_SHARED_CIRCLE_MODERATION_QUEUE_ENABLED",
+  "SUPABASE_SHARED_CIRCLE_CONTENT_ENABLED",
+  "SUPABASE_SHARED_CIRCLE_PLATFORM_ENABLED",
   "SUPABASE_MENTORSHIP_ENABLED",
   "SUPABASE_BRAIN_COLLABORATION_ENABLED",
   "SUPABASE_BRAIN_SNAPSHOT_CAS_ENABLED",
@@ -282,6 +293,18 @@ function jsonUnavailable(): Response {
   );
 }
 
+function resolveWorkerOrigin(url: URL, env: WorkerEnv): string {
+  const configured = typeof env.CANONICAL_ORIGIN === "string"
+    ? env.CANONICAL_ORIGIN.trim().replace(/\/+$/, "")
+    : "";
+  return safeRequestOrigin(
+    url.protocol.replace(":", ""),
+    url.host,
+    "",
+    configured,
+  );
+}
+
 export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     const url = new URL(request.url);
@@ -323,9 +346,9 @@ export default {
     }
 
     if (request.method === "GET") {
-      if (url.pathname === "/sitemap.xml") return sitemapResponse(url.origin, env);
-      if (url.pathname === "/llms.txt") return llmsResponse(url.origin, env);
-      if (url.pathname === "/data-quality") return dataQualityResponse(url.origin, env);
+      if (url.pathname === "/sitemap.xml") return sitemapResponse(resolveWorkerOrigin(url, env), env);
+      if (url.pathname === "/llms.txt") return llmsResponse(resolveWorkerOrigin(url, env), env);
+      if (url.pathname === "/data-quality") return dataQualityResponse(resolveWorkerOrigin(url, env), env);
     }
 
     return env.ASSETS.fetch(request);

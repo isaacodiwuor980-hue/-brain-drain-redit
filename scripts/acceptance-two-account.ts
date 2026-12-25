@@ -94,16 +94,18 @@ function isFeatureDisabled(res: Response, bodyText: string): boolean {
 async function createPost(
   session: Session,
   audience: "private" | "public" | "circle",
-  communityId?: string,
+  circleId?: string,
 ): Promise<string | null> {
-  const marker = randomUUID();
+  const marker = randomUUID().replace(/-/g, "");
+  const topicId = process.env.ACCEPTANCE_TOPIC_ID || "general";
   const res = await api(session, "/api/posts", {
     method: "POST",
     body: JSON.stringify({
-      title: `acceptance ${marker}`,
+      id: `acc_${marker}`,
+      topicId,
       content: `two-account acceptance fixture ${marker}`,
       audience,
-      communityId,
+      ...(circleId ? { circleId } : {}),
       postType: "post",
     }),
   });
@@ -270,7 +272,11 @@ async function main(): Promise<void> {
   // supplements this: npm run test:postgres:comment-votes).
   const comment = await api(a, `/api/posts/${publicId ?? "none"}/comments`, {
     method: "POST",
-    body: JSON.stringify({ content: "acceptance comment" }),
+    body: JSON.stringify({
+      id: `acc_comment_${randomUUID().replace(/-/g, "")}`,
+      parentId: null,
+      content: "acceptance comment",
+    }),
   });
   const commentText = await comment.text();
   if (comment.ok) {

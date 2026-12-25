@@ -107,8 +107,6 @@ export async function prepareCloudflareAssets({
     "  Referrer-Policy: no-referrer",
     "  Strict-Transport-Security: max-age=31536000; includeSubDomains",
     `  Content-Security-Policy: ${csp}`,
-    "",
-    "/",
     "  Cache-Control: no-cache, no-store, must-revalidate",
     "",
     "/assets/*",
