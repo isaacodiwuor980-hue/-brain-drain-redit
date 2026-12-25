@@ -319,7 +319,7 @@ router.get("/communities", requireSharedCircles, optionalAuth, async (req, res) 
     return;
   }
   try {
-    const rows = await supabase.get<CircleRow>("communities", {
+    const publicRows = await supabase.get<CircleRow>("communities", {
       select: "id,name,description,image,icon,member_count,weekly_goal,created_at,created_by,privacy,category,tags,language,location,allow_mature,cover_image,charter_mission,charter_scope,is_active",
       filters: { is_active: "eq.true", privacy: "in.(public,restricted)" },
       order: [
@@ -328,6 +328,42 @@ router.get("/communities", requireSharedCircles, optionalAuth, async (req, res) 
       ],
       limit: 101,
     });
+    let rows = publicRows;
+    let memberships: MembershipRow[] = [];
+    if (req.auth?.uid) {
+      try {
+        const mapped = await lookupMappedIdentity(req.auth.uid);
+        if (mapped) {
+          memberships = await supabase.get<MembershipRow>("community_members", {
+            select: "community_id,user_id,role,membership_status,joined_at",
+            filters: { user_id: `eq.${mapped}`, membership_status: "in.(active,pending)" },
+            limit: 501,
+          });
+          if (memberships.length > 500) {
+            res.status(503).json({ error: "Circle membership catalogue needs pagination", code: "CIRCLES_MEMBERSHIP_PAGE_LIMIT" });
+            return;
+          }
+          const privateIds = memberships
+            .filter((membership) => membership.membership_status === "active")
+            .map((membership) => membership.community_id);
+          if (privateIds.length > 0) {
+            const privateRows = await supabase.get<CircleRow>("communities", {
+              select: "id,name,description,image,icon,member_count,weekly_goal,created_at,created_by,privacy,category,tags,language,location,allow_mature,cover_image,charter_mission,charter_scope,is_active",
+              filters: { id: inFilter(privateIds), is_active: "eq.true", privacy: "eq.private" },
+              order: [
+                { column: "member_count", ascending: false },
+                { column: "created_at", ascending: false },
+              ],
+              limit: 101,
+            });
+            rows = [...publicRows, ...privateRows];
+          }
+        }
+      } catch {
+        // The public catalogue remains useful without personalization.
+        memberships = [];
+      }
+    }
     if (rows.length > 100) {
       res.status(503).json({ error: "Circle catalogue needs pagination", code: "CIRCLES_PAGE_LIMIT" });
       return;
@@ -336,21 +372,9 @@ router.get("/communities", requireSharedCircles, optionalAuth, async (req, res) 
       handleUnavailable(res);
       return;
     }
-    let memberships: MembershipRow[] = [];
-    if (req.auth?.uid && rows.length > 0) {
-      try {
-        const mapped = await lookupMappedIdentity(req.auth.uid);
-        if (mapped) {
-          memberships = await supabase.get<MembershipRow>("community_members", {
-            select: "community_id,user_id,role,membership_status,joined_at",
-            filters: { user_id: `eq.${mapped}`, community_id: inFilter(rows.map((row) => row.id)) },
-            limit: rows.length,
-          });
-        }
-      } catch {
-        // The public catalogue remains useful without personalization.
-      }
-    }
+    rows = [...rows].sort((left, right) =>
+      right.member_count - left.member_count || Date.parse(right.created_at) - Date.parse(left.created_at)
+    );
     const memberByCircle = new Map(memberships.map((membership) => [membership.community_id, membership]));
     res.json({
       communities: rows.map((row) => mapCircle(row, memberByCircle.get(row.id))),
@@ -385,7 +409,7 @@ router.get("/communities/:id", requireSharedCircles, optionalAuth, async (req, r
         filters: { community_id: `eq.${parsed.data}`, user_id: `eq.${mapped}` },
       }) ?? undefined;
     }
-    if (row.privacy === "private" && !membership) {
+    if (row.privacy === "private" && membership?.membership_status !== "active") {
       res.status(404).json({ error: "Circle not found" });
       return;
     }
