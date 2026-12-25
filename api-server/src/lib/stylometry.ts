@@ -42,9 +42,7 @@ async function matchingReleaseEnabled(): Promise<boolean> {
   return releaseFlag?.enabled === true;
 }
 
-async function writeCommunicationSample(userId: string, text: string): Promise<void> {
-  const incoming = computeCommunicationVector(text);
-  if (!incoming) return;
+async function writeCommunicationSample(userId: string, incoming: number[]): Promise<void> {
   // The RPC checks consent inside the same UPDATE that writes the EMA.
   // A concurrent opt-out therefore cannot be followed by a stale signal write.
   await supabase.rpc<boolean>("record_mutual_match_comm_vector_v1", {
@@ -61,8 +59,10 @@ async function writeCommunicationSample(userId: string, text: string): Promise<v
 export async function recordStylometry(userId: string, text: string): Promise<void> {
   if (!CONTENT_RELEASE_GATES.mutualMatch || !config.features.mutualMatchEnabled) return;
   try {
+    const incoming = computeCommunicationVector(text);
+    if (!incoming) return;
     if (!(await matchingReleaseEnabled())) return;
-    await writeCommunicationSample(userId, text);
+    await writeCommunicationSample(userId, incoming);
   } catch (error) {
     logger.warn({ err: error instanceof Error ? error.message : String(error) },
       "Stylometry update failed");
@@ -80,13 +80,15 @@ export async function recordPublicCommentStylometry(
 ): Promise<void> {
   if (!CONTENT_RELEASE_GATES.mutualMatch || !config.features.mutualMatchEnabled) return;
   try {
+    const incoming = computeCommunicationVector(text);
+    if (!incoming) return;
     if (!(await matchingReleaseEnabled())) return;
     const parentPost = await supabase.getOne<{ visibility: string }>("posts", {
       select: "visibility",
       filters: { id: "eq." + postId },
     });
     if (parentPost?.visibility !== "public") return;
-    await writeCommunicationSample(userId, text);
+    await writeCommunicationSample(userId, incoming);
   } catch (error) {
     logger.warn({ err: error instanceof Error ? error.message : String(error) },
       "Public-comment stylometry update failed");
