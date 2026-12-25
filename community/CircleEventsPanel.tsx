@@ -20,20 +20,83 @@ function dateTimeLabel(value: string): string {
     : "Time unavailable";
 }
 
+function toDateTimeLocalValue(value: string): string {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
 function EventCard({
   event,
   onRsvp,
   onCancel,
+  onUpdate,
   isSettingRsvp,
   isCancelling,
+  isUpdating,
 }: {
   event: SharedCircleEvent;
   onRsvp: (eventId: string, status: SharedCircleRsvpStatus) => void;
   onCancel: (eventId: string) => void;
+  onUpdate: (eventId: string, input: SharedCircleEventInput) => Promise<void>;
   isSettingRsvp: boolean;
   isCancelling: boolean;
+  isUpdating: boolean;
 }) {
   const isClosed = event.status !== "scheduled" || Date.parse(event.startsAt) <= Date.now();
+  const [isEditing, setIsEditing] = useState(false);
+  const [editTitle, setEditTitle] = useState(event.title);
+  const [editDescription, setEditDescription] = useState(event.description);
+  const [editLocation, setEditLocation] = useState(event.location);
+  const [editStartsAt, setEditStartsAt] = useState(toDateTimeLocalValue(event.startsAt));
+  const [editEndsAt, setEditEndsAt] = useState(toDateTimeLocalValue(event.endsAt));
+  const [editError, setEditError] = useState<string | null>(null);
+
+  const beginEdit = () => {
+    setEditTitle(event.title);
+    setEditDescription(event.description);
+    setEditLocation(event.location);
+    setEditStartsAt(toDateTimeLocalValue(event.startsAt));
+    setEditEndsAt(toDateTimeLocalValue(event.endsAt));
+    setEditError(null);
+    setIsEditing(true);
+  };
+
+  const submitEdit = async (formEvent: FormEvent<HTMLFormElement>) => {
+    formEvent.preventDefault();
+    setEditError(null);
+    const start = new Date(editStartsAt);
+    const end = new Date(editEndsAt);
+    if (!editTitle.trim() || editTitle.trim().length < 3) {
+      setEditError("Enter an event title with at least three characters.");
+      return;
+    }
+    if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) {
+      setEditError("Choose a valid start and end time.");
+      return;
+    }
+    if (start.getTime() < Date.now() - 5 * 60_000) {
+      setEditError("The event must start in the future.");
+      return;
+    }
+    if (end.getTime() - start.getTime() > 7 * 24 * 60 * 60_000) {
+      setEditError("An event cannot last longer than seven days.");
+      return;
+    }
+    try {
+      await onUpdate(event.id, {
+        title: editTitle.trim(),
+        description: editDescription,
+        location: editLocation.trim(),
+        startsAt: start.toISOString(),
+        endsAt: end.toISOString(),
+      });
+      setIsEditing(false);
+    } catch (caught) {
+      setEditError(caught instanceof Error ? caught.message : "The event could not be updated.");
+    }
+  };
+
   return (
     <article className="rounded-2xl border bg-card p-4" aria-label={event.title}>
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -48,41 +111,78 @@ function EventCard({
           {event.status === "cancelled" ? "Cancelled" : "Upcoming"}
         </Badge>
       </div>
-      {event.description && <p className="mt-3 whitespace-pre-wrap text-sm text-muted-foreground">{event.description}</p>}
-      <p className="mt-2 text-xs text-muted-foreground">Ends {dateTimeLabel(event.endsAt)}</p>
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-3">
-        <div className="flex items-center gap-3 text-xs text-muted-foreground">
-          <span className="inline-flex items-center gap-1"><Users className="h-3.5 w-3.5" />{event.rsvpCounts.going} going</span>
-          <span>{event.rsvpCounts.interested} interested</span>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant={event.viewerRsvp === "going" ? "default" : "outline"}
-            aria-pressed={event.viewerRsvp === "going"}
-            disabled={isClosed || isSettingRsvp}
-            onClick={() => onRsvp(event.id, event.viewerRsvp === "going" ? "not_going" : "going")}
-          >
-            {event.viewerRsvp === "going" ? "Going" : "I'm going"}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant={event.viewerRsvp === "interested" ? "secondary" : "outline"}
-            aria-pressed={event.viewerRsvp === "interested"}
-            disabled={isClosed || isSettingRsvp}
-            onClick={() => onRsvp(event.id, event.viewerRsvp === "interested" ? "not_going" : "interested")}
-          >
-            Interested
-          </Button>
-          {event.viewerCanManage && event.status === "scheduled" && (
-            <Button type="button" size="sm" variant="ghost" disabled={isCancelling} onClick={() => onCancel(event.id)}>
-              Cancel event
-            </Button>
-          )}
-        </div>
-      </div>
+      {isEditing ? (
+        <form className="mt-4 space-y-3 border-t pt-4" aria-label="Edit Circle event" onSubmit={submitEdit}>
+          <div className="space-y-1.5">
+            <Label htmlFor={\`circle-event-edit-title-\${event.id}\`}>Event title</Label>
+            <Input id={\`circle-event-edit-title-\${event.id}\`} value={editTitle} onChange={(input) => setEditTitle(input.target.value)} maxLength={120} required />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor={\`circle-event-edit-description-\${event.id}\`}>Description</Label>
+            <Textarea id={\`circle-event-edit-description-\${event.id}\`} value={editDescription} onChange={(input) => setEditDescription(input.target.value)} maxLength={3000} rows={3} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor={\`circle-event-edit-location-\${event.id}\`}>Location or meeting link</Label>
+            <Input id={\`circle-event-edit-location-\${event.id}\`} value={editLocation} onChange={(input) => setEditLocation(input.target.value)} maxLength={200} />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor={\`circle-event-edit-start-\${event.id}\`}>Starts</Label>
+              <Input id={\`circle-event-edit-start-\${event.id}\`} type="datetime-local" value={editStartsAt} onChange={(input) => setEditStartsAt(input.target.value)} required />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor={\`circle-event-edit-end-\${event.id}\`}>Ends</Label>
+              <Input id={\`circle-event-edit-end-\${event.id}\`} type="datetime-local" value={editEndsAt} onChange={(input) => setEditEndsAt(input.target.value)} required />
+            </div>
+          </div>
+          {editError && <p role="alert" className="text-sm text-destructive">{editError}</p>}
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" size="sm" onClick={() => setIsEditing(false)}>Discard</Button>
+            <Button type="submit" size="sm" disabled={isUpdating}>{isUpdating ? "Saving…" : "Save changes"}</Button>
+          </div>
+        </form>
+      ) : (
+        <>
+          {event.description && <p className="mt-3 whitespace-pre-wrap text-sm text-muted-foreground">{event.description}</p>}
+          <p className="mt-2 text-xs text-muted-foreground">Ends {dateTimeLabel(event.endsAt)}</p>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-3">
+            <div className="flex items-center gap-3 text-xs text-muted-foreground">
+              <span className="inline-flex items-center gap-1"><Users className="h-3.5 w-3.5" />{event.rsvpCounts.going} going</span>
+              <span>{event.rsvpCounts.interested} interested</span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={event.viewerRsvp === "going" ? "default" : "outline"}
+                aria-pressed={event.viewerRsvp === "going"}
+                disabled={isClosed || isSettingRsvp}
+                onClick={() => onRsvp(event.id, event.viewerRsvp === "going" ? "not_going" : "going")}
+              >
+                {event.viewerRsvp === "going" ? "Going" : "I'm going"}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={event.viewerRsvp === "interested" ? "secondary" : "outline"}
+                aria-pressed={event.viewerRsvp === "interested"}
+                disabled={isClosed || isSettingRsvp}
+                onClick={() => onRsvp(event.id, event.viewerRsvp === "interested" ? "not_going" : "interested")}
+              >
+                Interested
+              </Button>
+              {event.viewerCanManage && event.status === "scheduled" && !isClosed && (
+                <>
+                  <Button type="button" size="sm" variant="outline" disabled={isUpdating} onClick={beginEdit}>Edit event</Button>
+                  <Button type="button" size="sm" variant="ghost" disabled={isCancelling} onClick={() => onCancel(event.id)}>
+                    Cancel event
+                  </Button>
+                </>
+              )}
+            </div>
+          </div>
+        </>
+      )}
     </article>
   );
 }
@@ -94,9 +194,11 @@ export function CircleEventsPanel({ communityId, sharedCircle }: CircleEventsPan
     error,
     isEnabled,
     isCreating,
+    isUpdating,
     isCancelling,
     isSettingRsvp,
     createEvent,
+    updateEvent,
     cancelEvent,
     setRsvp,
     refetch,
@@ -250,8 +352,10 @@ export function CircleEventsPanel({ communityId, sharedCircle }: CircleEventsPan
               event={event}
               onRsvp={handleRsvp}
               onCancel={handleCancel}
+              onUpdate={(eventId, input) => updateEvent({ eventId, input })}
               isSettingRsvp={isSettingRsvp}
               isCancelling={isCancelling}
+              isUpdating={isUpdating}
             />
           ))}
         </div>
