@@ -238,9 +238,13 @@ export function useCommunities() {
   });
 
   const previewInvitation = useCallback(async (communityId: string, invitationToken: string): Promise<SharedCircleInvitationPreview> => {
-    if (!sharedMode) throw new Error("Shared Circle invitations are unavailable in local-only mode.");
+    // Invitation preview is intentionally unauthenticated for bearer links.
+    // Target-bound links are filtered by the server using the optional JWT identity.
+    if (!env.apiEnabled || !env.features.sharedCommunities || !env.features.sharedCircleInvitations) {
+      throw new Error("Shared Circle invitations are not enabled.");
+    }
     return previewSharedCommunityInvitation(communityId, invitationToken);
-  }, [sharedMode]);
+  }, []);
 
   const { mutateAsync: acceptInvitation } = useMutation<
     { joinStatus: "member"; alreadyMember: boolean },
