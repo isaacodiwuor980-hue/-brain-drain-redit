@@ -173,7 +173,9 @@ async function setup(): Promise<void> {
     CREATE TABLE public.profiles(
       id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
       username text NOT NULL UNIQUE,
-      bio text NOT NULL DEFAULT ''
+      bio text NOT NULL DEFAULT '',
+      is_discoverable boolean NOT NULL DEFAULT true,
+      created_at timestamptz NOT NULL DEFAULT now()
     );
     CREATE TABLE public.user_blocks(
       blocker_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
