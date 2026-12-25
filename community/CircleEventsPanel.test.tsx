@@ -11,9 +11,11 @@ const state = vi.hoisted(() => ({
     error: null as Error | null,
     isEnabled: true,
     isCreating: false,
+    isUpdating: false,
     isCancelling: false,
     isSettingRsvp: false,
     createEvent: vi.fn().mockResolvedValue({}),
+    updateEvent: vi.fn().mockResolvedValue(undefined),
     cancelEvent: vi.fn().mockResolvedValue(undefined),
     setRsvp: vi.fn().mockResolvedValue("going"),
     refetch: vi.fn().mockResolvedValue(undefined),
@@ -83,6 +85,7 @@ beforeEach(() => {
   state.hook.error = null;
   state.hook.isEnabled = true;
   state.hook.isCreating = false;
+  state.hook.isUpdating = false;
   state.hook.isCancelling = false;
   state.hook.isSettingRsvp = false;
   if (root) act(() => root.unmount());
@@ -141,6 +144,30 @@ describe("CircleEventsPanel", () => {
     expect(state.hook.setRsvp).toHaveBeenCalledWith({
       eventId: futureEvent.id,
       status: "going",
+    });
+
+    await act(async () => {
+      button("Edit event").click();
+      await Promise.resolve();
+    });
+    change(`circle-event-edit-title-${futureEvent.id}`, "Updated research session");
+    change(`circle-event-edit-description-${futureEvent.id}`, "Updated agenda.");
+    change(`circle-event-edit-location-${futureEvent.id}`, "Room 2");
+    change(`circle-event-edit-start-${futureEvent.id}`, "2027-01-02T10:00");
+    change(`circle-event-edit-end-${futureEvent.id}`, "2027-01-02T11:00");
+    await act(async () => {
+      button("Save changes").click();
+      await Promise.resolve();
+    });
+    expect(state.hook.updateEvent).toHaveBeenCalledWith({
+      eventId: futureEvent.id,
+      input: {
+        title: "Updated research session",
+        description: "Updated agenda.",
+        location: "Room 2",
+        startsAt: new Date("2027-01-02T10:00").toISOString(),
+        endsAt: new Date("2027-01-02T11:00").toISOString(),
+      },
     });
 
     await act(async () => {
