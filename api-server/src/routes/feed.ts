@@ -2,6 +2,8 @@ import { Router, type IRouter, type Request, type RequestHandler } from "express
 import { z } from "zod";
 import { supabase, SupabaseError } from "../lib/supabase";
 import { config } from "../lib/config";
+import { authorizePostAccess, filterBlockedAuthorRows } from "../lib/content-authorization";
+import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { optionalAuth } from "../middleware/auth";
 import { lookupMappedIdentity } from "../middleware/identity-map";
 import { rankLiveTsrgWindow, type LiveTsrgVote } from "../../../lib/tsrg/live-v1";
@@ -53,8 +55,27 @@ interface PostRow {
   repost_count: number;
   created_at: string;
   comment_count: number;
+  visibility?: "private" | "public" | "circle" | null;
   topic: { name: string } | null;
   author: { display_name: string; avatar_url: string | null } | null;
+}
+
+interface TsrgCandidateRow {
+  id: string;
+  user_id: string;
+  topic_id: string;
+  content: string;
+  tags: string[] | null;
+  post_type: string;
+  event: unknown;
+  media_urls: string[] | null;
+  brain_id: string | null;
+  repost_count: number;
+  created_at: string;
+  comment_count: number;
+  topic_name: string | null;
+  author_display_name: string | null;
+  author_avatar_url: string | null;
 }
 
 /** Shared cache stores aggregate repost counts only, never voter identities. */
@@ -136,7 +157,7 @@ export const followingV2HandlerForTests: RequestHandler = async (req, res) => {
       if (ids.length === 0) { res.json({ posts: [], hasMore: false, source: "following" }); return; }
       const { topic, limit, offset, cursorId, cursorCreatedAt } = parsed.data;
       const cursor = cursorId && cursorCreatedAt ? {id:cursorId,createdAt:cursorCreatedAt} : null;
-      const page = await fetchFeedPage("following", topic, limit, offset, ids, false, cursor);
+      const page = await fetchLegacyFollowingFixturePage("following", topic, limit, offset, ids, false, cursor);
       res.json({ posts: await renderFeedPosts(page), hasMore: page.hasMore, nextCursor: page.nextCursor, source: "following" });
     } catch {
       // Do not return or log upstream payloads which may contain user data.
@@ -235,8 +256,8 @@ router.get("/feed", (_req, res, next) => { res.setHeader("Cache-Control", "no-st
         res.json({ posts: [], hasMore: false, nextCursor: null, source: "following", ranking: "chronological" });
         return;
       }
-      const followingPage = await fetchFeedPage(
-        "following", topic, limit, offset, uniqueFollowedIds, false, cursor,
+      const followingPage = await fetchAuthorizedFollowingPage(
+        mappedUserId, uniqueFollowedIds, topic, limit, offset, cursor,
       );
       const followingPosts = await renderFeedPosts(followingPage);
       res.header("X-Feed-Cache", "MISS");
@@ -282,7 +303,7 @@ router.get("/feed", (_req, res, next) => { res.setHeader("Cache-Control", "no-st
       }
     }
 
-    const fresh = await fetchFeedPage(mode, topic, limit, offset, null, true, cursor);
+    const fresh = await fetchAuthorizedForYouPage(req, topic, limit, offset, cursor);
     const posts = await renderFeedPosts(fresh);
     res.header("X-Feed-Cache", "MISS");
     res.json({
@@ -303,11 +324,310 @@ router.get("/feed", (_req, res, next) => { res.setHeader("Cache-Control", "no-st
   }
 });
 
+const FEED_POST_ID = /^[A-Za-z0-9_-]{1,120}$/;
+
+function isMissingPreferenceSchema(error: unknown): boolean {
+  return !!error && typeof error === "object" &&
+    "status" in error && (error as { status?: unknown }).status === 404;
+}
+
+async function isFeedPersonalizationEnabled(mappedUserId: string | null): Promise<boolean> {
+  if (!mappedUserId) return false;
+  try {
+    const pref = await supabase.getOne<{ enabled: boolean }>("feed_personalization_preferences", {
+      select: "enabled",
+      filters: { user_id: `eq.${mappedUserId}` },
+    });
+    if (pref && typeof pref.enabled !== "boolean") {
+      throw new SupabaseError("Invalid personalization preference row", 503);
+    }
+    return pref?.enabled === true;
+  } catch (error) {
+    if (!CONTENT_RELEASE_GATES.feedInterestTracking && isMissingPreferenceSchema(error)) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+async function loadRepostCounts(postIds: string[]): Promise<Record<string, number>> {
+  if (postIds.some((id) => typeof id !== "string" || !FEED_POST_ID.test(id))) {
+    throw new SupabaseError("Invalid feed data", 502);
+  }
+  const repostsByPost: Record<string, number> = {};
+  if (postIds.length === 0) return repostsByPost;
+
+  const reposts = await supabase.get<{ target_id: string; reaction_type: string }>("reactions", {
+    select: "target_id,reaction_type",
+    filters: {
+      target_type: "eq.post",
+      target_id: `in.(${postIds.map((id) => `"${id}"`).join(",")})`,
+      reaction_type: "eq.repost",
+    },
+  });
+  for (const row of reposts) {
+    if (row.reaction_type === "repost" && postIds.includes(row.target_id)) {
+      repostsByPost[row.target_id] = (repostsByPost[row.target_id] ?? 0) + 1;
+    }
+  }
+  return repostsByPost;
+}
+
+function serializeFeedPost(row: PostRow, includeTags: boolean): Record<string, unknown> {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    topicId: row.topic_id,
+    content: row.content,
+    tags: includeTags ? (row.tags ?? []) : [],
+    postType: normalizePostType(row.post_type),
+    event: row.event,
+    mediaUrls: row.media_urls || [],
+    brainId: row.brain_id,
+    repostCount: row.repost_count,
+    createdAt: new Date(row.created_at).getTime(),
+    commentCount: row.comment_count || 0,
+    authorName: row.author?.display_name || "Anonymous",
+    authorAvatar: row.author?.avatar_url ?? null,
+    topicName: row.topic?.name ?? undefined,
+  };
+}
+
+function normalizeCandidateRows(raw: unknown): PostRow[] {
+  if (!Array.isArray(raw)) {
+    throw new SupabaseError("Invalid TSRG candidate payload", 503);
+  }
+  const seenIds = new Set<string>();
+  return raw.map((entry) => {
+    if (!entry || typeof entry !== "object") {
+      throw new SupabaseError("Invalid TSRG candidate row", 503);
+    }
+    const row = entry as Partial<TsrgCandidateRow>;
+    if (
+      typeof row.id !== "string" ||
+      !FEED_POST_ID.test(row.id) ||
+      seenIds.has(row.id) ||
+      typeof row.user_id !== "string" ||
+      row.user_id.length === 0 ||
+      typeof row.topic_id !== "string" ||
+      row.topic_id.length === 0 ||
+      typeof row.content !== "string" ||
+      typeof row.created_at !== "string" ||
+      Number.isNaN(Date.parse(row.created_at))
+    ) {
+      throw new SupabaseError("Invalid TSRG candidate row", 503);
+    }
+    seenIds.add(row.id);
+    return {
+      id: row.id,
+      user_id: row.user_id,
+      topic_id: row.topic_id,
+      content: row.content,
+      tags: Array.isArray(row.tags) ? row.tags : [],
+      post_type: typeof row.post_type === "string" ? row.post_type : "post",
+      event: row.event ?? null,
+      media_urls: Array.isArray(row.media_urls) ? row.media_urls : [],
+      brain_id: typeof row.brain_id === "string" ? row.brain_id : null,
+      repost_count: typeof row.repost_count === "number" ? row.repost_count : 0,
+      created_at: row.created_at,
+      comment_count: typeof row.comment_count === "number" ? row.comment_count : 0,
+      topic: typeof row.topic_name === "string" && row.topic_name.length > 0 ? { name: row.topic_name } : null,
+      author:
+        typeof row.author_display_name === "string" || typeof row.author_avatar_url === "string"
+          ? {
+              display_name: row.author_display_name ?? "",
+              avatar_url: row.author_avatar_url ?? null,
+            }
+          : null,
+    };
+  });
+}
+
+async function fetchAuthorizedTsrgCandidatePage(
+  mappedViewerId: string | null,
+  topic: string | undefined,
+  limit: number,
+  cursor: FeedCursor | null,
+): Promise<CachedFeed> {
+  const rawCandidates = await supabase.rpc<unknown>("get_tsrg_feed_candidates_v1", {
+    p_viewer_id: mappedViewerId,
+    p_topic_id: topic ?? null,
+    p_after_created_at: cursor?.createdAt ?? null,
+    p_after_id: cursor?.id ?? null,
+    p_limit: Math.min(limit + 1, 200),
+  });
+  const rows = normalizeCandidateRows(rawCandidates);
+  const page = rows.slice(0, limit);
+  const hasMore = rows.length > limit;
+  const last = page[page.length - 1];
+  const nextCursor = hasMore && last ? { id: last.id, createdAt: last.created_at } : null;
+  if (hasMore && !isFeedCursor(nextCursor)) throw new SupabaseError("Invalid feed cursor", 502);
+
+  const postIds = page.map((row) => row.id);
+  const repostsByPost = await loadRepostCounts(postIds);
+  return {
+    posts: page.map((row) => serializeFeedPost(row, true)),
+    hasMore,
+    repostsByPost,
+    nextCursor,
+  };
+}
+
+/**
+ * Fetch an authorized For You feed page: offset=0 / cursor reads execute
+ * central PostgreSQL authorization (`get_tsrg_feed_candidates_v1` /
+ * `private.can_view_post_v1`); legacy offset>0 reads enforce public
+ * visibility, `post_moderation_state = 'visible'`, and bilateral blocks.
+ */
+export async function fetchAuthorizedForYouPage(
+  req: Request,
+  topic: string | undefined,
+  limit: number,
+  offset: number,
+  cursor: FeedCursor | null,
+): Promise<CachedFeed> {
+  const mappedViewerId = req.auth?.uid ? await lookupMappedIdentity(req.auth.uid) : null;
+  if (offset === 0) {
+    return fetchAuthorizedTsrgCandidatePage(mappedViewerId, topic, limit, cursor);
+  }
+
+  const filters: Record<string, string> = { visibility: "eq.public" };
+  if (topic) filters.topic_id = `eq.${topic}`;
+  const rows = await supabase.get<PostRow>("posts", {
+    select: `
+      id,user_id,topic_id,content,tags,post_type,event,media_urls,brain_id,
+      repost_count,created_at,comment_count,visibility,
+      topic:topics(name),
+      author:profiles(display_name,avatar_url)
+    `,
+    filters,
+    order: [{ column: "created_at", ascending: false }, { column: "id", ascending: true }],
+    limit: limit + 1,
+    offset,
+  });
+
+  const rawWindow = rows.slice(0, limit);
+  const hasMore = rows.length > limit;
+  const lastScanned = rawWindow[rawWindow.length - 1];
+  const nextCursor = hasMore && lastScanned ? { id: lastScanned.id, createdAt: lastScanned.created_at } : null;
+  if (hasMore && !isFeedCursor(nextCursor)) throw new SupabaseError("Invalid feed cursor", 502);
+
+  const authorizedRows = await filterAuthorizedFeedRows(rawWindow, mappedViewerId, false);
+  const repostsByPost = await loadRepostCounts(authorizedRows.map((row) => row.id));
+  return {
+    posts: authorizedRows.map((row) => serializeFeedPost(row, true)),
+    hasMore,
+    repostsByPost,
+    nextCursor,
+  };
+}
+
+/**
+ * Fetch an authorized Following feed page: enforces non-private visibility,
+ * bilateral user blocks, `post_moderation_state = 'visible'`, and central
+ * `authorizePostAccess` verification for Circle-scoped posts.
+ */
+export async function fetchAuthorizedFollowingPage(
+  mappedViewerId: string,
+  followeeIds: string[],
+  topic: string | undefined,
+  limit: number,
+  offset: number,
+  cursor: FeedCursor | null,
+): Promise<CachedFeed> {
+  const filters: Record<string, string> = {
+    user_id: `in.(${followeeIds.map((id) => `"${id}"`).join(",")})`,
+    visibility: 'in.("public","circle")',
+  };
+  if (topic) filters.topic_id = `eq.${topic}`;
+  if (cursor) {
+    filters.or = `(created_at.lt."${cursor.createdAt}",and(created_at.eq."${cursor.createdAt}",id.gt."${cursor.id}"))`;
+  }
+
+  const rows = await supabase.get<PostRow>("posts", {
+    select: `
+      id,user_id,topic_id,content,post_type,event,media_urls,brain_id,
+      repost_count,created_at,comment_count,visibility,
+      topic:topics(name),
+      author:profiles(display_name,avatar_url)
+    `,
+    filters,
+    order: [{ column: "created_at", ascending: false }, { column: "id", ascending: true }],
+    limit: limit + 1,
+    offset,
+  });
+
+  const rawWindow = rows.slice(0, limit);
+  const hasMore = rows.length > limit;
+  const lastScanned = rawWindow[rawWindow.length - 1];
+  const nextCursor = hasMore && lastScanned ? { id: lastScanned.id, createdAt: lastScanned.created_at } : null;
+  if (hasMore && !isFeedCursor(nextCursor)) throw new SupabaseError("Invalid feed cursor", 502);
+
+  const authorizedRows = await filterAuthorizedFeedRows(rawWindow, mappedViewerId, true);
+  const repostsByPost = await loadRepostCounts(authorizedRows.map((row) => row.id));
+  return {
+    posts: authorizedRows.map((row) => serializeFeedPost(row, false)),
+    hasMore,
+    repostsByPost,
+    nextCursor,
+  };
+}
+
+async function filterAuthorizedFeedRows(
+  rows: PostRow[],
+  mappedViewerId: string | null,
+  allowCircleViaCentralCheck: boolean,
+): Promise<PostRow[]> {
+  if (rows.length === 0) return [];
+  const candidateIds = rows.map((row) => row.id);
+  if (candidateIds.some((id) => typeof id !== "string" || !FEED_POST_ID.test(id))) {
+    throw new SupabaseError("Invalid feed data", 502);
+  }
+
+  const unblocked = await filterBlockedAuthorRows(mappedViewerId, rows);
+  if (unblocked.length === 0) return [];
+
+  const unblockedIds = unblocked.map((row) => row.id);
+  const modRows = await supabase.get<{ post_id: string; status: string }>("post_moderation_state", {
+    select: "post_id,status",
+    filters: { post_id: `in.(${unblockedIds.map((id) => `"${id}"`).join(",")})` },
+    limit: unblockedIds.length,
+  });
+  const modStatusByPost = new Map(modRows.map((row) => [row.post_id, row.status]));
+
+  const visiblePublicOrPendingCircle: PostRow[] = [];
+  for (const row of unblocked) {
+    if (modStatusByPost.get(row.id) !== "visible") continue;
+    if (row.visibility === "public") {
+      visiblePublicOrPendingCircle.push(row);
+    } else if (allowCircleViaCentralCheck && row.visibility === "circle" && mappedViewerId) {
+      visiblePublicOrPendingCircle.push(row);
+    }
+  }
+
+  if (!allowCircleViaCentralCheck || !mappedViewerId) {
+    return visiblePublicOrPendingCircle;
+  }
+
+  const verified: PostRow[] = [];
+  for (const row of visiblePublicOrPendingCircle) {
+    if (row.visibility === "public") {
+      verified.push(row);
+      continue;
+    }
+    const auth = await authorizePostAccess(row.id, mappedViewerId);
+    if (auth) {
+      verified.push(row);
+    }
+  }
+  return verified;
+}
+
 /**
  * Rank one cursor-bounded candidate page using server-owned signals only.
+ * Central authorization (`get_tsrg_feed_candidates_v1`) runs BEFORE candidate
+ * reads and ranking; personalization reads respect `feed_personalization_preferences`.
  * Vote aggregates are read in memory and never included in the client payload.
- * If reaction volume exceeds the bounded aggregate cap, or coordination-risk signals
- * cannot be verified, the caller falls back to chronological ordering.
  */
 export async function fetchTsrgFeedPage(
   req: Request,
@@ -316,7 +636,12 @@ export async function fetchTsrgFeedPage(
   offset: number,
   cursor: FeedCursor | null,
 ): Promise<CachedFeed> {
-  const page = await fetchFeedPage("foryou", topic, limit, offset, null, true, cursor);
+  if (offset !== 0) {
+    throw new SupabaseError("TSRG live ranking requires cursor pagination", 400);
+  }
+
+  const mappedViewerId = req.auth?.uid ? await lookupMappedIdentity(req.auth.uid) : null;
+  const page = await fetchAuthorizedTsrgCandidatePage(mappedViewerId, topic, limit, cursor);
   const ids = page.posts.map((row) => String(row.id));
   if (!ids.length) return page;
   const idList = `in.(${ids.map((id) => `"${id}"`).join(",")})`;
@@ -372,14 +697,13 @@ export async function fetchTsrgFeedPage(
   const coordinationSignals = indexCompleteTsrgCoordinationSignals(ids, coordinationSignalRows);
 
   let followedTopics = new Set<string>();
-  const subject = req.auth?.uid;
-  if (subject) {
-    try {
-      const mapped = await lookupMappedIdentity(subject);
-      if (mapped) {
+  if (mappedViewerId) {
+    const personalizationEnabled = await isFeedPersonalizationEnabled(mappedViewerId);
+    if (personalizationEnabled) {
+      try {
         const followedRows = await supabase.get<{ topic_id: string }>("topic_followers", {
           select: "topic_id",
-          filters: { user_id: `eq.${mapped}` },
+          filters: { user_id: `eq.${mappedViewerId}` },
           limit: 501,
         });
         // Excessive or malformed preferences are ignored, not truncated into
@@ -389,11 +713,9 @@ export async function fetchTsrgFeedPage(
         )) {
           followedTopics = new Set(followedRows.map((row) => row.topic_id));
         }
+      } catch {
+        followedTopics = new Set();
       }
-    } catch {
-      // Missing/invalid mapping means no personalization; ranking remains
-      // public and does not infer identity from an unverified token subject.
-      followedTopics = new Set();
     }
   }
 
@@ -425,12 +747,12 @@ export async function fetchTsrgFeedPage(
 }
 
 /**
- * Fetch one page of the feed from Supabase: posts (with topic + author
- * embedded), then repost-only counts for those posts. Returns a cache-shaped
- * entry with no voter identities. The response is not stored in a shared cache.
+ * Unmounted legacy prototype helper retained solely for `followingV2HandlerForTests`.
+ * Live routes use `fetchAuthorizedForYouPage`, `fetchAuthorizedFollowingPage`,
+ * and `fetchTsrgFeedPage`.
  */
-async function fetchFeedPage(
-  mode: string,
+async function fetchLegacyFollowingFixturePage(
+  _mode: string,
   topic: string | undefined,
   limit: number,
   offset: number,
@@ -441,18 +763,12 @@ async function fetchFeedPage(
   const filters: Record<string, string> = {};
   if (topic) filters.topic_id = `eq.${topic}`;
   if (cursor) {
-    // Both fields have already passed strict validation; do not interpolate
-    // arbitrary user strings into PostgREST expression syntax.
     filters.or = `(created_at.lt."${cursor.createdAt}",and(created_at.eq."${cursor.createdAt}",id.gt."${cursor.id}"))`;
   }
-  // B3: when rendering the Following feed, restrict to the caller's follow
-  // graph (PostgREST in.() filter). null = no restriction (For You).
   if (followeeIds) {
     filters.user_id = `in.(${followeeIds.map((id) => `"${id}"`).join(",")})`;
   }
 
-  // Return newest first; live TSRG ranking and behavioral personalization
-  // remain disabled until their security and privacy gates are verified.
   const rows = await supabase.get<PostRow>("posts", {
     select: `
       id,user_id,topic_id,content,${includeTags ? "tags," : ""}post_type,event,media_urls,brain_id,
@@ -472,48 +788,10 @@ async function fetchFeedPage(
   const last = page[page.length - 1];
   const nextCursor = hasMore && last ? {id:last.id,createdAt:last.created_at} : null;
   if (hasMore && !isFeedCursor(nextCursor)) throw new SupabaseError("Invalid feed cursor", 502);
-  // Database contents can be malformed or supplied by other writers. Never
-  // interpolate unchecked values into a PostgREST in-list filter.
-  if (postIds.some(id => typeof id !== "string" || !/^[A-Za-z0-9_-]{1,120}$/.test(id))) {
-    throw new SupabaseError("Invalid feed data", 502);
-  }
-
-  const repostsByPost: Record<string, number> = {};
-  if (postIds.length > 0) {
-    const reposts = await supabase.get<{target_id: string; reaction_type: string}>("reactions", {
-      select: "target_id,reaction_type",
-      filters: {
-        target_type: "eq.post",
-        target_id: `in.(${postIds.map((id) => `"${id}"`).join(",")})`,
-        reaction_type: "eq.repost",
-      },
-    });
-    // Validate again even if a mock or upstream violates the requested filter.
-    for (const row of reposts) {
-      if (row.reaction_type === "repost" && postIds.includes(row.target_id)) {
-        repostsByPost[row.target_id] = (repostsByPost[row.target_id] ?? 0) + 1;
-      }
-    }
-  }
+  const repostsByPost = await loadRepostCounts(postIds);
 
   return {
-    posts: page.map((row) => ({
-      id: row.id,
-      userId: row.user_id,
-      topicId: row.topic_id,
-      content: row.content,
-      tags: row.tags ?? [],
-      postType: normalizePostType(row.post_type),
-      event: row.event,
-      mediaUrls: row.media_urls || [],
-      brainId: row.brain_id,
-      repostCount: row.repost_count,
-      createdAt: new Date(row.created_at).getTime(),
-      commentCount: row.comment_count || 0,
-      authorName: row.author?.display_name || "Anonymous",
-      authorAvatar: row.author?.avatar_url,
-      topicName: row.topic?.name,
-    })),
+    posts: page.map((row) => serializeFeedPost(row, includeTags)),
     hasMore,
     repostsByPost,
     nextCursor,

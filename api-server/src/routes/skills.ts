@@ -151,7 +151,16 @@ router.get("/v1/skills", optionalAuth, async (req, res) => {
     return;
   }
   try {
-    const limit = Math.min(Number(req.query.limit) || 20, 100);
+    let limit = 20;
+    if (req.query.limit !== undefined && req.query.limit !== "") {
+      const rawLimit = typeof req.query.limit === "string" ? req.query.limit.trim() : "";
+      const parsedLimit = Number(rawLimit);
+      if (!rawLimit || !Number.isInteger(parsedLimit) || parsedLimit < 1) {
+        res.status(400).json({ error: "Invalid limit" });
+        return;
+      }
+      limit = Math.min(parsedLimit, 100);
+    }
     const filters: Record<string, string> = { status: "eq.published" };
     // Strict slug validation — prevents PostgREST filter-injection.
     if (typeof req.query.domain === "string" && /^[A-Za-z0-9_-]+$/.test(req.query.domain)) {

@@ -56,7 +56,7 @@ Proposal: `supabase/proposals/0034_uuid_native_follow_graph_primary_reconciliati
 
 This proposal is not an active migration. Do not apply it until the migration ledger is reconciled, the primary-derived restore passes, and the owner approves the operation.
 
-## 4. Migration provenance
+## 4. Migration provenance & Primary D1..D11 reconciliation
 
 Run:
 
@@ -64,9 +64,9 @@ Run:
 npm run audit:migration-provenance
 ```
 
-The command compares the dated primary/staging ledger snapshots with active migrations and the reference-only primary archive. The snapshots are dated 22 December 2026; refresh them before any migration operation.
+The command compares the dated primary/staging ledger snapshots (`37`/`83`) with active migrations (`94`) and `supabase/primary-history/` (`12`), resolving all `37/37` Primary and `83/83` Staging records (`0` unresolved) while flagging pending files per environment. See `docs/MIGRATION_PROVENANCE_AND_RECONCILIATION_2026-12-22.md` for the full Primary/Staging upgrade order and `supabase/proposals/0035_primary_schema_reconciliation_d1_d11_v1.sql` for the PGlite-rehearsed D1..D11 pre-upgrade reconciliation proposal (replacing standalone `0034` when upgrading Primary cleanly across `D5`, `D6`, `D7`, `D10`, and `D11`). The snapshots are dated 22 December 2026; refresh them before any migration operation.
 
-Do not run `supabase db push`, mark migrations applied, or replay staging history into primary based on this report alone. Resolve the name/version drift and verify actual schema effects first.
+Do not run `supabase db push`, mark migrations applied, or replay staging history into primary based on this report alone. Resolve the name/version drift and verify actual schema effects on an isolated restore first.
 
 ## 5. Auth hardening
 
@@ -82,14 +82,16 @@ Repeat the review for staging. The current primary setting is disabled.
 
 ## 6. Backup and restore
 
-The current `scripts/backup-supabase.sh` creates an encrypted PostgreSQL custom-format dump using:
+The repository provides two layers:
 
-- `SUPABASE_DB_URL`
-- `BACKUP_AGE_RECIPIENT`
+1. `scripts/backup-supabase.sh` — encrypted PostgreSQL-only logical backup (`SUPABASE_DB_URL` + `BACKUP_AGE_RECIPIENT`), validating `pg_restore --list`.
+2. `npm run backup:supabase:bundle` (`scripts/backup-supabase-bundle.mjs`) + `npm run verify:supabase:restore` (`scripts/verify-supabase-restore.mjs`) — full W6 encrypted bundle orchestrator & isolated restore verifier:
+   - creates an encrypted `.dump.age` PostgreSQL archive;
+   - recursively exports all Storage objects (`stories-media`, `profile-media`) into an `age`-encrypted `storage-objects.tar.age` with per-object SHA-256 digests (`0` plaintext objects left on disk);
+   - captures a secret-stripped non-sensitive Auth posture snapshot (`auth-config.json`);
+   - verifies an isolated restore target (refusing Primary `reemwkxwtchqsjjmtjuh`) for `auth.users`, `stories-media` privacy, `0` browser/PUBLIC table or function privileges, RLS enabled on every `public` table, `0` enabled feature flags, and byte-for-byte Storage object SHA-256 parity.
 
-It validates that `pg_restore` can read the archive. It is not a complete recovery package: Storage object bytes, Edge Functions, project settings, secrets and project-level Auth configuration require separate export and restore verification. Confirm which Auth schema records are present in the archive listing.
-
-A primary-derived recovery acceptance must restore into an isolated destination and verify database rows, Auth login, Storage object hashes, RLS, RPCs, feature flags and the migration ledger. The current CI backup/restore test uses disposable PostgreSQL and does not satisfy this requirement.
+A primary-derived recovery acceptance must still execute against a real isolated Supabase project/restore destination with owner credentials. The current CI backup/restore test uses disposable PostgreSQL and does not satisfy this live acceptance gate.
 
 ## 7. Story cleanup scheduling
 

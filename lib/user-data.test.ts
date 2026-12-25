@@ -73,4 +73,9 @@ describe("Supabase-backed personality-test persistence", () => {
     expect(mocks.apiGet).not.toHaveBeenCalled();
     expect(mocks.localPutStrict).not.toHaveBeenCalled();
   });
+  it("aborts cloud sync and surfaces an error if strict local storage write fails", async () => {
+    mocks.localPutStrict.mockRejectedValueOnce(new Error("QuotaExceededError"));
+    await expect(savePersonalityTest(alice, completed)).rejects.toThrow("QuotaExceededError");
+    expect(mocks.apiPost).not.toHaveBeenCalled();
+  });
 });

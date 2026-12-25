@@ -56,7 +56,7 @@ interface EditProfileModalProps {
   profile: UserProfile;
   // onSave may return a Promise while the profile API persists the update.
   // Await it so failures surface instead of showing a false success toast.
-  onSave: (profile: UserProfile) => void | Promise<void>;
+  onSave: (profile: Partial<UserProfile>) => void | Promise<void>;
 }
 
 const CATEGORIES: NonNullable<UserProfile["category"]>[] = [

@@ -140,18 +140,64 @@ beforeEach(() => {
     }];
     return [];
   });
-  state.rpc.mockImplementation(async (_name: string, args: Record<string, unknown>) => ({
-    id: args.p_comment_id,
-    postId: args.p_post_id,
-    parentId: args.p_parent_id ?? null,
-    authorId: args.p_user_id,
-    content: args.p_content ?? "A sourced response",
-    createdAt: Date.parse("2026-12-04T08:00:00.000Z"),
-    isDeleted: false,
-    isPinned: false,
-    replayed: false,
-  }));
+  state.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+    if (name === "authorize_post_access_v1") {
+      return {
+        authorized: true,
+        postId: args.p_post_id,
+        authorId: "00000000-0000-4000-8000-000000000002",
+        visibility: "public",
+        communityId: null,
+      };
+    }
+    if (name === "authorize_comment_access_v1") {
+      return {
+        authorized: true,
+        commentId: args.p_comment_id,
+        postId: "post-1",
+        commentAuthorId: "00000000-0000-4000-8000-000000000002",
+        postAuthorId: "00000000-0000-4000-8000-000000000002",
+        visibility: "public",
+        communityId: null,
+        isDeleted: false,
+      };
+    }
+    return {
+      id: args.p_comment_id,
+      postId: args.p_post_id,
+      parentId: args.p_parent_id ?? null,
+      authorId: args.p_user_id,
+      content: args.p_content ?? "A sourced response",
+      createdAt: Date.parse("2026-12-04T08:00:00.000Z"),
+      isDeleted: false,
+      isPinned: false,
+      replayed: false,
+    };
+  });
 });
+
+function authorizedPostPayload(postId = "post-1") {
+  return {
+    authorized: true,
+    postId,
+    authorId: "00000000-0000-4000-8000-000000000002",
+    visibility: "public",
+    communityId: null,
+  };
+}
+
+function authorizedCommentPayload(commentId = "comment-1", isDeleted = false) {
+  return {
+    authorized: true,
+    commentId,
+    postId: "post-1",
+    commentAuthorId: "00000000-0000-4000-8000-000000000002",
+    postAuthorId: "00000000-0000-4000-8000-000000000002",
+    visibility: "public",
+    communityId: null,
+    isDeleted,
+  };
+}
 
 describe("Supabase shared comment routes", () => {
   it("keeps shared comments disabled when the deployment gate is off", async () => {
@@ -196,17 +242,6 @@ describe("Supabase shared comment routes", () => {
     expect(body.comments[0]).not.toHaveProperty("voters");
     expect(state.lookup).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000002");
     expect(state.get.mock.calls.some((call) => call[0] === "reactions")).toBe(false);
-  });
-
-  it.each(["private", "circle"])("does not read comments for a non-owner %s parent", async (visibility) => {
-    state.getOne.mockImplementation(async (table: string) => {
-      if (table === "server_feature_flags") return { enabled: true };
-      if (table === "posts") return { ...post, visibility, user_id: "another-author" };
-      return null;
-    });
-    const response = await fetch(`${baseUrl}/api/posts/post-1/comments`);
-    expect(response.status).toBe(404);
-    expect(state.get).not.toHaveBeenCalled();
   });
 
   it("returns the first bounded page and a cursor instead of failing large discussions", async () => {
@@ -302,7 +337,12 @@ describe("Supabase shared comment routes", () => {
     expect(vector).toHaveLength(4);
 
     state.update.mockClear();
-    state.rpc.mockResolvedValueOnce({ id: "styled-comment-3", postId: "post-1", replayed: true });
+    // Matched by name: authorization makes its own RPC call first.
+    const base = state.rpc.getMockImplementation()!;
+    state.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) =>
+      name === "create_post_comment_idempotent"
+        ? { id: "styled-comment-3", postId: "post-1", replayed: true }
+        : base(name, args));
     response = await fetch(`${baseUrl}/api/posts/post-1/comments`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
@@ -314,11 +354,13 @@ describe("Supabase shared comment routes", () => {
   });
 
   it("returns 200 for a replayed stable comment and rejects spoofed identity fields", async () => {
-    state.rpc.mockResolvedValueOnce({
-      id: "comment-1",
-      postId: "post-1",
-      replayed: true,
-    });
+    state.rpc
+      .mockResolvedValueOnce(authorizedPostPayload())
+      .mockResolvedValueOnce({
+        id: "comment-1",
+        postId: "post-1",
+        replayed: true,
+      });
     const replay = await fetch(`${baseUrl}/api/posts/post-1/comments`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
@@ -376,11 +418,13 @@ describe("Supabase shared comment routes", () => {
   });
 
   it("returns only the authenticated account's own binary comment-vote state", async () => {
-    state.rpc.mockResolvedValueOnce({
-      commentId: "comment-1",
-      revision: 3,
-      direction: "downvote",
-    });
+    state.rpc
+      .mockResolvedValueOnce(authorizedCommentPayload())
+      .mockResolvedValueOnce({
+        commentId: "comment-1",
+        revision: 3,
+        direction: "downvote",
+      });
     const response = await fetch(`${baseUrl}/api/comments/comment-1/vote`, {
       headers: { authorization: "Bearer verified-test-token" },
     });
@@ -405,12 +449,14 @@ describe("Supabase shared comment routes", () => {
 
   it("writes desired binary comment state and removal with server-derived identity only", async () => {
     state.rpc
+      .mockResolvedValueOnce(authorizedCommentPayload())
       .mockResolvedValueOnce({
         commentId: "comment-1",
         revision: 1,
         direction: "upvote",
         replayed: false,
       })
+      .mockResolvedValueOnce(authorizedCommentPayload())
       .mockResolvedValueOnce({
         commentId: "comment-1",
         revision: 2,
@@ -509,7 +555,9 @@ describe("Supabase shared comment routes", () => {
       ["22023", 400, "INVALID_COMMENT_VOTE"],
     ] as const;
     for (const [code, status, responseCode] of cases) {
-      state.rpc.mockRejectedValueOnce(sqlError(code));
+      state.rpc
+        .mockResolvedValueOnce(authorizedCommentPayload())
+        .mockRejectedValueOnce(sqlError(code));
       const response = await fetch(`${baseUrl}/api/comments/comment-1/vote`, {
         method: "PUT",
         headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
@@ -602,18 +650,22 @@ describe("Supabase shared comment routes", () => {
     });
     expect(write.headers.get("cache-control")).toBe("no-store");
 
-    state.rpc.mockResolvedValueOnce({ commentId: "comment-1", revision: 0, direction: null });
+    state.rpc
+      .mockResolvedValueOnce(authorizedCommentPayload())
+      .mockResolvedValueOnce({ commentId: "comment-1", revision: 0, direction: null });
     const voteRead = await fetch(`${baseUrl}/api/comments/comment-1/vote`, {
       headers: { authorization: "Bearer verified-test-token" },
     });
     expect(voteRead.headers.get("cache-control")).toBe("no-store");
 
-    state.rpc.mockResolvedValueOnce({
-      commentId: "comment-1",
-      revision: 1,
-      direction: "upvote",
-      replayed: false,
-    });
+    state.rpc
+      .mockResolvedValueOnce(authorizedCommentPayload())
+      .mockResolvedValueOnce({
+        commentId: "comment-1",
+        revision: 1,
+        direction: "upvote",
+        replayed: false,
+      });
     const voteWrite = await fetch(`${baseUrl}/api/comments/comment-1/vote`, {
       method: "PUT",
       headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
@@ -624,5 +676,157 @@ describe("Supabase shared comment routes", () => {
       }),
     });
     expect(voteWrite.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("denies private, unmoderated, blocked, or non-member Circle comment reads with 404 before reading comments", async () => {
+    state.rpc.mockResolvedValueOnce({ authorized: false });
+    const response = await fetch(`${baseUrl}/api/posts/post-private/comments`, {
+      headers: { authorization: "Bearer verified-test-token" },
+    });
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: "Post not found" });
+    expect(state.rpc).toHaveBeenCalledWith("authorize_post_access_v1", {
+      p_post_id: "post-private",
+      p_viewer_id: mappedUser,
+    });
+    expect(state.get).not.toHaveBeenCalled();
+  });
+
+  it("fails closed with 503 if post authorization fails on comment reads", async () => {
+    state.rpc.mockRejectedValueOnce(new Error("authorization rpc down"));
+    const response = await fetch(`${baseUrl}/api/posts/post-1/comments`);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: "CONTENT_AUTHORIZATION_UNAVAILABLE" });
+    expect(state.get).not.toHaveBeenCalled();
+  });
+
+  it("excludes comments from bilaterally blocked authors on readable posts", async () => {
+    const blockedAuthor = "00000000-0000-4000-8000-000000000099";
+    state.get.mockImplementation(async (table: string) => {
+      if (table === "comments") {
+        return [
+          row,
+          { ...row, id: "comment-blocked", user_id: blockedAuthor, content: "Should stay hidden" },
+        ];
+      }
+      if (table === "user_blocks") {
+        return [{ blocker_id: blockedAuthor, blocked_id: mappedUser }];
+      }
+      if (table === "profiles") {
+        return [{ id: mappedUser, display_name: "Mapped Member", avatar_url: null }];
+      }
+      return [];
+    });
+
+    const response = await fetch(`${baseUrl}/api/posts/post-1/comments`, {
+      headers: { authorization: "Bearer verified-test-token" },
+    });
+    const body = await response.json();
+    expect(response.status).toBe(200);
+    expect(body.comments.map((item: { id: string }) => item.id)).toEqual(["comment-1"]);
+  });
+
+  it("denies unauthorized comment mutations and binary votes before invoking write RPCs while keeping owner delete open", async () => {
+    state.rpc.mockImplementation(async (name: string) => {
+      if (name === "authorize_post_access_v1" || name === "authorize_comment_access_v1") {
+        return { authorized: false };
+      }
+      return {
+        id: "comment-1",
+        postId: "post-1",
+        isDeleted: true,
+      };
+    });
+
+    const createDenied = await fetch(`${baseUrl}/api/posts/post-private/comments`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
+      body: JSON.stringify({ id: "comment-new", parentId: null, content: "Hello" }),
+    });
+    expect(createDenied.status).toBe(404);
+
+    const editDenied = await fetch(`${baseUrl}/api/comments/comment-1`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
+      body: JSON.stringify({ content: "Edited" }),
+    });
+    expect(editDenied.status).toBe(404);
+
+    const restoreDenied = await fetch(`${baseUrl}/api/comments/comment-1/restore`, {
+      method: "POST",
+      headers: { authorization: "Bearer verified-test-token" },
+    });
+    expect(restoreDenied.status).toBe(404);
+
+    const pinDenied = await fetch(`${baseUrl}/api/comments/comment-1/pin`, {
+      method: "POST",
+      headers: { authorization: "Bearer verified-test-token" },
+    });
+    expect(pinDenied.status).toBe(404);
+
+    const voteReadDenied = await fetch(`${baseUrl}/api/comments/comment-1/vote`, {
+      headers: { authorization: "Bearer verified-test-token" },
+    });
+    expect(voteReadDenied.status).toBe(404);
+
+    const voteWriteDenied = await fetch(`${baseUrl}/api/comments/comment-1/vote`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
+      body: JSON.stringify({
+        direction: "upvote",
+        expectedRevision: 0,
+        operationId: "10000000-0000-4000-8000-000000000031",
+      }),
+    });
+    expect(voteWriteDenied.status).toBe(404);
+
+    const calledNames = state.rpc.mock.calls.map((call) => call[0]);
+    expect(calledNames).not.toContain("create_post_comment_idempotent");
+    expect(calledNames).not.toContain("edit_post_comment");
+    expect(calledNames).not.toContain("restore_post_comment");
+    expect(calledNames).not.toContain("toggle_post_comment_pin");
+    expect(calledNames).not.toContain("get_own_binary_comment_vote");
+    expect(calledNames).not.toContain("set_binary_comment_vote");
+
+    const ownerDelete = await fetch(`${baseUrl}/api/comments/comment-1`, {
+      method: "DELETE",
+      headers: { authorization: "Bearer verified-test-token" },
+    });
+    expect(ownerDelete.status).toBe(200);
+    expect(state.rpc).toHaveBeenLastCalledWith("delete_post_comment", {
+      p_user_id: mappedUser,
+      p_comment_id: "comment-1",
+    });
+  });
+
+  it("allows restore on an authorized soft-deleted comment while blocking edit/pin/vote on deleted comments", async () => {
+    state.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+      if (name === "authorize_comment_access_v1") {
+        return authorizedCommentPayload(String(args.p_comment_id), true);
+      }
+      return { id: args.p_comment_id, postId: "post-1", isDeleted: false };
+    });
+
+    const editDeleted = await fetch(`${baseUrl}/api/comments/comment-1`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
+      body: JSON.stringify({ content: "Edited" }),
+    });
+    expect(editDeleted.status).toBe(404);
+
+    const voteDeleted = await fetch(`${baseUrl}/api/comments/comment-1/vote`, {
+      headers: { authorization: "Bearer verified-test-token" },
+    });
+    expect(voteDeleted.status).toBe(404);
+
+    const restoreDeleted = await fetch(`${baseUrl}/api/comments/comment-1/restore`, {
+      method: "POST",
+      headers: { authorization: "Bearer verified-test-token" },
+    });
+    expect(restoreDeleted.status).toBe(200);
+    expect(state.rpc).toHaveBeenCalledWith("restore_post_comment", {
+      p_user_id: mappedUser,
+      p_comment_id: "comment-1",
+    });
   });
 });

@@ -111,6 +111,11 @@ describe("expert identity boundary with synthetic auth and storage", () => {
     expect(db.updateMatchingIds).not.toHaveBeenCalled();
   });
 
+  it("rejects malformed 36-char non-UUID application IDs", async () => {
+    expect((await request("/experts/------------------------------------/submit", "alice", {})).status).toBe(400);
+    expect(db.getOne).not.toHaveBeenCalled();
+  });
+
   it("filters upstream rows that do not prove public verified status", async () => {
     const base = {
       id,

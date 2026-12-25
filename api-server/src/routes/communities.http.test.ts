@@ -189,13 +189,14 @@ describe("shared Circle API", () => {
     }));
   });
 
-  it("rejects private creation and forged role/ownership fields", async () => {
+  it("rejects private creation while invitations are disabled and rejects forged role/ownership fields", async () => {
     let response = await fetch(`${baseUrl}/api/communities`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer supabase-token" },
       body: JSON.stringify({ name: "Private Club", description: "", privacy: "private" }),
     });
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(404);
+    expect((await response.json()).code).toBe("FEATURE_DISABLED");
     response = await fetch(`${baseUrl}/api/communities`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer supabase-token" },
@@ -259,5 +260,15 @@ describe("shared Circle API", () => {
       body: JSON.stringify({ role: "curator" }),
     });
     expect(role.status).toBe(403);
+  });
+
+  it("rejects non-HTTP image URLs when creating a Circle", async () => {
+    const response = await fetch(`${baseUrl}/api/communities`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer supabase-token" },
+      body: JSON.stringify({ name: "Test Circle", description: "", image: "javascript:alert(1)" }),
+    });
+    expect(response.status).toBe(400);
+    expect(state.rpc).not.toHaveBeenCalled();
   });
 });

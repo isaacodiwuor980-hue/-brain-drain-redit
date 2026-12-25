@@ -23,4 +23,24 @@ describe("owner-conditioned PostgREST update", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: "skill-1" }), { status: 200 })));
     await expect(supabase.updateMatchingIds("skills", { id: "skill-1", author_id: "alice" }, {})).rejects.toThrow("Unexpected update response");
   });
+
+  it("refuses unfiltered UPDATE, DELETE, and DELETE-NOT-IN mutations", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(supabase.update("skills", {}, { title: "oops" })).rejects.toThrow(/Refusing unfiltered/);
+    await expect(supabase.updateMatchingIds("skills", {}, { title: "oops" })).rejects.toThrow(/Refusing unfiltered/);
+    await expect(supabase.delete("skills", {})).rejects.toThrow(/Refusing unfiltered/);
+    await expect(supabase.deleteMatchingIds("skills", {})).rejects.toThrow(/Refusing unfiltered/);
+    await expect(supabase.deleteNotIn("skills", {}, "id", ["a"])).rejects.toThrow(/Refusing unfiltered/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("escapes backslashes and quotes in PostgREST not.in filters", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await supabase.deleteNotIn("nodes", { brain_id: "b1" }, "id", ['a\\b"c']);
+    const [rawUrl] = fetchMock.mock.calls[0];
+    const url = new URL(rawUrl);
+    expect(url.searchParams.get("id")).toBe('not.in.("a\\\\b\\"c")');
+  });
 });

@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
+import { useLocation } from "wouter";
 import { getBrain, listBrains, type BrainDetailResponse, type CloudBrain, type ListBrainsResponse } from "@/lib/api/brains";
 import { isStoredBrain, isStoredNode } from "@/lib/local-record-policy";
 import { Button } from "@/components/ui/button";
+
+export type DeviceWorkspaceIntent = "workspace" | "create" | "interview" | "samples";
 
 const PAGE_SIZE = 30;
 type Result<T> = { key: string; value: T | null };
@@ -28,7 +31,14 @@ function isVerifiedPublicDetail(result: BrainDetailResponse, brainId: string): b
 }
 
 /** Public-only, server-backed view. It never reads device-local brain caches. */
-export function PublicBrainLibrary({ initialBrainId = null }: { initialBrainId?: string | null }) {
+export function PublicBrainLibrary({
+  initialBrainId = null,
+  onOpenDeviceWorkspace,
+}: {
+  initialBrainId?: string | null;
+  onOpenDeviceWorkspace?: (intent?: DeviceWorkspaceIntent) => void;
+}) {
+  const [, setLocation] = useLocation();
   const [page, setPage] = useState(0);
   const [list, setList] = useState<Result<{items: CloudBrain[]; hasMore: boolean}> | null>(null);
   const [selected, setSelected] = useState<string | null>(initialBrainId);
@@ -39,6 +49,27 @@ export function PublicBrainLibrary({ initialBrainId = null }: { initialBrainId?:
   const detailKey = `${selected}:${network.generation}`;
   const visibleList = list?.key === listKey ? list.value : undefined;
   const visibleDetail = detail?.key === detailKey ? detail.value : undefined;
+
+  const openWorkspace = (intent: DeviceWorkspaceIntent = "workspace") => {
+    if (onOpenDeviceWorkspace) {
+      onOpenDeviceWorkspace(intent);
+      return;
+    }
+    if (intent === "create") {
+      setLocation("/library?create=brain");
+    } else if (intent === "interview") {
+      setLocation("/library?create=interview");
+    } else {
+      if (intent === "samples") {
+        try {
+          sessionStorage.setItem("brain-drain-open-sample", "1");
+        } catch {
+          // ignore private-mode storage errors
+        }
+      }
+      setLocation("/library?workspace=device");
+    }
+  };
 
   useEffect(() => {
     const online = () => setNetwork(n => ({online:true,generation:n.generation+1}));
@@ -72,9 +103,20 @@ export function PublicBrainLibrary({ initialBrainId = null }: { initialBrainId?:
   }, [selected, detailKey, network.online]);
 
   return <div className="container mx-auto p-6 space-y-6">
-    <header className="space-y-2"><h1 className="text-2xl font-bold">Public brain library</h1>
-      <p className="text-muted-foreground">Browse brains shared publicly. Your device-only and private brains are not shown here.</p></header>
-    <p role="status" className="text-sm text-muted-foreground">This view shows only server-verified public Brains. Your private workspace remains separate.</p>
+    <header className="space-y-3">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-bold">Public brain library</h1>
+          <p className="text-muted-foreground">Browse brains shared publicly. Your device-only and private brains are not shown here.</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button onClick={() => openWorkspace("workspace")}>My Device Brains</Button>
+          <Button variant="outline" onClick={() => openWorkspace("create")}>Create New Brain</Button>
+          <Button variant="ghost" onClick={() => openWorkspace("samples")}>Sample Brains</Button>
+        </div>
+      </div>
+    </header>
+    <p role="status" className="text-sm text-muted-foreground">This view shows only server-verified public Brains. Your private workspace remains separate in My Device Brains on this browser.</p>
     {!network.online ? <p role="status">Connect to view public brains.</p> : <>
       {visibleList === undefined && <p role="status">Loading public brains…</p>}
       {visibleList === null && <div role="alert"><p>Public brains are unavailable right now.</p><Button variant="outline" onClick={() => setRefresh(n => n + 1)}>Try again</Button></div>}

@@ -28,8 +28,8 @@ export function MomentumWidget() {
             <Sparkles className="w-6 h-6 text-primary" />
           </div>
           <div className="flex-1 min-w-0">
-            <p className="text-sm font-bold">Earn your first Brain Curator badge</p>
-            <p className="text-xs text-muted-foreground">Solve 1 brain → +50 XP → unlock streak protection</p>
+            <p className="text-sm font-bold">Start your first Pathway</p>
+            <p className="text-xs text-muted-foreground">Break down a goal into milestones and track daily steps on this device</p>
           </div>
           <ChevronRight className="w-4 h-4 text-muted-foreground group-hover:translate-x-1 transition-transform shrink-0" />
         </div>

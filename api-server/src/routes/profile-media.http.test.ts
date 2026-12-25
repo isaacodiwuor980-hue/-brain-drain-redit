@@ -138,4 +138,15 @@ describe("Supabase profile-media upload", () => {
     expect(await rejected.json()).toEqual({ error: "Profile image upload could not be confirmed" });
     expect(JSON.stringify(await rejected.text().catch(() => ""))).not.toContain("sensitive storage detail");
   });
+
+  it("accepts image content-type headers with MIME parameters or uppercase casing", async () => {
+    const upstream = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", upstream);
+    const response = await appFetch(`${base}/api/me/profile-image/avatar`, {
+      method: "POST",
+      headers: { authorization: "Bearer verified-supabase-token", "content-type": "IMAGE/PNG; charset=binary" },
+      body: png,
+    });
+    expect(response.status).toBe(201);
+  });
 });

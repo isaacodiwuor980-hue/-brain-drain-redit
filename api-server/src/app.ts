@@ -6,7 +6,7 @@ import router from "./routes/index";
 import { logger } from "./lib/logger";
 import { config } from "./lib/config";
 import { createInMemoryLimiter, createRateLimiter, type RateLimiter } from "./lib/rate-limit";
-import { requestLogHooks } from "./lib/request-logging";
+import { logWorkerRequestCompletion, requestLogHooks } from "./lib/request-logging";
 import { metrics, routeLabel } from "./lib/latency-metrics";
 
 const app: Express = express();
@@ -125,21 +125,13 @@ if (pinoHttpMiddleware) {
     res.once("finish", () => {
       if (req.path === "/api/healthz" || req.path === "/api/ready") return;
 
-      const fields = {
+      logWorkerRequestCompletion(requestLogger, {
         requestId,
         method: req.method,
         url: req.path,
         statusCode: res.statusCode,
         responseTimeMs: Date.now() - startedAt,
-      };
-
-      if (res.statusCode >= 500) {
-        requestLogger.error(fields, "API request failed");
-      } else if (res.statusCode >= 400) {
-        requestLogger.warn(fields, "API request completed");
-      } else {
-        requestLogger.info(fields, "API request completed");
-      }
+      });
     });
 
     next();
@@ -149,11 +141,18 @@ if (pinoHttpMiddleware) {
 // E2: per-route latency/outcome aggregation (p50/p95/p99, bounded rings,
 // identity-free — see lib/latency-metrics.ts). This instrumentation adds no
 // cache to the feed path and no per-user history (E2 guardrails).
+// Collapse unmatched 404 paths and prefer matched Express route templates so
+// arbitrary scanner URLs cannot inflate in-memory telemetry maps.
 app.use((req, res, next) => {
   const start = process.hrtime.bigint();
   res.on("finish", () => {
     const ms = Number(process.hrtime.bigint() - start) / 1e6;
-    metrics.recordRoute(routeLabel(req.method, req.originalUrl || req.url || ""), ms, res.statusCode < 500);
+    const matchedPath = typeof req.route?.path === "string"
+      ? `${req.baseUrl || ""}${req.route.path}`
+      : null;
+    const rawTarget = matchedPath
+      ?? (res.statusCode === 404 ? "/:unmatched" : req.originalUrl || req.url || "");
+    metrics.recordRoute(routeLabel(req.method, rawTarget), ms, res.statusCode < 500);
   });
   next();
 });
@@ -223,6 +222,18 @@ app.use(
   }),
 );
 
+// B3 (stale-cache fix): without an explicit Cache-Control, browsers may
+// heuristic-cache API GETs and serve them WITHOUT contacting the server —
+// observed live: a personalized /api/feed?mode=following response was served
+// from the HTTP cache even after the underlying data changed. API payloads
+// (and error responses such as malformed JSON 400s) are personalized and
+// fast-changing; apply no-store BEFORE body parsers so every /api response
+// receives it.
+app.use("/api", (_req, res, next) => {
+  res.setHeader("Cache-Control", "no-store");
+  next();
+});
+
 // Cap request bodies to prevent abuse.
 //
 // verify callback: reject non-JSON content types up front so a malformed
@@ -242,12 +253,15 @@ app.use(express.urlencoded({ extended: true, limit: config.bodyLimit }));
 app.use(
   (
     err: { type?: string; status?: number; statusCode?: number; message?: string } | null,
-    _req: express.Request,
+    req: express.Request,
     res: express.Response,
     next: express.NextFunction,
   ) => {
     const type = err?.type;
     if (!type) return next(err);
+    if (req.path === "/api" || req.path.startsWith("/api/")) {
+      res.setHeader("Cache-Control", "no-store");
+    }
     if (type === "entity.parse.failed") {
       res.status(400).json({ error: "Malformed JSON body." });
       return;
@@ -317,25 +331,20 @@ app.use([
   "/api/comments",
   "/api/conversations",
   "/api/me/profile-image",
+  "/api/me/blocks",
+  "/api/me/export",
+  "/api/saved-posts",
+  "/api/moderation",
   "/api/stories",
   "/api/communities",
   "/api/v1/habits",
   "/api/onboarding",
   "/api/matches",
+  "/api/xp",
+  "/api/phone",
+  "/api/profiles",
+  "/api/notifications/circle",
 ], authLimiter);
-
-
-// The general read limiter below also covers search. Applying the same
-// limiter here would count a single search request twice.
-// B3 (stale-cache fix): without an explicit Cache-Control, browsers may
-// heuristic-cache API GETs and serve them WITHOUT contacting the server —
-// observed live: a personalized /api/feed?mode=following response was served
-// from the HTTP cache even after the underlying data changed. API payloads
-// are personalized and fast-changing; never let the browser cache them.
-app.use("/api", (_req, res, next) => {
-  res.setHeader("Cache-Control", "no-store");
-  next();
-});
 
 // CSP violation telemetry (M-2/E7) must keep working exactly when the app is
 // degraded — it is the evidence loop for the report-only → enforce decision,
@@ -372,6 +381,7 @@ app.get("/api/feed", (req, res, next) => {
 });
 
 app.get("/api/me", authLimiter);
+app.delete("/api/me", authLimiter);
 app.get("/api/me/profile", authLimiter);
 app.patch("/api/me/profile", authLimiter);
 app.post("/api/topics", authLimiter);
@@ -419,11 +429,14 @@ app.use("/api", (_req, res) => {
 app.use(
   (
     err: { status?: number; statusCode?: number; type?: string; message?: string } | null | undefined,
-    _req: express.Request,
+    req: express.Request,
     res: express.Response,
     _next: express.NextFunction,
   ) => {
     if (res.headersSent) return;
+    if (req.path === "/api" || req.path.startsWith("/api/")) {
+      res.setHeader("Cache-Control", "no-store");
+    }
 
     const status =
       err?.status ||

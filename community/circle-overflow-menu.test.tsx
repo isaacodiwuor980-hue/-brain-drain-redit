@@ -152,4 +152,20 @@ describe("Circle overflow menu", () => {
     expect(onNotificationChange).toHaveBeenCalledWith("highlights", false);
     setItem.mockRestore();
   });
+
+  it("disables Leave Circle and exposes aria-busy while leaving is in flight", async () => {
+    const onLeave = vi.fn();
+    await open({ isLeaving: true, onLeave });
+    const leaveBtn = Array.from(document.querySelectorAll("button")).find((button) =>
+      button.textContent?.includes("Leaving"),
+    ) as HTMLButtonElement | undefined;
+    expect(leaveBtn).toBeDefined();
+    expect(leaveBtn?.disabled).toBe(true);
+    expect(leaveBtn?.getAttribute("aria-busy")).toBe("true");
+    await act(async () => {
+      leaveBtn?.click();
+      await Promise.resolve();
+    });
+    expect(onLeave).not.toHaveBeenCalled();
+  });
 });

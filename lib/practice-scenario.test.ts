@@ -4,6 +4,7 @@ import {
   PRACTICE_LIMITS,
   emptyPracticeDraft,
   firstPracticeError,
+  isEditablePracticeChallenge,
   isUserPracticeScenario,
   selectVisibleChallenges,
   toPracticeChallenge,
@@ -106,6 +107,42 @@ describe("practice scenario drafts", () => {
     expect(() =>
       toPracticeChallenge("Triage", [question({ prompt: "" })], { id: "c", now: 1 }),
     ).toThrow(/question text/i);
+  });
+
+  it("round-trips editable practice challenges and rejects seeded or multi-option scenarios", () => {
+    const saved = toPracticeChallenge(
+      "Bayesian update",
+      [
+        question({
+          prompt: "What shifts a strong prior?",
+          options: [
+            { label: "Noise", explanation: "Single sample variance" },
+            { label: "High likelihood ratio evidence", explanation: "Updates posterior odds" },
+          ],
+          correctIndex: 1,
+        }),
+      ],
+      { id: "practice-1", now: 1_700_000_000_000 },
+    );
+
+    expect(isEditablePracticeChallenge(saved)).toBe(true);
+    expect(toPracticeDraft(saved)).toEqual({
+      title: "Bayesian update",
+      questions: [
+        {
+          prompt: "What shifts a strong prior?",
+          options: [
+            { label: "Noise", explanation: "Single sample variance" },
+            { label: "High likelihood ratio evidence", explanation: "Updates posterior odds" },
+          ],
+          correctIndex: 1,
+        },
+      ],
+    });
+
+    const seeded = { ...saved, category: "Architecture" };
+    expect(isEditablePracticeChallenge(seeded)).toBe(false);
+    expect(() => toPracticeDraft(seeded)).toThrow(/two-answer practice scenarios/i);
   });
 });
 

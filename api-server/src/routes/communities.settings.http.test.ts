@@ -147,10 +147,13 @@ describe("PATCH /api/communities/:id/settings", () => {
     expect(state.rpc).not.toHaveBeenCalled();
   });
 
-  it("rejects empty, invite-only, oversized and unknown-tag payloads", async () => {
+  it("gates invite-only privacy when disabled and rejects empty, oversized and unknown-tag payloads", async () => {
+    const privateResponse = await patchSettings({ privacy: "private" });
+    expect(privateResponse.status).toBe(404);
+    expect((await privateResponse.json()).code).toBe("FEATURE_DISABLED");
+
     for (const body of [
       {},
-      { privacy: "private" },
       { name: "ab" },
       { tags: ["coding", "research", "art"] },
       { tags: ["not-a-real-tag"] },

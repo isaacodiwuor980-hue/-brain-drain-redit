@@ -325,11 +325,12 @@ router.get("/brains", optionalAuth, async (req, res) => {
 /** Fetch a single brain with all of its nodes. Public brains are readable by
  *  anyone; private brains only by their author. */
 router.get("/brains/:id", (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); }, optionalAuth, async (req, res) => {
-  const id = String(req.params.id ?? "");
-  if (!/^[A-Za-z0-9_-]+$/.test(id)) {
+  const parsedId = BrainIdSchema.safeParse(req.params.id);
+  if (!parsedId.success) {
     res.status(400).json({ error: "Invalid brain id" });
     return;
   }
+  const id = parsedId.data;
   if (!supabase.isConfigured()) {
     res.status(503).json({ error: "Brains not configured" });
     return;
@@ -509,11 +510,12 @@ router.post("/brains", (_req, res) => {
 
 /** Delete a brain (author only). Cascades to nodes via the schema. */
 router.delete("/brains/:id", requireAuth, requireRecentAuthentication, requireMappedIdentity, async (req, res) => {
-  const id = String(req.params.id ?? "");
-  if (!/^[A-Za-z0-9_-]+$/.test(id)) {
+  const parsedId = BrainIdSchema.safeParse(req.params.id);
+  if (!parsedId.success) {
     res.status(400).json({ error: "Invalid brain id" });
     return;
   }
+  const id = parsedId.data;
   if (!supabase.isConfigured()) {
     res.status(503).json({ error: "Brains not configured" });
     return;

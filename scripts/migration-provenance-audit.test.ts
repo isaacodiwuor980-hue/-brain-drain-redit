@@ -69,6 +69,18 @@ describe("offline migration provenance audit", () => {
     expect(report.projects[0].duplicateRepositoryVersions).toEqual([]);
     expect(report.projects[1].duplicateLedgerVersions).toEqual([]);
     expect(report.projects[0].archiveOnly).toEqual([]);
+    expect(report.projects[0].provenanceResolution).toMatchObject({
+      totalLedgerEntries: 37,
+      resolvedCount: 37,
+      unresolvedCount: 0,
+      missingFromEnvironmentCount: 77,
+    });
+    expect(report.projects[1].provenanceResolution).toMatchObject({
+      totalLedgerEntries: 83,
+      resolvedCount: 83,
+      unresolvedCount: 0,
+      missingFromEnvironmentCount: 18,
+    });
   });
 
   it("rejects malformed ledgers instead of silently reporting a partial comparison", async () => {

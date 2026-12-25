@@ -41,15 +41,18 @@ describe("Circle steward workspace", () => {
     expect(hooks).toContain("Only the Circle steward can change who can join.");
   });
 
-  it("keeps invite-only privacy out of reach on both paths", () => {
+  it("keeps invite-only privacy behind independent server and database gates", () => {
     const hooks = readFileSync(new URL("../hooks/use-communities.ts", import.meta.url), "utf8");
     const route = readFileSync(
       new URL("../api-server/src/routes/communities.ts", import.meta.url),
       "utf8",
     );
     expect(hooks).toContain("validateCirclePrivacy");
-    expect(route).toContain('privacy: z.enum(["public", "restricted"]).optional()');
-    expect(route).not.toContain('privacy: z.enum(["public", "restricted", "private"]).optional()');
+    expect(hooks).toContain("env.features.sharedCircleInvitations");
+    expect(route).toContain('privacy: z.enum(["public", "restricted", "private"]).optional()');
+    expect(route).toContain("requirePrivateCircleInvitations");
+    expect(route).toContain("CIRCLE_RELEASE_GATES.invitations");
+    expect(route).toContain("shared_community_invitations_v1");
   });
 
   it("uses the same curated tag taxonomy when creating a Circle", () => {

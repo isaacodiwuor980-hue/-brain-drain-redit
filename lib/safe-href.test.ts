@@ -15,6 +15,8 @@ describe("safeHref", () => {
     "ftp://example.com/file",
     "mailto:user@example.com",
     "//example.com/path",
+    "https://example.com\\path",
+    "https://intranet/admin",
     "https://user:password@example.com",
     "",
     "   ",

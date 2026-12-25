@@ -12,11 +12,31 @@ import type { Server } from "node:http";
  */
 
 const state = vi.hoisted(() => ({
+  sourceGate: false,
+  envGate: false,
   flag: { enabled: false },
   auth: { uid: "00000000-0000-4000-8000-00000000000a" } as { uid?: string },
   rpc: vi.fn(),
   send: vi.fn(),
   transport: null as null | { send: (to: string, message: string) => Promise<void> },
+}));
+
+vi.mock("../lib/content-release-gates", () => ({
+  CONTENT_RELEASE_GATES: {
+    get phoneVerification() {
+      return state.sourceGate;
+    },
+  },
+}));
+
+vi.mock("../lib/config", () => ({
+  config: {
+    features: {
+      get phoneVerificationEnabled() {
+        return state.envGate;
+      },
+    },
+  },
 }));
 
 vi.mock("../lib/supabase", () => ({
@@ -83,6 +103,8 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
+  state.sourceGate = true;
+  state.envGate = true;
   state.flag.enabled = true;
   state.auth.uid = "00000000-0000-4000-8000-00000000000a";
   state.rpc.mockReset();
@@ -106,6 +128,20 @@ function post(path: string, body: unknown) {
 }
 
 describe("POST /api/phone/verification/request", () => {
+  it("fails closed behind source, env, and server feature flags", async () => {
+    state.sourceGate = false;
+    state.envGate = true;
+    state.flag.enabled = true;
+    expect((await post("/phone/verification/request", { phone: PHONE })).status).toBe(404);
+    expect((await post("/phone/verification/confirm", { phone: PHONE, code: "123456" })).status).toBe(404);
+
+    state.sourceGate = true;
+    state.envGate = false;
+    expect((await post("/phone/verification/request", { phone: PHONE })).status).toBe(404);
+    expect((await post("/phone/verification/confirm", { phone: PHONE, code: "123456" })).status).toBe(404);
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
   it("is closed until the server feature flag is on", async () => {
     state.flag.enabled = false;
     const response = await post("/phone/verification/request", { phone: PHONE });

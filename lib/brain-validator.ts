@@ -120,36 +120,47 @@ export function validateBrain(brain: Brain, nodes: Node[]): BrainIssue[] {
     }
   }
 
-  // Reachability + cycle detection: colored DFS from the root. Anything not
-  // visited is unreachable; an answer path that leads back to a question
-  // already on the current path is a loop the runner would walk forever.
+  // Reachability + cycle detection: iterative colored DFS from the root.
+  // Anything not visited is unreachable; an answer path that leads back to a
+  // question already on the current path is a loop the runner would walk
+  // forever. Iterative traversal avoids stack overflow on deep graphs.
   if (brain.root_node_id && byId.has(brain.root_node_id)) {
     const visited = new Set<string>();
     const onPath = new Set<string>();
-    const visit = (id: string): void => {
-      if (visited.has(id)) return;
-      if (onPath.has(id)) {
+    const stack: Array<{ id: string; exit: boolean }> = [
+      { id: brain.root_node_id, exit: false },
+    ];
+    while (stack.length > 0) {
+      const frame = stack.pop()!;
+      if (frame.exit) {
+        onPath.delete(frame.id);
+        visited.add(frame.id);
+        continue;
+      }
+      if (visited.has(frame.id)) continue;
+      if (onPath.has(frame.id)) {
         issues.push({
           level: "error",
-          nodeId: id,
+          nodeId: frame.id,
           code: "cycle",
           message:
             "This question is part of a loop: an answer path leads back to it. Break the loop so every path ends in an outcome.",
         });
-        return;
+        continue;
       }
-      onPath.add(id);
-      const node = byId.get(id);
+      onPath.add(frame.id);
+      stack.push({ id: frame.id, exit: true });
+      const node = byId.get(frame.id);
       if (node?.node_type === "question") {
-        for (const next of [node.if_true_node_id, node.if_false_node_id]) {
+        // Push NO then YES so YES is popped first, matching recursive order.
+        for (const next of [node.if_false_node_id, node.if_true_node_id]) {
           // Self-loops are already reported as "self-reference".
-          if (next && byId.has(next) && next !== id) visit(next);
+          if (next && byId.has(next) && next !== frame.id) {
+            stack.push({ id: next, exit: false });
+          }
         }
       }
-      onPath.delete(id);
-      visited.add(id);
-    };
-    visit(brain.root_node_id);
+    }
     for (const n of nodes) {
       if (!visited.has(n.id)) {
         issues.push({

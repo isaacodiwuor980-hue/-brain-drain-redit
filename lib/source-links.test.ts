@@ -13,5 +13,6 @@ describe("countSourceLinks", () => {
   it("returns zero for empty content and text without links", () => {
     expect(countSourceLinks("")).toBe(0);
     expect(countSourceLinks("No citations included.")).toBe(0);
+    expect(countSourceLinks("Broken https://. fragment")).toBe(0);
   });
 });

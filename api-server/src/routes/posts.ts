@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { Router, type IRouter, type RequestHandler } from "express";
 import { z } from "zod";
 import { supabase, SupabaseError } from "../lib/supabase";
+import { parseSupabaseErrorBody } from "../lib/http-errors";
 import { config } from "../lib/config";
 import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { requireAuth } from "../middleware/auth";
@@ -170,9 +171,7 @@ router.post("/posts", (_req, res, next) => { res.setHeader("Cache-Control", "no-
     });
   } catch (error) {
     if (error instanceof SupabaseError) {
-      const pgCode = typeof error.body === "object" && error.body !== null && "code" in error.body
-        ? String((error.body as { code?: unknown }).code ?? "")
-        : "";
+      const pgCode = parseSupabaseErrorBody(error).code;
       if (error.status === 409 || pgCode === "23505") {
         res.status(409).json({ error: "Post ID is already used by a different post", code: "POST_ID_CONFLICT" });
         return;

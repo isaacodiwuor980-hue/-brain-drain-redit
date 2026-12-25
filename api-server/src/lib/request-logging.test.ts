@@ -1,7 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   isFailClosedResponse,
+  logWorkerRequestCompletion,
   requestErrorObject,
   requestLogLevel,
   requestErrorMessage,
@@ -50,5 +51,31 @@ describe("request log level policy (L-1)", () => {
     expect(requestLogLevel(req, resWith(429))).toBe("info");
     expect(requestLogLevel(req, resWith(200))).toBe("info");
     expect(requestLogProps(req, resWith(404))).toEqual({});
+  });
+
+  it("matches Worker completion logging to the Node L-1 503 policy", () => {
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const base = {
+      requestId: "req-1",
+      method: "GET",
+      url: "/api/feed",
+      responseTimeMs: 4,
+    };
+
+    logWorkerRequestCompletion(logger, { ...base, statusCode: 503 });
+    expect(logger.warn).toHaveBeenCalledWith(
+      { ...base, statusCode: 503, outcome: "fail_closed" },
+      "request fail-closed (deliberate unavailability contract)",
+    );
+    expect(logger.error).not.toHaveBeenCalled();
+
+    logWorkerRequestCompletion(logger, { ...base, statusCode: 500 });
+    expect(logger.error).toHaveBeenCalledWith({ ...base, statusCode: 500 }, "API request failed");
+
+    logWorkerRequestCompletion(logger, { ...base, statusCode: 404 });
+    expect(logger.warn).toHaveBeenCalledWith({ ...base, statusCode: 404 }, "API request completed");
+
+    logWorkerRequestCompletion(logger, { ...base, statusCode: 200 });
+    expect(logger.info).toHaveBeenCalledWith({ ...base, statusCode: 200 }, "API request completed");
   });
 });

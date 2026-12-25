@@ -18,10 +18,11 @@
  * Backed by the local IndexedDB 'habits' store. Cloud publication remains
  * disabled until the deployed public.habits schema is reconciled.
  */
-import { useState, useCallback } from "react";
+import { useState, useCallback, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { idb } from "@/lib/db";
 import { env } from "@/lib/env";
+import { formatLocalDate } from "@/lib/local-date";
 import { useToast } from "@/hooks/use-toast";
 import type { Habit } from "@/lib/types";
 import { useAuth } from "../auth/AuthContext";
@@ -67,38 +68,64 @@ export function useHabits() {
     reward: string;
   }>({ newRoutine: "", anchorHabit: "", timing: "after", reward: "" });
 
-  const { data: habits = [], isLoading, error: queryError } = useQuery<Habit[]>({
+  const { data: queryData, isLoading, error: queryError } = useQuery<{
+    habits: Habit[];
+    syncError: string | null;
+    featureDisabled: boolean;
+  }>({
     queryKey,
     staleTime: 30_000,
-    refetchInterval: cloudMode ? 30_000 : false,
+    refetchInterval: (query) => (cloudMode && !query.state.data?.featureDisabled ? 30_000 : false),
     queryFn: async ({ signal }) => {
-      if (!ownerId) return [];
+      if (!ownerId) return { habits: [], syncError: null, featureDisabled: false };
       const all = await idb.getAllStrict<Habit>(STORE);
       const local = all.filter((habit) => habit.authorId === ownerId);
-      if (!cloudMode) return local;
+      if (!cloudMode) return { habits: local, syncError: null, featureDisabled: false };
 
       try {
         const token = await getCloudToken();
         const remote = await listMySharedHabits(token, signal);
-        const remoteById = new Map(remote.map((habit) => [habit.id, {
+        const localById = new Map(local.map((habit) => [habit.id, habit]));
+        const remoteById = new Map<string, Habit>(remote.map((habit) => [habit.id, {
           ...habit,
           authorId: ownerId,
           cloudSync: "synced" as const,
         }]));
+        for (const syncedHabit of remoteById.values()) {
+          const existingLocal = localById.get(syncedHabit.id);
+          const mergedHabit: Habit = existingLocal
+            ? {
+                ...syncedHabit,
+                completionLog: existingLocal.completionLog.length >= syncedHabit.completionLog.length
+                  ? existingLocal.completionLog
+                  : syncedHabit.completionLog,
+              }
+            : syncedHabit;
+          remoteById.set(syncedHabit.id, mergedHabit);
+          if (
+            !existingLocal ||
+            existingLocal.cloudSync !== "synced" ||
+            existingLocal.newRoutine !== mergedHabit.newRoutine ||
+            existingLocal.anchorHabit !== mergedHabit.anchorHabit ||
+            existingLocal.reward !== mergedHabit.reward
+          ) {
+            await idb.putStrict(STORE, mergedHabit);
+          }
+        }
         const pending = local.filter((habit) => habit.status === "private" && habit.cloudSync !== "synced");
-        let hasPendingFailures = false;
+        let syncError: string | null = null;
         for (const habit of pending) {
           try {
             const saved = await savePrivateHabit(habit, token);
-            remoteById.set(saved.id, {
+            const savedHabit: Habit = {
               ...saved,
               authorId: ownerId,
               cloudSync: "synced",
-            });
-            await idb.putStrict(STORE, { ...saved, authorId: ownerId, cloudSync: "synced" });
+            };
+            remoteById.set(saved.id, savedHabit);
+            await idb.putStrict(STORE, savedHabit);
           } catch (error) {
-            hasPendingFailures = true;
-            setCloudSyncError(error instanceof Error ? error.message : "Some private habits could not sync.");
+            syncError = error instanceof Error ? error.message : "Some private habits could not sync.";
           }
         }
         const synced = [...remoteById.values()];
@@ -107,19 +134,26 @@ export function useHabits() {
           ...habit,
           cloudSync: habit.status === "private" ? "pending" as const : habit.cloudSync,
         }));
-        if (!hasPendingFailures) setCloudSyncError(null);
-        return [...synced, ...localOnly].sort((a, b) => b.createdAt - a.createdAt);
+        return {
+          habits: [...synced, ...localOnly].sort((a, b) => b.createdAt - a.createdAt),
+          syncError,
+          featureDisabled: false,
+        };
       } catch (error) {
         if (isSharedHabitsFeatureDisabled(error)) {
-          setCloudDisabledForOwner(ownerId);
-          return local;
+          return { habits: local, syncError: null, featureDisabled: true };
         }
-        setCloudSyncError(error instanceof Error ? error.message : "Private habit sync is unavailable.");
-        return local;
+        return {
+          habits: local,
+          syncError: error instanceof Error ? error.message : "Private habit sync is unavailable.",
+          featureDisabled: false,
+        };
       }
     },
   });
-  const habitsError = queryError instanceof Error ? queryError.message : cloudSyncError;
+  const habits = useMemo(() => queryData?.habits ?? [], [queryData?.habits]);
+  const isCloudSyncEnabled = cloudMode && !queryData?.featureDisabled;
+  const habitsError = queryError instanceof Error ? queryError.message : (cloudSyncError ?? queryData?.syncError ?? null);
 
   /**
    * habitsByTopic: returns habits matching a given topic.
@@ -281,7 +315,7 @@ export function useHabits() {
       if (!ownerId) throw new Error("Sign in or continue as a guest before updating a habit.");
       const existing = await idb.getStrict<Habit>(STORE, habitId);
       if (!existing || existing.authorId !== ownerId) throw new Error("Habit not found");
-      const today = new Date().toISOString().slice(0, 10);
+      const today = formatLocalDate();
       if (existing.completionLog.includes(today)) {
         return existing;
       }
@@ -339,7 +373,7 @@ export function useHabits() {
     habits,
     isLoading,
     cloudSyncError: habitsError,
-    isCloudSyncEnabled: cloudMode,
+    isCloudSyncEnabled,
     habitsByTopic,
     habitPickerOpen,
     setHabitPickerOpen,

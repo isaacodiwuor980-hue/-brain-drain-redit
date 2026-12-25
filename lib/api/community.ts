@@ -477,11 +477,11 @@ export const expertsApi = {
   me: () => authedApi.get<ExpertSelf | null>("/api/experts/me", { cache: "no-store" }),
 
   submitForReview: (id: string) =>
-    authedApi.post<{ ok: boolean; status: "pending_review" }>(`/api/experts/${id}/submit`),
+    authedApi.post<{ ok: boolean; status: "pending_review" }>(`/api/experts/${encodeURIComponent(id)}/submit`),
 
   adminReview: (id: string, decision: "verified" | "rejected", notes?: string) =>
     authedApi.post<{ ok: boolean; status: "verified" | "rejected" }>(
-      `/api/experts/${id}/verify`,
+      `/api/experts/${encodeURIComponent(id)}/verify`,
       { decision, notes },
     ),
 };
@@ -540,19 +540,19 @@ export const mentorsApi = {
     authedApi.get<{ mentorships: Mentorship[] }>("/api/mentors/me/mentor", { cache: "no-store" }),
 
   accept: (id: string, input: MentorshipTransitionInput) =>
-    authedApi.post<MentorshipMutationResponse>(`/api/mentors/${id}/accept`, input),
+    authedApi.post<MentorshipMutationResponse>(`/api/mentors/${encodeURIComponent(id)}/accept`, input),
 
   start: (id: string, input: MentorshipTransitionInput) =>
-    authedApi.post<MentorshipMutationResponse>(`/api/mentors/${id}/start`, input),
+    authedApi.post<MentorshipMutationResponse>(`/api/mentors/${encodeURIComponent(id)}/start`, input),
 
   complete: (id: string, input: MentorshipTransitionInput) =>
-    authedApi.post<MentorshipMutationResponse>(`/api/mentors/${id}/complete`, input),
+    authedApi.post<MentorshipMutationResponse>(`/api/mentors/${encodeURIComponent(id)}/complete`, input),
 
   decline: (id: string, input: MentorshipTransitionInput) =>
-    authedApi.post<MentorshipMutationResponse>(`/api/mentors/${id}/decline`, input),
+    authedApi.post<MentorshipMutationResponse>(`/api/mentors/${encodeURIComponent(id)}/decline`, input),
 
   cancel: (id: string, input: MentorshipTransitionInput) =>
-    authedApi.post<MentorshipMutationResponse>(`/api/mentors/${id}/cancel`, input),
+    authedApi.post<MentorshipMutationResponse>(`/api/mentors/${encodeURIComponent(id)}/cancel`, input),
 };
 
 // ===========================================================================

@@ -141,6 +141,9 @@ export async function saveBrainGuarded(
   nodes: Node[],
   ownerId: string | null,
 ): Promise<void> {
+  if (!ownerId) {
+    throw new Error("Brain ownership could not be verified for this account.");
+  }
   const existing = await idb.getStrict<Brain>("brains", brain.id);
   if (existing && isFrozenEdit(existing, brain, brain, nodes)) {
     throw new Error(FROZEN_MESSAGE);

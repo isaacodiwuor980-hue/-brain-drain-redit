@@ -11,7 +11,6 @@ import { useAuth } from "@/components/auth/AuthContext";
 import { isOwnedLocalBrain, type StoredBrain } from "@/lib/local-record-policy";
 import { assertImportFileSize, validateBrainImport } from "@/lib/brain-import";
 import { mainBranchNodes } from "@/lib/brain-main-nodes";
-import { asImportedCopy } from "@/lib/brain-import-copy";
 
 interface ImportModalProps {
   isOpen: boolean;
@@ -117,10 +116,12 @@ export function ImportModal({ isOpen, onClose, onImport }: ImportModalProps) {
   };
 
   const toggleBrain = (id: string) => {
-    const next = new Set(selectedIds);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setSelectedIds(next);
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   };
 
   const handleImport = async () => {
@@ -143,24 +144,68 @@ export function ImportModal({ isOpen, onClose, onImport }: ImportModalProps) {
 
     try {
       const selectedBrains = parsedData.brains.filter(b => selectedIds.has(b.id));
-      const brainsToImport: BrainData[] = selectedBrains.map(b => ({
-        brain: b,
-        nodes: mainBranchNodes(b, parsedData.nodes)
-      }));
       // File selection is only a preview. Recheck every cached Brain immediately
       // before writing so a collision or account switch cannot bypass the gate.
-      const existingIds = await assertImportBrainsAvailable(parsedData.brains, requestedOwnerId);
+      const latestExistingIds = await assertImportBrainsAvailable(parsedData.brains, requestedOwnerId);
       if (ownerIdRef.current !== requestedOwnerId) {
         throw new Error("The active account changed before the import could be written. No import was started.");
       }
       if (previewOwnerIdRef.current !== requestedOwnerId) {
         throw new Error("The import preview changed before it could be written. No import was started.");
       }
-      setExistingIds(existingIds);
-      // A Brain already in the library is added as a separate copy, never merged
-      // into the existing one, so neither version loses or regains nodes.
-      await onImport(brainsToImport.map((data) =>
-        existingIds.has(data.brain.id) ? asImportedCopy(data) : data));
+      setExistingIds(latestExistingIds);
+
+      const brainsToImport: BrainData[] = selectedBrains.map((b) => {
+        const newBrainId = crypto.randomUUID();
+        // Only the default line: other branches must not leak into the copy.
+        const sourceNodes = mainBranchNodes(b, parsedData.nodes);
+        const idMap = new Map<string, string>();
+        for (const n of sourceNodes) {
+          idMap.set(n.id, crypto.randomUUID());
+        }
+        const newNodes: Node[] = sourceNodes.map((n) => {
+          const {
+            branch_id: _branchId,
+            forked_from_node_id: _forkedFrom,
+            isDevelopmentSample: _nodeDevSample,
+            localOwnerId: _nodeOwnerId,
+            ...nodeBase
+          } = n as Node & {
+            branch_id?: string;
+            forked_from_node_id?: string;
+            isDevelopmentSample?: boolean;
+          };
+          return {
+            ...nodeBase,
+            id: idMap.get(n.id)!,
+            brain_id: newBrainId,
+            if_true_node_id: n.if_true_node_id ? idMap.get(n.if_true_node_id) ?? null : null,
+            if_false_node_id: n.if_false_node_id ? idMap.get(n.if_false_node_id) ?? null : null,
+          };
+        });
+        const {
+          cloudRevision: _cloudRevision,
+          isDevelopmentSample: _isDevSample,
+          localOwnerId: _localOwnerId,
+          __cloudMetadataOnly: _cloudStub,
+          ...brainBase
+        } = b as Brain & {
+          cloudRevision?: number;
+          isDevelopmentSample?: boolean;
+          __cloudMetadataOnly?: boolean;
+        };
+        const mappedRoot = brainBase.root_node_id ? idMap.get(brainBase.root_node_id) : undefined;
+        const newBrain: Brain = {
+          ...brainBase,
+          id: newBrainId,
+          created_at: Date.now(),
+          repo_status: "private",
+          root_node_id: mappedRoot ?? newNodes.find((n) => n.node_type === "question")?.id ?? newNodes[0]?.id ?? null,
+        };
+        return { brain: newBrain, nodes: newNodes };
+      });
+
+      await onImport(brainsToImport);
       if (ownerIdRef.current !== requestedOwnerId) {
         throw new Error("The active account changed during import; the result may be uncertain.");
       }
@@ -224,7 +269,12 @@ export function ImportModal({ isOpen, onClose, onImport }: ImportModalProps) {
                   const isExisting = existingIds.has(brain.id);
                   return (
                     <div key={brain.id} className="flex items-start gap-3 p-3 rounded-md hover:bg-muted/50 cursor-pointer transition-colors" onClick={() => toggleBrain(brain.id)}>
-                      <Checkbox checked={selectedIds.has(brain.id)} onCheckedChange={() => toggleBrain(brain.id)} className="mt-1" />
+                      <Checkbox
+                        checked={selectedIds.has(brain.id)}
+                        onClick={(e) => e.stopPropagation()}
+                        onCheckedChange={() => toggleBrain(brain.id)}
+                        className="mt-1"
+                      />
                       <div className="flex-1">
                         <div className="flex items-center justify-between">
                           <p className="text-sm font-medium text-foreground leading-none mb-1">{brain.title}</p>

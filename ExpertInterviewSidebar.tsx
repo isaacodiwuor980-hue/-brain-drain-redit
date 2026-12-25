@@ -17,8 +17,9 @@
  * refused while ghost proposals are unresolved or validator errors remain.
  * Release-gated: only mounted when isExpertInterviewAvailable() is true.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { BrainData } from "@/lib/types";
+import { useTimeout } from "@/hooks/use-timeout";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import {
   AlertDialog,
@@ -34,23 +35,29 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { AlertTriangle, Bot, Check, Eye, FileText, History, MessagesSquare, Pencil, Redo2, Trash2, Undo2, X } from "lucide-react";
+import { AlertTriangle, Bot, Check, Eye, FileText, History, MessagesSquare, Pencil, Redo2, Trash2, Undo2, Upload, X } from "lucide-react";
 import { gapQuestionsFor } from "@/lib/expert/gap-questions";
 import { stubInterviewer } from "@/lib/expert/interviewer-port";
 import { buildBrainFromDraft } from "@/lib/expert/draft-to-brain";
 import { isExpertInterviewAvailable } from "@/lib/expert/release-gate";
 import type { DraftResult, DraftSession, NodeInput } from "@/lib/expert/draft-session";
 import {
+  addTranscriptFile,
   addTranscriptText,
   createSidebarSession,
   expertUpsertNode,
+  MAX_CASES,
+  MAX_INTAKE_BYTES,
+  MIN_CASES_FOR_CLAIM,
   rejectNode,
+  replayCases,
   resolveGhost,
   saveDraft,
   setRoot,
   undo,
   redo,
   type GhostAction,
+  type ReplayCase,
 } from "@/lib/expert/interview-flow";
 import { suggestFromTranscript } from "@/lib/expert/rule-based-interviewer";
 
@@ -106,6 +113,11 @@ export function InterviewSidebarBody({
   const [showLog, setShowLog] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [replayList, setReplayList] = useState<ReplayCase[]>([]);
+  const [draftReplayAnswers, setDraftReplayAnswers] = useState<Record<string, boolean>>({});
+  const [draftExpectedOutcomeId, setDraftExpectedOutcomeId] = useState("");
+  const replaySeqRef = useRef(0);
+  const { schedule: scheduleDiscard } = useTimeout();
 
   const meta = useMemo(
     () => ({
@@ -125,6 +137,18 @@ export function InterviewSidebarBody({
     [session],
   );
   const confirmedNodes = build.nodes;
+  const confirmedQuestions = useMemo(
+    () => confirmedNodes.filter((n) => n.node_type === "question"),
+    [confirmedNodes],
+  );
+  const confirmedOutcomes = useMemo(
+    () => confirmedNodes.filter((n) => n.node_type === "outcome"),
+    [confirmedNodes],
+  );
+  const replaySummary = useMemo(
+    () => replayCases(build.brain, build.nodes, replayList),
+    [build.brain, build.nodes, replayList],
+  );
 
   const note = (message: string) => setStatus(message);
 
@@ -149,6 +173,52 @@ export function InterviewSidebarBody({
     } else {
       note(r.errors.join(" · ") || "Nothing could be added from that text.");
     }
+  };
+
+  const handleImportTranscriptFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const inputEl = event.currentTarget;
+    const file = inputEl.files?.[0];
+    inputEl.value = "";
+    if (!file) return;
+    let content = "";
+    if (file.size > 0 && file.size <= MAX_INTAKE_BYTES) {
+      try {
+        content = await file.text();
+      } catch {
+        note(`Could not read ${file.name}.`);
+        return;
+      }
+    }
+    const r = addTranscriptFile(session, {
+      filename: file.name,
+      byteLength: file.size,
+      content,
+    });
+    if (r.ok === true) {
+      setSession(r.session);
+      note(`Imported ${r.value} snippet${r.value === 1 ? "" : "s"} from ${file.name}.`);
+    } else {
+      note(r.errors.join(" · ") || `Could not import ${file.name}.`);
+    }
+  };
+
+  const handleAddReplayCase = () => {
+    const targetOutcome = draftExpectedOutcomeId || confirmedOutcomes[0]?.id || "";
+    if (!targetOutcome) {
+      note("Confirm at least one outcome before adding a replay case.");
+      return;
+    }
+    if (replayList.length >= MAX_CASES) {
+      note(`Replay validation is capped at ${MAX_CASES} cases.`);
+      return;
+    }
+    const nextCase: ReplayCase = {
+      id: `case-${++replaySeqRef.current}`,
+      answers: { ...draftReplayAnswers },
+      expectedOutcomeId: targetOutcome,
+    };
+    setReplayList((prev) => [...prev, nextCase]);
+    setDraftReplayAnswers({});
   };
 
   const handleSuggest = () => {
@@ -243,7 +313,7 @@ export function InterviewSidebarBody({
       await onSave(attempt.data);
       setSaved(true);
       note("Brain saved from the interview.");
-      setTimeout(onDiscard, 600);
+      scheduleDiscard(onDiscard, 600);
     } catch (err: unknown) {
       note(err instanceof Error ? err.message : "Could not save to local storage.");
     } finally {
@@ -252,7 +322,12 @@ export function InterviewSidebarBody({
   };
 
   const dirty =
-    title.trim() !== "" || category.trim() !== "" || description.trim() !== "" || session.transcript.length > 0 || session.order.length > 0;
+    title.trim() !== "" ||
+    category.trim() !== "" ||
+    description.trim() !== "" ||
+    session.transcript.length > 0 ||
+    session.order.length > 0 ||
+    replayList.length > 0;
   const canSave = build.summary.errors === 0 && build.pendingCount === 0 && session.order.length > 0 && !saved;
 
   // Mount-sync of the derived dirty flag to the parent's close-guard (parent
@@ -342,13 +417,24 @@ export function InterviewSidebarBody({
               placeholder={"[interviewer] Walk me through the first thing you check.\n[expert] If the patient is not breathing, I start the emergency protocol."}
               className="min-h-[90px] font-mono text-xs"
             />
-            <div className="flex gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button size="sm" variant="outline" data-testid="button-add-transcript" onClick={handleAddTranscript}>
                 Add to transcript
               </Button>
               <Button size="sm" variant="outline" data-testid="button-suggest" onClick={handleSuggest}>
                 <Bot className="w-3.5 h-3.5 mr-1" /> Draft from my words
               </Button>
+              <label className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md border border-input bg-background hover:bg-accent hover:text-accent-foreground text-xs font-medium cursor-pointer">
+                <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Import file (.txt/.md/.json)</span>
+                <input
+                  type="file"
+                  data-testid="input-transcript-file"
+                  accept=".txt,.md,.markdown,.json"
+                  className="sr-only"
+                  onChange={(e) => void handleImportTranscriptFile(e)}
+                />
+              </label>
             </div>
           </div>
 
@@ -457,6 +543,106 @@ export function InterviewSidebarBody({
               )}
             </div>
           ))}
+
+          {/* Case replay validation against past decisions */}
+          <div data-testid="replay-validation-panel" className="border border-border/60 rounded-[14px] p-3 space-y-3 bg-muted/20">
+            <div className="flex items-center justify-between gap-2">
+              <Label className="text-xs font-semibold">Replay against past cases</Label>
+              <span className="text-[11px] text-muted-foreground" data-testid="replay-summary-badge">
+                {replaySummary.total === 0
+                  ? "No cases added"
+                  : `${replaySummary.matches}/${replaySummary.total} match (${Math.round((replaySummary.agreement ?? 0) * 100)}%)`}
+              </span>
+            </div>
+            <p className="text-[11px] text-muted-foreground">{replaySummary.note}</p>
+
+            {confirmedOutcomes.length === 0 ? (
+              <p className="text-xs text-muted-foreground">Confirm at least one outcome node to check past cases.</p>
+            ) : (
+              <div className="space-y-2">
+                {confirmedQuestions.length > 0 && (
+                  <div className="space-y-1.5">
+                    {confirmedQuestions.map((q) => {
+                      const currentAnswer = draftReplayAnswers[q.id];
+                      return (
+                        <div key={q.id} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="truncate max-w-[320px]">{q.question_text ?? q.id}</span>
+                          <div className="flex gap-1">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={currentAnswer === true ? "default" : "outline"}
+                              className="h-6 px-2 text-[11px]"
+                              onClick={() => setDraftReplayAnswers((prev) => ({ ...prev, [q.id]: true }))}
+                            >
+                              YES
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={currentAnswer === false ? "default" : "outline"}
+                              className="h-6 px-2 text-[11px]"
+                              onClick={() => setDraftReplayAnswers((prev) => ({ ...prev, [q.id]: false }))}
+                            >
+                              NO
+                            </Button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="Expected outcome"
+                    data-testid="select-replay-outcome"
+                    value={draftExpectedOutcomeId || confirmedOutcomes[0]?.id || ""}
+                    onChange={(e) => setDraftExpectedOutcomeId(e.target.value)}
+                    className="h-8 text-xs rounded-[10px] border border-border/60 bg-background px-2 flex-1 min-w-[160px]"
+                  >
+                    {confirmedOutcomes.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        Expected: {(o.result_text ?? o.id).slice(0, 60)}
+                      </option>
+                    ))}
+                  </select>
+                  <Button type="button" size="sm" variant="outline" data-testid="button-add-replay-case" onClick={handleAddReplayCase}>
+                    Add case
+                  </Button>
+                </div>
+
+                {replayList.length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    {!replaySummary.sufficient && (
+                      <p className="text-[11px] text-amber-600" data-testid="replay-sample-warning">
+                        Collect at least {MIN_CASES_FOR_CLAIM} past cases before relying on agreement ({replaySummary.total}/{MIN_CASES_FOR_CLAIM}).
+                      </p>
+                    )}
+                    <ul className="space-y-1 text-xs">
+                      {replaySummary.results.map((res) => (
+                        <li key={res.caseId} className="flex items-center justify-between gap-2 rounded-md border border-border/40 bg-background px-2 py-1">
+                          <span>
+                            <strong className="uppercase">{res.status}</strong>
+                            {res.reason ? ` (${res.reason})` : ""}
+                          </span>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-6 px-1.5 text-[11px]"
+                            onClick={() => setReplayList((prev) => prev.filter((item) => item.id !== res.caseId))}
+                          >
+                            Remove
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       )}
 

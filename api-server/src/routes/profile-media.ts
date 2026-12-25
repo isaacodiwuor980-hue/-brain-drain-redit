@@ -42,7 +42,8 @@ router.post(
       return;
     }
 
-    const contentType = req.headers["content-type"] || "";
+    const rawContentType = req.headers["content-type"] || "";
+    const contentType = rawContentType.split(";")[0].trim().toLowerCase();
     const body = Buffer.isBuffer(req.body) ? req.body : null;
     if (!ALLOWED_TYPES.has(contentType) || !body || body.length === 0 || body.length > MAX_IMAGE_BYTES) {
       res.status(400).json({ error: "Choose a JPEG, PNG or WebP image no larger than 2 MB" });

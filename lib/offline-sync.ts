@@ -95,6 +95,26 @@ export function clearOfflineQueue(): void {
 }
 
 /**
+ * Safe JSON serialization for deduplication keys: handles circular references
+ * and non-JSON values (e.g. BigInt) without throwing inside enqueueAction().
+ */
+function safePayloadKey(payload: unknown): string {
+  const seen = new WeakSet<object>();
+  try {
+    return JSON.stringify(payload ?? {}, (_key, value: unknown) => {
+      if (typeof value === "bigint") return value.toString();
+      if (value && typeof value === "object") {
+        if (seen.has(value)) return "[Circular]";
+        seen.add(value);
+      }
+      return value;
+    });
+  } catch {
+    return "[Unserializable]";
+  }
+}
+
+/**
  * Identity of an action for coalescing purposes. Two actions with the same
  * key are interchangeable — only the newest needs replaying.
  */
@@ -108,7 +128,7 @@ export function actionKey(action: Pick<QueuedAction, "type" | "payload" | "owner
     case "update_brain":
       return `${owner}:update_brain:${String((action.payload?.brain as { id?: string } | undefined)?.id ?? "")}`;
     default:
-      return `${owner}:${action.type}:${JSON.stringify(action.payload ?? {})}`;
+      return `${owner}:${action.type}:${safePayloadKey(action.payload)}`;
   }
 }
 

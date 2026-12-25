@@ -26,7 +26,7 @@ export function CommentThreadModal({
         <DialogHeader className="p-[28px] pb-4 sticky top-0 bg-card/95 backdrop-blur z-20 border-b border-border/50">
           <DialogTitle className="text-[17px] font-bold text-center">Thread</DialogTitle>
           <DialogDescription className="text-center text-[13px] text-muted-foreground mt-1">
-            Reply freely — readers upvote/downvote and classify with House / Mouth votes.
+            Reply freely — share thoughts or follow-up questions in this thread.
           </DialogDescription>
         </DialogHeader>
         <div className="px-[28px] pb-[28px]">

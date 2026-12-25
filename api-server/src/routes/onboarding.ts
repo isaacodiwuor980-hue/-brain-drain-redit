@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import { z } from "zod";
 import { supabase, SupabaseError } from "../lib/supabase";
+import { parseSupabaseErrorBody } from "../lib/http-errors";
 import { metrics } from "../lib/latency-metrics";
 import { requireAuth } from "../middleware/auth";
 import { requireMappedIdentity } from "../middleware/identity-map";
@@ -42,26 +43,8 @@ function publicState(row: OnboardingRow) {
   };
 }
 
-function databaseErrorCode(error: unknown): string {
-  if (!(error instanceof SupabaseError)) return "";
-  const body = error.body;
-  if (body && typeof body === "object") {
-    const code = (body as Record<string, unknown>).code;
-    if (typeof code === "string") return code;
-  }
-  if (typeof body === "string") {
-    try {
-      const parsed = JSON.parse(body) as Record<string, unknown>;
-      if (typeof parsed.code === "string") return parsed.code;
-    } catch {
-      // Never surface raw database error details.
-    }
-  }
-  return "";
-}
-
 function isRevisionConflict(error: unknown): boolean {
-  return databaseErrorCode(error) === "40001" ||
+  return parseSupabaseErrorBody(error).code === "40001" ||
     (error instanceof SupabaseError && error.message.toLowerCase().includes("revision conflict"));
 }
 
@@ -142,7 +125,7 @@ router.patch("/onboarding/step/:step", async (req, res) => {
       });
       return;
     }
-    if (databaseErrorCode(error) === "23505") {
+    if (parseSupabaseErrorBody(error).code === "23505") {
       res.status(409).json({
         error: "This onboarding operation ID was already used for different data.",
         code: "ONBOARDING_OPERATION_CONFLICT",

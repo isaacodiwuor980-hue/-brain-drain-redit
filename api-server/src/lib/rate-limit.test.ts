@@ -84,6 +84,19 @@ describe("createInMemoryLimiter", () => {
     // Different IP → its own budget, allowed.
     expect(next).toHaveBeenCalledTimes(1);
   });
+
+  it("bounds bucket map size under unique-IP floods", () => {
+    const limiter = createInMemoryLimiter({ windowMs: 60_000, max: 1, maxBuckets: 3 });
+    for (let i = 1; i <= 4; i++) {
+      limiter(makeReq(`198.51.100.${i}`), makeRes() as never, vi.fn() as never);
+    }
+    // 198.51.100.1 was evicted when the 4th IP arrived, so a repeat request from .1 gets a fresh bucket.
+    const next = vi.fn();
+    const res = makeRes();
+    limiter(makeReq("198.51.100.1"), res as never, next as never);
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(res.getStatus()).toBe(200);
+  });
 });
 
 describe("createRedisLimiter", () => {

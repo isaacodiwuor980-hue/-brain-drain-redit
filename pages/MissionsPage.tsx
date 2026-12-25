@@ -1,14 +1,15 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useLocation } from "wouter";
 import { useAppNavigation } from "@/components/layout/navigation-context";
 import { useMissions } from "@/hooks/use-missions";
 import { useHabits } from "@/hooks/use-habits";
 import { computeCategoryStats, computeCompletionRate } from "@/lib/mission-stats";
+import { formatLocalDate, parseLocalDateInput } from "@/lib/local-date";
 import { useDatabase } from "@/hooks/use-database";
 import { MissionCategory, MissionAttachment } from "@/lib/types";
 import { format } from "date-fns";
 import {
-  Rocket, Plus, Calendar, Target, CheckCircle2, X, Edit, Trash, PlusCircle, ArrowLeft, Sparkles, BrainCircuit, MessageSquare, Link as LinkIcon, RefreshCw
+  Rocket, Plus, Calendar, Target, CheckCircle2, X, Edit, Trash, PlusCircle, ArrowLeft, Sparkles, BrainCircuit, Link as LinkIcon, RefreshCw
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -41,16 +42,30 @@ const CATEGORY_COLORS: Record<MissionCategory, string> = {
 };
 
 
+function safeMissionLinkUrl(raw: string): string | null {
+  try {
+    const parsed = new URL(raw.trim());
+    return (parsed.protocol === "https:" || parsed.protocol === "http:") && !parsed.username && !parsed.password
+      ? parsed.href
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 // Loads personality recommendations instantly with local IDB cache fallback.
 async function fetchPersonalityRecommendation(user: AppUser): Promise<string | null> {
   const data = await loadPersonalityTest(user);
   if (!data || !data.isCompleted || !data.answers) return null;
-  let openness = 0;
-  let conscientiousness = 0;
-  if (data.answers.q1) openness += data.answers.q1;
-  if (data.answers.q6) openness += data.answers.q6;
-  if (data.answers.q2) conscientiousness += data.answers.q2;
-  if (data.answers.q7) conscientiousness += data.answers.q7;
+  const { o1, o2r, c1, c2r } = data.answers;
+  if (
+    typeof o1 !== "number" || typeof o2r !== "number" ||
+    typeof c1 !== "number" || typeof c2r !== "number"
+  ) {
+    return null;
+  }
+  const openness = o1 + (6 - o2r);
+  const conscientiousness = c1 + (6 - c2r);
   if (openness > conscientiousness && openness >= 8) return "Creativity";
   if (conscientiousness >= 8) return "Discipline";
   return "Learning";
@@ -65,7 +80,7 @@ export function MissionsPage() {
   // milestones), with a working completion toggle — replaces the old
   // hardcoded demo row whose "Complete" button did nothing.
   const { habits, markCompletedToday } = useHabits();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = formatLocalDate();
   // Accountability tab stats are computed from real data (lib/mission-stats.ts,
   // unit-tested) — replaces the old fabricated "12 day streak / 94%" numbers.
   const completedMilestones = milestones.filter((m) => m.completed).length;
@@ -96,14 +111,21 @@ export function MissionsPage() {
     void resetDailyMissions();
   }, [resetDailyMissions]);
 
-  // Keep the milestone-note editor in sync with persisted notes.
+  // Keep the milestone-note editor in sync with persisted notes without causing
+  // redundant state objects when nothing new was added.
   useEffect(() => {
     const notesByMilestone: Record<string, string> = {};
     for (const m of milestones) {
       if (m.notes) notesByMilestone[m.id] = m.notes;
     }
+    const keys = Object.keys(notesByMilestone);
+    if (keys.length === 0) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- legitimate sync of persisted milestone notes → local editor state, preserving unsaved local edits via the prev-merge; refactoring to derived state would drop unsaved edits.
-    setMilestoneNotes((prev) => ({ ...notesByMilestone, ...prev }));
+    setMilestoneNotes((prev) => {
+      const hasNew = keys.some((key) => prev[key] === undefined);
+      if (!hasNew) return prev;
+      return { ...notesByMilestone, ...prev };
+    });
   }, [milestones]);
 
   const handleSaveMilestoneNotes = async (milestoneId: string) => {
@@ -138,6 +160,39 @@ export function MissionsPage() {
   const [category, setCategory] = useState<MissionCategory>("Learning");
   const [targetDate, setTargetDate] = useState("");
   const [newMilestones, setNewMilestones] = useState<string[]>([""]);
+  const [isCreating, setIsCreating] = useState(false);
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [isCompleting, setIsCompleting] = useState(false);
+  const submittingCreateRef = useRef(false);
+  const submittingEditRef = useRef(false);
+  const submittingDeleteRef = useRef(false);
+  const submittingCompleteRef = useRef(false);
+
+  const resetForm = () => {
+    setTitle("");
+    setDescription("");
+    setCategory("Learning");
+    setTargetDate("");
+    setNewMilestones([""]);
+    setRepeatsDaily(false);
+    setAttachmentType("brain");
+    setAttachedBrainId("");
+    setAttachedLinkUrl("");
+    setAttachedLinkLabel("");
+  };
+
+  const handleNewOpenChange = (open: boolean) => {
+    resetForm();
+    setIsNewOpen(open);
+  };
+
+  const handleEditOpenChange = (open: boolean) => {
+    if (!open) {
+      resetForm();
+    }
+    setIsEditOpen(open);
+  };
 
   const filteredMissions = missions.filter(m => {
     if (filter === "active") return m.status === "active";
@@ -150,7 +205,9 @@ export function MissionsPage() {
   const selectedMilestones = milestones.filter(m => m.missionId === selectedMissionId).sort((a, b) => a.order - b.order);
 
   const handleCreate = async () => {
-    if (!title.trim()) return;
+    if (!title.trim() || submittingCreateRef.current) return;
+    submittingCreateRef.current = true;
+    setIsCreating(true);
     const validMilestones = newMilestones.filter(m => m.trim() !== "");
     try {
       await createMission({
@@ -158,53 +215,58 @@ export function MissionsPage() {
         description,
         category,
         status: "active",
-        targetDate: targetDate ? new Date(targetDate).getTime() : undefined,
+        targetDate: parseLocalDateInput(targetDate),
         xpReward: 0,
         milestones: validMilestones,
         repeatsDaily,
         attachment: buildAttachment(),
       });
       setIsNewOpen(false);
-      setTitle("");
-      setDescription("");
-      setCategory("Learning");
-      setTargetDate("");
-      setNewMilestones([""]);
-      setRepeatsDaily(false);
-      setAttachmentType("brain");
-      setAttachedBrainId("");
-      setAttachedLinkUrl("");
-      setAttachedLinkLabel("");
+      resetForm();
     } catch (error) {
       toast({ title: "Couldn't create mission", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+    } finally {
+      submittingCreateRef.current = false;
+      setIsCreating(false);
     }
   };
 
   const handleDeleteConfirm = async () => {
-    if (!selectedMissionId) return;
+    if (!selectedMissionId || submittingDeleteRef.current) return;
+    submittingDeleteRef.current = true;
+    setIsDeleting(true);
     try {
       await deleteMission(selectedMissionId);
       setSelectedMissionId(null);
       refresh();
     } catch (error) {
       toast({ title: "Couldn't delete mission", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+    } finally {
+      submittingDeleteRef.current = false;
+      setIsDeleting(false);
     }
   };
 
   const handleEditSave = async () => {
-    if (!selectedMissionId || !title.trim()) return;
+    if (!selectedMissionId || !title.trim() || submittingEditRef.current) return;
+    submittingEditRef.current = true;
+    setIsSavingEdit(true);
     try {
       await updateMission(selectedMissionId, {
         title,
         description,
         category,
-        targetDate: targetDate ? new Date(targetDate).getTime() : undefined,
+        targetDate: parseLocalDateInput(targetDate),
         repeatsDaily,
         attachment: buildAttachment(),
       });
       setIsEditOpen(false);
+      resetForm();
     } catch (error) {
       toast({ title: "Couldn't save edits", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+    } finally {
+      submittingEditRef.current = false;
+      setIsSavingEdit(false);
     }
   };
 
@@ -215,8 +277,13 @@ export function MissionsPage() {
       const brain = brains.find(b => b.id === attachedBrainId);
       return { type: "brain", brainId: attachedBrainId, brainTitle: brain?.title };
     } else {
-      if (!attachedLinkUrl.trim()) return undefined;
-      return { type: "link", url: attachedLinkUrl.trim(), label: attachedLinkLabel.trim() || attachedLinkUrl.trim() };
+      const rawUrl = attachedLinkUrl.trim();
+      if (!rawUrl) return undefined;
+      const safeHref = safeMissionLinkUrl(rawUrl);
+      if (!safeHref) {
+        throw new Error("Enter a valid http:// or https:// URL for the attached link.");
+      }
+      return { type: "link", url: safeHref, label: attachedLinkLabel.trim() || safeHref };
     }
   };
 
@@ -274,7 +341,7 @@ export function MissionsPage() {
             <Rocket className="w-4 h-4 text-primary" />
             <span>Personality Test</span>
           </Button>
-          <Dialog open={isNewOpen} onOpenChange={setIsNewOpen}>
+          <Dialog open={isNewOpen} onOpenChange={handleNewOpenChange}>
             <DialogTrigger asChild>
               <Button className="gap-2">
                 <Plus className="w-4 h-4" />
@@ -380,7 +447,7 @@ export function MissionsPage() {
                           )}
                         </SelectContent>
                       </Select>
-                      <Button variant="outline" size="sm" className="w-full gap-2" onClick={() => { navigate("/library"); }}>
+                      <Button variant="outline" size="sm" className="w-full gap-2" onClick={() => { setIsNewOpen(false); navigate("/library?create=brain"); }}>
                         <PlusCircle className="w-4 h-4" /> Build a new brain
                       </Button>
                     </div>
@@ -393,7 +460,9 @@ export function MissionsPage() {
                 </div>
               </div>
               <DialogFooter>
-                <Button onClick={handleCreate} disabled={!title.trim()}>Create Mission</Button>
+                <Button onClick={handleCreate} disabled={!title.trim() || isCreating}>
+                  {isCreating ? "Creating…" : "Create Mission"}
+                </Button>
               </DialogFooter>
             </DialogContent>
           </Dialog>
@@ -546,7 +615,9 @@ export function MissionsPage() {
                             </AlertDialogHeader>
                             <AlertDialogFooter>
                               <AlertDialogCancel>Cancel</AlertDialogCancel>
-                              <AlertDialogAction onClick={handleDeleteConfirm}>Delete</AlertDialogAction>
+                              <AlertDialogAction onClick={handleDeleteConfirm} disabled={isDeleting}>
+                                {isDeleting ? "Deleting…" : "Delete"}
+                              </AlertDialogAction>
                             </AlertDialogFooter>
                           </AlertDialogContent>
                         </AlertDialog>
@@ -566,6 +637,28 @@ export function MissionsPage() {
                         <Target className="w-4 h-4" />
                         Points paused
                       </div>
+                      {selectedMission.attachment?.type === "brain" && selectedMission.attachment.brainId && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="gap-1.5 h-8"
+                          onClick={() => setLocation(`/library?brainId=${encodeURIComponent(selectedMission.attachment!.brainId!)}`)}
+                        >
+                          <BrainCircuit className="w-3.5 h-3.5 text-primary" />
+                          <span>{selectedMission.attachment.brainTitle || "Attached Brain"}</span>
+                        </Button>
+                      )}
+                      {selectedMission.attachment?.type === "link" && selectedMission.attachment.url && safeMissionLinkUrl(selectedMission.attachment.url) && (
+                        <a
+                          href={safeMissionLinkUrl(selectedMission.attachment.url)!}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 text-sm bg-accent/50 hover:bg-accent px-3 py-1.5 rounded-md border border-border/50 text-primary hover:underline"
+                        >
+                          <LinkIcon className="w-3.5 h-3.5" />
+                          <span>{selectedMission.attachment.label || selectedMission.attachment.url}</span>
+                        </a>
+                      )}
                     </div>
                   </div>
 
@@ -592,7 +685,13 @@ export function MissionsPage() {
                                   } else {
                                     triggerHaptic("selection");
                                   }
-                                  toggleMilestone(ms.id);
+                                  void toggleMilestone(ms.id).catch((error) => {
+                                    toast({
+                                      title: "Couldn't update milestone",
+                                      description: error instanceof Error ? error.message : "Please try again.",
+                                      variant: "destructive",
+                                    });
+                                  });
                                 }} 
                                 className="mt-1 w-5 h-5"
                               />
@@ -619,11 +718,8 @@ export function MissionsPage() {
                                   value={milestoneNotes[ms.id] || ""}
                                   onChange={(e) => setMilestoneNotes({...milestoneNotes, [ms.id]: e.target.value})}
                                 />
-                                <div className="flex flex-wrap gap-2">
-                                  <Button variant="outline" size="sm" className="h-7 text-xs gap-1.5"><BrainCircuit className="w-3.5 h-3.5" /> Attach Brain</Button>
-                                  <Button variant="outline" size="sm" className="h-7 text-xs gap-1.5"><MessageSquare className="w-3.5 h-3.5" /> Attach Post</Button>
-                                  <Button variant="outline" size="sm" className="h-7 text-xs gap-1.5"><Target className="w-3.5 h-3.5" /> Link Resource</Button>
-                                  <div className="flex-1" />
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-xs text-muted-foreground">Attach a Brain or link via Edit Mission above.</span>
                                   <Button size="sm" className="h-7 text-xs" onClick={() => handleSaveMilestoneNotes(ms.id)}>Save Notes</Button>
                                 </div>
                               </div>
@@ -639,15 +735,30 @@ export function MissionsPage() {
                     <div className="flex justify-end pt-4">
                       <Button 
                         size="lg" 
+                        disabled={isCompleting}
                         onClick={() => {
+                          if (submittingCompleteRef.current) return;
+                          submittingCompleteRef.current = true;
+                          setIsCompleting(true);
                           triggerHaptic("success");
-                          completeMission(selectedMission.id);
+                          void completeMission(selectedMission.id)
+                            .catch((error) => {
+                              toast({
+                                title: "Couldn't complete mission",
+                                description: error instanceof Error ? error.message : "Please try again.",
+                                variant: "destructive",
+                              });
+                            })
+                            .finally(() => {
+                              submittingCompleteRef.current = false;
+                              setIsCompleting(false);
+                            });
                         }}
                         className={`gap-2 font-bold ${allMilestonesDone ? 'shadow-lg shadow-primary/20 animate-pulse' : ''}`}
                         variant={allMilestonesDone ? "default" : "secondary"}
                       >
                         <CheckCircle2 className="w-5 h-5" />
-                        Complete Mission
+                        {isCompleting ? "Completing…" : "Complete Mission"}
                       </Button>
                     </div>
                   )}
@@ -699,7 +810,13 @@ export function MissionsPage() {
                           disabled={doneToday}
                           onClick={() => {
                             triggerHaptic("light");
-                            void markCompletedToday(habit.id);
+                            void markCompletedToday(habit.id).catch((error) => {
+                              toast({
+                                title: "Couldn't log habit completion",
+                                description: error instanceof Error ? error.message : "Please try again.",
+                                variant: "destructive",
+                              });
+                            });
                           }}
                         >
                           {doneToday ? "Done today" : "Complete"}
@@ -766,7 +883,7 @@ export function MissionsPage() {
       </Tabs>
 
       {/* Edit Dialog */}
-      <Dialog open={isEditOpen} onOpenChange={setIsEditOpen}>
+      <Dialog open={isEditOpen} onOpenChange={handleEditOpenChange}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Edit Mission</DialogTitle>
@@ -846,7 +963,7 @@ export function MissionsPage() {
                       )}
                     </SelectContent>
                   </Select>
-                  <Button variant="outline" size="sm" className="w-full gap-2" onClick={() => { setIsEditOpen(false); navigate("/library"); }}>
+                  <Button variant="outline" size="sm" className="w-full gap-2" onClick={() => { setIsEditOpen(false); navigate("/library?create=brain"); }}>
                     <PlusCircle className="w-4 h-4" /> Build a new brain
                   </Button>
                 </div>
@@ -859,7 +976,9 @@ export function MissionsPage() {
             </div>
           </div>
           <DialogFooter>
-            <Button onClick={handleEditSave}>Save Changes</Button>
+            <Button onClick={handleEditSave} disabled={!title.trim() || isSavingEdit}>
+              {isSavingEdit ? "Saving…" : "Save Changes"}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

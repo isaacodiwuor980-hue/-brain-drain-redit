@@ -24,6 +24,7 @@ vi.mock("@/lib/db", () => ({ idb: mock }));
 vi.mock("@/components/auth/AuthContext", () => ({ useAuth: () => ({ user: mock.user }) }));
 
 const { useDailyChallenges } = await import("./use-daily-challenges");
+const { formatLocalDate } = await import("../lib/local-date");
 
 interface Api {
   challenges: { id: string; title: string; origin?: string; dateString: string }[];
@@ -64,7 +65,8 @@ async function render() {
   });
 }
 
-const today = new Date().toISOString().slice(0, 10);
+// The hook dates seeds in local time; UTC differs for part of every day.
+const today = formatLocalDate();
 
 const challenge = (over: Record<string, unknown> = {}) => ({
   id: "scenario-1",

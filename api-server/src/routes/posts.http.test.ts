@@ -39,7 +39,7 @@ vi.mock("../lib/supabase", () => ({
     update: state.update,
   },
   SupabaseError: class MockSupabaseError extends Error {
-    constructor(message: string, public status: number) { super(message); }
+    constructor(message: string, public status: number, public body?: unknown) { super(message); }
   },
 }));
 vi.mock("../middleware/auth", () => ({
@@ -289,5 +289,22 @@ describe("shared post creation", () => {
       expect(response.status).toBe(400);
     }
     expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it("maps Postgres error codes encoded as JSON strings in SupabaseError.body", async () => {
+    const { SupabaseError } = await import("../lib/supabase");
+    state.rpc.mockRejectedValueOnce(new SupabaseError("conflict", 400, JSON.stringify({ code: "23505" })));
+    let response = await fetch(`${baseUrl}/api/posts`, {
+      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer supabase-test-token" },
+      body: JSON.stringify(post),
+    });
+    expect(response.status).toBe(409);
+
+    state.rpc.mockRejectedValueOnce(new SupabaseError("forbidden", 400, JSON.stringify({ code: "42501" })));
+    response = await fetch(`${baseUrl}/api/posts`, {
+      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer supabase-test-token" },
+      body: JSON.stringify(post),
+    });
+    expect(response.status).toBe(403);
   });
 });

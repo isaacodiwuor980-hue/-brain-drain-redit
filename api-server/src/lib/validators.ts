@@ -7,7 +7,7 @@
  * one file.
  */
 
-const UUID_RE = /^[0-9a-fA-F-]{36}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SLUG_RE = /^[A-Za-z0-9_-]+$/;
 
 /**
@@ -35,6 +35,20 @@ export function validateSlug(raw: unknown, maxLen = 120): string | null {
 
 /** Standard 400 response body for invalid params. */
 export const INVALID_ID_BODY = { error: "Invalid id" } as const;
+
+/**
+ * Validate an external HTTP/HTTPS URL without embedded credentials.
+ * Rejects javascript:, data:, file:, etc. even when z.string().url() passes.
+ */
+export function isSafeHttpUrl(raw: unknown): boolean {
+  if (typeof raw !== "string") return false;
+  try {
+    const parsed = new URL(raw);
+    return (parsed.protocol === "https:" || parsed.protocol === "http:") && !parsed.username && !parsed.password;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Escape a user-supplied term so it matches literally inside a PostgREST

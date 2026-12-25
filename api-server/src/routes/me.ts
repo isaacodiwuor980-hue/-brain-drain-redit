@@ -1,6 +1,7 @@
 import { Router, type IRouter, type Request } from "express";
 import { z } from "zod";
 import { supabase, SupabaseError } from "../lib/supabase";
+import { isSafeHttpUrl } from "../lib/validators";
 import { requireAuth } from "../middleware/auth";
 import { mappedIdentity } from "../middleware/identity-map";
 import { normalizeMatchTags } from "../../../lib/match-tags";
@@ -42,9 +43,9 @@ const interestList = z.array(z.string().trim().min(1).max(40)).max(30).optional(
 /** Audience vocabulary MindSpool can actually enforce. */
 const audience = z.enum(["public", "only_me"]).optional();
 
-/** Profile links are rendered into href attributes; reject executable URL schemes. */
+/** Profile links are rendered into href attributes; reject executable URL schemes and embedded credentials. */
 const profileLink = z.string().trim().max(2000).refine(
-  (value) => /^https?:\/\/[^\s]+$/i.test(value),
+  (value) => /^https?:\/\/[^\s]+$/i.test(value) && isSafeHttpUrl(value),
   "Profile links must use HTTP or HTTPS",
 );
 

@@ -52,4 +52,22 @@ describe("local branch merge planning (Pull Requests settings)", () => {
     );
     expect(plan.nodes.every((n) => n.branch_id === undefined)).toBe(true);
   });
+
+  it("deduplicates repeated origin provenance in squash mode and strips self-referencing provenance", () => {
+    const squashPlan = computeMergePlan(
+      [node("m1", "main")],
+      [node("x1", "first", "m1"), node("x2", "second", "m1")],
+      "squash",
+    );
+    expect(squashPlan.matched).toBe(1);
+    expect(squashPlan.kept).toBe(0);
+    expect(squashPlan.added).toBe(1);
+
+    const mergePlan = computeMergePlan(
+      [node("m1", "main")],
+      [node("x1", "updated", "m1")],
+      "merge-commits",
+    );
+    expect(mergePlan.nodes[0].forked_from_node_id).toBeUndefined();
+  });
 });

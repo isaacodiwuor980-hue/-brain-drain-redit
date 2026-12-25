@@ -112,6 +112,8 @@ export function BranchManagerSidebar({
   const mergePreviewRequestRef = useRef(0);
   const reviewRequestRef = useRef(0);
   const [tagValue, setTagValue] = useState("");
+  const [renameBranch, setRenameBranch] = useState<Branch | null>(null);
+  const [renameValue, setRenameValue] = useState("");
   // One dialog shows the comparison, strategy preview, and merge outcome.
   const [reviewBranch, setReviewBranch] = useState<Branch | null>(null);
   const [reviewDiff, setReviewDiff] = useState<{
@@ -325,10 +327,19 @@ export function BranchManagerSidebar({
     }
   };
 
-  const handleRename = async (branch: Branch, name: string) => {
+  const handleRenameSubmit = async () => {
+    if (!renameBranch) return;
+    const trimmed = renameValue.trim();
+    if (!trimmed || trimmed === renameBranch.name) {
+      setRenameBranch(null);
+      setRenameValue("");
+      return;
+    }
     try {
-      await onRenameBranch(branch.id, name);
-      toast({ title: "Branch renamed", description: `Renamed local branch to ${name.trim()}.` });
+      await onRenameBranch(renameBranch.id, trimmed);
+      toast({ title: "Branch renamed", description: `Renamed local branch to ${trimmed}.` });
+      setRenameBranch(null);
+      setRenameValue("");
     } catch (error) {
       toast({
         title: "Couldn't rename branch",
@@ -543,10 +554,8 @@ export function BranchManagerSidebar({
                             )}
                             <DropdownMenuItem
                               onClick={() => {
-                                const newName = prompt("Enter new branch name:", branch.name);
-                                if (newName && newName.trim() && newName.trim() !== branch.name) {
-                                  void handleRename(branch, newName);
-                                }
+                                setRenameBranch(branch);
+                                setRenameValue(branch.name);
                               }}
                             >
                               <Edit2 className="w-4 h-4 mr-2" /> Rename
@@ -813,6 +822,33 @@ export function BranchManagerSidebar({
             <Button onClick={handleCreateTag} disabled={!tagValue.trim()}>
               Create tag
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!renameBranch} onOpenChange={(open) => { if (!open) { setRenameBranch(null); setRenameValue(""); } }}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Edit2 className="w-4 h-4" /> Rename branch
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <p className="text-sm text-muted-foreground">
+              Enter a new name for <span className="font-semibold text-foreground">{renameBranch?.name}</span>.
+            </p>
+            <Input
+              aria-label="New branch name"
+              placeholder="e.g. feature/refined-logic"
+              value={renameValue}
+              onChange={(e) => setRenameValue(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void handleRenameSubmit(); } }}
+              autoFocus
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => { setRenameBranch(null); setRenameValue(""); }}>Cancel</Button>
+            <Button onClick={() => void handleRenameSubmit()} disabled={!renameValue.trim()}>Rename</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

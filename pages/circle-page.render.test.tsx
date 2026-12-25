@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Community } from "@/lib/types";
 
 /**
@@ -55,6 +56,8 @@ vi.mock("@/hooks/use-communities", () => ({
     isLeaving: false,
     isCancelling: false,
     fetchMembers: vi.fn(async () => []),
+    previewInvitation: vi.fn(async () => { throw new Error("unused"); }),
+    acceptInvitation: vi.fn(async () => ({ joinStatus: "member", alreadyMember: false })),
     isShared: false,
     promoteToCurator: vi.fn(),
     demoteToContributor: vi.fn(),
@@ -91,8 +94,15 @@ let container: HTMLDivElement;
 let root: Root;
 
 function render() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
   act(() => {
-    root.render(<CirclePage />);
+    root.render(
+      <QueryClientProvider client={client}>
+        <CirclePage />
+      </QueryClientProvider>,
+    );
   });
 }
 
@@ -126,12 +136,12 @@ describe("Circle page", () => {
     expect(text).toContain("You are a contributor");
   });
 
-  it("shows the four reference tabs and starts on Discussion", () => {
+  it("shows the five reference tabs and starts on Discussion", () => {
     render();
     const tabs = Array.from(document.querySelectorAll('[role="tab"]')).map((tab) =>
       tab.textContent?.replace("not available", "").trim(),
     );
-    expect(tabs).toEqual(["Discussion", "People", "About", "Files"]);
+    expect(tabs).toEqual(["Discussion", "Events", "People", "About", "Files"]);
     expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain(
       "Discussion",
     );
@@ -189,9 +199,9 @@ describe("Circle page", () => {
       discussion.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
     });
     expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain(
-      "People",
+      "Events",
     );
-    expect(document.activeElement?.id).toBe("circle-tab-people");
+    expect(document.activeElement?.id).toBe("circle-tab-events");
   });
 
   it("resets per-Circle state when the reader moves to another Circle", () => {

@@ -41,12 +41,6 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
   const [activeNodeId, setActiveNodeId] = useState<string | null>(
     () => nodes.find((node) => isOwnedLocalNode(node, ownerId, brainId))?.id ?? null
   );
-  // Stores the last deleted node + the exact branches that pointed to it,
-  // so undo can restore both the node and its incoming links.
-  const [lastDeleted, setLastDeleted] = useState<{
-    node: Node;
-    links: Array<{ fromId: string; branch: "if_true_node_id" | "if_false_node_id" }>;
-  } | null>(null);
   const [showIssues, setShowIssues] = useState(false);
 
   const canEditNode = (node: Node | null | undefined): boolean =>
@@ -323,27 +317,50 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
     setActiveNodeId(nextEditable[0]?.id ?? null);
 
     if (nodeToDelete) {
-      setLastDeleted({ node: nodeToDelete, links });
+      const deletedSnapshot = { node: nodeToDelete, links };
+      let restoredAlready = false;
       toast({
         title: "Node deleted",
         description: "Tap undo to restore it.",
-        action: <Button size="sm" variant="outline" onClick={undoDelete} className="gap-1"><Undo2 className="w-3 h-3" /> Undo</Button>,
+        action: (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              if (restoredAlready) return;
+              restoredAlready = true;
+              restoreDeletedNode(deletedSnapshot);
+            }}
+            className="gap-1"
+          >
+            <Undo2 className="w-3 h-3" /> Undo
+          </Button>
+        ),
         duration: 6000,
       });
     }
   };
 
-  const undoDelete = () => {
-    if (!lastDeleted || !ownerId || !canEditNode(lastDeleted.node)) return;
-    const { node, links } = lastDeleted;
+  const restoreDeletedNode = ({
+    node,
+    links,
+  }: {
+    node: Node;
+    links: Array<{ fromId: string; branch: "if_true_node_id" | "if_false_node_id" }>;
+  }) => {
+    if (!ownerId || !canEditNode(node)) return;
     setNodes(prev => {
       // Never duplicate a row if another tab or an earlier undo restored it.
       if (prev.some((n) => n.id === node.id)) return prev;
-      // Restore only owned records and re-link owned incoming branches.
+      // Restore only owned records and re-link owned incoming branches (including YES + NO).
       const restored = prev.map(n => {
-        const match = links.find(l => l.fromId === n.id);
-        if (!match || !isOwnedLocalNode(n, ownerId, brainId)) return n;
-        return { ...n, [match.branch]: node.id };
+        const matches = links.filter(l => l.fromId === n.id);
+        if (matches.length === 0 || !isOwnedLocalNode(n, ownerId, brainId)) return n;
+        const patched = { ...n };
+        for (const match of matches) {
+          patched[match.branch] = node.id;
+        }
+        return patched;
       });
       return [...restored, node];
     });
@@ -356,7 +373,6 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
         : node.id
     );
     setActiveNodeId(node.id);
-    setLastDeleted(null);
     toast({ title: "Node restored" });
   };
 
@@ -426,15 +442,20 @@ export function NodeEditor({ nodes, setNodes, rootNodeId, setRootNodeId, brainId
       return;
     }
 
+    const targetNodeId = activeNodeId;
+    const requestedOwnerId = ownerId;
     const reader = new FileReader();
     reader.onload = (ev) => {
+      if (!requestedOwnerId || ownerIdRef.current !== requestedOwnerId) return;
       const data = ev.target?.result as string;
       const newAtt = { type, name: file.name, data, size: file.size };
-      const activeNode = editableNodes.find(n => n.id === activeNodeId);
-      if (activeNode) {
-        const updatedAttachments = [...(activeNode.attachments || []), newAtt];
-        updateNode(activeNodeId, { attachments: updatedAttachments });
-      }
+      setNodes((prev) =>
+        prev.map((n) =>
+          n.id === targetNodeId && isOwnedLocalNode(n, requestedOwnerId, brainId)
+            ? { ...n, attachments: [...(n.attachments || []), newAtt] }
+            : n,
+        ),
+      );
     };
     if (type === "html") reader.readAsText(file);
     else reader.readAsDataURL(file);

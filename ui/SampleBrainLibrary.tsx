@@ -12,6 +12,7 @@ import { PlayCircle, Plus, Check, Search as SearchIcon } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { SAMPLE_BRAINS, instantiateSample, type SampleBrain } from "@/lib/sample-brains";
 import type { Brain, Node } from "@/lib/types";
+import { useToast } from "@/hooks/use-toast";
 
 interface SampleBrainLibraryProps {
   open: boolean;
@@ -32,6 +33,7 @@ export function SampleBrainLibrary({
   const [query, setQuery] = useState("");
   const [addingId, setAddingId] = useState<string | null>(null);
   const [addedIds, setAddedIds] = useState<Set<string>>(new Set());
+  const { toast } = useToast();
 
   const filtered = SAMPLE_BRAINS.filter((s) => {
     const q = query.trim().toLowerCase();
@@ -54,6 +56,12 @@ export function SampleBrainLibrary({
         onRunBrain((savedData ?? data).brain);
         onOpenChange(false);
       }
+    } catch (error) {
+      toast({
+        title: "Couldn't add sample",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
     } finally {
       setAddingId(null);
     }

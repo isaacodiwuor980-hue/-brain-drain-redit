@@ -192,4 +192,18 @@ describe("Supabase-backed profile endpoints", () => {
     expect(response.status).toBe(400);
     expect(mock.update).not.toHaveBeenCalled();
   });
+
+  it("rejects non-HTTP schemes in websiteLinks and socialLinks", async () => {
+    for (const field of ["websiteLinks", "socialLinks"] as const) {
+      for (const bad of ["javascript:alert(1)", "data:text/html,<script>1</script>", "https://user:pass@example.com"]) {
+        const response = await fetch(`${base}/api/me/profile`, {
+          method: "PATCH",
+          headers: { ...auth, "content-type": "application/json" },
+          body: JSON.stringify({ personalDetails: { [field]: [bad] } }),
+        });
+        expect(response.status).toBe(400);
+      }
+    }
+    expect(mock.update).not.toHaveBeenCalled();
+  });
 });
