@@ -96,6 +96,8 @@ const callerRow = {
   comm_vector: [0.4, 0.2, 0.3, 0.9],
   hourly_activity: Array.from({ length: 24 }, (_, h) => (h === 9 ? 5 : 0)),
   trust_score: 0.6,
+  mutual_match_opt_in: true,
+  is_discoverable: true,
 };
 
 const candidateRows = [
@@ -112,6 +114,8 @@ const candidateRows = [
     comm_vector: [0.4, 0.2, 0.3, 0.9],
     hourly_activity: Array.from({ length: 24 }, (_, h) => (h === 9 ? 5 : 0)),
     trust_score: 0.7,
+    mutual_match_opt_in: true,
+    is_discoverable: true,
   },
   {
     // One-way overlap only, no cells.
@@ -126,6 +130,8 @@ const candidateRows = [
     comm_vector: null,
     hourly_activity: null,
     trust_score: 0.5,
+    mutual_match_opt_in: true,
+    is_discoverable: true,
   },
   {
     // No overlap, no cells → low but valid.
