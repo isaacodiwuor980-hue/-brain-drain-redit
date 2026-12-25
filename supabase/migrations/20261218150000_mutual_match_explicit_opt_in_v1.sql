@@ -48,6 +48,13 @@ $preflight$;
 ALTER TABLE public.profiles
   ADD COLUMN IF NOT EXISTS mutual_match_opt_in boolean NOT NULL DEFAULT false;
 
+-- Also normalize a partially-created column from an earlier interrupted
+-- rollout without resetting existing explicit user preferences.
+UPDATE public.profiles SET mutual_match_opt_in = false WHERE mutual_match_opt_in IS NULL;
+ALTER TABLE public.profiles
+  ALTER COLUMN mutual_match_opt_in SET DEFAULT false,
+  ALTER COLUMN mutual_match_opt_in SET NOT NULL;
+
 CREATE INDEX IF NOT EXISTS profiles_mutual_match_opt_in_idx
   ON public.profiles (id)
   WHERE mutual_match_opt_in = true AND is_discoverable = true;
@@ -296,6 +303,139 @@ REVOKE ALL ON FUNCTION public.mutual_handshake_v1(uuid, uuid)
 GRANT EXECUTE ON FUNCTION public.mutual_handshake_v1(uuid, uuid) TO service_role;
 
  
+-- Atomically update approximate H3 cells only while consent remains enabled.
+-- The API's earlier read is for user-facing error handling; this RPC is the
+-- authorization boundary that closes the read-then-write opt-out race.
+CREATE OR REPLACE FUNCTION public.set_mutual_match_h3_cells_v1(
+  p_uid uuid,
+  p_h3_res8 text,
+  p_h3_res6 text
+) RETURNS text
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $fn$
+BEGIN
+  IF p_uid IS NULL OR p_h3_res8 IS NULL OR p_h3_res6 IS NULL
+     OR p_h3_res8 !~ '^[0-9a-f]{15}
+-- still enabled. This closes the read-then-write race where an in-flight
+-- post/comment could otherwise repopulate signals after an opt-out.
+CREATE OR REPLACE FUNCTION public.record_mutual_match_comm_vector_v1(
+  p_uid uuid,
+  p_sample real[],
+  p_alpha double precision DEFAULT 0.2
+) RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $fn$
+BEGIN
+  IF p_uid IS NULL OR p_sample IS NULL OR cardinality(p_sample) <> 4
+     OR p_alpha IS NULL OR p_alpha < 0 OR p_alpha > 1
+     OR EXISTS (SELECT 1 FROM unnest(p_sample) AS value WHERE value < 0 OR value > 1) THEN
+    RAISE EXCEPTION 'record_mutual_match_comm_vector_v1 requires a user id, four normalized values and alpha in 0..1';
+  END IF;
+
+  UPDATE public.profiles
+     SET comm_vector = CASE
+       WHEN cardinality(comm_vector) = 4 THEN ARRAY[
+         COALESCE(comm_vector[1], p_sample[1]) * (1 - p_alpha) + p_sample[1] * p_alpha,
+         COALESCE(comm_vector[2], p_sample[2]) * (1 - p_alpha) + p_sample[2] * p_alpha,
+         COALESCE(comm_vector[3], p_sample[3]) * (1 - p_alpha) + p_sample[3] * p_alpha,
+         COALESCE(comm_vector[4], p_sample[4]) * (1 - p_alpha) + p_sample[4] * p_alpha
+       ]::real[]
+       ELSE p_sample
+     END
+   WHERE id = p_uid
+     AND mutual_match_opt_in = true;
+
+  RETURN FOUND;
+END;
+$fn$;
+
+COMMENT ON FUNCTION public.record_mutual_match_comm_vector_v1(uuid, real[], double precision) IS
+  'Atomically applies the communication-vector EMA only while mutual-match consent remains enabled; prevents in-flight writes from restoring derived signals after opt-out.';
+
+REVOKE ALL ON FUNCTION public.record_mutual_match_comm_vector_v1(uuid, real[], double precision)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.record_mutual_match_comm_vector_v1(uuid, real[], double precision)
+  TO service_role;
+
+COMMIT;
+
+     OR p_h3_res6 !~ '^[0-9a-f]{15}
+-- still enabled. This closes the read-then-write race where an in-flight
+-- post/comment could otherwise repopulate signals after an opt-out.
+CREATE OR REPLACE FUNCTION public.record_mutual_match_comm_vector_v1(
+  p_uid uuid,
+  p_sample real[],
+  p_alpha double precision DEFAULT 0.2
+) RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $fn$
+BEGIN
+  IF p_uid IS NULL OR p_sample IS NULL OR cardinality(p_sample) <> 4
+     OR p_alpha IS NULL OR p_alpha < 0 OR p_alpha > 1
+     OR EXISTS (SELECT 1 FROM unnest(p_sample) AS value WHERE value < 0 OR value > 1) THEN
+    RAISE EXCEPTION 'record_mutual_match_comm_vector_v1 requires a user id, four normalized values and alpha in 0..1';
+  END IF;
+
+  UPDATE public.profiles
+     SET comm_vector = CASE
+       WHEN cardinality(comm_vector) = 4 THEN ARRAY[
+         COALESCE(comm_vector[1], p_sample[1]) * (1 - p_alpha) + p_sample[1] * p_alpha,
+         COALESCE(comm_vector[2], p_sample[2]) * (1 - p_alpha) + p_sample[2] * p_alpha,
+         COALESCE(comm_vector[3], p_sample[3]) * (1 - p_alpha) + p_sample[3] * p_alpha,
+         COALESCE(comm_vector[4], p_sample[4]) * (1 - p_alpha) + p_sample[4] * p_alpha
+       ]::real[]
+       ELSE p_sample
+     END
+   WHERE id = p_uid
+     AND mutual_match_opt_in = true;
+
+  RETURN FOUND;
+END;
+$fn$;
+
+COMMENT ON FUNCTION public.record_mutual_match_comm_vector_v1(uuid, real[], double precision) IS
+  'Atomically applies the communication-vector EMA only while mutual-match consent remains enabled; prevents in-flight writes from restoring derived signals after opt-out.';
+
+REVOKE ALL ON FUNCTION public.record_mutual_match_comm_vector_v1(uuid, real[], double precision)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.record_mutual_match_comm_vector_v1(uuid, real[], double precision)
+  TO service_role;
+
+COMMIT;
+ THEN
+    RAISE EXCEPTION 'set_mutual_match_h3_cells_v1 requires a user id and valid H3 cells';
+  END IF;
+
+  UPDATE public.profiles
+     SET h3_res8 = p_h3_res8,
+         h3_res6 = p_h3_res6
+   WHERE id = p_uid
+     AND mutual_match_opt_in = true;
+  IF FOUND THEN
+    RETURN 'updated';
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM public.profiles WHERE id = p_uid) THEN
+    RETURN 'consent_required';
+  END IF;
+  RETURN 'profile_missing';
+END;
+$fn$;
+
+COMMENT ON FUNCTION public.set_mutual_match_h3_cells_v1(uuid, text, text) IS
+  'Writes only approximate H3 cells and only while mutual-match consent remains enabled; closes the opt-out race for location signals.';
+
+REVOKE ALL ON FUNCTION public.set_mutual_match_h3_cells_v1(uuid, text, text)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.set_mutual_match_h3_cells_v1(uuid, text, text)
+  TO service_role;
+
 -- Atomically blend a derived communication sample only while consent is
 -- still enabled. This closes the read-then-write race where an in-flight
 -- post/comment could otherwise repopulate signals after an opt-out.
