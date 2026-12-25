@@ -16,8 +16,7 @@
  * mid-flow and returns, they resume from their last completed step.
  */
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Link } from "wouter";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { ArrowLeft, ArrowRight, CheckCircle2, Loader2, Brain, User, Sparkles, GraduationCap } from "lucide-react";
@@ -32,8 +31,9 @@ import {
 } from "@/lib/api/community";
 import { ApiError } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
+import { useLocation } from "wouter";
 
-type Phase = "loading" | "step" | "submitting" | "done";
+type Phase = "loading" | "step" | "submitting" | "review" | "done";
 
 const STEP_ORDER: OnboardingStep[] = ["profile", "interests", "personality", "experts", "done"];
 const STEP_INDEX: Record<OnboardingStep, number> = {
@@ -64,6 +64,7 @@ function createOnboardingOperationId(): string {
 
 export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
   const { toast } = useToast();
+  const [, setLocation] = useLocation();
   // Retain the same idempotency key while a transition result is uncertain.
   // This lets the server replay a committed step after a lost HTTP response.
   const pendingOperationIdsRef = useRef(new Map<string, {
@@ -72,7 +73,12 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
   }>());
   const [phase, setPhase] = useState<Phase>("loading");
   const [state, setState] = useState<OnboardingState | null>(null);
+  // Back is a read-only review of an earlier step. The server checkpoint stays
+  // unchanged until the user returns to it and explicitly advances forward.
+  const [viewStep, setViewStep] = useState<OnboardingStep | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const onCompleteRef = useRef(onComplete);
+  useEffect(() => { onCompleteRef.current = onComplete; }, [onComplete]);
 
   // Scratch state for each step (kept locally, persisted on advance).
   const [profileScratch, setProfileScratch] = useState({
@@ -92,6 +98,7 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
         const s = await onboardingApi.get();
         if (cancelled) return;
         setState(s);
+        setViewStep(null);
         setProfileScratch({
           displayName: typeof s.scratch.displayName === "string" ? s.scratch.displayName : "",
           bio: typeof s.scratch.bio === "string" ? s.scratch.bio : "",
@@ -101,7 +108,8 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
           setInterestsScratch(interests.filter((item): item is string => typeof item === "string"));
         }
         if (s.currentStep === "done") {
-          onComplete?.();
+          setPhase("done");
+          onCompleteRef.current?.();
           return;
         }
         setPhase("step");
@@ -115,7 +123,7 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
       }
     })();
     return () => { cancelled = true; };
-  }, [onComplete]);
+  }, []);
 
   // ----- Advance to next step ---------------------------------------------
   const advance = useCallback(async (nextStep: OnboardingStep, scratch?: Record<string, unknown>) => {
@@ -152,8 +160,10 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
       const s = await onboardingApi.get();
       pendingOperationIdsRef.current.delete(operationKey);
       setState(s);
+      setViewStep(null);
       if (s.currentStep === "done") {
-        onComplete?.();
+        setPhase("done");
+        onCompleteRef.current?.();
         return;
       }
       setPhase("step");
@@ -168,10 +178,12 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
       }
       if (latest) {
         setState(latest);
+        setViewStep(null);
         if (latest.currentStep === nextStep && latest.revision > state.revision) {
           pendingOperationIdsRef.current.delete(operationKey);
           if (latest.currentStep === "done") {
-            onComplete?.();
+            setPhase("done");
+            onCompleteRef.current?.();
             return;
           }
           setPhase("step");
@@ -209,10 +221,14 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
         : "Network error. Your progress was not replayed automatically.";
       toast({ title: "Save failed", description: msg, variant: "destructive" });
     }
-  }, [state, toast, onComplete]);
+  }, [state, toast]);
 
   // ----- Render -----------------------------------------------------------
-  if (phase === "loading") {
+  // The server checkpoint is authoritative. Even if a completion callback or
+  // an effect update is still pending, a fetched done state must not look like
+  // an endless loading state.
+  const isComplete = phase === "done" || state?.currentStep === "done";
+  if (phase === "loading" && !isComplete) {
     return (
       <div className="flex items-center justify-center min-h-[60vh]">
         <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
@@ -233,8 +249,37 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
     return <p role="status">Onboarding state is unavailable.</p>;
   }
 
-  const currentIndex = STEP_INDEX[state.currentStep];
+  if (isComplete) {
+    return (
+      <div className="max-w-md mx-auto px-4 py-12 text-center space-y-4" role="status">
+        <CheckCircle2 className="h-10 w-10 mx-auto text-emerald-500" aria-hidden />
+        <h2 className="text-2xl font-bold">Onboarding complete</h2>
+        <p className="text-sm text-muted-foreground">
+          Your profile and community preferences are saved. You can continue to MindSpool.
+        </p>
+        <Button onClick={() => setLocation("/")}>Go to home</Button>
+      </div>
+    );
+  }
+
+  const displayedStep = viewStep ?? state.currentStep;
+  const currentIndex = STEP_INDEX[displayedStep];
+  const isReviewing = viewStep !== null && displayedStep !== state.currentStep;
+  const reviewPhase: Phase = isReviewing ? "review" : phase;
   const progress = ((currentIndex + 1) / STEP_ORDER.length) * 100;
+
+  const goBack = () => {
+    if (currentIndex > 0) setViewStep(STEP_ORDER[currentIndex - 1]);
+  };
+  const goForward = (nextStep: OnboardingStep, scratch?: Record<string, unknown>) => {
+    if (isReviewing) {
+      // Never attempt a backward/forward server transition while reviewing.
+      // Return to the saved checkpoint when the local review reaches it.
+      setViewStep(nextStep === state.currentStep ? null : nextStep);
+      return;
+    }
+    return advance(nextStep, scratch);
+  };
 
   return (
     <div className="max-w-2xl mx-auto px-4 py-8 space-y-6">
@@ -268,41 +313,45 @@ export function OnboardingFlow({ onComplete, onSkip }: OnboardingFlowProps) {
       </div>
 
       {/* Step body */}
-      {state.currentStep === "profile" && (
+      {displayedStep === "profile" && (
         <ProfileStep
           scratch={profileScratch}
           setScratch={setProfileScratch}
-          phase={phase}
-          onBack={onSkip}
-          onNext={() => advance("interests", profileScratch)}
+          phase={reviewPhase}
+          onBack={isReviewing ? undefined : onSkip}
+          onNext={() => goForward("interests", profileScratch)}
         />
       )}
 
-      {state.currentStep === "interests" && (
+      {displayedStep === "interests" && (
         <InterestsStep
           scratch={interestsScratch}
           setScratch={setInterestsScratch}
-          phase={phase}
-          onBack={() => { /* local-only back */ }}
-          onNext={() => advance("personality", { interests: interestsScratch })}
+          phase={reviewPhase}
+          onBack={goBack}
+          onNext={() => goForward("personality", { interests: interestsScratch })}
         />
       )}
 
-      {state.currentStep === "personality" && (
+      {displayedStep === "personality" && (
         <PersonalityStep
-          phase={phase}
-          onBack={() => { /* local-only back */ }}
-          onNext={() => advance("experts")}
+          phase={reviewPhase}
+          onBack={goBack}
+          onNext={() => goForward("experts")}
         />
       )}
 
-      {state.currentStep === "experts" && (
+      {displayedStep === "experts" && (
         <ExpertsStep
           scratch={expertScratch}
           setScratch={setExpertScratch}
-          phase={phase}
-          onBack={() => { /* local-only back */ }}
+          phase={reviewPhase}
+          onBack={goBack}
           onNext={async () => {
+            if (isReviewing) {
+              goForward("done");
+              return;
+            }
             if (expertScratch) {
               try {
                 const application = await expertsApi.submit(expertScratch);
@@ -368,7 +417,7 @@ function ProfileStep({ scratch, setScratch, phase, onBack, onNext }: ProfileStep
               placeholder="e.g. Ada Lovelace"
               maxLength={100}
               className="mt-1 w-full px-3 py-2 rounded-md border border-border bg-background"
-              disabled={phase === "submitting"}
+              disabled={phase === "submitting" || phase === "review"}
             />
           </label>
           <label className="block text-sm">
@@ -380,11 +429,18 @@ function ProfileStep({ scratch, setScratch, phase, onBack, onNext }: ProfileStep
               maxLength={2000}
               rows={3}
               className="mt-1 w-full px-3 py-2 rounded-md border border-border bg-background"
-              disabled={phase === "submitting"}
+              disabled={phase === "submitting" || phase === "review"}
             />
           </label>
         </div>
-        <StepFooter phase={phase} onBack={onBack} backLabel="Skip for now" onNext={onNext} nextDisabled={!valid} />
+        <StepFooter
+          phase={phase}
+          onBack={onBack}
+          backLabel="Skip for now"
+          onNext={onNext}
+          nextLabel={phase === "review" ? "Continue" : "Next"}
+          nextDisabled={!valid}
+        />
       </CardContent>
     </Card>
   );
@@ -400,7 +456,7 @@ interface InterestsStepProps {
   scratch: string[];
   setScratch: (s: string[]) => void;
   phase: Phase;
-  onBack: () => void;
+  onBack?: () => void;
   onNext: () => void;
 }
 
@@ -429,7 +485,7 @@ function InterestsStep({ scratch, setScratch, phase, onBack, onNext }: Interests
                 key={interest}
                 type="button"
                 onClick={() => toggle(interest)}
-                disabled={phase === "submitting"}
+                disabled={phase === "submitting" || phase === "review"}
                 className={cn(
                   "px-3 py-1.5 rounded-full text-sm border-2 transition-all",
                   active
@@ -442,7 +498,12 @@ function InterestsStep({ scratch, setScratch, phase, onBack, onNext }: Interests
             );
           })}
         </div>
-        <StepFooter phase={phase} onBack={onBack} onNext={onNext} nextLabel={scratch.length === 0 ? "Skip" : `Next (${scratch.length} selected)`} />
+        <StepFooter
+          phase={phase}
+          onBack={onBack}
+          onNext={onNext}
+          nextLabel={phase === "review" ? "Continue" : scratch.length === 0 ? "Skip" : `Next (${scratch.length} selected)`}
+        />
       </CardContent>
     </Card>
   );
@@ -450,12 +511,13 @@ function InterestsStep({ scratch, setScratch, phase, onBack, onNext }: Interests
 
 interface PersonalityStepProps {
   phase: Phase;
-  onBack: () => void;
+  onBack?: () => void;
   onNext: () => void;
 }
 
 function PersonalityStep({ phase, onBack, onNext }: PersonalityStepProps) {
   const [hasResult, setHasResult] = useState<boolean | null>(null);
+  const [, setLocation] = useLocation();
 
   useEffect(() => {
     personalityApi.get().then((r) => setHasResult(r !== null)).catch(() => setHasResult(false));
@@ -475,19 +537,21 @@ function PersonalityStep({ phase, onBack, onNext }: PersonalityStepProps) {
             You've already taken the test. You can retake it anytime.
           </div>
         )}
-        <Link
-          href="/personality-test"
-          className={cn(
-            buttonVariants({ variant: "outline" }),
-            "w-full",
-            phase === "submitting" && "pointer-events-none opacity-50",
-          )}
-          aria-disabled={phase === "submitting"}
+        <Button
+          variant="outline"
+          className="w-full"
+          disabled={phase === "submitting" || phase === "review"}
+          onClick={() => setLocation("/personality-test")}
         >
           <Brain className="h-4 w-4 mr-2" />
           {hasResult ? "Retake test" : "Take test"}
-        </Link>
-        <StepFooter phase={phase} onBack={onBack} onNext={onNext} nextLabel={hasResult ? "Next" : "Skip for now"} />
+        </Button>
+        <StepFooter
+          phase={phase}
+          onBack={onBack}
+          onNext={onNext}
+          nextLabel={phase === "review" ? "Continue" : hasResult ? "Next" : "Skip for now"}
+        />
       </CardContent>
     </Card>
   );
@@ -497,7 +561,7 @@ interface ExpertsStepProps {
   scratch: ExpertApplicationInput | null;
   setScratch: (s: ExpertApplicationInput | null) => void;
   phase: Phase;
-  onBack: () => void;
+  onBack?: () => void;
   onNext: () => void;
 }
 
@@ -527,7 +591,7 @@ function ExpertsStep({ scratch, setScratch, phase, onBack, onNext }: ExpertsStep
             type="checkbox"
             checked={enabled}
             onChange={(e) => setEnabled(e.target.checked)}
-            disabled={phase === "submitting"}
+            disabled={phase === "submitting" || phase === "review"}
           />
           <span className="text-sm">I want to apply as an expert</span>
         </label>
@@ -542,7 +606,7 @@ function ExpertsStep({ scratch, setScratch, phase, onBack, onNext }: ExpertsStep
                 onChange={(e) => update({ displayName: e.target.value })}
                 maxLength={100}
                 className="mt-1 w-full px-3 py-2 rounded-md border border-border bg-background"
-                disabled={phase === "submitting"}
+                disabled={phase === "submitting" || phase === "review"}
               />
             </label>
             <label className="block text-sm">
@@ -554,7 +618,7 @@ function ExpertsStep({ scratch, setScratch, phase, onBack, onNext }: ExpertsStep
                 placeholder="e.g. Cardiology"
                 maxLength={100}
                 className="mt-1 w-full px-3 py-2 rounded-md border border-border bg-background"
-                disabled={phase === "submitting"}
+                disabled={phase === "submitting" || phase === "review"}
               />
             </label>
             <label className="block text-sm">
@@ -565,7 +629,7 @@ function ExpertsStep({ scratch, setScratch, phase, onBack, onNext }: ExpertsStep
                 onChange={(e) => update({ credentials: { ...scratch?.credentials, orcid: e.target.value } })}
                 placeholder="0000-0001-2345-6789"
                 className="mt-1 w-full px-3 py-2 rounded-md border border-border bg-background"
-                disabled={phase === "submitting"}
+                disabled={phase === "submitting" || phase === "review"}
               />
             </label>
             <p className="text-xs text-muted-foreground">
@@ -579,8 +643,8 @@ function ExpertsStep({ scratch, setScratch, phase, onBack, onNext }: ExpertsStep
           phase={phase}
           onBack={onBack}
           onNext={onNext}
-          nextLabel="Finish"
-          nextDisabled={enabled && (!scratch?.displayName.trim() || !scratch?.expertise.trim())}
+          nextLabel={phase === "review" ? "Return to saved progress" : "Finish"}
+          nextDisabled={phase !== "review" && enabled && (!scratch?.displayName.trim() || !scratch?.expertise.trim())}
         />
       </CardContent>
     </Card>

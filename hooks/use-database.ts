@@ -1,10 +1,12 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../auth/AuthContext";
 import { isVisibleLocalBrain } from "@/lib/local-brain-visibility";
+import { isOwnedLocalBrain } from "@/lib/local-record-policy";
 import { idb } from "@/lib/db";
 import { Brain, Node, BrainData } from "@/lib/types";
 import { env } from "@/lib/env";
-import { listBrains, isBrainsError } from "@/lib/api/brains";
+import { listBrains, isBrainsError, type ListBrainsResponse } from "@/lib/api/brains";
+import { isOwnedCloudBrain, isPublicCloudBrain } from "@/lib/cloud-brain-policy";
 import { markFirstBrainCreated } from "@/lib/onboarding-metrics";
 import { saveBrainGuarded } from "@/lib/brain-freeze";
 import { getVerifiedAuthToken } from "@/lib/verified-auth-token";
@@ -19,6 +21,26 @@ const generateId = () => crypto.randomUUID();
 // Module-level guard so concurrent `useDatabase` mounts in the same JS
 // context don't both try to seed IDB at once.
 const seedInProgress = new Set<string>();
+
+function assertVerifiedCloudList(response: ListBrainsResponse, ownerId: string, mine: boolean): void {
+  if (!response || !Array.isArray(response.brains) || typeof response.hasMore !== "boolean") {
+    throw new Error("The cloud Brain list is malformed.");
+  }
+  if (response.source !== "supabase" && response.brains.length > 0) {
+    throw new Error("Cloud data without a verified server projection cannot be treated as authoritative.");
+  }
+  const ids = new Set<string>();
+  for (const brain of response.brains) {
+    if (!brain || typeof brain.id !== "string" || !brain.id || typeof brain.title !== "string" ||
+        typeof brain.isPublic !== "boolean" || ids.has(brain.id)) {
+      throw new Error("The cloud Brain list is malformed or contains duplicates.");
+    }
+    ids.add(brain.id);
+    if (mine ? !isOwnedCloudBrain(brain, ownerId) : !isPublicCloudBrain(brain)) {
+      throw new Error("The cloud Brain list contains a row outside the requested visibility.");
+    }
+  }
+}
 
 export function useDatabase() {
   const queryClient = useQueryClient();
@@ -35,7 +57,7 @@ export function useDatabase() {
     queryFn: async () => {
       if (!ownerId) return [];
       const stored = await idb.getAllStrict<Brain & { __cloudMetadataOnly?: boolean }>("brains");
-      const localBrains = stored.filter((brain) => brain.localOwnerId === ownerId && !brain.__cloudMetadataOnly && isVisibleLocalBrain(brain));
+      const localBrains = stored.filter((brain) => isOwnedLocalBrain(brain, ownerId) && isVisibleLocalBrain(brain));
 
       if (import.meta.env.DEV && localBrains.length === 0 && !seedInProgress.has(ownerId)) {
         seedInProgress.add(ownerId);
@@ -49,11 +71,7 @@ export function useDatabase() {
         }
       }
       const ownedLocalBrains = (await idb.getAllStrict<Brain & { __cloudMetadataOnly?: boolean }>("brains"))
-        .filter((brain) =>
-          brain.localOwnerId === ownerId &&
-          !brain.__cloudMetadataOnly &&
-          isVisibleLocalBrain(brain)
-        );
+        .filter((brain) => isOwnedLocalBrain(brain, ownerId) && isVisibleLocalBrain(brain));
 
       if (!env.apiEnabled) return ownedLocalBrains;
 
@@ -61,6 +79,7 @@ export function useDatabase() {
         const guest = !user || ownerId.startsWith("guest-") || ownerId.startsWith("guest:");
         const token = guest ? null : await getVerifiedAuthToken(ownerId);
         const response = await listBrains({ mine: Boolean(token), limit: 100, authToken: token });
+        assertVerifiedCloudList(response, ownerId, Boolean(token));
         // Keep cloud results in the query cache only. Persisting a cloud
         // stub without a verified device owner would make it look locally owned.
         // Only server-filtered results and locally owned records are merged.
@@ -69,6 +88,7 @@ export function useDatabase() {
         if (isBrainsError(error, 401)) {
           try {
             const response = await listBrains({ mine: false, limit: 100 });
+            assertVerifiedCloudList(response, ownerId, false);
             return mergeCloudWithLocal(response.brains, ownedLocalBrains);
           } catch {
             return ownedLocalBrains;
@@ -123,8 +143,14 @@ export function useDatabase() {
     URL.revokeObjectURL(url);
   };
 
+  // Cloud rows remain available only to read-only consumers. Editable
+  // workspace views use this strict projection, which also drops malformed,
+  // foreign, unowned and cloud-metadata records.
+  const localBrains = brains.filter((brain) => isOwnedLocalBrain(brain, ownerId));
+
   return {
     brains,
+    localBrains,
     isLoading,
     getBrainData,
     saveBrainData: saveBrainDataMutation.mutateAsync,

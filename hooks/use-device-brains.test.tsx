@@ -96,6 +96,18 @@ describe("useDeviceBrains", () => {
     expect(api.brains.map((b) => b.id)).toEqual(["real"]);
   });
 
+  it("fails closed for malformed and signed-out unowned rows", async () => {
+    mock.user = null;
+    mock.getAllStrict.mockResolvedValue([
+      { id: "malformed", title: "Missing owner and shape" },
+      brain({ id: "unowned", localOwnerId: undefined, title: "Legacy secret" }),
+      brain({ id: "foreign", localOwnerId: "bob", title: "Foreign secret" }),
+    ]);
+    await renderHook();
+
+    expect(api.brains).toEqual([]);
+  });
+
   it("renders an empty list instead of throwing when storage is unavailable", async () => {
     mock.getAllStrict.mockRejectedValue(new Error("storage blocked"));
     await renderHook();

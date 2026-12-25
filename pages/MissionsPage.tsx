@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { useLocation } from "wouter";
+import { useAppNavigation } from "@/components/layout/navigation-context";
 import { useMissions } from "@/hooks/use-missions";
 import { useHabits } from "@/hooks/use-habits";
 import { computeCategoryStats, computeCompletionRate } from "@/lib/mission-stats";
@@ -72,6 +73,7 @@ async function fetchPersonalityRecommendation(user: AppUser): Promise<string | n
 
 export function MissionsPage() {
   const [, setLocation] = useLocation();
+  const navigate = useAppNavigation();
   const { user } = useAuth();
   const { missions, milestones, isLoading, createMission, updateMission, completeMission, deleteMission, toggleMilestone, updateMilestone, resetDailyMissions, refresh } = useMissions();
   // Daily Actions tab renders the user's REAL habits (created via mission
@@ -445,7 +447,7 @@ export function MissionsPage() {
                           )}
                         </SelectContent>
                       </Select>
-                      <Button variant="outline" size="sm" className="w-full gap-2" onClick={() => { setIsNewOpen(false); setLocation("/library?create=brain"); }}>
+                      <Button variant="outline" size="sm" className="w-full gap-2" onClick={() => { setIsNewOpen(false); navigate("/library?create=brain"); }}>
                         <PlusCircle className="w-4 h-4" /> Build a new brain
                       </Button>
                     </div>
@@ -961,7 +963,7 @@ export function MissionsPage() {
                       )}
                     </SelectContent>
                   </Select>
-                  <Button variant="outline" size="sm" className="w-full gap-2" onClick={() => { setIsEditOpen(false); setLocation("/library?create=brain"); }}>
+                  <Button variant="outline" size="sm" className="w-full gap-2" onClick={() => { setIsEditOpen(false); navigate("/library?create=brain"); }}>
                     <PlusCircle className="w-4 h-4" /> Build a new brain
                   </Button>
                 </div>

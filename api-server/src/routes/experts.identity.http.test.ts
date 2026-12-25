@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import express from "express";
 import type { Server } from "node:http";
-const db = vi.hoisted(() => ({ getOne: vi.fn(), insert: vi.fn(), updateMatchingIds: vi.fn(), isConfigured: vi.fn(() => true) }));
+const db = vi.hoisted(() => ({ get: vi.fn(), getOne: vi.fn(), insert: vi.fn(), updateMatchingIds: vi.fn(), isConfigured: vi.fn(() => true) }));
 vi.mock("../lib/supabase", () => ({
   supabase: db,
   SupabaseError: class SupabaseError extends Error {
@@ -114,5 +114,28 @@ describe("expert identity boundary with synthetic auth and storage", () => {
   it("rejects malformed 36-char non-UUID application IDs", async () => {
     expect((await request("/experts/------------------------------------/submit", "alice", {})).status).toBe(400);
     expect(db.getOne).not.toHaveBeenCalled();
+  });
+
+  it("filters upstream rows that do not prove public verified status", async () => {
+    const base = {
+      id,
+      display_name: "Synthetic Expert",
+      avatar_url: null,
+      bio: "Synthetic biography",
+      expertise: "Testing",
+      expertise_tags: [],
+      reviewed_at: "2026-12-01T00:00:00.000Z",
+      created_at: "2026-12-01T00:00:00.000Z",
+    };
+    db.get.mockResolvedValue([
+      { ...base, id: "public-verified", is_public: true, credential_status: "verified" },
+      { ...base, id: "private-verified", is_public: false, credential_status: "verified" },
+      { ...base, id: "public-pending", is_public: true, credential_status: "pending_review" },
+      { ...base, id: "missing-evidence", credential_status: "verified" },
+    ]);
+    const result = await request("/experts", "alice");
+    expect(result.status).toBe(200);
+    const body = await result.json();
+    expect(body.experts.map((expert: { id: string }) => expert.id)).toEqual(["public-verified"]);
   });
 });

@@ -81,6 +81,30 @@ describe("brain routes with mocked identity and database", () => {
     expect(db.getOne).not.toHaveBeenCalled();
     expect(db.rpc).toHaveBeenCalledWith("read_brain_detail_v2", {p_id:"brain1",p_uid:null});
   });
+  it("rejects malformed or cross-brain detail projections without exposing rows", async () => {
+    const malformed = [
+      { brain: { ...brain, id: "other-brain" }, nodes: [] },
+      { brain, nodes: [{ id: "node1", brain_id: "other-brain", node_type: "outcome" }] },
+      { brain: { ...brain, is_public: "true" }, nodes: [] },
+    ];
+    for (const detail of malformed) {
+      db.rpc.mockResolvedValueOnce(detail);
+      const response = await fetch(`${base}/api/brains/brain1`, { headers: auth("alice") });
+      expect(response.status).toBe(502);
+      expect(JSON.stringify(await response.json())).not.toContain("Private");
+    }
+  });
+  it("does not downgrade an invalid authenticated identity to a guest", async () => {
+    const response = await fetch(`${base}/api/brains/brain1`, { headers: auth("not-a-supabase-uuid") });
+    expect(response.status).toBe(403);
+    expect(db.rpc).not.toHaveBeenCalled();
+  });
+  it("rejects malformed rows from a privileged list query", async () => {
+    db.get.mockResolvedValueOnce([{ ...brain, title: undefined }]);
+    const response = await fetch(`${base}/api/brains`);
+    expect(response.status).toBe(502);
+    expect(JSON.stringify(await response.json())).not.toContain("Private");
+  });
 
   it("strips inline attachment payloads from public reads except for the owner", async () => {
     const attachments = [{ id: "private-file", data: "data:application/pdf;base64,private-payload" }];

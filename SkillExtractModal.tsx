@@ -29,11 +29,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { skillPublishingAvailable, useSkills } from "@/hooks/use-skills";
+import { skillPublishingAvailable, useSkills, type ReviewedSkillStep } from "@/hooks/use-skills";
 import { useHabits } from "@/hooks/use-habits";
 import { useAuth } from "@/components/auth/AuthContext";
 import { userIdOr, displayNameOr } from "@/lib/user-data";
-import type { Brain, Node, SkillStep, SkillEntry, Habit } from "@/lib/types";
+import { isOwnedLocalBrain, isOwnedLocalNode, isStoredNode } from "@/lib/local-record-policy";
+import type { Brain, Node, SkillEntry, Habit } from "@/lib/types";
 import {
   Sparkles,
   Loader2,
@@ -61,11 +62,11 @@ interface SkillExtractModalProps {
 // ── Step 1: SCRAPE — extract skill steps from brain nodes ─────────────────
 
 function scrapeSkillFromBrain(brain: Brain, nodes: Node[]): {
-  steps: SkillStep[];
+  steps: ReviewedSkillStep[];
   title: string;
   domain: string;
 } {
-  const steps: SkillStep[] = nodes
+  const steps: ReviewedSkillStep[] = nodes
     .filter((n) => n.node_type === "outcome" && (n.result_text || n.next_steps))
     .map((n, idx) => ({
       order: idx + 1,
@@ -78,6 +79,7 @@ function scrapeSkillFromBrain(brain: Brain, nodes: Node[]): {
       keywords: n.question_text
         ? n.question_text.split(/\s+/).filter((w) => w.length > 4).slice(0, 5)
         : [],
+      sourceNodeId: n.id,
     }));
 
   return {
@@ -119,20 +121,6 @@ function scrapeHabitFromBrain(brain: Brain, nodes: Node[]): {
 // ── Main component ────────────────────────────────────────────────────────
 
 export function SkillExtractModal({ brain, nodes, mode, isOpen, onClose }: SkillExtractModalProps) {
-  if (!isOpen) return null;
-  return (
-    <SkillExtractModalContent
-      key={`${brain.id}-${mode}`}
-      brain={brain}
-      nodes={nodes}
-      mode={mode}
-      isOpen={isOpen}
-      onClose={onClose}
-    />
-  );
-}
-
-function SkillExtractModalContent({ brain, nodes, mode, isOpen, onClose }: SkillExtractModalProps) {
   const { user } = useAuth();
   const skills = useSkills();
   const habits = useHabits();
@@ -140,16 +128,32 @@ function SkillExtractModalContent({ brain, nodes, mode, isOpen, onClose }: Skill
   // Wizard state: "review" (edit scraped data) → "preview" → "done"
   const [wizardStep, setWizardStep] = useState<"review" | "preview" | "done">("review");
 
+  // Do not scrape or display a caller-supplied Brain unless every related node
+  // is explicitly owned by the active account. The hook repeats this check at
+  // write time using its own strictly loaded records.
+  const ownerId = user?.uid ?? user?.id ?? null;
+  const validSourceNodes = nodes.every(isStoredNode);
+  const relatedNodes = useMemo(() => validSourceNodes
+    ? nodes.filter((node) => node.brain_id === brain.id)
+    : [], [nodes, validSourceNodes, brain.id]);
+  const sourceAuthorized = validSourceNodes && isOwnedLocalBrain(brain, ownerId) &&
+    relatedNodes.every((node) => isOwnedLocalNode(node, ownerId, brain.id));
+  const ownedNodes = useMemo(() => sourceAuthorized ? relatedNodes : [], [relatedNodes, sourceAuthorized]);
+
   // ── Skill state (mode === "skill") ──
-  const scrapedSkill = useMemo(() => scrapeSkillFromBrain(brain, nodes), [brain, nodes]);
+  const scrapedSkill = useMemo(() => sourceAuthorized
+    ? scrapeSkillFromBrain(brain, ownedNodes)
+    : { steps: [], title: "", domain: "" }, [brain, ownedNodes, sourceAuthorized]);
   const [skillTitle, setSkillTitle] = useState(scrapedSkill.title);
   const [skillDomain, setSkillDomain] = useState(scrapedSkill.domain);
   const [authorName, setAuthorName] = useState(displayNameOr(user));
   const [authorYears, setAuthorYears] = useState<string>("");
-  const [steps, setSteps] = useState<SkillStep[]>(scrapedSkill.steps);
+  const [steps, setSteps] = useState<ReviewedSkillStep[]>(scrapedSkill.steps);
 
   // ── Habit state (mode === "habit") ──
-  const scrapedHabit = useMemo(() => scrapeHabitFromBrain(brain, nodes), [brain, nodes]);
+  const scrapedHabit = useMemo(() => sourceAuthorized
+    ? scrapeHabitFromBrain(brain, ownedNodes)
+    : { newRoutine: "", anchorHabit: "", timing: "after" as const, reward: "", topic: "" }, [brain, ownedNodes, sourceAuthorized]);
   const [habitRoutine, setHabitRoutine] = useState(scrapedHabit.newRoutine);
   const [habitAnchor, setHabitAnchor] = useState(scrapedHabit.anchorHabit);
   const [habitTiming, setHabitTiming] = useState<"before" | "after">(scrapedHabit.timing);
@@ -185,7 +189,7 @@ function SkillExtractModalContent({ brain, nodes, mode, isOpen, onClose }: Skill
   };
 
   // ── Step editing helpers (skills) ──
-  const updateStep = (idx: number, patch: Partial<SkillStep>) => {
+  const updateStep = (idx: number, patch: Partial<ReviewedSkillStep>) => {
     setSteps((prev) => prev.map((s, i) => (i === idx ? { ...s, ...patch } : s)));
   };
   const moveStep = (idx: number, dir: -1 | 1) => {
@@ -203,16 +207,20 @@ function SkillExtractModalContent({ brain, nodes, mode, isOpen, onClose }: Skill
   const addStep = () => {
     setSteps((prev) => [
       ...prev,
-      { order: prev.length + 1, action: "", tool: undefined, why: "", errorIfSkipped: undefined, yesOutcome: undefined, noOutcome: undefined, keywords: [] },
+      { order: prev.length + 1, action: "", tool: undefined, why: "", errorIfSkipped: undefined, yesOutcome: undefined, noOutcome: undefined, keywords: [], isUserAdded: true },
     ]);
   };
 
   // ── Validation ──
-  const skillValid = steps.length > 0 && steps.every((s) => s.action.trim().length > 0) && skillTitle.trim().length > 0;
-  const habitValid = habitRoutine.trim().length > 0 && habitAnchor.trim().length > 0 && habitReward.trim().length > 0;
+  const skillValid = sourceAuthorized && steps.length > 0 && steps.every((s) => s.action.trim().length > 0) && skillTitle.trim().length > 0;
+  const habitValid = sourceAuthorized && habitRoutine.trim().length > 0 && habitAnchor.trim().length > 0 && habitReward.trim().length > 0;
 
   // ── Publish (skill) ──
   const publishSkill = async () => {
+    if (!sourceAuthorized) {
+      setError("The source Brain or its nodes are not available to the active account.");
+      return;
+    }
     if (!skillPublishingAvailable()) {
       setError("Skill publishing is temporarily unavailable. Your existing data is unchanged.");
       return;
@@ -229,21 +237,16 @@ function SkillExtractModalContent({ brain, nodes, mode, isOpen, onClose }: Skill
           authorName: authorName.trim() || displayNameOr(user),
           authorYearsExperience: authorYears ? parseInt(authorYears, 10) : undefined,
         },
+        steps,
       });
 
-      // 2. Overwrite the auto-extracted steps with the user's edited steps
-      //    (the hook extracts from the brain; we let the user edit here).
-      const { idb } = await import("@/lib/db");
-      const withEditedSteps: SkillEntry = { ...created, steps };
-      await idb.putStrict("skills", withEditedSteps);
-
-      // 3. Submit for review (private → in_review).
-      await skills.submitForReview(withEditedSteps.id);
+      // 2. Submit the owner-checked record for review (private → in_review).
+      await skills.submitForReview(created.id);
 
       // 4. Publish (in_review → published + sync to Supabase so other
       //    users can find it in real time).
       const published = await skills.approveAndPublish({
-        skillId: withEditedSteps.id,
+        skillId: created.id,
         reviewerId: userIdOr(user),
       });
 
@@ -258,6 +261,10 @@ function SkillExtractModalContent({ brain, nodes, mode, isOpen, onClose }: Skill
 
   // ── Publish (habit) ──
   const publishHabit = async () => {
+    if (!sourceAuthorized) {
+      setError("The source Brain or its nodes are not available to the active account.");
+      return;
+    }
     setIsPublishing(true);
     setError(null);
     try {
@@ -312,8 +319,9 @@ function SkillExtractModalContent({ brain, nodes, mode, isOpen, onClose }: Skill
           <DialogDescription>
             {wizardStep === "review" && (
               <>
-                We scraped {isSkillMode ? `${steps.length} step${steps.length === 1 ? "" : "s"}` : "a habit pattern"} from
-                “{brain.title}”. Review and edit below, then publish to make it public.
+                {sourceAuthorized
+                  ? <>We scraped {isSkillMode ? `${steps.length} step${steps.length === 1 ? "" : "s"}` : "a habit pattern"} from “{brain.title}”. Review and edit below, then publish to make it public.</>
+                  : "The source Brain or its nodes are not available to the active account. No content was scraped."}
               </>
             )}
             {wizardStep === "preview" && "Preview exactly what other users will see."}

@@ -60,6 +60,8 @@ vi.mock("../lib/config", () => ({
       circleNotificationsEnabled: true,
       liveRoomsEnabled: true,
       phoneVerificationEnabled: true,
+      xpLedgerEnabled: true,
+      profileFieldVisibilityEnabled: true,
       mentorshipEnabled: true,
       brainCollaborationEnabled: true,
       brainSnapshotCasEnabled: true,
@@ -179,6 +181,25 @@ describe("central root router source-owned release gates under simulated env + D
         },
       },
       { path: "/saved-posts" },
+      { path: "/notifications/circle" },
+      {
+        path: "/xp/events",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ action: "post_created", idempotencyKey: "post-abc-123" }),
+        },
+      },
+      { path: "/xp/leaderboard" },
+      {
+        path: "/phone/verification/request",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ phone: "+254712345678" }),
+        },
+      },
+      { path: "/profiles/00000000-0000-4000-8000-000000000001/fields" },
       {
         path: "/saved-posts/post-1",
         init: {

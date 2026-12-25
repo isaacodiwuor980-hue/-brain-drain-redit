@@ -6,6 +6,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { useTimeout } from "@/hooks/use-timeout";
 import { appendLocalBugReport } from "@/lib/bug-report-storage";
+import { safeStorage } from "@/lib/safe-storage";
 import {
   Dialog,
   DialogContent,
@@ -104,8 +105,8 @@ export function ReportBugModal({ trigger, defaultError = "", isOpen: controlledI
       // This modal has no connected support API yet. Persist locally and only
       // report success after localStorage confirms the write.
       const storageKey = "brain_builder_bug_reports";
-      const nextReports = appendLocalBugReport(localStorage.getItem(storageKey), report);
-      localStorage.setItem(storageKey, nextReports);
+      const nextReports = appendLocalBugReport(safeStorage.getItemStrict(storageKey), report);
+      safeStorage.setItemStrict(storageKey, nextReports);
 
       setIsSuccess(true);
       toast({

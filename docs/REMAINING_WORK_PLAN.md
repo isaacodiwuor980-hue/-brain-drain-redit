@@ -41,7 +41,7 @@ Each item is classified by what it actually needs:
 | L   | Cross-device saved posts                                                             | SERVER (bookmark column/table)     | **Blocked — proposal** |
 | M   | Server-authoritative points, streaks, badges, leaderboards                           | SERVER                             | **Blocked — proposal** |
 | N   | Full-screen live room (participants, media, recording consent)                       | SERVER (realtime + media)          | **Blocked — proposal** |
-| O   | Brain branches: atomic fork, review/merge with conflict handling                     | SERVER (authority) + local fork    | **Blocked — proposal** |
+| O   | Brain branches: atomic fork, review/merge with conflict handling                     | SERVER (authority) for shared merges | **Local delivered; server — proposal** |
 | P   | Moderation self-service ("Manage your content")                                      | GATE (moderation ops)              | **Blocked — proposal** |
 
 Blocked items are not silently dropped: each gets a written proposal with the exact change and the
@@ -129,8 +129,41 @@ Three of the blocked items were taken as far as they can go without flipping a g
 | L. Cross-device saved posts    | proposal `0031_saved_posts_v1.sql`, route `api-server/src/routes/saved-posts.ts`                             | `saved-posts.http.test.ts` (8) + `saved-posts.migration.test.ts` (7)   |
 | P. Owner content removal       | proposal `0029_owner_post_removal_v1.sql`, route `api-server/src/routes/post-removal.ts`                     | `post-removal.http.test.ts` (9) + `post-removal.migration.test.ts` (8) |
 
-Still open and unchanged: G, H, I, J, K, M, N, O. Each needs a gate flip, a provider, or a service
-that does not exist in this deployment; they remain declared unavailable in the UI.
+## 4d. Third pass & follow-up proposals (inert behind frozen gates)
+
+The remaining blocked list was taken as far as the rules allow. Everything below is written, tested on
+a disposable database or mocked provider state, and inert behind a server flag or frozen gate (`content-release-gates.ts` / `circle-release-gates.ts`).
+
+| Item                          | Delivered                                                                                                          | Evidence                                                                             |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| M. XP + leaderboard           | proposals `0033` / `0044`, `api-server/src/routes/xp.ts`                                                           | `xp.http.test.ts` (10) + `xp.migration.test.ts` (8) + `blocked-proposals-i-o.migration.test.ts` |
+| J. Phone verification         | proposals `0034` / `0042`, `src/lib/sms.ts`, `src/routes/phone-verification.ts`                                    | `phone-verification.http.test.ts` (12) + `.migration.test.ts` (9) + `blocked-proposals-i-o.migration.test.ts` |
+| I. Per-field audience         | proposals `0035` / `0041`, `src/routes/profile-fields.ts`, `src/routes/post-field-audience.ts`                   | `profile-fields.*` + `post-field-audience.http.test.ts` + `blocked-proposals-i-o.migration.test.ts` |
+| K. Circle notifications       | proposals `0036` / `0043`, `src/lib/email.ts`, `src/lib/circle-notification-worker.ts`, `src/routes/circle-notifications.ts` | `circle-notifications.*` + `circle-notification-worker.test.ts` + `blocked-proposals-i-o.migration.test.ts` |
+| G/H. Shared Circles           | proposal `0037` + `0036`–`0040` Circle parity proposals & routers                                                  | `shared-circles.migration.test.ts` (8) + `circle-*.migration.test.ts` + `circle-parity.*.test.ts` |
+| N. Live room contract         | proposal `0045`, `api-server/src/routes/live-rooms.ts` (WebRTC SFU remains blocked)                                | `live-rooms.http.test.ts` (2) + `blocked-proposals-i-o.migration.test.ts`            |
+| Q. Bilateral user blocks      | proposal `0047`, `api-server/src/routes/blocks.ts`, `lib/api/blocks.ts`                                            | `blocks.http.test.ts` (3) + `blocks.migration.test.ts` (3) + `lib/api/blocks.test.ts` |
+| R. Account export & erasure   | proposal `0048`, `api-server/src/routes/account-lifecycle.ts`                                                      | `account-lifecycle.http.test.ts` (3) + `account-lifecycle.migration.test.ts` (2)    |
+
+### 4e. Branch merge (item O) — the device-local half, 2026-12-17
+
+Merge semantics were decided for this device rather than left open: a three-way merge over node graphs,
+using fork lineage for identity and fork-time baseline fingerprints for "who changed this". Both sides
+changed is a conflict; id collisions, dangling answers and lost roots are conflicts; deletions are not
+merged. `mergeLocalBrainBranch` runs read → merge → write in one IndexedDB transaction, so a conflict
+leaves storage untouched, and the branch manager exposes it as "Review & merge into main".
+
+Evidence: `lib/brain-branch-merge.test.ts` + `lib/db.brain-branch-merge.test.ts`.
+
+Still open, with reasons:
+
+- **N. Live room** — needs a realtime SFU/provider plus media and recording consent. None exists here.
+- **O (server half)** — merging branches across accounts, and review by anyone other than the Brain's
+  owner, needs the shared-Circle authority model from G/H and active `brainCollaboration` release (`0046`).
+
+No gate was flipped, no DDL was applied, and `supabase/proposals/*` is still proposal-only. Every gated
+route stays off by default behind frozen release gates (`404 FEATURE_DISABLED`); the phone and email paths
+answer `503` with the missing provider named when their flag is on without configured transport.
 
 ## 5. Definition of done
 

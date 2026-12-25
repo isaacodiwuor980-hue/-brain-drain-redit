@@ -17,11 +17,7 @@ const fakeDb = vi.hoisted(() => {
 vi.mock("@/lib/db", () => ({
   idb: {
     getAllStrict: vi.fn(async (name: string) => Array.from(fakeDb.store(name).values())),
-    getAllByIndexStrict: vi.fn(async (name: string, indexName: string, key: string) =>
-      Array.from(fakeDb.store(name).values()).filter(
-        (item) => (item as Record<string, unknown>)[indexName] === key,
-      ),
-    ),
+    getStrict: vi.fn(async (name: string, key: string) => fakeDb.store(name).get(key)),
     putStrict: vi.fn(async (name: string, value: { id: string }) => {
       fakeDb.store(name).set(value.id, value);
     }),
@@ -56,11 +52,14 @@ function post(id: string, content = `content ${id}`): Post {
     commentCount: 0,
     createdAt: 1_700_000_000_000,
     authorName: "Isaac Aura",
+    localOwnerId: OWNER,
+    audience: "public",
   } as Post;
 }
 
 beforeEach(() => {
   fakeDb.stores.clear();
+  fakeDb.store("posts").set("p1", post("p1"));
   resetSavedPostsStoreForTests();
   const map = new Map<string, string>();
   Object.defineProperty(globalThis, "localStorage", {

@@ -271,6 +271,7 @@ describe("regression fixes", () => {
 
   it("ImportModal handles checkbox clicks without double-toggling and sanitizes imported brains", async () => {
     vi.spyOn(idb, "get").mockResolvedValue(undefined);
+    vi.spyOn(idb, "getStrict").mockResolvedValue(undefined);
     const onImport = vi.fn().mockResolvedValue(undefined);
     await act(async () => {
       root.render(<ImportModal isOpen onClose={vi.fn()} onImport={onImport} />);

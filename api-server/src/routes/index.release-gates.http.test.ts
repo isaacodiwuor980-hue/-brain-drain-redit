@@ -69,6 +69,27 @@ describe("central API release-gate wiring", () => {
         error: "Shared posts are disabled",
       },
       { path: "/saved-posts", error: "Saved posts are disabled" },
+      { path: "/notifications/circle", error: "Circle notifications are disabled" },
+      {
+        path: "/xp/events",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ action: "post_created", idempotencyKey: "post-abc-123" }),
+        },
+        error: "XP and leaderboards are disabled",
+      },
+      { path: "/xp/leaderboard", error: "XP and leaderboards are disabled" },
+      {
+        path: "/phone/verification/request",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ phone: "+254712345678" }),
+        },
+        error: "Phone verification is disabled",
+      },
+      { path: "/profiles/00000000-0000-4000-8000-000000000001/fields", error: "Profile field visibility is disabled" },
       { path: "/me/blocks", error: "User blocking is disabled" },
       { path: "/me/export", error: "Account lifecycle operations are disabled" },
       {

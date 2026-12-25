@@ -75,7 +75,7 @@ describe("DiscoverRail", () => {
     expect(text()).not.toContain("Local Brain One");
   });
 
-  it("navigates to the Library workspace from a brain row and the Library button", async () => {
+  it("navigates to the Library from a brain row and the Library button", async () => {
     mock.brains = [{ id: "b1", title: "Local Brain One", category: "Engineering" }];
     await render();
 
@@ -84,7 +84,7 @@ describe("DiscoverRail", () => {
 
     mock.navigate.mockClear();
     await act(async () => clickByText("Open Library"));
-    expect(mock.navigate).toHaveBeenCalledWith("/library?workspace=device");
+    expect(mock.navigate).toHaveBeenCalledWith("/library");
   });
 
   it("links to reachable people discovery at /search?tab=people", async () => {

@@ -35,9 +35,11 @@ interface CreateMenuProps {
    */
   variant?: "sidebar" | "compact";
   placement?: "top" | "bottom";
+  /** AppShell supplies its unsaved-changes-aware navigation function. */
+  onNavigate?: (href: string) => boolean | void;
 }
 
-export function CreateMenu({ variant = "sidebar", placement = "top" }: CreateMenuProps) {
+export function CreateMenu({ variant = "sidebar", placement = "top", onNavigate }: CreateMenuProps) {
   const [, setLocation] = useLocation();
 
   /**
@@ -51,8 +53,14 @@ export function CreateMenu({ variant = "sidebar", placement = "top" }: CreateMen
    */
   const go = (href: string, eventName?: string) => {
     triggerHaptic("selection");
+    if (onNavigate) {
+      // A cancelled navigation must not open the destination modal either.
+      // The event is only a same-route enhancement, never a bypass of the gate.
+      if (onNavigate(href) === false) return;
+    } else {
+      setLocation(href);
+    }
     if (eventName) window.dispatchEvent(new CustomEvent(eventName));
-    setLocation(href);
   };
 
   return (

@@ -75,7 +75,7 @@ export function OnboardingTour({ onFinish, onTrySample }: OnboardingTourProps) {
 
         <div className="w-full space-y-3">
           <Button onClick={next} size="lg" className="w-full h-12 rounded-[16px] text-base gap-1">
-            {isLast ? "Get started" : "Continue"}
+            {isLast ? "Continue to sign in" : "Continue"}
             {!isLast && <ChevronRight className="w-4 h-4" />}
           </Button>
 
@@ -90,7 +90,7 @@ export function OnboardingTour({ onFinish, onTrySample }: OnboardingTourProps) {
               onClick={onFinish}
               className="w-full text-sm text-muted-foreground hover:text-foreground py-2"
             >
-              Skip intro
+              Skip to sign in
             </button>
           )}
         </div>

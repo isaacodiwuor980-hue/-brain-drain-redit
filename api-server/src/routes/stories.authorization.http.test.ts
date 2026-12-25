@@ -95,8 +95,9 @@ function story(id: string, userId: string, attachmentPath?: string) {
         }]
       : [],
     brain_id: null,
-    created_at: "2026-12-05T10:00:00.000Z",
-    expires_at: "2026-12-06T10:00:00.000Z",
+    created_at: new Date(Date.now() - 3_600_000).toISOString(),
+    expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+    visibility: "public",
   };
 }
 

@@ -534,12 +534,21 @@ router.get(
         brain_id: string | null;
         created_at: string;
         expires_at: string;
+        visibility: string;
       }>("stories", {
-        select: "id,user_id,author_name,author_avatar,story_type,content,attachments,brain_id,created_at,expires_at",
+        select: "id,user_id,author_name,author_avatar,story_type,content,attachments,brain_id,created_at,expires_at,visibility",
         filters: { visibility: "eq.public", expires_at: `gt.${now}` },
         order: { column: "created_at", ascending: false },
         limit: MAX_STORIES,
       });
+
+      // Do not trust the upstream filter alone. Missing visibility, malformed
+      // dates, private rows, expired rows, and blocked authors are omitted.
+      const publicRows = rows.filter((row) =>
+        row.visibility === "public" &&
+        typeof row.expires_at === "string" &&
+        Number.isFinite(Date.parse(row.expires_at)) &&
+        Date.parse(row.expires_at) > Date.parse(now));
 
       const viewerId = req.auth?.uid ? await mappedViewer(req) : null;
       if (req.auth?.uid && !viewerId) {
@@ -547,7 +556,7 @@ router.get(
         return;
       }
 
-      const visibleRows = await filterBlockedAuthorRows(viewerId, rows);
+      const visibleRows = await filterBlockedAuthorRows(viewerId, publicRows);
       const ids = visibleRows.map((row) => row.id);
       let viewed = new Set<string>();
       if (viewerId && ids.length) {

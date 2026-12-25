@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import { Brain, Node, BrainData } from "@/lib/types";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,7 @@ import { useToast } from "@/hooks/use-toast";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { idb } from "@/lib/db";
 import { useAuth } from "@/components/auth/AuthContext";
+import { isOwnedLocalBrain, type StoredBrain } from "@/lib/local-record-policy";
 import { assertImportFileSize, validateBrainImport } from "@/lib/brain-import";
 
 interface ImportModalProps {
@@ -16,20 +17,52 @@ interface ImportModalProps {
   onImport: (data: BrainData[]) => Promise<void>;
 }
 
+async function assertImportBrainsAvailable(brains: Brain[], ownerId: string | null): Promise<Set<string>> {
+  if (!ownerId) throw new Error("Sign in or continue as a guest before importing a Brain.");
+  const existingIds = new Set<string>();
+  for (const brain of brains) {
+    const existing = await idb.getStrict<StoredBrain>("brains", brain.id);
+    if (!existing) continue;
+    if (!isOwnedLocalBrain(existing, ownerId)) {
+      throw new Error("This file contains a Brain ID that is not available to the active account. No records were imported.");
+    }
+    existingIds.add(brain.id);
+  }
+  return existingIds;
+}
+
 export function ImportModal({ isOpen, onClose, onImport }: ImportModalProps) {
   const { toast } = useToast();
   const { user } = useAuth();
   const ownerId = user?.uid ?? user?.id ?? null;
+  const ownerIdRef = useRef(ownerId);
+  const importInFlightRef = useRef(false);
+  const previewOwnerIdRef = useRef<string | null>(null);
+  const fileReadGenerationRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    ownerIdRef.current = ownerId;
+  }, [ownerId]);
   
   const [parsedData, setParsedData] = useState<{ brains: Brain[]; nodes: Node[] } | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [existingIds, setExistingIds] = useState<Set<string>>(new Set());
   const [isImporting, setIsImporting] = useState(false);
 
+  const clearPreview = () => {
+    fileReadGenerationRef.current += 1;
+    previewOwnerIdRef.current = null;
+    setParsedData(null);
+    setSelectedIds(new Set());
+    setExistingIds(new Set());
+  };
+
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const requestedOwnerId = ownerId;
+    const readGeneration = ++fileReadGenerationRef.current;
+    previewOwnerIdRef.current = null;
     try {
       assertImportFileSize(file.size);
     } catch (error) {
@@ -41,30 +74,31 @@ export function ImportModal({ isOpen, onClose, onImport }: ImportModalProps) {
     reader.onload = async (event) => {
       try {
         const json = JSON.parse(event.target?.result as string);
-        // Deep-debug 2026-12-18: full shape validation with precise reasons —
-        // the old truthy check accepted `{"brains":[5],"nodes":{}}` and wrote
-        // broken records into IndexedDB.
+        // Validate the complete portable shape before checking or writing any rows.
         const validated = validateBrainImport(json);
-        const eIds = new Set<string>();
-        if (ownerId) {
-          for (const b of validated.brains) {
-            const existing = await idb.get<Brain & { __cloudMetadataOnly?: boolean }>("brains", b.id);
-            if (existing && existing.localOwnerId === ownerId && !existing.__cloudMetadataOnly) {
-              eIds.add(b.id);
-            }
-          }
+        const eIds = await assertImportBrainsAvailable(validated.brains, requestedOwnerId);
+        if (readGeneration !== fileReadGenerationRef.current) return;
+        if (ownerIdRef.current !== requestedOwnerId) {
+          throw new Error("The active account changed while the import file was being checked. Please choose the file again.");
         }
+        previewOwnerIdRef.current = requestedOwnerId;
         setExistingIds(eIds);
         setParsedData(validated);
         // By default, don't check already existing brains
         const toSelect = validated.brains.map((b: Brain) => b.id).filter((id: string) => !eIds.has(id));
         setSelectedIds(new Set(toSelect));
       } catch (error) {
+        if (readGeneration !== fileReadGenerationRef.current) return;
         const detail = error instanceof Error ? error.message : "Failed to read the JSON file.";
+        const blocked = error instanceof Error && /not available|Sign in or continue as a guest/.test(error.message);
         const message = error instanceof SyntaxError
           ? detail
           : `${detail} Only valid MindSpool Brain data can be imported.`;
-        toast({ title: error instanceof SyntaxError ? "Parse Error" : "Invalid Format", description: message, variant: "destructive" });
+        toast({
+          title: blocked ? "Import Blocked" : error instanceof SyntaxError ? "Parse Error" : "Invalid Format",
+          description: blocked ? detail : message,
+          variant: "destructive",
+        });
       }
     };
     reader.readAsText(file);
@@ -91,14 +125,35 @@ export function ImportModal({ isOpen, onClose, onImport }: ImportModalProps) {
 
   const handleImport = async () => {
     if (!parsedData || selectedIds.size === 0) return;
-    // DOUBLE-CLICK GUARD: disabled={isImporting} only takes effect on the next
-    // render, so two clicks in the same tick both ran the import (duplicate
-    // brains in the library). The state check is synchronous and authoritative.
-    if (isImporting) return;
+    // The ref is updated synchronously; the state flag only controls rendering.
+    // Two clicks in the same tick therefore cannot both start an import.
+    if (importInFlightRef.current) return;
+    const requestedOwnerId = ownerId;
+    if (previewOwnerIdRef.current !== requestedOwnerId) {
+      toast({
+        title: "Import Failed",
+        description: "The active account changed after the file preview. Choose the file again. No import was started.",
+        variant: "destructive",
+      });
+      clearPreview();
+      return;
+    }
+    importInFlightRef.current = true;
     setIsImporting(true);
-    
+
     try {
       const selectedBrains = parsedData.brains.filter(b => selectedIds.has(b.id));
+      // File selection is only a preview. Recheck every cached Brain immediately
+      // before writing so a collision or account switch cannot bypass the gate.
+      const latestExistingIds = await assertImportBrainsAvailable(parsedData.brains, requestedOwnerId);
+      if (ownerIdRef.current !== requestedOwnerId) {
+        throw new Error("The active account changed before the import could be written. No import was started.");
+      }
+      if (previewOwnerIdRef.current !== requestedOwnerId) {
+        throw new Error("The import preview changed before it could be written. No import was started.");
+      }
+      setExistingIds(latestExistingIds);
+
       const brainsToImport: BrainData[] = selectedBrains.map((b) => {
         const newBrainId = crypto.randomUUID();
         const sourceNodes = parsedData.nodes.filter((n) => n.brain_id === b.id);
@@ -147,11 +202,13 @@ export function ImportModal({ isOpen, onClose, onImport }: ImportModalProps) {
         };
         return { brain: newBrain, nodes: newNodes };
       });
-      
+
       await onImport(brainsToImport);
+      if (ownerIdRef.current !== requestedOwnerId) {
+        throw new Error("The active account changed during import; the result may be uncertain.");
+      }
       toast({ title: "Import Successful", description: `Digested ${brainsToImport.length} brains into the system.` });
-      setParsedData(null);
-      setSelectedIds(new Set());
+      clearPreview();
       onClose();
     } catch (error) {
       toast({
@@ -160,6 +217,7 @@ export function ImportModal({ isOpen, onClose, onImport }: ImportModalProps) {
         variant: "destructive",
       });
     } finally {
+      importInFlightRef.current = false;
       setIsImporting(false);
     }
   };
@@ -167,8 +225,7 @@ export function ImportModal({ isOpen, onClose, onImport }: ImportModalProps) {
   return (
     <Dialog open={isOpen} onOpenChange={(open) => {
       if (!open) {
-        setParsedData(null);
-        setSelectedIds(new Set());
+        clearPreview();
         onClose();
       }
     }}>
@@ -234,7 +291,7 @@ export function ImportModal({ isOpen, onClose, onImport }: ImportModalProps) {
             </ScrollArea>
             
             <div className="flex justify-end gap-3 pt-4">
-              <Button variant="outline" onClick={() => setParsedData(null)}>Cancel</Button>
+              <Button variant="outline" onClick={clearPreview}>Cancel</Button>
               <Button onClick={handleImport} disabled={selectedIds.size === 0 || isImporting}>
                 Digest & Sync to Library
               </Button>

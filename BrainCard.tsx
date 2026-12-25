@@ -9,18 +9,26 @@ import { format } from "date-fns";
 import { useToast } from "@/hooks/use-toast";
 import { idb } from "@/lib/db";
 import { getLocalBrainStatusLabel } from "@/lib/brain-local-status";
+import { useAuth } from "@/components/auth/AuthContext";
+import { isOwnedLocalBrain } from "@/lib/local-record-policy";
 
 export const BrainCard = memo(function BrainCard({ brain, onClick, onFork, onUpdated }: { brain: Brain; onClick: () => void; onFork?: (brain: Brain) => void; onUpdated?: () => void }) {
   // Use brain.tags if available, fall back to splitting category for backward compat.
   const tags = brain.tags ?? (brain.category || "").split(",").map(t => t.trim()).filter(Boolean);
   const { toast } = useToast();
+  const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
+  const canEditBrain = isOwnedLocalBrain(brain, ownerId);
 
   const handleToggleFavorite = async (e: React.MouseEvent) => {
     e.stopPropagation();
     triggerHaptic("light");
     try {
-      const updatedBrain = { ...brain, isFavorite: !brain.isFavorite };
-      await idb.putStrict("brains", updatedBrain);
+      if (!ownerId || !canEditBrain) throw new Error("Only an owned local Brain can be favorited.");
+      const updatedBrain = await idb.updateOwnedBrain<Brain>(brain.id, ownerId, (current) => ({
+        ...current,
+        isFavorite: !current.isFavorite,
+      }));
       toast({
         title: updatedBrain.isFavorite ? "Brain favorited" : "Brain unfavorited",
         description: updatedBrain.isFavorite ? "Updates will be pushed to your messages." : "Removed from favorites."
@@ -82,6 +90,7 @@ export const BrainCard = memo(function BrainCard({ brain, onClick, onFork, onUpd
           <CardTitle className="text-xl font-semibold leading-tight text-foreground pr-8">{brain.title}</CardTitle>
 
           <div className="absolute top-4 right-4 flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+            {canEditBrain && (
             <Button
               variant="secondary"
               size="icon"
@@ -92,7 +101,8 @@ export const BrainCard = memo(function BrainCard({ brain, onClick, onFork, onUpd
             >
               <Star className={`w-4 h-4 ${brain.isFavorite ? "fill-current" : ""}`} aria-hidden />
             </Button>
-            {onFork && (
+            )}
+            {canEditBrain && onFork && (
               <Button
                 variant="secondary"
                 size="icon"

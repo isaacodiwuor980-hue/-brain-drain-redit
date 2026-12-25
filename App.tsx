@@ -17,6 +17,7 @@ import { reportError } from "@/lib/error-monitor";
 import { safeStorage } from "@/lib/safe-storage";
 
 const QUERY_RETRY_ATTEMPTS = 1;
+export const ROUTE_RECOVERY_EVENT = "brain-builder-route-recovery";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -99,7 +100,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
     const now = Date.now();
     let timestamps: number[] = [];
     try {
-      const stored = localStorage.getItem("brain_builder_error_timestamps");
+      const stored = safeStorage.getItem("brain_builder_error_timestamps");
       if (stored) {
         timestamps = JSON.parse(stored);
         if (!Array.isArray(timestamps)) timestamps = [];
@@ -127,6 +128,10 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
       // reload, hit the same error, reload again, forever).
       safeStorage.setItem("brain_builder_open_bug_modal", "true");
       safeStorage.setItem("brain_builder_error_message", error.message || "Unknown error");
+      // The modal manager is already mounted; a storage write alone would not
+      // notify it in this tab. Notify both recovery listeners after the flag
+      // is durable, and only then claim that recovery is underway.
+      if (typeof window !== "undefined") window.dispatchEvent(new Event(ROUTE_RECOVERY_EVENT));
 
       this.props.toast({
         title: "Persistent Error Encountered",
@@ -242,31 +247,43 @@ function RouteErrorFallback({ onReset, error }: { onReset: () => void; error: Er
   );
 }
 
-function GlobalBugModalManager() {
+export function GlobalBugModalManager() {
   const [isOpen, setIsOpen] = useState(false);
   const [defaultError, setDefaultError] = useState("");
 
   useEffect(() => {
     // PREVIEW FIX: storage may be BLOCKED in this context (sandboxed preview
-    // iframe / Safari ITP). This effect runs on the home screen — an unguarded
-    // localStorage access here threw during React's commit phase and unmounted
-    // the ENTIRE app (blank page). All reads/writes go through safeStorage.
-    const shouldOpen =
-      safeStorage.getItem("brain_builder_open_bug_modal") ||
-      safeStorage.getSession("brain_builder_open_bug_modal");
-    if (shouldOpen === "true") {
+    // iframe / Safari ITP). All reads/writes go through safeStorage.
+    const openFromStorage = () => {
+      const shouldOpen =
+        safeStorage.getItem("brain_builder_open_bug_modal") ||
+        safeStorage.getSession("brain_builder_open_bug_modal");
+      if (shouldOpen !== "true") return;
       const err =
         safeStorage.getItem("brain_builder_error_message") ||
         safeStorage.getSession("brain_builder_error_message") ||
         "Persistent application error";
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- legitimate mount-sync of external storage flag → open ReportBugModal; reading storage in a lazy useState initializer would move a guarded read into the render phase (the effect is the safe place for blocked-storage access).
       setDefaultError(err);
       setIsOpen(true);
       safeStorage.removeItem("brain_builder_open_bug_modal");
       safeStorage.removeItem("brain_builder_error_message");
       safeStorage.removeSession("brain_builder_open_bug_modal");
       safeStorage.removeSession("brain_builder_error_message");
-    }
+    };
+    // Read once for an existing flag, then listen for same-tab recovery events
+    // and cross-tab storage changes. The mount-only read previously lost flags
+    // written while this manager was already mounted.
+    openFromStorage();
+    const onRecovery = () => openFromStorage();
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === "brain_builder_open_bug_modal") onRecovery();
+    };
+    window.addEventListener(ROUTE_RECOVERY_EVENT, onRecovery);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(ROUTE_RECOVERY_EVENT, onRecovery);
+      window.removeEventListener("storage", onStorage);
+    };
   }, []);
 
   return (
@@ -278,8 +295,14 @@ function GlobalBugModalManager() {
   );
 }
 
-function RouteErrorBoundary({ children }: { children: ReactNode }) {
+export function RouteErrorBoundary({ children }: { children: ReactNode }) {
   const { toast } = useToast();
+  const [, setLocation] = useLocation();
+  useEffect(() => {
+    const recover = () => setLocation("/");
+    window.addEventListener(ROUTE_RECOVERY_EVENT, recover);
+    return () => window.removeEventListener(ROUTE_RECOVERY_EVENT, recover);
+  }, [setLocation]);
   return <ErrorBoundary toast={toast}>{children}</ErrorBoundary>;
 }
 

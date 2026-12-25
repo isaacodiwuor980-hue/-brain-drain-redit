@@ -12,10 +12,11 @@ import { ArrowLeft, Database, Network, Clock, Files, Library, Map as MapIcon, Us
 import { useDatabase } from "@/hooks/use-database";
 import { BrainCard } from "@/components/BrainCard";
 import { PublicBrainLibrary, type DeviceWorkspaceIntent } from "./PublicBrainLibrary";
+import { useAuth } from "@/components/auth/AuthContext";
 
 /** A5: Local brains — private workspace. repo_status is "private" or undefined. */
 function LocalBrainsTab({ onView }: { onView: (brain: Brain) => void }) {
-  const { brains } = useDatabase();
+  const { localBrains: brains } = useDatabase();
   const localBrains = brains.filter((b) => !b.repo_status || b.repo_status === "private");
   if (localBrains.length === 0) {
     return (
@@ -38,7 +39,7 @@ function LocalBrainsTab({ onView }: { onView: (brain: Brain) => void }) {
 
 /** A5: Published brains — shared knowledge assets. repo_status === "public_repo". */
 function PublishedBrainsTab({ onView }: { onView: (brain: Brain) => void }) {
-  const { brains } = useDatabase();
+  const { localBrains: brains } = useDatabase();
   const published = brains.filter((b) => b.repo_status === "public_repo");
   if (published.length === 0) {
     return (
@@ -89,7 +90,7 @@ function TabEmpty({
  *  - Timeline: every brain in reverse chronological order.
  */
 function ModulesTab({ onView }: { onView: (brain: Brain) => void }) {
-  const { brains } = useDatabase();
+  const { localBrains: brains } = useDatabase();
   const modules = brains.filter((b) => b.brain_type && b.brain_type !== "decision");
   if (modules.length === 0) {
     return (
@@ -113,7 +114,7 @@ function ModulesTab({ onView }: { onView: (brain: Brain) => void }) {
 }
 
 function SharedTab({ onView }: { onView: (brain: Brain) => void }) {
-  const { brains } = useDatabase();
+  const { localBrains: brains } = useDatabase();
   const shared = brains.filter(
     (b) => (b.contributors?.length ?? 0) > 0 || (b.source_refs?.length ?? 0) > 0,
   );
@@ -137,7 +138,7 @@ function SharedTab({ onView }: { onView: (brain: Brain) => void }) {
 }
 
 function ImportedTab({ onView }: { onView: (brain: Brain) => void }) {
-  const { brains } = useDatabase();
+  const { localBrains: brains } = useDatabase();
   const imported = brains.filter(
     (b) =>
       /\s\(imported\)$/i.test(b.title || "") ||
@@ -163,7 +164,7 @@ function ImportedTab({ onView }: { onView: (brain: Brain) => void }) {
 }
 
 function TimelineTab({ onView }: { onView: (brain: Brain) => void }) {
-  const { brains } = useDatabase();
+  const { localBrains: brains } = useDatabase();
   const ordered = [...brains].sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
   if (ordered.length === 0) {
     return <TabEmpty icon={Clock} title="No activity yet" body="Create or import a brain and its history starts here." />;
@@ -220,12 +221,20 @@ function LibraryContent({
             <h1 className="text-3xl font-bold tracking-tight">Device Brain Workspace</h1>
             <p className="text-muted-foreground">Your expert systems, knowledge modules, and decision guides stored on this browser for your active account.</p>
           </div>
-          {onBackToPublic && (
-            <Button variant="outline" size="sm" className="gap-2" onClick={onBackToPublic}>
-              <ArrowLeft className="w-4 h-4" />
-              Public Brain Library
-            </Button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {onBackToPublic && (
+              <Button variant="outline" size="sm" className="gap-2" onClick={onBackToPublic}>
+                <ArrowLeft className="w-4 h-4" />
+                Public Brain Library
+              </Button>
+            )}
+            <Link
+              href="/library?public=1"
+              className="inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted"
+            >
+              <Globe className="h-4 w-4" aria-hidden /> Public brains
+            </Link>
+          </div>
         </div>
         <p role="status" className="mb-4 rounded-xl border border-border/60 bg-muted/40 px-4 py-2.5 text-xs text-muted-foreground">
           Device Workspace — records shown here are scoped to your active account on this browser. Cloud brain sync and public publishing remain paused.
@@ -379,8 +388,7 @@ function hasDeviceWorkspaceParams(search: string): boolean {
   const params = new URLSearchParams(search.startsWith("?") ? search : `?${search}`);
   return (
     params.get("workspace") === "device" ||
-    params.has("create") ||
-    params.has("brainId")
+    params.has("create")
   );
 }
 
@@ -400,17 +408,23 @@ function intentToAction(intent?: DeviceWorkspaceIntent): "wizard" | "interview" 
 }
 
 /**
- * Default /library shows the verified server-backed PublicBrainLibrary without
- * reading local IndexedDB brains. Explicit user entry (My Device Brains,
- * Create New Brain, sample trigger, or deep-linked workspace/brainId query)
- * opens the account-scoped local LibraryContent workspace.
+ * Signed-out visitors and the explicit ?public=1 view use the server-verified
+ * PublicBrainLibrary without reading local IndexedDB brains. Signed-in owners
+ * and explicit user entry (My Device Brains, Create New Brain, sample trigger,
+ * or ?workspace=device / ?create=*) open the owner-scoped Device Brain Workspace.
  */
 export function LibraryPage() {
+  const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
   const [, setLocation] = useLocation();
   const routeSearch = useSearch();
   const activeSearch = routeSearch || (typeof window !== "undefined" ? window.location.search : "");
+  const params = new URLSearchParams(activeSearch.startsWith("?") ? activeSearch : `?${activeSearch}`);
+  const wantsPublicLibrary = params.get("public") === "1";
+  const brainId = params.get("brainId") || null;
+
   const [workspaceOpen, setWorkspaceOpen] = useState<boolean>(
-    () => hasDeviceWorkspaceParams(activeSearch) || hasPendingSampleIntent(),
+    () => !wantsPublicLibrary && (hasDeviceWorkspaceParams(activeSearch) || hasPendingSampleIntent()),
   );
   const [pendingAction, setPendingAction] = useState<"wizard" | "interview" | "samples" | null>(null);
 
@@ -431,7 +445,9 @@ export function LibraryPage() {
     };
   }, []);
 
-  const showDeviceWorkspace = workspaceOpen || hasDeviceWorkspaceParams(activeSearch);
+  const showDeviceWorkspace =
+    !wantsPublicLibrary &&
+    (workspaceOpen || hasDeviceWorkspaceParams(activeSearch) || Boolean(ownerId));
 
   if (showDeviceWorkspace) {
     return (
@@ -440,6 +456,10 @@ export function LibraryPage() {
         onBackToPublic={() => {
           setPendingAction(null);
           setWorkspaceOpen(false);
+          if (ownerId) {
+            setLocation("/library?public=1");
+            return;
+          }
           if (typeof window !== "undefined" && window.location.search) {
             window.history.replaceState({}, "", window.location.pathname);
           }
@@ -451,6 +471,8 @@ export function LibraryPage() {
 
   return (
     <PublicBrainLibrary
+      key={brainId ?? "public-library"}
+      initialBrainId={brainId}
       onOpenDeviceWorkspace={(intent) => {
         setPendingAction(intentToAction(intent));
         setWorkspaceOpen(true);

@@ -5,6 +5,7 @@ import {
   createSavedPost,
   filterSavedByType,
   groupSavedByTime,
+  projectSavedPost,
   savedExcerpt,
   savedPostKey,
   savedTimeBucket,
@@ -61,6 +62,43 @@ describe("saved post identity and snapshots", () => {
   it("falls back to the legacy `type` field", () => {
     const row = createSavedPost("owner", post({ postType: undefined, type: "question" }), NOW);
     expect(row.snapshot.postType).toBe("question");
+  });
+});
+
+describe("saved snapshot authorization", () => {
+  it("withholds owner-local and legacy snapshots when cache evidence is missing", () => {
+    const row = createSavedPost("owner", post({ localOwnerId: "owner", audience: "private" }), NOW, "owner-local");
+    const projected = projectSavedPost(row, "owner", undefined);
+    expect(projected?.snapshot).toEqual({ content: "", createdAt: NOW - DAY });
+    expect(projected?.snapshot.title).toBeUndefined();
+    expect(projected?.snapshot.authorName).toBeUndefined();
+
+    const legacy = saved("post-1", NOW);
+    legacy.snapshot = { ...legacy.snapshot, title: "foreign title", authorName: "foreign author" };
+    expect(projectSavedPost(legacy, "owner", undefined)?.snapshot.content).toBe("");
+    expect(projectSavedPost(legacy, "owner", undefined)?.snapshot.title).toBeUndefined();
+  });
+
+  it("allows only an explicitly public snapshot without cache evidence", () => {
+    const row = createSavedPost("owner", post({ localOwnerId: "other", audience: "public" }), NOW, "explicit-public");
+    expect(projectSavedPost(row, "owner", undefined)?.snapshot.content).toBe("  Line one.\nLine two.  ");
+  });
+
+  it("withholds foreign private and conflicting cached rows", () => {
+    const row = createSavedPost("owner", post({ localOwnerId: "owner" }), NOW, "owner-local");
+    const foreign = post({ id: "post-1", localOwnerId: "other", audience: "private" });
+    const projected = projectSavedPost(row, "owner", foreign);
+    expect(projected?.snapshot.content).toBe("");
+    expect(projected?.snapshot.title).toBeUndefined();
+    expect(projected?.snapshot.authorName).toBeUndefined();
+  });
+
+  it("fails closed on malformed snapshot data", () => {
+    const row = saved("post-1", NOW);
+    row.snapshot = { content: "secret", createdAt: NOW, title: 42 } as never;
+    const projected = projectSavedPost(row, "owner", post({ localOwnerId: "owner" }));
+    expect(projected?.snapshot.content).toBe("");
+    expect(projected?.snapshot.title).toBeUndefined();
   });
 });
 

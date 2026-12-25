@@ -26,6 +26,8 @@ export interface UpsertBrainInput {
   nodes: Node[];
 }
 
+export { isOwnedCloudBrain, isPublicCloudBrain } from "../cloud-brain-policy";
+
 export interface BrainSyncState {
   exists: boolean;
   brainId: string;

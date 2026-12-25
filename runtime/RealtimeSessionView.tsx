@@ -3,9 +3,9 @@ import { Brain, Node } from "@/lib/types";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { idb } from "@/lib/db";
+import { loadLocalBrainData } from "@/lib/local-brain-access";
 import { useAuth } from "@/components/auth/AuthContext";
-import { userIdOr, displayNameOr } from "@/lib/user-data";
+import { displayNameOr } from "@/lib/user-data";
 import {
   Activity,
   X,
@@ -53,16 +53,20 @@ const MEDIA_MODES: Array<{
   hint: string;
   color: string;
 }> = [
-  { mode: "screen", label: "Screen", icon: Monitor, hint: "Share your screen", color: "text-sky-500" },
-  { mode: "peer-screen", label: "Peer screen", icon: Users, hint: "Re-broadcast a peer's screen", color: "text-violet-500" },
-  { mode: "voice", label: "Voice", icon: Mic, hint: "Live audio only", color: "text-emerald-500" },
-  { mode: "cam", label: "Camera", icon: Camera, hint: "Webcam + audio", color: "text-amber-500" },
+  { mode: "screen", label: "Screen", icon: Monitor, hint: "Capture your screen locally", color: "text-sky-500" },
+  { mode: "peer-screen", label: "Peer screen (local)", icon: Users, hint: "Use your screen as a local stand-in", color: "text-violet-500" },
+  { mode: "voice", label: "Voice", icon: Mic, hint: "Capture microphone audio locally", color: "text-emerald-500" },
+  { mode: "cam", label: "Camera", icon: Camera, hint: "Capture webcam + audio locally", color: "text-amber-500" },
 ];
 
 export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewProps) {
-  const { session, joinSession, navigateNode, setMediaMode, grantMic, setMuted, sendChat } = useRealtimeSession(sessionId);
-  const [brain, setBrain] = useState<Brain | null>(null);
-  const [nodes, setNodes] = useState<Node[]>([]);
+  const { session, joinSession, navigateNode, setMediaMode, grantMic, setMuted, sendChat, error, isLoading } = useRealtimeSession(sessionId);
+  const [brainData, setBrainData] = useState<{
+    ownerId: string;
+    sessionId: string;
+    brain: Brain;
+    nodes: Node[];
+  } | null>(null);
   const [chatInput, setChatInput] = useState("");
   // Guards: prevent rapid double-firing of async actions that leave
   // duplicate MediaStreams open or send duplicate chat messages.
@@ -123,45 +127,53 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
   const [isPipActive, setIsPipActive] = useState(false);
   const pipWindowRef = useRef<Window | null>(null);
 
-  // Phase 2: real user identity from auth context. Falls back to "me"/"You"
-  // for guest mode so the local demo still works.
+  // Phase 2: real user identity from auth context. An unresolved auth user
+  // has an empty ID; the hook withholds the session until ownership is known.
   const { user } = useAuth();
-  const CURRENT_USER_ID = userIdOr(user);
+  const CURRENT_USER_ID = user?.uid ?? "";
   const CURRENT_USER_NAME = displayNameOr(user);
+  const currentBrainData = brainData?.ownerId === CURRENT_USER_ID && brainData.sessionId === session?.id
+    ? brainData
+    : null;
+  const brain = currentBrainData?.brain ?? null;
+  const nodes = currentBrainData?.nodes ?? [];
 
   useEffect(() => {
-    // Automatically join as spectator if not already in
-    if (session && !session.participants[CURRENT_USER_ID]) {
+    // Join with the role appropriate to this device-local session if not already present.
+    if (session && CURRENT_USER_ID && !session.participants[CURRENT_USER_ID]) {
+      const isSessionHost = session.hostUserId === CURRENT_USER_ID;
       joinSession({
         userId: CURRENT_USER_ID,
         displayName: CURRENT_USER_NAME,
-        role: "host", // the creator is host; visitors would be spectator
+        role: isSessionHost ? "host" : "spectator",
         joinedAt: Date.now(),
-        canSpeak: true,
-        isMuted: false,
+        canSpeak: isSessionHost,
+        isMuted: !isSessionHost,
       });
     }
-
-    // Only load brain if the session actually has one.
-    if (session?.brainId && session.brainId.trim() && !brain) {
-      idb.get<Brain>("brains", session.brainId).then((b) => {
-        if (b) {
-          setBrain(b);
-          idb.getAllByIndex<Node>("nodes", "brain_id", b.id).then((n) => setNodes(n))
-            .catch(() => setNodes([]));
-        }
-      }).catch(() => {
-        // Brain unavailable on this device — session view stays brain-free
-        // instead of surfacing an unhandled rejection (deep-debug 2026-12-18).
-      });
-    }
-    // BUG FIX: removed joinSession from deps. joinSession is recreated every
-    // render (it closes over `session` state), so having it in deps caused
-    // this effect to re-run every render → duplicate joinSession calls +
-    // duplicate brain loading. The guard `!session.participants[userId]`
-    // already prevents duplicate joins, so the stale closure is safe.
+    // joinSession is intentionally omitted: it changes identity on every render.
+    // Brain loading has a separate owner-checked effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, brain]);
+  }, [session, CURRENT_USER_ID, CURRENT_USER_NAME]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const brainId = session?.brainId?.trim();
+    const sessionId = session?.id;
+    if (!brainId || !CURRENT_USER_ID || !sessionId) return () => { cancelled = true; };
+    const ownerId = CURRENT_USER_ID;
+    void loadLocalBrainData(brainId, ownerId).then((data) => {
+      if (cancelled) return;
+      if (!data || data.brain.localOwnerId !== ownerId) {
+        setBrainData(null);
+        return;
+      }
+      setBrainData({ ownerId, sessionId, brain: data.brain, nodes: data.nodes });
+    }).catch(() => {
+      if (!cancelled) setBrainData(null);
+    });
+    return () => { cancelled = true; };
+  }, [session?.id, session?.brainId, CURRENT_USER_ID]);
 
   // ── Media stream lifecycle ────────────────────────────────────
   // When the session's mediaMode changes, stop the old stream and start
@@ -336,7 +348,28 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
     };
   }, []);
 
-  if (!session) return null;
+  if (!session) {
+    return (
+      <Dialog open={true} onOpenChange={(open) => !open && onClose()}>
+        <DialogContent className="max-w-md bg-background border-border p-6">
+          <div className="w-10 h-10 rounded bg-muted flex items-center justify-center mb-4">
+            <Activity className="w-5 h-5 text-muted-foreground" />
+          </div>
+          <h2 className="text-lg font-semibold text-foreground">
+            {isLoading ? "Loading local session" : "Session unavailable"}
+          </h2>
+          <p className="mt-2 text-sm text-muted-foreground" role={error ? "alert" : undefined}>
+            {isLoading
+              ? "Reading this session from this device."
+              : error ?? "This session is not available on this device."}
+          </p>
+          <Button type="button" variant="outline" className="mt-6" onClick={onClose}>
+            Close
+          </Button>
+        </DialogContent>
+      </Dialog>
+    );
+  }
 
   const currentNode = nodes.find(n => n.id === session.activeNodeId) || nodes[0];
   const me = session.participants[CURRENT_USER_ID];
@@ -723,7 +756,7 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
               </span>
             </div>
           </div>
-          <Button variant="ghost" size="icon" aria-label="Close live session" onClick={onClose} className="h-8 w-8 text-muted-foreground hover:text-foreground rounded-full">
+          <Button variant="ghost" size="icon" aria-label="Close local session" onClick={onClose} className="h-8 w-8 text-muted-foreground hover:text-foreground rounded-full">
             <X className="w-4 h-4" />
           </Button>
         </div>
@@ -734,21 +767,19 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
 
             {/* ── Media stage ─────────────────────────────────────── */}
             <div className="flex-1 flex flex-col items-center justify-center p-6 overflow-y-auto relative bg-grid-white/[0.02]">
-              {/* Host sees their own local media preview. Spectators get an
-                  honest status panel: true live video to spectators requires a
-                  realtime streaming backend (WebRTC signaling server) that is
-                  not yet deployed. The host's recording, the participant list,
-                  and the chat below are real and update as the session runs. */}
+              {/* Host sees their own local media preview. This prototype has
+                  no spectator streaming backend, so do not present local
+                  capture as a network broadcast. */}
               {!isHost && activeMode !== "idle" && (
                 <div className="w-full max-w-3xl aspect-video rounded-2xl border border-border/50 bg-card/60 flex flex-col items-center justify-center text-center p-8 gap-3">
                   <div className="w-14 h-14 rounded-full bg-primary/15 flex items-center justify-center">
                     <Radio className="w-7 h-7 text-primary" />
                   </div>
                   <h3 className="text-lg font-bold text-foreground">
-                    Host is sharing {activeMode === "cam" ? "their camera" : activeMode === "screen" ? "their screen" : "a peer screen"}
+                    Host selected a local media mode
                   </h3>
                   <p className="text-sm text-muted-foreground max-w-md leading-relaxed">
-                    Live video for spectators needs a realtime streaming backend (WebRTC signaling), which isn't deployed yet. The host's recording, participants, and chat here are real and update as the session progresses.
+                    This device-local preview does not connect spectators to a live stream. Media state and chat are stored only in this browser.
                   </p>
                 </div>
               )}
@@ -857,7 +888,7 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
                     <Volume2 className="w-12 h-12 text-emerald-500 animate-pulse" />
                   </div>
                   <p className="text-sm font-semibold text-muted-foreground uppercase tracking-widest">
-                    Live voice · {me?.isMuted ? "muted" : "broadcasting"}
+                    Voice preview · {me?.isMuted ? "muted" : "capturing locally"}
                   </p>
                 </div>
               )}
@@ -865,11 +896,11 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
               {activeMode === "idle" && (
                 <div className="text-center max-w-md">
                   <Radio className="w-12 h-12 text-muted-foreground mx-auto mb-3 opacity-40" />
-                  <p className="text-sm font-medium text-foreground">No media is broadcasting</p>
+                  <p className="text-sm font-medium text-foreground">No media preview is active</p>
                   <p className="text-xs text-muted-foreground mt-1">
                     {isHost
                       ? "Pick a source below to start: screen, peer screen, voice, or camera."
-                      : "The host hasn't started a source yet. Sit tight."}
+                      : "The host hasn't selected a local source."}
                   </p>
                 </div>
               )}
@@ -1243,7 +1274,7 @@ export function RealtimeSessionView({ sessionId, onClose }: RealtimeSessionViewP
               </div>
               {participants.length <= 1 && (
                 <p className="text-[10px] text-muted-foreground italic mt-2">
-                  Visitors can join via the live session link. They'll appear here and can chat; the host grants mic access to let them speak.
+                  This device-local preview has no visitor link or realtime connection. Session data stays in this browser.
                 </p>
               )}
             </div>

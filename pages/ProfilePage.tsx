@@ -1020,7 +1020,7 @@ export function ProfilePage() {
             <p className="mb-4">
               Brains you've created, forked, or contributed to will appear here.
             </p>
-            <Link href="/library?workspace=device">
+            <Link href="/library">
               <Button variant="outline">Go to Library</Button>
             </Link>
           </div>

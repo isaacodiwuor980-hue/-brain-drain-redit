@@ -21,6 +21,13 @@ export interface Branch {
   created_at: number;
   /** Task 10: tags applied to this branch (e.g. "v1.0", "stable", "experiment"). */
   tags?: string[];
+  /**
+   * What the forked nodes looked like when this branch was created: fork node id
+   * → content fingerprint. Merging needs it to tell "the branch edited this" from
+   * "both sides edited it". Branches forked before this was recorded have no
+   * baseline, and their differing nodes are reported for review, not merged.
+   */
+  baseline_node_fingerprints?: Record<string, string>;
 }
 
 export interface PullRequest {
@@ -929,6 +936,8 @@ export interface SavedPost {
     authorName?: string;
     postType?: PostType;
     createdAt: number;
+    /** How this snapshot was authorized; legacy rows have no source marker. */
+    source?: "owner-local" | "explicit-public";
   };
 }
 

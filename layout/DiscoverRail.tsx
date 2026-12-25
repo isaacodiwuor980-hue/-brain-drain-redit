@@ -119,7 +119,7 @@ export function DiscoverRail({ onNavigate }: DiscoverRailProps) {
           <Button
             className="w-full justify-center gap-2"
             variant="secondary"
-            onClick={() => onNavigate("/library?workspace=device")}
+            onClick={() => onNavigate("/library")}
           >
             <Library className="w-4 h-4" />
             Open Library

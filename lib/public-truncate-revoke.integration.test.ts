@@ -10,6 +10,10 @@ async function fixture() {
 }
 const migration = () => readFile('supabase/live-reviewed/20261125231050_revoke_public_browser_truncate.sql', 'utf8');
 describe('browser truncate privilege hardening in synthetic fixture', () => {
+  // PGlite applies 35 privilege changes in a disposable database. Under the
+  // parallel integration suite this can exceed Vitest's 5s default; use the
+  // same 30s budget as the other PGlite integration tests without skipping
+  // any of the privilege or row-preservation assertions.
   it('preserves rows and read/service permissions, and denies browser truncation', async () => {
     const db = await fixture();
     try {
@@ -20,7 +24,7 @@ describe('browser truncate privilege hardening in synthetic fixture', () => {
         expect((await db.query(`SELECT * FROM public.${n}`)).rows).toEqual([{id:1}]);
       }
     } finally { await db.close(); }
-  });
+  }, 30_000);
   it('aborts the entire statement if a privilege is inherited', async () => {
     const db = await fixture();
     try {

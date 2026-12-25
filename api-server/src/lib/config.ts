@@ -180,6 +180,8 @@ export const config = {
     circleNotificationsEnabled: readBoolean("SUPABASE_CIRCLE_NOTIFICATIONS_ENABLED", false),
     liveRoomsEnabled: readBoolean("SUPABASE_LIVE_ROOMS_ENABLED", false),
     phoneVerificationEnabled: readBoolean("SUPABASE_PHONE_VERIFICATION_ENABLED", false),
+    xpLedgerEnabled: readBoolean("SUPABASE_XP_LEDGER_ENABLED", false),
+    profileFieldVisibilityEnabled: readBoolean("SUPABASE_PROFILE_FIELD_VISIBILITY_ENABLED", false),
     mentorshipEnabled: readBoolean("SUPABASE_MENTORSHIP_ENABLED", false),
     brainCollaborationEnabled: readBoolean("SUPABASE_BRAIN_COLLABORATION_ENABLED", false),
     brainSnapshotCasEnabled: readBoolean("SUPABASE_BRAIN_SNAPSHOT_CAS_ENABLED", false),

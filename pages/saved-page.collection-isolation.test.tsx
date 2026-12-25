@@ -21,6 +21,9 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("wouter", () => ({ useLocation: () => ["/saved", vi.fn()] }));
+vi.mock("@/components/auth/AuthContext", () => ({
+  useAuth: () => ({ user: { uid: "owner-1" } }),
+}));
 vi.mock("@/hooks/use-profile", () => ({
   useProfile: () => ({ profile: { id: "owner-1", bookmarkedPostIds: [] } }),
 }));

@@ -1,7 +1,17 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { idb } from "@/lib/db";
 import type { Post, SavedPost } from "@/lib/types";
-import { SAVED_POST_STORE, createSavedPost, savedPostKey } from "@/lib/saved-posts";
+import {
+  SAVED_POST_STORE,
+  createSavedPost,
+  projectSavedPost,
+  savedPostKey,
+} from "@/lib/saved-posts";
+import {
+  isExplicitlyPublicCachedPost,
+  isOwnedLocalPost,
+  isStoredPost,
+} from "@/lib/local-record-policy";
 
 /**
  * The single reader/writer for saved posts.
@@ -46,8 +56,16 @@ function getSnapshot(): SavedStoreState {
 }
 
 async function loadOwned(ownerId: string): Promise<SavedPost[]> {
-  const all = await idb.getAllByIndexStrict<SavedPost>(SAVED_POST_STORE, "ownerId", ownerId);
-  return all.filter((item) => item.ownerId === ownerId).sort((a, b) => b.savedAt - a.savedAt);
+  const [all, cachedPosts] = await Promise.all([
+    idb.getAllStrict<SavedPost>(SAVED_POST_STORE),
+    idb.getAllStrict<Post>("posts"),
+  ]);
+  const cachedById = new Map(cachedPosts.map((post) => [post.id, post]));
+  return all
+    .filter((item) => item.ownerId === ownerId)
+    .map((item) => projectSavedPost(item, ownerId, cachedById.get(item.postId)))
+    .filter((item): item is SavedPost => item !== null)
+    .sort((a, b) => b.savedAt - a.savedAt);
 }
 
 function migrationMarker(ownerId: string): string {
@@ -86,11 +104,14 @@ async function migrateLegacyBookmarks(ownerId: string, legacyIds: string[]): Pro
   const rows: SavedPost[] = [];
   legacyIds.forEach((postId, index) => {
     if (!postId) return;
-    const post = byId.get(postId);
+    const cached = byId.get(postId);
+    // Cached public/private state is not current visibility evidence. Only
+    // explicitly owned local records may be copied into a legacy snapshot.
+    const post = cached && isOwnedLocalPost(cached, ownerId) ? cached : undefined;
     const savedAt = now - index * 1000;
     rows.push(
       post
-        ? createSavedPost(ownerId, post, savedAt)
+        ? createSavedPost(ownerId, post, savedAt, "owner-local")
         : {
             id: savedPostKey(ownerId, postId),
             ownerId,
@@ -132,19 +153,29 @@ export async function loadSavedPosts(
   }
 }
 
+async function readOwnedSavedRow(ownerId: string, postId: string): Promise<SavedPost | null> {
+  const stored = await idb.getStrict<SavedPost>(SAVED_POST_STORE, savedPostKey(ownerId, postId));
+  if (!stored || stored.ownerId !== ownerId || stored.postId !== postId ||
+      stored.id !== savedPostKey(ownerId, postId)) return null;
+  return stored;
+}
+
 /** Saves or unsaves a post. Returns the new saved state. */
 export async function toggleSavedPost(ownerId: string, post: Post): Promise<boolean> {
+  if (!isStoredPost(post)) throw new Error("This post is malformed or unavailable to save.");
   const currentItems = state.ownerId === ownerId ? state.items : await loadOwned(ownerId);
   const existing = currentItems.find((item) => item.postId === post.id);
 
   if (existing) {
+    const stored = await readOwnedSavedRow(ownerId, post.id);
+    if (!stored) throw new Error("This saved row is not available to the active account.");
     emit({
       ownerId,
       items: currentItems.filter((item) => item.postId !== post.id),
       isLoading: false,
     });
     try {
-      await idb.deleteStrict(SAVED_POST_STORE, existing.id);
+      await idb.deleteStrict(SAVED_POST_STORE, stored.id);
       return false;
     } catch (error) {
       emit({ ownerId, items: currentItems, isLoading: false });
@@ -152,7 +183,25 @@ export async function toggleSavedPost(ownerId: string, post: Post): Promise<bool
     }
   }
 
-  const row = createSavedPost(ownerId, post);
+  // The UI object is only a hint. A cache row, when present, is authoritative;
+  // otherwise only an explicitly public non-owned snapshot may be saved.
+  const cached = await idb.getStrict<Post>("posts", post.id);
+  if (cached && (!isStoredPost(cached) || cached.id !== post.id)) {
+    throw new Error("This post has conflicting or malformed cache data.");
+  }
+  const candidate = cached ?? post;
+  if (!cached && isOwnedLocalPost(candidate, ownerId)) {
+    throw new Error("This local post must be verified in the device cache before saving.");
+  }
+  const source = cached && isOwnedLocalPost(cached, ownerId)
+    ? "owner-local"
+    : isExplicitlyPublicCachedPost(candidate) && (!cached || isExplicitlyPublicCachedPost(cached))
+      ? "explicit-public"
+      : null;
+  if (!source) {
+    throw new Error("This post is not available to save for the active account.");
+  }
+  const row = createSavedPost(ownerId, candidate, Date.now(), source);
   emit({ ownerId, items: [row, ...currentItems], isLoading: false });
   try {
     await idb.putStrict(SAVED_POST_STORE, row);
@@ -168,13 +217,15 @@ export async function removeSavedPost(ownerId: string, postId: string): Promise<
   const currentItems = state.ownerId === ownerId ? state.items : [];
   const existing = currentItems.find((item) => item.postId === postId);
   if (!existing) return;
+  const stored = await readOwnedSavedRow(ownerId, postId);
+  if (!stored) throw new Error("This saved row is not available to the active account.");
   emit({
     ownerId,
     items: currentItems.filter((item) => item.postId !== postId),
     isLoading: false,
   });
   try {
-    await idb.deleteStrict(SAVED_POST_STORE, existing.id);
+    await idb.deleteStrict(SAVED_POST_STORE, stored.id);
   } catch (error) {
     emit({ ownerId, items: currentItems, isLoading: false });
     throw error;

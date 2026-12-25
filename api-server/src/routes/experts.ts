@@ -245,14 +245,17 @@ router.get("/experts", optionalAuth, async (req, res) => {
 
   try {
     const rows = await supabase.get<ExpertRow>("experts", {
-      select: "id,display_name,avatar_url,bio,expertise,expertise_tags,credential_status,reviewed_at,created_at",
+      select: "id,display_name,avatar_url,bio,expertise,expertise_tags,credential_status,is_public,reviewed_at,created_at",
       filters,
       order: { column: "created_at", ascending: false },
       limit: 50,
     });
 
+    // The privileged upstream read is not proof by itself. Revalidate every
+    // projected row and omit rows missing either public/verified predicate.
+    const publicRows = rows.filter((row) => row.is_public === true && row.credential_status === "verified");
     res.json({
-      experts: rows.map((r) => ({
+      experts: publicRows.map((r) => ({
         id: r.id,
         displayName: r.display_name,
         avatarUrl: r.avatar_url,

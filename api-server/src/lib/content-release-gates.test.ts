@@ -19,6 +19,7 @@ describe("source-owned release interlocks", () => {
       circleNotifications: false,
       liveRooms: false,
       phoneVerification: false,
+      profileFieldVisibility: false,
       following: false,
       legacyTopicDiscovery: false,
       weightedVotes: false,
@@ -26,6 +27,7 @@ describe("source-owned release interlocks", () => {
       brainCollaboration: false,
       mentorship: false,
       feedInterestTracking: false,
+      xpLedger: false,
     });
   });
 });

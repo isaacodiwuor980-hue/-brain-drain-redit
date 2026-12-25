@@ -81,7 +81,8 @@ export function validatePracticeDraft(
       if (!option.label.trim()) {
         errors[`q${index}.option${letter}`] = `Add answer ${letter}.`;
       } else if (option.label.trim().length > PRACTICE_LIMITS.option) {
-        errors[`q${index}.option${letter}`] = `Keep answer ${letter} under ${PRACTICE_LIMITS.option} characters.`;
+        errors[`q${index}.option${letter}`] =
+          `Keep answer ${letter} under ${PRACTICE_LIMITS.option} characters.`;
       }
       if (option.explanation.trim().length > PRACTICE_LIMITS.explanation) {
         errors[`q${index}.explanation${letter}`] =
@@ -128,6 +129,7 @@ export function toPracticeChallenge(
 
   return {
     id: meta.id,
+    origin: "user",
     dateString: formatLocalDate(meta.now),
     title: title.trim(),
     description: "User-created practice scenario",
@@ -149,6 +151,21 @@ export function toPracticeChallenge(
   };
 }
 
+/** Legacy rows written before `origin` existed still carry this description. */
+const LEGACY_USER_DESCRIPTION = "User-created practice scenario";
+
+/**
+ * True when the challenge was written by the account rather than being a daily
+ * seed. Written scenarios are kept across days; seeds are not.
+ */
+export function isUserPracticeScenario(
+  challenge: Pick<DailyChallenge, "origin" | "description">,
+): boolean {
+  if (challenge.origin === "user") return true;
+  if (challenge.origin === "seed") return false;
+  return challenge.description === LEGACY_USER_DESCRIPTION;
+}
+
 /**
  * Only device-local user-created scenarios matching the two-option draft
  * contract can be edited in the practice editor. Seeded daily challenges
@@ -168,28 +185,61 @@ export function isEditablePracticeChallenge(challenge: DailyChallenge): boolean 
 }
 
 /**
- * Convert a saved user-created `DailyChallenge` back into editable draft state.
+ * The challenges this account should see today: every practice scenario it wrote
+ * (whatever day it wrote it, because a scenario is not a daily item) plus today's
+ * seeds. Other accounts' rows never appear.
  */
-export function toPracticeDraft(challenge: DailyChallenge): {
+export function selectVisibleChallenges<
+  T extends Pick<DailyChallenge, "localOwnerId" | "dateString" | "origin" | "description">,
+>(stored: readonly T[], ownerId: string, todayString: string): T[] {
+  if (!ownerId) return [];
+  return stored.filter((challenge) => {
+    if (challenge.localOwnerId !== ownerId) return false;
+    if (isUserPracticeScenario(challenge)) return true;
+    return challenge.dateString === todayString;
+  });
+}
+
+/**
+ * Rebuild an editable draft from a saved scenario, so the editor can reopen it.
+ * Throws — with a message the UI can show — when the scenario cannot be
+ * represented as a draft (non-Practice category, more than two answers per
+ * question, more than the editor's question limit, or no correct answer).
+ */
+export function toPracticeDraft(challenge: Pick<DailyChallenge, "title" | "scenarios"> & { category?: string }): {
   title: string;
   questions: PracticeQuestionDraft[];
 } {
-  if (!isEditablePracticeChallenge(challenge)) {
+  if (typeof challenge.category === "string" && challenge.category !== "Practice") {
     throw new Error("Only two-answer practice scenarios can be edited here.");
   }
+  const scenarios = challenge.scenarios ?? [];
+  if (scenarios.length === 0) throw new Error("This scenario has no questions to edit.");
+  if (scenarios.length > PRACTICE_LIMITS.maxQuestions) {
+    throw new Error(
+      `This scenario has more than ${PRACTICE_LIMITS.maxQuestions} questions; it cannot be edited here.`,
+    );
+  }
 
-  return {
-    title: challenge.title,
-    questions: challenge.scenarios.map((scenario) => {
-      const [first, second] = scenario.options;
-      return {
-        prompt: scenario.prompt,
-        options: [
-          { label: first.label, explanation: first.explanation },
-          { label: second.label, explanation: second.explanation },
-        ],
-        correctIndex: second.isCorrect ? 1 : 0,
-      };
-    }),
-  };
+  const questions = scenarios.map((scenario, index) => {
+    if (scenario.options.length !== 2) {
+      throw new Error(
+        `Question ${index + 1} has ${scenario.options.length} answers; this editor supports two.`,
+      );
+    }
+    const correctIndex = scenario.options.findIndex((option) => option.isCorrect);
+    if (correctIndex !== 0 && correctIndex !== 1) {
+      throw new Error(`Question ${index + 1} has no correct answer recorded.`);
+    }
+    return {
+      prompt: scenario.prompt,
+      options: [
+        { label: scenario.options[0].label, explanation: scenario.options[0].explanation ?? "" },
+        { label: scenario.options[1].label, explanation: scenario.options[1].explanation ?? "" },
+      ] as [PracticeOptionDraft, PracticeOptionDraft],
+      correctIndex: (correctIndex === 0 ? 0 : 1) as 0 | 1,
+    };
+  });
+
+  return { title: challenge.title, questions };
 }

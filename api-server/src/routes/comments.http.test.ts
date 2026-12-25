@@ -73,7 +73,7 @@ import router from "./comments";
 
 let server: Server;
 let baseUrl = "";
-const post = { id: "post-1" };
+const post = { id: "post-1", visibility: "public" };
 const mappedUser = "00000000-0000-4000-8000-000000000001";
 const row = {
   id: "comment-1",

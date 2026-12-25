@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/AuthContext";
 import {
   useInfiniteQuery,
@@ -29,10 +29,22 @@ import { mayStartVote } from "../lib/online-vote-policy";
 import { votingAvailable } from "../lib/vote-availability";
 import { hideCachedVoteDetailsV1 } from "../lib/vote-display-privacy";
 import { maySendPostAs } from "../lib/post-owner-safety";
+import {
+  canMutateCachedPostLocally,
+  canReadCachedPost,
+  isExplicitlyPublicCachedPost,
+  isOwnedLocalPost,
+} from "../lib/local-record-policy";
 import type { FeedCursor } from "../lib/feed-cursor";
 
 /** Posts fetched per page. Matches the server max (feed.ts limit.max = 50). */
 const PAGE_SIZE = 30;
+
+function reactionRollbackError(message: string): Error {
+  const error = new Error(message) as Error & { shouldRollback: boolean };
+  error.shouldRollback = true;
+  return error;
+}
 
 /**
  * One fetched feed page: the merged posts PLUS the server's hasMore cursor.
@@ -72,6 +84,10 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const ownerId = user?.uid ?? user?.id ?? null;
+  const ownerIdRef = useRef(ownerId);
+  useEffect(() => {
+    ownerIdRef.current = ownerId;
+  }, [ownerId]);
   const onlineStatus = useOnlineStatus();
   const { toast } = useToast();
 
@@ -283,13 +299,18 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
         const saved = await createPostApi(toCreatePostInput(post), active.token);
         if (!saved?.post || saved.post.id !== post.id) {
           const reviewQueued = holdPostForReview(session.uid);
+          toast({
+            title: "Post not published",
+            description: "The server did not confirm this post. It remains device-only until reviewed.",
+            variant: "destructive",
+          });
           return { status: "needs-review", postId: post.id, reason: "publication-unconfirmed", reviewQueued };
         }
         // Preserve any local reactions or edits that occurred while the
         // request was in flight; only change the local publication marker.
         try {
-          const latest = await idb.get<Post>("posts", post.id);
-          if (latest?.localOwnerId === ownerId) {
+          const latest = await idb.getStrict<Post>("posts", post.id);
+          if (latest && isOwnedLocalPost(latest, ownerId)) {
             await idb.putStrict("posts", { ...latest, localOnly: false });
           }
         } catch {
@@ -312,40 +333,38 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
     },
     onSuccess: (outcome) => {
       const localFeedOnly = !env.apiEnabled || !env.features.sharedPosts;
-      // Refresh the owner-scoped local feed when a draft is retained locally;
-      // otherwise only server-confirmed publications may refresh shared posts.
+      // Refresh only this account's feed. Local drafts and confirmed
+      // publications may reconcile their owner-scoped query; unverified
+      // cached posts must never become visible through a broad refresh.
       if (outcome.status === "published" || localFeedOnly) {
-        void queryClient.invalidateQueries({ queryKey: ["posts"] });
+        void queryClient.invalidateQueries({ queryKey: ["posts", ownerId ?? "signed-out"] });
       }
     },
   });
 
   const reactToPostMutation = useMutation({
-    // APEX FIX (BUG #3): add onMutate for INSTANT optimistic UI feedback.
-    // Previously the user clicked "upvote", saw NOTHING happen for ~200ms
-    // (until mutationFn completed + onSuccess invalidated), then the count
-    // updated. That's a "slow vote" feel. Now the cache updates synchronously
-    // and the IDB write happens in the background.
     onMutate: async ({ postId, reactionType }) => {
-      // The feed query keys are ["posts", mode, topicId] for every combo —
-      // invalidate the partial ["posts"] prefix so all variants update.
-      // GUARD: getQueriesData({queryKey:["posts"]}) is a PREFIX match, so it
-      // ALSO returns any other ["posts", ...] query whose data is NOT an
-      // InfiniteData (e.g. a single-post detail lookup). The setQueryData
-      // updater below must skip those — calling old.pages.map on a non-infinite
-      // shape throws "Cannot read properties of undefined (reading 'map')",
-      // which aborts onMutate mid-flight so mutationFn never runs and the vote
-      // silently never persists. This was the root cause of votes not working.
-      const allPostQueries = queryClient.getQueriesData<InfiniteData<FeedPage>>({ queryKey: ["posts"] });
+      const activeOwnerId = ownerId;
+      if (!activeOwnerId) {
+        throw reactionRollbackError("The active account changed before the reaction could start.");
+      }
+      let cached: Post | undefined;
+      try {
+        cached = await idb.getStrict<Post>("posts", postId);
+      } catch (error) {
+        throw reactionRollbackError(`Reaction read failed: ${(error as Error).message}`);
+      }
+      if (!cached || !canReadCachedPost(cached, activeOwnerId)) {
+        throw reactionRollbackError("This post is not available for a reaction by the active account.");
+      }
+      const localWrite = canMutateCachedPostLocally(cached, activeOwnerId);
+      const queryKey = ["posts", activeOwnerId];
+      // Never optimistic-update another account's queries, and never assume
+      // an arbitrary ["posts"] value has InfiniteData shape.
+      const allPostQueries = queryClient.getQueriesData<InfiniteData<FeedPage>>({ queryKey });
       const snapshots = allPostQueries.map(([key, data]) => ({ key, data }));
+      await queryClient.cancelQueries({ queryKey });
 
-      // Cancel in-flight refetches so they don't clobber our optimistic update.
-      await queryClient.cancelQueries({ queryKey: ["posts"] });
-
-      // Optimistically apply the toggle to every cached INFINITE post list.
-      // Non-infinite ["posts",...] queries (detail lookups etc.) are skipped:
-      // their shape carries no `pages`, and toggling them needs a different
-      // updater — touching them here would throw and abort the whole mutation.
       for (const [key] of allPostQueries) {
         queryClient.setQueryData<InfiniteData<FeedPage>>(key, (old) => {
           if (!old || !Array.isArray(old.pages)) return old;
@@ -353,9 +372,12 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
             ...old,
             pages: old.pages.map((page) => ({
               ...page,
-              posts: page.posts.map((p) =>
-                p.id === postId ? togglePostReaction(p, reactionType).post : p,
-              ),
+              posts: page.posts.map((post) => {
+                if (post.id !== postId || !canReadCachedPost(post, activeOwnerId)) return post;
+                if (localWrite && !isOwnedLocalPost(post, activeOwnerId)) return post;
+                if (!localWrite && !isExplicitlyPublicCachedPost(post)) return post;
+                return togglePostReaction(post, reactionType, activeOwnerId).post;
+              }),
             })),
           };
         });
@@ -363,85 +385,68 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
       return { snapshots };
     },
     mutationFn: async ({ postId, reactionType }: { postId: string; reactionType: string }) => {
-      const post = await idb.get<Post>("posts", postId);
-      if (!post) {
-        // APEX-OMEGA R2: post not in IDB — throw a typed error so onError
-        // knows to roll back the optimistic update. If we just `return`,
-        // the cache shows voted but no local record exists → reload loses
-        // the vote.
-        const e = new Error("POST_NOT_FOUND");
-        (e as unknown as { shouldRollback: boolean }).shouldRollback = true;
-        throw e;
+      const activeOwnerId = ownerId;
+      if (!activeOwnerId) {
+        throw reactionRollbackError("The active account changed before the reaction could be saved.");
       }
-
-      // Optimistic local toggle.
-      const result = togglePostReaction(post, reactionType);
-
-      try {
-        await idb.putStrict("posts", result.post);
-      } catch (idbErr) {
-        // APEX-OMEGA R2: IDB write failed — local state is unknown. Tag
-        // the error so onError rolls back. The UI must NOT show "voted"
-        // when the persistence layer rejected the write.
-        const e = new Error(`IDB_WRITE_FAILED: ${(idbErr as Error).message}`);
-        (e as unknown as { shouldRollback: boolean }).shouldRollback = true;
-        throw e;
+      const post = await idb.getStrict<Post>("posts", postId);
+      if (!post || !canReadCachedPost(post, activeOwnerId) || ownerIdRef.current !== activeOwnerId) {
+        throw reactionRollbackError("POST_NOT_AVAILABLE");
       }
+      const localWrite = canMutateCachedPostLocally(post, activeOwnerId);
+      const result = togglePostReaction(post, reactionType, activeOwnerId);
 
-      // Vote is durably saved locally. Everything below is best-effort —
-      // analytics failures and network failures must NOT roll back the
-      // vote, because the user's intent IS persisted in IDB and will
-      // sync later. We swallow these errors so onError never sees them.
+      if (localWrite) {
+        try {
+          await idb.putStrict("posts", result.post);
+        } catch (error) {
+          throw reactionRollbackError(`IDB_WRITE_FAILED: ${(error as Error).message}`);
+        }
+      }
+      // A public foreign post is never rewritten in the shared local store.
+      // Its reaction remains an optimistic/server operation only.
       trackEvent("post_reaction", {
         postId,
         reactionType,
         active: result.active,
-      }).catch(() => {
-        // Analytics failure — silently ignore. The vote is saved.
-      });
+      }).catch(() => undefined);
 
-      // Same-origin API when VITE_API_BASE_URL is empty — see lib/env.ts.
-      if (!env.apiEnabled) return;
-
-      // The local post/reaction belongs to the UID captured by this hook.
-      // Refuse a cloud write if the active Supabase account changed after the
-      // local mutation began; never substitute another account's bearer token.
-      if (!ownerId || ownerId.startsWith("guest-")) return;
+      if (!env.apiEnabled || activeOwnerId.startsWith("guest-")) return;
+      // Private local reactions stay on this device; do not send them as if
+      // they were public cloud activity.
+      if (post.audience && post.audience !== "public") {
+        queueOfflineAction("post_reaction", { postId, reactionType }, activeOwnerId);
+        return;
+      }
       let token: string;
       try {
-        token = await getVerifiedAuthToken(ownerId);
+        token = await getVerifiedAuthToken(activeOwnerId);
       } catch {
-        queueOfflineAction("post_reaction", { postId, reactionType }, ownerId);
+        queueOfflineAction("post_reaction", { postId, reactionType }, activeOwnerId);
+        return;
+      }
+      if (ownerIdRef.current !== activeOwnerId) {
+        queueOfflineAction("post_reaction", { postId, reactionType }, activeOwnerId);
         return;
       }
       try {
         if (reactionType === "upvote" || reactionType === "downvote" || reactionType === "repost") {
           const server = await reactToPostApi(postId, reactionType, token);
-          // Reconcile local counts with server counts; do not queue a duplicate
-          // retry if local cache reconciliation fails after server confirmation.
-          try {
-            const latest = await idb.get<Post>("posts", postId);
-            if (latest) {
-              await idb.put("posts", {
-                ...latest,
-                reactions: server.reactions,
-                repostCount: server.reactions.repost,
-              });
-            }
-          } catch {
-            // Best-effort local count reconciliation after confirmed server write.
+          if (ownerIdRef.current !== activeOwnerId || !localWrite) return;
+          const latest = await idb.getStrict<Post>("posts", postId);
+          if (latest && canMutateCachedPostLocally(latest, activeOwnerId)) {
+            await idb.putStrict("posts", {
+              ...latest,
+              reactions: server.reactions,
+              repostCount: server.reactions.repost,
+            });
           }
         }
       } catch {
-        // Server status is uncertain. Hold the local reaction for review.
-        queueOfflineAction("post_reaction", { postId, reactionType }, ownerId);
+        queueOfflineAction("post_reaction", { postId, reactionType }, activeOwnerId);
         console.warn("Reaction status needs review.");
       }
     },
-    // APEX-OMEGA R2: ALWAYS roll back when mutationFn throws. The only
-    // errors that reach here are local failures (post not found, IDB write
-    // failed) — both tagged with `shouldRollback`. Network/API errors are
-    // caught inside mutationFn and queued for sync, so they never propagate.
     onError: (error, _vars, context) => {
       if (!(error as unknown as { shouldRollback?: boolean })?.shouldRollback) return;
       for (const { key, data } of context?.snapshots ?? []) {
@@ -449,16 +454,10 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
       }
     },
     onSuccess: async () => {
-      // GUEST VOTE FIX: the server does not track guest votes. Invalidating
-      // would refetch server data WITHOUT the user's reaction, and the
-      // queryFn's putAll would overwrite the locally-voted post in IDB → the
-      // vote vanishes within ~50ms of clicking. The optimistic update
-      // (onMutate) + the idb.put in mutationFn are the source of truth for
-      // guests. Only reconcile with the server for signed-in users, whose
-      // votes are server-tracked (reactToPostApi returns the canonical counts).
+      if (!ownerId) return;
       const token = await getVerifiedAuthToken(ownerId).catch(() => null);
-      if (token) {
-        void queryClient.invalidateQueries({ queryKey: ["posts"] });
+      if (token && ownerIdRef.current === ownerId) {
+        void queryClient.invalidateQueries({ queryKey: ["posts", ownerId] });
       }
     },
   });
@@ -497,7 +496,7 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
     refetchFeed: query.refetch,
     addPost: addPostMutation.mutateAsync,
     reactToPost,
-    refreshPosts: () => queryClient.invalidateQueries({ queryKey: ["posts"] }),
+    refreshPosts: () => queryClient.invalidateQueries({ queryKey: ["posts", ownerId ?? "signed-out"] }),
     // B4: real pagination surface for infinite scroll.
     fetchNextPage: query.fetchNextPage,
     hasNextPage: query.hasNextPage,

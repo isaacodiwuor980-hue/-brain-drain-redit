@@ -31,6 +31,7 @@ function Harness() {
     {
       id: "n-root",
       brain_id: "b-1",
+      localOwnerId: "owner-1",
       node_type: "question",
       question_text: "Root Question",
       if_true_node_id: "n-target",
@@ -39,6 +40,7 @@ function Harness() {
     {
       id: "n-target",
       brain_id: "b-1",
+      localOwnerId: "owner-1",
       node_type: "outcome",
       result_text: "Target Outcome",
       if_true_node_id: null,

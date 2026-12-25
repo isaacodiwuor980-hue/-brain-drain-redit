@@ -109,8 +109,15 @@ describe("LibraryPage public vs device workspace routing", () => {
     expect(container.textContent).toContain("device-dashboard:samples");
   });
 
-  it("opens Device Workspace when ?workspace=device or ?brainId= is present", async () => {
-    await renderLibrary("/library?brainId=brain-42");
+  it("opens Device Workspace when ?workspace=device is present while keeping signed-out ?brainId on PublicBrainLibrary", async () => {
+    await renderLibrary("/library?brainId=public");
+    expect(container.textContent).toContain("Public brain library");
+    expect(m.useDatabase).not.toHaveBeenCalled();
+
+    await act(async () => root.unmount());
+    container.remove();
+
+    await renderLibrary("/library?workspace=device&brainId=brain-42");
     expect(container.textContent).toContain("Device Brain Workspace");
     expect(container.textContent).toContain("device-dashboard:none");
   });

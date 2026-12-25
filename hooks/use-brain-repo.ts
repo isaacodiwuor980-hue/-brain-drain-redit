@@ -1,7 +1,24 @@
 import { useState, useEffect, useCallback } from "react";
 import type { Brain, BrainVersion, Branch, Node, PullRequest } from "@/lib/types";
-import { computeMergePlan, type MergePlan, type MergeStrategy } from "@/lib/branch-merge";
-import { idb } from "@/lib/db";
+import {
+  mergeBranchSnapshots,
+  type LocalBranchMergeStrategy,
+  type MergeNode,
+  type MergePlan,
+} from "@/lib/brain-branch-merge";
+import { idb, type LocalBranchMergeResult } from "@/lib/db";
+
+function previewResult(
+  plan: MergePlan<MergeNode>,
+  strategy: LocalBranchMergeStrategy,
+): LocalBranchMergeResult {
+  return {
+    status: plan.conflicts.length > 0 ? "conflicts" : "merged",
+    summary: plan.summary,
+    conflicts: plan.conflicts,
+    strategy,
+  };
+}
 
 /**
  * Device-local Brain repository metadata. Branch nodes and root pointers are
@@ -31,16 +48,17 @@ export function useBrainRepo(brainId: string, ownerId: string) {
 
       try {
         const brain = await idb.getStrict<Brain & { __cloudMetadataOnly?: boolean }>("brains", brainId);
-        if (cancelled) return;
         if (!brain || brain.localOwnerId !== ownerId || brain.__cloudMetadataOnly) {
           // A Brain without a locally owned record is read-only here. The
           // drawer's API loader decides whether the requested cloud Brain is
           // actually visible; this hook must not block that valid read path.
-          setBranches([]);
-          setPullRequests([]);
-          setActiveBranchId("");
-          setLoadError(null);
-          setIsLocalBrain(false);
+          if (!cancelled) {
+            setBranches([]);
+            setPullRequests([]);
+            setActiveBranchId("");
+            setLoadError(null);
+            setIsLocalBrain(false);
+          }
           return;
         }
         setIsLocalBrain(true);
@@ -58,7 +76,6 @@ export function useBrainRepo(brainId: string, ownerId: string) {
             root_node_id: brain.root_node_id ?? null,
             created_at: Date.now(),
           });
-          if (cancelled) return;
           const refreshedBranches = await idb.getAllStrict<Branch>("branches");
           brainBranches = refreshedBranches.filter((item) => item.brain_id === brainId);
         }
@@ -72,7 +89,6 @@ export function useBrainRepo(brainId: string, ownerId: string) {
         } else {
           if (!preferred.isMain) {
             await idb.setLocalBrainDefaultBranch(brainId, preferred.name, ownerId);
-            if (cancelled) return;
             preferred = { ...preferred, isMain: true, root_node_id: preferred.root_node_id ?? brain.root_node_id ?? null };
             brainBranches = brainBranches.map((item) => item.id === preferred!.id ? preferred! : { ...item, isMain: false });
           }
@@ -160,89 +176,76 @@ export function useBrainRepo(brainId: string, ownerId: string) {
   const createTag = useCallback(async (branchId: string, tag: string) => {
     const trimmed = tag.trim();
     if (!trimmed) return;
-    const brain = await idb.getStrict<Brain>("brains", brainId);
-    const target = await idb.getStrict<Branch>("branches", branchId);
-    if (!brain || brain.localOwnerId !== ownerId || !target || target.brain_id !== brainId) {
-      throw new Error("Branch ownership could not be verified.");
-    }
+    const target = branches.find((item) => item.id === branchId && item.brain_id === brainId);
+    if (!target) throw new Error("Branch ownership could not be verified.");
     const existing = target.tags ?? [];
     if (existing.includes(trimmed)) return;
-    const updated = { ...target, tags: [...existing, trimmed] };
-    await idb.putStrict("branches", updated);
+    const updated = await idb.updateOwnedBrainBranch<Branch>(brainId, branchId, ownerId, (current) => ({
+      ...current,
+      tags: [...(current.tags ?? []), trimmed],
+    }));
     setBranches((previous) => previous.map((item) => item.id === branchId ? updated : item));
-  }, [brainId, ownerId]);
-
-  /**
-   * Read-only merge preview (accurate counts before any write). The owner
-   * review step shows this before merging (E5-grade confirm for merges).
-   */
-  const previewBranchMerge = useCallback(async (branchId: string, strategy: MergeStrategy = "merge-commits"): Promise<MergePlan> => {
-    const target = branches.find((item) => item.id === branchId && item.brain_id === brainId);
-    if (!target || target.isMain) throw new Error("Choose a non-default branch to merge.");
-    const main = branches.find((item) => item.isMain);
-    if (!main) throw new Error("This Brain has no default branch to merge into.");
-    const mainSnap = await idb.readLocalBrainBranchSnapshot<Brain, Branch, Node>(brainId, main.id, ownerId);
-    const branchSnap = await idb.readLocalBrainBranchSnapshot<Brain, Branch, Node>(brainId, branchId, ownerId);
-    return computeMergePlan(mainSnap.nodes, branchSnap.nodes, strategy);
   }, [brainId, ownerId, branches]);
 
   /**
-   * Merge a local branch into the default branch (snapshot semantics — see
-   * lib/branch-merge.ts). Ordering is data-safe: the atomic content save
-   * happens first and the branch is deleted LAST, so any failure leaves the
-   * branch intact and the merge retryable. merge-commits/squash record a
-   * merged PullRequest; rebase lands the same combined content without a
-   * merge record (the linear outcome).
+   * Read-only, strategy-aware preview. The write transaction computes the plan
+   * again from the latest rows, so a preview can never authorize a stale merge.
    */
-  const mergeBranch = useCallback(async (branchId: string, strategy: MergeStrategy): Promise<MergePlan> => {
+  const previewBranchMerge = useCallback(async (
+    branchId: string,
+    strategy: LocalBranchMergeStrategy = "merge-commits",
+  ): Promise<LocalBranchMergeResult> => {
     const target = branches.find((item) => item.id === branchId && item.brain_id === brainId);
     if (!target || target.isMain) throw new Error("Choose a non-default branch to merge.");
     const main = branches.find((item) => item.isMain);
     if (!main) throw new Error("This Brain has no default branch to merge into.");
     const mainSnap = await idb.readLocalBrainBranchSnapshot<Brain, Branch, Node>(brainId, main.id, ownerId);
     const branchSnap = await idb.readLocalBrainBranchSnapshot<Brain, Branch, Node>(brainId, branchId, ownerId);
-    if (branchSnap.nodes.length === 0) {
-      // An empty branch has nothing to contribute under any strategy: a squash
-      // would silently replace main with nothing, and a combined merge would
-      // record a no-op PR (deep-debug 2026-12-18).
-      throw new Error("This branch has no nodes to merge.");
+    if (branchSnap.nodes.length === 0) throw new Error("This branch has no nodes to merge.");
+    const plan = mergeBranchSnapshots({
+      mainNodes: mainSnap.nodes as unknown as MergeNode[],
+      mainRootId: mainSnap.rootNodeId,
+      branchNodes: branchSnap.nodes as unknown as MergeNode[],
+      branchRootId: branchSnap.rootNodeId,
+      baseline: branchSnap.branch.baseline_node_fingerprints ?? null,
+      idFactory: () => crypto.randomUUID(),
+      strategy,
+    });
+    return previewResult(plan, strategy);
+  }, [brainId, ownerId, branches]);
+
+  /**
+   * Merge through the owner-checked storage transaction. Content, the optional
+   * local PullRequest, and source-branch cleanup commit or roll back together;
+   * conflicts leave every store unchanged.
+   */
+  const mergeBranch = useCallback(async (
+    branchId: string,
+    strategy: LocalBranchMergeStrategy,
+  ): Promise<LocalBranchMergeResult> => {
+    const target = branches.find((item) => item.id === branchId && item.brain_id === brainId);
+    if (!target || target.isMain) throw new Error("Choose a non-default branch to merge.");
+    const main = branches.find((item) => item.isMain);
+    if (!main) throw new Error("This Brain has no default branch to merge into.");
+    const result = await idb.mergeLocalBrainBranch<Branch, Node>(
+      brainId,
+      branchId,
+      ownerId,
+      main.id,
+      { strategy, deleteSource: true, recordPullRequest: strategy !== "rebase" },
+    );
+    if (result.status === "merged") {
+      setBranches((previous) => previous.filter((item) => item.id !== branchId));
+      if (result.pullRequest) {
+        const record = result.pullRequest;
+        setPullRequests((previous) => [...previous.filter((item) => item.id !== record.id), record]);
+      }
+      if (target.name === activeBranch) {
+        setActiveBranch(main.name);
+        setActiveBranchId(main.id);
+      }
     }
-    const plan = computeMergePlan(mainSnap.nodes, branchSnap.nodes, strategy);
-    const rootNodeId = strategy === "squash" ? branchSnap.rootNodeId : mainSnap.rootNodeId;
-    const mergedBrain: Brain = { ...mainSnap.brain, root_node_id: rootNodeId };
-    await idb.saveBrainWithNodes(mergedBrain, plan.nodes, ownerId);
-    if (strategy !== "rebase") {
-      const record: PullRequest = {
-        // Deterministic id: a retry after a partial merge (content landed but
-        // the branch delete failed) replaces the same record instead of
-        // duplicating the PR.
-        id: `merge-pr-${branchId}`,
-        brain_id: brainId,
-        title: strategy === "squash" ? `Squash-merge ${target.name}` : `Merge ${target.name} into ${main.name}`,
-        description: `${plan.updated} node(s) updated, ${plan.added} added, ${plan.kept} main-only node(s) ${strategy === "squash" ? "dropped" : "kept"}.`,
-        source_branch: target.name,
-        target_branch: main.name,
-        status: "merged",
-        created_at: Date.now(),
-        merged_at: Date.now(),
-      };
-      await idb.putStrict("pull_requests", record);
-      setPullRequests((previous) => [...previous.filter((item) => item.id !== record.id), record]);
-    }
-    // The branch is deleted LAST (data-safe: any earlier failure leaves it
-    // intact and the merge retryable). The branch store refuses to delete the
-    // ACTIVE branch, so when the merge target is the branch we are standing
-    // on, switch to the default branch first — otherwise the merge lands its
-    // content and PR and then fails the delete, surfacing a false
-    // "merge failed" toast (deep-debug 2026-12-18).
-    const targetIsActive = target.name === activeBranch;
-    if (targetIsActive) {
-      setActiveBranch(main.name);
-      setActiveBranchId(main.id);
-    }
-    await idb.deleteLocalBrainBranch(branchId, brainId, targetIsActive ? main.name : activeBranch, ownerId);
-    setBranches((previous) => previous.filter((item) => item.id !== branchId));
-    return plan;
+    return result;
   }, [brainId, ownerId, branches, activeBranch]);
 
   return {

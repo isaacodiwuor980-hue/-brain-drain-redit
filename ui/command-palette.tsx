@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
+import { useAppNavigation } from "@/components/layout/navigation-context";
 import {
   Search,
   BrainCircuit,
@@ -73,7 +74,8 @@ export function CommandPalette({
   onOpenBrain?: (brainId: string) => void;
 }) {
   const [, setLocation] = useLocation();
-  const { brains } = useDatabase();
+  const navigate = useAppNavigation();
+  const { localBrains: brains } = useDatabase();
   const { communities } = useCommunities();
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -88,7 +90,7 @@ export function CommandPalette({
       hint: b.category || (b.repo_status === "public_repo" ? "Published" : "Private"),
       onSelect: () => {
         if (onOpenBrain) onOpenBrain(b.id);
-        else setLocation("/library");
+        else navigate(`/library?brainId=${encodeURIComponent(b.id)}`);
       },
     }));
     const circleItems: Item[] = communities.map((circle) => ({
@@ -105,7 +107,7 @@ export function CommandPalette({
       href: r.href,
     }));
     return [...brainItems, ...circleItems, ...routeItems];
-  }, [brains, communities, onOpenBrain, setLocation]);
+  }, [brains, communities, navigate, onOpenBrain]);
 
   const filtered = useMemo(() => {
     const q = query.trim();

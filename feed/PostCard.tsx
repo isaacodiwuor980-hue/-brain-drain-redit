@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { format, formatDistanceToNow } from "date-fns";
 import {
   ArrowBigDown,
@@ -44,13 +44,11 @@ import {
 import { Input } from "@/components/ui/input";
 import { CommentThreadModal } from "./CommentThreadModal";
 import { useToast } from "@/hooks/use-toast";
-import { loadBrainData } from "@/lib/load-brain-data";
-import { getBrain } from "@/lib/api/brains";
-import { env } from "@/lib/env";
-import { useAuth } from "@/components/auth/AuthContext";
 import { trackEvent } from "@/lib/analytics";
 import { useLocation } from "wouter";
 import { useProfile } from "@/hooks/use-profile";
+import { useAuth } from "@/components/auth/AuthContext";
+import { loadLocalBrainData } from "@/lib/local-brain-access";
 import { useBoards } from "@/hooks/use-boards";
 import { useSavedPosts } from "@/hooks/use-saved-posts";
 import { triggerHaptic, confettiSuppressed } from "@/lib/device";
@@ -95,7 +93,7 @@ export function PostCard({
 }: PostCardProps) {
   const [isCommentsOpen, setIsCommentsOpen] = useState(false);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
-  const [activeBrain, setActiveBrain] = useState<{ brain: Brain; nodes: import("@/lib/types").Node[] } | null>(null);
+  const [activeBrain, setActiveBrain] = useState<Brain | null>(null);
   const [isBrainOpen, setIsBrainOpen] = useState(false);
 
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
@@ -149,13 +147,23 @@ export function PostCard({
     triggerHaptic(suppressed ? "medium" : "light");
   }, [toast]);
   const [, setLocation] = useLocation();
-  const { user } = useAuth();
   const { profile } = useProfile();
+  const { user } = useAuth();
+  const activeUserId = user?.uid ?? user?.id ?? null;
+  const activeUserIdRef = useRef(activeUserId);
+  useEffect(() => {
+    activeUserIdRef.current = activeUserId;
+  }, [activeUserId]);
+  const profileMatchesActiveUser = Boolean(activeUserId && profile?.id === activeUserId);
+  const localOwnerId = profileMatchesActiveUser ? activeUserId : null;
   // Never synthesize an identity for a share/repost mutation. Wait for the
   // authenticated profile ID and let the handler fail closed while loading.
-  const currentUserId = profile?.id ?? null;
-  const { boards, createBoard, addPin } = useBoards(profile?.id ?? undefined);
-  const { isSaved, toggleSaved } = useSavedPosts(profile?.id, profile?.bookmarkedPostIds);
+  const currentUserId = profileMatchesActiveUser ? profile?.id ?? null : null;
+  const { boards, createBoard, addPin } = useBoards(localOwnerId ?? undefined);
+  const { isSaved, toggleSaved } = useSavedPosts(
+    localOwnerId ?? undefined,
+    localOwnerId ? profile?.bookmarkedPostIds : undefined,
+  );
   const { addPost } = useSocial();
   const { communities } = useCommunities();
   const { addConversation, addMessage } = useMessages();
@@ -406,54 +414,45 @@ export function PostCard({
     e.stopPropagation();
     if (!post.brainId) return;
     try {
-      const ownerId = user?.uid ?? user?.id ?? null;
-      const loaded = ownerId
-        ? await loadBrainData(post.brainId, ownerId)
-        : (env.apiEnabled ? await getBrain(post.brainId, undefined, null) : null);
-      if (loaded?.brain) {
-        setActiveBrain({ brain: loaded.brain, nodes: loaded.nodes });
+      const requestedOwnerId = activeUserIdRef.current;
+      const data = await loadLocalBrainData(post.brainId, requestedOwnerId);
+      if (data && activeUserIdRef.current === requestedOwnerId &&
+          data.brain.id === post.brainId && data.brain.localOwnerId === requestedOwnerId) {
+        setActiveBrain(data.brain);
         setIsBrainOpen(true);
       } else {
         toast({
           title: "Brain Not Found",
-          description: "This brain module could not be loaded.",
+          description: "This brain module could not be loaded for the active account.",
           variant: "destructive",
         });
       }
     } catch {
       toast({
-        title: "Error",
-        description: "Could not load the brain module.",
+        title: "Brain unavailable",
+        description: "This brain is not available to the active account on this device.",
         variant: "destructive",
       });
     }
   };
 
   const navigateToProfile = () => {
-    setLocation(`/profile?userId=${encodeURIComponent(post.userId)}`);
+    setLocation(`/profile?userId=${post.userId}`);
   };
 
   const handlePinToBoard = async (boardId?: string) => {
-    try {
-      if (boardId) {
-        await addPin(boardId, post.id);
-        toast({ title: "Pinned", description: `Added to board` });
+    if (boardId) {
+      await addPin(boardId, post.id);
+      toast({ title: "Pinned", description: `Added to board` });
+      setIsSaveModalOpen(false);
+    } else if (newBoardName.trim()) {
+      const id = await createBoard(newBoardName);
+      if (id) {
+        await addPin(id, post.id);
+        toast({ title: "Pinned", description: `Added to new board: ${newBoardName}` });
         setIsSaveModalOpen(false);
-      } else if (newBoardName.trim()) {
-        const id = await createBoard(newBoardName);
-        if (id) {
-          await addPin(id, post.id);
-          toast({ title: "Pinned", description: `Added to new board: ${newBoardName}` });
-          setIsSaveModalOpen(false);
-          setNewBoardName("");
-        }
+        setNewBoardName("");
       }
-    } catch (error) {
-      toast({
-        title: "Couldn't pin post",
-        description: error instanceof Error ? error.message : "Please try again.",
-        variant: "destructive",
-      });
     }
   };
 
@@ -912,12 +911,12 @@ export function PostCard({
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
+
             <CommentThreadModal
               postId={post.id}
               isOpen={isCommentsOpen}
               onClose={() => setIsCommentsOpen(false)}
               postAuthorName={authorName}
-              postAuthorId={post.userId}
             />
           </div>
         </div>
@@ -1208,8 +1207,7 @@ export function PostCard({
       {isBrainOpen && (
         <Suspense fallback={null}>
           <BrainChatRuntime
-            brain={activeBrain?.brain ?? null}
-            initialNodes={activeBrain?.nodes}
+            brain={activeBrain}
             isOpen={isBrainOpen}
             onClose={() => {
               setIsBrainOpen(false);

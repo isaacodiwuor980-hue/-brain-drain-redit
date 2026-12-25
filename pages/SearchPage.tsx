@@ -18,6 +18,12 @@ import { deleteBrainData } from "@/lib/delete-brain";
 import { useAuth } from "@/components/auth/AuthContext";
 import { useCommunities } from "@/hooks/use-communities";
 import { loadLocalSearchRecords, type LocalSearchRecords } from "@/lib/local-search";
+import {
+  LEGACY_RECENT_SEARCHES_KEY,
+  clearRecentSearches,
+  loadRecentSearches,
+  saveRecentSearches,
+} from "@/lib/recent-searches";
 
 const EMPTY_LOCAL_RECORDS: LocalSearchRecords = { brains: [], posts: [] };
 const EMPTY_LOCAL_BRAINS: Brain[] = [];
@@ -39,22 +45,28 @@ export function SearchPage() {
         : null;
     } catch { return null; }
   }, [search]);
+  const { user } = useAuth();
+  const ownerId = user?.uid ?? user?.id ?? null;
+
   // Draft values are scoped to the current URL. Navigation to a new query
   // becomes authoritative without a synchronous state update in an effect.
   const [queryDraft, setQueryDraft] = useState<{ search: string; value: string } | null>(null);
   const query = queryDraft?.search === search ? queryDraft.value : routeQuery;
   const setQuery = (value: string) => setQueryDraft({ search, value });
-  const [recentSearches, setRecentSearches] = useState<string[]>(() => {
-    const saved = safeStorage.getItem("brain-builder-recent-searches");
-    if (saved) {
-      try {
-        return JSON.parse(saved) as string[];
-      } catch {
-        return [];
-      }
-    }
-    return [];
-  });
+  const [recentState, setRecentState] = useState<{ ownerId: string | null; values: string[] }>(() => ({
+    ownerId,
+    values: loadRecentSearches(ownerId),
+  }));
+  const recentSearches = recentState.ownerId === ownerId ? recentState.values : [];
+  const setRecentSearches = (values: string[]) => {
+    const normalized = saveRecentSearches(ownerId, values);
+    setRecentState({ ownerId, values: normalized });
+  };
+  useEffect(() => {
+    safeStorage.removeItem(LEGACY_RECENT_SEARCHES_KEY);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- account transition loads the new owner's isolated recents
+    setRecentState({ ownerId, values: loadRecentSearches(ownerId) });
+  }, [ownerId]);
   const [activeTab, setActiveTab] = useState(routeTab ?? "all");
   // A navigation that changes `?tab=` becomes authoritative for the tab.
   const [tabDraft, setTabDraft] = useState<{ tab: string | null; value: string } | null>(null);
@@ -66,8 +78,6 @@ export function SearchPage() {
   const inputRef = useRef<HTMLInputElement>(null);
   const [, setLocation] = useLocation();
   const { toast } = useToast();
-  const { user } = useAuth();
-  const ownerId = user?.uid ?? user?.id ?? null;
   const { communities, isLoading: circlesLoading } = useCommunities();
 
   // Search only the active account's explicitly owned on-device records.
@@ -116,6 +126,12 @@ export function SearchPage() {
   const [isEngineOpen, setIsEngineOpen] = useState(false);
   const [drawerBrain, setDrawerBrain] = useState<Brain | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+
+  // Modal selections are component state, so derive them from the current
+  // owner's loaded records. A previous account's selected Brain must not stay
+  // visible (or be shared from the runtime) while the new account loads.
+  const visibleEngineBrain = engineBrain ? brains.find((brain) => brain.id === engineBrain.id) ?? null : null;
+  const visibleDrawerBrain = drawerBrain ? brains.find((brain) => brain.id === drawerBrain.id) ?? null : null;
   
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -216,13 +232,11 @@ export function SearchPage() {
 
   return (
     <div className="max-w-3xl mx-auto p-4 sm:p-6 min-h-screen">
-      <h1 className="sr-only">Search</h1>
       <div className="sticky top-0 z-10 pt-2 pb-4 bg-background/90 backdrop-blur-xl">
         <form onSubmit={handleSearch} className="relative">
-          <SearchIcon className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" aria-hidden />
+          <SearchIcon className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
           <Input 
             ref={inputRef}
-            aria-label="Search brains, Circles, people, and posts"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search brains, Circles, people, and posts..." 
@@ -265,8 +279,8 @@ export function SearchPage() {
                 size="sm" 
                 className="text-xs text-muted-foreground hover:text-foreground h-7"
                 onClick={() => {
-                  setRecentSearches([]);
-                  safeStorage.removeItem("brain-builder-recent-searches");
+                  clearRecentSearches(ownerId);
+                  setRecentState({ ownerId, values: [] });
                 }}
               >
                 Clear all
@@ -479,7 +493,7 @@ export function SearchPage() {
                       <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
                         <Users className="w-3.5 h-3.5 text-primary" /> People ({matchingPeople.length})
                       </h3>
-                      <Button variant="link" size="sm" onClick={() => selectTab("people")} className="text-xs text-primary p-0 h-auto">
+                      <Button variant="link" size="sm" onClick={() => setActiveTab("people")} className="text-xs text-primary p-0 h-auto">
                         View all
                       </Button>
                     </div>
@@ -688,18 +702,18 @@ export function SearchPage() {
       )}
 
       {/* Runtime Engine Modal for running matching brains directly from search */}
-      {engineBrain && (
+      {visibleEngineBrain && (
         <RuntimeEngine 
-          brain={engineBrain}
+          brain={visibleEngineBrain}
           isOpen={isEngineOpen}
           onClose={() => setIsEngineOpen(false)}
         />
       )}
 
       {/* Brain Drawer for inspecting nodes/structure */}
-      {drawerBrain && (
+      {visibleDrawerBrain && (
         <BrainDrawer 
-          brain={drawerBrain}
+          brain={visibleDrawerBrain}
           isOpen={isDrawerOpen}
           onClose={() => setIsDrawerOpen(false)}
           onLaunch={(b) => {

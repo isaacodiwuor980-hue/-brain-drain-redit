@@ -21,6 +21,8 @@ export const CONTENT_RELEASE_GATES = Object.freeze({
   circleNotifications: false,
   liveRooms: false,
   phoneVerification: false,
+  xpLedger: false,
+  profileFieldVisibility: false,
   following: false,
   legacyTopicDiscovery: false,
   weightedVotes: false,

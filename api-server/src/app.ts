@@ -339,6 +339,10 @@ app.use([
   "/api/communities",
   "/api/v1/habits",
   "/api/onboarding",
+  "/api/xp",
+  "/api/phone",
+  "/api/profiles",
+  "/api/notifications/circle",
 ], authLimiter);
 
 // CSP violation telemetry (M-2/E7) must keep working exactly when the app is

@@ -19,7 +19,7 @@ import {
   Bookmark,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { ConnectionLoader } from "@/components/ui/connection-loader";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useOnlineStatus } from "@/hooks/use-online-status";
@@ -29,6 +29,7 @@ import { triggerHaptic } from "@/lib/device";
 import { CreateMenu } from "@/components/CreateMenu";
 import { isNavActive } from "@/lib/navigation";
 import { DiscoverRail } from "./DiscoverRail";
+import { AppNavigationContext } from "./navigation-context";
 import { Loader2 } from "lucide-react";
 
 // The mobile bottom-sheet uses framer-motion; lazy-load it so the ~130kB
@@ -147,8 +148,10 @@ export function AppShell({ children }: AppShellProps) {
   };
 
   /** Programmatic navigation for button-driven targets (no anchor to swallow). */
-  const navigate = (href: string) => {
-    if (requestNavigation(href)) setLocation(href);
+  const navigate = (href: string): boolean => {
+    if (!requestNavigation(href)) return false;
+    setLocation(href);
+    return true;
   };
 
   /**
@@ -219,6 +222,7 @@ export function AppShell({ children }: AppShellProps) {
   ];
 
   return (
+    <AppNavigationContext.Provider value={navigate}>
     <div className="min-h-screen bg-background text-foreground relative">
       <a
         href="#main-content"
@@ -293,52 +297,37 @@ export function AppShell({ children }: AppShellProps) {
               Collapsed sidebar shows the compact icon; expanded shows the
               full-width labelled button. */}
           <div className={cn("px-3 pt-1", isSidebarCollapsed && "flex justify-center")}>
-            <CreateMenu variant={isSidebarCollapsed ? "compact" : "sidebar"} />
+            <CreateMenu variant={isSidebarCollapsed ? "compact" : "sidebar"} onNavigate={navigate} />
           </div>
 
           {/* Primary & Secondary Nav - Compact, Short & Intact */}
           <nav className="flex-1 px-2.5 py-1.5 space-y-1 overflow-y-auto overflow-x-hidden scrollbar-none" aria-label="Primary">
             {[...primaryNav, ...secondaryNav].map((item) => {
               const isActive = isNavActive(item.href, location);
-              const linkClassName = cn(
-                buttonVariants({ variant: "ghost" }),
-                "w-full transition-all duration-150 rounded-full h-10 text-sm font-medium",
-                isSidebarCollapsed ? "justify-center px-0 w-10 h-10 mx-auto" : "justify-start gap-3.5 px-3.5",
-                isActive ? "bg-foreground/10 text-foreground font-bold" : "text-muted-foreground hover:text-foreground hover:bg-muted/60",
-              );
-              const linkInner = (
-                <>
+              const linkContent = (
+                <Button
+                  variant="ghost"
+                  aria-current={isActive ? "page" : undefined}
+                  className={cn(
+                    "w-full transition-all duration-150 rounded-full h-10 text-sm font-medium",
+                    isSidebarCollapsed ? "justify-center px-0 w-10 h-10 mx-auto" : "justify-start gap-3.5 px-3.5",
+                    isActive ? "bg-foreground/10 text-foreground font-bold" : "text-muted-foreground hover:text-foreground hover:bg-muted/60",
+                  )}
+                >
                   <item.icon className={cn("shrink-0", isSidebarCollapsed ? "w-5 h-5" : "w-4.5 h-4.5", isActive ? "stroke-[2.5]" : "stroke-[2]")} />
                   {!isSidebarCollapsed && <span className="truncate text-sm">{item.label}</span>}
-                </>
+                </Button>
               );
 
               return isSidebarCollapsed ? (
                 <Tooltip key={item.href}>
                   <TooltipTrigger asChild>
-                    <Link
-                      href={item.href}
-                      aria-current={isActive ? "page" : undefined}
-                      onClick={(e) => handleLinkClick(item.href, e)}
-                      onMouseEnter={() => prefetchRoute(item.href)}
-                      className={linkClassName}
-                    >
-                      {linkInner}
-                    </Link>
+                    <Link href={item.href} onClick={(e) => handleLinkClick(item.href, e)} onMouseEnter={() => prefetchRoute(item.href)} className="block w-full">{linkContent}</Link>
                   </TooltipTrigger>
                   <TooltipContent side="right" className="font-medium">{item.label}</TooltipContent>
                 </Tooltip>
               ) : (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  aria-current={isActive ? "page" : undefined}
-                  onClick={(e) => handleLinkClick(item.href, e)}
-                  onMouseEnter={() => prefetchRoute(item.href)}
-                  className={linkClassName}
-                >
-                  {linkInner}
-                </Link>
+                <Link key={item.href} href={item.href} onClick={(e) => handleLinkClick(item.href, e)} onMouseEnter={() => prefetchRoute(item.href)} className="block w-full">{linkContent}</Link>
               );
             })}
           </nav>
@@ -347,44 +336,29 @@ export function AppShell({ children }: AppShellProps) {
           <nav className="px-2.5 pb-3 pt-1.5 space-y-1 border-t border-border/40" aria-label="Account">
             {accountNav.map((item) => {
               const isActive = isNavActive(item.href, location);
-              const linkClassName = cn(
-                buttonVariants({ variant: "ghost" }),
-                "w-full transition-all duration-150 rounded-full h-9 text-xs font-medium",
-                isSidebarCollapsed ? "justify-center px-0 w-10 h-9 mx-auto" : "justify-start gap-3.5 px-3.5",
-                isActive ? "bg-foreground/10 text-foreground font-bold" : "text-muted-foreground hover:text-foreground hover:bg-muted/60",
-              );
-              const linkInner = (
-                <>
+              const linkContent = (
+                <Button
+                  variant="ghost"
+                  aria-current={isActive ? "page" : undefined}
+                  className={cn(
+                    "w-full transition-all duration-150 rounded-full h-9 text-xs font-medium",
+                    isSidebarCollapsed ? "justify-center px-0 w-10 h-9 mx-auto" : "justify-start gap-3.5 px-3.5",
+                    isActive ? "bg-foreground/10 text-foreground font-bold" : "text-muted-foreground hover:text-foreground hover:bg-muted/60",
+                  )}
+                >
                   <item.icon className={cn("shrink-0 w-4 h-4", isActive && "stroke-[2.5]")} />
                   {!isSidebarCollapsed && <span className="truncate text-xs">{item.label}</span>}
-                </>
+                </Button>
               );
               return isSidebarCollapsed ? (
                 <Tooltip key={item.href}>
                   <TooltipTrigger asChild>
-                    <Link
-                      href={item.href}
-                      aria-current={isActive ? "page" : undefined}
-                      onClick={(e) => handleLinkClick(item.href, e)}
-                      onMouseEnter={() => prefetchRoute(item.href)}
-                      className={linkClassName}
-                    >
-                      {linkInner}
-                    </Link>
+                    <Link href={item.href} onClick={(e) => handleLinkClick(item.href, e)} onMouseEnter={() => prefetchRoute(item.href)} className="block w-full">{linkContent}</Link>
                   </TooltipTrigger>
                   <TooltipContent side="right" className="font-medium">{item.label}</TooltipContent>
                 </Tooltip>
               ) : (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  aria-current={isActive ? "page" : undefined}
-                  onClick={(e) => handleLinkClick(item.href, e)}
-                  onMouseEnter={() => prefetchRoute(item.href)}
-                  className={linkClassName}
-                >
-                  {linkInner}
-                </Link>
+                <Link key={item.href} href={item.href} onClick={(e) => handleLinkClick(item.href, e)} onMouseEnter={() => prefetchRoute(item.href)} className="block w-full">{linkContent}</Link>
               );
             })}
 
@@ -424,20 +398,18 @@ export function AppShell({ children }: AppShellProps) {
             <span className="text-base tracking-tight">MindSpool</span>
           </Link>
           <div className="flex items-center gap-1">
-            <CreateMenu variant="compact" placement="bottom" />
+            <CreateMenu variant="compact" placement="bottom" onNavigate={navigate} />
           </div>
         </div>
 
         {/* Easy back navigation for nested mission routes. Legacy topic routes now redirect to Circles. */}
         {location.startsWith("/missions/") && location !== "/missions" && (
           <header className="sticky top-0 z-20 w-full bg-background/80 backdrop-blur-md border-b border-border/40 py-2 px-4 flex items-center h-14">
-            <Link
-              href="/missions"
-              onClick={(e) => handleLinkClick("/missions", e)}
-              className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "gap-2 -ml-2 text-muted-foreground hover:text-foreground")}
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span>Back to Missions</span>
+            <Link href="/missions" onClick={(e) => handleLinkClick("/missions", e)}>
+              <Button variant="ghost" size="sm" className="gap-2 -ml-2 text-muted-foreground hover:text-foreground">
+                <ArrowLeft className="w-4 h-4" />
+                <span>Back to Missions</span>
+              </Button>
             </Link>
           </header>
         )}
@@ -497,7 +469,7 @@ export function AppShell({ children }: AppShellProps) {
           </div>
         </button>
         <div className="flex shrink-0 items-center justify-center pl-1">
-          <CreateMenu variant="compact" />
+          <CreateMenu variant="compact" onNavigate={navigate} />
         </div>
       </nav>
 
@@ -537,5 +509,6 @@ export function AppShell({ children }: AppShellProps) {
       )}
       </div>
     </div>
+    </AppNavigationContext.Provider>
   );
 }

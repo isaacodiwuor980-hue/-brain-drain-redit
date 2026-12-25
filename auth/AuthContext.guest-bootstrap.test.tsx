@@ -38,9 +38,8 @@ vi.mock("@/lib/supabase-auth", () => ({
 }));
 vi.mock("@/lib/db", () => ({
   idb: {
-    get: f.getLocalProfile,
-    put: f.putLocalProfile,
-    putStrict: vi.fn(),
+    getStrict: f.getLocalProfile,
+    putStrict: f.putLocalProfile,
   },
 }));
 vi.mock("@/lib/api-client", () => ({ api: { get: vi.fn().mockResolvedValue({ profile: null }), request: vi.fn() } }));
@@ -170,6 +169,9 @@ describe("guest bootstrap and Supabase identity isolation", () => {
     try {
       await vi.waitFor(() =>
         expect(element.querySelector('[data-testid="active-user"]')?.textContent).toBe("guest-returning"),
+      );
+      await vi.waitFor(() =>
+        expect(f.getLocalProfile).toHaveBeenCalledWith("profile", "guest-returning"),
       );
 
       await act(async () => {

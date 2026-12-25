@@ -27,7 +27,8 @@ describe("Brain Connections account isolation", () => {
     expect(connections).toContain('idb.getStrict<Brain>("brains", brain.id)');
     expect(connections).toContain('idb.getStrict<Brain>("brains", linkTarget)');
     expect(connections).toContain("canLinkLocalBrains(current, target, ownerId)");
-    expect(connections).toContain('idb.putStrict("brains"');
+    expect(connections).toContain("idb.updateOwnedBrain<Brain>(brain.id, ownerId");
+    expect(connections).not.toContain('idb.putStrict("brains"');
     expect(connections).not.toContain('idb.put("brains"');
   });
 });
