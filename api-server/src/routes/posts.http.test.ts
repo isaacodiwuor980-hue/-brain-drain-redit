@@ -79,7 +79,7 @@ beforeEach(() => {
   state.update.mockResolvedValue(undefined);
   state.getOne.mockImplementation(async (table: string) => {
     if (table === "server_feature_flags") return { enabled: state.dbFlag };
-    if (table === "profiles") return { comm_vector: null };
+    if (table === "profiles") return { comm_vector: null, mutual_match_opt_in: true };
     return null;
   });
 });
