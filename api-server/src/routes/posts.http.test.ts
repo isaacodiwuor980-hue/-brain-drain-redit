@@ -221,12 +221,10 @@ describe("shared post creation", () => {
       body: JSON.stringify(longPost),
     });
     expect(response.status).toBe(201);
-    await vi.waitFor(() => expect(state.update).toHaveBeenCalled());
-    const [, match, changes] = state.update.mock.calls[0];
-    expect(match).toEqual({ id: state.mappedId });
-    const vector = (changes as { comm_vector: number[] }).comm_vector;
-    expect(vector).toHaveLength(4);
-    expect(vector.every((v) => v >= 0 && v <= 1)).toBe(true);
+    await vi.waitFor(() => expect(state.rpc.mock.calls.some(([name]: unknown[]) => name === "record_mutual_match_comm_vector_v1")).toBe(true));
+    const stylometry = state.rpc.mock.calls.find(([name]: unknown[]) => name === "record_mutual_match_comm_vector_v1")!;
+    expect(stylometry[1]).toMatchObject({ p_uid: state.mappedId, p_alpha: 0.2 });
+    expect(stylometry[1].p_sample).toHaveLength(4);
   });
 
   it("skips stylometry on idempotent replays and while gated off", async () => {
@@ -243,7 +241,7 @@ describe("shared post creation", () => {
     });
     expect(response.status).toBe(201);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(state.update).not.toHaveBeenCalled();
+    expect(state.rpc.mock.calls.some(([name]: unknown[]) => name === "record_mutual_match_comm_vector_v1")).toBe(false);
 
     // Released: a replay of the same post must not double-blend the EMA.
     state.mutualMatch = true;
