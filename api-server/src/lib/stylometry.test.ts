@@ -10,7 +10,7 @@ const state = vi.hoisted(() => ({
   sourceGate: true,
   envGate: true,
   getOne: vi.fn(),
-  update: vi.fn(),
+  rpc: vi.fn(),
 }));
 
 vi.mock("./content-release-gates", () => ({
@@ -22,7 +22,7 @@ vi.mock("./config", () => ({
   config: { features: { get mutualMatchEnabled() { return state.envGate; } } },
 }));
 vi.mock("./supabase", () => ({
-  supabase: { getOne: state.getOne, update: state.update },
+  supabase: { getOne: state.getOne, rpc: state.rpc },
 }));
 vi.mock("./logger", () => ({
   logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() },
@@ -45,7 +45,7 @@ beforeEach(() => {
     if (table === "profiles") return { comm_vector: null, mutual_match_opt_in: true };
     return null;
   });
-  state.update.mockResolvedValue(undefined);
+  state.rpc.mockResolvedValue(true);
 });
 
 describe("normalizeCommVector", () => {
@@ -77,13 +77,13 @@ describe("recordStylometry", () => {
     state.envGate = false;
     await recordStylometry(user, longText);
     expect(state.getOne).not.toHaveBeenCalled();
-    expect(state.update).not.toHaveBeenCalled();
+    expect(state.rpc).not.toHaveBeenCalled();
   });
 
   it("skips texts shorter than the minimum signal", async () => {
     await recordStylometry(user, "too short");
     expect(state.getOne).not.toHaveBeenCalled();
-    expect(state.update).not.toHaveBeenCalled();
+    expect(state.rpc).not.toHaveBeenCalled();
   });
 
   it("adopts the sample outright when no vector is stored yet", async () => {
@@ -93,29 +93,29 @@ describe("recordStylometry", () => {
       "profiles",
       expect.objectContaining({ filters: { id: `eq.${user}` } }),
     );
-    expect(state.update).toHaveBeenCalledTimes(1);
-    const [, , changes] = state.update.mock.calls[0];
-    const vector = (changes as { comm_vector: number[] }).comm_vector;
-    expect(vector).toHaveLength(4);
-    expect(vector.every((v) => v >= 0 && v <= 1)).toBe(true);
+    expect(state.rpc).toHaveBeenCalledWith("record_mutual_match_comm_vector_v1", expect.objectContaining({
+      p_uid: user,
+      p_alpha: 0.2,
+      p_sample: expect.arrayContaining([expect.any(Number)]),
+    }));
+    const sample = state.rpc.mock.calls[0][1].p_sample as number[];
+    expect(sample).toHaveLength(4);
+    expect(sample.every((v) => v >= 0 && v <= 1)).toBe(true);
   });
 
   it("blends with alpha 0.2 toward the incoming sample", async () => {
     state.getOne.mockImplementation(async (table: string) => table === "server_feature_flags" ? { enabled: true } : { comm_vector: [1, 1, 1, 1], mutual_match_opt_in: true });
     await recordStylometry(user, longText);
-    const [, , changes] = state.update.mock.calls[0];
-    const vector = (changes as { comm_vector: number[] }).comm_vector;
-    // Every bucket moves 20 % toward the sample: 0.8·1 + 0.2·sample ∈ [0.8, 1].
-    for (const value of vector) {
-      expect(value).toBeGreaterThanOrEqual(0.8);
-      expect(value).toBeLessThanOrEqual(1);
-    }
+    expect(state.rpc).toHaveBeenCalledWith("record_mutual_match_comm_vector_v1", expect.objectContaining({
+      p_uid: user,
+      p_alpha: 0.2,
+    }));
   });
 
   it("treats a malformed stored vector as absent (adopt the sample)", async () => {
     state.getOne.mockImplementation(async (table: string) => table === "server_feature_flags" ? { enabled: true } : { comm_vector: ["bad", 2, null, Number.NaN], mutual_match_opt_in: true });
     await recordStylometry(user, longText);
-    expect(state.update).toHaveBeenCalledTimes(1);
+    expect(state.rpc).toHaveBeenCalledTimes(1);
   });
 
   it("no-ops when the profile row is missing", async () => {
@@ -127,7 +127,7 @@ describe("recordStylometry", () => {
   it("swallows storage failures so the caller's write never breaks", async () => {
     state.getOne.mockRejectedValue(new Error("db down"));
     await expect(recordStylometry(user, longText)).resolves.toBeUndefined();
-    state.update.mockRejectedValue(new Error("db down"));
+    state.rpc.mockRejectedValue(new Error("db down"));
     await expect(recordStylometry(user, longText)).resolves.toBeUndefined();
   });
 });
