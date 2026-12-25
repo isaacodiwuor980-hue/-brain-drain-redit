@@ -126,12 +126,12 @@ describe("Circle page", () => {
     expect(text).toContain("You are a contributor");
   });
 
-  it("shows the four reference tabs and starts on Discussion", () => {
+  it("shows the five reference tabs and starts on Discussion", () => {
     render();
     const tabs = Array.from(document.querySelectorAll('[role="tab"]')).map((tab) =>
       tab.textContent?.replace("not available", "").trim(),
     );
-    expect(tabs).toEqual(["Discussion", "People", "About", "Files"]);
+    expect(tabs).toEqual(["Discussion", "Events", "People", "About", "Files"]);
     expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain(
       "Discussion",
     );
@@ -178,7 +178,7 @@ describe("Circle page", () => {
     );
     // Only the selected tab is in the tab order.
     expect(document.getElementById("circle-tab-discussion")?.getAttribute("tabindex")).toBe("0");
-    expect(document.getElementById("circle-tab-people")?.getAttribute("tabindex")).toBe("-1");
+    expect(document.getElementById("circle-tab-events")?.getAttribute("tabindex")).toBe("-1");
   });
 
   it("moves between tabs with the arrow keys", () => {
