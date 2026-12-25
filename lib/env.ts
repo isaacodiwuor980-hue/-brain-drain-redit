@@ -68,6 +68,8 @@ export const env = {
     sharedStories: readBoolean("VITE_ENABLE_SHARED_STORIES", false),
     sharedMessaging: readBoolean("VITE_ENABLE_SHARED_MESSAGING", false),
     sharedCommunities: readBoolean("VITE_ENABLE_SHARED_COMMUNITIES", false),
+    sharedCircleInvitations: readBoolean("VITE_ENABLE_SHARED_CIRCLE_INVITATIONS", false),
+    sharedCircleEvents: readBoolean("VITE_ENABLE_SHARED_CIRCLE_EVENTS", false),
     sharedHabits: readBoolean("VITE_ENABLE_SHARED_HABITS", false),
     experimentalTsrgFeed: readBoolean("VITE_EXPERIMENTAL_TSRG_FEED", false),
     tsrgLive: readBoolean("VITE_ENABLE_TSRG_LIVE", false),
