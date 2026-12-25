@@ -48,8 +48,8 @@ function parseFrameAncestors(raw) {
   return [...new Set(parsed)].join(" ");
 }
 
-const PRIVATE_ASSET_NAME = /^(?:\\.env(?:\\..*)?|\\.dev\\.vars.*|\\.npmrc|\\.wrangler|\\.git|wrangler\\..*)$/i;
-const PRIVATE_ASSET_EXTENSION = /\\.(?:pem|key|p12|pfx|crt|cer|p7b|p7c|p8|jks|keystore)$/i;
+const PRIVATE_ASSET_NAME = /^(?:\.env(?:\..*)?|\.dev\.vars.*|\.npmrc|\.wrangler|\.git|wrangler\..*)$/i;
+const PRIVATE_ASSET_EXTENSION = /\.(?:pem|key|p12|pfx|crt|cer|p7b|p7c|p8|jks|keystore)$/i;
 
 async function assertSafeAssetTree(directory, relative = "") {
   const entries = await readdir(directory, { withFileTypes: true });
@@ -107,6 +107,7 @@ export async function prepareCloudflareAssets({
       "*.ts",
       "*.tsx",
       ".env*",
+      ".env.*",
       ".dev.vars*",
       ".npmrc",
       ".wrangler",
