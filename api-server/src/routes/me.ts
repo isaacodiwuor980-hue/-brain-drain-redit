@@ -169,7 +169,6 @@ async function mutualMatchFeatureAvailable(): Promise<boolean> {
 }
 
 async function mutualMatchConsentFor(userId: string): Promise<boolean> {
-  if (!(await mutualMatchFeatureAvailable())) return false;
   try {
     const row = await supabase.getOne<{ mutual_match_opt_in: boolean }>("profiles", {
       select: "mutual_match_opt_in",
@@ -272,7 +271,7 @@ router.patch("/me/profile", (_req, res, next) => {
   }
 
   const input = parsed.data;
-  if (input.mutualMatchOptIn !== undefined && !(await mutualMatchFeatureAvailable())) {
+  if (input.mutualMatchOptIn === true && !(await mutualMatchFeatureAvailable())) {
     res.status(404).json({ error: "Mutual matching is not released", code: "FEATURE_DISABLED" });
     return;
   }
