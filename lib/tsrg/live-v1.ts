@@ -56,7 +56,9 @@ function validOptionalTimestamp(value: number | null | undefined): boolean {
  * Deterministic windowed TSRG v1 baseline. It ranks one bounded, server-fetched
  * candidate page; it is not a truth classifier and it does not claim Sybil or
  * brigade detection. Only explicit tier choices contribute vote evidence.
- * Duplicate/dual-direction voter rows are excluded before aggregation.
+ * Duplicate/dual-direction voter rows are excluded before aggregation. They
+ * carry no extra penalty: that penalty depended on how many others had voted,
+ * so a weightless Mouth vote could move a post's score.
  */
 export function rankLiveTsrgWindow(
   candidates: readonly LiveTsrgCandidate[],
@@ -150,10 +152,6 @@ export function rankLiveTsrgWindow(
     // signal exists. Normalizing against this page's maximum made the same
     // post's score change when a cursor page contained different candidates.
     const engagement = 0.5;
-    const ambiguityRatio = ambiguousVoteCount /
-      Math.max(1, ambiguousVoteCount + distinctVoterRows.length);
-    const ambiguityFactor = 1 - Math.min(0.5, ambiguityRatio * 0.5);
-
     const brigadeDamping = candidate.brigadeUntil && candidate.brigadeUntil > now
       ? candidate.brigadeDamping ?? 1
       : 1;
@@ -168,7 +166,7 @@ export function rankLiveTsrgWindow(
       0.05 * engagement;
     const rankingScore = Math.max(
       0,
-      Math.min(1, baseScore * ambiguityFactor * brigadeDamping * ringDamping),
+      Math.min(1, baseScore * brigadeDamping * ringDamping),
     );
 
     return {

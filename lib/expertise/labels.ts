@@ -102,6 +102,116 @@ export function trustRank(
   return trust;
 }
 
+/** Keep-thresholds sit below entry ones so a label does not flip with each passing week. */
+const KEEP = { contributorScore: 2.4, expertScore: 8, maxFailureRate: 0.15, maxBrier: 0.22 } as const;
+
+const sourceKey = (e: EvidenceEvent) => (e.sourceId ? `${e.userId}\n${e.type}\n${e.sourceId}` : null);
+
+/** Re-checks of one source count once; the latest result wins. Input is oldest first. */
+function latestPerSource(events: readonly EvidenceEvent[]): EvidenceEvent[] {
+  const latest = new Map<string | number, EvidenceEvent>();
+  events.forEach((e, i) => latest.set(sourceKey(e) ?? i, e));
+  return [...latest.values()];
+}
+
+/** Running totals for one person, so replaying years of history stays linear. */
+class Tally {
+  private score = 0;
+  private at = 0;
+  positives = 0;
+  private failures = 0;
+  private objective = 0;
+  private predictions = 0;
+  private brierSum = 0;
+  private readonly times = new Map<number, number>();
+  private readonly months = new Map<string, number>();
+  private readonly verifiers = new Map<string, number>();
+  private readonly current = new Map<string, EvidenceEvent>();
+
+  advance(t: number): void {
+    this.score *= 2 ** (-(t - this.at) / EXPERTISE_LIMITS.halfLifeMs);
+    this.at = t;
+  }
+
+  /** `e.at` must equal the current time; a re-check first withdraws the old result. */
+  add(e: EvidenceEvent): void {
+    const key = sourceKey(e);
+    if (key) {
+      const old = this.current.get(key);
+      if (old) this.apply(old, -1);
+      this.current.set(key, e);
+    }
+    this.apply(e, 1);
+  }
+
+  private apply(e: EvidenceEvent, sign: 1 | -1): void {
+    const bump = <K,>(map: Map<K, number>, key: K) => {
+      const next = (map.get(key) ?? 0) + sign;
+      if (next > 0) map.set(key, next);
+      else map.delete(key);
+    };
+    if (e.method !== "human_adjudication") this.objective += sign;
+    if (e.type === "prediction_resolved" && e.probability != null && e.outcome != null) {
+      this.predictions += sign;
+      this.brierSum += sign * (e.probability - e.outcome) ** 2;
+    }
+    const good = polarity(e);
+    if (good === null) return;
+    const decay = 2 ** (-(this.at - e.at) / EXPERTISE_LIMITS.halfLifeMs);
+    this.score += sign * (good ? decay : -2 * decay);
+    if (!good) {
+      this.failures += sign;
+      return;
+    }
+    this.positives += sign;
+    bump(this.times, e.at);
+    bump(this.months, new Date(e.at).toISOString().slice(0, 7));
+    bump(this.verifiers, e.verifiedBy ?? e.method);
+  }
+
+  /** How the record measures up at the current time. */
+  assess(domain: string, userId: string, seeds: ReadonlySet<string>) {
+    const L = EXPERTISE_LIMITS;
+    const { score, positives, failures, months, verifiers } = this;
+    const failureRate = positives + failures ? failures / (positives + failures) : 0;
+    const brier = this.predictions < L.minPredictions ? 0 : this.brierSum / this.predictions;
+    // One non-expert account vouching alone is not enough, however trusted.
+    const corroborated = verifiers.size >= 2 || [...verifiers.keys()].some((v) => seeds.has(v)) || this.objective > 0;
+    // Times arrive oldest first, so the map's first key is the oldest still held.
+    let span = 0;
+    if (this.times.size) {
+      const oldest = this.times.keys().next().value as number;
+      let newest = oldest;
+      for (const t of this.times.keys()) if (t > newest) newest = t;
+      span = newest - oldest;
+    }
+    const credentialOk = !CREDENTIAL_DOMAINS.has(domain) || seeds.has(userId);
+    const sustained = months.size >= L.expertMonths && span >= L.expertSpanMs &&
+      verifiers.size >= L.expertVerifiers && credentialOk;
+    const missing = [
+      score < L.expertScore && "more verified work",
+      months.size < L.expertMonths && `work in at least ${L.expertMonths} different months`,
+      span < L.expertSpanMs && "a record spanning six months",
+      verifiers.size < L.expertVerifiers && "a second independent verifier",
+      failureRate > L.maxFailureRate && "fewer disproved claims",
+      brier > L.maxBrier && "more accurate predictions",
+      !credentialOk && "a verified credential",
+    ].filter((m): m is string => typeof m === "string");
+    return {
+      missing,
+      enter: {
+        contributor: corroborated && score >= L.contributorScore && failureRate <= 0.3,
+        expert: corroborated && missing.length === 0,
+      },
+      keep: {
+        contributor: corroborated && score >= KEEP.contributorScore && failureRate <= 0.3,
+        expert: corroborated && sustained && score >= KEEP.expertScore &&
+          failureRate <= KEEP.maxFailureRate && brier <= KEEP.maxBrier,
+      },
+    };
+  }
+}
+
 /** `events` must be the whole evidence graph for one domain; `seeds` its verified experts. */
 export function domainLabel(
   userId: string,
@@ -111,71 +221,50 @@ export function domainLabel(
   now: number,
 ): DomainLabel | null {
   const L = EXPERTISE_LIMITS;
-  const latest = new Map<string, EvidenceEvent>();
-  events.forEach((e, i) => {
-    if (canonicalDomain(e.domain) !== domain || e.at > now) return;
-    const key = e.sourceId ? `${e.userId}\n${e.type}\n${e.sourceId}` : String(i);
-    const seen = latest.get(key);
-    if (!seen || e.at >= seen.at) latest.set(key, e);
-  });
-  const scoped = [...latest.values()];
-  const trust = trustRank(scoped, seeds);
+  // A fixed order, so database row order cannot change a sum or a tie.
+  const scoped = events
+    .filter((e) => canonicalDomain(e.domain) === domain && e.at <= now)
+    .sort((a, b) =>
+      a.at - b.at || a.userId.localeCompare(b.userId) || (a.sourceId ?? "").localeCompare(b.sourceId ?? "") ||
+      (a.verifiedBy ?? "").localeCompare(b.verifiedBy ?? ""));
+  const trust = trustRank(latestPerSource(scoped), seeds);
   const threshold = seeds.size ? L.verifierTrust / seeds.size : Infinity;
-  const counted = scoped.filter((e) => {
+  const own = scoped.filter((e) => {
     if (e.userId !== userId || e.verifiedBy === userId) return false;
     if (e.method !== "human_adjudication") return true;
     return e.verifiedBy !== null && (seeds.has(e.verifiedBy) || (trust.get(e.verifiedBy) ?? 0) >= threshold);
   });
 
-  let score = 0;
-  let positives = 0;
-  let failures = 0;
-  const times: number[] = [];
-  const verifiers = new Set<string>();
-  const briers: number[] = [];
-  for (const e of counted) {
-    if (e.type === "prediction_resolved" && e.probability != null && e.outcome != null) {
-      briers.push((e.probability - e.outcome) ** 2);
+  // Replay the person's history: a level is entered at the higher bar and kept
+  // at the lower one. Nothing is stored; the same rows always give the same answer.
+  const held = { contributor: false, expert: false };
+  const tally = new Tally();
+  const step = () => {
+    const result = tally.assess(domain, userId, seeds);
+    for (const level of ["contributor", "expert"] as const) {
+      held[level] = result.enter[level] || (held[level] && result.keep[level]);
     }
-    const good = polarity(e);
-    if (good === null) continue;
-    const decay = 2 ** (-(now - e.at) / L.halfLifeMs);
-    if (good) {
-      positives++;
-      score += decay;
-      times.push(e.at);
-      verifiers.add(e.verifiedBy ?? e.method);
-    } else {
-      failures++;
-      score -= 2 * decay;
-    }
+    return result;
+  };
+  for (let i = 0; i < own.length; ) {
+    const t = own[i].at;
+    tally.advance(t);
+    step(); // decay just before new work
+    while (i < own.length && own[i].at === t) tally.add(own[i++]);
+    step();
   }
-  const failureRate = positives + failures ? failures / (positives + failures) : 0;
-  // One non-expert account vouching alone is not enough, however trusted.
-  const corroborated =
-    verifiers.size >= 2 || [...verifiers].some((v) => seeds.has(v)) || counted.some((e) => e.method !== "human_adjudication");
-  if (score < L.contributorScore || failureRate > 0.3 || !corroborated) return null;
+  tally.advance(now);
+  const current = step();
+  if (!held.contributor && !held.expert) return null;
 
-  const months = new Set(times.map((t) => new Date(t).toISOString().slice(0, 7))).size;
-  const span = Math.max(...times) - Math.min(...times);
-  const brierOk = briers.length < L.minPredictions || briers.reduce((a, b) => a + b, 0) / briers.length <= L.maxBrier;
-  const missing = [
-    score < L.expertScore && "more verified work",
-    months < L.expertMonths && `work in at least ${L.expertMonths} different months`,
-    span < L.expertSpanMs && "a record spanning six months",
-    verifiers.size < L.expertVerifiers && "a second independent verifier",
-    failureRate > L.maxFailureRate && "fewer disproved claims",
-    !brierOk && "more accurate predictions",
-    CREDENTIAL_DOMAINS.has(domain) && !seeds.has(userId) && "a verified credential",
-  ].filter((m): m is string => typeof m === "string");
-  const expert = missing.length === 0;
+  const expert = held.expert;
   const name = domain.replace(/[-_.:]+/g, " ");
   return {
     domain,
     level: expert ? "expert" : "contributor",
     label: expert ? `Expert in ${name}` : `Active contributor in ${name}`,
-    verifiedEvidence: positives,
-    missing,
+    verifiedEvidence: tally.positives,
+    missing: expert && current.missing.length ? ["recent verified work, to keep this label"] : current.missing,
   };
 }
 

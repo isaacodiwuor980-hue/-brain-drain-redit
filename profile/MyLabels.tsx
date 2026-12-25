@@ -79,7 +79,7 @@ export function MyLabels() {
             <Badge variant={item.level === "expert" ? "default" : "secondary"}>{item.label}</Badge>
             <p className="text-xs text-muted-foreground mt-1">
               {item.verifiedEvidence} verified items.
-              {item.missing.length > 0 && ` Still needed for expert: ${item.missing.join(", ")}.`}
+              {item.missing.length > 0 && ` ${item.level === "expert" ? "Needed" : "Still needed for expert"}: ${item.missing.join(", ")}.`}
             </p>
           </div>
         ))}
