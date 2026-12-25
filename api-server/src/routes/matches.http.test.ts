@@ -146,6 +146,8 @@ const candidateRows = [
     comm_vector: null,
     hourly_activity: null,
     trust_score: 0.5,
+    mutual_match_opt_in: true,
+    is_discoverable: true,
   },
 ];
 
