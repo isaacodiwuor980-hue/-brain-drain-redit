@@ -22,6 +22,19 @@ import { logger } from "./logger";
 import { supabase } from "./supabase";
 
 /**
+ * Coerces a stored communication vector (PostgREST may return numeric strings)
+ * into a clean four-float array in [0,1].
+ */
+export function normalizeCommVector(value: unknown): number[] | null {
+  if (!Array.isArray(value) || value.length !== 4) return null;
+  const floats = value.map((entry) => typeof entry === "string" ? Number(entry) : entry);
+  if (!floats.every((entry) => typeof entry === "number" && Number.isFinite(entry) && entry >= 0 && entry <= 1)) {
+    return null;
+  }
+  return floats;
+}
+
+/**
  * Records one stylometry sample for `userId`. No-ops when the feature is
  * gated off or the text is too short to yield a stable signal. Never throws.
  */
