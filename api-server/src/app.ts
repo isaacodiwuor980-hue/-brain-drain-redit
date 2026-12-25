@@ -339,6 +339,7 @@ app.use([
   "/api/communities",
   "/api/v1/habits",
   "/api/onboarding",
+  "/api/matches",
   "/api/xp",
   "/api/phone",
   "/api/profiles",

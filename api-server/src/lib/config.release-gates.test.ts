@@ -33,6 +33,7 @@ describe("runtime release defaults", () => {
       "SUPABASE_SHARED_HABITS_ENABLED",
       "SUPABASE_BRAIN_SNAPSHOT_CAS_ENABLED",
       "SUPABASE_MENTORSHIP_ENABLED",
+      "SUPABASE_MUTUAL_MATCH_ENABLED",
     ]) {
       vi.stubEnv(name, "");
     }
@@ -67,6 +68,7 @@ describe("runtime release defaults", () => {
     expect(config.features.sharedHabitsEnabled).toBe(false);
     expect(config.features.followingEnabled).toBe(false);
     expect(config.features.brainSnapshotCasEnabled).toBe(false);
+    expect(config.features.mutualMatchEnabled).toBe(false);
     expect(config.tsrg.cursorSecret).toBe("");
     expect(config.circleInvitations.tokenSecret).toBe("");
   });

@@ -185,6 +185,9 @@ export const config = {
     mentorshipEnabled: readBoolean("SUPABASE_MENTORSHIP_ENABLED", false),
     brainCollaborationEnabled: readBoolean("SUPABASE_BRAIN_COLLABORATION_ENABLED", false),
     brainSnapshotCasEnabled: readBoolean("SUPABASE_BRAIN_SNAPSHOT_CAS_ENABLED", false),
+    // Mutual matching stays off until the source gate, this environment
+    // flag, and the mutual_match_v1 server flag are all opened.
+    mutualMatchEnabled: readBoolean("SUPABASE_MUTUAL_MATCH_ENABLED", false),
   },
 } as const;
 

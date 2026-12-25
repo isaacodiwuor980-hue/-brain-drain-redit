@@ -6,6 +6,7 @@ import { trackEvent } from "@/lib/analytics";
 import type { Mission } from "@/lib/types";
 import { useToast } from "@/hooks/use-toast";
 import { useVisibleInterval } from "@/hooks/use-visible-interval";
+import { safeStorage } from "@/lib/safe-storage";
 
 export function useMissionReminders() {
   const { toast } = useToast();
@@ -35,12 +36,7 @@ export function useMissionReminders() {
 
     for (const mission of active.slice(0, 2)) {
       const key = "mission_notified_" + ownerId + "_" + mission.id;
-      let lastNotified: string | null;
-      try {
-        lastNotified = localStorage.getItem(key);
-      } catch {
-        lastNotified = null;
-      }
+      const lastNotified = safeStorage.getItem(key);
       const parsed = lastNotified === null ? Number.NaN : Number(lastNotified);
       const alreadyNotified = Number.isFinite(parsed) && now - parsed <= reviewInterval;
       if (alreadyNotified) continue;
@@ -50,11 +46,7 @@ export function useMissionReminders() {
         description: "Your local pathway has an active mission ready for review.",
         duration: 8000,
       });
-      try {
-        localStorage.setItem(key, String(now));
-      } catch {
-        // Best-effort throttle; no data is lost if browser storage is blocked.
-      }
+      safeStorage.setItem(key, String(now));
       void trackEvent("mission_reminder", {
         missionId: mission.id,
         category: mission.category,

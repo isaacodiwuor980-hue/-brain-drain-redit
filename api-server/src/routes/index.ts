@@ -34,6 +34,7 @@ import searchRouter from "./search";
 import skillsRouter from "./skills";
 import habitsRouter from "./habits";
 import discoverRouter from "./discover";
+import matchesRouter from "./matches";
 import onboardingRouter from "./onboarding";
 import personalityRouter from "./personality";
 import expertsRouter from "./experts";
@@ -93,6 +94,8 @@ router.use(searchRouter);
 router.use(skillsRouter);
 router.use(habitsRouter);
 router.use(discoverRouter);
+// Mutual matching: daily matches + geo/activity/handshake signal endpoints.
+router.use(matchesRouter);
 // Phase 0004 — community rebuild routes
 router.use(onboardingRouter);
 router.use(personalityRouter);

@@ -4,14 +4,25 @@ import type { Server } from "node:http";
 
 const mock = vi.hoisted(() => ({
   authUid: "00000000-0000-4000-8000-000000000001",
+  mutualMatch: false,
+  mutualMatchOptIn: false,
   getOne: vi.fn(),
   insert: vi.fn(),
   update: vi.fn(),
+  rpc: vi.fn(),
   isConfigured: vi.fn(() => true),
 }));
 vi.mock("../lib/supabase", () => ({
   supabase: mock,
   SupabaseError: class extends Error { status = 409; },
+}));
+vi.mock("../lib/content-release-gates", () => ({
+  CONTENT_RELEASE_GATES: {
+    get mutualMatch() { return mock.mutualMatch; },
+  },
+}));
+vi.mock("../lib/config", () => ({
+  config: { features: { get mutualMatchEnabled() { return mock.mutualMatch; } } },
 }));
 vi.mock("../middleware/auth", () => ({
   requireAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
@@ -35,6 +46,9 @@ const profileRow = {
   personal_details: {},
   family: {},
   tags: {},
+  offers_tags: [] as string[],
+  needs_tags: [] as string[],
+  accessibility_tags: [] as string[],
   follower_count: 0,
   following_count: 0,
   is_discoverable: true,
@@ -56,12 +70,27 @@ afterAll(async () => {
 beforeEach(() => {
   vi.clearAllMocks();
   mock.authUid = uid;
+  mock.mutualMatch = false;
+  mock.mutualMatchOptIn = false;
   mock.isConfigured.mockReturnValue(true);
   mock.insert.mockResolvedValue(undefined);
   mock.update.mockResolvedValue(undefined);
-  mock.getOne.mockResolvedValue(profileRow);
+  mock.rpc.mockResolvedValue(true);
+  mock.getOne.mockImplementation(async (table: string, query?: { select?: string }) => {
+    if (table === "server_feature_flags") return { enabled: mock.mutualMatch };
+    if (table === "profiles" && query?.select === "mutual_match_opt_in") {
+      return { mutual_match_opt_in: mock.mutualMatchOptIn };
+    }
+    if (table === "profiles" && query?.select?.includes("comm_vector")) {
+      return { comm_vector: null, mutual_match_opt_in: mock.mutualMatchOptIn };
+    }
+    return profileRow;
+  });
 });
 const auth = { authorization: "Bearer supabase-token" };
+
+const isStylometryWrite = (changes: unknown): boolean =>
+  typeof changes === "object" && changes !== null && "comm_vector" in changes;
 
 describe("GET /api/me in Supabase Auth-only mode", () => {
   it("returns the verified Supabase UUID directly without an identity-map lookup", async () => {
@@ -119,6 +148,87 @@ describe("Supabase-backed profile endpoints", () => {
       is_discoverable: false,
     }));
     expect(JSON.stringify(mock.update.mock.calls)).not.toContain("follower_count");
+  });
+
+  it("blends the bio into the stylometry EMA only when released, opted in, and changed", async () => {
+    const newBio = "Building calmer mornings with steady habits and good coffee";
+    let response = await fetch(`${base}/api/me/profile`, {
+      method: "PATCH",
+      headers: { ...auth, "content-type": "application/json" },
+      body: JSON.stringify({ bio: newBio }),
+    });
+    expect(response.status).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mock.update.mock.calls.some(([, , changes]: unknown[]) =>
+      isStylometryWrite(changes))).toBe(false);
+
+    mock.mutualMatch = true;
+    mock.mutualMatchOptIn = true;
+    mock.getOne.mockImplementation(async (table: string, query?: { select?: string }) => {
+      if (table === "server_feature_flags") return { enabled: true };
+      if (table === "profiles" && query?.select === "mutual_match_opt_in") {
+        return { mutual_match_opt_in: true };
+      }
+      if (table === "profiles" && query?.select?.includes("comm_vector")) {
+        return { comm_vector: null, mutual_match_opt_in: true };
+      }
+      return { ...profileRow, bio: "old bio" };
+    });
+    response = await fetch(`${base}/api/me/profile`, {
+      method: "PATCH",
+      headers: { ...auth, "content-type": "application/json" },
+      body: JSON.stringify({ bio: newBio }),
+    });
+    expect(response.status).toBe(200);
+    await vi.waitFor(() => {
+      expect(mock.update.mock.calls.some(([, , changes]: unknown[]) =>
+        isStylometryWrite(changes))).toBe(true);
+    });
+    const stylometryWrite = mock.update.mock.calls.find(([, , changes]: unknown[]) =>
+      isStylometryWrite(changes))!;
+    const vector = (stylometryWrite[2] as { comm_vector: number[] }).comm_vector;
+    expect(vector).toHaveLength(4);
+    expect(vector.every((value) => value >= 0 && value <= 1)).toBe(true);
+
+    mock.update.mockClear();
+    mock.getOne.mockImplementation(async (table: string, query?: { select?: string }) => {
+      if (table === "server_feature_flags") return { enabled: true };
+      if (table === "profiles" && query?.select === "mutual_match_opt_in") {
+        return { mutual_match_opt_in: true };
+      }
+      return { ...profileRow, bio: newBio };
+    });
+    response = await fetch(`${base}/api/me/profile`, {
+      method: "PATCH",
+      headers: { ...auth, "content-type": "application/json" },
+      body: JSON.stringify({ bio: newBio }),
+    });
+    expect(response.status).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mock.update.mock.calls.some(([, , changes]: unknown[]) =>
+      isStylometryWrite(changes))).toBe(false);
+  });
+
+  it("blocks enabling mutualMatchOptIn while matching is dark and records explicit consent once released", async () => {
+    const blocked = await fetch(`${base}/api/me/profile`, {
+      method: "PATCH",
+      headers: { ...auth, "content-type": "application/json" },
+      body: JSON.stringify({ mutualMatchOptIn: true }),
+    });
+    expect(blocked.status).toBe(404);
+    expect(await blocked.json()).toMatchObject({ code: "FEATURE_DISABLED" });
+
+    mock.mutualMatch = true;
+    const optedIn = await fetch(`${base}/api/me/profile`, {
+      method: "PATCH",
+      headers: { ...auth, "content-type": "application/json" },
+      body: JSON.stringify({ mutualMatchOptIn: true }),
+    });
+    expect(optedIn.status).toBe(200);
+    expect(mock.rpc).toHaveBeenCalledWith("set_mutual_match_opt_in_v1", {
+      p_uid: uid,
+      p_enabled: true,
+    });
   });
 
   it("rejects malformed or privileged fields before writing", async () => {

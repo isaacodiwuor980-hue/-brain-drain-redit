@@ -7,22 +7,16 @@
  * data after auto-seeding was removed.
  */
 
+import { safeStorage } from "./safe-storage";
+
 const BANNER_DISMISSAL_KEY = "brain-drain-cold-start-banner-dismissed";
 
 /** Show the cold-start banner until the user has joined three Circles or dismissed it. */
 export function shouldShowColdStartBanner(joinedCircleCount: number): boolean {
   if (joinedCircleCount >= 3) return false;
-  try {
-    return localStorage.getItem(BANNER_DISMISSAL_KEY) !== "1";
-  } catch {
-    return true;
-  }
+  return safeStorage.getItem(BANNER_DISMISSAL_KEY) !== "1";
 }
 
 export function dismissColdStartBanner(): void {
-  try {
-    localStorage.setItem(BANNER_DISMISSAL_KEY, "1");
-  } catch {
-    // Ignore storage failures (private mode).
-  }
+  safeStorage.setItem(BANNER_DISMISSAL_KEY, "1");
 }

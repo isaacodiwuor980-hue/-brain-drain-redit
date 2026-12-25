@@ -42,6 +42,25 @@ const state = vi.hoisted(() => ({
     },
   ]),
   decideReport: vi.fn(async () => "removed" as const),
+  createChannel: vi.fn(async () => ({
+    channelId: "40000000-0000-4000-8000-000000000001",
+    maxParticipants: 50,
+  })),
+  joinChannel: vi.fn(async () => "active"),
+  postChannelMessage: vi.fn(async () => ({
+    id: "50000000-0000-4000-8000-000000000001",
+    channelId: "40000000-0000-4000-8000-000000000001",
+    content: "Welcome to Study Hall",
+    createdAt: "2026-12-22T00:00:00Z",
+  })),
+  issueEnforcement: vi.fn(async () => ({
+    id: "60000000-0000-4000-8000-000000000001",
+    enforcementType: "mute",
+    expiresAt: "2026-12-23T00:00:00Z",
+    createdAt: "2026-12-22T00:00:00Z",
+  })),
+  revokeEnforcement: vi.fn(async () => true),
+  saveAdminAssistRule: vi.fn(async () => "70000000-0000-4000-8000-000000000001"),
   toast: vi.fn(),
 }));
 
@@ -84,6 +103,12 @@ vi.mock("@/lib/api/circle-parity", async (importOriginal) => {
     listCircleMedia: state.listMedia,
     listCircleModerationQueue: state.listQueue,
     decideCircleReport: state.decideReport,
+    createCircleChatChannel: state.createChannel,
+    joinCircleChatChannel: state.joinChannel,
+    postCircleChatMessage: state.postChannelMessage,
+    issueCircleEnforcement: state.issueEnforcement,
+    revokeCircleEnforcement: state.revokeEnforcement,
+    upsertCircleAdminAssistRule: state.saveAdminAssistRule,
   };
 });
 
@@ -219,5 +244,98 @@ describe("CircleParityPanels", () => {
     });
     expect(removeBtn?.disabled).toBe(false);
     expect(removeBtn?.getAttribute("aria-busy")).toBeNull();
+  });
+
+  it("wires Admin Assist rule saving, enforcement issue/revoke, and sub-channel join/message when gates open", async () => {
+    state.moderationQueue = true;
+    state.chatSearchBadges = true;
+
+    renderNode(
+      <>
+        <CircleChannelsAndSearchPanel communityId="circle-1" sharedCircle isMember />
+        <CircleAdminParityControls communityId="circle-1" sharedCircle canModerate />
+      </>,
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    const saveRuleBtn = Array.from(container.querySelectorAll("button")).find(
+      (btn) => btn.textContent === "Save Admin Assist rule",
+    ) as HTMLButtonElement | undefined;
+    expect(saveRuleBtn).toBeDefined();
+    await act(async () => {
+      saveRuleBtn?.click();
+      await Promise.resolve();
+    });
+    expect(state.saveAdminAssistRule).toHaveBeenCalledTimes(1);
+
+    const targetInput = container.querySelector('input[aria-label="Target member username"]') as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    await act(async () => {
+      setter?.call(targetInput, "neighbor");
+      targetInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const issueBtn = Array.from(container.querySelectorAll("button")).find(
+      (btn) => btn.textContent === "Issue enforcement",
+    ) as HTMLButtonElement | undefined;
+    await act(async () => {
+      issueBtn?.click();
+      await Promise.resolve();
+    });
+    expect(state.issueEnforcement).toHaveBeenCalledWith(
+      "circle-1",
+      expect.objectContaining({ memberUsername: "neighbor", enforcementType: "mute" }),
+      "token-1",
+    );
+
+    const revokeBtn = Array.from(container.querySelectorAll("button")).find(
+      (btn) => btn.textContent === "Revoke",
+    ) as HTMLButtonElement | undefined;
+    expect(revokeBtn).toBeDefined();
+    await act(async () => {
+      revokeBtn?.click();
+      await Promise.resolve();
+    });
+    expect(state.revokeEnforcement).toHaveBeenCalledWith(
+      "circle-1",
+      "60000000-0000-4000-8000-000000000001",
+      "token-1",
+    );
+
+    const channelIdInput = container.querySelector('input[aria-label="Sub-channel ID"]') as HTMLInputElement;
+    const msgInput = container.querySelector('input[aria-label="Sub-channel message"]') as HTMLInputElement;
+    await act(async () => {
+      setter?.call(channelIdInput, "40000000-0000-4000-8000-000000000001");
+      channelIdInput.dispatchEvent(new Event("input", { bubbles: true }));
+      setter?.call(msgInput, "Welcome to Study Hall");
+      msgInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const joinBtn = Array.from(container.querySelectorAll("button")).find(
+      (btn) => btn.textContent === "Join channel",
+    ) as HTMLButtonElement | undefined;
+    const sendBtn = Array.from(container.querySelectorAll("button")).find(
+      (btn) => btn.textContent === "Send",
+    ) as HTMLButtonElement | undefined;
+    await act(async () => {
+      joinBtn?.click();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      sendBtn?.click();
+      await Promise.resolve();
+    });
+    expect(state.joinChannel).toHaveBeenCalledWith(
+      "circle-1",
+      "40000000-0000-4000-8000-000000000001",
+      "token-1",
+    );
+    expect(state.postChannelMessage).toHaveBeenCalledWith(
+      "circle-1",
+      "40000000-0000-4000-8000-000000000001",
+      { id: undefined, content: "Welcome to Study Hall" },
+      "token-1",
+    );
+    expect(container.textContent).toContain("Welcome to Study Hall");
   });
 });

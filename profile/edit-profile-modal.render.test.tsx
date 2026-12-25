@@ -66,7 +66,9 @@ const profile: UserProfile = {
 };
 
 function render() {
-  return renderToStaticMarkup(
+  // renderToStaticMarkup escapes "&" in titles like "Offers & Needs"; decode
+  // so section-name assertions read the same copy the user sees.
+  const html = renderToStaticMarkup(
     <EditProfileModal
       isOpen
       onClose={() => undefined}
@@ -74,6 +76,7 @@ function render() {
       onSave={async () => undefined}
     />,
   );
+  return html.replace(/&amp;/g, "&");
 }
 
 describe("Edit profile modal", () => {
@@ -88,6 +91,7 @@ describe("Edit profile modal", () => {
       "Education",
       "Hobbies",
       "Interests",
+      "Offers & Needs",
       "Travel",
       "Communities",
       "Badges",
