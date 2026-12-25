@@ -83,6 +83,10 @@ vi.mock("@/components/community/CircleRootAdmin", () => ({
   CircleRootAdmin: () => <div>Admin tools</div>,
 }));
 
+vi.mock("@/components/community/CircleEventsPanel", () => ({
+  CircleEventsPanel: () => <div>Events panel</div>,
+}));
+
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 import CirclePage from "./CirclePage";
@@ -126,12 +130,12 @@ describe("Circle page", () => {
     expect(text).toContain("You are a contributor");
   });
 
-  it("shows the four reference tabs and starts on Discussion", () => {
+  it("shows the five reference tabs and starts on Discussion", () => {
     render();
     const tabs = Array.from(document.querySelectorAll('[role="tab"]')).map((tab) =>
       tab.textContent?.replace("not available", "").trim(),
     );
-    expect(tabs).toEqual(["Discussion", "People", "About", "Files"]);
+    expect(tabs).toEqual(["Discussion", "Events", "People", "About", "Files"]);
     expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain(
       "Discussion",
     );
@@ -178,7 +182,7 @@ describe("Circle page", () => {
     );
     // Only the selected tab is in the tab order.
     expect(document.getElementById("circle-tab-discussion")?.getAttribute("tabindex")).toBe("0");
-    expect(document.getElementById("circle-tab-people")?.getAttribute("tabindex")).toBe("-1");
+    expect(document.getElementById("circle-tab-events")?.getAttribute("tabindex")).toBe("-1");
   });
 
   it("moves between tabs with the arrow keys", () => {
@@ -189,9 +193,9 @@ describe("Circle page", () => {
       discussion.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
     });
     expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain(
-      "People",
+      "Events",
     );
-    expect(document.activeElement?.id).toBe("circle-tab-people");
+    expect(document.activeElement?.id).toBe("circle-tab-events");
   });
 
   it("resets per-Circle state when the reader moves to another Circle", () => {
