@@ -1,18 +1,31 @@
 /**
- * Circle notifications — the reader's view of the outbox (proposal 0036).
+ * Circle notifications (Proposals 0036 & 0043):
+ *   - `GET /api/notifications/circle`: reader outbox view (`list_circle_notifications_v1`)
+ *   - `PUT /api/communities/:id/notifications/preferences`: per-Circle delivery
+ *     preference (`set_circle_notification_preference_v1`)
  *
- * Read-only by design: notifications are enqueued inside the Circle action that
- * caused them, so there is no client endpoint to "send a notification". While no
- * email transport is configured the list still reports what is queued, and says
- * plainly that delivery is unavailable.
+ * Both endpoints remain fail-closed behind the non-overridable triple interlock
+ * (`CONTENT_RELEASE_GATES.circleNotifications`, `config.features.circleNotificationsEnabled`,
+ * and `requireServerFeature("circle_notifications_v1")`).
  */
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type NextFunction, type Request, type Response } from "express";
+import { z } from "zod";
+import { config } from "../lib/config";
+import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
+import { CircleIdSchema, databaseErrorCode, requireSharedCircles } from "../lib/circle-route-helpers";
+import { getEmailTransport } from "../lib/email";
 import { supabase } from "../lib/supabase";
 import { requireAuth } from "../middleware/auth";
+import { requireMappedIdentity } from "../middleware/identity-map";
 import { requireServerFeature } from "../middleware/server-feature-flag";
-import { getEmailTransport } from "../lib/email";
 
 const router: IRouter = Router();
+
+const PreferenceSchema = z
+  .object({
+    deliveryLevel: z.enum(["all", "mentions_only", "muted"]),
+  })
+  .strict();
 
 interface NotificationRow {
   id?: string;
@@ -29,10 +42,19 @@ const KINDS = new Set([
   "circle_mention",
 ]);
 
+function requireCircleNotifications(req: Request, res: Response, next: NextFunction): void {
+  res.setHeader("Cache-Control", "no-store");
+  if (!CONTENT_RELEASE_GATES.circleNotifications || !config.features.circleNotificationsEnabled) {
+    res.status(404).json({ error: "Circle notifications are disabled", code: "FEATURE_DISABLED" });
+    return;
+  }
+  void requireServerFeature("circle_notifications_v1")(req, res, next);
+}
+
 router.get(
   "/notifications/circle",
+  requireCircleNotifications,
   requireAuth,
-  requireServerFeature("circle_notifications_v1"),
   async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const ownerId = req.auth?.uid;
@@ -78,6 +100,54 @@ router.get(
         error: "Circle notifications are unavailable",
         code: "CIRCLE_NOTIFICATIONS_UNAVAILABLE",
       });
+    }
+  },
+);
+
+router.put(
+  "/communities/:id/notifications/preferences",
+  requireSharedCircles,
+  requireCircleNotifications,
+  requireAuth,
+  requireMappedIdentity,
+  async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    const circleId = CircleIdSchema.safeParse(req.params.id);
+    const body = PreferenceSchema.safeParse(req.body);
+    if (!circleId.success || !body.success) {
+      res.status(400).json({ error: "Invalid Circle notification preference", code: "INVALID_NOTIFICATION_PREFERENCE" });
+      return;
+    }
+
+    try {
+      const ok = await supabase.rpc<boolean>("set_circle_notification_preference_v1", {
+        p_community_id: circleId.data,
+        p_user_id: req.mappedUserId!,
+        p_delivery_level: body.data.deliveryLevel,
+      });
+      if (ok !== true) {
+        res.status(503).json({
+          error: "Notification preference could not be confirmed",
+          code: "NOTIFICATION_PREFERENCE_UNCONFIRMED",
+        });
+        return;
+      }
+      res.json({
+        communityId: circleId.data,
+        deliveryLevel: body.data.deliveryLevel,
+        source: "supabase",
+      });
+    } catch (error) {
+      const code = databaseErrorCode(error);
+      if (code === "42501") {
+        res.status(403).json({ error: "Active Circle membership required", code: "CIRCLE_MEMBERSHIP_REQUIRED" });
+        return;
+      }
+      if (code === "22023") {
+        res.status(400).json({ error: "Invalid notification preference", code: "INVALID_NOTIFICATION_PREFERENCE" });
+        return;
+      }
+      res.status(503).json({ error: "Notification preferences unavailable", code: "NOTIFICATION_PREFERENCE_UNAVAILABLE" });
     }
   },
 );

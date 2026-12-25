@@ -58,4 +58,11 @@ describe("paginated comment tree", () => {
     expect(tree).toHaveLength(1);
     expect(tree[0].children.map((child) => child.id)).toEqual(["reply"]);
   });
+
+  it("surfaces a self-referencing parent pointer instead of dropping the comment", () => {
+    const tree = buildCommentTree([comment("corrupt", "corrupt", 1)]);
+    expect(tree).toHaveLength(1);
+    expect(tree[0].id).toBe("corrupt");
+    expect(tree[0].isOrphanedReply).toBe(true);
+  });
 });

@@ -25,8 +25,15 @@ import { PostCard } from "@/components/feed/PostCard";
 import { CircleMemberList } from "@/components/community/CircleMemberList";
 import { CircleOverflowMenu } from "@/components/community/CircleOverflowMenu";
 import { CircleRootAdmin } from "@/components/community/CircleRootAdmin";
+import { CircleEventsPanel } from "@/components/community/CircleEventsPanel";
+import {
+  CircleChannelsAndSearchPanel,
+  CircleMediaGalleryPanel,
+  CircleRulesPanel,
+} from "@/components/community/CircleParityPanels";
+import { env } from "@/lib/env";
 import { MembershipButton } from "@/components/community/MembershipButton";
-import type { SharedCircleMember } from "@/lib/api/communities";
+import type { SharedCircleMember, SharedCircleInvitationPreview } from "@/lib/api/communities";
 import { privacyExplanation, rolePresentation } from "@/lib/circle-admin";
 import {
   CIRCLE_DISCUSSION_EMPTY,
@@ -48,8 +55,8 @@ import type { Post } from "@/lib/types";
  *
  * Reference group grammar, MindSpool identity: cover banner, overlapping avatar,
  * name, privacy · member count · your role, an action row, then the tab strip
- * (Discussion, People, About, Files). Only the tabs this build can fill with real
- * data are interactive; Files exists to say what is missing.
+ * (Discussion, Events, People, About, Files). Events use a gated shared backend;
+ * Files remains visible to explain the remaining storage/access-control gap.
  */
 
 const moodEmojis = [
@@ -81,10 +88,13 @@ export default function CirclePage() {
   // Keying the view on the id remounts it when the reader moves between Circles,
   // so a tab, draft, member list or error from the previous Circle can never be
   // shown against the new one.
-  return <CircleView key={circleId || "none"} circleId={circleId} />;
+  const inviteToken = typeof window !== "undefined"
+    ? new URLSearchParams(window.location.hash.slice(1)).get("invite")
+    : null;
+  return <CircleView key={circleId || "none"} circleId={circleId} inviteToken={inviteToken} />;
 }
 
-function CircleView({ circleId }: { circleId: string }) {
+function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: string | null }) {
   const {
     communities,
     isLoading,
@@ -95,6 +105,8 @@ function CircleView({ circleId }: { circleId: string }) {
     isLeaving,
     isCancelling,
     fetchMembers,
+    previewInvitation,
+    acceptInvitation,
     isShared,
     promoteToCurator,
     demoteToContributor,
@@ -112,12 +124,18 @@ function CircleView({ circleId }: { circleId: string }) {
   const [moodScore, setMoodScore] = useState(0);
   const [checkinMessage, setCheckinMessage] = useState("");
   const [circleMembers, setCircleMembers] = useState<SharedCircleMember[]>([]);
+  const [busyMemberUsername, setBusyMemberUsername] = useState<string | null>(null);
   const [isPosting, setIsPosting] = useState(false);
   const [memberDirectoryError, setMemberDirectoryError] = useState<string | null>(null);
   const [libraryTitle, setLibraryTitle] = useState("");
   const [librarySummary, setLibrarySummary] = useState("");
   const [libraryDissent, setLibraryDissent] = useState("");
   const [libraryDepositIds, setLibraryDepositIds] = useState("");
+  const [invitationPreview, setInvitationPreview] = useState<SharedCircleInvitationPreview | null>(null);
+  const [invitationPreviewError, setInvitationPreviewError] = useState<string | null>(null);
+  const [isLoadingInvitationPreview, setIsLoadingInvitationPreview] = useState(false);
+  const [isAcceptingInvitation, setIsAcceptingInvitation] = useState(false);
+  const [invitationAccepted, setInvitationAccepted] = useState(false);
 
   const currentUserId = userIdOr(user);
   const currentDisplayName = displayNameOr(user);
@@ -148,6 +166,55 @@ function CircleView({ circleId }: { circleId: string }) {
       active = false;
     };
   }, [circleId, isShared, communityExists, fetchMembers]);
+
+  useEffect(() => {
+    if (!inviteToken) return;
+    // Remove the bearer token from browser history/address bar immediately;
+    // the in-memory token is sent only in no-store POST bodies.
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}`);
+    let active = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reflect the active invitation preview request.
+    setIsLoadingInvitationPreview(true);
+    void previewInvitation(circleId, inviteToken)
+      .then((preview) => {
+        if (!active) return;
+        setInvitationPreview(preview);
+        setInvitationPreviewError(null);
+      })
+      .catch((error) => {
+        if (!active) return;
+        setInvitationPreviewError(error instanceof Error ? error.message : "This invitation is invalid or unavailable.");
+      })
+      .finally(() => {
+        if (active) setIsLoadingInvitationPreview(false);
+      });
+    return () => { active = false; };
+  }, [circleId, inviteToken, previewInvitation]);
+
+  const acceptInvite = async () => {
+    if (!inviteToken || isAcceptingInvitation) return;
+    setIsAcceptingInvitation(true);
+    try {
+      const result = await acceptInvitation({
+        communityId: circleId,
+        invitationToken: inviteToken,
+        requestId: crypto.randomUUID(),
+      });
+      setInvitationAccepted(true);
+      toast({
+        title: result.alreadyMember ? "Already a Circle member" : "Invitation accepted",
+        description: result.alreadyMember ? "This account already belongs to the Circle." : "The Circle is now available in your list.",
+      });
+    } catch (error) {
+      toast({
+        title: "Invitation could not be accepted",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsAcceptingInvitation(false);
+    }
+  };
 
   const circleCheckins = checkins
     .filter((checkin) => checkin.circleId === circleId)
@@ -229,6 +296,8 @@ function CircleView({ circleId }: { circleId: string }) {
   };
 
   const changeRole = async (username: string, next: "curator" | "contributor" | "observer") => {
+    if (busyMemberUsername) return;
+    setBusyMemberUsername(username);
     const action =
       next === "curator"
         ? promoteToCurator
@@ -248,10 +317,14 @@ function CircleView({ circleId }: { circleId: string }) {
         description: error instanceof Error ? error.message : "Please try again.",
         variant: "destructive",
       });
+    } finally {
+      setBusyMemberUsername(null);
     }
   };
 
   const transferTo = async (username: string) => {
+    if (busyMemberUsername) return;
+    setBusyMemberUsername(username);
     try {
       await transferStewardship(circleId, username);
       toast({
@@ -265,10 +338,44 @@ function CircleView({ circleId }: { circleId: string }) {
         description: error instanceof Error ? error.message : "Please try again.",
         variant: "destructive",
       });
+    } finally {
+      setBusyMemberUsername(null);
     }
   };
 
   if (!community) {
+    if (inviteToken) {
+      return (
+        <div className="mx-auto max-w-xl space-y-5 px-6 py-16">
+          <div className="space-y-2 text-center">
+            <h1 className="text-2xl font-bold">Circle invitation</h1>
+            <p className="text-sm text-muted-foreground">Review the Circle details before joining. The invitation token is not retained in the address bar.</p>
+          </div>
+          {isLoadingInvitationPreview && <p className="text-center text-sm text-muted-foreground">Checking invitation…</p>}
+          {invitationPreviewError && <p role="alert" className="rounded-xl border border-destructive/40 p-4 text-sm text-destructive">{invitationPreviewError}</p>}
+          {invitationPreview && (
+            <div className="space-y-3 rounded-2xl border p-5">
+              <h2 className="text-xl font-semibold">{invitationPreview.community.name}</h2>
+              <p className="text-sm text-muted-foreground">{invitationPreview.community.description}</p>
+              <p className="text-xs text-muted-foreground">
+                {invitationPreview.community.memberCount} members · {privacyExplanation(invitationPreview.community.privacy).label} ·
+                {" "}{invitationPreview.maxUses - invitationPreview.useCount} invitation uses remaining
+              </p>
+              {invitationAccepted ? (
+                <p role="status" className="text-sm font-medium text-primary">Invitation accepted. Refreshing your Circle list…</p>
+              ) : (
+                <Button className="w-full" disabled={isAcceptingInvitation} onClick={() => void acceptInvite()}>
+                  {isAcceptingInvitation ? "Accepting…" : "Accept invitation"}
+                </Button>
+              )}
+            </div>
+          )}
+          <div className="text-center">
+            <Button asChild variant="outline"><Link href="/community">Back to Circles</Link></Button>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="mx-auto max-w-2xl space-y-4 px-6 py-16 text-center">
         <h1 className="text-2xl font-bold">
@@ -303,6 +410,27 @@ function CircleView({ circleId }: { circleId: string }) {
         </Link>
         <CircleRootAdmin communityId={community.id} communityName={community.name} />
       </div>
+
+      {inviteToken && (
+        <section className="mx-6 mt-5 space-y-3 rounded-2xl border p-4 md:mx-10" aria-label="Circle invitation">
+          <div className="space-y-1">
+            <h2 className="font-semibold">You have a Circle invitation</h2>
+            <p className="text-sm text-muted-foreground">
+              {invitationPreview
+                ? `Join ${invitationPreview.community.name}. This link has ${Math.max(invitationPreview.maxUses - invitationPreview.useCount, 0)} uses remaining.`
+                : isLoadingInvitationPreview ? "Checking invitation…" : invitationPreviewError ?? "Invitation unavailable."}
+            </p>
+          </div>
+          {invitationPreviewError && <p role="alert" className="text-sm text-destructive">{invitationPreviewError}</p>}
+          {invitationAccepted ? (
+            <p role="status" className="text-sm font-medium text-primary">Invitation accepted. Circle access has been refreshed.</p>
+          ) : invitationPreview && (
+            <Button size="sm" disabled={isAcceptingInvitation} onClick={() => void acceptInvite()}>
+              {isAcceptingInvitation ? "Accepting…" : "Accept invitation"}
+            </Button>
+          )}
+        </section>
+      )}
 
       {/* Group header: cover, overlapping avatar, name, privacy · members · role. */}
       <div className="relative mt-4">
@@ -665,6 +793,12 @@ function CircleView({ circleId }: { circleId: string }) {
                 </div>
               )}
 
+              <CircleChannelsAndSearchPanel
+                communityId={community.id}
+                sharedCircle={isShared}
+                isMember={Boolean(isMember)}
+              />
+
               <div className="rounded-[16px] border border-dashed p-4" role="status">
                 <h3 className="text-sm font-semibold">Ask the Circle relay is unavailable</h3>
                 <p className="mt-1 text-sm text-muted-foreground">
@@ -673,6 +807,10 @@ function CircleView({ circleId }: { circleId: string }) {
                 </p>
               </div>
             </div>
+          )}
+
+          {activeTab === "events" && community && (
+            <CircleEventsPanel communityId={community.id} sharedCircle={isShared} />
           )}
 
           {activeTab === "people" && (
@@ -691,6 +829,7 @@ function CircleView({ circleId }: { circleId: string }) {
                   <CircleMemberList
                     members={circleMembers}
                     canChangeRoles={role === "steward"}
+                    busyUsername={busyMemberUsername}
                     onChangeRole={(username, next) => void changeRole(username, next)}
                     onTransferStewardship={
                       role === "steward" ? (username) => void transferTo(username) : undefined
@@ -780,6 +919,8 @@ function CircleView({ circleId }: { circleId: string }) {
                   </div>
                 ))}
               </dl>
+              <CircleRulesPanel communityId={community.id} sharedCircle={isShared} />
+
               <div className="space-y-2">
                 <h3 className="text-sm font-semibold">Not connected yet</h3>
                 <div className="divide-y rounded-[16px] border">
@@ -803,15 +944,23 @@ function CircleView({ circleId }: { circleId: string }) {
           )}
 
           {activeTab === "files" && (
-            <div className="space-y-3 rounded-[16px] border border-dashed p-6" role="status">
-              <FolderX className="h-8 w-8 text-muted-foreground" />
-              <h2 className="text-lg font-semibold">{filesGap.label} are not available</h2>
-              <p className="text-sm text-muted-foreground">{filesGap.reason}</p>
-              <p className="text-sm text-muted-foreground">
-                The same is true for events and photos: this build will not show an empty library or
-                a placeholder folder.
-              </p>
-            </div>
+            isShared && env.features.sharedCircleContent ? (
+              <CircleMediaGalleryPanel
+                communityId={community.id}
+                sharedCircle={isShared}
+                canDelete={role === "steward" || role === "curator"}
+              />
+            ) : (
+              <div className="space-y-3 rounded-[16px] border border-dashed p-6" role="status">
+                <FolderX className="h-8 w-8 text-muted-foreground" />
+                <h2 className="text-lg font-semibold">{filesGap.label} are not available</h2>
+                <p className="text-sm text-muted-foreground">{filesGap.reason}</p>
+                <p className="text-sm text-muted-foreground">
+                  The same is true for events and photos: this build will not show an empty library or
+                  a placeholder folder.
+                </p>
+              </div>
+            )
           )}
         </div>
 
@@ -879,6 +1028,7 @@ function CircleView({ circleId }: { circleId: string }) {
             key={community.id}
             circleId={community.id}
             isMember={Boolean(isMember)}
+            isLeaving={isLeaving}
             onCopyLink={() => void copyLink()}
             onLeave={handleLeave}
             onNotificationChange={(_level, saved) =>

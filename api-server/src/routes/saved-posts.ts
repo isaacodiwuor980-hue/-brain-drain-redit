@@ -2,14 +2,20 @@
  * Cross-device saved posts.
  *
  * The device already keeps a local saved list; this route makes it follow the
- * account. It is owner-scoped from the verified Auth uid only — no actor id is
- * accepted from the client — and stays behind a server feature flag so nothing
- * writes to storage that has not been migrated yet (proposal 0031).
+ * account. It is owner-scoped from the verified Auth uid / mapped UUID only —
+ * no actor id is accepted from the client — and stays behind both the source-
+ * owned release gate and the server feature flag so nothing writes to storage
+ * that has not been migrated or approved yet (proposal 0031).
  */
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
-import { supabase, SupabaseError } from "../lib/supabase";
+import { config } from "../lib/config";
+import { authorizePostAccess, ContentAuthorizationError } from "../lib/content-authorization";
+import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
+import { supabase } from "../lib/supabase";
+import { parseSupabaseErrorBody } from "../lib/http-errors";
 import { requireAuth } from "../middleware/auth";
+import { requireMappedIdentity } from "../middleware/identity-map";
 import { requireServerFeature } from "../middleware/server-feature-flag";
 
 const router: IRouter = Router();
@@ -29,25 +35,23 @@ interface SavedEntry {
   saved_at: string;
 }
 
-function errorCode(error: unknown): string | null {
-  if (!(error instanceof SupabaseError)) return null;
-  const body = error.body;
-  if (typeof body !== "string") return null;
-  try {
-    const parsed = JSON.parse(body) as { code?: unknown };
-    return typeof parsed.code === "string" ? parsed.code : null;
-  } catch {
-    return null;
+function savedPostsFeatureGate(req: Request, res: Response, next: NextFunction): void {
+  res.setHeader("Cache-Control", "no-store");
+  if (!CONTENT_RELEASE_GATES.savedPosts || !config.features.savedPostsEnabled) {
+    res.status(404).json({ error: "Saved posts are disabled", code: "FEATURE_DISABLED" });
+    return;
   }
+  void requireServerFeature("saved_posts_v1")(req, res, next);
 }
 
 router.get(
   "/saved-posts",
+  savedPostsFeatureGate,
   requireAuth,
-  requireServerFeature("saved_posts_v1"),
+  requireMappedIdentity,
   async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
-    const ownerId = req.auth?.uid;
+    const ownerId = req.mappedUserId;
     if (!ownerId) {
       res.status(401).json({ error: "Sign in required", code: "AUTH_REQUIRED" });
       return;
@@ -57,14 +61,20 @@ router.get(
         p_owner: ownerId,
         p_limit: 100,
       });
-      const entries = Array.isArray(rows)
+      const valid = Array.isArray(rows)
         ? rows.filter(
-            (row) =>
-              row && typeof row.post_id === "string" && typeof row.saved_at === "string",
+            (row): row is SavedEntry =>
+              Boolean(row && typeof row.post_id === "string" && typeof row.saved_at === "string"),
           )
         : [];
+
+      const authorizedFlags = await Promise.all(
+        valid.map((entry) => authorizePostAccess(entry.post_id, ownerId)),
+      );
+      const visibleEntries = valid.filter((_entry, index) => authorizedFlags[index] !== null);
+
       res.json({
-        entries: entries.map((row) => ({ postId: row.post_id, savedAt: row.saved_at })),
+        entries: visibleEntries.map((row) => ({ postId: row.post_id, savedAt: row.saved_at })),
         scope: "account",
       });
     } catch {
@@ -75,8 +85,9 @@ router.get(
 
 router.post(
   "/saved-posts/:postId",
+  savedPostsFeatureGate,
   requireAuth,
-  requireServerFeature("saved_posts_v1"),
+  requireMappedIdentity,
   async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const postId = String(req.params.postId ?? "");
@@ -93,13 +104,21 @@ router.post(
       });
       return;
     }
-    const ownerId = req.auth?.uid;
+    const ownerId = req.mappedUserId;
     if (!ownerId) {
       res.status(401).json({ error: "Sign in required", code: "AUTH_REQUIRED" });
       return;
     }
 
     try {
+      if (parsed.data.saved) {
+        const authorized = await authorizePostAccess(postId, ownerId);
+        if (!authorized) {
+          res.status(404).json({ error: "Post not found", code: "POST_NOT_FOUND" });
+          return;
+        }
+      }
+
       const result = await supabase.rpc<SetSavedRow>("set_saved_post_v1", {
         p_owner: ownerId,
         p_post_id: postId,
@@ -119,7 +138,11 @@ router.post(
         unchanged: result.unchanged === true,
       });
     } catch (error) {
-      const code = errorCode(error);
+      if (error instanceof ContentAuthorizationError) {
+        res.status(503).json({ error: "Saved posts are unavailable", code: "SAVED_POSTS_UNAVAILABLE" });
+        return;
+      }
+      const code = parseSupabaseErrorBody(error).code;
       if (code === "P0002") {
         res.status(404).json({ error: "Post not found", code: "POST_NOT_FOUND" });
         return;

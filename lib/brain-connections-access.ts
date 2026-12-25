@@ -12,6 +12,7 @@ export function isOwnedLocalBrain(
   brain: LocalBrainRecord | null | undefined,
   ownerId: string | null | undefined,
 ): brain is LocalBrainRecord & { localOwnerId: string } {
+  if (!brain) return false;
   return isOwnedLocalRecord(brain, ownerId);
 }
 

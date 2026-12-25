@@ -8,11 +8,18 @@ describe("source-owned release interlocks", () => {
       postModerationOperations: false,
       tsrgCandidateSnapshots: false,
       sharedPosts: false,
+      savedPosts: false,
+      userBlocks: false,
+      accountLifecycle: false,
       sharedHabits: false,
       sharedMessaging: false,
       sharedComments: false,
       sharedStories: false,
       sharedCircles: false,
+      circleNotifications: false,
+      liveRooms: false,
+      phoneVerification: false,
+      profileFieldVisibility: false,
       following: false,
       legacyTopicDiscovery: false,
       weightedVotes: false,
@@ -20,6 +27,7 @@ describe("source-owned release interlocks", () => {
       brainCollaboration: false,
       mentorship: false,
       feedInterestTracking: false,
+      xpLedger: false,
     });
   });
 });

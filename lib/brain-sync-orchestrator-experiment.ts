@@ -5,7 +5,8 @@ import { maySendPending, type SaveResult } from "./brain-sync-state";
  * user and return a generation that changes on each sign-out/sign-in, even for
  * the same UID. Token refresh alone should not change the generation. */
 export interface SyncSession { uid: string; token: string | null; sessionGeneration: number }
-function validSession(session: SyncSession | null, ownerId: string): session is SyncSession {
+interface ValidSyncSession extends SyncSession { token: string }
+function validSession(session: SyncSession | null, ownerId: string): session is ValidSyncSession {
   return !!session && session.uid === ownerId && typeof session.token === "string" && session.token.length > 0 &&
     Number.isSafeInteger(session.sessionGeneration) && session.sessionGeneration >= 0;
 }

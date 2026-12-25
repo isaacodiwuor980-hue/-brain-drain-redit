@@ -2,12 +2,13 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { isUserPracticeScenario, selectVisibleChallenges } from "@/lib/practice-scenario";
 import { DailyChallenge, UserChallengeAttempt } from "../lib/extension-types";
 import { idb } from "../lib/db";
+import { formatLocalDate } from "../lib/local-date";
 import { useAuth } from "@/components/auth/AuthContext";
 
 const SEED_DAILY_CHALLENGES: DailyChallenge[] = [
   {
     id: "challenge-2026-08-29-react",
-    dateString: new Date().toISOString().split("T")[0],
+    dateString: formatLocalDate(),
     title: "Diagnostic: Memory Leak in Event Bus Graph",
     description:
       "Identify the critical node where cyclic reference prevents garbage collection in a real-time decision graph.",
@@ -70,7 +71,7 @@ const SEED_DAILY_CHALLENGES: DailyChallenge[] = [
   },
   {
     id: "challenge-2026-08-29-inference",
-    dateString: new Date().toISOString().split("T")[0],
+    dateString: formatLocalDate(),
     title: "Epistemic Tie-Breaking in Conflicting Heuristics",
     description:
       "Resolve an epistemic divergence where two specialist decision models recommend opposite clinical actions.",
@@ -111,7 +112,7 @@ export function useDailyChallenges() {
   // Phase 2: real user ID for challenge attempts.
   const { user } = useAuth();
   const currentUserId = user?.uid ?? null;
-  const todayString = new Date().toISOString().split("T")[0];
+  const todayString = formatLocalDate();
 
   const { data: challenges = [], isLoading: isLoadingChallenges } = useQuery({
     queryKey: ["daily_challenges", currentUserId ?? "signed-out", todayString],
@@ -127,7 +128,6 @@ export function useDailyChallenges() {
         (challenge) => !isUserPracticeScenario(challenge) && challenge.dateString === todayString,
       );
       if (hasTodaySeed) return visible;
-
       const seed = SEED_DAILY_CHALLENGES.map((challenge) => ({
         ...challenge,
         id: crypto.randomUUID(),
@@ -208,9 +208,7 @@ export function useDailyChallenges() {
     },
   });
 
-  const createChallenge = async (challenge: DailyChallenge) => {
-    if (!currentUserId)
-      throw new Error("Sign in or continue as a guest before creating a challenge.");
+  const validatePracticeChallenge = (challenge: DailyChallenge) => {
     if (
       !challenge.title.trim() ||
       challenge.title.length > 160 ||
@@ -228,6 +226,11 @@ export function useDailyChallenges() {
     ) {
       throw new Error("Add a title, valid question, 2–8 answers and exactly one correct answer.");
     }
+  };
+
+  const createChallenge = async (challenge: DailyChallenge) => {
+    if (!currentUserId) throw new Error("Sign in or continue as a guest before creating a challenge.");
+    validatePracticeChallenge(challenge);
     const ownedChallenge = {
       ...challenge,
       id: crypto.randomUUID(),
@@ -251,6 +254,7 @@ export function useDailyChallenges() {
     if (!currentUserId)
       throw new Error("Sign in or continue as a guest before editing a challenge.");
     if (!challengeId) throw new Error("Choose the scenario to edit.");
+    validatePracticeChallenge(challenge);
 
     const existing = (await idb.getAllStrict<DailyChallenge>("daily_challenges")).find(
       (stored) => stored.id === challengeId,
@@ -268,7 +272,9 @@ export function useDailyChallenges() {
       rewardXp: 0,
     };
     await idb.putStrict("daily_challenges", updated);
+    await idb.deleteStrict("user_challenge_attempts", `${currentUserId}_${challengeId}`);
     await queryClient.invalidateQueries({ queryKey: ["daily_challenges", currentUserId] });
+    await queryClient.invalidateQueries({ queryKey: ["user_challenge_attempts", currentUserId] });
     return updated;
   };
 
@@ -289,7 +295,9 @@ export function useDailyChallenges() {
     }
 
     await idb.deleteStrict("daily_challenges", challengeId);
+    await idb.deleteStrict("user_challenge_attempts", `${currentUserId}_${challengeId}`);
     await queryClient.invalidateQueries({ queryKey: ["daily_challenges", currentUserId] });
+    await queryClient.invalidateQueries({ queryKey: ["user_challenge_attempts", currentUserId] });
     return challengeId;
   };
 

@@ -8,16 +8,21 @@ const BASE = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3000";
 const ROUTES = [
   "/missions",
   "/community",
+  "/circles/nonexistent-circle",
+  "/saved",
   "/messages",
   "/notifications",
   "/profile",
   "/library",
+  "/library?workspace=true",
+  "/personality-test",
   "/topics",
   "/settings",
   // Discover: the People tab is reachable from the Discover rail's
   // "/search?tab=people" action and the Profile Follow action.
   "/search",
   "/search?tab=people",
+  "/route-that-does-not-exist-e2e",
 ] as const;
 
 test.describe("Production security headers", () => {
@@ -46,6 +51,18 @@ test.describe("Production security headers", () => {
     expect(csp).not.toMatch(/firebaseapp\\.com|identitytoolkit\\.googleapis\\.com|securetoken\\.googleapis\\.com/i);
     expect(csp).not.toContain("https://evil.example");
   });
+
+  test("serves CSP-safe standalone legal documents and external stylesheet", async ({ request }) => {
+    for (const path of ["/privacy-policy.html", "/terms-of-service.html", "/legal.css"]) {
+      const res = await request.get(`${BASE}${path}`);
+      expect(res.ok(), `${path} should return HTTP 200`).toBeTruthy();
+      const body = await res.text();
+      if (path.endsWith(".html")) {
+        expect(body).toContain('href="/legal.css"');
+        expect(body).not.toContain("<style>");
+      }
+    }
+  });
 });
 
 test.describe("Core application routes", () => {
@@ -62,6 +79,8 @@ test.describe("Core application routes", () => {
 
       await page.goto(`${BASE}${route}`, { waitUntil: "domcontentloaded" });
       await expect(page.getByRole("heading").first(), `${route} should render a heading`).toBeVisible({ timeout: 20_000 });
+      await expect(page.locator("main#main-content"), `${route} should expose a main landmark`).toBeVisible();
+      await expect(page.getByRole("link", { name: "Skip to content" }), `${route} should provide a skip link`).toHaveAttribute("href", "#main-content");
       await expect(page.getByText("This screen hit a snag", { exact: true }), `${route} must not hit the route error boundary`).toHaveCount(0);
       expect(pageErrors, `${route} should not throw uncaught browser errors`).toEqual([]);
 
@@ -102,5 +121,44 @@ test.describe("Profile truthfulness", () => {
       await settingsLink.click();
       await expect(page).toHaveURL(/\/settings(?:\?|$)/);
     }
+  });
+});
+
+test.describe("Settings diagnostics, accessibility persistence, Saved & Search reactivity", () => {
+  test("persists display preferences across reload and keeps developer diagnostics read-only", async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem("brain-builder-guest", "guest-e2e-settings");
+      localStorage.setItem("brain-drain-onboarded", "1");
+    });
+
+    await page.goto(`${BASE}/settings`, { waitUntil: "domcontentloaded" });
+    const reduceMotionSwitch = page.locator("#a11y-reduce-motion");
+    await expect(reduceMotionSwitch).toBeVisible({ timeout: 20_000 });
+    await reduceMotionSwitch.click();
+    await expect(page.locator("html")).toHaveAttribute("data-reduce-motion", "on");
+
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(page.locator("html")).toHaveAttribute("data-reduce-motion", "on", { timeout: 20_000 });
+
+    await page.getByRole("button", { name: /developer & diagnostics/i }).click();
+    await expect(page.getByText("Local-only offline build", { exact: true })).toBeVisible();
+    await expect(page.getByText("All frozen (false)", { exact: true })).toBeVisible();
+  });
+
+  test("renders Saved tabs truthfully and updates Search input on query changes", async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem("brain-builder-guest", "guest-e2e-search-saved");
+      localStorage.setItem("brain-drain-onboarded", "1");
+    });
+
+    await page.goto(`${BASE}/saved`, { waitUntil: "domcontentloaded" });
+    await expect(page.getByRole("tab", { name: "Saved items" })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("tab", { name: "Collections" })).toBeVisible();
+
+    await page.goto(`${BASE}/search?q=alpha`, { waitUntil: "domcontentloaded" });
+    const searchInput = page.getByRole("textbox", { name: "Search brains, Circles, people, and posts" });
+    await expect(searchInput).toHaveValue("alpha", { timeout: 20_000 });
+    await page.goto(`${BASE}/search?q=beta`, { waitUntil: "domcontentloaded" });
+    await expect(searchInput).toHaveValue("beta", { timeout: 20_000 });
   });
 });

@@ -147,6 +147,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const guestSessionActiveRef = useRef(false);
   // An explicit or persisted guest choice wins over a late bootstrap event.
   const guestOverrideRef = useRef(false);
+  const guestIdRef = useRef<string | null>(null);
   const authGenerationRef = useRef(0);
   const providerMountedRef = useRef(false);
   const currentUserIdRef = useRef<string | null>(null);
@@ -175,8 +176,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let mounted = true;
     providerMountedRef.current = true;
-    let guestId: string | null = null;
+    let guestId: string | null;
     try { guestId = localStorage.getItem(GUEST_STORAGE_KEY); } catch { guestId = null; }
+    guestIdRef.current = guestId;
     const storedSupabaseSession = supabaseAuth.getCurrentSession();
     guestSessionActiveRef.current = Boolean(guestId && !storedSupabaseSession);
     guestOverrideRef.current = Boolean(guestId && !storedSupabaseSession);
@@ -228,11 +230,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!session) {
         currentUserIdRef.current = null;
         setShowSignup(false);
-        if (guestId) {
+        const activeGuestId = guestIdRef.current;
+        if (activeGuestId) {
           guestSessionActiveRef.current = true;
           guestOverrideRef.current = true;
           supabaseAuth.clearLocalSession();
-          restoreGuestSession(guestId);
+          restoreGuestSession(activeGuestId);
         } else {
           setUser(null);
           setProfile(null);
@@ -243,6 +246,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       guestSessionActiveRef.current = false;
+      guestIdRef.current = null;
       currentUserIdRef.current = session.user.id;
       try { localStorage.removeItem(GUEST_STORAGE_KEY); } catch { /* best-effort */ }
       const nextUser = appUserFromSession(session);
@@ -331,11 +335,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void supabaseAuth.initialize().catch((error: unknown) => {
       if (!mounted || guestOverrideRef.current) return;
       console.error("Supabase Auth initialization failed:", error);
-      if (guestId) {
+      const activeGuestId = guestIdRef.current;
+      if (activeGuestId) {
         guestSessionActiveRef.current = true;
         guestOverrideRef.current = true;
         supabaseAuth.clearLocalSession();
-        restoreGuestSession(guestId);
+        restoreGuestSession(activeGuestId);
       } else {
         setUser(null);
         setProfile(null);
@@ -381,6 +386,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     guestSessionActiveRef.current = false;
     try {
       await supabaseAuth.signInWithPassword(email, password);
+      guestIdRef.current = null;
       try { localStorage.removeItem(GUEST_STORAGE_KEY); } catch { /* best-effort */ }
     } catch (error) {
       const message = error instanceof Error ? error.message : "Could not sign in. Check your email and password.";
@@ -427,6 +433,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       // The local guest identity is retired only after Supabase returns a real
       // session. Email-confirmation-only sign-ups remain recoverable.
+      guestIdRef.current = null;
       try { localStorage.removeItem(GUEST_STORAGE_KEY); } catch { /* best-effort */ }
 
       if (fields) {
@@ -503,6 +510,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLocalAnalyticsOwner(null);
     }
     const guestId = `guest-${crypto.randomUUID().substring(0, 8)}`;
+    guestIdRef.current = guestId;
     try { localStorage.setItem(GUEST_STORAGE_KEY, guestId); } catch { /* best-effort */ }
     const guestUser: AppUser = { id: guestId, uid: guestId, displayName: "Guest Builder", email: null, photoURL: null };
     const guestProfile = makeGuestProfile(guestId);
@@ -523,6 +531,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setLocalAnalyticsOwner(null);
     guestOverrideRef.current = false;
     guestSessionActiveRef.current = false;
+    guestIdRef.current = null;
     try { localStorage.removeItem(GUEST_STORAGE_KEY); } catch { /* best-effort */ }
     if (user && isGuestUser(user)) {
       purgeQueryCache();
@@ -664,8 +673,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         onCreateAccount={() => setShowSignup(true)}
         onContinueAsGuest={continueAsGuest}
         onPasswordReset={async (email) => {
+          const trimmedEmail = email.trim();
+          if (!trimmedEmail) {
+            toast({ title: "Email required", description: "Enter your account email address first, then click Forgot password.", variant: "destructive" });
+            return;
+          }
           try {
-            await supabaseAuth.resetPasswordForEmail(email);
+            await supabaseAuth.resetPasswordForEmail(trimmedEmail);
             toast({ title: "Password reset email sent", description: "Check your inbox for a secure Supabase password recovery link." });
           } catch (error) {
             toast({ title: "Could not send reset email", description: error instanceof Error ? error.message : "Try again later.", variant: "destructive" });

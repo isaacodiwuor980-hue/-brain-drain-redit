@@ -11,10 +11,30 @@ import type { Server } from "node:http";
  */
 
 const state = vi.hoisted(() => ({
+  sourceGate: false,
+  envGate: false,
   ledgerFlag: { enabled: false },
   boardFlag: { enabled: false },
   auth: { uid: "00000000-0000-4000-8000-00000000000a" } as { uid?: string },
   rpc: vi.fn(),
+}));
+
+vi.mock("../lib/content-release-gates", () => ({
+  CONTENT_RELEASE_GATES: {
+    get xpLedger() {
+      return state.sourceGate;
+    },
+  },
+}));
+
+vi.mock("../lib/config", () => ({
+  config: {
+    features: {
+      get xpLedgerEnabled() {
+        return state.envGate;
+      },
+    },
+  },
 }));
 
 vi.mock("../lib/supabase", () => ({
@@ -84,6 +104,8 @@ afterAll(async () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  state.sourceGate = true;
+  state.envGate = true;
   state.ledgerFlag = { enabled: false };
   state.boardFlag = { enabled: false };
   state.auth = { uid: "00000000-0000-4000-8000-00000000000a" };
@@ -103,7 +125,22 @@ const board = (window = "weekly") =>
   });
 
 describe("server-authoritative XP", () => {
-  it("is closed while its flags are off", async () => {
+  it("is closed while its source, env, or server flags are off", async () => {
+    state.sourceGate = false;
+    state.envGate = true;
+    state.ledgerFlag = { enabled: true };
+    state.boardFlag = { enabled: true };
+    expect((await award()).status).toBe(404);
+    expect((await board()).status).toBe(404);
+
+    state.sourceGate = true;
+    state.envGate = false;
+    expect((await award()).status).toBe(404);
+    expect((await board()).status).toBe(404);
+
+    state.envGate = true;
+    state.ledgerFlag = { enabled: false };
+    state.boardFlag = { enabled: false };
     expect((await award()).status).toBe(404);
     expect((await board()).status).toBe(404);
     expect(state.rpc).not.toHaveBeenCalled();

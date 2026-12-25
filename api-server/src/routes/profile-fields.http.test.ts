@@ -11,9 +11,29 @@ import type { Server } from "node:http";
  */
 
 const state = vi.hoisted(() => ({
+  sourceGate: false,
+  envGate: false,
   flag: { enabled: false },
   auth: { uid: "00000000-0000-4000-8000-00000000000a" } as { uid?: string },
   rpc: vi.fn(),
+}));
+
+vi.mock("../lib/content-release-gates", () => ({
+  CONTENT_RELEASE_GATES: {
+    get profileFieldVisibility() {
+      return state.sourceGate;
+    },
+  },
+}));
+
+vi.mock("../lib/config", () => ({
+  config: {
+    features: {
+      get profileFieldVisibilityEnabled() {
+        return state.envGate;
+      },
+    },
+  },
 }));
 
 vi.mock("../lib/supabase", () => ({
@@ -73,6 +93,8 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
+  state.sourceGate = true;
+  state.envGate = true;
   state.flag.enabled = true;
   state.auth.uid = OWNER;
   state.rpc.mockReset();
@@ -91,7 +113,19 @@ function patch(path: string, body: unknown) {
 }
 
 describe("GET /api/profiles/:ownerId/fields", () => {
-  it("is closed until the server feature flag is on", async () => {
+  it("is closed until source, env, and server feature flags are all enabled", async () => {
+    state.sourceGate = false;
+    state.envGate = true;
+    state.flag.enabled = true;
+    expect((await get(`/profiles/${OWNER}/fields`)).status).toBe(404);
+    expect((await patch("/profiles/me/fields/location", { audience: "only_me" })).status).toBe(404);
+
+    state.sourceGate = true;
+    state.envGate = false;
+    expect((await get(`/profiles/${OWNER}/fields`)).status).toBe(404);
+    expect((await patch("/profiles/me/fields/location", { audience: "only_me" })).status).toBe(404);
+
+    state.envGate = true;
     state.flag.enabled = false;
     const response = await get(`/profiles/${OWNER}/fields`);
     expect(response.status).toBe(404);

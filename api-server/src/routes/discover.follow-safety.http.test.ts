@@ -157,6 +157,15 @@ describe("discovery identity and follow containment", () => {
     }));
   });
 
+  it("escapes LIKE wildcards in public people search queries", async () => {
+    db.get.mockResolvedValueOnce([]);
+    const response = await get("/discover/search-users?q=" + encodeURIComponent("a_b%c*"));
+    expect(response.status).toBe(200);
+    expect(db.get).toHaveBeenCalledWith("profiles", expect.objectContaining({
+      filters: { username: "ilike.*a\\_b\\%c\\**", is_discoverable: "eq.true" },
+    }));
+  });
+
   it("does not query storage when discovery is unconfigured", async () => {
     db.isConfigured.mockReturnValueOnce(false);
     const response = await get("/discover/by-topics");

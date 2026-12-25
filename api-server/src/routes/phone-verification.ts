@@ -9,8 +9,10 @@
  * Both endpoints stay behind `phone_verification_v1` so the feature cannot be
  * reached before the storage exists.
  */
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
+import { config } from "../lib/config";
+import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { supabase, SupabaseError } from "../lib/supabase";
 import { requireAuth } from "../middleware/auth";
 import { requireServerFeature } from "../middleware/server-feature-flag";
@@ -25,6 +27,15 @@ import {
 } from "../lib/sms";
 
 const router: IRouter = Router();
+
+function requirePhoneVerificationGate(req: Request, res: Response, next: NextFunction): void {
+  res.setHeader("Cache-Control", "no-store");
+  if (!CONTENT_RELEASE_GATES.phoneVerification || !config.features.phoneVerificationEnabled) {
+    res.status(404).json({ error: "Phone verification is disabled", code: "FEATURE_DISABLED" });
+    return;
+  }
+  void requireServerFeature("phone_verification_v1")(req, res, next);
+}
 
 const RequestSchema = z.object({ phone: z.string().min(8).max(32) }).strict();
 const ConfirmSchema = z
@@ -58,8 +69,8 @@ function errorCode(error: unknown): string | null {
 
 router.post(
   "/phone/verification/request",
+  requirePhoneVerificationGate,
   requireAuth,
-  requireServerFeature("phone_verification_v1"),
   async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const ownerId = req.auth?.uid;
@@ -151,8 +162,8 @@ router.post(
 
 router.post(
   "/phone/verification/confirm",
+  requirePhoneVerificationGate,
   requireAuth,
-  requireServerFeature("phone_verification_v1"),
   async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const ownerId = req.auth?.uid;

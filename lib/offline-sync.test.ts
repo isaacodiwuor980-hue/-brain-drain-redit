@@ -35,6 +35,12 @@ describe("actionKey", () => {
       actionKey({ type: "update_brain", payload: { brain: { id: "b1" } } }),
     ).toBe(actionKey({ type: "update_brain", payload: { brain: { id: "b1" }, nodes: [] } }));
   });
+
+  it("serializes circular payloads and BigInt values safely", () => {
+    const circular: Record<string, unknown> = { step: 1n };
+    circular.self = circular;
+    expect(actionKey({ type: "save_profile", payload: circular })).toContain("[Circular]");
+  });
 });
 
 describe("enqueueAction", () => {

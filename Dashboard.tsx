@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useSearch } from "wouter";
 import { Brain, BrainData, Node } from "@/lib/types";
 import { useDatabase } from "@/hooks/use-database";
 import { useToast } from "@/hooks/use-toast";
@@ -18,8 +19,14 @@ import { SampleBrainLibrary } from "@/components/ui/SampleBrainLibrary";
 import { useAuth } from "@/components/auth/AuthContext";
 import { isOwnedLocalBrain } from "@/lib/local-record-policy";
 
-export function Dashboard() {
-  const { localBrains: brains, isLoading, saveBrainData, deleteBrain, exportData, getBrainData, refresh } = useDatabase();
+export function Dashboard({
+  initialAction = null,
+}: {
+  initialAction?: "wizard" | "interview" | "samples" | null;
+}) {
+  const routeSearch = useSearch();
+  const { localBrains, brains: fallbackBrains, isLoading, saveBrainData, deleteBrain, exportData, getBrainData, refresh } = useDatabase();
+  const brains = localBrains ?? (Array.isArray(fallbackBrains) ? fallbackBrains : []);
   const { toast } = useToast();
   const { user } = useAuth();
   const ownerId = user?.uid ?? user?.id ?? null;
@@ -28,12 +35,12 @@ export function Dashboard() {
   // Modals & Drawers state
   const [selectedBrain, setSelectedBrain] = useState<Brain | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  const [isWizardOpen, setIsWizardOpen] = useState(false);
-  const [isInterviewOpen, setIsInterviewOpen] = useState(false);
+  const [isWizardOpen, setIsWizardOpen] = useState(() => initialAction === "wizard");
+  const [isInterviewOpen, setIsInterviewOpen] = useState(() => initialAction === "interview");
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isEngineOpen, setIsEngineOpen] = useState(false);
   const [engineSnapshot, setEngineSnapshot] = useState<{ brainId: string; branchId: string; nodes: Node[]; rootNodeId: string | null } | null>(null);
-  const [isSamplesOpen, setIsSamplesOpen] = useState(false);
+  const [isSamplesOpen, setIsSamplesOpen] = useState(() => initialAction === "samples");
   
   // Forking state
   const [isForkOpen, setIsForkOpen] = useState(false);
@@ -42,8 +49,10 @@ export function Dashboard() {
   // Fork guard — prevents duplicate forks on rapid double-click.
   const [isForking, setIsForking] = useState(false);
 
-  // Onboarding sets this flag when a new user taps "Try a sample brain".
+  // Onboarding sets this flag when a new user taps "Try a sample brain",
+  // and CreateMenu dispatches deep links / events to open the wizard or interview.
   useEffect(() => {
+    const activeSearch = routeSearch || window.location.search;
     let storedSampleRequest = false;
     try {
       storedSampleRequest = sessionStorage.getItem("brain-drain-open-sample") === "1";
@@ -51,7 +60,7 @@ export function Dashboard() {
     } catch {
       // The URL fallback below still works when storage is blocked.
     }
-    const urlSampleRequested = new URLSearchParams(window.location.search).get("sample") === "1";
+    const urlSampleRequested = new URLSearchParams(activeSearch).get("sample") === "1";
     if (storedSampleRequest || urlSampleRequested) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time external deep-link trigger, not a reactive derivation.
       setIsSamplesOpen(true);
@@ -79,10 +88,10 @@ export function Dashboard() {
       setIsInterviewOpen(true);
       consumeCreateParam();
     };
-    if (window.location.search.includes("create=brain")) {
+    if (activeSearch.includes("create=brain")) {
       openWizardFromMenu();
     }
-    if (window.location.search.includes("create=interview")) {
+    if (activeSearch.includes("create=interview")) {
       openInterviewFromMenu();
     }
     window.addEventListener("bd:open-brain-wizard", openWizardFromMenu);
@@ -91,7 +100,7 @@ export function Dashboard() {
       window.removeEventListener("bd:open-brain-wizard", openWizardFromMenu);
       window.removeEventListener("bd:open-expert-interview", openInterviewFromMenu);
     };
-  }, []);
+  }, [routeSearch]);
 
   /**
    * BUG FIX (404-ish dead end): RuntimeEngine's "Open in editor" button sent
@@ -104,7 +113,7 @@ export function Dashboard() {
     if (brains.length === 0) return;
     let targetId: string | null = null;
     try {
-      targetId = new URLSearchParams(window.location.search).get("brainId");
+      targetId = new URLSearchParams(routeSearch || window.location.search).get("brainId");
     } catch {
       targetId = null;
     }
@@ -123,8 +132,8 @@ export function Dashboard() {
         variant: "destructive",
       });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot deep-link consumption keyed on brains arriving; including toast would re-run on identity churn.
-  }, [brains]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot deep-link consumption keyed on brains arriving or search changing; including toast would re-run on identity churn.
+  }, [brains, routeSearch]);
 
   const filteredBrains = brains.filter(b => 
     (b.title || "").toLowerCase().includes((searchQuery || "").toLowerCase()) || 
@@ -208,12 +217,19 @@ export function Dashboard() {
       }
 
       const newBrainId = crypto.randomUUID();
-      const newBrain = {
-        ...brain,
+      const {
+        cloudRevision: _cloudRevision,
+        isDevelopmentSample: _isDevSample,
+        ...brainBase
+      } = brain as Brain & { cloudRevision?: number; isDevelopmentSample?: boolean };
+      const newBrain: Brain = {
+        ...brainBase,
         id: newBrainId,
-        title: forkTitle,
+        title: forkTitle.trim(),
         description: `${brain.description || ""}\n\n[Forked from: ${brain.title}]`,
-        created_at: Date.now()
+        repo_status: "private",
+        ...(ownerId ? { localOwnerId: ownerId } : {}),
+        created_at: Date.now(),
       };
 
       const idMap = new Map<string, string>();
@@ -221,13 +237,21 @@ export function Dashboard() {
         idMap.set(n.id, crypto.randomUUID());
       }
 
-      const newNodes = nodes.map(n => ({
-        ...n,
-        id: idMap.get(n.id)!,
-        brain_id: newBrainId,
-        if_true_node_id: n.if_true_node_id ? idMap.get(n.if_true_node_id) || n.if_true_node_id : n.if_true_node_id,
-        if_false_node_id: n.if_false_node_id ? idMap.get(n.if_false_node_id) || n.if_false_node_id : n.if_false_node_id
-      }));
+      const newNodes = nodes.map((n) => {
+        const {
+          branch_id: _branchId,
+          forked_from_node_id: _forkedFrom,
+          ...nodeBase
+        } = n as Node & { branch_id?: string; forked_from_node_id?: string };
+        return {
+          ...nodeBase,
+          id: idMap.get(n.id)!,
+          brain_id: newBrainId,
+          ...(ownerId ? { localOwnerId: ownerId } : {}),
+          if_true_node_id: n.if_true_node_id ? idMap.get(n.if_true_node_id) || n.if_true_node_id : n.if_true_node_id,
+          if_false_node_id: n.if_false_node_id ? idMap.get(n.if_false_node_id) || n.if_false_node_id : n.if_false_node_id,
+        };
+      });
 
       if (newBrain.root_node_id && idMap.has(newBrain.root_node_id)) {
         newBrain.root_node_id = idMap.get(newBrain.root_node_id)!;

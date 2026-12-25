@@ -18,6 +18,8 @@ const {
   updateCirclePrivacy,
   promoteSpy,
   makeObserverSpy,
+  transferStewardshipSpy,
+  approveJoinRequestSpy,
   fetchAdminsSpy,
   fetchBansSpy,
   fetchModerationAuditSpy,
@@ -32,6 +34,8 @@ const {
   updateCirclePrivacy: vi.fn(async () => undefined),
   promoteSpy: vi.fn(async () => undefined),
   makeObserverSpy: vi.fn(async () => undefined),
+  transferStewardshipSpy: vi.fn(async () => undefined),
+  approveJoinRequestSpy: vi.fn(async () => undefined),
   fetchAdminsSpy: vi.fn(async () => ({ admins: [], viewerRole: null, viewerCapabilities: null })),
   fetchBansSpy: vi.fn(async (): Promise<SharedCircleBan[]> => []),
   fetchModerationAuditSpy: vi.fn(async (): Promise<SharedCircleModerationEvent[]> => []),
@@ -122,6 +126,8 @@ const sharedMembers = [
   },
 ];
 
+const fetchMembersSpy = vi.fn(async () => state.members);
+
 vi.mock("@/hooks/use-communities", () => ({
   useCommunities: () => ({
     communities: state.communities,
@@ -130,16 +136,16 @@ vi.mock("@/hooks/use-communities", () => ({
     updateCircleDetails,
     updateCircleTags,
     updateCirclePrivacy,
-    transferStewardship: vi.fn(async () => undefined),
+    transferStewardship: transferStewardshipSpy,
     promoteToCurator: promoteSpy,
     demoteToContributor: vi.fn(async () => undefined),
     makeObserver: makeObserverSpy,
-    approveJoinRequest: vi.fn(async () => undefined),
+    approveJoinRequest: approveJoinRequestSpy,
     declineMemberRequest: declineMemberSpy,
     removeMember: removeMemberSpy,
     banMember: banMemberSpy,
     unbanMember: unbanMemberSpy,
-    fetchMembers: vi.fn(async () => state.members),
+    fetchMembers: fetchMembersSpy,
     fetchAdmins: fetchAdminsSpy,
     fetchBans: fetchBansSpy,
     fetchModerationAudit: fetchModerationAuditSpy,
@@ -168,6 +174,9 @@ beforeEach(() => {
   updateCirclePrivacy.mockClear();
   promoteSpy.mockClear();
   makeObserverSpy.mockClear();
+  transferStewardshipSpy.mockClear();
+  approveJoinRequestSpy.mockClear();
+  fetchMembersSpy.mockClear();
   fetchAdminsSpy.mockClear();
   fetchBansSpy.mockClear();
   fetchModerationAuditSpy.mockClear();
@@ -195,6 +204,8 @@ async function mount() {
   await act(async () => {
     trigger.click();
     await Promise.resolve();
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
 }
 
@@ -430,5 +441,103 @@ describe("Circle admin tabs", () => {
       name: "AI Safety",
       description: "Alignment reading group.",
     });
+  });
+
+  it("blocks duplicate submissions and exposes disabled + aria-busy while mutations are in flight (M-1)", async () => {
+    let resolveTags!: () => void;
+    updateCircleTags.mockImplementationOnce(
+      () => new Promise<void>((resolve) => { resolveTags = resolve; }),
+    );
+    await mount();
+    clickTab("Tags");
+    const saveButton = buttonByText("Save tags");
+
+    act(() => {
+      saveButton.click();
+      saveButton.click();
+    });
+    expect(updateCircleTags).toHaveBeenCalledTimes(1);
+    expect(saveButton.disabled).toBe(true);
+    expect(saveButton.getAttribute("aria-busy")).toBe("true");
+    expect(saveButton.textContent).toContain("Saving…");
+
+    await act(async () => {
+      resolveTags();
+      await Promise.resolve();
+    });
+    expect(saveButton.disabled).toBe(false);
+    expect(saveButton.getAttribute("aria-busy")).toBeNull();
+    expect(saveButton.textContent).toContain("Save tags");
+  });
+
+  it("disables member moderation and join-request buttons while a member mutation is pending (M-1)", async () => {
+    state.shared = true;
+    state.members = sharedMembers;
+    let resolveApprove!: () => void;
+    approveJoinRequestSpy.mockImplementationOnce(
+      () => new Promise<void>((resolve) => { resolveApprove = resolve; }),
+    );
+
+    await mount();
+    clickTab("Members");
+    const approveBtn = buttonByText("Approve");
+    const declineBtn = buttonByText("Decline");
+    const removeBtn = document.querySelector('button[aria-label="Remove @sam from Circle"]') as HTMLButtonElement;
+
+    act(() => {
+      approveBtn.click();
+      approveBtn.click();
+      declineBtn.click();
+    });
+    expect(approveJoinRequestSpy).toHaveBeenCalledTimes(1);
+    expect(declineMemberSpy).not.toHaveBeenCalled();
+    expect(approveBtn.disabled).toBe(true);
+    expect(approveBtn.getAttribute("aria-busy")).toBe("true");
+    expect(declineBtn.disabled).toBe(true);
+    expect(removeBtn.disabled).toBe(true);
+
+    await act(async () => {
+      resolveApprove();
+      await Promise.resolve();
+    });
+    expect(approveBtn.disabled).toBe(false);
+    expect(declineBtn.disabled).toBe(false);
+    expect(removeBtn.disabled).toBe(false);
+  });
+
+  it("requires confirmation before transferring stewardship", async () => {
+    state.shared = true;
+    state.members = sharedMembers;
+    const originalConfirm = Object.getOwnPropertyDescriptor(window, "confirm");
+    const confirmMock = vi.fn(() => false);
+    Object.defineProperty(window, "confirm", {
+      configurable: true,
+      writable: true,
+      value: confirmMock,
+    });
+
+    try {
+      await mount();
+      clickTab("Members");
+      const select = document.querySelector(
+        'select[aria-label="Role for @sam"]',
+      ) as HTMLSelectElement;
+      await act(async () => {
+        select.value = "steward";
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      expect(confirmMock).toHaveBeenCalledTimes(1);
+      expect(transferStewardshipSpy).not.toHaveBeenCalled();
+
+      confirmMock.mockReturnValueOnce(true);
+      await act(async () => {
+        select.value = "steward";
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      expect(transferStewardshipSpy).toHaveBeenCalledWith("circle-1", "sam");
+    } finally {
+      if (originalConfirm) Object.defineProperty(window, "confirm", originalConfirm);
+      else Reflect.deleteProperty(window, "confirm");
+    }
   });
 });

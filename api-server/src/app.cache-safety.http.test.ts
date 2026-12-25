@@ -138,3 +138,17 @@ it("uses the auth budget only for Following feed requests", async () => {
   expect(statuses.slice(0, 20).every((status) => status === 200)).toBe(true);
   expect(statuses[20]).toBe(429);
 });
+
+it("always returns Cache-Control: no-store on malformed JSON API payloads", async () => {
+  const response = await fetch(`${base}/api/posts`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-forwarded-for": "203.0.113.19",
+    },
+    body: "{",
+  });
+  expect(response.status).toBe(400);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(await response.json()).toEqual({ error: "Malformed JSON body." });
+});

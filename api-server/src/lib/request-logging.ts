@@ -80,3 +80,39 @@ export const requestLogHooks = {
   customErrorObject: requestErrorObject,
   customProps: requestLogProps,
 };
+
+export interface WorkerRequestLogFields {
+  requestId: string;
+  method: string;
+  url: string;
+  statusCode: number;
+  responseTimeMs: number;
+}
+
+export interface WorkerRequestLogger {
+  info(fields: object, message: string): void;
+  warn(fields: object, message: string): void;
+  error(fields: object, message: string): void;
+}
+
+/**
+ * Worker-runtime completion logger preserving L-1 parity without `pino-http`:
+ * deliberate fail-closed 503 contracts emit at `warn` with `outcome: "fail_closed"`.
+ */
+export function logWorkerRequestCompletion(
+  requestLogger: WorkerRequestLogger,
+  fields: WorkerRequestLogFields,
+): void {
+  if (fields.statusCode === 503) {
+    requestLogger.warn(
+      { ...fields, outcome: "fail_closed" },
+      "request fail-closed (deliberate unavailability contract)",
+    );
+  } else if (fields.statusCode >= 500) {
+    requestLogger.error(fields, "API request failed");
+  } else if (fields.statusCode >= 400) {
+    requestLogger.warn(fields, "API request completed");
+  } else {
+    requestLogger.info(fields, "API request completed");
+  }
+}

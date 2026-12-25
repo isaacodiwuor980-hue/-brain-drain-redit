@@ -15,7 +15,9 @@ import {
   Palette,
   LogOut,
   RefreshCw,
+  Terminal,
 } from "lucide-react";
+import { env } from "@/lib/env";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Card, CardContent } from "@/components/ui/card";
@@ -30,6 +32,7 @@ import { idb } from "@/lib/db";
 import { AdminGateDialog } from "@/components/ui/admin-gate-dialog";
 import { refreshLocalData } from "@/lib/data-maintenance";
 import { collectLocalExport } from "@/lib/local-data-export";
+import { formatLocalDate } from "@/lib/local-date";
 import {
   clearLocalAnalytics,
   getLocalAnalyticsControl,
@@ -149,6 +152,7 @@ export function SettingsPage() {
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
     privacy: false,
     advanced: false,
+    developer: false,
   });
   const toggleSection = (id: string) =>
     setExpandedSections((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -328,9 +332,20 @@ export function SettingsPage() {
 
   const scrollToSection = (id: string) => {
     setActiveSection(id);
-    const element = document.getElementById(id);
-    if (element) {
-      element.scrollIntoView({ behavior: "smooth", block: "start" });
+    const needsExpand = (id === "privacy" || id === "advanced" || id === "developer") && !expandedSections[id];
+    if (needsExpand) {
+      setExpandedSections((prev) => ({ ...prev, [id]: true }));
+    }
+    const doScroll = () => {
+      const element = document.getElementById(id);
+      if (element) {
+        element.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    };
+    if (needsExpand) {
+      requestAnimationFrame(doScroll);
+    } else {
+      doScroll();
     }
   };
 
@@ -346,7 +361,7 @@ export function SettingsPage() {
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = `mindspool-local-export-${new Date().toISOString().slice(0, 10)}.json`;
+      anchor.download = `mindspool-local-export-${formatLocalDate()}.json`;
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
@@ -788,6 +803,86 @@ export function SettingsPage() {
                 </p>
                 <DiagnosticsCard ownerId={user?.uid ?? user?.id ?? null} />
               </div>
+            )}
+          </section>
+
+          <Separator />
+
+          {/* Developer & Diagnostics — strictly read-only runtime state */}
+          <section id="developer">
+            <button
+              type="button"
+              onClick={() => toggleSection("developer")}
+              className="flex items-center justify-between w-full mb-2 text-left"
+              aria-expanded={expandedSections.developer}
+            >
+              <h2 className="text-xl font-semibold flex items-center gap-2">
+                <Terminal className="w-5 h-5 text-primary" /> Developer &amp; Diagnostics
+              </h2>
+              <ChevronDown
+                className={`w-5 h-5 text-muted-foreground transition-transform ${expandedSections.developer ? "rotate-180" : ""}`}
+              />
+            </button>
+            {expandedSections.developer ? (
+              <Card>
+                <CardContent className="p-6 space-y-4">
+                  <p className="text-xs text-muted-foreground">
+                    Read-only build and release-gate diagnostics. Client feature gates cannot
+                    override server-side release authorization.
+                  </p>
+                  <dl className="divide-y rounded-xl border text-xs">
+                    <div className="flex items-center justify-between gap-4 px-3 py-2">
+                      <dt className="text-muted-foreground">Build version</dt>
+                      <dd className="font-mono font-medium">
+                        {typeof document !== "undefined"
+                          ? (document.querySelector('meta[name="build-version"]')?.getAttribute("content") || "dev")
+                          : "dev"}
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-4 px-3 py-2">
+                      <dt className="text-muted-foreground">API transport</dt>
+                      <dd className="font-medium">
+                        {env.apiEnabled ? "Cloud-capable client" : "Local-only offline build"}
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-4 px-3 py-2">
+                      <dt className="text-muted-foreground">Supabase client config</dt>
+                      <dd className="font-medium">
+                        {env.supabase.url && env.supabase.publishableKey ? "Configured" : "Not configured"}
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-4 px-3 py-2">
+                      <dt className="text-muted-foreground">Shared social / Circle gates</dt>
+                      <dd className="font-mono">
+                        {[
+                          env.features.sharedPosts,
+                          env.features.sharedComments,
+                          env.features.sharedCommunities,
+                          env.features.sharedCircleInvitations,
+                          env.features.sharedCircleEvents,
+                          env.features.sharedCircleModerationQueue,
+                          env.features.sharedCircleContent,
+                          env.features.sharedCirclePlatform,
+                          env.features.tsrgLive,
+                        ].some(Boolean)
+                          ? "Partially enabled"
+                          : "All frozen (false)"}
+                      </dd>
+                    </div>
+                  </dl>
+                  <a
+                    href="/data-quality"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                  >
+                    Open public data-quality report <ChevronRight className="w-3.5 h-3.5" />
+                  </a>
+                </CardContent>
+              </Card>
+            ) : (
+              <p className="text-sm text-muted-foreground italic px-1 py-2 leading-relaxed">
+                Inspect read-only build identity, transport mode, and release-gate status.{" "}
+                <span className="not-italic font-medium text-foreground/70">Tap to expand.</span>
+              </p>
             )}
           </section>
         </div>

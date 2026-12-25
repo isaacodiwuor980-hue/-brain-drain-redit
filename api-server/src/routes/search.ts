@@ -26,7 +26,7 @@ const router: IRouter = Router();
  */
 
 const SearchQuerySchema = z.object({
-  q: z.string().min(1).max(500),
+  q: z.string().trim().min(1).max(500),
   // Rule filters (Task 6 layer 1) — all optional.
   domain: z.string().max(50).optional(),
   make: z.string().max(50).optional(),

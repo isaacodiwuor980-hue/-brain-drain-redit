@@ -12,13 +12,26 @@
  * `xp_leaderboard_v1`) because the proposal that creates the tables has not been
  * applied.
  */
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
+import { config } from "../lib/config";
+import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { supabase, SupabaseError } from "../lib/supabase";
 import { requireAuth } from "../middleware/auth";
 import { requireServerFeature } from "../middleware/server-feature-flag";
 
 const router: IRouter = Router();
+
+function requireXpGate(flagName: "xp_ledger_v1" | "xp_leaderboard_v1") {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    res.setHeader("Cache-Control", "no-store");
+    if (!CONTENT_RELEASE_GATES.xpLedger || !config.features.xpLedgerEnabled) {
+      res.status(404).json({ error: "XP and leaderboards are disabled", code: "FEATURE_DISABLED" });
+      return;
+    }
+    void requireServerFeature(flagName)(req, res, next);
+  };
+}
 
 const ACTION = /^[a-z][a-z0-9_]{0,63}$/;
 const WINDOWS = ["daily", "weekly", "all_time"] as const;
@@ -56,7 +69,7 @@ function errorCode(error: unknown): string | null {
   }
 }
 
-router.post("/xp/events", requireAuth, requireServerFeature("xp_ledger_v1"), async (req, res) => {
+router.post("/xp/events", requireXpGate("xp_ledger_v1"), requireAuth, async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   const parsed = AwardSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -116,8 +129,8 @@ router.post("/xp/events", requireAuth, requireServerFeature("xp_ledger_v1"), asy
 
 router.get(
   "/xp/leaderboard",
+  requireXpGate("xp_leaderboard_v1"),
   requireAuth,
-  requireServerFeature("xp_leaderboard_v1"),
   async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const window = typeof req.query.window === "string" ? req.query.window : "weekly";

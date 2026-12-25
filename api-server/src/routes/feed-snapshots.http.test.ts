@@ -439,4 +439,32 @@ describe("persisted TSRG candidate snapshot transport", () => {
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ code: "SNAPSHOT_IDEMPOTENCY_CONFLICT" });
   });
+
+  it("rejects non-advancing snapshot positions and expired mid-flight continuations", async () => {
+    enableFeature();
+    const cursor = signTsrgSnapshotCursor({
+      snapshotId: SNAPSHOT,
+      afterPosition: 2,
+      expiresAt: Math.floor(Date.now() / 1000) + 480,
+    }, state.cursorSecret, VIEWER);
+
+    state.rpc.mockResolvedValue(page({
+      items: [{ ...page().items[0], position: 2 }],
+      nextPosition: 2,
+      hasMore: true,
+    }));
+    const backward = await request({ limit: 10, cursor });
+    expect(backward.status).toBe(503);
+    expect(await backward.json()).toMatchObject({ code: "SNAPSHOT_PAGE_UNCONFIRMED" });
+
+    state.rpc.mockResolvedValue(page({
+      items: [{ ...page().items[0], position: 3 }],
+      nextPosition: 3,
+      hasMore: true,
+      expiresAt: new Date(Date.now() - 30_000).toISOString(),
+    }));
+    const expired = await request({ limit: 10, cursor });
+    expect(expired.status).toBe(404);
+    expect(await expired.json()).toMatchObject({ code: "SNAPSHOT_NOT_FOUND" });
+  });
 });

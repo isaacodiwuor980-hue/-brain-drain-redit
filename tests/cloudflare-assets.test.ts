@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -37,7 +37,7 @@ describe("prepareCloudflareAssets", () => {
     });
 
     const ignore = await readFile(path.join(distDir, ".assetsignore"), "utf8");
-    for (const pattern of ["server.cjs", "server.cjs.map", "*.cjs", "*.map", "*.ts", "*.tsx", ".env*", ".dev.vars*", "wrangler.*"]) {
+    for (const pattern of ["server.cjs", "server.cjs.map", "*.cjs", "*.map", "*.ts", "*.tsx", ".env*", ".dev.vars*", ".npmrc", "wrangler.*", "*.pem"]) {
       expect(ignore).toContain(pattern);
     }
 
@@ -45,6 +45,8 @@ describe("prepareCloudflareAssets", () => {
     expect(headers).toContain("connect-src 'self' https://project.supabase.co");
     expect(headers).toContain("frame-ancestors 'self' https://admin.example.com");
     expect(headers).toContain("Strict-Transport-Security: max-age=31536000; includeSubDomains");
+    expect(headers).toContain("Cache-Control: no-cache, no-store, must-revalidate");
+    expect(headers).toContain("Cache-Control: public, max-age=31536000, immutable");
   });
 
   it("rejects wildcard frame ancestors, local-only mode, external API origins, and invalid Supabase URLs", async () => {
@@ -64,5 +66,19 @@ describe("prepareCloudflareAssets", () => {
     await expect(
       prepareCloudflareAssets({ distDir, env: { ...baseEnv, VITE_SUPABASE_URL: "https://project.supabase.co/rest/v1" } }),
     ).rejects.toThrow(/HTTPS origin/i);
+  });
+
+  it("rejects private configuration files, key material, and symlinks inside distDir", async () => {
+    const envDist = await makeFakeDist();
+    await writeFile(path.join(envDist, ".env.production"), "SECRET=nope", "utf8");
+    await expect(prepareCloudflareAssets({ distDir: envDist, env: baseEnv })).rejects.toThrow(/private configuration/i);
+
+    const keyDist = await makeFakeDist();
+    await writeFile(path.join(keyDist, "cert.pem"), "KEY", "utf8");
+    await expect(prepareCloudflareAssets({ distDir: keyDist, env: baseEnv })).rejects.toThrow(/private configuration/i);
+
+    const symDist = await makeFakeDist();
+    await symlink(path.join(symDist, "index.html"), path.join(symDist, "alias.html"));
+    await expect(prepareCloudflareAssets({ distDir: symDist, env: baseEnv })).rejects.toThrow(/symbolic link/i);
   });
 });

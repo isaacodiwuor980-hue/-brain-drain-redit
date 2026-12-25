@@ -4,6 +4,7 @@ import { buildCsp, buildCspReportOnly, injectStyleNonces } from "../lib/csp";
 import { summarizeCspReport } from "../api-server/src/lib/csp-report";
 
 const serverSource = readFileSync(new URL("../server.ts", import.meta.url), "utf8");
+const workerSource = readFileSync(new URL("../worker/index.ts", import.meta.url), "utf8");
 const routesSource = readFileSync(
   new URL("../api-server/src/routes/csp-report.ts", import.meta.url),
   "utf8",
@@ -48,11 +49,16 @@ describe("style-CSP migration behind report-only (M-2/E7)", () => {
     expect(injectStyleNonces("<head><title>x</title></head>", "N1")).not.toContain("nonce");
   });
 
-  it("wires report-only header, nonce injection and the report endpoint", () => {
+  it("wires report-only header, nonce injection and the report endpoint across Node and Worker SSR", () => {
     expect(serverSource).toContain("buildCspReportOnly(");
     expect(serverSource).toContain("injectStyleNonces(");
+    expect(serverSource).toContain("injectStyleNonces(renderDataQualityPage");
     expect(serverSource).toContain("Content-Security-Policy-Report-Only");
     expect(serverSource).toContain("Reporting-Endpoints");
+    expect(workerSource).toContain("buildCspReportOnly(");
+    expect(workerSource).toContain("injectStyleNonces(renderDataQualityPage");
+    expect(workerSource).toContain("Content-Security-Policy-Report-Only");
+    expect(workerSource).toContain("Reporting-Endpoints");
     expect(routerIndexSource).toContain("cspReportRouter");
     expect(routesSource).toContain('"/csp-report"');
   });

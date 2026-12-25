@@ -80,6 +80,7 @@ function scoreBfi10(r: z.infer<typeof ResponsesSchema>) {
  * the most recent is considered their "current" personality.
  */
 router.post("/personality/submit", requireAuth, requireMappedIdentity, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
   const parsed = SubmitSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid responses", details: parsed.error.flatten() });
@@ -125,6 +126,7 @@ router.post("/personality/submit", requireAuth, requireMappedIdentity, async (re
  * Returns the caller's most recent personality result (or null if none).
  */
 router.get("/personality", requireAuth, requireMappedIdentity, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
   if (!supabase.isConfigured()) {
     res.status(503).json({ error: "Storage not configured" });
     return;

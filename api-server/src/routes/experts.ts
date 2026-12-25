@@ -24,6 +24,7 @@ import { escapePostgRESTLikePattern } from "../lib/validators";
 import { requireAuth, optionalAuth } from "../middleware/auth";
 import { requireMappedIdentity } from "../middleware/identity-map";
 import { requireRecentAuthentication } from "../middleware/recent-auth";
+import { validateUuid } from "../lib/validators";
 
 const router: IRouter = Router();
 router.use("/experts", (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); });
@@ -235,8 +236,11 @@ router.get("/experts", optionalAuth, async (req, res) => {
     is_public: "eq.true",
     credential_status: "eq.verified",
   };
-  if (typeof req.query.expertise === "string" && req.query.expertise.length <= 100) {
-    filters.expertise = `ilike.${escapePostgRESTLikePattern(req.query.expertise)}`;
+  if (typeof req.query.expertise === "string") {
+    const trimmed = req.query.expertise.trim();
+    if (trimmed && trimmed.length <= 100) {
+      filters.expertise = `ilike.${escapePostgRESTLikePattern(trimmed)}`;
+    }
   }
 
   try {
@@ -330,11 +334,12 @@ router.post("/experts/:id/submit", requireAuth, requireMappedIdentity, async (re
   // S-4 fix: validate :id as UUID before using it in PostgREST filters.
   // Without this, an attacker could inject PostgREST filter operators via
   // the URL (e.g. /experts/eq.foo/submit). Experts IDs are UUIDs.
-  const id = String(req.params.id ?? "").toLowerCase();
-  if (!/^[0-9a-fA-F-]{36}$/.test(id)) {
+  const rawId = validateUuid(req.params.id);
+  if (!rawId) {
     res.status(400).json({ error: "Invalid id" });
     return;
   }
+  const id = rawId.toLowerCase();
   if (!supabase.isConfigured()) {
     res.status(503).json({ error: "Storage not configured" });
     return;
@@ -392,11 +397,12 @@ const AdminReviewSchema = z.object({
  */
 router.post("/experts/:id/verify", requireAuth, requireRecentAuthentication, requireMappedIdentity, async (req, res) => {
   // S-4 fix: validate :id as UUID (same rationale as /submit above).
-  const id = String(req.params.id ?? "").toLowerCase();
-  if (!/^[0-9a-fA-F-]{36}$/.test(id)) {
+  const rawId = validateUuid(req.params.id);
+  if (!rawId) {
     res.status(400).json({ error: "Invalid id" });
     return;
   }
+  const id = rawId.toLowerCase();
   if (!isAdmin(req.auth?.email, req.auth?.emailVerified)) {
     res.status(403).json({ error: "Admin only" });
     return;

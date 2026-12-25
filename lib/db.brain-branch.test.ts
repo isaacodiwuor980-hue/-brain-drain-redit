@@ -269,4 +269,34 @@ describe("atomic local Brain branch persistence", () => {
     expect(await idb.get("branches", "feature")).toMatchObject({ isMain: true });
     expect(await idb.get("branches", "other-main")).toEqual(otherMain);
   });
+
+  it("rejects branch operations when the Brain or branch is missing instead of resolving silently", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    await expect(idb.saveLocalBrainBranchSnapshot("missing-brain", "missing-branch", OWNER_ID, [], null))
+      .rejects.toThrow(/not found/i);
+    await expect(idb.deleteLocalBrainBranch("missing-branch", "missing-brain", "main", OWNER_ID))
+      .rejects.toThrow(/not found/i);
+    await expect(idb.renameLocalBrainBranch("missing-branch", "missing-brain", "new-name", OWNER_ID))
+      .rejects.toThrow(/not found/i);
+    await expect(idb.setLocalBrainDefaultBranch("missing-brain", "main", OWNER_ID))
+      .rejects.toThrow(/not found/i);
+  });
+
+  it("cascades Brain deletion to owned branches and pull requests without touching other Brains", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    await idb.putStrict("brains", makeBrain("n1"));
+    await idb.putStrict("brains", { id: "brain-2", localOwnerId: OWNER_ID, title: "Other" });
+    await idb.putStrict("nodes", makeNode("n1", "brain-1", "b1-main"));
+    await idb.putStrict("branches", makeBranch("b1-main", "main", "brain-1", true));
+    await idb.putStrict("branches", makeBranch("b2-main", "main", "brain-2", true));
+    await idb.putStrict("pull_requests", { id: "pr-1", brain_id: "brain-1", status: "open" });
+    await idb.putStrict("pull_requests", { id: "pr-2", brain_id: "brain-2", status: "open" });
+
+    await idb.deleteBrainWithNodes("brain-1", OWNER_ID);
+
+    expect(await idb.get("branches", "b1-main")).toBeUndefined();
+    expect(await idb.get("pull_requests", "pr-1")).toBeUndefined();
+    expect(await idb.get("branches", "b2-main")).toBeDefined();
+    expect(await idb.get("pull_requests", "pr-2")).toBeDefined();
+  });
 });

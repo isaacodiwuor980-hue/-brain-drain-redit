@@ -707,9 +707,17 @@ export function PostCreator({
 
       const reader = new FileReader();
       reader.onload = (loadEvent) => {
-        if (loadEvent.target?.result) {
-          setMediaUrls((previousUrls) => [...previousUrls, loadEvent.target!.result as string]);
+        const result = loadEvent.target?.result;
+        if (typeof result === "string") {
+          setMediaUrls((previousUrls) => [...previousUrls, result]);
         }
+      };
+      reader.onerror = () => {
+        toast({
+          title: "Couldn't read image",
+          description: `Could not load ${file.name}. Try another image file.`,
+          variant: "destructive",
+        });
       };
       reader.readAsDataURL(file);
     });
@@ -764,6 +772,14 @@ export function PostCreator({
                       <PenSquare className="w-4 h-4" />
                     </span>
                     Create a Post
+                  </>
+                )}
+                {postType === "note" && (
+                  <>
+                    <span className="flex items-center justify-center w-6 h-6 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                      <StickyNote className="w-4 h-4" />
+                    </span>
+                    Create a Note
                   </>
                 )}
               </DialogTitle>
@@ -1124,7 +1140,7 @@ export function PostCreator({
                     <Button
                       variant="ghost"
                       size="icon"
-                      aria-label="Upload image"
+                      aria-label="Remove attached brain"
                       className="h-6 w-6 text-muted-foreground hover:text-destructive"
                       onClick={() => setAttachedBrainId(null)}
                     >
@@ -1392,7 +1408,7 @@ export function PostCreator({
                           onClick={() => setIsWizardOpen(true)}
                         >
                           <BrainCircuit className="w-3.5 h-3.5" />
-                          {attachedBrainId ? "Brain Attached" : "Attach Decision Brain"}
+                          {attachedBrainId ? "Brain Attached" : "Create Brain from Answer"}
                         </Button>
                       </div>
                     </div>
@@ -1415,7 +1431,7 @@ export function PostCreator({
                         <Button
                           variant="ghost"
                           size="icon"
-                          aria-label="Remove tag"
+                          aria-label="Remove attached brain"
                           className="h-6 w-6 text-muted-foreground hover:text-destructive"
                           onClick={() => setAttachedBrainId(null)}
                         >
@@ -1441,7 +1457,7 @@ export function PostCreator({
                             <Button
                               variant="destructive"
                               size="icon"
-                              aria-label="Remove tag"
+                              aria-label="Remove image"
                               className="absolute top-1 right-1 h-5 w-5 opacity-80 group-hover:opacity-100 transition-opacity rounded-full"
                               onClick={() =>
                                 setMediaUrls((urls) => urls.filter((_, i) => i !== index))
@@ -1591,16 +1607,27 @@ export function PostCreator({
                         description: "Please choose an image under 1MB.",
                         variant: "destructive",
                       });
+                      e.target.value = "";
                       return;
                     }
                     const reader = new FileReader();
                     reader.onload = () => {
+                      if (typeof reader.result !== "string") return;
+                      const photoData = reader.result;
                       setNoteAttachments((prev) => [
                         ...prev,
-                        { type: "photo", data: reader.result as string, caption: "" },
+                        { type: "photo", data: photoData, caption: "" },
                       ]);
                     };
+                    reader.onerror = () => {
+                      toast({
+                        title: "Couldn't read image",
+                        description: "Could not load that image. Please choose another file.",
+                        variant: "destructive",
+                      });
+                    };
                     reader.readAsDataURL(f);
+                    e.target.value = "";
                   }}
                 />
 
@@ -2043,6 +2070,19 @@ export function PostCreator({
                   Post
                 </Button>
               )}
+
+              {postType === "note" && (
+                <Button
+                  type="button"
+                  id="btn-submit-note"
+                  onClick={handlePublish}
+                  disabled={isPublishing || noteAttachments.every((a) => !a.data.trim())}
+                  className="bg-emerald-600 hover:bg-emerald-500 text-white rounded-full px-5 text-xs font-semibold h-8 shadow-sm"
+                >
+                  <StickyNote className="w-3.5 h-3.5 mr-1.5" />
+                  Post Note
+                </Button>
+              )}
             </div>
           </DialogFooter>
         </DialogContent>
@@ -2054,6 +2094,17 @@ export function PostCreator({
             isOpen={isWizardOpen}
             onClose={() => setIsWizardOpen(false)}
             onSave={handleBrainSave}
+            initialTitle={
+              postType === "answer" && selectedQuestion
+                ? selectedQuestion.title.slice(0, 80)
+                : undefined
+            }
+            initialDescription={
+              postType === "answer" && content.trim()
+                ? content.trim()
+                : undefined
+            }
+            initialBrainType={postType === "answer" ? "decision" : undefined}
           />
         </Suspense>
       )}

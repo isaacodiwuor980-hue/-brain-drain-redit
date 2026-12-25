@@ -25,7 +25,9 @@ export function buildCommentTree(sourceComments: readonly Comment[]): CommentWit
   }
 
   for (const node of commentMap.values()) {
-    if (node.parentId && commentMap.has(node.parentId)) {
+    // Self-referencing parent pointers are corrupt; surface as an orphaned root
+    // instead of letting the node disappear from the tree.
+    if (node.parentId && node.parentId !== node.id && commentMap.has(node.parentId)) {
       commentMap.get(node.parentId)!.children.push(node);
     } else {
       node.isOrphanedReply = Boolean(node.parentId);

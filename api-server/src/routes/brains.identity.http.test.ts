@@ -151,4 +151,16 @@ describe("brain routes with mocked identity and database", () => {
     expect((await fetch(`${base}/api/brains/brain1`, { method: "DELETE", headers: auth("alice") })).status).toBe(204);
     expect(db.deleteMatchingIds).toHaveBeenCalledWith("brains", { id: "brain1", author_id: a });
   });
+
+  it("rejects oversized brain IDs and malformed read_brain_detail_v2 responses cleanly", async () => {
+    const tooLong = "a".repeat(121);
+    expect((await fetch(`${base}/api/brains/${tooLong}`)).status).toBe(400);
+    expect((await fetch(`${base}/api/brains/${tooLong}`, { method: "DELETE", headers: auth("alice") })).status).toBe(400);
+    expect(db.rpc).not.toHaveBeenCalled();
+    expect(db.getOne).not.toHaveBeenCalled();
+
+    db.rpc.mockResolvedValueOnce({ brain: { ...brain, is_public: true }, nodes: null });
+    const malformed = await fetch(`${base}/api/brains/brain1`);
+    expect(malformed.status).toBe(502);
+  });
 });

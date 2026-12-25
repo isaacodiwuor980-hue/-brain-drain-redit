@@ -286,8 +286,10 @@ export function useMessages(activeConversationId?: string) {
 
   useEffect(() => {
     if (!import.meta.env.DEV || !ownerId || isShared) return;
+    let cancelled = false;
     const seed = async () => {
       const existing = await idb.getAllStrict<Conversation>(STORES.CONVERSATIONS);
+      if (cancelled) return;
       if (!existing.some((conversation) => conversation.localOwnerId === ownerId)) {
         const conv1Id = crypto.randomUUID();
         const conv2Id = crypto.randomUUID();
@@ -315,10 +317,11 @@ export function useMessages(activeConversationId?: string) {
           idb.putAllStrict(STORES.CONVERSATIONS, convs.map((conversation) => ({ ...conversation, localOwnerId: ownerId }))),
           idb.putAllStrict(STORES.MESSAGES, msgs.map((message) => ({ ...message, localOwnerId: ownerId }))),
         ]);
-        void queryClient.invalidateQueries({ queryKey: conversationsKey });
+        if (!cancelled) void queryClient.invalidateQueries({ queryKey: conversationsKey });
       }
     };
     void seed().catch(() => undefined);
+    return () => { cancelled = true; };
   }, [queryClient, ownerId, isShared, conversationsKey]);
 
   const queryError = conversationsError ?? messagesError ?? latestMessagesError;

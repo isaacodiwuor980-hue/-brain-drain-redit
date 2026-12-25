@@ -129,18 +129,21 @@ Three of the blocked items were taken as far as they can go without flipping a g
 | L. Cross-device saved posts    | proposal `0031_saved_posts_v1.sql`, route `api-server/src/routes/saved-posts.ts`                             | `saved-posts.http.test.ts` (8) + `saved-posts.migration.test.ts` (7)   |
 | P. Owner content removal       | proposal `0029_owner_post_removal_v1.sql`, route `api-server/src/routes/post-removal.ts`                     | `post-removal.http.test.ts` (9) + `post-removal.migration.test.ts` (8) |
 
-## 4d. Third pass — the remaining blocked items (2026-12-17)
+## 4d. Third pass & follow-up proposals (inert behind frozen gates)
 
-The rest of the blocked list was taken as far as the rules allow. Everything below is written, tested on
-a disposable database or mocked provider state, and inert behind a server flag or the frozen gate.
+The remaining blocked list was taken as far as the rules allow. Everything below is written, tested on
+a disposable database or mocked provider state, and inert behind a server flag or frozen gate (`content-release-gates.ts` / `circle-release-gates.ts`).
 
 | Item                          | Delivered                                                                                                          | Evidence                                                                             |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
-| M. XP + leaderboard           | proposal `0033`, `api-server/src/routes/xp.ts`                                                                     | `xp.http.test.ts` (10) + `xp.migration.test.ts` (8)                                  |
-| J. Phone verification         | proposal `0034`, `src/lib/sms.ts`, `src/routes/phone-verification.ts`                                              | `phone-verification.http.test.ts` (12) + `.migration.test.ts` (9)                    |
-| I. Per-field profile audience | proposal `0035`, `src/routes/profile-fields.ts`                                                                    | `profile-fields.http.test.ts` (9) + `.migration.test.ts` (7)                         |
-| K. Circle notifications       | proposal `0036`, `src/lib/email.ts`, `src/lib/circle-notification-worker.ts`, `src/routes/circle-notifications.ts` | `circle-notifications.http.test.ts` (5) + `.migration.test.ts` (8) + worker test (6) |
-| G/H. Shared Circles           | proposal `0037` (membership, roles, charter, settings)                                                             | `shared-circles.migration.test.ts` (8)                                               |
+| M. XP + leaderboard           | proposals `0033` / `0044`, `api-server/src/routes/xp.ts`                                                           | `xp.http.test.ts` (10) + `xp.migration.test.ts` (8) + `blocked-proposals-i-o.migration.test.ts` |
+| J. Phone verification         | proposals `0034` / `0042`, `src/lib/sms.ts`, `src/routes/phone-verification.ts`                                    | `phone-verification.http.test.ts` (12) + `.migration.test.ts` (9) + `blocked-proposals-i-o.migration.test.ts` |
+| I. Per-field audience         | proposals `0035` / `0041`, `src/routes/profile-fields.ts`, `src/routes/post-field-audience.ts`                   | `profile-fields.*` + `post-field-audience.http.test.ts` + `blocked-proposals-i-o.migration.test.ts` |
+| K. Circle notifications       | proposals `0036` / `0043`, `src/lib/email.ts`, `src/lib/circle-notification-worker.ts`, `src/routes/circle-notifications.ts` | `circle-notifications.*` + `circle-notification-worker.test.ts` + `blocked-proposals-i-o.migration.test.ts` |
+| G/H. Shared Circles           | proposal `0037` + `0036`–`0040` Circle parity proposals & routers                                                  | `shared-circles.migration.test.ts` (8) + `circle-*.migration.test.ts` + `circle-parity.*.test.ts` |
+| N. Live room contract         | proposal `0045`, `api-server/src/routes/live-rooms.ts` (WebRTC SFU remains blocked)                                | `live-rooms.http.test.ts` (2) + `blocked-proposals-i-o.migration.test.ts`            |
+| Q. Bilateral user blocks      | proposal `0047`, `api-server/src/routes/blocks.ts`, `lib/api/blocks.ts`                                            | `blocks.http.test.ts` (3) + `blocks.migration.test.ts` (3) + `lib/api/blocks.test.ts` |
+| R. Account export & erasure   | proposal `0048`, `api-server/src/routes/account-lifecycle.ts`                                                      | `account-lifecycle.http.test.ts` (3) + `account-lifecycle.migration.test.ts` (2)    |
 
 ### 4e. Branch merge (item O) — the device-local half, 2026-12-17
 
@@ -150,18 +153,17 @@ changed is a conflict; id collisions, dangling answers and lost roots are confli
 merged. `mergeLocalBrainBranch` runs read → merge → write in one IndexedDB transaction, so a conflict
 leaves storage untouched, and the branch manager exposes it as "Review & merge into main".
 
-Evidence: `lib/brain-branch-merge.test.ts` (12) and `lib/db.brain-branch-merge.test.ts` (6).
+Evidence: `lib/brain-branch-merge.test.ts` + `lib/db.brain-branch-merge.test.ts`.
 
 Still open, with reasons:
 
 - **N. Live room** — needs a realtime SFU/provider plus media and recording consent. None exists here.
 - **O (server half)** — merging branches across accounts, and review by anyone other than the Brain's
-  owner, needs the shared-Circle authority model from G/H.
+  owner, needs the shared-Circle authority model from G/H and active `brainCollaboration` release (`0046`).
 
-No gate was flipped, no DDL was applied, and `supabase/proposals/*` is still proposal-only. Every new
-route is behind a server feature flag that is off, so each answers `404 FEATURE_DISABLED`; the phone and
-email paths answer `503` with the missing provider named when called with their flag on but no transport
-configured.
+No gate was flipped, no DDL was applied, and `supabase/proposals/*` is still proposal-only. Every gated
+route stays off by default behind frozen release gates (`404 FEATURE_DISABLED`); the phone and email paths
+answer `503` with the missing provider named when their flag is on without configured transport.
 
 ## 5. Definition of done
 

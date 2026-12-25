@@ -243,5 +243,10 @@ describe("server-side post moderation decisions", () => {
     response = await decide();
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ code: "MODERATION_REQUEST_CONFLICT" });
+
+    state.rpc.mockRejectedValueOnce(new SupabaseError("conflict-json", 400, JSON.stringify({ code: "23505" })));
+    response = await decide();
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "MODERATION_REQUEST_CONFLICT" });
   });
 });
