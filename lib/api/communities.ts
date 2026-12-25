@@ -759,7 +759,7 @@ export async function createSharedCommunityEvent(
     startsAt: raw.startsAt,
     endsAt: raw.endsAt,
     status: "scheduled",
-    createdBy: raw.createdBy,
+    createdBy: raw.createdBy as string | null,
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
     rsvpCounts: { going: 0, interested: 0 },
@@ -778,7 +778,7 @@ export async function updateSharedCommunityEvent(
   const requestId = governanceRequestId(operation);
   const response = await api.request<unknown>(
     `/api/communities/${encodeURIComponent(communityId)}/events/${encodeURIComponent(eventId)}`,
-    { method: "PATCH", body: input, headers: idempotentAuth(token, requestId) },
+    { method: "PATCH", json: input, headers: idempotentAuth(token, requestId) },
   );
   if (!isRecord(response) || response.updated !== true || response.eventId !== eventId) {
     throw new Error("Circle event update was not confirmed.");
@@ -814,7 +814,7 @@ export async function setSharedCommunityEventRsvp(
   const requestId = governanceRequestId(operation);
   const response = await api.request<unknown>(
     `/api/communities/${encodeURIComponent(communityId)}/events/${encodeURIComponent(eventId)}/rsvp`,
-    { method: "PUT", body: { status }, headers: idempotentAuth(token, requestId) },
+    { method: "PUT", json: { status }, headers: idempotentAuth(token, requestId) },
   );
   if (!isRecord(response) || response.source !== "supabase" ||
       response.eventId !== eventId ||
