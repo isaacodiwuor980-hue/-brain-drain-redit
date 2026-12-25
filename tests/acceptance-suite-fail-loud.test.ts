@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 describe("two-account acceptance suite fail-loud contract (P3)", () => {
@@ -32,4 +33,16 @@ describe("two-account acceptance suite fail-loud contract (P3)", () => {
     expect(stdout + stderr).toContain("GATE NOT RUN");
     expect(stdout + stderr).toContain("Never fabricate results");
   }, 60_000);
+
+  it("targets real mounted API route paths and always passes response text to isFeatureDisabled", () => {
+    const script = readFileSync("scripts/acceptance-two-account.ts", "utf8");
+    expect(script).toContain("/api/moderation/posts/${publicId}/decision");
+    expect(script).toContain("/api/posts/${privateId}/remove");
+    expect(script).toContain("/api/communities/non-member-circle/settings");
+    expect(script).toContain("/api/communities/non-member-circle/moderation-queue");
+    expect(script).toContain("/api/brains/shared");
+    expect(script).toContain("/api/saved-posts");
+    expect(script).not.toContain("/approve");
+    expect(script).not.toMatch(/isFeatureDisabled\([^,]+,\s*""\)/);
+  });
 });

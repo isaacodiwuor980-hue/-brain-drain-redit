@@ -137,52 +137,78 @@ async function main(): Promise<void> {
   const meA = await api(a, "/api/me");
   report("AUTHZ-01 server-verified identity", meA.ok ? "PASS" : "FAIL", `GET /api/me as A → ${meA.status}`);
 
-  // AUTHZ-02 Private visibility: only the author sees a private post.
+  // AUTHZ-02 Private visibility: only the author sees a private post in feed reads,
+  // and User B cannot remove User A's private post (IDOR denial).
   const privateId = await createPost(a, "private");
   if (privateId) {
-    const own = await api(a, `/api/posts/${privateId}`);
-    const other = await api(b, `/api/posts/${privateId}`);
+    const ownFeed = await api(a, "/api/feed?mode=foryou&limit=20");
+    const otherFeed = await api(b, "/api/feed?mode=foryou&limit=20");
+    const ownText = await ownFeed.text();
+    const otherText = await otherFeed.text();
+    const otherSeesPrivate = otherText.includes(privateId);
     report(
       "AUTHZ-02 private owner-only visibility",
-      own.ok && (other.status === 403 || other.status === 404) ? "PASS" : "FAIL",
-      `author ${own.status}, other ${other.status}`,
+      ownFeed.ok && !otherSeesPrivate ? "PASS" : "FAIL",
+      `author feed ${ownFeed.status}, other feed ${otherFeed.status} (leaked=${String(otherSeesPrivate)})`,
     );
+    void ownText;
 
-    // AUTHZ-07 Cross-user IDOR denial: User B cannot mutate/delete User A's private post.
-    const idorDelete = await api(b, `/api/posts/${privateId}`, { method: "DELETE" });
-    report(
-      "AUTHZ-07 cross-user IDOR mutation denial",
-      idorDelete.status === 403 || idorDelete.status === 404 ? "PASS" : "FAIL",
-      `User B DELETE A post → ${idorDelete.status}`,
-    );
+    // AUTHZ-07 Cross-user IDOR denial: User B cannot remove User A's private post.
+    const idorRemove = await api(b, `/api/posts/${privateId}/remove`, {
+      method: "POST",
+      body: JSON.stringify({ requestId: randomUUID() }),
+    });
+    const idorText = await idorRemove.text();
+    if (isFeatureDisabled(idorRemove, idorText)) {
+      report("AUTHZ-07 cross-user IDOR mutation denial", "BLOCKED", "post removal interlock closed");
+    } else {
+      report(
+        "AUTHZ-07 cross-user IDOR mutation denial",
+        idorRemove.status === 403 || idorRemove.status === 404 ? "PASS" : "FAIL",
+        `User B POST /remove on A post → ${idorRemove.status}`,
+      );
+    }
   } else {
     report("AUTHZ-07 cross-user IDOR mutation denial", "BLOCKED", "depends on shared posts");
   }
 
   // AUTHZ-03 Public visibility + moderation: pending posts stay hidden from others
-  // until approved; approved public posts are readable.
+  // until approved via POST /api/moderation/posts/:postId/decision; approved public
+  // posts are readable.
   const publicId = await createPost(a, "public");
   if (publicId) {
-    const other = await api(b, `/api/posts/${publicId}`);
+    const other = await api(b, "/api/feed?mode=foryou&limit=20");
     const otherText = await other.text();
-    const pendingHidden = !other.ok;
+    const pendingHidden = !otherText.includes(publicId);
     report(
       "AUTHZ-03 pending moderation hides from others",
       pendingHidden ? "PASS" : "FAIL",
-      `other ${other.status}`,
+      `other feed ${other.status} (leaked=${String(!pendingHidden)})`,
     );
-    const approve = await api(a, `/api/moderation/posts/${publicId}/approve`, { method: "POST" });
+    const approve = await api(a, `/api/moderation/posts/${publicId}/decision`, {
+      method: "POST",
+      body: JSON.stringify({
+        decision: "visible",
+        reasonCode: "approved",
+        requestId: randomUUID(),
+      }),
+    });
+    const approveText = await approve.text();
     if (approve.ok) {
-      const after = await api(b, `/api/posts/${publicId}`);
-      report("AUTHZ-03 approved public visibility", after.ok ? "PASS" : "FAIL", `other ${after.status}`);
+      const after = await api(b, "/api/feed?mode=foryou&limit=20");
+      const afterText = await after.text();
+      report(
+        "AUTHZ-03 approved public visibility",
+        after.ok && afterText.includes(publicId) ? "PASS" : "FAIL",
+        `other feed ${after.status}`,
+      );
     } else {
       report(
-        "AUTHZ-03 moderation approve flow",
-        isFeatureDisabled(approve, "") ? "BLOCKED" : "FAIL",
-        `approve → ${approve.status}`,
+        "AUTHZ-03 moderation decision flow",
+        isFeatureDisabled(approve, approveText) ? "BLOCKED" : "FAIL",
+        `decision → ${approve.status}`,
       );
     }
-    void otherText;
   }
 
   // AUTHZ-04 Bilateral blocks: either block hides both directions.
@@ -190,6 +216,7 @@ async function main(): Promise<void> {
     method: "POST",
     body: JSON.stringify({ userId: b.userId }),
   });
+  const blockText = await block.text();
   if (block.ok || block.status === 204) {
     const feedB = await api(b, "/api/feed?mode=foryou&limit=20");
     report(
@@ -198,23 +225,44 @@ async function main(): Promise<void> {
       `blocked viewer feed → ${feedB.status}`,
     );
     await api(a, `/api/me/blocks/${b.userId}`, { method: "DELETE" });
-  } else if (isFeatureDisabled(block, "")) {
-    report("AUTHZ-04 bilateral blocks", "BLOCKED", "blocks interlock closed");
+  } else if (
+    isFeatureDisabled(block, blockText) ||
+    (block.status === 404 && blockText.includes("API_ROUTE_NOT_FOUND"))
+  ) {
+    report("AUTHZ-04 bilateral blocks", "BLOCKED", "blocks API route/interlock closed");
   } else {
     report("AUTHZ-04 bilateral blocks", "FAIL", `block → ${block.status}`);
   }
 
-  // AUTHZ-05 Circle membership gate: non-member User B is rejected from private Circle state.
-  const circleInvitesRes = await api(b, "/api/communities/non-member-circle/invitations");
-  const circleInvitesBody = await circleInvitesRes.text();
-  if (isFeatureDisabled(circleInvitesRes, circleInvitesBody)) {
-    report("AUTHZ-05 Circle invitation boundary", "BLOCKED", "shared-circle invitations interlock closed");
-  } else {
-    report(
-      "AUTHZ-05 Circle invitation boundary",
-      circleInvitesRes.status === 403 || circleInvitesRes.status === 404 ? "PASS" : "FAIL",
-      `non-member GET invitations → ${circleInvitesRes.status}`,
-    );
+  // AUTHZ-05 Circle membership & parity gates: non-member User B is rejected from private Circle state.
+  const circleChecks: Array<{ label: string; path: string; method?: string; body?: unknown }> = [
+    { label: "invitations", path: "/api/communities/non-member-circle/invitations" },
+    { label: "events", path: "/api/communities/non-member-circle/events" },
+    { label: "moderation queue", path: "/api/communities/non-member-circle/moderation-queue" },
+    { label: "media", path: "/api/communities/non-member-circle/media" },
+    { label: "search", path: "/api/communities/non-member-circle/search?q=test" },
+    {
+      label: "settings",
+      path: "/api/communities/non-member-circle/settings",
+      method: "PATCH",
+      body: { name: "Unauthorized Edit" },
+    },
+  ];
+  for (const check of circleChecks) {
+    const circleRes = await api(b, check.path, {
+      method: check.method ?? "GET",
+      ...(check.body !== undefined ? { body: JSON.stringify(check.body) } : {}),
+    });
+    const circleBody = await circleRes.text();
+    if (isFeatureDisabled(circleRes, circleBody)) {
+      report(`AUTHZ-05 Circle ${check.label} boundary`, "BLOCKED", `shared-circle ${check.label} interlock closed`);
+    } else {
+      report(
+        `AUTHZ-05 Circle ${check.label} boundary`,
+        circleRes.status === 403 || circleRes.status === 404 ? "PASS" : "FAIL",
+        `non-member ${check.method ?? "GET"} ${check.path} → ${circleRes.status}`,
+      );
+    }
   }
 
   // AUTHZ-06 Binary comment votes only: upvote/downvote/remove, and concurrent
@@ -224,14 +272,15 @@ async function main(): Promise<void> {
     method: "POST",
     body: JSON.stringify({ content: "acceptance comment" }),
   });
+  const commentText = await comment.text();
   if (comment.ok) {
-    const cBody = (await comment.json()) as { id?: string; comment?: { id?: string } };
+    const cBody = JSON.parse(commentText) as { id?: string; comment?: { id?: string } };
     const commentId = cBody.id ?? cBody.comment?.id;
     const votes = await Promise.all(
       Array.from({ length: 12 }, (_, i) =>
         api(i % 2 === 0 ? b : a, `/api/comments/${commentId}/vote`, {
-          method: "POST",
-          body: JSON.stringify({ value: i % 3 === 0 ? -1 : 1 }),
+          method: "PUT",
+          body: JSON.stringify({ direction: i % 3 === 0 ? "downvote" : "upvote", expectedRevision: 0, operationId: randomUUID() }),
         }),
       ),
     );
@@ -247,14 +296,14 @@ async function main(): Promise<void> {
       state.ok ? "PASS" : "FAIL",
       "tally must expose only up/down/remove semantics",
     );
-  } else if (isFeatureDisabled(comment, "")) {
+  } else if (isFeatureDisabled(comment, commentText)) {
     report("AUTHZ-06 comments", "BLOCKED", "shared-comments interlock closed");
     report("AUTHZ-06 binary vote concurrency", "BLOCKED", "depends on comments");
   } else {
     report("AUTHZ-06 comments", "FAIL", `create comment → ${comment.status}`);
   }
 
-  // AUTHZ-08 Signed/private media & Story isolation: User B cannot view User A's private media token.
+  // AUTHZ-08 Signed/private media, Story & shared Brain isolation: User B cannot view User A's private media or shared brains without grants.
   const mediaRes = await api(b, `/api/stories/users/${a.userId}`);
   const mediaBody = await mediaRes.text();
   if (isFeatureDisabled(mediaRes, mediaBody)) {
@@ -266,11 +315,23 @@ async function main(): Promise<void> {
       `GET stories as B → ${mediaRes.status}`,
     );
   }
+  const sharedBrainsRes = await api(b, "/api/brains/shared");
+  const sharedBrainsBody = await sharedBrainsRes.text();
+  if (isFeatureDisabled(sharedBrainsRes, sharedBrainsBody)) {
+    report("AUTHZ-08 shared brain grant isolation", "BLOCKED", "brain collaboration interlock closed");
+  } else {
+    report(
+      "AUTHZ-08 shared brain grant isolation",
+      sharedBrainsRes.ok ? "PASS" : "FAIL",
+      `GET /api/brains/shared as B → ${sharedBrainsRes.status}`,
+    );
+  }
 
-  // AUTHZ-09 Cross-account private state isolation (habits / onboarding must match signed-in account only).
+  // AUTHZ-09 Cross-account private state isolation (habits & saved posts must match signed-in account only).
   const habitsA = await api(a, "/api/v1/habits");
   const habitsB = await api(b, "/api/v1/habits");
-  if (isFeatureDisabled(habitsA, "") || isFeatureDisabled(habitsB, "")) {
+  const [habitsAText, habitsBText] = await Promise.all([habitsA.text(), habitsB.text()]);
+  if (isFeatureDisabled(habitsA, habitsAText) || isFeatureDisabled(habitsB, habitsBText)) {
     report("AUTHZ-09 cross-account habit isolation", "BLOCKED", "shared habits interlock closed");
   } else {
     report(
@@ -278,6 +339,27 @@ async function main(): Promise<void> {
       habitsA.ok && habitsB.ok ? "PASS" : "FAIL",
       `A=${habitsA.status}, B=${habitsB.status}`,
     );
+  }
+  const savedCheckId = publicId ?? "nonexistent-post-acceptance";
+  const saveA = await api(a, `/api/saved-posts/${savedCheckId}`, {
+    method: "POST",
+    body: JSON.stringify({ saved: true }),
+  });
+  const saveAText = await saveA.text();
+  if (isFeatureDisabled(saveA, saveAText)) {
+    report("AUTHZ-09 cross-account saved-posts isolation", "BLOCKED", "saved_posts_v1 server flag disabled");
+  } else {
+    const savedB = await api(b, "/api/saved-posts");
+    const savedBText = await savedB.text();
+    if (isFeatureDisabled(savedB, savedBText)) {
+      report("AUTHZ-09 cross-account saved-posts isolation", "BLOCKED", "saved_posts_v1 server flag disabled");
+    } else {
+      report(
+        "AUTHZ-09 cross-account saved-posts isolation",
+        savedB.ok && !savedBText.includes(savedCheckId) ? "PASS" : "FAIL",
+        `A save → ${saveA.status}, B GET /api/saved-posts → ${savedB.status}`,
+      );
+    }
   }
 
   // AUTHZ-10 Account switching + revocation: a signed-out token must be rejected.

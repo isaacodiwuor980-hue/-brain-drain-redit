@@ -172,6 +172,14 @@ describe("central root router source-owned release gates under simulated env + D
           body: JSON.stringify({ id: "post-1", topicId: "general", content: "Hello", audience: "public" }),
         },
       },
+      {
+        path: "/posts/post-1/remove",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ requestId: "00000000-0000-4000-8000-000000000001" }),
+        },
+      },
       { path: "/posts/post-1/vote-state-v2" },
       {
         path: "/posts/post-1/vote-state-v2",
@@ -219,11 +227,149 @@ describe("central root router source-owned release gates under simulated env + D
         init: { method: "POST", headers: { "content-type": "image/jpeg" } },
       },
       { path: "/communities" },
+      {
+        path: "/communities/circle-1/settings",
+        init: {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name: "Updated Circle" }),
+        },
+      },
+      {
+        path: "/communities/circle-1/invitations/preview",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ token: "sample-token" }),
+        },
+      },
       { path: "/communities/circle-1/invitations" },
       { path: "/communities/circle-1/events" },
+      {
+        path: "/communities/circle-1/events",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ title: "Town Hall" }),
+        },
+      },
       { path: "/communities/circle-1/moderation-queue" },
+      {
+        path: "/communities/circle-1/moderation-queue/00000000-0000-4000-8000-000000000001/decision",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ decision: "dismissed" }),
+        },
+      },
+      {
+        path: "/communities/circle-1/enforcements",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ memberUsername: "member", enforcementType: "warning", reasonCode: "spam" }),
+        },
+      },
+      {
+        path: "/communities/circle-1/enforcements/00000000-0000-4000-8000-000000000001",
+        init: { method: "DELETE" },
+      },
+      {
+        path: "/communities/circle-1/enforcements/00000000-0000-4000-8000-000000000001/appeal",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ appealNote: "Please reconsider this action." }),
+        },
+      },
+      {
+        path: "/communities/circle-1/enforcements/00000000-0000-4000-8000-000000000001/appeal/resolve",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ outcome: "upheld" }),
+        },
+      },
+      {
+        path: "/communities/circle-1/reports",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ targetType: "post", targetId: "post-1", reasonCode: "spam" }),
+        },
+      },
+      {
+        path: "/communities/circle-1/admin-assist/rules",
+        init: {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ruleName: "Spam links", ruleKind: "max_links" }),
+        },
+      },
+      {
+        path: "/communities/circle-1/admin-assist/evaluate",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            rules: [],
+            content: "hello",
+            accountAgeDays: 1,
+            profileComplete: false,
+            recentActionsInWindow: 0,
+          }),
+        },
+      },
       { path: "/communities/circle-1/rules" },
+      {
+        path: "/communities/circle-1/rules",
+        init: {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ sortOrder: 1, title: "Be constructive" }),
+        },
+      },
       { path: "/communities/circle-1/media" },
+      {
+        path: "/communities/circle-1/media",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ title: "Doc" }),
+        },
+      },
+      {
+        path: "/communities/circle-1/media/00000000-0000-4000-8000-000000000001",
+        init: { method: "DELETE" },
+      },
+      {
+        path: "/communities/circle-1/scheduled-posts",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ content: "Scheduled" }),
+        },
+      },
+      {
+        path: "/communities/circle-1/chat-channels",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ slug: "study-room", title: "Study Room" }),
+        },
+      },
+      {
+        path: "/communities/circle-1/chat-channels/00000000-0000-4000-8000-000000000001/join",
+        init: { method: "POST" },
+      },
+      {
+        path: "/communities/circle-1/chat-channels/00000000-0000-4000-8000-000000000001/messages",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id: "00000000-0000-4000-8000-000000000001", content: "Hello" }),
+        },
+      },
       { path: "/communities/circle-1/search?q=test" },
       {
         path: "/communities/circle-1/badges/evaluate",
