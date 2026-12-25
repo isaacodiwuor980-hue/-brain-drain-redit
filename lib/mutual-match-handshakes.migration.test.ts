@@ -325,17 +325,30 @@ describe("mutual-match handshakes migration", () => {
     );
     for (const value of blended.rows[0].comm_vector) expect(Number(value)).toBeCloseTo(0.8, 5);
 
+    const locationWrite = await db.query<{ outcome: string }>(
+      "SELECT public.set_mutual_match_h3_cells_v1($1::uuid, $2::text, $3::text) AS outcome",
+      [CALLER, "887a6e42ddfffff", "867f0000fffffff"],
+    );
+    expect(locationWrite.rows[0].outcome).toBe("updated");
+
     await db.query("SELECT public.set_mutual_match_opt_in_v1($1::uuid, false)", [CALLER]);
     const denied = await db.query<{ changed: boolean }>(
       "SELECT public.record_mutual_match_comm_vector_v1($1::uuid, ARRAY[0.5, 0.5, 0.5, 0.5]::real[], 0.2) AS changed",
       [CALLER],
     );
     expect(denied.rows[0].changed).toBe(false);
-    const cleared = await db.query<{ comm_vector: number[] | null }>(
-      "SELECT comm_vector FROM public.profiles WHERE id = $1",
+    const deniedLocation = await db.query<{ outcome: string }>(
+      "SELECT public.set_mutual_match_h3_cells_v1($1::uuid, $2::text, $3::text) AS outcome",
+      [CALLER, "887a6e42ddfffff", "867f0000fffffff"],
+    );
+    expect(deniedLocation.rows[0].outcome).toBe("consent_required");
+    const cleared = await db.query<{ comm_vector: number[] | null; h3_res8: string | null; h3_res6: string | null }>(
+      "SELECT comm_vector, h3_res8, h3_res6 FROM public.profiles WHERE id = $1",
       [CALLER],
     );
     expect(cleared.rows[0].comm_vector).toBeNull();
+    expect(cleared.rows[0].h3_res8).toBeNull();
+    expect(cleared.rows[0].h3_res6).toBeNull();
 
     const authPrivilege = await db.query<{ allowed: boolean }>(
       "SELECT has_function_privilege('authenticated', 'public.record_mutual_match_comm_vector_v1(uuid, real[], double precision)', 'EXECUTE') AS allowed",
@@ -343,8 +356,16 @@ describe("mutual-match handshakes migration", () => {
     const servicePrivilege = await db.query<{ allowed: boolean }>(
       "SELECT has_function_privilege('service_role', 'public.record_mutual_match_comm_vector_v1(uuid, real[], double precision)', 'EXECUTE') AS allowed",
     );
+    const h3AuthPrivilege = await db.query<{ allowed: boolean }>(
+      "SELECT has_function_privilege('authenticated', 'public.set_mutual_match_h3_cells_v1(uuid, text, text)', 'EXECUTE') AS allowed",
+    );
+    const h3ServicePrivilege = await db.query<{ allowed: boolean }>(
+      "SELECT has_function_privilege('service_role', 'public.set_mutual_match_h3_cells_v1(uuid, text, text)', 'EXECUTE') AS allowed",
+    );
     expect(authPrivilege.rows[0].allowed).toBe(false);
     expect(servicePrivilege.rows[0].allowed).toBe(true);
+    expect(h3AuthPrivilege.rows[0].allowed).toBe(false);
+    expect(h3ServicePrivilege.rows[0].allowed).toBe(true);
   });
 
   it("filters mutual-match candidates and activity writes by explicit consent", async () => {
