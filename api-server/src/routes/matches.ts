@@ -402,10 +402,19 @@ router.post(
       res.status(503).json({ error: "Matching service unavailable" });
       return;
     }
-    const consent = await supabase.getOne<{ mutual_match_opt_in: boolean }>("profiles", {
-      select: "mutual_match_opt_in",
-      filters: { id: `eq.${req.mappedUserId!}` },
-    });
+    let consent: { mutual_match_opt_in: boolean } | null = null;
+    try {
+      consent = await supabase.getOne<{ mutual_match_opt_in: boolean }>("profiles", {
+        select: "mutual_match_opt_in",
+        filters: { id: `eq.${req.mappedUserId!}` },
+      });
+    } catch (error) {
+      if (error instanceof SupabaseError) {
+        res.status(502).json({ error: "Consent status could not be verified" });
+        return;
+      }
+      throw error;
+    }
     if (consent?.mutual_match_opt_in !== true) {
       res.status(403).json({ error: "Enable mutual matching before sharing approximate location", code: "MATCHING_CONSENT_REQUIRED" });
       return;
@@ -458,10 +467,19 @@ router.post(
       res.status(503).json({ error: "Matching service unavailable" });
       return;
     }
-    const consent = await supabase.getOne<{ mutual_match_opt_in: boolean }>("profiles", {
-      select: "mutual_match_opt_in",
-      filters: { id: `eq.${req.mappedUserId!}` },
-    });
+    let consent: { mutual_match_opt_in: boolean } | null = null;
+    try {
+      consent = await supabase.getOne<{ mutual_match_opt_in: boolean }>("profiles", {
+        select: "mutual_match_opt_in",
+        filters: { id: `eq.${req.mappedUserId!}` },
+      });
+    } catch (error) {
+      if (error instanceof SupabaseError) {
+        res.status(502).json({ error: "Consent status could not be verified" });
+        return;
+      }
+      throw error;
+    }
     if (consent?.mutual_match_opt_in !== true) {
       res.status(403).json({ error: "Enable mutual matching before sharing activity rhythm", code: "MATCHING_CONSENT_REQUIRED" });
       return;
