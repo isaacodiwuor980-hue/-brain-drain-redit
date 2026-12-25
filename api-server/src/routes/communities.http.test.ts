@@ -295,12 +295,14 @@ describe("shared Circle API", () => {
   });
 
   it("shows pending requests to an active admin with membership-approval capability", async () => {
-    state.getOne
-      .mockResolvedValueOnce({
+    state.getOne.mockImplementation(async (table: string) => {
+      if (table === "community_members") return {
         community_id: "circle-1", user_id: state.mappedId, role: "contributor",
         membership_status: "active", joined_at: "2026-12-20T00:00:00.000Z",
-      })
-      .mockResolvedValueOnce({ user_id: state.mappedId });
+      };
+      if (table === "community_admin_assignments") return { user_id: state.mappedId };
+      return null;
+    });
     state.get.mockImplementation(async (table: string) => {
       if (table === "community_members") return [
         { community_id: "circle-1", user_id: state.mappedId, role: "contributor", membership_status: "active", joined_at: "2026-12-20T00:00:00.000Z" },
