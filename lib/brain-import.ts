@@ -50,7 +50,9 @@ export function validateBrainImport(json: unknown): BrainImportFile {
     if (!isRecord(node)) throw new Error(`Node #${index + 1} is not an object.`);
     if (!isString(node.id) || !node.id.trim()) throw new Error(`Node #${index + 1} has no id.`);
     if (!isString(node.brain_id)) throw new Error(`Node "${node.id}" is not attached to a Brain.`);
-    if (!isString(node.node_type)) throw new Error(`Node "${node.id}" has no type.`);
+    if (node.node_type !== "question" && node.node_type !== "outcome") {
+      throw new Error(`Node "${node.id}" has an unknown type.`);
+    }
   });
   return { brains: brains as Brain[], nodes: nodes as Node[] };
 }

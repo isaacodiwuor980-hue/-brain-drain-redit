@@ -267,3 +267,26 @@ describe("UUID-native follow API", () => {
     expect(await response.json()).toMatchObject({ code: "FOLLOW_TARGET_UNAVAILABLE" });
   });
 });
+
+describe("mutual followers API", () => {
+  const get = (id: string) => fetch(`${baseUrl}/api/discover/mutuals/${id}`, { headers: { "x-firebase-subject": "alice" } });
+
+  it("looks up only the signed-in viewer's connections", async () => {
+    state.rpc.mockResolvedValue({ youFollow: true, followsYou: true, mutual: true, count: 0, people: [] });
+    const response = await get(targetUser);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ mutual: true, count: 0 });
+    expect(state.rpc).toHaveBeenCalledWith("get_mutual_followers_v1", { p_viewer_id: mappedUser, p_target_id: targetUser, p_limit: 3 });
+  });
+
+  it("refuses bad targets and stays closed while a gate is off", async () => {
+    expect((await get("not-a-uuid")).status).toBe(400);
+    expect((await get(mappedUser)).status).toBe(400);
+    state.featureEnabled = false;
+    expect((await get(targetUser)).status).toBe(404);
+    state.featureEnabled = true;
+    state.followingEnabled = false;
+    expect((await get(targetUser)).status).toBe(404);
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+});

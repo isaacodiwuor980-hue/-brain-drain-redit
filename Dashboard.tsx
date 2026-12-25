@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Brain, BrainData, Node } from "@/lib/types";
+import { Brain, BrainData, Branch, Node } from "@/lib/types";
+import { idb } from "@/lib/db";
 import { useDatabase } from "@/hooks/use-database";
 import { useToast } from "@/hooks/use-toast";
 import { BrainCard } from "./BrainCard";
@@ -202,7 +203,16 @@ export function Dashboard() {
       if (!data || data.brain.localOwnerId !== ownerId) {
         throw new Error("Only a Brain owned by the active account can be forked.");
       }
-      const { brain, nodes } = data;
+      const { brain } = data;
+      // The brain-wide load includes every branch's copies. Fork only the default
+      // branch; a Brain that has never had a branch keeps its unscoped nodes.
+      const branches = await idb.getAllStrict<Branch>("branches");
+      const main = branches.find((b) => b.brain_id === brain.id && b.isMain === true);
+      const snapshot = main
+        ? await idb.readLocalBrainBranchSnapshot<Brain, Branch, Node>(brain.id, main.id, ownerId)
+        : null;
+      const nodes = snapshot ? snapshot.nodes : data.nodes.filter((n) => !n.branch_id);
+      const sourceRootId = snapshot ? snapshot.rootNodeId : brain.root_node_id;
       if (nodes.some((node) => node.localOwnerId !== ownerId || node.brain_id !== brain.id)) {
         throw new Error("The source Brain contains nodes outside the active account.");
       }
@@ -211,6 +221,9 @@ export function Dashboard() {
       const newBrain = {
         ...brain,
         id: newBrainId,
+        root_node_id: sourceRootId ?? undefined,
+        releaseImmutability: false,
+        releasedFingerprint: undefined,
         title: forkTitle,
         description: `${brain.description || ""}\n\n[Forked from: ${brain.title}]`,
         created_at: Date.now()
@@ -221,7 +234,7 @@ export function Dashboard() {
         idMap.set(n.id, crypto.randomUUID());
       }
 
-      const newNodes = nodes.map(n => ({
+      const newNodes = nodes.map(({ branch_id: _branch, forked_from_node_id: _origin, ...n }) => ({
         ...n,
         id: idMap.get(n.id)!,
         brain_id: newBrainId,

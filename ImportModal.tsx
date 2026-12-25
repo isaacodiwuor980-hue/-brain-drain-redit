@@ -10,6 +10,8 @@ import { idb } from "@/lib/db";
 import { useAuth } from "@/components/auth/AuthContext";
 import { isOwnedLocalBrain, type StoredBrain } from "@/lib/local-record-policy";
 import { assertImportFileSize, validateBrainImport } from "@/lib/brain-import";
+import { mainBranchNodes } from "@/lib/brain-main-nodes";
+import { asImportedCopy } from "@/lib/brain-import-copy";
 
 interface ImportModalProps {
   isOpen: boolean;
@@ -143,7 +145,7 @@ export function ImportModal({ isOpen, onClose, onImport }: ImportModalProps) {
       const selectedBrains = parsedData.brains.filter(b => selectedIds.has(b.id));
       const brainsToImport: BrainData[] = selectedBrains.map(b => ({
         brain: b,
-        nodes: parsedData.nodes.filter(n => n.brain_id === b.id)
+        nodes: mainBranchNodes(b, parsedData.nodes)
       }));
       // File selection is only a preview. Recheck every cached Brain immediately
       // before writing so a collision or account switch cannot bypass the gate.
@@ -155,7 +157,10 @@ export function ImportModal({ isOpen, onClose, onImport }: ImportModalProps) {
         throw new Error("The import preview changed before it could be written. No import was started.");
       }
       setExistingIds(existingIds);
-      await onImport(brainsToImport);
+      // A Brain already in the library is added as a separate copy, never merged
+      // into the existing one, so neither version loses or regains nodes.
+      await onImport(brainsToImport.map((data) =>
+        existingIds.has(data.brain.id) ? asImportedCopy(data) : data));
       if (ownerIdRef.current !== requestedOwnerId) {
         throw new Error("The active account changed during import; the result may be uncertain.");
       }
@@ -225,7 +230,7 @@ export function ImportModal({ isOpen, onClose, onImport }: ImportModalProps) {
                           <p className="text-sm font-medium text-foreground leading-none mb-1">{brain.title}</p>
                           {isExisting && (
                             <span className="flex items-center text-xs text-amber-500 font-medium">
-                              <AlertTriangle className="w-3 h-3 mr-1" /> Already in library
+                              <AlertTriangle className="w-3 h-3 mr-1" /> Already in library: imports as a copy
                             </span>
                           )}
                         </div>

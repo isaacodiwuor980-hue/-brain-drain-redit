@@ -12,7 +12,7 @@ describe("Brain Connections account isolation", () => {
     expect(connections).toContain("allBrainsState.scopeKey === scopeKey");
     expect(connections).toContain("relatedByTagsState.scopeKey === scopeKey");
     expect(connections).toContain("isOwnedLocalBrain(item, ownerId)");
-    expect(connections).toContain("getRelatedBrains(brain.tags, ownerId, brain.id)");
+    expect(connections).toContain("getRelatedBrains(ownTags, ownerId, brain.id)");
     expect(connections).toContain("activeOwnerRef.current === ownerId");
     expect(connections).toContain("activeOwnerRef.current = ownerId");
     expect(connections).not.toContain('idb.getAll<Brain>("brains")');

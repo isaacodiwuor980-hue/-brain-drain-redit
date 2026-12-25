@@ -9,6 +9,12 @@ import { idb } from "@/lib/db";
 import type { Brain, Post } from "@/lib/types";
 import { isOwnedLocalBrain } from "@/lib/brain-connections-access";
 
+/** Brains record their tags in `category`; `tags` is only set by some imports. */
+export function brainTags(brain: Pick<Brain, "tags" | "category">): string[] {
+  if (brain.tags?.length) return brain.tags;
+  return (brain.category ?? "").split(",").map((tag) => tag.trim()).filter(Boolean);
+}
+
 /**
  * Returns owned local Brains that share at least one tag.
  * Unowned legacy records and cloud metadata-only stubs are excluded.
@@ -26,7 +32,7 @@ export async function getRelatedBrains(
     .filter((brain) => isOwnedLocalBrain(brain, ownerId) && brain.id !== excludeBrainId)
     .map((brain) => ({
       brain,
-      sharedCount: (brain.tags ?? []).filter((tag) => tagSet.has(tag.toLowerCase())).length,
+      sharedCount: brainTags(brain).filter((tag) => tagSet.has(tag.toLowerCase())).length,
     }))
     .filter((item) => item.sharedCount > 0)
     .sort((a, b) => b.sharedCount - a.sharedCount)

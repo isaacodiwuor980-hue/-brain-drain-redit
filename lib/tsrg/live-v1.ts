@@ -130,6 +130,11 @@ export function rankLiveTsrgWindow(
       });
     }
 
+    // Fixed summation order: decimal weights added in a different order differ
+    // in the last digit, which is enough to flip two otherwise tied posts.
+    distinctVoterRows.sort((a, b) =>
+      a.tier.localeCompare(b.tier) || a.direction.localeCompare(b.direction));
+
     const agreement = estimateWeightedAgreement(distinctVoterRows);
     // No votes means unknown support, not low quality. Use the symmetric
     // Wilson-adjusted center rather than its one-sided lower bound: balanced

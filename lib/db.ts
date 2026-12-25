@@ -1178,6 +1178,10 @@ export const idb = {
           fail(new Error("Branch does not belong to this Brain."));
           return;
         }
+        if ((brain as { releaseImmutability?: boolean }).releaseImmutability) {
+          fail(new Error("This Brain is released and frozen on this device. Turn Release Immutability off to edit it."));
+          return;
+        }
         const isDefault = branch.isMain === true;
         const belongsToBranch = (node: TNode) =>
           node.localOwnerId === ownerId &&
@@ -1709,6 +1713,11 @@ export const idb = {
 
         if (brain.localOwnerId !== ownerId || brain.__cloudMetadataOnly) {
           abortWith(new Error("Brain belongs to another or unverified account."));
+          return;
+        }
+
+        if ((brain as { releaseImmutability?: boolean }).releaseImmutability) {
+          abortWith(new Error("This Brain is released and frozen on this device. Turn Release Immutability off to merge."));
           return;
         }
 
