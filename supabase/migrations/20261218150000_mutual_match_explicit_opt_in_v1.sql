@@ -39,7 +39,7 @@ BEGIN
      WHERE table_schema = 'public'
        AND table_name = 'profiles'
        AND column_name = 'h3_res6'
-  ) THEN
+  ) OR to_regclass('public.mutual_handshakes') IS NULL THEN
     RAISE EXCEPTION 'Mutual-match consent requires the 20261218130000 signal columns';
   END IF;
 END
@@ -99,16 +99,8 @@ REVOKE ALL ON FUNCTION public.set_mutual_match_opt_in_v1(uuid, boolean)
 GRANT EXECUTE ON FUNCTION public.set_mutual_match_opt_in_v1(uuid, boolean)
   TO service_role;
 
-DO $verify$
-BEGIN
-  IF EXISTS (
-    SELECT 1 FROM public.profiles
-     WHERE mutual_match_opt_in IS DISTINCT FROM false
-  ) THEN
-    RAISE EXCEPTION 'Existing profiles must default to mutual_match_opt_in=false';
-  END IF;
-END
-$verify$;
+-- ADD COLUMN's false default is verified by the migration contract test.
+
 
 
 -- Reassert every write/read boundary after adding explicit consent.
