@@ -692,7 +692,7 @@ export function SettingsPage() {
                     <div className="space-y-1">
                       <h3 className="font-medium">Allow mutual matching</h3>
                       <p className="text-sm text-muted-foreground">
-                        When enabled, MindSpool may use your offers, needs, communication style from your profile/posts/comments, and activity rhythm to suggest complementary people. It does not analyse private messages. Location is a separate opt-in. Turning this off stops new signal collection and clears stored communication, activity and location signals. This is separate from appearing in public people search above.
+                        When enabled, MindSpool may use your offers, needs, public profile bio, public posts, comments on public posts and activity rhythm to suggest complementary people. Private posts, Circle content and messages are never analysed. This is a separate choice from appearing in public people search. Approximate location requires a separate browser permission. Turning this off stops new signal collection, clears stored communication, activity and location signals, and removes pending handshakes.
                       </p>
                       {!canManageMutualMatchConsent && (
                         <p className="text-xs text-muted-foreground">

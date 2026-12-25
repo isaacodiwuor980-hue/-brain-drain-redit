@@ -260,6 +260,33 @@ describe("shared post creation", () => {
     expect(state.rpc.mock.calls.some(([name]: unknown[]) => name === "record_mutual_match_comm_vector_v1")).toBe(false);
   });
 
+  it("never derives communication signals from private posts", async () => {
+    state.mutualMatch = true;
+    state.rpc.mockResolvedValue({
+      id: "post-private-stylometry",
+      user_id: state.mappedId,
+      topic_id: "technology",
+      visibility: "private",
+      community_id: null,
+      content: "A private reflection about work and family life",
+      tags: [],
+      post_type: "post",
+      event: null,
+      comment_count: 0,
+      repost_count: 0,
+      created_at: "2026-12-05T08:00:00.000Z",
+      replayed: false,
+    });
+    const response = await fetch(`${baseUrl}/api/posts`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer supabase-test-token" },
+      body: JSON.stringify({ ...post, id: "post-private-stylometry", audience: "private", content: "A private reflection about work and family life" }),
+    });
+    expect(response.status).toBe(201);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(state.rpc.mock.calls.some(([name]: unknown[]) => name === "record_mutual_match_comm_vector_v1")).toBe(false);
+  });
+
   it("rejects unreviewed media and brain attachments rather than publishing them", async () => {
     let response = await fetch(`${baseUrl}/api/posts`, {
       method: "POST", headers: { "content-type": "application/json", authorization: "Bearer supabase-test-token" },

@@ -517,6 +517,19 @@ describe("POST /matches/handshake", () => {
     expect(state.rpc).not.toHaveBeenCalled();
   });
 
+  it("allows explicitly opted-in matching independently of public people-search visibility", async () => {
+    state.getOne.mockImplementation(async (_table: string, options: { filters?: Record<string, string> }) => {
+      if (options.filters?.id === `eq.${me}`) return { id: me, mutual_match_opt_in: true, is_discoverable: false };
+      if (options.filters?.id === `eq.${candidateA}`) return { id: candidateA, mutual_match_opt_in: true, is_discoverable: false };
+      return null;
+    });
+    state.rpc.mockResolvedValue("initiated");
+    const response = await post("/api/matches/handshake", { userId: candidateA });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ status: "initiated", source: "supabase" });
+    expect(state.rpc).toHaveBeenCalledWith("mutual_handshake_v1", { p_caller: me, p_other: candidateA });
+  });
+
   it("returns 409 when the caller has no profile row", async () => {
     state.getOne.mockImplementation(async (_table: string, options: { filters?: Record<string, string> }) => {
       if (options.filters?.id === `eq.${me}`) return null;

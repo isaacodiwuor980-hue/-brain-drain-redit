@@ -369,10 +369,10 @@ describe("mutual-match handshakes migration", () => {
   });
 
   it("filters mutual-match candidates and activity writes by explicit consent", async () => {
-    await db.query("UPDATE public.profiles SET mutual_match_opt_in = true WHERE id = $1", [CALLER]);
+    await db.query("UPDATE public.profiles SET mutual_match_opt_in = true, is_discoverable = false WHERE id = $1", [CALLER]);
     await db.query(
       `UPDATE public.profiles
-          SET offers_tags = ARRAY['design'], needs_tags = ARRAY['research']
+          SET offers_tags = ARRAY['design'], needs_tags = ARRAY['research'], is_discoverable = false
         WHERE id IN ($1, $2)`,
       [NEIGHBOR, STRANGER],
     );
@@ -457,10 +457,16 @@ describe("mutual-match handshakes migration", () => {
     expect(profile.rows[0].h3_res8).toBeNull();
     expect(profile.rows[0].h3_res6).toBeNull();
     const handshakes = await db.query<{ status: string }>(
-      "SELECT status FROM public.mutual_handshakes WHERE (user_low_id = $1 OR user_high_id = $1)",
+      "SELECT status FROM public.mutual_handshakes WHERE (user_low_id = $1 OR user_high_id = $1) AND status = 'pending'",
       [CALLER],
     );
     expect(handshakes.rows).toHaveLength(0);
+    const callerHistory = await db.query<{ status: string }>(
+      "SELECT status FROM public.mutual_handshakes WHERE (user_low_id = $1 OR user_high_id = $1) AND status = 'confirmed'",
+      [CALLER],
+    );
+    expect(callerHistory.rows.length).toBeGreaterThan(0);
+    expect(callerHistory.rows.every((row) => row.status === "confirmed")).toBe(true);
     const confirmed = await db.query<{ status: string }>(
       "SELECT status FROM public.mutual_handshakes WHERE user_low_id = $1 AND user_high_id = $2",
       [BLOCKER, STRANGER],

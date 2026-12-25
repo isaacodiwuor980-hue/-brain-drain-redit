@@ -28,7 +28,7 @@ vi.mock("./logger", () => ({
   logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 
-import { normalizeCommVector, recordStylometry } from "./stylometry";
+import { normalizeCommVector, recordPublicCommentStylometry, recordStylometry } from "./stylometry";
 
 const user = "00000000-0000-4000-8000-000000000001";
 const longText =
@@ -42,6 +42,7 @@ beforeEach(() => {
   state.envGate = true;
   state.getOne.mockImplementation(async (table: string) => {
     if (table === "server_feature_flags") return { enabled: true };
+    if (table === "posts") return { visibility: "public" };
     return null;
   });
   state.rpc.mockResolvedValue(true);
@@ -119,6 +120,28 @@ describe("recordStylometry", () => {
     state.rpc.mockResolvedValue(false);
     await recordStylometry(user, longText);
     expect(state.rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("records comment stylometry only when the parent post is public", async () => {
+    await recordPublicCommentStylometry(user, "post-public", longText);
+    expect(state.getOne).toHaveBeenCalledWith("posts", expect.objectContaining({
+      select: "visibility",
+      filters: { id: "eq.post-public" },
+    }));
+    expect(state.rpc).toHaveBeenCalledWith("record_mutual_match_comm_vector_v1", expect.objectContaining({
+      p_uid: user,
+      p_alpha: 0.2,
+    }));
+  });
+
+  it("never derives stylometry from private or Circle comments", async () => {
+    state.getOne.mockImplementation(async (table: string) => {
+      if (table === "server_feature_flags") return { enabled: true };
+      if (table === "posts") return { visibility: "circle" };
+      return null;
+    });
+    await recordPublicCommentStylometry(user, "post-circle", longText);
+    expect(state.rpc).not.toHaveBeenCalled();
   });
 
   it("swallows storage failures so the caller's write never breaks", async () => {

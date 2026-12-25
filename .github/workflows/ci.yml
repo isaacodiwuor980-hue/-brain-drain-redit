@@ -64,7 +64,7 @@ jobs:
         run: npm run build
       - name: Bundle and validate Cloudflare Worker (dry-run only)
         id: cloudflare_dry_run
-        if: steps.build.outcome == 'success'
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           VITE_API_BASE_URL: ""
           VITE_SUPABASE_URL: https://supabase.example.invalid
@@ -74,7 +74,7 @@ jobs:
           node scripts/prepare-cloudflare-assets.mjs
           npx --yes wrangler@4.175.0 deploy --dry-run
       - name: Local Cloudflare Worker runtime smoke test (no deployment)
-        if: steps.cloudflare_dry_run.outcome == 'success'
+        if: ${{ !cancelled() && steps.cloudflare_dry_run.outcome == 'success' }}
         shell: bash
         env:
           NODE_ENV: production
@@ -184,7 +184,7 @@ jobs:
           done
           echo "Cloudflare Worker local runtime smoke test passed. No deployment occurred."
       - name: Upload Cloudflare build artifact
-        if: steps.cloudflare_dry_run.outcome == 'success'
+        if: ${{ !cancelled() && steps.cloudflare_dry_run.outcome == 'success' }}
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: cloudflare-worker-build

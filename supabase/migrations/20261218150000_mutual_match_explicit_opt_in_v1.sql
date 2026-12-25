@@ -1,8 +1,9 @@
 -- Explicit, revocable consent for mutual matching and its derived signals.
 --
--- is_discoverable controls public people search only. It is not consent to
--- matching, communication-style analysis, activity rhythm or proximity.
--- Existing and new accounts default to no mutual-match consent.
+-- is_discoverable controls public people search only. Mutual matching has
+-- its own explicit, revocable consent; opted-in members can be matched even
+-- when hidden from public people search. Existing/new accounts default to
+-- no mutual-match consent.
 --
 -- Opt-out atomically clears all derived signals and pending handshakes.
 -- User-entered offers/needs tags and confirmed handshake history are retained.
@@ -53,7 +54,7 @@ ALTER TABLE public.profiles
 
 CREATE INDEX IF NOT EXISTS profiles_mutual_match_opt_in_idx
   ON public.profiles (id)
-  WHERE mutual_match_opt_in = true AND is_discoverable = true;
+  WHERE mutual_match_opt_in = true;
 
 -- Service-role-only consent transition. The row update and derived-signal
 -- purge share one transaction; pending handshakes are revoked with consent.
@@ -174,8 +175,7 @@ BEGIN
   RETURN QUERY
   SELECT cand.id
     FROM public.profiles cand
-   WHERE cand.is_discoverable
-     AND cand.mutual_match_opt_in = true
+   WHERE cand.mutual_match_opt_in = true
      AND cand.id <> p_uid
      AND (
        (NOT v_has_tag_signal AND NOT v_has_geo_signal)
@@ -229,10 +229,10 @@ BEGIN
 
   IF NOT EXISTS (
     SELECT 1 FROM public.profiles
-     WHERE id = p_caller AND mutual_match_opt_in = true AND is_discoverable = true
+     WHERE id = p_caller AND mutual_match_opt_in = true
   ) OR NOT EXISTS (
     SELECT 1 FROM public.profiles
-     WHERE id = p_other AND mutual_match_opt_in = true AND is_discoverable = true
+     WHERE id = p_other AND mutual_match_opt_in = true
   ) THEN
     RETURN 'not_available';
   END IF;
@@ -350,9 +350,12 @@ AS $fn$
 BEGIN
   IF p_uid IS NULL OR p_sample IS NULL OR cardinality(p_sample) <> 4
      OR p_alpha IS NULL OR p_alpha < 0 OR p_alpha > 1
+     OR p_alpha::text IN ('NaN', 'Infinity', '-Infinity')
      OR EXISTS (
        SELECT 1 FROM unnest(p_sample) AS sample(value)
-        WHERE sample.value < 0 OR sample.value > 1
+        WHERE sample.value IS NULL
+           OR sample.value < 0 OR sample.value > 1
+           OR sample.value::text IN ('NaN', 'Infinity', '-Infinity')
      ) THEN
     RAISE EXCEPTION 'record_mutual_match_comm_vector_v1 requires a user id, four normalized values and alpha in 0..1';
   END IF;

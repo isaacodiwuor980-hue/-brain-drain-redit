@@ -126,7 +126,7 @@ beforeEach(() => {
       }
       return { enabled: state.dbFlagEnabled };
     }
-    if (table === "posts") return { ...post, user_id: "00000000-0000-4000-8000-000000000002" };
+    if (table === "posts") return { ...post, user_id: "00000000-0000-4000-8000-000000000002", visibility: "public" };
     if (table === "profiles") return { id: mappedUser, display_name: "Mapped Member", avatar_url: "https://example.test/avatar.png", mutual_match_opt_in: true };
     return null;
   });
@@ -298,6 +298,27 @@ describe("Supabase shared comment routes", () => {
       body: JSON.stringify({ id: "styled-comment-3", parentId: null, content: longContent }),
     });
     expect(response.status).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(state.rpc.mock.calls.some(([name]: unknown[]) => name === "record_mutual_match_comm_vector_v1")).toBe(false);
+  });
+
+  it("never derives communication signals from comments on private or Circle posts", async () => {
+    state.mutualMatch = true;
+    state.getOne.mockImplementation(async (table: string, query: { filters?: { name?: string } } = {}) => {
+      if (table === "server_feature_flags") {
+        if (query.filters?.name === "eq.binary_comment_votes_v1") return { enabled: state.binaryVoteDbFlagEnabled };
+        return { enabled: state.dbFlagEnabled };
+      }
+      if (table === "profiles") return { id: mappedUser, display_name: "Mapped Member", avatar_url: null };
+      if (table === "posts") return { visibility: "circle" };
+      return null;
+    });
+    const response = await fetch(`${baseUrl}/api/posts/post-private/comments`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
+      body: JSON.stringify({ id: "private-comment-1", parentId: null, content: "A detailed private Circle comment with enough words for stylometry" }),
+    });
+    expect(response.status).toBe(201);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(state.rpc.mock.calls.some(([name]: unknown[]) => name === "record_mutual_match_comm_vector_v1")).toBe(false);
   });

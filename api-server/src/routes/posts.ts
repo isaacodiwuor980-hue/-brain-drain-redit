@@ -142,10 +142,9 @@ router.post("/posts", (_req, res, next) => { res.setHeader("Cache-Control", "no-
       return;
     }
 
-    // Stylometry EMA on fresh writes only — an idempotent replay already
-    // recorded the same text; re-blending would skew the vector. Gated off
-    // unless mutual match is fully released; never fails the post write.
-    if (saved.replayed !== true) {
+    // Only public posts contribute to the optional communication signal.
+    // Private and Circle content is excluded; retries never double-blend.
+    if (saved.replayed !== true && input.audience === "public") {
       void recordStylometry(req.mappedUserId!, input.content);
     }
     res.status(saved.replayed === true ? 200 : 201).json({

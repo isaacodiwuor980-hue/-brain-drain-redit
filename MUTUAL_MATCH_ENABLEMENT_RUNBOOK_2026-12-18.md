@@ -141,3 +141,19 @@ below it is reachable.
   server. Local sandbox e2e stays blocked (browsers/CDN not allowlisted).
 - **Not verified here** (section 2): primary/staging databases, real
   signed-JWT two-account flows, live rate-limit/Redis behavior, deploys.
+
+
+## Per-account consent and discoverability separation
+
+The four deployment gates above are not user consent. Every profile starts
+with `mutual_match_opt_in=false`; a signed-in user must explicitly enable
+**Allow mutual matching** in Privacy settings. That preference is separate
+from `is_discoverable`: hiding a profile from public people search does not
+withdraw mutual-match consent, and enabling mutual matching does not enable
+public people search. Both choices remain independent.
+
+Derived communication style is limited to a public profile bio, public posts
+and comments on public posts. Private posts, Circle content and messages are
+never analysed. Approximate H3 location requires a separate browser location
+permission. Opt-out clears stored communication, activity and H3 signals and
+removes pending handshakes; confirmed history is retained.

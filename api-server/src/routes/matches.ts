@@ -228,7 +228,7 @@ router.get(
       const [rows, oceanByUser] = await Promise.all([
         supabase.get<SignalRow>("profiles", {
           select: SIGNAL_COLUMNS,
-          filters: { id: inFilter(candidateIds), is_discoverable: "eq.true", mutual_match_opt_in: "eq.true" },
+          filters: { id: inFilter(candidateIds), mutual_match_opt_in: "eq.true" },
           limit: CANDIDATE_POOL,
         }),
         fetchOceans(candidateIds),
@@ -559,8 +559,8 @@ router.post(
           select: "id,mutual_match_opt_in",
           filters: { id: `eq.${me}` },
         }),
-        supabase.getOne<{ id: string; mutual_match_opt_in: boolean; is_discoverable: boolean }>("profiles", {
-          select: "id,mutual_match_opt_in,is_discoverable",
+        supabase.getOne<{ id: string; mutual_match_opt_in: boolean }>("profiles", {
+          select: "id,mutual_match_opt_in",
           filters: { id: `eq.${otherId}` },
         }),
       ]);
@@ -575,7 +575,7 @@ router.post(
         res.status(403).json({ error: "Enable mutual matching in Privacy settings first", code: "MATCHING_CONSENT_REQUIRED" });
         return;
       }
-      if (!otherProfile || otherProfile.mutual_match_opt_in !== true || otherProfile.is_discoverable !== true) {
+      if (!otherProfile || otherProfile.mutual_match_opt_in !== true) {
         res.status(404).json({ error: "Match not found", code: "MATCH_NOT_FOUND" });
         return;
       }

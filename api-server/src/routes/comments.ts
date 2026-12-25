@@ -7,7 +7,7 @@ import { optionalAuth, requireAuth } from "../middleware/auth";
 import { requireMappedIdentity, lookupMappedIdentity } from "../middleware/identity-map";
 import { BINARY_COMMENT_VOTE_RELEASE_APPROVED } from "../lib/binary-comment-vote-release";
 import { requireServerFeature } from "../middleware/server-feature-flag";
-import { recordStylometry } from "../lib/stylometry";
+import { recordPublicCommentStylometry } from "../lib/stylometry";
 
 const router: IRouter = Router();
 
@@ -390,10 +390,11 @@ router.post(
         isConfidential: false,
         isOptimistic: false,
       };
-      // Stylometry EMA on fresh writes only (see posts.ts); never fails the
-      // comment write.
+      // Only comments on public posts contribute to the optional signal.
+      // The helper resolves parent visibility server-side; private/Circle
+      // content and idempotent replays never enter stylometry.
       if (result.replayed !== true) {
-        void recordStylometry(req.mappedUserId!, parsed.data.content);
+        void recordPublicCommentStylometry(req.mappedUserId!, postId.data, parsed.data.content);
       }
       res.status(result.replayed === true ? 200 : 201).json({ comment });
     } catch (error) {
