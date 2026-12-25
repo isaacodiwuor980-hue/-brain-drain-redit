@@ -48,7 +48,7 @@ describe("offline migration provenance audit", () => {
       readFile(new URL("../docs/audit-artifacts/supabase-staging-migrations-2026-12-22.json", import.meta.url), "utf8").then(JSON.parse),
     ]);
     const report = await buildMigrationProvenanceReport(primary, staging);
-    expect(report.repository.fileCount).toBe(98);
+    expect(report.repository.fileCount).toBe(102);
     expect(report.primaryHistoryArchive.fileCount).toBe(12);
     expect(report.projects[0].counts).toMatchObject({
       exact_filename_match: 7,
@@ -71,13 +71,13 @@ describe("offline migration provenance audit", () => {
       totalLedgerEntries: 37,
       resolvedCount: 37,
       unresolvedCount: 0,
-      missingFromEnvironmentCount: 74,
+      missingFromEnvironmentCount: 78,
     });
     expect(report.projects[1].provenanceResolution).toMatchObject({
       totalLedgerEntries: 83,
       resolvedCount: 83,
       unresolvedCount: 0,
-      missingFromEnvironmentCount: 15,
+      missingFromEnvironmentCount: 19,
     });
   });
 
