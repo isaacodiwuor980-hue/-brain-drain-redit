@@ -51,8 +51,8 @@ export async function recordStylometry(userId: string, text: string): Promise<vo
     const incoming = computeCommunicationVector(text);
     if (!incoming) return;
 
-    const row = await supabase.getOne<{ comm_vector: unknown }>("profiles", {
-      select: "comm_vector",
+    const row = await supabase.getOne<{ comm_vector: unknown; mutual_match_opt_in: boolean }>("profiles", {
+      select: "comm_vector,mutual_match_opt_in",
       filters: { id: "eq." + userId },
     });
     if (!row) return; // profile row missing — activity/profile endpoints surface it.
