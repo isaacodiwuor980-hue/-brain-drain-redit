@@ -274,7 +274,7 @@ describe("Supabase shared comment routes", () => {
     });
     expect(response.status).toBe(201);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(state.update).not.toHaveBeenCalled();
+    expect(state.rpc.mock.calls.some(([name]: unknown[]) => name === "record_mutual_match_comm_vector_v1")).toBe(false);
 
     // Released: fresh comment blends the EMA; a replay must not.
     state.mutualMatch = true;
@@ -291,6 +291,7 @@ describe("Supabase shared comment routes", () => {
     expect(vector).toHaveLength(4);
 
     state.update.mockClear();
+    state.rpc.mockClear();
     state.rpc.mockResolvedValueOnce({ id: "styled-comment-3", postId: "post-1", replayed: true });
     response = await fetch(`${baseUrl}/api/posts/post-1/comments`, {
       method: "POST",
