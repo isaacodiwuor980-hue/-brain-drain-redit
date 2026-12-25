@@ -1,5 +1,7 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { CircleEventsPanel } from "./CircleEventsPanel";
 
 const state = vi.hoisted(() => ({
@@ -39,6 +41,41 @@ const futureEvent = {
   viewerCanManage: true,
 };
 
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let container: HTMLDivElement;
+let root: Root;
+
+function render(sharedCircle: boolean) {
+  act(() => root.render(<CircleEventsPanel communityId="circle-1" sharedCircle={sharedCircle} />));
+}
+
+function text(): string {
+  return document.body.textContent ?? "";
+}
+
+function button(label: string): HTMLButtonElement {
+  const match = Array.from(document.querySelectorAll("button")).find((item) =>
+    item.textContent?.trim() === label,
+  );
+  if (!match) throw new Error("Button not found: " + label);
+  return match;
+}
+
+function change(id: string, value: string) {
+  const element = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement | null;
+  if (!element) throw new Error("Input not found: " + id);
+  act(() => {
+    const setter = Object.getOwnPropertyDescriptor(
+      element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype,
+      "value",
+    )?.set;
+    setter?.call(element, value);
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+    element.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   state.hook.events = [];
@@ -48,53 +85,68 @@ beforeEach(() => {
   state.hook.isCreating = false;
   state.hook.isCancelling = false;
   state.hook.isSettingRsvp = false;
+  if (root) act(() => root.unmount());
+  document.body.innerHTML = "";
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
 });
 
 describe("CircleEventsPanel", () => {
   it("does not pretend device-only Circles have shared event data", () => {
-    render(<CircleEventsPanel communityId="circle-1" sharedCircle={false} />);
-    expect(screen.getByText("Events are available only in shared Circles so every member sees the same schedule and RSVPs.")).toBeTruthy();
-    expect(screen.queryByLabelText("Event title")).toBeNull();
+    render(false);
+    expect(text()).toContain("Events are available only in shared Circles so every member sees the same schedule and RSVPs.");
+    expect(document.getElementById("circle-event-title")).toBeNull();
   });
 
   it("keeps event creation hidden while the shared feature gate is closed", () => {
     state.hook.isEnabled = false;
-    render(<CircleEventsPanel communityId="circle-1" sharedCircle />);
-    expect(screen.getByText("Circle Events are not enabled yet")).toBeTruthy();
-    expect(screen.queryByLabelText("Event title")).toBeNull();
+    render(true);
+    expect(text()).toContain("Circle Events are not enabled yet");
+    expect(document.getElementById("circle-event-title")).toBeNull();
   });
 
   it("creates an event from validated local date-time inputs", async () => {
-    render(<CircleEventsPanel communityId="circle-1" sharedCircle />);
-    fireEvent.change(screen.getByLabelText("Event title"), { target: { value: "Research session" } });
-    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Bring one question." } });
-    fireEvent.change(screen.getByLabelText("Location or meeting link"), { target: { value: "Online" } });
-    fireEvent.change(screen.getByLabelText("Starts"), { target: { value: "2027-01-01T10:00" } });
-    fireEvent.change(screen.getByLabelText("Ends"), { target: { value: "2027-01-01T11:00" } });
-    fireEvent.click(screen.getByRole("button", { name: "Create event" }));
+    render(true);
+    change("circle-event-title", "Research session");
+    change("circle-event-description", "Bring one question.");
+    change("circle-event-location", "Online");
+    change("circle-event-start", "2027-01-01T10:00");
+    change("circle-event-end", "2027-01-01T11:00");
 
-    await waitFor(() => expect(state.hook.createEvent).toHaveBeenCalledWith({
+    await act(async () => {
+      button("Create event").click();
+      await Promise.resolve();
+    });
+
+    expect(state.hook.createEvent).toHaveBeenCalledWith({
       title: "Research session",
       description: "Bring one question.",
       location: "Online",
       startsAt: new Date("2027-01-01T10:00").toISOString(),
       endsAt: new Date("2027-01-01T11:00").toISOString(),
-    }));
+    });
   });
 
   it("shows RSVP counts and sends member RSVP and creator cancellation actions", async () => {
     state.hook.events = [futureEvent];
-    render(<CircleEventsPanel communityId="circle-1" sharedCircle />);
-    expect(screen.getByText("2 going")).toBeTruthy();
-    expect(screen.getByText("1 interested")).toBeTruthy();
+    render(true);
+    expect(text()).toContain("2 going");
+    expect(text()).toContain("1 interested");
 
-    fireEvent.click(screen.getByRole("button", { name: "I'm going" }));
-    await waitFor(() => expect(state.hook.setRsvp).toHaveBeenCalledWith({
+    await act(async () => {
+      button("I'm going").click();
+      await Promise.resolve();
+    });
+    expect(state.hook.setRsvp).toHaveBeenCalledWith({
       eventId: futureEvent.id,
       status: "going",
-    }));
+    });
 
-    fireEvent.click(screen.getByRole("button", { name: "Cancel event" }));
-    await waitFor(() => expect(state.hook.cancelEvent).toHaveBeenCalledWith(futureEvent.id));
+    await act(async () => {
+      button("Cancel event").click();
+      await Promise.resolve();
+    });
+    expect(state.hook.cancelEvent).toHaveBeenCalledWith(futureEvent.id);
   });
 });
