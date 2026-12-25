@@ -23,6 +23,7 @@ import {
   Camera,
   ChevronDown,
   GraduationCap,
+  Handshake,
   Heart,
   Info,
   MapPin,
@@ -42,6 +43,12 @@ import {
   type ProfileAudience,
   type ProfileAudienceKey,
 } from "@/lib/profile-patch";
+import {
+  ACCESSIBILITY_SUGGESTIONS,
+  NEED_SUGGESTIONS,
+  OFFER_SUGGESTIONS,
+} from "@/lib/match-tags";
+import { TagInput } from "@/profile/TagInput";
 
 interface EditProfileModalProps {
   isOpen: boolean;
@@ -109,6 +116,9 @@ export function EditProfileModal({ isOpen, onClose, profile, onSave }: EditProfi
   const details = editedProfile.personalDetails ?? {};
   const family = editedProfile.family ?? {};
   const tags = editedProfile.tags ?? {};
+  const offersTags = editedProfile.offersTags ?? [];
+  const needsTags = editedProfile.needsTags ?? [];
+  const accessibilityTags = editedProfile.accessibilityTags ?? [];
 
   const updatePersonal = (patch: Partial<NonNullable<UserProfile["personalDetails"]>>) => {
     setEditedProfile((prev) => ({
@@ -475,6 +485,51 @@ export function EditProfileModal({ isOpen, onClose, profile, onSave }: EditProfi
                   onChange={(event) => updateTags({ movies: parseList(event.target.value, 30, 80) })}
                 />
               </Field>
+            </Section>
+
+            <Section
+              id="offers-needs"
+              icon={<Handshake className="h-4 w-4" />}
+              title="Offers & Needs"
+              summary={
+                offersTags.length + needsTags.length > 0
+                  ? `${offersTags.length} offered · ${needsTags.length} needed`
+                  : "What you can give and what you're looking for"
+              }
+              open={openSection === "offers-needs"}
+              onToggle={setOpenSection}
+            >
+              <p className="text-xs text-muted-foreground">
+                These tags power mutual matches: people whose needs line up with your offers (and the
+                other way round) show up in Daily Mutual Matches. Stored as lowercase
+                words joined by underscores.
+              </p>
+              <TagInput
+                id="edit-profile-offers"
+                label="What I can offer / Skills"
+                placeholder="math_tutoring, farming…"
+                values={offersTags}
+                suggestions={OFFER_SUGGESTIONS}
+                onChange={(next) => setEditedProfile((prev) => ({ ...prev, offersTags: next }))}
+              />
+              <TagInput
+                id="edit-profile-needs"
+                label="What I need / Looking for"
+                placeholder="math_help, wholesale_buyer…"
+                values={needsTags}
+                suggestions={NEED_SUGGESTIONS}
+                onChange={(next) => setEditedProfile((prev) => ({ ...prev, needsTags: next }))}
+              />
+              <TagInput
+                id="edit-profile-accessibility"
+                label="Accessibility & trust preferences"
+                placeholder="wheelchair_accessible, daytime_only…"
+                values={accessibilityTags}
+                suggestions={ACCESSIBILITY_SUGGESTIONS}
+                onChange={(next) =>
+                  setEditedProfile((prev) => ({ ...prev, accessibilityTags: next }))
+                }
+              />
             </Section>
 
             <Section

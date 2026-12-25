@@ -92,4 +92,23 @@ describe("PATCH /api/me/profile schema", () => {
   it("requires at least one field", () => {
     expect(ProfilePatchSchema.safeParse({}).success).toBe(false);
   });
+
+  it("accepts the mutual-match tag lists but bounds them", () => {
+    expect(
+      ProfilePatchSchema.safeParse({
+        offersTags: ["math_tutoring"],
+        needsTags: ["math_help"],
+        accessibilityTags: ["local_meetup"],
+      }).success,
+    ).toBe(true);
+    // Clearing a list is a legitimate save.
+    expect(ProfilePatchSchema.safeParse({ offersTags: [] }).success).toBe(true);
+    // Over-long payloads are rejected before normalization ever runs.
+    expect(
+      ProfilePatchSchema.safeParse({ offersTags: Array(61).fill("tag") }).success,
+    ).toBe(false);
+    expect(ProfilePatchSchema.safeParse({ offersTags: [""] }).success).toBe(false);
+    expect(ProfilePatchSchema.safeParse({ offersTags: ["x".repeat(81)] }).success).toBe(false);
+    expect(ProfilePatchSchema.safeParse({ offersTags: [42] }).success).toBe(false);
+  });
 });

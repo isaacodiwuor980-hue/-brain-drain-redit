@@ -8,9 +8,11 @@ const state = vi.hoisted(() => ({
   binaryVoteDbFlagEnabled: true,
   binaryVoteFlagUnavailable: false,
   configured: true,
+  mutualMatch: false,
   get: vi.fn(),
   getOne: vi.fn(),
   rpc: vi.fn(),
+  update: vi.fn(),
   lookup: vi.fn(),
   mappedId: "00000000-0000-4000-8000-000000000001",
   authEnabled: true,
@@ -25,6 +27,7 @@ vi.mock("../lib/content-release-gates", () => ({
     sharedComments: true,
     sharedStories: true,
     weightedVotes: true,
+    get mutualMatch() { return state.mutualMatch; },
   },
 }));
 vi.mock("../lib/config", () => ({
@@ -32,6 +35,7 @@ vi.mock("../lib/config", () => ({
     features: {
       get sharedCommentsEnabled() { return state.enabled; },
       get weightedAgreementEnabled() { return false; },
+      get mutualMatchEnabled() { return state.mutualMatch; },
     },
   },
 }));
@@ -41,6 +45,7 @@ vi.mock("../lib/supabase", () => ({
     get: state.get,
     getOne: state.getOne,
     rpc: state.rpc,
+    update: state.update,
   },
   SupabaseError: class SupabaseError extends Error {
     constructor(message: string, public status: number, public body?: unknown) { super(message); }
@@ -108,6 +113,8 @@ beforeEach(() => {
   state.binaryVoteDbFlagEnabled = true;
   state.binaryVoteFlagUnavailable = false;
   state.configured = true;
+  state.mutualMatch = false;
+  state.update.mockResolvedValue(undefined);
   state.mappedId = mappedUser;
   state.authEnabled = true;
   state.lookup.mockResolvedValue(mappedUser);
@@ -266,6 +273,44 @@ describe("Supabase shared comment routes", () => {
     });
     expect(JSON.stringify(state.rpc.mock.calls)).not.toContain("00000000-0000-4000-8000-000000000002");
     expect(body.comment.authorId).toBe(mappedUser);
+  });
+
+  it("records stylometry on fresh comment writes only when mutual match is released", async () => {
+    // Gated off (default): no stylometry write.
+    const longContent = "Thanks for sharing this detailed source with the whole community today";
+    let response = await fetch(`${baseUrl}/api/posts/post-1/comments`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
+      body: JSON.stringify({ id: "styled-comment-1", parentId: null, content: longContent }),
+    });
+    expect(response.status).toBe(201);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(state.update).not.toHaveBeenCalled();
+
+    // Released: fresh comment blends the EMA; a replay must not.
+    state.mutualMatch = true;
+    response = await fetch(`${baseUrl}/api/posts/post-1/comments`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
+      body: JSON.stringify({ id: "styled-comment-2", parentId: null, content: longContent }),
+    });
+    expect(response.status).toBe(201);
+    await vi.waitFor(() => expect(state.update).toHaveBeenCalled());
+    const [, match, changes] = state.update.mock.calls[0];
+    expect(match).toEqual({ id: mappedUser });
+    const vector = (changes as { comm_vector: number[] }).comm_vector;
+    expect(vector).toHaveLength(4);
+
+    state.update.mockClear();
+    state.rpc.mockResolvedValueOnce({ id: "styled-comment-3", postId: "post-1", replayed: true });
+    response = await fetch(`${baseUrl}/api/posts/post-1/comments`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
+      body: JSON.stringify({ id: "styled-comment-3", parentId: null, content: longContent }),
+    });
+    expect(response.status).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(state.update).not.toHaveBeenCalled();
   });
 
   it("returns 200 for a replayed stable comment and rejects spoofed identity fields", async () => {

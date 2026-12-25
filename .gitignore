@@ -39,3 +39,5 @@ test-results/
 
 # User-pasted artifacts must never be committed (H-1).
 upload/
+
+playwright-report/

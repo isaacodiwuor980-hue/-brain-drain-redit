@@ -6,6 +6,7 @@ import { config } from "../lib/config";
 import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { requireAuth } from "../middleware/auth";
 import { requireMappedIdentity } from "../middleware/identity-map";
+import { recordStylometry } from "../lib/stylometry";
 import type { NextFunction, Request, Response } from "express";
 
 const router: IRouter = Router();
@@ -141,6 +142,12 @@ router.post("/posts", (_req, res, next) => { res.setHeader("Cache-Control", "no-
       return;
     }
 
+    // Stylometry EMA on fresh writes only — an idempotent replay already
+    // recorded the same text; re-blending would skew the vector. Gated off
+    // unless mutual match is fully released; never fails the post write.
+    if (saved.replayed !== true) {
+      void recordStylometry(req.mappedUserId!, input.content);
+    }
     res.status(saved.replayed === true ? 200 : 201).json({
       post: {
         id: saved.id,
