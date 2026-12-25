@@ -58,7 +58,7 @@ export function HomeFeed() {
   const [activeFeed, setActiveFeed] = useState<HomeFeedMode>("foryou");
   const { posts, isLoading, addPost, reactToPost, feedFailed, refetchFeed, fetchNextPage, hasNextPage, isFetchingNextPage, ranking: serverRanking } = useSocial(activeFeed, null);
   const { communities } = useCommunities();
-  const [location, setLocation] = useLocation();
+  const [, setLocation] = useLocation();
   // wouter's location is the path only; the query string comes separately.
   const search = useSearch();
   const navigate = useAppNavigation();

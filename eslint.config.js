@@ -14,6 +14,10 @@ export default tseslint.config(
       "coverage/**",
       ".cache/**",
       "logs/**",
+      ".wrangler/**",
+      "dist-netlify/**",
+      "playwright-report/**",
+      "test-results/**",
       "scripts/**",
       ".agents/**", // Agent skill reference material is not application source.
       ".claude/**", // Mirrored assistant skill reference material is not app source.
