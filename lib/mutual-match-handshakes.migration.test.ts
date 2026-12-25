@@ -15,6 +15,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const SIGNALS_MIGRATION = "supabase/migrations/20261218130000_mutual_match_signals_v1.sql";
 const MIGRATION = "supabase/migrations/20261218140000_mutual_match_handshakes_v1.sql";
+const CONSENT_MIGRATION = "supabase/migrations/20261218150000_mutual_match_explicit_opt_in_v1.sql";
 const CALLER = "00000000-0000-4000-8000-000000000001";
 const NEIGHBOR = "00000000-0000-4000-8000-000000000002";
 const BLOCKER = "00000000-0000-4000-8000-000000000003";
@@ -63,8 +64,11 @@ beforeAll(async () => {
       ('00000000-0000-4000-8000-000000000004', 'stranger');
   `);
   await db.exec(await readFile(SIGNALS_MIGRATION, "utf8"));
-  sql = await readFile(MIGRATION, "utf8");
+  const handshakeSql = await readFile(MIGRATION, "utf8");
+  const consentSql = await readFile(CONSENT_MIGRATION, "utf8");
+  sql = `${handshakeSql}\n${consentSql}`;
   await db.exec(sql);
+  await db.exec("UPDATE public.profiles SET mutual_match_opt_in = true");
 }, 30000);
 
 afterAll(async () => {
@@ -288,6 +292,128 @@ describe("mutual-match handshakes migration", () => {
     expect(rows).toHaveLength(0);
     expect(await trust(BLOCKER)).toBeCloseTo(0.5, 10);
     expect(await trust(STRANGER)).toBeCloseTo(0.55, 10); // unaffected by the blocked attempt
+  });
+
+  it("defaults every profile to no mutual-match consent and grants the transition RPC only to service_role", async () => {
+    const { rows } = await db.query<{ column_default: string }>(
+      `SELECT column_default FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'profiles'
+          AND column_name = 'mutual_match_opt_in'`,
+    );
+    expect(rows[0].column_default).toMatch(/false/);
+    const privileges = await db.query<{ allowed: boolean }>(
+      `SELECT has_function_privilege($1::text, 'public.set_mutual_match_opt_in_v1(uuid, boolean)', 'EXECUTE') AS allowed`,
+      ["authenticated"],
+    );
+    expect(privileges.rows[0].allowed).toBe(false);
+    const service = await db.query<{ allowed: boolean }>(
+      `SELECT has_function_privilege('service_role', 'public.set_mutual_match_opt_in_v1(uuid, boolean)', 'EXECUTE') AS allowed`,
+    );
+    expect(service.rows[0].allowed).toBe(true);
+  });
+
+  it("filters mutual-match candidates and activity writes by explicit consent", async () => {
+    await db.query(
+      `UPDATE public.profiles
+          SET offers_tags = ARRAY['design'], needs_tags = ARRAY['research']
+        WHERE id = $1`,
+      [NEIGHBOR],
+    );
+    await db.query(
+      `UPDATE public.profiles
+          SET offers_tags = ARRAY['research'], needs_tags = ARRAY['design']
+        WHERE id = $1`,
+      [CALLER],
+    );
+    await db.query("UPDATE public.profiles SET mutual_match_opt_in = false WHERE id = $1", [STRANGER]);
+    const candidates = await db.query<{ mutual_match_candidates_v1: string }>(
+      "SELECT public.mutual_match_candidates_v1($1::uuid, ARRAY['research']::text[], ARRAY['design']::text[], 10) AS mutual_match_candidates_v1",
+      [CALLER],
+    );
+    expect(candidates.rows.map((row) => row.mutual_match_candidates_v1)).toContain(NEIGHBOR);
+    expect(candidates.rows.map((row) => row.mutual_match_candidates_v1)).not.toContain(STRANGER);
+
+    await db.query("UPDATE public.profiles SET mutual_match_opt_in = false, hourly_activity = array_fill(0, ARRAY[24]) WHERE id = $1", [CALLER]);
+    const denied = await db.query<{ bumped: boolean }>(
+      "SELECT public.bump_hourly_activity($1::uuid, 5::smallint) AS bumped",
+      [CALLER],
+    );
+    expect(denied.rows[0].bumped).toBe(false);
+    const unchanged = await db.query<{ activity: number }>(
+      "SELECT hourly_activity[6] AS activity FROM public.profiles WHERE id = $1",
+      [CALLER],
+    );
+    expect(unchanged.rows[0].activity).toBe(0);
+
+    await db.query("UPDATE public.profiles SET mutual_match_opt_in = true WHERE id = $1", [CALLER]);
+    const allowed = await db.query<{ bumped: boolean }>(
+      "SELECT public.bump_hourly_activity($1::uuid, 5::smallint) AS bumped",
+      [CALLER],
+    );
+    expect(allowed.rows[0].bumped).toBe(true);
+  });
+
+  it("refuses a handshake when either account withdraws mutual-match consent", async () => {
+    await db.query("UPDATE public.profiles SET mutual_match_opt_in = false WHERE id = $1", [NEIGHBOR]);
+    expect(await handshake(CALLER, NEIGHBOR)).toBe("not_available");
+    await db.query("UPDATE public.profiles SET mutual_match_opt_in = true WHERE id = $1", [NEIGHBOR]);
+  });
+
+  it("atomically clears derived signals and pending handshakes on opt-out, while preserving confirmed history", async () => {
+    await db.query("DELETE FROM public.mutual_handshakes");
+    await db.query(
+      `UPDATE public.profiles
+          SET mutual_match_opt_in = true,
+              comm_vector = array_fill(0.5::real, ARRAY[4]),
+              hourly_activity = array_fill(2, ARRAY[24]),
+              h3_res8 = '887a6e42ddfffff',
+              h3_res6 = '867f0000fffffff'
+        WHERE id = $1`,
+      [CALLER],
+    );
+    await db.query(
+      `INSERT INTO public.mutual_handshakes
+        (user_low_id, user_high_id, initiated_by, status)
+       VALUES ($1, $2, $1, 'pending')`,
+      [CALLER, NEIGHBOR],
+    );
+    await db.exec(
+      `INSERT INTO public.mutual_handshakes
+        (user_low_id, user_high_id, initiated_by, status, confirmed_at)
+       VALUES ('${BLOCKER}', '${STRANGER}', '${BLOCKER}', 'confirmed', now())`,
+    );
+    const { rows } = await db.query<{ changed: boolean }>(
+      "SELECT public.set_mutual_match_opt_in_v1($1::uuid, false) AS changed",
+      [CALLER],
+    );
+    expect(rows[0].changed).toBe(true);
+    const profile = await db.query<{ mutual_match_opt_in: boolean; comm_vector: unknown; hourly_activity: number[]; h3_res8: string | null; h3_res6: string | null }>(
+      "SELECT mutual_match_opt_in, comm_vector, hourly_activity, h3_res8, h3_res6 FROM public.profiles WHERE id = $1",
+      [CALLER],
+    );
+    expect(profile.rows[0].mutual_match_opt_in).toBe(false);
+    expect(profile.rows[0].comm_vector).toBeNull();
+    expect(profile.rows[0].hourly_activity).toEqual(Array(24).fill(0));
+    expect(profile.rows[0].h3_res8).toBeNull();
+    expect(profile.rows[0].h3_res6).toBeNull();
+    const handshakes = await db.query<{ status: string }>(
+      "SELECT status FROM public.mutual_handshakes WHERE (user_low_id = $1 OR user_high_id = $1)",
+      [CALLER],
+    );
+    expect(handshakes.rows).toHaveLength(0);
+    const confirmed = await db.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM public.mutual_handshakes WHERE status = 'confirmed'",
+    );
+    expect(confirmed.rows[0].count).toBe("1");
+  });
+
+  it("keeps the consent migration idempotent after users have opted in or out", async () => {
+    await db.exec(sql);
+    const { rows } = await db.query<{ mutual_match_opt_in: boolean }>(
+      "SELECT mutual_match_opt_in FROM public.profiles WHERE id = $1",
+      [CALLER],
+    );
+    expect(rows[0].mutual_match_opt_in).toBe(false);
   });
 
   it("rejects self-handshakes", async () => {

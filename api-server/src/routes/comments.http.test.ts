@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   binaryVoteFlagUnavailable: false,
   configured: true,
   mutualMatch: false,
+  mutualMatchOptIn: true,
   get: vi.fn(),
   getOne: vi.fn(),
   rpc: vi.fn(),
@@ -114,6 +115,7 @@ beforeEach(() => {
   state.binaryVoteFlagUnavailable = false;
   state.configured = true;
   state.mutualMatch = false;
+  state.mutualMatchOptIn = true;
   state.update.mockResolvedValue(undefined);
   state.mappedId = mappedUser;
   state.authEnabled = true;
@@ -127,7 +129,14 @@ beforeEach(() => {
       return { enabled: state.dbFlagEnabled };
     }
     if (table === "posts") return { ...post, user_id: "00000000-0000-4000-8000-000000000002" };
-    if (table === "profiles") return { id: mappedUser, display_name: "Mapped Member", avatar_url: "https://example.test/avatar.png" };
+    if (table === "profiles") {
+      return {
+        id: mappedUser,
+        display_name: "Mapped Member",
+        avatar_url: "https://example.test/avatar.png",
+        mutual_match_opt_in: state.mutualMatchOptIn,
+      };
+    }
     return null;
   });
   state.get.mockImplementation(async (table: string) => {
@@ -310,8 +319,7 @@ describe("Supabase shared comment routes", () => {
     expect(body.comment.authorId).toBe(mappedUser);
   });
 
-  it("records stylometry on fresh comment writes only when mutual match is released", async () => {
-    // Gated off (default): no stylometry write.
+  it("records stylometry on fresh comment writes only when mutual match is released and opted in", async () => {
     const longContent = "Thanks for sharing this detailed source with the whole community today";
     let response = await fetch(`${baseUrl}/api/posts/post-1/comments`, {
       method: "POST",
@@ -322,8 +330,18 @@ describe("Supabase shared comment routes", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(state.update).not.toHaveBeenCalled();
 
-    // Released: fresh comment blends the EMA; a replay must not.
     state.mutualMatch = true;
+    state.mutualMatchOptIn = false;
+    response = await fetch(`${baseUrl}/api/posts/post-1/comments`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
+      body: JSON.stringify({ id: "styled-comment-1b", parentId: null, content: longContent }),
+    });
+    expect(response.status).toBe(201);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(state.update).not.toHaveBeenCalled();
+
+    state.mutualMatchOptIn = true;
     response = await fetch(`${baseUrl}/api/posts/post-1/comments`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },
@@ -337,12 +355,9 @@ describe("Supabase shared comment routes", () => {
     expect(vector).toHaveLength(4);
 
     state.update.mockClear();
-    // Matched by name: authorization makes its own RPC call first.
-    const base = state.rpc.getMockImplementation()!;
-    state.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) =>
-      name === "create_post_comment_idempotent"
-        ? { id: "styled-comment-3", postId: "post-1", replayed: true }
-        : base(name, args));
+    state.rpc
+      .mockResolvedValueOnce(authorizedPostPayload())
+      .mockResolvedValueOnce({ id: "styled-comment-3", postId: "post-1", replayed: true });
     response = await fetch(`${baseUrl}/api/posts/post-1/comments`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer verified-test-token" },

@@ -29,6 +29,7 @@ describe("source-owned release interlocks", () => {
       feedInterestTracking: false,
       mutualMatch: false,
       xpLedger: false,
+      mutualMatch: false,
     });
   });
 });

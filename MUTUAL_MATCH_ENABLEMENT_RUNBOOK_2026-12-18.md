@@ -1,10 +1,11 @@
 # Mutual Match — Enablement Runbook (2026-12-18)
 
-Status: **shipped dark**. The feature is complete and merged-ready on
-`arena/02300caf-brain-drain-redit` (Phases 1–3), with every gate closed.
+Status: **shipped dark**. The feature is complete and verified on
+`arena/6d15e837-brain-drain-redit` (Phases 1–3 plus explicit opt-in consent
+`20261218150000`), with every gate closed.
 This runbook is the ordered path to turning it on for real accounts. It
 does **not** authorize anything: migrations and flag changes stay with the
-owner's reviewed window (AGENTS.md §2; PRODUCTION_READINESS_CHECKLIST.md).
+owner's reviewed window (AGENTS.md §2; `docs/OWNER_ACCEPTANCE_RUNBOOK_2026-12-22.md`).
 
 ## 1. The four gates (all must be true simultaneously)
 
@@ -42,7 +43,7 @@ cheap 429s before any PostgREST work.
 ## 3. Migration apply sequence (ordered — dependencies are enforced)
 
 Apply **in this order** on staging, then primary in the reviewed window.
-All three are additive, source-only, and each is idempotent (re-apply safe).
+All four are additive, source-only, and each is idempotent (re-apply safe).
 
 1. `supabase/migrations/20261218120000_mutual_match_profile_fields_v1.sql`
    — `offers_tags` / `needs_tags` / `accessibility_tags` + GIN indexes.
@@ -53,6 +54,12 @@ All three are additive, source-only, and each is idempotent (re-apply safe).
 3. `supabase/migrations/20261218140000_mutual_match_handshakes_v1.sql`
    — `mutual_handshakes` + `mutual_handshake_v1`.
    Hard-fails if `profiles.trust_score` or `user_blocks` is missing.
+4. `supabase/migrations/20261218150000_mutual_match_explicit_opt_in_v1.sql`
+   — `profiles.mutual_match_opt_in` (default `false`),
+   `set_mutual_match_opt_in_v1`, and server-enforced consent checks in
+   `mutual_match_candidates_v1` and `mutual_handshake_v1` (replaces the
+   prior default-allow behavior and fails closed unless both accounts have
+   `mutual_match_opt_in = true` and `is_discoverable = true`).
 
 Verification after apply (run as postgres/service role):
 
@@ -61,7 +68,8 @@ Verification after apply (run as postgres/service role):
 SELECT column_name FROM information_schema.columns
  WHERE table_schema = 'public' AND table_name = 'profiles'
    AND column_name IN ('offers_tags','needs_tags','accessibility_tags',
-                       'comm_vector','hourly_activity','h3_res8','h3_res6','trust_score');
+                       'comm_vector','hourly_activity','h3_res8','h3_res6','trust_score',
+                       'mutual_match_opt_in');
 -- Handshake table: RLS on, zero policies, no browser grants
 SELECT relrowsecurity FROM pg_class WHERE oid = 'public.mutual_handshakes'::regclass; -- t
 SELECT count(*) FROM pg_policies WHERE tablename = 'mutual_handshakes';            -- 0
@@ -69,13 +77,15 @@ SELECT has_table_privilege('authenticated', 'public.mutual_handshakes', 'SELECT'
 -- RPCs service-role only
 SELECT has_function_privilege('service_role', 'public.mutual_handshake_v1(uuid, uuid)', 'EXECUTE'); -- t
 SELECT has_function_privilege('authenticated', 'public.mutual_handshake_v1(uuid, uuid)', 'EXECUTE'); -- f
+SELECT has_function_privilege('service_role', 'public.set_mutual_match_opt_in_v1(uuid, boolean)', 'EXECUTE'); -- t
+SELECT has_function_privilege('authenticated', 'public.set_mutual_match_opt_in_v1(uuid, boolean)', 'EXECUTE'); -- f
 -- Flag still closed
 SELECT enabled FROM public.server_feature_flags WHERE name = 'mutual_match_v1';     -- f
 ```
 
 The disposable equivalent of this whole sequence is
-`lib/mutual-match-migration-sequence.test.ts` (steps 1→2→3, functional
-handshake, idempotent re-run).
+`lib/mutual-match-migration-sequence.test.ts` (steps 1→2→3→4, explicit
+opt-in refusal + opt-in + live handshake, idempotent re-run).
 
 ## 4. Enablement sequence (staging first, then production)
 
@@ -91,7 +101,9 @@ below it is reachable.
    to `true` and its test pin in `content-release-gates.test.ts`, merge.
    Verify with a real session:
    - no token → `401`, with token + no profile → `409 PROFILE_REQUIRED`
-   - with token + profile → `200 {status:"initiated"}` on
+   - with token + profile before opt-in → `403 MATCHING_CONSENT_REQUIRED`
+   - after explicit opt-in (`mutualMatchOptIn: true` + `isDiscoverable: true`
+     on both accounts) → `200 {status:"initiated"}` on
      `POST /api/matches/handshake`
 5. **Frontend build**: set `VITE_ENABLE_MUTUAL_MATCH=true` in the web
    deploy environment, rebuild. Signed-in owners now see
@@ -111,13 +123,16 @@ below it is reachable.
 
 ## 6. What was verified where
 
-- Disposable PGlite: all three migrations individually, the exact
-  1→2→3 sequence with a live handshake and idempotent re-run
-  (`lib/mutual-match-*.test.ts` — 10 + 5 + 17 + 61 + … tests).
-- HTTP contracts: `matches.http.test.ts` (36 tests) incl. gate chain,
-  fail-closed RPC, handshake outcomes, fail-soft daily handshake state,
-  no trust serialization.
+- Disposable PGlite: all four migrations individually, the exact
+  1→2→3→4 sequence with pre-opt-in refusal, explicit opt-in, live
+  handshake, and idempotent re-run (`lib/mutual-match-*.test.ts`).
+- HTTP contracts: `matches.http.test.ts` (37 tests) incl. gate chain,
+  explicit consent (`403 MATCHING_CONSENT_REQUIRED`), fail-closed RPC,
+  handshake outcomes, fail-soft daily handshake state, no trust
+  serialization.
 - Local gates: lint/typecheck, full vitest suite, `npm audit` (0 vulns),
+  production build, API RPC contract audit, and `tests/e2e/mutual-match.spec.ts`
+  (ship-dark browser check).
   production build.
 - CI (this branch's PR): the authoritative browser suite — including
   `tests/e2e/mutual-match.spec.ts`, which pins the dark defaults and the

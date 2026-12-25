@@ -96,6 +96,8 @@ const callerRow = {
   comm_vector: [0.4, 0.2, 0.3, 0.9],
   hourly_activity: Array.from({ length: 24 }, (_, h) => (h === 9 ? 5 : 0)),
   trust_score: 0.6,
+  mutual_match_opt_in: true,
+  is_discoverable: true,
 };
 
 const candidateRows = [
@@ -112,6 +114,7 @@ const candidateRows = [
     comm_vector: [0.4, 0.2, 0.3, 0.9],
     hourly_activity: Array.from({ length: 24 }, (_, h) => (h === 9 ? 5 : 0)),
     trust_score: 0.7,
+    mutual_match_opt_in: true,
   },
   {
     // One-way overlap only, no cells.
@@ -126,6 +129,7 @@ const candidateRows = [
     comm_vector: null,
     hourly_activity: null,
     trust_score: 0.5,
+    mutual_match_opt_in: true,
   },
   {
     // No overlap, no cells → low but valid.
@@ -140,6 +144,7 @@ const candidateRows = [
     comm_vector: null,
     hourly_activity: null,
     trust_score: 0.5,
+    mutual_match_opt_in: true,
   },
 ];
 
@@ -246,6 +251,21 @@ describe("gate chain", () => {
   it("requires authentication before any handler work", async () => {
     const response = await get("/api/matches/daily", { "x-firebase-subject": "" });
     expect(response.status).toBe(401);
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it("returns 403 MATCHING_CONSENT_REQUIRED across matching endpoints when caller has not opted in", async () => {
+    state.getOne.mockResolvedValue({ ...callerRow, mutual_match_opt_in: false });
+    for (const req of [
+      () => get("/api/matches/daily"),
+      () => post("/api/matches/geo", { lat: -1.28, lng: 36.81 }),
+      () => post("/api/matches/activity", { hour: 9 }),
+      () => post("/api/matches/handshake", { userId: candidateA }),
+    ]) {
+      const response = await req();
+      expect(response.status).toBe(403);
+      expect((await response.json()).code).toBe("MATCHING_CONSENT_REQUIRED");
+    }
     expect(state.rpc).not.toHaveBeenCalled();
   });
 

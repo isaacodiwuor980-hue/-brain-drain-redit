@@ -10,14 +10,24 @@ import {
   deleteCircleMedia,
   evaluateCircleAdminAssistPreview,
   evaluateCircleBadge,
+  issueCircleEnforcement,
+  joinCircleChatChannel,
   listCircleMedia,
   listCircleModerationQueue,
   listCircleRules,
+  postCircleChatMessage,
+  registerCircleMedia,
+  resolveCircleEnforcementAppeal,
+  revokeCircleEnforcement,
   scheduleCirclePost,
   searchCircleContent,
+  submitCircleContentReport,
+  submitCircleEnforcementAppeal,
+  upsertCircleAdminAssistRule,
   upsertCircleRule,
   type CircleBadgeKey,
   type CircleMediaKind,
+  type CircleModerationReason,
   type CircleReportDecision,
   type CircleReportStatus,
 } from "@/lib/api/circle-parity";
@@ -127,6 +137,29 @@ export function useCircleParity({
     },
   });
 
+  const registerMediaMutation = useMutation({
+    mutationFn: async (input: {
+      mediaKind: CircleMediaKind;
+      title: string;
+      description?: string;
+      storageBucket: "circle-files" | "circle-photos";
+      storagePath: string;
+      mimeType: string;
+      sizeBytes: number;
+      sha256Hex: string;
+      isPinned?: boolean;
+    }) => {
+      if (!communityContentEnabled) throw new Error(PAUSED_REASON);
+      const token = await requireSessionToken("uploading Circle media");
+      return registerCircleMedia(communityId, input, token);
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: ["circle-parity", communityId, "media"],
+      });
+    },
+  });
+
   const deleteMediaMutation = useMutation({
     mutationFn: async (mediaId: string) => {
       if (!communityContentEnabled) throw new Error(PAUSED_REASON);
@@ -205,6 +238,94 @@ export function useCircleParity({
     },
   });
 
+  const joinChannelMutation = useMutation({
+    mutationFn: async (channelId: string) => {
+      if (!chatSearchBadgesEnabled) throw new Error(PAUSED_REASON);
+      const token = await requireSessionToken("joining a Circle sub-channel");
+      return joinCircleChatChannel(communityId, channelId, token);
+    },
+  });
+
+  const postChannelMessageMutation = useMutation({
+    mutationFn: async (input: { channelId: string; id?: string; content: string }) => {
+      if (!chatSearchBadgesEnabled) throw new Error(PAUSED_REASON);
+      const token = await requireSessionToken("posting to a Circle sub-channel");
+      return postCircleChatMessage(communityId, input.channelId, { id: input.id, content: input.content }, token);
+    },
+  });
+
+  const submitReportMutation = useMutation({
+    mutationFn: async (input: {
+      targetType: "post" | "comment";
+      targetId: string;
+      reasonCode: CircleModerationReason;
+      details?: string;
+      ruleId?: string | null;
+    }) => {
+      if (!moderationQueueEnabled) throw new Error(PAUSED_REASON);
+      const token = await requireSessionToken("reporting Circle content");
+      return submitCircleContentReport(communityId, input, token);
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: ["circle-parity", communityId, "moderation-queue"],
+      });
+    },
+  });
+
+  const issueEnforcementMutation = useMutation({
+    mutationFn: async (input: {
+      memberUsername: string;
+      enforcementType: "warning" | "mute" | "suspension";
+      reasonCode: CircleModerationReason;
+      notes?: string;
+      durationHours?: number;
+      ruleId?: string | null;
+    }) => {
+      if (!moderationQueueEnabled) throw new Error(PAUSED_REASON);
+      const token = await requireSessionToken("issuing Circle enforcement");
+      return issueCircleEnforcement(communityId, input, token);
+    },
+  });
+
+  const revokeEnforcementMutation = useMutation({
+    mutationFn: async (enforcementId: string) => {
+      if (!moderationQueueEnabled) throw new Error(PAUSED_REASON);
+      const token = await requireSessionToken("revoking Circle enforcement");
+      return revokeCircleEnforcement(communityId, enforcementId, token);
+    },
+  });
+
+  const submitEnforcementAppealMutation = useMutation({
+    mutationFn: async (input: { enforcementId: string; appealNote: string }) => {
+      if (!moderationQueueEnabled) throw new Error(PAUSED_REASON);
+      const token = await requireSessionToken("appealing Circle enforcement");
+      return submitCircleEnforcementAppeal(communityId, input.enforcementId, input.appealNote, token);
+    },
+  });
+
+  const resolveEnforcementAppealMutation = useMutation({
+    mutationFn: async (input: { enforcementId: string; outcome: "upheld" | "overturned" }) => {
+      if (!moderationQueueEnabled) throw new Error(PAUSED_REASON);
+      const token = await requireSessionToken("resolving Circle enforcement appeal");
+      return resolveCircleEnforcementAppeal(communityId, input.enforcementId, input.outcome, token);
+    },
+  });
+
+  const saveAdminAssistRuleMutation = useMutation({
+    mutationFn: async (rule: {
+      ruleName: string;
+      ruleKind: AdminAssistRuleConfig["ruleKind"];
+      threshold?: AdminAssistRuleConfig["threshold"];
+      actionMode?: AdminAssistRuleConfig["actionMode"];
+      enabled?: boolean;
+    }) => {
+      if (!moderationQueueEnabled) throw new Error(PAUSED_REASON);
+      const token = await requireSessionToken("saving an Admin Assist rule");
+      return upsertCircleAdminAssistRule(communityId, rule, token);
+    },
+  });
+
   return {
     capabilities: {
       moderationQueue: moderationQueueEnabled,
@@ -225,11 +346,20 @@ export function useCircleParity({
     isSearching: searchQueryHook.isFetching,
     searchError: searchQueryHook.error instanceof Error ? searchQueryHook.error.message : null,
     saveRule: saveRuleMutation.mutateAsync,
+    registerMedia: registerMediaMutation.mutateAsync,
     deleteMedia: deleteMediaMutation.mutateAsync,
     schedulePost: schedulePostMutation.mutateAsync,
     decideReport: decideReportMutation.mutateAsync,
+    submitReport: submitReportMutation.mutateAsync,
+    issueEnforcement: issueEnforcementMutation.mutateAsync,
+    revokeEnforcement: revokeEnforcementMutation.mutateAsync,
+    submitEnforcementAppeal: submitEnforcementAppealMutation.mutateAsync,
+    resolveEnforcementAppeal: resolveEnforcementAppealMutation.mutateAsync,
+    saveAdminAssistRule: saveAdminAssistRuleMutation.mutateAsync,
     previewAdminAssist: previewAdminAssistMutation.mutateAsync,
     createChannel: createChannelMutation.mutateAsync,
+    joinChannel: joinChannelMutation.mutateAsync,
+    postChannelMessage: postChannelMessageMutation.mutateAsync,
     evaluateBadge: evaluateBadgeMutation.mutateAsync,
   };
 }

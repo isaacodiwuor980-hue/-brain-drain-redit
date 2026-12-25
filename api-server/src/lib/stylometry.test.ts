@@ -40,7 +40,11 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.sourceGate = true;
   state.envGate = true;
-  state.getOne.mockResolvedValue({ comm_vector: null });
+  state.getOne.mockImplementation(async (table: string) => {
+    if (table === "server_feature_flags") return { enabled: true };
+    if (table === "profiles") return { comm_vector: null, mutual_match_opt_in: true };
+    return null;
+  });
   state.update.mockResolvedValue(undefined);
 });
 
@@ -82,8 +86,19 @@ describe("recordStylometry", () => {
     expect(state.update).not.toHaveBeenCalled();
   });
 
+  it("no-ops when the server flag or user opt-in consent is off", async () => {
+    state.getOne.mockImplementation(async (table: string) =>
+      table === "server_feature_flags" ? { enabled: false } : { comm_vector: null, mutual_match_opt_in: true });
+    await recordStylometry(user, longText);
+    expect(state.update).not.toHaveBeenCalled();
+
+    state.getOne.mockImplementation(async (table: string) =>
+      table === "server_feature_flags" ? { enabled: true } : { comm_vector: null, mutual_match_opt_in: false });
+    await recordStylometry(user, longText);
+    expect(state.update).not.toHaveBeenCalled();
+  });
+
   it("adopts the sample outright when no vector is stored yet", async () => {
-    state.getOne.mockResolvedValue({ comm_vector: null });
     await recordStylometry(user, longText);
     expect(state.getOne).toHaveBeenCalledWith(
       "profiles",
@@ -97,7 +112,8 @@ describe("recordStylometry", () => {
   });
 
   it("blends with alpha 0.2 toward the incoming sample", async () => {
-    state.getOne.mockResolvedValue({ comm_vector: [1, 1, 1, 1] });
+    state.getOne.mockImplementation(async (table: string) =>
+      table === "server_feature_flags" ? { enabled: true } : { comm_vector: [1, 1, 1, 1], mutual_match_opt_in: true });
     await recordStylometry(user, longText);
     const [, , changes] = state.update.mock.calls[0];
     const vector = (changes as { comm_vector: number[] }).comm_vector;
@@ -109,13 +125,17 @@ describe("recordStylometry", () => {
   });
 
   it("treats a malformed stored vector as absent (adopt the sample)", async () => {
-    state.getOne.mockResolvedValue({ comm_vector: ["bad", 2, null, Number.NaN] });
+    state.getOne.mockImplementation(async (table: string) =>
+      table === "server_feature_flags"
+        ? { enabled: true }
+        : { comm_vector: ["bad", 2, null, Number.NaN], mutual_match_opt_in: true });
     await recordStylometry(user, longText);
     expect(state.update).toHaveBeenCalledTimes(1);
   });
 
   it("no-ops when the profile row is missing", async () => {
-    state.getOne.mockResolvedValue(null);
+    state.getOne.mockImplementation(async (table: string) =>
+      table === "server_feature_flags" ? { enabled: true } : null);
     await recordStylometry(user, longText);
     expect(state.update).not.toHaveBeenCalled();
   });

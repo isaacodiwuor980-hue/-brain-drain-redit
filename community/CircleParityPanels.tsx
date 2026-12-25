@@ -7,7 +7,11 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { useCircleParity } from "@/hooks/use-circle-parity";
-import type { CircleBadgeKey, CircleReportDecision } from "@/lib/api/circle-parity";
+import type {
+  CircleBadgeKey,
+  CircleModerationReason,
+  CircleReportDecision,
+} from "@/lib/api/circle-parity";
 import type { AdminAssistEvaluationResult, AdminAssistRuleConfig } from "@/lib/circle-admin-assist";
 
 const DEFAULT_PREVIEW_RULE: AdminAssistRuleConfig = {
@@ -170,9 +174,25 @@ export function CircleChannelsAndSearchPanel({
   const [submittedQuery, setSubmittedQuery] = useState("");
   const [channelSlug, setChannelSlug] = useState("");
   const [channelTitle, setChannelTitle] = useState("");
+  const [activeChannelId, setActiveChannelId] = useState("");
+  const [channelJoinedStatus, setChannelJoinedStatus] = useState<string | null>(null);
+  const [channelMessageDraft, setChannelMessageDraft] = useState("");
+  const [channelMessages, setChannelMessages] = useState<
+    Array<{ id: string; content: string; createdAt: string }>
+  >([]);
   const [isCreatingChannel, setIsCreatingChannel] = useState(false);
+  const [isJoiningChannel, setIsJoiningChannel] = useState(false);
+  const [isSendingChannelMessage, setIsSendingChannelMessage] = useState(false);
 
-  const { capabilities, searchResults, isSearching, searchError, createChannel } = useCircleParity({
+  const {
+    capabilities,
+    searchResults,
+    isSearching,
+    searchError,
+    createChannel,
+    joinChannel,
+    postChannelMessage,
+  } = useCircleParity({
     communityId,
     sharedCircle,
     searchQuery: submittedQuery,
@@ -266,6 +286,8 @@ export function CircleChannelsAndSearchPanel({
                 .then((created) => {
                   setChannelSlug("");
                   setChannelTitle("");
+                  setActiveChannelId(created.channelId);
+                  setChannelJoinedStatus("active");
                   toast({
                     title: "Sub-channel created",
                     description: `Capped at ${created.maxParticipants} members.`,
@@ -283,6 +305,100 @@ export function CircleChannelsAndSearchPanel({
           >
             {isCreatingChannel ? "Creating…" : "Create sub-channel"}
           </Button>
+
+          <div className="space-y-2 border-t pt-3">
+            <h5 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Join & post in sub-channel
+            </h5>
+            <div className="flex gap-2">
+              <Input
+                value={activeChannelId}
+                onChange={(event) => {
+                  setActiveChannelId(event.target.value);
+                  setChannelJoinedStatus(null);
+                }}
+                placeholder="Sub-channel ID"
+                aria-label="Sub-channel ID"
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!activeChannelId.trim() || isJoiningChannel}
+                aria-busy={isJoiningChannel || undefined}
+                onClick={() => {
+                  if (isJoiningChannel) return;
+                  setIsJoiningChannel(true);
+                  void joinChannel(activeChannelId.trim())
+                    .then((status) => {
+                      setChannelJoinedStatus(status);
+                      toast({ title: "Joined sub-channel", description: `Membership: ${status}.` });
+                    })
+                    .catch((err) =>
+                      toast({
+                        title: "Couldn't join sub-channel",
+                        description: err instanceof Error ? err.message : "Try again.",
+                        variant: "destructive",
+                      }),
+                    )
+                    .finally(() => setIsJoiningChannel(false));
+                }}
+              >
+                {isJoiningChannel ? "Joining…" : "Join channel"}
+              </Button>
+            </div>
+            {channelJoinedStatus && (
+              <p role="status" className="text-xs text-muted-foreground">
+                Active sub-channel status: {channelJoinedStatus}
+              </p>
+            )}
+            <div className="flex gap-2">
+              <Input
+                value={channelMessageDraft}
+                onChange={(event) => setChannelMessageDraft(event.target.value)}
+                placeholder="Write a message to this sub-channel"
+                aria-label="Sub-channel message"
+              />
+              <Button
+                size="sm"
+                disabled={!activeChannelId.trim() || !channelMessageDraft.trim() || isSendingChannelMessage}
+                aria-busy={isSendingChannelMessage || undefined}
+                onClick={() => {
+                  if (isSendingChannelMessage) return;
+                  setIsSendingChannelMessage(true);
+                  void postChannelMessage({
+                    channelId: activeChannelId.trim(),
+                    content: channelMessageDraft.trim(),
+                  })
+                    .then((sent) => {
+                      setChannelMessageDraft("");
+                      setChannelMessages((prev) => [
+                        ...prev,
+                        { id: sent.id, content: sent.content, createdAt: sent.createdAt },
+                      ]);
+                    })
+                    .catch((err) =>
+                      toast({
+                        title: "Couldn't send message",
+                        description: err instanceof Error ? err.message : "Try again.",
+                        variant: "destructive",
+                      }),
+                    )
+                    .finally(() => setIsSendingChannelMessage(false));
+                }}
+              >
+                {isSendingChannelMessage ? "Sending…" : "Send"}
+              </Button>
+            </div>
+            {channelMessages.length > 0 && (
+              <ul className="divide-y rounded-xl border">
+                {channelMessages.map((msg) => (
+                  <li key={msg.id} className="p-2 text-xs">
+                    {msg.content}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </div>
       )}
     </div>
@@ -368,6 +484,10 @@ export function CircleAdminParityControls({
     isLoadingModerationQueue,
     moderationQueueError,
     decideReport,
+    issueEnforcement,
+    revokeEnforcement,
+    resolveEnforcementAppeal,
+    saveAdminAssistRule,
     previewAdminAssist,
     saveRule,
     schedulePost,
@@ -383,8 +503,19 @@ export function CircleAdminParityControls({
   const [scheduledFor, setScheduledFor] = useState("");
   const [assistSample, setAssistSample] = useState("");
   const [assistResult, setAssistResult] = useState<AdminAssistEvaluationResult | null>(null);
+  const [enforceUsername, setEnforceUsername] = useState("");
+  const [enforceType, setEnforceType] = useState<"warning" | "mute" | "suspension">("mute");
+  const [enforceReason, setEnforceReason] = useState<CircleModerationReason>("spam");
+  const [enforceHours, setEnforceHours] = useState("24");
+  const [enforceNotes, setEnforceNotes] = useState("");
+  const [issuedEnforcements, setIssuedEnforcements] = useState<
+    Array<{ id: string; username: string; enforcementType: string; expiresAt: string | null }>
+  >([]);
   const [decidingReportId, setDecidingReportId] = useState<string | null>(null);
   const [isPreviewingAssist, setIsPreviewingAssist] = useState(false);
+  const [isSavingAssistRule, setIsSavingAssistRule] = useState(false);
+  const [isIssuingEnforcement, setIsIssuingEnforcement] = useState(false);
+  const [busyEnforcementId, setBusyEnforcementId] = useState<string | null>(null);
   const [isSavingRule, setIsSavingRule] = useState(false);
   const [isSchedulingPost, setIsSchedulingPost] = useState(false);
 
@@ -527,6 +658,215 @@ export function CircleAdminParityControls({
                   ? ` — ${assistResult.matches.map((m) => m.reason).join("; ")}`
                   : " — No configured rules matched."}
               </p>
+            )}
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={isSavingAssistRule}
+              aria-busy={isSavingAssistRule || undefined}
+              onClick={() => {
+                if (isSavingAssistRule) return;
+                setIsSavingAssistRule(true);
+                void saveAdminAssistRule({
+                  ruleName: DEFAULT_PREVIEW_RULE.ruleName,
+                  ruleKind: DEFAULT_PREVIEW_RULE.ruleKind,
+                  threshold: DEFAULT_PREVIEW_RULE.threshold,
+                  actionMode: DEFAULT_PREVIEW_RULE.actionMode,
+                  enabled: DEFAULT_PREVIEW_RULE.enabled,
+                })
+                  .then(() =>
+                    toast({
+                      title: "Admin Assist rule saved",
+                      description: DEFAULT_PREVIEW_RULE.ruleName,
+                    }),
+                  )
+                  .catch((err) =>
+                    toast({
+                      title: "Couldn't save Admin Assist rule",
+                      description: err instanceof Error ? err.message : "Try again.",
+                      variant: "destructive",
+                    }),
+                  )
+                  .finally(() => setIsSavingAssistRule(false));
+              }}
+            >
+              {isSavingAssistRule ? "Saving rule…" : "Save Admin Assist rule"}
+            </Button>
+          </div>
+
+          <div className="space-y-2 border-t pt-3">
+            <h5 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Member warnings, mutes & suspensions
+            </h5>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Input
+                value={enforceUsername}
+                onChange={(event) => setEnforceUsername(event.target.value)}
+                placeholder="Member username"
+                aria-label="Target member username"
+              />
+              <select
+                aria-label="Enforcement type"
+                value={enforceType}
+                onChange={(event) =>
+                  setEnforceType(event.target.value as "warning" | "mute" | "suspension")
+                }
+                className="h-9 rounded-md border bg-background px-2 text-sm"
+              >
+                <option value="warning">Warning</option>
+                <option value="mute">Timed mute</option>
+                <option value="suspension">Timed suspension</option>
+              </select>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <select
+                aria-label="Enforcement reason"
+                value={enforceReason}
+                onChange={(event) => setEnforceReason(event.target.value as CircleModerationReason)}
+                className="h-9 rounded-md border bg-background px-2 text-sm"
+              >
+                <option value="spam">Spam</option>
+                <option value="harassment">Harassment</option>
+                <option value="safety">Safety</option>
+                <option value="off_topic">Off topic</option>
+                <option value="repeated_disruption">Repeated disruption</option>
+                <option value="other">Other</option>
+              </select>
+              {enforceType !== "warning" && (
+                <Input
+                  type="number"
+                  min={1}
+                  max={720}
+                  value={enforceHours}
+                  onChange={(event) => setEnforceHours(event.target.value)}
+                  placeholder="Duration (hours)"
+                  aria-label="Enforcement duration hours"
+                />
+              )}
+            </div>
+            <Input
+              value={enforceNotes}
+              onChange={(event) => setEnforceNotes(event.target.value)}
+              placeholder="Audit note"
+              aria-label="Enforcement audit note"
+            />
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!enforceUsername.trim() || isIssuingEnforcement}
+              aria-busy={isIssuingEnforcement || undefined}
+              onClick={() => {
+                if (isIssuingEnforcement) return;
+                const parsedHours = Number(enforceHours);
+                if (enforceType !== "warning" && (!Number.isFinite(parsedHours) || parsedHours < 1)) {
+                  toast({
+                    title: "Duration required",
+                    description: "Enter at least 1 hour for mutes or suspensions.",
+                    variant: "destructive",
+                  });
+                  return;
+                }
+                setIsIssuingEnforcement(true);
+                const username = enforceUsername.trim();
+                void issueEnforcement({
+                  memberUsername: username,
+                  enforcementType: enforceType,
+                  reasonCode: enforceReason,
+                  notes: enforceNotes.trim(),
+                  ...(enforceType !== "warning" ? { durationHours: parsedHours } : {}),
+                })
+                  .then((created) => {
+                    setIssuedEnforcements((prev) => [
+                      {
+                        id: created.id,
+                        username,
+                        enforcementType: created.enforcementType,
+                        expiresAt: created.expiresAt,
+                      },
+                      ...prev,
+                    ]);
+                    setEnforceUsername("");
+                    setEnforceNotes("");
+                    toast({
+                      title: "Enforcement issued",
+                      description: `${created.enforcementType} applied to @${username}.`,
+                    });
+                  })
+                  .catch((err) =>
+                    toast({
+                      title: "Enforcement failed",
+                      description: err instanceof Error ? err.message : "Try again.",
+                      variant: "destructive",
+                    }),
+                  )
+                  .finally(() => setIsIssuingEnforcement(false));
+              }}
+            >
+              {isIssuingEnforcement ? "Issuing…" : "Issue enforcement"}
+            </Button>
+
+            {issuedEnforcements.length > 0 && (
+              <ul className="divide-y rounded-xl border">
+                {issuedEnforcements.map((item) => (
+                  <li key={item.id} className="space-y-1.5 p-2.5 text-xs">
+                    <p className="font-medium">
+                      @{item.username} · {item.enforcementType}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busyEnforcementId !== null}
+                        aria-busy={busyEnforcementId === item.id || undefined}
+                        onClick={() => {
+                          if (busyEnforcementId) return;
+                          setBusyEnforcementId(item.id);
+                          void revokeEnforcement(item.id)
+                            .then(() => {
+                              setIssuedEnforcements((prev) => prev.filter((row) => row.id !== item.id));
+                              toast({ title: "Enforcement revoked" });
+                            })
+                            .catch((err) =>
+                              toast({
+                                title: "Revoke failed",
+                                description: err instanceof Error ? err.message : "Try again.",
+                                variant: "destructive",
+                              }),
+                            )
+                            .finally(() => setBusyEnforcementId(null));
+                        }}
+                      >
+                        Revoke
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={busyEnforcementId !== null}
+                        aria-busy={busyEnforcementId === item.id || undefined}
+                        onClick={() => {
+                          if (busyEnforcementId) return;
+                          setBusyEnforcementId(item.id);
+                          void resolveEnforcementAppeal({ enforcementId: item.id, outcome: "overturned" })
+                            .then(() => {
+                              setIssuedEnforcements((prev) => prev.filter((row) => row.id !== item.id));
+                              toast({ title: "Appeal overturned" });
+                            })
+                            .catch((err) =>
+                              toast({
+                                title: "Appeal resolution failed",
+                                description: err instanceof Error ? err.message : "Try again.",
+                                variant: "destructive",
+                              }),
+                            )
+                            .finally(() => setBusyEnforcementId(null));
+                        }}
+                      >
+                        Overturn appeal
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
         </section>

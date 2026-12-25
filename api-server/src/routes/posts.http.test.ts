@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
   dbFlag: true,
   configured: true,
   mutualMatch: false,
+  mutualMatchOptIn: true,
   mappedId: "00000000-0000-4000-8000-000000000001",
   getOne: vi.fn(),
   rpc: vi.fn(),
@@ -76,10 +77,11 @@ beforeEach(() => {
   state.dbFlag = true;
   state.configured = true;
   state.mutualMatch = false;
+  state.mutualMatchOptIn = true;
   state.update.mockResolvedValue(undefined);
   state.getOne.mockImplementation(async (table: string) => {
     if (table === "server_feature_flags") return { enabled: state.dbFlag };
-    if (table === "profiles") return { comm_vector: null };
+    if (table === "profiles") return { comm_vector: null, mutual_match_opt_in: state.mutualMatchOptIn };
     return null;
   });
 });
@@ -206,9 +208,8 @@ describe("shared post creation", () => {
     expect(await response.json()).toMatchObject({ replayed: true, post: { id: "post-1" } });
   });
 
-  it("records a stylometry EMA sample on fresh post writes when mutual match is released", async () => {
+  it("records a stylometry EMA sample on fresh post writes when mutual match is released and opted in", async () => {
     state.mutualMatch = true;
-    // Stylometry needs ≥ MIN_WORDS words in the body text.
     const longPost = { ...post, content: "Sharing a useful engineering guide for the whole community today" };
     state.rpc.mockResolvedValue({
       id: "post-1", user_id: state.mappedId, topic_id: "technology",
@@ -229,33 +230,45 @@ describe("shared post creation", () => {
     expect(vector.every((v) => v >= 0 && v <= 1)).toBe(true);
   });
 
-  it("skips stylometry on idempotent replays and while gated off", async () => {
+  it("skips stylometry without explicit opt-in, on idempotent replays, and while gated off", async () => {
+    const longPost = { ...post, content: "Sharing a useful engineering guide for the whole community today" };
     // Gated off: fresh write records nothing.
     state.rpc.mockResolvedValue({
       id: "post-1", user_id: state.mappedId, topic_id: "technology",
-      content: post.content, tags: ["engineering"], post_type: "post",
+      content: longPost.content, tags: ["engineering"], post_type: "post",
       event: null, comment_count: 0, repost_count: 0,
       created_at: "2026-12-05T08:00:00.000Z",
     });
     let response = await fetch(`${baseUrl}/api/posts`, {
       method: "POST", headers: { "content-type": "application/json", authorization: "Bearer supabase-test-token" },
-      body: JSON.stringify(post),
+      body: JSON.stringify(longPost),
     });
     expect(response.status).toBe(201);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(state.update).not.toHaveBeenCalled();
 
-    // Released: a replay of the same post must not double-blend the EMA.
+    // Released, but explicit consent off: records nothing.
     state.mutualMatch = true;
+    state.mutualMatchOptIn = false;
+    response = await fetch(`${baseUrl}/api/posts`, {
+      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer supabase-test-token" },
+      body: JSON.stringify(longPost),
+    });
+    expect(response.status).toBe(201);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(state.update).not.toHaveBeenCalled();
+
+    // Released + opted in, but replay of the same post: must not double-blend the EMA.
+    state.mutualMatchOptIn = true;
     state.rpc.mockResolvedValue({
       id: "post-1", user_id: state.mappedId, topic_id: "technology",
-      content: post.content, tags: ["engineering"], post_type: "post",
+      content: longPost.content, tags: ["engineering"], post_type: "post",
       event: null, comment_count: 0, repost_count: 0,
       created_at: "2026-12-05T08:00:00.000Z", replayed: true,
     });
     response = await fetch(`${baseUrl}/api/posts`, {
       method: "POST", headers: { "content-type": "application/json", authorization: "Bearer supabase-test-token" },
-      body: JSON.stringify(post),
+      body: JSON.stringify(longPost),
     });
     expect(response.status).toBe(200);
     await new Promise((resolve) => setTimeout(resolve, 0));

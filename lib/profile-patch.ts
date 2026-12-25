@@ -48,6 +48,7 @@ export const PROFILE_PATCH_KEYS = [
   "displayName",
   "bio",
   "isDiscoverable",
+  "mutualMatchOptIn",
   "avatarUrl",
   "coverUrl",
   "category",

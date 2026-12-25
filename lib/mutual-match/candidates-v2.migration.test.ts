@@ -9,7 +9,7 @@ test("two-way candidates survive the pool limit ahead of newer one-way ones", as
   await db.exec(`
     CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
     CREATE TABLE public.profiles(id uuid PRIMARY KEY, is_discoverable boolean DEFAULT true,
-      offers_tags text[], needs_tags text[], h3_res6 text, h3_res8 text, created_at timestamptz);
+      offers_tags text[], needs_tags text[], h3_res6 text, h3_res8 text, created_at timestamptz, mutual_match_opt_in boolean NOT NULL DEFAULT true);
     CREATE TABLE public.user_blocks(blocker_id uuid, blocked_id uuid);
     INSERT INTO public.profiles(id, offers_tags, needs_tags, created_at) VALUES
       ('${id(1)}', '{farming}', '{math_help}', now()),
@@ -25,5 +25,10 @@ test("two-way candidates survive the pool limit ahead of newer one-way ones", as
 
   expect(await run(1)).toEqual([id(2)]);
   expect(await run(10)).toEqual([id(2), id(3)]);
+  // Opting out hides a person, and stops them searching.
+  await db.exec(`UPDATE public.profiles SET mutual_match_opt_in = false WHERE id = '${id(2)}'`);
+  expect(await run(10)).toEqual([id(3)]);
+  await db.exec(`UPDATE public.profiles SET mutual_match_opt_in = false WHERE id = '${id(1)}'`);
+  expect(await run(10)).toEqual([]);
   await db.close();
 });

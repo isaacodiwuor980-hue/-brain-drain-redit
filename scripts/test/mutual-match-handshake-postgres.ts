@@ -5,15 +5,16 @@ import { Pool, type PoolClient } from "pg";
 /**
  * Two-account mutual-match handshake acceptance on a real PostgreSQL 17.
  *
- * Applies the three source-only migrations in their exact order onto an
+ * Applies the four source-only migrations in their exact order onto an
  * empty dedicated database (the same safety contract as the follow-counts
  * acceptance: refuse anything that is not a fresh scratch database), then
  * proves the bilateral Confirm Mutual Help contract against a real server:
+ *   - non-opted-in pairs refuse with not_available until explicit opt-in
  *   - initiate → other-side confirm moves trust +0.05 each side, capped 1.0,
  *     EXACTLY ONCE — including when both sides click concurrently
  *   - bilateral blocks refuse before any write; self-handshakes raise
- *   - browser roles hold no grants, RLS is on with zero policies, the RPC
- *     is service-role only, and the release flag stays default-off
+ *   - browser roles hold no grants, RLS is on with zero policies, the RPCs
+ *     are service-role only, and the release flag stays default-off
  *
  * Run:
  *   PG_TEST_URL=postgres://.../mindspool_mutual_match_contract \
@@ -41,6 +42,7 @@ const MIGRATIONS = [
   "supabase/migrations/20261218120000_mutual_match_profile_fields_v1.sql",
   "supabase/migrations/20261218130000_mutual_match_signals_v1.sql",
   "supabase/migrations/20261218140000_mutual_match_handshakes_v1.sql",
+  "supabase/migrations/20261218150000_mutual_match_explicit_opt_in_v1.sql",
 ];
 
 async function asService<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -116,7 +118,9 @@ async function setup(): Promise<void> {
     CREATE TABLE public.profiles(
       id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
       username text NOT NULL UNIQUE,
-      bio text NOT NULL DEFAULT ''
+      bio text NOT NULL DEFAULT '',
+      is_discoverable boolean NOT NULL DEFAULT true,
+      created_at timestamptz NOT NULL DEFAULT now()
     );
     CREATE TABLE public.user_blocks(
       blocker_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
@@ -132,11 +136,21 @@ async function setup(): Promise<void> {
     [[CALLER, NEIGHBOR, BLOCKER, STRANGER, RACER_A, RACER_B]],
   );
   await pool.query(
-    "INSERT INTO public.profiles(id, username) SELECT id, 'handshake-' || substr(id::text, 1, 8) FROM auth.users",
+    "INSERT INTO public.profiles(id, username) SELECT id, 'handshake-' || replace(id::text, '-', '') FROM auth.users",
   );
   for (const migration of MIGRATIONS) {
     await pool.query(await readFile(migration, "utf8"));
   }
+  assert.equal(await handshake(CALLER, NEIGHBOR), "not_available", "non-opted-in users must stay unavailable");
+  await asService(async (client) => {
+    for (const userId of [CALLER, NEIGHBOR, BLOCKER, STRANGER, RACER_A, RACER_B]) {
+      const ok = await client.query<{ changed: boolean }>(
+        "SELECT public.set_mutual_match_opt_in_v1($1::uuid, true) AS changed",
+        [userId],
+      );
+      assert.equal(ok.rows[0].changed, true);
+    }
+  });
 }
 
 async function testHandshakeLifecycle(): Promise<void> {
@@ -215,6 +229,9 @@ async function testLeastPrivilegeAndDefaultOff(): Promise<void> {
     anonExecute: boolean;
     authenticatedExecute: boolean;
     serviceExecute: boolean;
+    anonOptInExecute: boolean;
+    authenticatedOptInExecute: boolean;
+    serviceOptInExecute: boolean;
     browserTable: boolean;
     serviceTable: boolean;
     browserTagColumn: boolean;
@@ -226,6 +243,9 @@ async function testLeastPrivilegeAndDefaultOff(): Promise<void> {
       has_function_privilege('anon', 'public.mutual_handshake_v1(uuid, uuid)', 'EXECUTE') AS "anonExecute",
       has_function_privilege('authenticated', 'public.mutual_handshake_v1(uuid, uuid)', 'EXECUTE') AS "authenticatedExecute",
       has_function_privilege('service_role', 'public.mutual_handshake_v1(uuid, uuid)', 'EXECUTE') AS "serviceExecute",
+      has_function_privilege('anon', 'public.set_mutual_match_opt_in_v1(uuid, boolean)', 'EXECUTE') AS "anonOptInExecute",
+      has_function_privilege('authenticated', 'public.set_mutual_match_opt_in_v1(uuid, boolean)', 'EXECUTE') AS "authenticatedOptInExecute",
+      has_function_privilege('service_role', 'public.set_mutual_match_opt_in_v1(uuid, boolean)', 'EXECUTE') AS "serviceOptInExecute",
       has_table_privilege('authenticated', 'public.mutual_handshakes', 'SELECT') AS "browserTable",
       has_table_privilege('service_role', 'public.mutual_handshakes', 'UPDATE') AS "serviceTable",
       has_column_privilege('anon', 'public.profiles', 'offers_tags', 'SELECT') AS "browserTagColumn",
@@ -238,6 +258,9 @@ async function testLeastPrivilegeAndDefaultOff(): Promise<void> {
   assert.equal(row.anonExecute, false, "anon must not execute the handshake RPC");
   assert.equal(row.authenticatedExecute, false, "authenticated must not execute the handshake RPC");
   assert.equal(row.serviceExecute, true, "service_role must execute the handshake RPC");
+  assert.equal(row.anonOptInExecute, false, "anon must not execute the opt-in RPC");
+  assert.equal(row.authenticatedOptInExecute, false, "authenticated must not execute the opt-in RPC");
+  assert.equal(row.serviceOptInExecute, true, "service_role must execute the opt-in RPC");
   assert.equal(row.browserTable, false, "browser roles must not read handshake rows");
   assert.equal(row.serviceTable, true, "service_role must manage handshake rows");
   assert.equal(row.browserTagColumn, false, "browser roles must not read tag columns directly");

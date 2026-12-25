@@ -42,7 +42,7 @@ Executed and verified in `lib/primary-schema-reconciliation.migration.test.ts` o
 2. **Pre-reconcile Primary (`0035`):** Apply `supabase/proposals/0035_primary_schema_reconciliation_d1_d11_v1.sql` (`D5`, `D6`, `D7`, `D10`, `D11`).
 3. **Apply missing canonical repository migrations (in order):**
    - `0041` -> `0042` -> `0043` -> `0047` -> `0051` -> `0054` -> `0057` -> `0058` -> `0059` -> `0060` -> `0061` -> `0062` -> `0063` -> `0064` -> `0066`
-   - `20261213133000` -> `20261213170000` -> `20261213190100` -> `20261214110000` -> `20261214113300` -> `20261214124000` -> `20261215120000` -> `20261216150000` -> `20261217090000` -> `20261221140000` -> `20261221150000` -> `20261222120000` -> `20261222180000` -> `20261222190000`
+   - `20261213133000` -> `20261213170000` -> `20261213190100` -> `20261214110000` -> `20261214113300` -> `20261214124000` -> `20261215120000` -> `20261216150000` -> `20261217090000` -> `20261218120000` -> `20261218130000` -> `20261218140000` -> `20261218150000` -> `20261221140000` -> `20261221150000` -> `20261222120000` -> `20261222180000` -> `20261222190000` (check `npm run audit:migration-provenance` for the full Primary/Staging pending file inventory across all `98` active migrations)
 4. **Post-upgrade hardening & verification proposals:**
    - Apply `supabase/proposals/central_content_authorization_v1.sql` and `supabase/proposals/0032_brain_collaboration_fk_indexes_v1.sql` (then verify `0035` replay idempotency).
    - In an owner `supabase_admin` maintenance session (cannot run via `postgres` connector role), apply `supabase/proposals/0033_supabase_admin_default_acl_hardening.sql`.
@@ -55,5 +55,5 @@ Executed and verified in `lib/primary-schema-reconciliation.migration.test.ts` o
 
 ## 4. Verified Staging Upgrade Sequence (`gscuwaoyipuujkbvdefr`)
 
-Staging already holds `0001..0066` + `20261213121431`..`20261215135240` (`83` ledger entries; `11` remaining active migrations reported by `npm run audit:migration-provenance`):
-- Apply/reconcile in order: `20261213133000` -> `20261214110000` -> `20261214113300` -> `20261215140000` -> `20261216150000` -> `20261217090000` -> `20261221140000` -> `20261221150000` -> `20261222120000` -> `20261222180000` -> `20261222190000` (plus `0032` & `central_content_authorization_v1`, and `0033` in owner session), verifying all `server_feature_flags` remain `false`.
+Staging already holds `0001..0066` + `20261213121431`..`20261215135240` (`83` ledger entries; `15` remaining active migrations reported by `npm run audit:migration-provenance`):
+- Apply/reconcile in order: `20261213133000` -> `20261214110000` -> `20261214113300` -> `20261215140000` -> `20261216150000` -> `20261217090000` -> `20261218120000` -> `20261218130000` -> `20261218140000` -> `20261218150000` -> `20261221140000` -> `20261221150000` -> `20261222120000` -> `20261222180000` -> `20261222190000` (plus `0032` & `central_content_authorization_v1`, and `0033` in owner session), verifying all `server_feature_flags` (`28` including `mutual_match_v1`) remain `false`.

@@ -149,6 +149,34 @@ describe("central API release-gate wiring", () => {
         },
         error: "Topic following is disabled",
       },
+      { path: "/matches/daily", error: "Mutual matching is disabled" },
+      {
+        path: "/matches/geo",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ lat: 0, lng: 0 }),
+        },
+        error: "Mutual matching is disabled",
+      },
+      {
+        path: "/matches/activity",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ hour: 12 }),
+        },
+        error: "Mutual matching is disabled",
+      },
+      {
+        path: "/matches/handshake",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ userId: "00000000-0000-4000-8000-000000000002" }),
+        },
+        error: "Mutual matching is disabled",
+      },
     ];
 
     for (const testCase of cases) {

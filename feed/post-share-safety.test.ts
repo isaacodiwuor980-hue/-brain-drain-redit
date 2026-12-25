@@ -16,6 +16,14 @@ it("keeps duplicate-post and local-only direct sharing paused while link sharing
     );
   }
 
+  for (const handler of ["handleCopyPostLink", "handleSharePost"]) {
+    expect(source).toMatch(
+      new RegExp(
+        `const ${handler} = async [\\s\\S]*?if \\(post\\.localOnly\\)[\\s\\S]*?Device-only post`,
+      ),
+    );
+  }
+
   // Menu controls are independently disabled for device-only records, even
   // if the global release interlock is changed in a future deployment.
   expect(compactSource).toContain(

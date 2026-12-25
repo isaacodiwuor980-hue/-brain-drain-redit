@@ -96,7 +96,7 @@ router.use(searchRouter);
 router.use(skillsRouter);
 router.use(habitsRouter);
 router.use(discoverRouter);
-// Mutual matching: daily matches + geo/activity signal endpoints.
+// Mutual matching: daily matches + geo/activity/handshake signal endpoints.
 router.use(matchesRouter);
 // Phase 0004 — community rebuild routes
 router.use(onboardingRouter);

@@ -799,6 +799,8 @@ export interface UserProfile {
   bio: string;
   /** Controls public people-search/recommendation inclusion only. */
   isDiscoverable?: boolean;
+  /** Explicit consent for mutual matching; separate from public people-search visibility. */
+  mutualMatchOptIn?: boolean;
   avatarUrl?: string;
   /** Task 13: cover/banner image URL for the profile header. */
   coverUrl?: string;

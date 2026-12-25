@@ -5,9 +5,11 @@ import type { Server } from "node:http";
 const mock = vi.hoisted(() => ({
   authUid: "00000000-0000-4000-8000-000000000001",
   mutualMatch: false,
+  mutualMatchOptIn: false,
   getOne: vi.fn(),
   insert: vi.fn(),
   update: vi.fn(),
+  rpc: vi.fn(),
   isConfigured: vi.fn(() => true),
 }));
 vi.mock("../lib/supabase", () => ({
@@ -69,10 +71,21 @@ beforeEach(() => {
   vi.clearAllMocks();
   mock.authUid = uid;
   mock.mutualMatch = false;
+  mock.mutualMatchOptIn = false;
   mock.isConfigured.mockReturnValue(true);
   mock.insert.mockResolvedValue(undefined);
   mock.update.mockResolvedValue(undefined);
-  mock.getOne.mockResolvedValue(profileRow);
+  mock.rpc.mockResolvedValue(true);
+  mock.getOne.mockImplementation(async (table: string, query?: { select?: string }) => {
+    if (table === "server_feature_flags") return { enabled: mock.mutualMatch };
+    if (table === "profiles" && query?.select === "mutual_match_opt_in") {
+      return { mutual_match_opt_in: mock.mutualMatchOptIn };
+    }
+    if (table === "profiles" && query?.select?.includes("comm_vector")) {
+      return { comm_vector: null, mutual_match_opt_in: mock.mutualMatchOptIn };
+    }
+    return profileRow;
+  });
 });
 const auth = { authorization: "Bearer supabase-token" };
 
@@ -137,9 +150,8 @@ describe("Supabase-backed profile endpoints", () => {
     expect(JSON.stringify(mock.update.mock.calls)).not.toContain("follower_count");
   });
 
-  it("blends the bio into the stylometry EMA only when released and the bio changed", async () => {
+  it("blends the bio into the stylometry EMA only when released, opted in, and changed", async () => {
     const newBio = "Building calmer mornings with steady habits and good coffee";
-    // Gated off (default): profile updates but records no stylometry.
     let response = await fetch(`${base}/api/me/profile`, {
       method: "PATCH",
       headers: { ...auth, "content-type": "application/json" },
@@ -150,9 +162,18 @@ describe("Supabase-backed profile endpoints", () => {
     expect(mock.update.mock.calls.some(([, , changes]: unknown[]) =>
       isStylometryWrite(changes))).toBe(false);
 
-    // Released: bio change blends the EMA (getOne returns the pre-update row).
     mock.mutualMatch = true;
-    mock.getOne.mockResolvedValue({ ...profileRow, bio: "old bio" });
+    mock.mutualMatchOptIn = true;
+    mock.getOne.mockImplementation(async (table: string, query?: { select?: string }) => {
+      if (table === "server_feature_flags") return { enabled: true };
+      if (table === "profiles" && query?.select === "mutual_match_opt_in") {
+        return { mutual_match_opt_in: true };
+      }
+      if (table === "profiles" && query?.select?.includes("comm_vector")) {
+        return { comm_vector: null, mutual_match_opt_in: true };
+      }
+      return { ...profileRow, bio: "old bio" };
+    });
     response = await fetch(`${base}/api/me/profile`, {
       method: "PATCH",
       headers: { ...auth, "content-type": "application/json" },
@@ -169,9 +190,14 @@ describe("Supabase-backed profile endpoints", () => {
     expect(vector).toHaveLength(4);
     expect(vector.every((value) => value >= 0 && value <= 1)).toBe(true);
 
-    // Released but unchanged bio: no redundant blend.
     mock.update.mockClear();
-    mock.getOne.mockResolvedValue({ ...profileRow, bio: newBio });
+    mock.getOne.mockImplementation(async (table: string, query?: { select?: string }) => {
+      if (table === "server_feature_flags") return { enabled: true };
+      if (table === "profiles" && query?.select === "mutual_match_opt_in") {
+        return { mutual_match_opt_in: true };
+      }
+      return { ...profileRow, bio: newBio };
+    });
     response = await fetch(`${base}/api/me/profile`, {
       method: "PATCH",
       headers: { ...auth, "content-type": "application/json" },
@@ -181,6 +207,28 @@ describe("Supabase-backed profile endpoints", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(mock.update.mock.calls.some(([, , changes]: unknown[]) =>
       isStylometryWrite(changes))).toBe(false);
+  });
+
+  it("blocks enabling mutualMatchOptIn while matching is dark and records explicit consent once released", async () => {
+    const blocked = await fetch(`${base}/api/me/profile`, {
+      method: "PATCH",
+      headers: { ...auth, "content-type": "application/json" },
+      body: JSON.stringify({ mutualMatchOptIn: true }),
+    });
+    expect(blocked.status).toBe(404);
+    expect(await blocked.json()).toMatchObject({ code: "FEATURE_DISABLED" });
+
+    mock.mutualMatch = true;
+    const optedIn = await fetch(`${base}/api/me/profile`, {
+      method: "PATCH",
+      headers: { ...auth, "content-type": "application/json" },
+      body: JSON.stringify({ mutualMatchOptIn: true }),
+    });
+    expect(optedIn.status).toBe(200);
+    expect(mock.rpc).toHaveBeenCalledWith("set_mutual_match_opt_in_v1", {
+      p_uid: uid,
+      p_enabled: true,
+    });
   });
 
   it("rejects malformed or privileged fields before writing", async () => {

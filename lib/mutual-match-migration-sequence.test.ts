@@ -17,6 +17,7 @@ const MIGRATIONS = [
   "supabase/migrations/20261218120000_mutual_match_profile_fields_v1.sql",
   "supabase/migrations/20261218130000_mutual_match_signals_v1.sql",
   "supabase/migrations/20261218140000_mutual_match_handshakes_v1.sql",
+  "supabase/migrations/20261218150000_mutual_match_explicit_opt_in_v1.sql",
 ];
 const CALLER = "00000000-0000-4000-8000-000000000001";
 const NEIGHBOR = "00000000-0000-4000-8000-000000000002";
@@ -35,7 +36,9 @@ beforeAll(async () => {
     CREATE TABLE public.profiles (
       id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
       username text NOT NULL UNIQUE,
-      bio text NOT NULL DEFAULT ''
+      bio text NOT NULL DEFAULT '',
+      is_discoverable boolean NOT NULL DEFAULT true,
+      created_at timestamptz NOT NULL DEFAULT now()
     );
     CREATE TABLE public.user_blocks (
       blocker_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
@@ -94,6 +97,8 @@ describe("mutual-match migration sequence (production apply rehearsal)", () => {
       "id",
       "username",
       "bio",
+      "is_discoverable",
+      "created_at",
       "offers_tags",
       "needs_tags",
       "accessibility_tags",
@@ -149,7 +154,20 @@ describe("mutual-match migration sequence (production apply rehearsal)", () => {
     }
   });
 
-  it("step 4 — a bilateral handshake works end-to-end on the assembled schema", async () => {
+  it("step 4 — explicit opt-in consent column + RPC apply and default off", async () => {
+    await db.exec(sql[3]);
+    expect(await columns("profiles")).toContain("mutual_match_opt_in");
+    expect(await functionNames()).toContain("set_mutual_match_opt_in_v1");
+    const preConsent = await db.query<{ result: string }>(
+      "SELECT public.mutual_handshake_v1($1::uuid, $2::uuid) AS result",
+      [CALLER, NEIGHBOR],
+    );
+    expect(preConsent.rows[0].result).toBe("not_available");
+  });
+
+  it("step 5 — a bilateral handshake works end-to-end once both accounts opt in", async () => {
+    await db.query("SELECT public.set_mutual_match_opt_in_v1($1::uuid, true)", [CALLER]);
+    await db.query("SELECT public.set_mutual_match_opt_in_v1($1::uuid, true)", [NEIGHBOR]);
     const initiate = await db.query<{ result: string }>(
       "SELECT public.mutual_handshake_v1($1::uuid, $2::uuid) AS result",
       [CALLER, NEIGHBOR],
@@ -167,13 +185,14 @@ describe("mutual-match migration sequence (production apply rehearsal)", () => {
     expect(Number(rows[0].trust_score)).toBeCloseTo(0.55, 10);
   });
 
-  it("step 5 — the full trio re-applies idempotently in order", async () => {
+  it("step 6 — all four migrations re-apply idempotently in order", async () => {
     for (const migration of sql) await db.exec(migration);
     expect(await flagCount()).toBe(1);
     expect(await functionNames()).toEqual(expect.arrayContaining([
       "bump_hourly_activity",
       "mutual_match_candidates_v1",
       "mutual_handshake_v1",
+      "set_mutual_match_opt_in_v1",
     ]));
     const { rows: handshakes } = await db.query(
       "SELECT 1 FROM public.mutual_handshakes WHERE user_low_id = $1 AND user_high_id = $2",

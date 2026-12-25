@@ -1,7 +1,8 @@
 -- Candidates ranked by mutual benefit before the pool is cut: two-way first,
 -- then one-way, then nearby. v1 cut by account age, which could drop an older
 -- two-way match. The caller passes every accepted spelling of its tags.
--- Source only; not applied to any database by this change.
+-- Keeps the v1 opt-in rule: only people who turned matching on can see or be
+-- seen. Requires 20261218150000. Source only; not applied by this change.
 CREATE OR REPLACE FUNCTION public.mutual_match_candidates_v2(
   p_uid uuid,
   p_offer_variants text[],
@@ -17,6 +18,9 @@ BEGIN
   IF p_uid IS NULL THEN
     RAISE EXCEPTION 'mutual_match_candidates_v2 requires a user id';
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.profiles WHERE id = p_uid AND mutual_match_opt_in = true) THEN
+    RETURN;
+  END IF;
 
   RETURN QUERY
   SELECT cand.id
@@ -26,6 +30,7 @@ BEGIN
              COALESCE(cand.needs_tags && p_offer_variants, false) AS takes_from_me
     ) fit
    WHERE cand.is_discoverable
+     AND cand.mutual_match_opt_in = true
      AND cand.id <> p_uid
      AND (
        -- No tags and no location: rank the whole discoverable set.

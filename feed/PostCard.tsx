@@ -210,6 +210,14 @@ export function PostCard({
   };
 
   const handleCopyPostLink = async (description = "Post link copied to clipboard.") => {
+    if (post.localOnly) {
+      toast({
+        title: "Device-only post",
+        description: "This post is stored only on this device and has no shareable link.",
+        variant: "destructive",
+      });
+      return false;
+    }
     const copied = await copyText(postShareUrl);
     toast({
       title: copied ? "Link copied" : "Copy unavailable",
@@ -219,9 +227,18 @@ export function PostCard({
     if (copied) {
       void trackEvent("post_share", { postId: post.id, method: "copy" });
     }
+    return copied;
   };
 
   const handleSharePost = async () => {
+    if (post.localOnly) {
+      toast({
+        title: "Device-only post",
+        description: "This post is stored only on this device and cannot be shared with other people.",
+        variant: "destructive",
+      });
+      return;
+    }
     const shareData = {
       title: `Check out this post from ${authorName}`,
       text: (post.content || "").substring(0, 100),

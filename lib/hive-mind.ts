@@ -13,6 +13,7 @@
  * Everything runs client-side on each comment render + on app boot.
  */
 import type { Comment, Post, Notification } from "./types";
+import { safeStorage } from "./safe-storage";
 import { idb } from "./db";
 
 // ── 1. DETERMINISTIC DECAY & REWARDS (THE GRAVITY FORMULA) ─────────
@@ -107,19 +108,11 @@ const REACTIVATION_KEY = "hive-mind-last-reactivation";
  * or unparseable (which causes the function to run on next boot).
  */
 function readLastRun(key: string): number {
-  try {
-    return parseInt(localStorage.getItem(key) || "0", 10) || 0;
-  } catch {
-    return 0;
-  }
+  return parseInt(safeStorage.getItem(key) || "0", 10) || 0;
 }
 
 function writeLastRun(key: string, now: number): void {
-  try {
-    localStorage.setItem(key, String(now));
-  } catch {
-    // Best-effort — private mode.
-  }
+  safeStorage.setItem(key, String(now));
 }
 
 // Hard-disabled at each exported entry point. Not a runtime feature flag.
