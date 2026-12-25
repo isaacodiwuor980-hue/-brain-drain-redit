@@ -124,6 +124,7 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
   const [moodScore, setMoodScore] = useState(0);
   const [checkinMessage, setCheckinMessage] = useState("");
   const [circleMembers, setCircleMembers] = useState<SharedCircleMember[]>([]);
+  const [busyMemberUsername, setBusyMemberUsername] = useState<string | null>(null);
   const [isPosting, setIsPosting] = useState(false);
   const [memberDirectoryError, setMemberDirectoryError] = useState<string | null>(null);
   const [libraryTitle, setLibraryTitle] = useState("");
@@ -295,6 +296,8 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
   };
 
   const changeRole = async (username: string, next: "curator" | "contributor" | "observer") => {
+    if (busyMemberUsername) return;
+    setBusyMemberUsername(username);
     const action =
       next === "curator"
         ? promoteToCurator
@@ -314,10 +317,14 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
         description: error instanceof Error ? error.message : "Please try again.",
         variant: "destructive",
       });
+    } finally {
+      setBusyMemberUsername(null);
     }
   };
 
   const transferTo = async (username: string) => {
+    if (busyMemberUsername) return;
+    setBusyMemberUsername(username);
     try {
       await transferStewardship(circleId, username);
       toast({
@@ -331,6 +338,8 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
         description: error instanceof Error ? error.message : "Please try again.",
         variant: "destructive",
       });
+    } finally {
+      setBusyMemberUsername(null);
     }
   };
 
@@ -820,6 +829,7 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
                   <CircleMemberList
                     members={circleMembers}
                     canChangeRoles={role === "steward"}
+                    busyUsername={busyMemberUsername}
                     onChangeRole={(username, next) => void changeRole(username, next)}
                     onTransferStewardship={
                       role === "steward" ? (username) => void transferTo(username) : undefined
@@ -1018,6 +1028,7 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
             key={community.id}
             circleId={community.id}
             isMember={Boolean(isMember)}
+            isLeaving={isLeaving}
             onCopyLink={() => void copyLink()}
             onLeave={handleLeave}
             onNotificationChange={(_level, saved) =>

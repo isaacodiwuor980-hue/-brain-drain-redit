@@ -178,4 +178,46 @@ describe("CircleParityPanels", () => {
       "token-1",
     );
   });
+
+  it("blocks duplicate moderation clicks while a report decision is in flight and exposes aria-busy", async () => {
+    state.communityContent = true;
+    state.moderationQueue = true;
+    let resolveDecision!: (value: "removed") => void;
+    state.decideReport.mockImplementationOnce(
+      () =>
+        new Promise<"removed">((resolve) => {
+          resolveDecision = resolve;
+        }),
+    );
+
+    renderNode(<CircleAdminParityControls communityId="circle-1" sharedCircle canModerate />);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    const removeBtn = Array.from(container.querySelectorAll("button")).find(
+      (btn) => btn.textContent === "Remove" && btn.className.includes("destructive"),
+    ) as HTMLButtonElement | undefined;
+    expect(removeBtn).toBeDefined();
+
+    await act(async () => {
+      removeBtn?.click();
+      await Promise.resolve();
+    });
+    expect(removeBtn?.disabled).toBe(true);
+    expect(removeBtn?.getAttribute("aria-busy")).toBe("true");
+
+    await act(async () => {
+      removeBtn?.click();
+      await Promise.resolve();
+    });
+    expect(state.decideReport).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveDecision("removed");
+      await Promise.resolve();
+    });
+    expect(removeBtn?.disabled).toBe(false);
+    expect(removeBtn?.getAttribute("aria-busy")).toBeNull();
+  });
 });

@@ -126,4 +126,29 @@ describe("TSRG snapshot store adapter", () => {
     mocks.rpc.mockResolvedValue(page({ items: [{ id: "duplicate" }, { id: "duplicate" }] }));
     await expect(readTsrgSnapshotPage({ viewerId, snapshotId })).rejects.toThrow();
   });
+
+  it("rejects non-advancing positions and expired snapshots when continuing pagination", async () => {
+    const cursor = encodeTsrgCursor({
+      v: 1,
+      viewerId,
+      snapshotId,
+      position: 5,
+      expiresAt: Math.floor(Date.now() / 1000) + 300,
+    }, mocks.secret);
+
+    mocks.rpc.mockResolvedValue(page({
+      hasMore: true,
+      nextPosition: 5,
+      items: [{ ...page().items[0], position: 5 }],
+    }));
+    await expect(readTsrgSnapshotPage({ viewerId, snapshotId, cursor })).rejects.toThrow(/ordering/i);
+
+    mocks.rpc.mockResolvedValue(page({
+      hasMore: true,
+      nextPosition: 8,
+      expiresAt: new Date(Date.now() - 60_000).toISOString(),
+      items: [{ ...page().items[0], position: 6 }],
+    }));
+    await expect(readTsrgSnapshotPage({ viewerId, snapshotId, cursor })).rejects.toThrow(/expired/i);
+  });
 });

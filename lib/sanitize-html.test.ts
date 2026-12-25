@@ -90,4 +90,20 @@ describe("sanitizeHtml (B2 XSS fix)", () => {
     expect(out).not.toContain("href=");
     expect(out).toContain("ok");
   });
+
+  it("rejects backslashes, control characters, and unsafe cite attributes", () => {
+    const out = sanitizeHtml('<a href="/\\evil.com">a</a><a href="jav&#x09;ascript:alert(1)">b</a><blockquote cite="javascript:alert(1)">quote</blockquote><blockquote cite="https://example.com/source">ok</blockquote>');
+    expect(out).not.toContain("evil.com");
+    expect(out).not.toContain("javascript:");
+    expect(out).toContain('cite="https://example.com/source"');
+    expect(out).toContain("quote");
+  });
+
+  it("handles deeply nested HTML without blowing the call stack", () => {
+    const depth = 2000;
+    const html = "<div>".repeat(depth) + "<script>alert(1)</script>deep-leaf" + "</div>".repeat(depth);
+    const out = sanitizeHtml(html);
+    expect(out).toContain("deep-leaf");
+    expect(out).not.toContain("script");
+  });
 });

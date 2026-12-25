@@ -14,5 +14,18 @@
 export function countSourceLinks(content: string): number {
   if (!content) return 0;
   const matches = content.match(/https?:\/\/[^\s<>"']+/gi);
-  return matches ? matches.length : 0;
+  if (!matches) return 0;
+  let count = 0;
+  for (const raw of matches) {
+    const cleaned = raw.replace(/[.,;:!?)\]]+$/, "");
+    try {
+      const parsed = new URL(cleaned);
+      if ((parsed.protocol === "http:" || parsed.protocol === "https:") && parsed.hostname) {
+        count += 1;
+      }
+    } catch {
+      // Ignore malformed URL-like fragments such as "https://."
+    }
+  }
+  return count;
 }

@@ -49,9 +49,10 @@ describe("latency metrics (E2)", () => {
     expect(JSON.stringify(snap)).not.toMatch(/user|email|voter/i);
   });
 
-  it("normalizes numeric and UUID path segments cleanly without partial-hex corruption", () => {
+  it("normalizes numeric, UUID, and long hex path segments cleanly without partial-hex corruption", () => {
     expect(routeLabel("GET", "/api/posts/12345?user=abc")).toBe("GET /api/posts/:id");
     expect(routeLabel("GET", "/api/brains/157bb8ab-8f8d-4a59-a087-5ef99e676cf4")).toBe("GET /api/brains/:id");
+    expect(routeLabel("GET", "/api/artifacts/0123456789abcdef0123456789abcdef")).toBe("GET /api/artifacts/:id");
     expect(routeLabel("POST", "/api/communities/bdc8cd2a-eab5-446c-af94-806176959885/join")).toBe("POST /api/communities/:id/join");
     expect(routeLabel("POST", "/api/onboarding/start")).toBe("POST /api/onboarding/start");
   });

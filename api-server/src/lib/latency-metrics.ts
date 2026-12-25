@@ -109,12 +109,18 @@ export class MetricsRegistry {
 /** Process-wide registry. Aggregates are read via GET /api/metrics/latency. */
 export const metrics = new MetricsRegistry();
 
+const UUID_SEGMENT_RE =
+  /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+const LONG_HEX_SEGMENT_RE = /(?<=\/)[0-9a-f]{16,}(?=\/|$)/gi;
+const NUMERIC_SEGMENT_RE = /(?<=\/)\d+(?=\/|$)/g;
+
 /** Normalize a request path to a bounded, identity-free route label. */
 export function routeLabel(method: string, url: string): string {
   const path = url
     .split("?")[0]
-    .replace(/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?=\/|$)/gi, "/:id")
-    .replace(/\/\d+(?=\/|$)/g, "/:id")
+    .replace(UUID_SEGMENT_RE, ":id")
+    .replace(LONG_HEX_SEGMENT_RE, ":id")
+    .replace(NUMERIC_SEGMENT_RE, ":id")
     .slice(0, 120);
   return `${method} ${path}`;
 }

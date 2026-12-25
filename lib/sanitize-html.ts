@@ -58,61 +58,85 @@ function escapeText(value: string): string {
  */
 function safeUrl(raw: string): string | null {
   const value = raw.trim();
+  if (!value || value.includes("\\")) return null;
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return null;
+  }
   if (/^(https?:|mailto:)/i.test(value)) return value;
   if (value.startsWith("/") && !value.startsWith("//")) return value;
   if (/^data:image\/(png|jpe?g|gif|webp|bmp|avif);/i.test(value)) return value;
   return null;
 }
 
-function cleanElement(el: Element): void {
-  // Depth-first: children are cleaned before the parent is kept or unwrapped.
-  for (const child of Array.from(el.children)) cleanElement(child);
+function cleanElement(root: Element): void {
+  // Iterative post-order traversal: deep HTML nests cannot blow the call stack,
+  // and children are cleaned before the parent is kept or unwrapped.
+  const stack: Array<{ el: Element; visited: boolean }> = [{ el: root, visited: false }];
 
-  const tag = el.tagName;
+  while (stack.length > 0) {
+    const frame = stack.pop()!;
+    const el = frame.el;
+    const tag = el.tagName;
 
-  // 1. Scriptable/dangerous elements go away with their entire subtree.
-  if (REMOVE_ENTIRELY.has(tag)) {
-    el.remove();
-    return;
-  }
-
-  // 2. Attribute scrubbing.
-  for (const attr of Array.from(el.attributes)) {
-    const name = attr.name.toLowerCase();
-    if (name.startsWith("on") || name === "style") {
-      el.removeAttribute(attr.name);
+    if (!frame.visited) {
+      // 1. Scriptable/dangerous elements go away with their entire subtree.
+      if (REMOVE_ENTIRELY.has(tag)) {
+        el.remove();
+        continue;
+      }
+      stack.push({ el, visited: true });
+      const children = el.children;
+      for (let i = children.length - 1; i >= 0; i -= 1) {
+        stack.push({ el: children[i], visited: false });
+      }
       continue;
     }
-    if (name === "href" && tag === "A") {
-      const safe = safeUrl(attr.value);
-      if (safe === null) el.removeAttribute(attr.name);
-      else el.setAttribute(attr.name, safe);
-      continue;
-    }
-    if (name === "src" && tag === "IMG") {
-      const safe = safeUrl(attr.value);
-      if (safe === null) el.removeAttribute(attr.name);
-      else el.setAttribute(attr.name, safe);
-      continue;
-    }
-    if (!ALLOWED_ATTRS.has(name)) el.removeAttribute(attr.name);
-  }
 
-  // 3. Harden links.
-  if (tag === "A") {
-    if (!el.hasAttribute("href")) el.removeAttribute("target");
-    else {
-      el.setAttribute("target", "_blank");
-      el.setAttribute("rel", "noopener noreferrer nofollow");
+    // 2. Attribute scrubbing.
+    for (const attr of Array.from(el.attributes)) {
+      const name = attr.name.toLowerCase();
+      if (name.startsWith("on") || name === "style") {
+        el.removeAttribute(attr.name);
+        continue;
+      }
+      if (name === "href" && tag === "A") {
+        const safe = safeUrl(attr.value);
+        if (safe === null) el.removeAttribute(attr.name);
+        else el.setAttribute(attr.name, safe);
+        continue;
+      }
+      if (name === "src" && tag === "IMG") {
+        const safe = safeUrl(attr.value);
+        if (safe === null) el.removeAttribute(attr.name);
+        else el.setAttribute(attr.name, safe);
+        continue;
+      }
+      if (name === "cite") {
+        const safe = safeUrl(attr.value);
+        if (safe === null) el.removeAttribute(attr.name);
+        else el.setAttribute(attr.name, safe);
+        continue;
+      }
+      if (!ALLOWED_ATTRS.has(name)) el.removeAttribute(attr.name);
     }
-  }
 
-  // 4. Unknown tags: unwrap (keep the already-cleaned children).
-  if (!ALLOWED_TAGS.has(tag)) {
-    const parent = el.parentNode;
-    if (parent) {
-      while (el.firstChild) parent.insertBefore(el.firstChild, el);
-      el.remove();
+    // 3. Harden links.
+    if (tag === "A") {
+      if (!el.hasAttribute("href")) el.removeAttribute("target");
+      else {
+        el.setAttribute("target", "_blank");
+        el.setAttribute("rel", "noopener noreferrer nofollow");
+      }
+    }
+
+    // 4. Unknown tags: unwrap (keep the already-cleaned children).
+    if (!ALLOWED_TAGS.has(tag)) {
+      const parent = el.parentNode;
+      if (parent) {
+        while (el.firstChild) parent.insertBefore(el.firstChild, el);
+        el.remove();
+      }
     }
   }
 }

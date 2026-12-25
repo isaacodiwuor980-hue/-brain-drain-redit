@@ -22,6 +22,7 @@ import {
 export interface CircleOverflowMenuProps {
   circleId: string;
   isMember: boolean;
+  isLeaving?: boolean;
   onCopyLink: () => void;
   onLeave: () => void;
   /** Fired after a preference write so the caller can confirm or report failure. */
@@ -31,6 +32,7 @@ export interface CircleOverflowMenuProps {
 export function CircleOverflowMenu({
   circleId,
   isMember,
+  isLeaving = false,
   onCopyLink,
   onLeave,
   onNotificationChange,
@@ -121,11 +123,13 @@ export function CircleOverflowMenu({
           {isMember && (
             <button
               type="button"
+              disabled={isLeaving}
+              aria-busy={isLeaving || undefined}
               onClick={onLeave}
-              className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-medium text-destructive"
+              className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-medium text-destructive disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <LogOut className="h-4 w-4" />
-              Leave Circle
+              {isLeaving ? "Leaving…" : "Leave Circle"}
             </button>
           )}
 

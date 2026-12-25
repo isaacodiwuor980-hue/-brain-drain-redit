@@ -91,6 +91,7 @@ export function CircleMediaGalleryPanel({
   canDelete?: boolean;
 }) {
   const { toast } = useToast();
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const { capabilities, media, isLoadingMedia, mediaError, deleteMedia } = useCircleParity({
     communityId,
     sharedCircle,
@@ -128,17 +129,23 @@ export function CircleMediaGalleryPanel({
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() =>
-                    void deleteMedia(item.id).catch((err) =>
-                      toast({
-                        title: "Couldn't remove file",
-                        description: err instanceof Error ? err.message : "Try again.",
-                        variant: "destructive",
-                      }),
-                    )
-                  }
+                  disabled={deletingId !== null}
+                  aria-busy={deletingId === item.id || undefined}
+                  onClick={() => {
+                    if (deletingId) return;
+                    setDeletingId(item.id);
+                    void deleteMedia(item.id)
+                      .catch((err) =>
+                        toast({
+                          title: "Couldn't remove file",
+                          description: err instanceof Error ? err.message : "Try again.",
+                          variant: "destructive",
+                        }),
+                      )
+                      .finally(() => setDeletingId(null));
+                  }}
                 >
-                  Remove
+                  {deletingId === item.id ? "Removing…" : "Remove"}
                 </Button>
               )}
             </li>
@@ -163,6 +170,7 @@ export function CircleChannelsAndSearchPanel({
   const [submittedQuery, setSubmittedQuery] = useState("");
   const [channelSlug, setChannelSlug] = useState("");
   const [channelTitle, setChannelTitle] = useState("");
+  const [isCreatingChannel, setIsCreatingChannel] = useState(false);
 
   const { capabilities, searchResults, isSearching, searchError, createChannel } = useCircleParity({
     communityId,
@@ -246,8 +254,11 @@ export function CircleChannelsAndSearchPanel({
           <Button
             size="sm"
             variant="outline"
-            disabled={!channelSlug.trim() || !channelTitle.trim()}
-            onClick={() =>
+            disabled={!channelSlug.trim() || !channelTitle.trim() || isCreatingChannel}
+            aria-busy={isCreatingChannel || undefined}
+            onClick={() => {
+              if (isCreatingChannel) return;
+              setIsCreatingChannel(true);
               void createChannel({
                 slug: channelSlug.trim().toLowerCase(),
                 title: channelTitle.trim(),
@@ -267,9 +278,10 @@ export function CircleChannelsAndSearchPanel({
                     variant: "destructive",
                   }),
                 )
-            }
+                .finally(() => setIsCreatingChannel(false));
+            }}
           >
-            Create sub-channel
+            {isCreatingChannel ? "Creating…" : "Create sub-channel"}
           </Button>
         </div>
       )}
@@ -287,6 +299,7 @@ export function CircleBadgeEvidenceSection({
   const { toast } = useToast();
   const { capabilities, evaluateBadge } = useCircleParity({ communityId, sharedCircle });
   const [lastResult, setLastResult] = useState<string | null>(null);
+  const [checkingBadge, setCheckingBadge] = useState<CircleBadgeKey | null>(null);
 
   if (!capabilities.chatSearchBadges) return null;
 
@@ -307,7 +320,11 @@ export function CircleBadgeEvidenceSection({
             key={badge.key}
             size="sm"
             variant="outline"
-            onClick={() =>
+            disabled={checkingBadge !== null}
+            aria-busy={checkingBadge === badge.key || undefined}
+            onClick={() => {
+              if (checkingBadge) return;
+              setCheckingBadge(badge.key);
               void evaluateBadge(badge.key)
                 .then((res) =>
                   setLastResult(
@@ -323,9 +340,10 @@ export function CircleBadgeEvidenceSection({
                     variant: "destructive",
                   }),
                 )
-            }
+                .finally(() => setCheckingBadge(null));
+            }}
           >
-            Check {badge.label}
+            {checkingBadge === badge.key ? `Checking ${badge.label}…` : `Check ${badge.label}`}
           </Button>
         ))}
       </div>
@@ -365,8 +383,14 @@ export function CircleAdminParityControls({
   const [scheduledFor, setScheduledFor] = useState("");
   const [assistSample, setAssistSample] = useState("");
   const [assistResult, setAssistResult] = useState<AdminAssistEvaluationResult | null>(null);
+  const [decidingReportId, setDecidingReportId] = useState<string | null>(null);
+  const [isPreviewingAssist, setIsPreviewingAssist] = useState(false);
+  const [isSavingRule, setIsSavingRule] = useState(false);
+  const [isSchedulingPost, setIsSchedulingPost] = useState(false);
 
-  const decide = (reportId: string, decision: CircleReportDecision) =>
+  const decide = (reportId: string, decision: CircleReportDecision) => {
+    if (decidingReportId) return;
+    setDecidingReportId(reportId);
     void decideReport({ reportId, decision })
       .then(() =>
         toast({ title: "Report updated", description: `Marked as ${decision}.` }),
@@ -377,7 +401,9 @@ export function CircleAdminParityControls({
           description: err instanceof Error ? err.message : "Try again.",
           variant: "destructive",
         }),
-      );
+      )
+      .finally(() => setDecidingReportId(null));
+  };
 
   if (!capabilities.moderationQueue && !capabilities.communityContent) {
     return (
@@ -421,13 +447,31 @@ export function CircleAdminParityControls({
                     )}
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <Button size="sm" variant="destructive" onClick={() => decide(report.id, "removed")}>
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      disabled={decidingReportId !== null}
+                      aria-busy={decidingReportId === report.id || undefined}
+                      onClick={() => decide(report.id, "removed")}
+                    >
                       Remove
                     </Button>
-                    <Button size="sm" variant="outline" onClick={() => decide(report.id, "dismissed")}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={decidingReportId !== null}
+                      aria-busy={decidingReportId === report.id || undefined}
+                      onClick={() => decide(report.id, "dismissed")}
+                    >
                       Dismiss
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={() => decide(report.id, "escalated")}>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={decidingReportId !== null}
+                      aria-busy={decidingReportId === report.id || undefined}
+                      onClick={() => decide(report.id, "escalated")}
+                    >
                       Escalate
                     </Button>
                   </div>
@@ -450,8 +494,11 @@ export function CircleAdminParityControls({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={!assistSample.trim()}
-                onClick={() =>
+                disabled={!assistSample.trim() || isPreviewingAssist}
+                aria-busy={isPreviewingAssist || undefined}
+                onClick={() => {
+                  if (isPreviewingAssist) return;
+                  setIsPreviewingAssist(true);
                   void previewAdminAssist({
                     rules: [DEFAULT_PREVIEW_RULE],
                     content: assistSample,
@@ -467,9 +514,10 @@ export function CircleAdminParityControls({
                         variant: "destructive",
                       }),
                     )
-                }
+                    .finally(() => setIsPreviewingAssist(false));
+                }}
               >
-                Preview
+                {isPreviewingAssist ? "Previewing…" : "Preview"}
               </Button>
             </div>
             {assistResult && (
@@ -505,8 +553,11 @@ export function CircleAdminParityControls({
             <Button
               size="sm"
               variant="outline"
-              disabled={!ruleTitle.trim()}
-              onClick={() =>
+              disabled={!ruleTitle.trim() || isSavingRule}
+              aria-busy={isSavingRule || undefined}
+              onClick={() => {
+                if (isSavingRule) return;
+                setIsSavingRule(true);
                 void saveRule({
                   sortOrder: 1,
                   title: ruleTitle.trim(),
@@ -524,9 +575,10 @@ export function CircleAdminParityControls({
                       variant: "destructive",
                     }),
                   )
-              }
+                  .finally(() => setIsSavingRule(false));
+              }}
             >
-              Save rule
+              {isSavingRule ? "Saving…" : "Save rule"}
             </Button>
           </div>
 
@@ -546,8 +598,11 @@ export function CircleAdminParityControls({
             />
             <Button
               size="sm"
-              disabled={!scheduledContent.trim() || !scheduledFor}
-              onClick={() =>
+              disabled={!scheduledContent.trim() || !scheduledFor || isSchedulingPost}
+              aria-busy={isSchedulingPost || undefined}
+              onClick={() => {
+                if (isSchedulingPost) return;
+                setIsSchedulingPost(true);
                 void schedulePost({
                   content: scheduledContent.trim(),
                   scheduledFor: new Date(scheduledFor).toISOString(),
@@ -564,9 +619,10 @@ export function CircleAdminParityControls({
                       variant: "destructive",
                     }),
                   )
-              }
+                  .finally(() => setIsSchedulingPost(false));
+              }}
             >
-              Schedule post
+              {isSchedulingPost ? "Scheduling…" : "Schedule post"}
             </Button>
           </div>
         </section>

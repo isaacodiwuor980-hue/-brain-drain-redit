@@ -13,6 +13,7 @@ import { Router, type IRouter, type NextFunction, type Request, type Response } 
 import { z } from "zod";
 import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { config } from "../lib/config";
+import { parseSupabaseErrorBody } from "../lib/http-errors";
 import { supabase } from "../lib/supabase";
 import {
   signTsrgSnapshotCursor,
@@ -93,6 +94,8 @@ function errorCode(error: unknown): string {
   if (!error || typeof error !== "object") return "";
   const record = error as { code?: unknown; body?: unknown };
   if (typeof record.code === "string") return record.code;
+  const fromSupabase = parseSupabaseErrorBody(error).code;
+  if (fromSupabase) return fromSupabase;
   if (typeof record.body === "string") {
     try {
       const body = JSON.parse(record.body) as { code?: unknown };
@@ -101,7 +104,7 @@ function errorCode(error: unknown): string {
       return "";
     }
   }
-  if (record.body && typeof record.body === "object" && "code" in record.body) {
+  if (record.body && typeof record.body === "object" && !Array.isArray(record.body) && "code" in record.body) {
     const code = (record.body as { code?: unknown }).code;
     return typeof code === "string" ? code : "";
   }
@@ -259,16 +262,41 @@ router.post(
       }
 
       const page = pageResult.data;
+      const seenItemIds = new Set<string>();
+      for (let i = 0; i < page.items.length; i += 1) {
+        const item = page.items[i];
+        if (
+          seenItemIds.has(item.id) ||
+          item.position <= afterPosition ||
+          item.position > page.nextPosition ||
+          (i > 0 && page.items[i - 1].position >= item.position)
+        ) {
+          res.status(503).json({ error: "Snapshot page ordering is invalid", code: "SNAPSHOT_PAGE_UNCONFIRMED" });
+          return;
+        }
+        seenItemIds.add(item.id);
+      }
+      if (page.items.length > limit) {
+        res.status(503).json({ error: "Snapshot page exceeded requested limit", code: "SNAPSHOT_PAGE_UNCONFIRMED" });
+        return;
+      }
+
       let nextCursor: string | null = null;
       if (page.hasMore) {
-        if (page.nextPosition < 0) {
+        if (page.nextPosition < 0 || page.nextPosition <= afterPosition) {
           res.status(503).json({ error: "Snapshot cursor position is invalid", code: "SNAPSHOT_PAGE_UNCONFIRMED" });
+          return;
+        }
+        const expiresAtSec = Math.floor(Date.parse(page.expiresAt) / 1000);
+        const nowSec = Math.floor(Date.now() / 1000);
+        if (!Number.isSafeInteger(expiresAtSec) || expiresAtSec <= nowSec) {
+          res.status(404).json({ error: "Snapshot not found", code: "SNAPSHOT_NOT_FOUND" });
           return;
         }
         nextCursor = signTsrgSnapshotCursor({
           snapshotId: page.snapshotId,
           afterPosition: page.nextPosition,
-          expiresAt: Math.floor(Date.parse(page.expiresAt) / 1000),
+          expiresAt: expiresAtSec,
         }, secret, viewerId);
       }
 
