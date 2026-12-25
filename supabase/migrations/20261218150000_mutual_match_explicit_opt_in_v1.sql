@@ -332,7 +332,7 @@ AS $fn$
 BEGIN
   IF p_uid IS NULL OR p_sample IS NULL OR cardinality(p_sample) <> 4
      OR p_alpha IS NULL OR p_alpha < 0 OR p_alpha > 1
-     OR EXISTS (SELECT 1 FROM unnest(p_sample) AS value WHERE value < 0 OR value > 1) THEN
+     OR EXISTS (SELECT 1 FROM unnest(p_sample) AS sample(value) WHERE sample.value < 0 OR sample.value > 1) THEN
     RAISE EXCEPTION 'record_mutual_match_comm_vector_v1 requires a user id, four normalized values and alpha in 0..1';
   END IF;
 
