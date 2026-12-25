@@ -312,6 +312,47 @@ describe("mutual-match handshakes migration", () => {
     expect(service.rows[0].allowed).toBe(true);
   });
 
+  it("filters mutual-match candidates and activity writes by explicit consent", async () => {
+    await db.query(
+      `UPDATE public.profiles
+          SET offers_tags = ARRAY['design'], needs_tags = ARRAY['research']
+        WHERE id = $1`,
+      [NEIGHBOR],
+    );
+    await db.query(
+      `UPDATE public.profiles
+          SET offers_tags = ARRAY['research'], needs_tags = ARRAY['design']
+        WHERE id = $1`,
+      [CALLER],
+    );
+    await db.query("UPDATE public.profiles SET mutual_match_opt_in = false WHERE id = $1", [STRANGER]);
+    const candidates = await db.query<{ mutual_match_candidates_v1: string }>(
+      "SELECT public.mutual_match_candidates_v1($1::uuid, ARRAY['research']::text[], ARRAY['design']::text[], 10) AS mutual_match_candidates_v1",
+      [CALLER],
+    );
+    expect(candidates.rows.map((row) => row.mutual_match_candidates_v1)).toContain(NEIGHBOR);
+    expect(candidates.rows.map((row) => row.mutual_match_candidates_v1)).not.toContain(STRANGER);
+
+    await db.query("UPDATE public.profiles SET mutual_match_opt_in = false, hourly_activity = array_fill(0, ARRAY[24]) WHERE id = $1", [CALLER]);
+    const denied = await db.query<{ bumped: boolean }>(
+      "SELECT public.bump_hourly_activity($1::uuid, 5) AS bumped",
+      [CALLER],
+    );
+    expect(denied.rows[0].bumped).toBe(false);
+    const unchanged = await db.query<{ activity: number }>(
+      "SELECT hourly_activity[6] AS activity FROM public.profiles WHERE id = $1",
+      [CALLER],
+    );
+    expect(unchanged.rows[0].activity).toBe(0);
+
+    await db.query("UPDATE public.profiles SET mutual_match_opt_in = true WHERE id = $1", [CALLER]);
+    const allowed = await db.query<{ bumped: boolean }>(
+      "SELECT public.bump_hourly_activity($1::uuid, 5) AS bumped",
+      [CALLER],
+    );
+    expect(allowed.rows[0].bumped).toBe(true);
+  });
+
   it("refuses a handshake when either account withdraws mutual-match consent", async () => {
     await db.query("UPDATE public.profiles SET mutual_match_opt_in = false WHERE id = $1", [NEIGHBOR]);
     expect(await handshake(CALLER, NEIGHBOR)).toBe("not_available");
