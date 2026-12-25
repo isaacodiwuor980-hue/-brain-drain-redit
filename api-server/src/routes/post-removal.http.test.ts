@@ -9,6 +9,7 @@ import type { Server } from "node:http";
 
 const state = vi.hoisted(() => ({
   sourceGate: false,
+  envGate: true,
   configured: true,
   auth: { uid: "00000000-0000-4000-8000-000000000001" } as { uid?: string },
   rpc: vi.fn(),
@@ -18,6 +19,16 @@ vi.mock("../lib/content-release-gates", () => ({
   CONTENT_RELEASE_GATES: {
     get postModerationOperations() {
       return state.sourceGate;
+    },
+  },
+}));
+
+vi.mock("../lib/config", () => ({
+  config: {
+    features: {
+      get postModerationEnabled() {
+        return state.envGate;
+      },
     },
   },
 }));
@@ -45,6 +56,17 @@ vi.mock("../middleware/auth", () => ({
       return;
     }
     req.auth = { uid: state.auth.uid };
+    next();
+  },
+}));
+
+vi.mock("../middleware/identity-map", () => ({
+  requireMappedIdentity(req: express.Request, res: express.Response, next: express.NextFunction) {
+    if (!req.auth?.uid) {
+      res.status(403).json({ error: "Identity mapping required" });
+      return;
+    }
+    req.mappedUserId = req.auth.uid;
     next();
   },
 }));

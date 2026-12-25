@@ -68,6 +68,41 @@ describe("central API release-gate wiring", () => {
         },
         error: "Shared posts are disabled",
       },
+      { path: "/saved-posts", error: "Saved posts are disabled" },
+      { path: "/me/blocks", error: "User blocking is disabled" },
+      { path: "/me/export", error: "Account lifecycle operations are disabled" },
+      {
+        path: "/me",
+        init: {
+          method: "DELETE",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ confirm: "DELETE MY ACCOUNT", requestId: "00000000-0000-4000-8000-000000000001" }),
+        },
+        error: "Account lifecycle operations are disabled",
+      },
+      {
+        path: "/posts/post-1/field-audience",
+        init: {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ fieldKey: "evidence", audience: "followers" }),
+        },
+        error: "Shared posts are disabled",
+      },
+      {
+        path: "/communities/circle-1/notifications/preferences",
+        init: {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ deliveryLevel: "muted" }),
+        },
+        error: "Shared Circles are disabled",
+      },
+      {
+        path: "/communities/circle-1/live-rooms/00000000-0000-4000-8000-000000000001/join",
+        init: { method: "POST" },
+        error: "Shared Circles are disabled",
+      },
       { path: "/posts/post-1/comments", error: "Shared comments are disabled" },
       { path: "/stories", error: "Shared Stories are disabled" },
       { path: "/communities", error: "Shared Circles are disabled" },

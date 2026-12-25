@@ -222,6 +222,18 @@ app.use(
   }),
 );
 
+// B3 (stale-cache fix): without an explicit Cache-Control, browsers may
+// heuristic-cache API GETs and serve them WITHOUT contacting the server —
+// observed live: a personalized /api/feed?mode=following response was served
+// from the HTTP cache even after the underlying data changed. API payloads
+// (and error responses such as malformed JSON 400s) are personalized and
+// fast-changing; apply no-store BEFORE body parsers so every /api response
+// receives it.
+app.use("/api", (_req, res, next) => {
+  res.setHeader("Cache-Control", "no-store");
+  next();
+});
+
 // Cap request bodies to prevent abuse.
 //
 // verify callback: reject non-JSON content types up front so a malformed
@@ -241,12 +253,15 @@ app.use(express.urlencoded({ extended: true, limit: config.bodyLimit }));
 app.use(
   (
     err: { type?: string; status?: number; statusCode?: number; message?: string } | null,
-    _req: express.Request,
+    req: express.Request,
     res: express.Response,
     next: express.NextFunction,
   ) => {
     const type = err?.type;
     if (!type) return next(err);
+    if (req.path === "/api" || req.path.startsWith("/api/")) {
+      res.setHeader("Cache-Control", "no-store");
+    }
     if (type === "entity.parse.failed") {
       res.status(400).json({ error: "Malformed JSON body." });
       return;
@@ -316,24 +331,15 @@ app.use([
   "/api/comments",
   "/api/conversations",
   "/api/me/profile-image",
+  "/api/me/blocks",
+  "/api/me/export",
+  "/api/saved-posts",
+  "/api/moderation",
   "/api/stories",
   "/api/communities",
   "/api/v1/habits",
   "/api/onboarding",
 ], authLimiter);
-
-
-// The general read limiter below also covers search. Applying the same
-// limiter here would count a single search request twice.
-// B3 (stale-cache fix): without an explicit Cache-Control, browsers may
-// heuristic-cache API GETs and serve them WITHOUT contacting the server —
-// observed live: a personalized /api/feed?mode=following response was served
-// from the HTTP cache even after the underlying data changed. API payloads
-// are personalized and fast-changing; never let the browser cache them.
-app.use("/api", (_req, res, next) => {
-  res.setHeader("Cache-Control", "no-store");
-  next();
-});
 
 // CSP violation telemetry (M-2/E7) must keep working exactly when the app is
 // degraded — it is the evidence loop for the report-only → enforce decision,
@@ -370,6 +376,7 @@ app.get("/api/feed", (req, res, next) => {
 });
 
 app.get("/api/me", authLimiter);
+app.delete("/api/me", authLimiter);
 app.get("/api/me/profile", authLimiter);
 app.patch("/api/me/profile", authLimiter);
 app.post("/api/topics", authLimiter);
@@ -417,11 +424,14 @@ app.use("/api", (_req, res) => {
 app.use(
   (
     err: { status?: number; statusCode?: number; type?: string; message?: string } | null | undefined,
-    _req: express.Request,
+    req: express.Request,
     res: express.Response,
     _next: express.NextFunction,
   ) => {
     if (res.headersSent) return;
+    if (req.path === "/api" || req.path.startsWith("/api/")) {
+      res.setHeader("Cache-Control", "no-store");
+    }
 
     const status =
       err?.status ||

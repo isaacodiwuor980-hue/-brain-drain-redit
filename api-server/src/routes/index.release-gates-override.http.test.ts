@@ -41,6 +41,9 @@ vi.mock("../lib/config", () => ({
       postModerationEnabled: true,
       tsrgSnapshotCandidatesEnabled: true,
       sharedPostsEnabled: true,
+      savedPostsEnabled: true,
+      userBlocksEnabled: true,
+      accountLifecycleEnabled: true,
       sharedCommentsEnabled: true,
       weightedAgreementEnabled: true,
       tsrgLiveEnabled: true,
@@ -54,6 +57,9 @@ vi.mock("../lib/config", () => ({
       sharedCircleModerationQueueEnabled: true,
       sharedCircleContentEnabled: true,
       sharedCirclePlatformEnabled: true,
+      circleNotificationsEnabled: true,
+      liveRoomsEnabled: true,
+      phoneVerificationEnabled: true,
       mentorshipEnabled: true,
       brainCollaborationEnabled: true,
       brainSnapshotCasEnabled: true,
@@ -171,6 +177,53 @@ describe("central root router source-owned release gates under simulated env + D
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ id: "post-1", topicId: "general", content: "Hello", audience: "public" }),
         },
+      },
+      { path: "/saved-posts" },
+      {
+        path: "/saved-posts/post-1",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ saved: true }),
+        },
+      },
+      { path: "/me/blocks" },
+      {
+        path: "/me/blocks",
+        init: {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ userId: "00000000-0000-4000-8000-000000000002" }),
+        },
+      },
+      { path: "/me/export" },
+      {
+        path: "/me",
+        init: {
+          method: "DELETE",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ confirm: "DELETE MY ACCOUNT", requestId: "00000000-0000-4000-8000-000000000001" }),
+        },
+      },
+      {
+        path: "/posts/post-1/field-audience",
+        init: {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ fieldKey: "evidence", audience: "followers" }),
+        },
+      },
+      {
+        path: "/communities/circle-1/notifications/preferences",
+        init: {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ deliveryLevel: "muted" }),
+        },
+      },
+      {
+        path: "/communities/circle-1/live-rooms/00000000-0000-4000-8000-000000000001/join",
+        init: { method: "POST" },
       },
       {
         path: "/posts/post-1/remove",

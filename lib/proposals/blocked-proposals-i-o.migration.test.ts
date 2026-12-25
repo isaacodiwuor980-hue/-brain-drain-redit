@@ -23,8 +23,8 @@ beforeAll(async () => {
     );
     CREATE TABLE public.user_follows (
       follower_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
-      followed_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
-      PRIMARY KEY (follower_id, followed_id)
+      following_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+      PRIMARY KEY (follower_id, following_id)
     );
     CREATE TABLE public.communities (
       id text PRIMARY KEY,
@@ -115,7 +115,7 @@ describe("Blocked work proposals I, J, K, M, N, O (0041-0046)", () => {
     expect((await db.query<{ v: boolean }>("SELECT public.can_view_post_field_v1('post-1','attachments',$1) AS v", [carol])).rows[0].v).toBe(false);
 
     // Once Bob follows Alice, followers field becomes visible.
-    await db.query("INSERT INTO public.user_follows(follower_id, followed_id) VALUES ($1,$2)", [bob, alice]);
+    await db.query("INSERT INTO public.user_follows(follower_id, following_id) VALUES ($1,$2)", [bob, alice]);
     expect((await db.query<{ v: boolean }>("SELECT public.can_view_post_field_v1('post-1','evidence',$1) AS v", [bob])).rows[0].v).toBe(true);
   });
 

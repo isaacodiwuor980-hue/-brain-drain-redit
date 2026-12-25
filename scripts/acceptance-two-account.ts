@@ -213,18 +213,34 @@ async function main(): Promise<void> {
     }
   }
 
-  // AUTHZ-04 Bilateral blocks: either block hides both directions.
+  // AUTHZ-04 Bilateral blocks: either block hides both directions without exposing inbound blocks.
   const block = await api(a, "/api/me/blocks", {
     method: "POST",
     body: JSON.stringify({ userId: b.userId }),
   });
   const blockText = await block.text();
   if (block.ok || block.status === 204) {
-    const feedB = await api(b, "/api/feed?mode=foryou&limit=20");
+    const [feedA, feedB, blocksA, blocksB] = await Promise.all([
+      api(a, "/api/feed?mode=foryou&limit=20"),
+      api(b, "/api/feed?mode=foryou&limit=20"),
+      api(a, "/api/me/blocks"),
+      api(b, "/api/me/blocks"),
+    ]);
+    const [feedAText, feedBText, blocksAText, blocksBText] = await Promise.all([
+      feedA.text(),
+      feedB.text(),
+      blocksA.text(),
+      blocksB.text(),
+    ]);
+    const hiddenFromBlocked = publicId ? !feedBText.includes(publicId) : true;
+    const inboundNotLeakedToB = !blocksBText.includes(a.userId);
+    const outboundVisibleToA = blocksAText.includes(b.userId);
     report(
-      "AUTHZ-04 bilateral block hides content",
-      feedB.ok ? "PASS" : "FAIL",
-      `blocked viewer feed → ${feedB.status}`,
+      "AUTHZ-04 bilateral block hides content and protects inbound block privacy",
+      feedA.ok && feedB.ok && blocksA.ok && blocksB.ok && hiddenFromBlocked && inboundNotLeakedToB && outboundVisibleToA
+        ? "PASS"
+        : "FAIL",
+      `feedA=${feedA.status} feedB=${feedB.status} hiddenFromB=${String(hiddenFromBlocked)} inboundHidden=${String(inboundNotLeakedToB)}`,
     );
     await api(a, `/api/me/blocks/${b.userId}`, { method: "DELETE" });
   } else if (

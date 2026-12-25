@@ -12,10 +12,12 @@
  */
 import { Router, type IRouter } from "express";
 import { z } from "zod";
+import { config } from "../lib/config";
 import { supabase } from "../lib/supabase";
 import { parseSupabaseErrorBody } from "../lib/http-errors";
 import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { requireAuth } from "../middleware/auth";
+import { requireMappedIdentity } from "../middleware/identity-map";
 
 const router: IRouter = Router();
 
@@ -39,9 +41,10 @@ const POST_ID = /^[A-Za-z0-9_-]{1,120}$/;
 router.post(
   "/posts/:id/remove",
   requireAuth,
+  requireMappedIdentity,
   (_req, res, next) => {
     res.setHeader("Cache-Control", "no-store");
-    if (!CONTENT_RELEASE_GATES.postModerationOperations) {
+    if (!CONTENT_RELEASE_GATES.postModerationOperations || !config.features.postModerationEnabled) {
       res.status(404).json({ error: "Content removal is disabled", code: "FEATURE_DISABLED" });
       return;
     }
@@ -71,7 +74,7 @@ router.post(
       return;
     }
 
-    const authorId = req.auth?.uid;
+    const authorId = req.mappedUserId;
     if (!authorId) {
       res.status(401).json({ error: "Sign in required", code: "AUTH_REQUIRED" });
       return;

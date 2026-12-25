@@ -84,7 +84,7 @@ BEGIN
   IF v_rule.audience = 'followers' THEN
     RETURN EXISTS (
       SELECT 1 FROM public.user_follows
-      WHERE follower_id = p_viewer_id AND followed_id = v_author_id
+      WHERE follower_id = p_viewer_id AND following_id = v_author_id
     );
   END IF;
 

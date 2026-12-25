@@ -47,6 +47,9 @@ jobs:
       - name: Unit and integration tests
         if: always() && steps.install.outcome == 'success'
         run: npm test
+      - name: API-to-SQL RPC contract audit
+        if: always() && steps.install.outcome == 'success'
+        run: npm run audit:rpc-contract
       - name: Dependency security audit
         if: always()
         run: npm run security:audit
