@@ -49,9 +49,9 @@ describe("offline migration provenance audit", () => {
     ]);
     const report = await buildMigrationProvenanceReport(primary, staging);
     // 94 captured on 2026-12-22 + 3 mutual-match source-only migrations
-    // (20261218120000/130000/140000) — unapplied, so they are repository-only
+    // (20261218120000/130000/140000/150000) — unapplied, so they are repository-only
     // rows; ledger-side counts are unaffected.
-    expect(report.repository.fileCount).toBe(97);
+    expect(report.repository.fileCount).toBe(98);
     expect(report.primaryHistoryArchive.fileCount).toBe(12);
     expect(report.projects[0].counts).toMatchObject({
       exact_filename_match: 7,
