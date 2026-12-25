@@ -206,6 +206,7 @@ beforeEach(() => {
   state.rpc.mockImplementation(async (fn: string) => {
     if (fn === "mutual_match_candidates_v1") return [candidateA, candidateB, candidateC];
     if (fn === "bump_hourly_activity") return true;
+    if (fn === "set_mutual_match_h3_cells_v1") return "updated";
     throw new Error(`Unexpected RPC ${fn}`);
   });
   state.updateMatchingIds.mockResolvedValue([me]);
@@ -371,13 +372,11 @@ describe("POST /matches/geo", () => {
     expect(payload.cells.res8).toBe("887a6e42ddfffff");
     expect(payload.cells.res6).toMatch(/^[0-9a-f]{15}$/i);
 
-    expect(state.updateMatchingIds).toHaveBeenCalledWith(
-      "profiles",
-      { id: me },
-      { h3_res8: payload.cells.res8, h3_res6: payload.cells.res6 },
-    );
-    const changes = state.updateMatchingIds.mock.calls[0][2] as Record<string, unknown>;
-    expect(Object.keys(changes).sort()).toEqual(["h3_res6", "h3_res8"]);
+    expect(state.rpc).toHaveBeenCalledWith("set_mutual_match_h3_cells_v1", {
+      p_uid: me,
+      p_h3_res8: payload.cells.res8,
+      p_h3_res6: payload.cells.res6,
+    });
     expect(JSON.stringify(payload)).not.toContain("lat");
     expect(JSON.stringify(payload)).not.toContain("lng");
   });
@@ -394,18 +393,18 @@ describe("POST /matches/geo", () => {
       expect(response.status, JSON.stringify(body)).toBe(400);
       expect((await response.json()).code).toBe("INVALID_COORDINATES");
     }
-    expect(state.updateMatchingIds).not.toHaveBeenCalled();
+    expect(state.rpc).not.toHaveBeenCalled();
   });
 
   it("returns 409 PROFILE_REQUIRED when the profile row does not exist", async () => {
-    state.updateMatchingIds.mockResolvedValue([]);
+    state.rpc.mockResolvedValue("profile_missing");
     const response = await post("/api/matches/geo", { lat: -1.28, lng: 36.81 });
     expect(response.status).toBe(409);
     expect((await response.json()).code).toBe("PROFILE_REQUIRED");
   });
 
   it("maps storage failures to 502", async () => {
-    state.updateMatchingIds.mockRejectedValue(
+    state.rpc.mockRejectedValue(
       new (await import("../lib/supabase")).SupabaseError("boom", 500),
     );
     expect((await post("/api/matches/geo", { lat: -1.28, lng: 36.81 })).status).toBe(502);
