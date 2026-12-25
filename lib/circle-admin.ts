@@ -101,20 +101,16 @@ export function privacyExplanation(
   }
 }
 
-/** Privacy values the app can change today. `private` is excluded on purpose. */
-export type EditableCirclePrivacy = "public" | "restricted";
+/** Invite-only is offered only when the shared invitation release gate is visible to the client. */
+export type EditableCirclePrivacy = "public" | "restricted" | "private";
 
-/**
- * Choices offered by Circle settings. `private` is never offered: invite-only
- * access needs a verified invitation workflow, and the server rejects it too, so
- * showing it would be a control that cannot work.
- */
-export function editableCirclePrivacies(): Array<{
+/** Choices offered by Circle settings; private is omitted unless invitations are enabled. */
+export function editableCirclePrivacies(includePrivate = false): Array<{
   value: EditableCirclePrivacy;
   label: string;
   detail: string;
 }> {
-  return [
+  const choices: Array<{ value: EditableCirclePrivacy; label: string; detail: string }> = [
     {
       value: "public",
       label: privacyExplanation("public").label,
@@ -126,16 +122,21 @@ export function editableCirclePrivacies(): Array<{
       detail: privacyExplanation("restricted").summary,
     },
   ];
+  if (includePrivate) {
+    choices.push({
+      value: "private",
+      label: privacyExplanation("private").label,
+      detail: privacyExplanation("private").summary,
+    });
+  }
+  return choices;
 }
 
-/**
- * Non-empty when a privacy value cannot be stored. Both write paths (local
- * IndexedDB and the gated shared endpoint) accept exactly these two values.
- */
-export function validateCirclePrivacy(privacy: string): string[] {
-  if (privacy === "public" || privacy === "restricted") return [];
+/** Validate local privacy or shared privacy when the invitation release gate is enabled. */
+export function validateCirclePrivacy(privacy: string, allowPrivate = false): string[] {
+  if (privacy === "public" || privacy === "restricted" || (privacy === "private" && allowPrivate)) return [];
   return [
-    "Invite-only Circles need a verified invitation workflow, so privacy can only be Public or Approval required.",
+    "Choose Public or Approval required. Invite-only Circles require the secure invitation workflow to be enabled.",
   ];
 }
 
