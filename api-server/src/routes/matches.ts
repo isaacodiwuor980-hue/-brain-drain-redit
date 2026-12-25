@@ -46,6 +46,19 @@ import {
 
 const router: IRouter = Router();
 
+async function readMutualMatchConsent(userId: string): Promise<"enabled" | "disabled" | "unavailable"> {
+  try {
+    const profile = await supabase.getOne<{ mutual_match_opt_in: boolean }>("profiles", {
+      select: "mutual_match_opt_in",
+      filters: { id: `eq.${userId}` },
+    });
+    return profile?.mutual_match_opt_in === true ? "enabled" : "disabled";
+  } catch (error) {
+    if (error instanceof SupabaseError) return "unavailable";
+    throw error;
+  }
+}
+
 /** Source-owned interlock + environment flag; DB flag checked downstream. */
 function requireMutualMatchRelease(_req: Request, res: Response, next: NextFunction) {
   res.setHeader("Cache-Control", "no-store");
@@ -402,20 +415,12 @@ router.post(
       res.status(503).json({ error: "Matching service unavailable" });
       return;
     }
-    let consent: { mutual_match_opt_in: boolean } | null = null;
-    try {
-      consent = await supabase.getOne<{ mutual_match_opt_in: boolean }>("profiles", {
-        select: "mutual_match_opt_in",
-        filters: { id: `eq.${req.mappedUserId!}` },
-      });
-    } catch (error) {
-      if (error instanceof SupabaseError) {
-        res.status(502).json({ error: "Consent status could not be verified" });
-        return;
-      }
-      throw error;
+    const consent = await readMutualMatchConsent(req.mappedUserId!);
+    if (consent === "unavailable") {
+      res.status(502).json({ error: "Consent status could not be verified" });
+      return;
     }
-    if (consent?.mutual_match_opt_in !== true) {
+    if (consent !== "enabled") {
       res.status(403).json({ error: "Enable mutual matching before sharing approximate location", code: "MATCHING_CONSENT_REQUIRED" });
       return;
     }
@@ -467,20 +472,12 @@ router.post(
       res.status(503).json({ error: "Matching service unavailable" });
       return;
     }
-    let consent: { mutual_match_opt_in: boolean } | null = null;
-    try {
-      consent = await supabase.getOne<{ mutual_match_opt_in: boolean }>("profiles", {
-        select: "mutual_match_opt_in",
-        filters: { id: `eq.${req.mappedUserId!}` },
-      });
-    } catch (error) {
-      if (error instanceof SupabaseError) {
-        res.status(502).json({ error: "Consent status could not be verified" });
-        return;
-      }
-      throw error;
+    const consent = await readMutualMatchConsent(req.mappedUserId!);
+    if (consent === "unavailable") {
+      res.status(502).json({ error: "Consent status could not be verified" });
+      return;
     }
-    if (consent?.mutual_match_opt_in !== true) {
+    if (consent !== "enabled") {
       res.status(403).json({ error: "Enable mutual matching before sharing activity rhythm", code: "MATCHING_CONSENT_REQUIRED" });
       return;
     }
