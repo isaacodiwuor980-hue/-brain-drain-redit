@@ -413,3 +413,39 @@ Official references:
 Remaining Circle implementation includes secure invitation lifecycle and invite-only access, suspensions/mutes/appeals, reported-content queue and post/comment moderation, events/RSVP, photos/albums, files/resources, scheduled posts, Circle chat, and Circle-scoped search. These are not production-complete.
 
 The PR merge is an Arena source integration only. It does not authorize merge to GitHub `main`, changing the default branch, applying migrations to primary/staging, or deploying. Those remain gated by migration provenance reconciliation, complete DB/Auth/Storage backup and isolated restore, two-account signed-JWT security acceptance, and Cloudflare Free-plan capacity/runtime acceptance.
+
+## 12. Read-only recheck and integration update — 25 December 2026
+
+### 12.1 Connected Supabase state
+
+Fresh connected-service reads confirm:
+
+- Primary project reemwkxwtchqsjjmtjuh remains ACTIVE_HEALTHY. Its separate default development branch main remains MIGRATIONS_FAILED. The primary migration ledger still contains 37 records, latest 20261215143459.
+- Staging project gscuwaoyipuujkbvdefr remains ACTIVE_HEALTHY. Its migration ledger still contains 83 records, latest 20261215135240.
+- The primary Auth advisor still reports leaked-password protection disabled. Staging returned no warning-or-higher advisor findings.
+- The migration histories remain divergent. Do not infer that staging is canonical, do not replay its ledger, and do not apply the new Circle invitation or Events proposals to either connected project.
+- No migration, SQL write, policy/ACL change, Auth setting change, Storage mutation, branch reset/rebase/merge, or feature-flag mutation was performed during this recheck.
+
+### 12.2 Circle invitation and Events source integration
+
+The original PR #146 source branch was found to be 162 commits ahead and 85 commits behind current main. It must not be merged as-is because its tree predates current main's Circle member lifecycle and Cloudflare hardening. A clean integration branch, work/circle-cloudflare-main-integration, was created from current main and the feature slice was selectively ported.
+
+The port retains current main's request/approve/decline/remove/ban/unban/leave lifecycle and moderation audit, then adds invitation preview/create/list/revoke/accept and Circle Events list/create/update/cancel/RSVP routes, corresponding UI and release-gated SQL proposals. Invitation links use HMAC-derived bearer tokens, store only SHA-256 hashes, place tokens in URL fragments, remove the fragment from browser history before preview, and do not expose tokens in invitation list responses. The invitation and Events server/client feature flags remain false.
+
+The original invitation/Events source head passed exact-head CI run 51753165777: lint, TypeScript, 2,055 unit/integration tests, dependency audit, production build, Wrangler dry-run, local Worker smoke, PostgreSQL follow-count/comment-vote/TSRG concurrency, encrypted PostgreSQL backup/isolated restore, and Chromium/Firefox/WebKit E2E. Docker runtime was skipped. This run validates that source head only; the clean integration branch requires its own exact-head CI after the selective port and does not imply live database or production acceptance.
+
+### 12.3 Cloudflare-only hosting path
+
+Cloudflare Workers + Static Assets is the sole intended hosting target. The integration branch removes the Netlify build/Function adapter and Netlify CI packaging while preserving current main's Cloudflare CSP frame-ancestor validation and asset exclusions. Static asset preparation now also rejects symlinks and private configuration/key files recursively. The Worker remains un-deployed; no Cloudflare account secrets, custom domain, DNS, production bindings or production traffic were changed.
+
+### 12.4 Remaining release gates
+
+- Re-run exact-head CI on work/circle-cloudflare-main-integration and review the combined route/UI/migration diff before opening a new PR against main.
+- Reconcile primary/staging migration provenance and schema lineage; rehearse the canonical upgrade against a primary-derived isolated restore.
+- Obtain and verify a complete primary-derived backup including database, Auth records/settings, Storage object bytes and digests; perform isolated restore acceptance.
+- Complete signed-JWT two-account API/PostgREST tests for Circles, invitations, Events, Stories media and Brain collaboration.
+- Resolve the primary Auth leaked-password protection warning and the supabase_admin default-ACL ownership issue through authorized provider controls.
+- Profile representative Worker requests on a real Cloudflare preview against the 10 ms Workers Free CPU budget. A local Wrangler smoke test does not prove production CPU compliance.
+- Keep all new feature flags off until their individual database, API, authorization, media, recovery and two-account gates pass.
+
+Production status remains NOT PRODUCTION-READY.
