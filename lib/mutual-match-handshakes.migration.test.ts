@@ -335,7 +335,7 @@ describe("mutual-match handshakes migration", () => {
 
     await db.query("UPDATE public.profiles SET mutual_match_opt_in = false, hourly_activity = array_fill(0, ARRAY[24]) WHERE id = $1", [CALLER]);
     const denied = await db.query<{ bumped: boolean }>(
-      "SELECT public.bump_hourly_activity($1::uuid, 5) AS bumped",
+      "SELECT public.bump_hourly_activity($1::uuid, 5::smallint) AS bumped",
       [CALLER],
     );
     expect(denied.rows[0].bumped).toBe(false);
@@ -362,7 +362,7 @@ describe("mutual-match handshakes migration", () => {
   it("atomically clears derived signals and pending handshakes on opt-out, while preserving confirmed history", async () => {
     await db.query(
       `UPDATE public.profiles
-          SET comm_vector = array_fill(0.5::real, ARRAY[16]),
+          SET comm_vector = array_fill(0.5::real, ARRAY[4]),
               hourly_activity = array_fill(2, ARRAY[24]),
               h3_res8 = 123456789,
               h3_res6 = 123456
