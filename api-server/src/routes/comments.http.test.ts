@@ -127,7 +127,7 @@ beforeEach(() => {
       return { enabled: state.dbFlagEnabled };
     }
     if (table === "posts") return { ...post, user_id: "00000000-0000-4000-8000-000000000002" };
-    if (table === "profiles") return { id: mappedUser, display_name: "Mapped Member", avatar_url: "https://example.test/avatar.png" };
+    if (table === "profiles") return { id: mappedUser, display_name: "Mapped Member", avatar_url: "https://example.test/avatar.png", mutual_match_opt_in: true };
     return null;
   });
   state.get.mockImplementation(async (table: string) => {
