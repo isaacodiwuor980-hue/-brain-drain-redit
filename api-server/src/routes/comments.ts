@@ -6,6 +6,8 @@ import { supabase, SupabaseError } from "../lib/supabase";
 import { parseSupabaseErrorBody } from "../lib/http-errors";
 import { optionalAuth, requireAuth } from "../middleware/auth";
 import { requireMappedIdentity, lookupMappedIdentity } from "../middleware/identity-map";
+import { COMMENT_SOURCE_VOTE_RELEASE_APPROVED } from "../lib/label-release";
+import { commentSourceLabel } from "../../../lib/comment-source-label";
 import { BINARY_COMMENT_VOTE_RELEASE_APPROVED } from "../lib/binary-comment-vote-release";
 import { requireServerFeature } from "../middleware/server-feature-flag";
 import { recordStylometry } from "../lib/stylometry";
@@ -574,6 +576,43 @@ router.post(
       res.json(result);
     } catch (error) {
       mapFailure(res, error, "Reply could not be pinned");
+    }
+  },
+);
+
+/** House / Mouth: readers say what kind of source a comment is. */
+router.put(
+  "/comments/:commentId/source",
+  (_req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    if (!COMMENT_SOURCE_VOTE_RELEASE_APPROVED) {
+      res.status(404).json({ error: "Comment labelling is disabled", code: "FEATURE_DISABLED" });
+      return;
+    }
+    next();
+  },
+  requireSharedComments,
+  requireAuth,
+  requireMappedIdentity,
+  async (req, res) => {
+    const commentId = SafeId.safeParse(req.params.commentId);
+    const body = z.object({ source: z.enum(["house", "mouth"]).nullable() }).strict().safeParse(req.body);
+    if (!commentId.success || !body.success) {
+      res.status(400).json({ error: "Invalid comment source choice" });
+      return;
+    }
+    try {
+      const result = await supabase.rpc<{ houseVotes: number; mouthVotes: number; mine: string | null } | null>(
+        "set_comment_source_vote_v1",
+        { p_user_id: req.mappedUserId, p_comment_id: commentId.data, p_source: body.data.source },
+      );
+      if (!result) {
+        res.status(404).json({ error: "Comment not found" });
+        return;
+      }
+      res.json({ ...result, label: commentSourceLabel(result.houseVotes, result.mouthVotes) });
+    } catch (error) {
+      mapFailure(res, error, "classify comment");
     }
   },
 );

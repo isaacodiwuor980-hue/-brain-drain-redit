@@ -1,0 +1,53 @@
+import { describe, expect, test } from "vitest";
+import { domainLabel, socialStyleLabel, trustRank, type EvidenceEvent } from "./labels";
+
+const NOW = Date.parse("2026-12-20T00:00:00Z");
+const DAY = 86_400_000;
+const events = (userId: string, n: number, verifiers: string[], spacing = 25, extra: Partial<EvidenceEvent> = {}): EvidenceEvent[] =>
+  Array.from({ length: n }, (_, i) => ({
+    userId, domain: "gardening", type: "task_solution_verified", method: "human_adjudication",
+    verifiedBy: verifiers[i % verifiers.length], at: NOW - i * spacing * DAY, ...extra,
+  }));
+const seeds = new Set(["s1", "s2"]);
+
+describe("domain labels", () => {
+  test("becomes expert only after a sustained, multi-verifier record", () => {
+    expect(domainLabel("u", "gardening", events("u", 16, ["s1", "s2"]), seeds, NOW)?.label).toBe("Expert in gardening");
+    // Same volume inside two weeks is not "over time".
+    expect(domainLabel("u", "gardening", events("u", 16, ["s1", "s2"], 1), seeds, NOW)?.level).toBe("contributor");
+    expect(domainLabel("u", "gardening", events("u", 16, ["s1"]), seeds, NOW)?.level).toBe("contributor");
+  });
+
+  test("lapses when the evidence gets old", () => {
+    const old = events("u", 16, ["s1", "s2"]).map((e) => ({ ...e, at: e.at - 1500 * DAY }));
+    expect(domainLabel("u", "gardening", old, seeds, NOW)).toBeNull();
+  });
+
+  test("a ring of accounts vouching for each other earns nothing", () => {
+    const ring = ["f0", "f1", "f2", "f3"];
+    const all = ring.flatMap((u) => events(u, 20, ring.filter((v) => v !== u)));
+    expect(trustRank(all, seeds).get("f0") ?? 0).toBe(0);
+    for (const u of ring) expect(domainLabel(u, "gardening", all, seeds, NOW)).toBeNull();
+  });
+
+  test("trust flows to someone a seed verified, not to their twenty endorsees", () => {
+    const all = [...events("x", 5, ["s1"]), ...Array.from({ length: 20 }, (_, i) => events(`f${i}`, 16, ["x"])).flat()];
+    expect(trustRank(all, seeds).get("x")!).toBeGreaterThan(0.05);
+    expect(domainLabel("f1", "gardening", all, seeds, NOW)).toBeNull();
+  });
+
+  test("medicine needs a verified credential as well as a record", () => {
+    const med = events("u", 16, ["s1", "s2"], 25, { domain: "medicine" });
+    expect(domainLabel("u", "medicine", med, seeds, NOW)?.level).toBe("contributor");
+    expect(domainLabel("u", "medicine", med, new Set([...seeds, "u"]), NOW)?.label).toBe("Expert in medicine");
+  });
+
+  test("debunked claims remove the label", () => {
+    const bad = events("u", 8, ["s1", "s2"], 25, { type: "claim_resolution", resolution: "debunked" });
+    expect(domainLabel("u", "gardening", [...events("u", 16, ["s1", "s2"]), ...bad], seeds, NOW)).toBeNull();
+  });
+
+  test("social style comes from the self-test score", () => {
+    expect([1.5, 3, 4.5, undefined].map((v) => socialStyleLabel(v))).toEqual(["Introvert", "Ambivert", "Social", null]);
+  });
+});

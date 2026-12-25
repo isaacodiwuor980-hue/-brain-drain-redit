@@ -1,0 +1,140 @@
+/**
+ * Brigade and voting-ring heuristics that produce post_flag_state damping.
+ * A flag is a ranking brake with an expiry, never a finding of abuse.
+ * Only upvotes are assessed: damping a post for a downvote pile-on would
+ * reward the people piling on.
+ */
+import { cusumBrigade, detectRings } from "./index";
+
+export interface CoordinationVote { postId: string; voterId: string; at: number }
+export interface CoordinationInput {
+  upvotes: readonly CoordinationVote[];
+  /** voter id -> account creation time. Unknown accounts are treated as established. */
+  accountCreatedAt: ReadonlyMap<string, number>;
+  authorByPost: ReadonlyMap<string, string>;
+  now: number;
+}
+export interface CoordinationFlag {
+  brigade?: { damping: number; until: number };
+  ring?: { damping: number; until: number };
+}
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+export const COORDINATION_LIMITS = {
+  brigadeMinVotes: 10,
+  brigadeNewAccountDays: 7,
+  brigadeNewAccountShare: 0.6,
+  brigadeDamping: 0.35,
+  brigadeHoldMs: DAY,
+  ringMinMembers: 8,
+  ringMinSharedPosts: 3,
+  ringMinJaccard: 0.5,
+  ringTopAuthorShare: 0.6,
+  ringMinPostShare: 0.5,
+  ringDamping: 0.6,
+  ringHoldMs: 7 * DAY,
+} as const;
+
+export function detectCoordination(input: CoordinationInput): Map<string, CoordinationFlag> {
+  const L = COORDINATION_LIMITS;
+  // One vote per account per post, earliest first.
+  const byPost = new Map<string, Map<string, number>>();
+  for (const { postId, voterId, at } of input.upvotes) {
+    if (!postId || !voterId || !Number.isFinite(at) || at > input.now) continue;
+    const voters = byPost.get(postId) ?? new Map<string, number>();
+    voters.set(voterId, Math.min(at, voters.get(voterId) ?? at));
+    byPost.set(postId, voters);
+  }
+
+  const hourly = new Map<string, Map<number, number>>();
+  for (const [postId, voters] of byPost) {
+    const buckets = new Map<number, number>();
+    for (const at of voters.values()) buckets.set(Math.floor(at / HOUR), (buckets.get(Math.floor(at / HOUR)) ?? 0) + 1);
+    hourly.set(postId, buckets);
+  }
+
+  const flags = new Map<string, CoordinationFlag>();
+  const flag = (postId: string) => {
+    let value = flags.get(postId);
+    if (!value) flags.set(postId, (value = {}));
+    return value;
+  };
+
+  for (const [postId, voters] of byPost) {
+    if (voters.size < L.brigadeMinVotes) continue;
+    // Baseline excludes the post under test so a burst cannot raise its own bar.
+    const others = [...hourly].filter(([id]) => id !== postId).flatMap(([, b]) => [...b.values()]);
+    const mean = others.length ? others.reduce((a, b) => a + b, 0) / others.length : 1;
+    const stdev = others.length
+      ? Math.max(1, Math.sqrt(others.reduce((a, b) => a + (b - mean) ** 2, 0) / others.length))
+      : 1;
+    const ordered = [...voters].sort((a, b) => a[1] - b[1]);
+    let start = 0;
+    let newInWindow = 0;
+    const isNew = ([voterId, at]: [string, number]) => {
+      const created = input.accountCreatedAt.get(voterId);
+      return created !== undefined && at - created < L.brigadeNewAccountDays * DAY;
+    };
+    for (let end = 0; end < ordered.length; end++) {
+      if (isNew(ordered[end])) newInWindow++;
+      while (ordered[end][1] - ordered[start][1] > HOUR) if (isNew(ordered[start++])) newInWindow--;
+      const size = end - start + 1;
+      const until = ordered[end][1] + L.brigadeHoldMs;
+      if (
+        until > input.now && size >= L.brigadeMinVotes &&
+        newInWindow / size >= L.brigadeNewAccountShare && cusumBrigade([size], mean, stdev)
+      ) flag(postId).brigade = { damping: L.brigadeDamping, until };
+    }
+  }
+
+  // Ring: accounts that repeatedly upvote the same posts, mostly from the same authors.
+  const byVoter = new Map<string, Set<string>>();
+  for (const [postId, voters] of byPost) {
+    for (const voterId of voters.keys()) {
+      // Self-votes say nothing about coordination between accounts.
+      if (input.authorByPost.get(postId) === voterId) continue;
+      const posts = byVoter.get(voterId) ?? new Set<string>();
+      posts.add(postId);
+      byVoter.set(voterId, posts);
+    }
+  }
+  const shared = new Map<string, number>();
+  for (const [, voters] of byPost) {
+    const ids = [...voters.keys()].filter((id) => (byVoter.get(id)?.size ?? 0) >= L.ringMinSharedPosts).sort();
+    for (let i = 0; i < ids.length; i++) {
+      for (let j = i + 1; j < ids.length; j++) {
+        const key = `${ids[i]}\n${ids[j]}`;
+        shared.set(key, (shared.get(key) ?? 0) + 1);
+      }
+    }
+  }
+  const edges: { u1: string; u2: string; weight: number }[] = [];
+  for (const [key, weight] of shared) {
+    const [u1, u2] = key.split("\n");
+    const union = byVoter.get(u1)!.size + byVoter.get(u2)!.size - weight;
+    if (weight >= L.ringMinSharedPosts && weight / union >= L.ringMinJaccard) edges.push({ u1, u2, weight });
+  }
+  for (const { members } of detectRings(edges, L.ringMinMembers)) {
+    const perAuthor = new Map<string, number>();
+    let total = 0;
+    for (const member of members) {
+      for (const postId of byVoter.get(member)!) {
+        const author = input.authorByPost.get(postId);
+        if (!author) continue;
+        perAuthor.set(author, (perAuthor.get(author) ?? 0) + 1);
+        total++;
+      }
+    }
+    const topTwo = [...perAuthor.values()].sort((a, b) => b - a).slice(0, 2).reduce((a, b) => a + b, 0);
+    // Friends with broad taste vote across many authors; a ring feeds a few.
+    if (!total || topTwo / total < L.ringTopAuthorShare) continue;
+    for (const [postId, voters] of byPost) {
+      const inRing = [...voters].filter(([id]) => members.has(id));
+      if (inRing.length < 5 || inRing.length / voters.size < L.ringMinPostShare) continue;
+      const until = Math.max(...inRing.map(([, at]) => at)) + L.ringHoldMs;
+      if (until > input.now) flag(postId).ring = { damping: L.ringDamping, until };
+    }
+  }
+  return flags;
+}

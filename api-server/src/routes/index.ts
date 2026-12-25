@@ -38,6 +38,8 @@ import recallRouter from "./recall";
 import meRouter from "./me";
 import profileMediaRouter from "./profile-media";
 import tsrgStatusRouter from "./tsrg-status";
+import labelsRouter from "./labels";
+import coordinationRouter from "./coordination";
 
 const router: IRouter = Router();
 
@@ -88,5 +90,7 @@ router.use(personalityRouter);
 router.use(expertsRouter);
 router.use(mentorsRouter);
 router.use(recallRouter);
+router.use(labelsRouter);
+router.use(coordinationRouter);
 
 export default router;

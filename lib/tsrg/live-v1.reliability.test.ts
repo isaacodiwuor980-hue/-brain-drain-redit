@@ -81,8 +81,9 @@ describe("live TSRG over simulated use", () => {
     expect(top.filter((p) => p.authorId === "spammer")).toHaveLength(2);
   });
 
-  // Known limit, recorded so a future fix has to update this expectation.
-  test("KNOWN LIMIT: 20 fake accounts can lift a bad post above a well-received one", () => {
+  // The ranker alone trusts its input. Damping comes from coordination-detector.ts,
+  // which the gated admin scan writes to post_flag_state.
+  test("without coordination damping, 20 fake accounts can lift a bad post", () => {
     const genuine = Array.from({ length: 8 }, (_, i) => vote("good", `real${i}`, i < 6 ? "agree" : "disagree", "house"));
     const fake = Array.from({ length: 20 }, (_, i) => vote("bad", `fake${i}`, "agree", "life"));
     const ranked = rankLiveTsrgWindow([one("good"), one("bad")], [...genuine, ...fake], new Set(), START);
