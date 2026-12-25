@@ -20,7 +20,7 @@ Cloudflare Durable Objects are used only for operational rate-limit counters. Th
 4. **Analytics:** `ANALYTICS_DISABLE_FILE_STORAGE=true` prevents the Worker from relying on a local filesystem. The current `POST /api/events` route deliberately returns HTTP 403 and does not ingest events. This hosting change does not turn analytics collection on. Any future ingestion change needs its own consent, retention, authorization and Supabase-only storage review; the Worker must keep file fallback disabled.
 5. **Static assets:** `scripts/prepare-cloudflare-assets.mjs` writes a `.assetsignore` file so `dist/server.cjs`, CJS bundles, and source maps are never public. It also generates Workers Static Assets `_headers` rules with the existing restrictive CSP, HSTS, and cache policy.
 6. **SSR routes:** `/sitemap.xml`, `/llms.txt`, and `/data-quality` are implemented as Worker routes. React client-side routes use the SPA fallback.
-7. **Release gates:** every Worker variable for shared feed, moderation, weighted agreement, following, messaging, communities, mentorship, and live TSRG is explicitly set to `false`.
+7. **Release gates:** every Worker variable for shared feed, moderation, weighted agreement, following, messaging, communities, mentorship, live TSRG, and mutual matching is explicitly set to `false`. The Worker forwards `SUPABASE_MUTUAL_MATCH_ENABLED` into the Node-compatible runtime; the committed default remains `false`.
 
 The Node server's Vite middleware, filesystem static server, Node Sentry bootstrap, and Netlify adapter are not part of the Worker entrypoint.
 
@@ -67,6 +67,32 @@ Use Node.js 22.19.0 or later for the pinned Wrangler CLI (4.175.0). The CI workf
 ## Cost and scaling notes
 
 Static asset delivery is designed to use Workers Static Assets directly; only `/api/*` and the three dynamic document routes invoke the Worker. API traffic, Durable Object operations, and CPU usage must be measured against the account's current plan before a public launch. The 256-shard rate-limit layout avoids a single global counter object, but it still requires load testing with realistic IP distributions and request bursts.
+
+## Cloudflare deployment runbook (no production deployment performed)
+
+The selected target is **Cloudflare Workers + Workers Static Assets**, with Supabase as the only application backend. Do not configure or deploy the legacy Netlify target.
+
+1. Install Node.js 22 and authenticate Wrangler in the owner's Cloudflare account with `npx wrangler@4.175.0 login`. Confirm the selected account and Worker name `mindspool-cloudflare` before any publish.
+2. Build the public browser bundle with the actual Supabase project URL and publishable key:
+   `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_API_BASE_URL=`, and `VITE_LOCAL_ONLY=false`.
+3. Configure Worker secrets in Cloudflare/Wrangler (never commit them): `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_PUBLISHABLE_KEY`, and `RATE_LIMIT_HASH_SECRET` (at least 32 random characters). Add `STORY_CLEANUP_SECRET` and `TSRG_CURSOR_SECRET` only when their respective server routes are approved. Use `wrangler secret put NAME` for each secret.
+4. Set `CORS_ORIGIN` to the exact production origin. Keep `SUPABASE_MUTUAL_MATCH_ENABLED=false` and all other shared-feature variables false until their own schema, authorization, recovery and two-account acceptance gates pass. Do not use `wrangler secret put` for browser `VITE_*` values.
+5. Run `npm ci`, then `npm run cloudflare:check`. This must pass Wrangler dry-run validation. Run `npm run cloudflare:dev` with local-only test credentials and pass the Worker smoke checks before any preview.
+6. Only after release acceptance, publish with `npm run cloudflare:deploy`. This command is intentionally absent from CI. Verify `/api/healthz`, `/api/ready`, auth callback, uploads, Story access, CORS, rate limiting, browser navigation, and real-account authorization against the deployed Worker.
+7. Attach a custom domain and DNS route in Cloudflare only after the owner confirms the exact domain and account. Do not guess a domain or redirect traffic. Keep the previous Cloudflare Worker version available for rollback.
+8. Record the deployed Worker version, commit SHA, route/domain, Supabase project reference, feature flags, smoke-test evidence, and rollback target in the release log. Never include secrets.
+
+Useful Wrangler commands after authentication:
+```sh
+npx wrangler@4.175.0 whoami
+npx wrangler@4.175.0 secret put SUPABASE_URL
+npx wrangler@4.175.0 secret put SUPABASE_SERVICE_ROLE_KEY
+npx wrangler@4.175.0 secret put SUPABASE_PUBLISHABLE_KEY
+npx wrangler@4.175.0 secret put RATE_LIMIT_HASH_SECRET
+npx wrangler@4.175.0 deployments list
+```
+
+The first four secret commands are interactive; supply values only in the local terminal or Cloudflare dashboard, never in ChatGPT. `wrangler deploy` is a production change and must not be run until the release gates and account/domain are verified.
 
 ## Not completed by this configuration
 
