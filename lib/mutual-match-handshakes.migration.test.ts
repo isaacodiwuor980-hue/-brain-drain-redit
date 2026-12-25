@@ -312,6 +312,41 @@ describe("mutual-match handshakes migration", () => {
     expect(service.rows[0].allowed).toBe(true);
   });
 
+  it("atomically blends communication vectors only while consent is enabled", async () => {
+    await db.query("UPDATE public.profiles SET mutual_match_opt_in = true, comm_vector = ARRAY[1, 1, 1, 1]::real[] WHERE id = $1", [CALLER]);
+    const allowed = await db.query<{ changed: boolean }>(
+      "SELECT public.record_mutual_match_comm_vector_v1($1::uuid, ARRAY[0, 0, 0, 0]::real[], 0.2) AS changed",
+      [CALLER],
+    );
+    expect(allowed.rows[0].changed).toBe(true);
+    const blended = await db.query<{ comm_vector: number[] }>(
+      "SELECT comm_vector FROM public.profiles WHERE id = $1",
+      [CALLER],
+    );
+    for (const value of blended.rows[0].comm_vector) expect(Number(value)).toBeCloseTo(0.8, 5);
+
+    await db.query("SELECT public.set_mutual_match_opt_in_v1($1::uuid, false)", [CALLER]);
+    const denied = await db.query<{ changed: boolean }>(
+      "SELECT public.record_mutual_match_comm_vector_v1($1::uuid, ARRAY[0.5, 0.5, 0.5, 0.5]::real[], 0.2) AS changed",
+      [CALLER],
+    );
+    expect(denied.rows[0].changed).toBe(false);
+    const cleared = await db.query<{ comm_vector: number[] | null }>(
+      "SELECT comm_vector FROM public.profiles WHERE id = $1",
+      [CALLER],
+    );
+    expect(cleared.rows[0].comm_vector).toBeNull();
+
+    const authPrivilege = await db.query<{ allowed: boolean }>(
+      "SELECT has_function_privilege('authenticated', 'public.record_mutual_match_comm_vector_v1(uuid, real[], double precision)', 'EXECUTE') AS allowed",
+    );
+    const servicePrivilege = await db.query<{ allowed: boolean }>(
+      "SELECT has_function_privilege('service_role', 'public.record_mutual_match_comm_vector_v1(uuid, real[], double precision)', 'EXECUTE') AS allowed",
+    );
+    expect(authPrivilege.rows[0].allowed).toBe(false);
+    expect(servicePrivilege.rows[0].allowed).toBe(true);
+  });
+
   it("filters mutual-match candidates and activity writes by explicit consent", async () => {
     await db.query(
       `UPDATE public.profiles
