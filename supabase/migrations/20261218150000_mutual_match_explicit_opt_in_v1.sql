@@ -60,6 +60,8 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
 AS $fn$
+DECLARE
+  v_updated boolean;
 BEGIN
   IF p_uid IS NULL OR p_enabled IS NULL THEN
     RAISE EXCEPTION 'set_mutual_match_opt_in_v1 requires a user id and explicit boolean';
@@ -75,6 +77,7 @@ BEGIN
          h3_res8 = CASE WHEN p_enabled THEN h3_res8 ELSE NULL END,
          h3_res6 = CASE WHEN p_enabled THEN h3_res6 ELSE NULL END
    WHERE id = p_uid;
+  v_updated := FOUND;
 
   IF NOT p_enabled THEN
     DELETE FROM public.mutual_handshakes
@@ -82,7 +85,7 @@ BEGIN
        AND (user_low_id = p_uid OR user_high_id = p_uid);
   END IF;
 
-  RETURN FOUND;
+  RETURN COALESCE(v_updated, false);
 END;
 $fn$;
 
