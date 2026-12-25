@@ -3,8 +3,9 @@
 # Every branch and pull request is checked. The repository's default branch
 # is discovered from the GitHub event payload; do not hard-code "main".
 #
-# CI verifies source, tests and the Netlify Function bundle but never deploys.
-# Site settings, runtime secrets and production publication remain owner-controlled.
+# CI verifies source, tests, the Cloudflare Worker bundle and local runtime.
+# It never deploys. Cloudflare account settings, secrets and production publishing
+# remain owner-controlled. Netlify is not an active deployment target.
 
 name: CI
 
@@ -61,23 +62,8 @@ jobs:
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
           VITE_LOCAL_ONLY: "false"
         run: npm run build
-      - name: Prepare Netlify-safe static publish artifact
-        if: steps.build.outcome == 'success'
-        env:
-          # Fixture Supabase browser values only; /api is same-origin.
-          # Never deploy this CI artifact.
-          VITE_API_BASE_URL: ""
-          VITE_SUPABASE_URL: https://supabase.example.invalid
-          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
-          VITE_LOCAL_ONLY: "false"
-        run: node scripts/prepare-netlify-site.mjs
-      - name: Bundle Netlify API Function
-        id: netlify_function
-        if: steps.build.outcome == 'success'
-        run: |
-          npx esbuild netlify/functions/api.mts --bundle --platform=node --target=node22 --format=esm --external:express --outfile=/tmp/mindspool-netlify-api.mjs
-          node --check /tmp/mindspool-netlify-api.mjs
       - name: Bundle and validate Cloudflare Worker (dry-run only)
+        id: cloudflare_dry_run
         if: steps.build.outcome == 'success'
         env:
           VITE_API_BASE_URL: ""
@@ -88,7 +74,7 @@ jobs:
           node scripts/prepare-cloudflare-assets.mjs
           npx --yes wrangler@4.175.0 deploy --dry-run
       - name: Local Cloudflare Worker runtime smoke test (no deployment)
-        if: steps.build.outcome == 'success'
+        if: steps.cloudflare_dry_run.outcome == 'success'
         shell: bash
         env:
           NODE_ENV: production
@@ -197,19 +183,14 @@ jobs:
             fi
           done
           echo "Cloudflare Worker local runtime smoke test passed. No deployment occurred."
-      - name: Upload Netlify publish artifact
-        if: steps.netlify_function.outcome == 'success'
+      - name: Upload Cloudflare build artifact
+        if: steps.cloudflare_dry_run.outcome == 'success'
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
-          name: netlify-site
-          path: dist-netlify/
-          retention-days: 7
-      - name: Upload build artifact
-        if: steps.netlify_function.outcome == 'success'
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
-        with:
-          name: dist
-          path: dist/
+          name: cloudflare-worker-build
+          path: |
+            dist/
+            wrangler.jsonc
           retention-days: 7
 
 
