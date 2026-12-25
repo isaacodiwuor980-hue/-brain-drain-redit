@@ -7,13 +7,9 @@
  * (α = 0.2): a new sample moves the stored vector 20 % toward itself, so
  * the profile tracks genuine style drift without swinging on one message.
  *
- * Gating: this helper checks only the two in-memory gates (source approval
- * + environment flag). The database flag (mutual_match_v1) is deliberately
- * NOT read here — it would add a round trip to every post/comment write,
- * and it is already enforced on the read paths (the daily-matches routes)
- * where the signals are consumed. When the read gates open without the
- * write gates, matches simply run on neutral vectors until this helper
- * starts recording.
+ * Gating: this helper checks source, environment and database release flags,
+ * then requires the user's explicit mutual_match_opt_in consent. It runs
+ * only when matching is released, so ordinary writes pay no extra query cost.
  *
  * Failure policy: stylometry is derived data. A failed update must never
  * fail the user's write, so every path is swallowed and logged.
@@ -51,11 +47,18 @@ export async function recordStylometry(userId: string, text: string): Promise<vo
     const incoming = computeCommunicationVector(text);
     if (!incoming) return;
 
+    const releaseFlag = await supabase.getOne<{ enabled: boolean }>("server_feature_flags", {
+      select: "enabled",
+      filters: { name: "eq.mutual_match_v1", enabled: "eq.true" },
+    });
+    if (releaseFlag?.enabled !== true) return;
     const row = await supabase.getOne<{ comm_vector: unknown; mutual_match_opt_in: boolean }>("profiles", {
       select: "comm_vector,mutual_match_opt_in",
       filters: { id: "eq." + userId },
     });
-    if (!row) return; // profile row missing — activity/profile endpoints surface it.
+    // is_discoverable is public search visibility, not consent to derived
+    // communication analysis. Collect only after the explicit match opt-in.
+    if (!row || row.mutual_match_opt_in !== true) return;
 
     const previous = normalizeCommVector(row.comm_vector);
     await supabase.update(
