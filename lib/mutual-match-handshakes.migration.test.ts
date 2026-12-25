@@ -313,13 +313,13 @@ describe("mutual-match handshakes migration", () => {
   });
 
   it("refuses a handshake when either account withdraws mutual-match consent", async () => {
-    await db.exec("UPDATE public.profiles SET mutual_match_opt_in = false WHERE id = $1", [NEIGHBOR]);
+    await db.query("UPDATE public.profiles SET mutual_match_opt_in = false WHERE id = $1", [NEIGHBOR]);
     expect(await handshake(CALLER, NEIGHBOR)).toBe("not_available");
-    await db.exec("UPDATE public.profiles SET mutual_match_opt_in = true WHERE id = $1", [NEIGHBOR]);
+    await db.query("UPDATE public.profiles SET mutual_match_opt_in = true WHERE id = $1", [NEIGHBOR]);
   });
 
   it("atomically clears derived signals and pending handshakes on opt-out, while preserving confirmed history", async () => {
-    await db.exec(
+    await db.query(
       `UPDATE public.profiles
           SET comm_vector = array_fill(0.5::real, ARRAY[16]),
               hourly_activity = array_fill(2, ARRAY[24]),
@@ -328,7 +328,7 @@ describe("mutual-match handshakes migration", () => {
         WHERE id = $1`,
       [CALLER],
     );
-    await db.exec(
+    await db.query(
       `INSERT INTO public.mutual_handshakes
         (user_low_id, user_high_id, initiated_by, status)
        VALUES ($1, $2, $1, 'pending')`,
