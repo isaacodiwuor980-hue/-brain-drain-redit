@@ -8,6 +8,7 @@ const mock = vi.hoisted(() => ({
   getOne: vi.fn(),
   insert: vi.fn(),
   update: vi.fn(),
+  rpc: vi.fn(),
   isConfigured: vi.fn(() => true),
 }));
 vi.mock("../lib/supabase", () => ({
@@ -73,12 +74,10 @@ beforeEach(() => {
   mock.isConfigured.mockReturnValue(true);
   mock.insert.mockResolvedValue(undefined);
   mock.update.mockResolvedValue(undefined);
+  mock.rpc.mockResolvedValue(true);
   mock.getOne.mockImplementation(async (table: string) => table === "server_feature_flags" ? { enabled: mock.mutualMatch } : profileRow);
 });
 const auth = { authorization: "Bearer supabase-token" };
-
-const isStylometryWrite = (changes: unknown): boolean =>
-  typeof changes === "object" && changes !== null && "comm_vector" in changes;
 
 describe("GET /api/me in Supabase Auth-only mode", () => {
   it("returns the verified Supabase UUID directly without an identity-map lookup", async () => {
@@ -148,8 +147,7 @@ describe("Supabase-backed profile endpoints", () => {
     });
     expect(response.status).toBe(200);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(mock.update.mock.calls.some(([, , changes]: unknown[]) =>
-      isStylometryWrite(changes))).toBe(false);
+    expect(mock.rpc.mock.calls.some(([name]: unknown[]) => name === "record_mutual_match_comm_vector_v1")).toBe(false);
 
     // Released: bio change blends the EMA (getOne returns the pre-update row).
     mock.mutualMatch = true;
@@ -161,17 +159,15 @@ describe("Supabase-backed profile endpoints", () => {
     });
     expect(response.status).toBe(200);
     await vi.waitFor(() => {
-      expect(mock.update.mock.calls.some(([, , changes]: unknown[]) =>
-        isStylometryWrite(changes))).toBe(true);
+      expect(mock.rpc.mock.calls.some(([name]: unknown[]) => name === "record_mutual_match_comm_vector_v1")).toBe(true);
     });
-    const stylometryWrite = mock.update.mock.calls.find(([, , changes]: unknown[]) =>
-      isStylometryWrite(changes))!;
-    const vector = (stylometryWrite[2] as { comm_vector: number[] }).comm_vector;
-    expect(vector).toHaveLength(4);
-    expect(vector.every((value) => value >= 0 && value <= 1)).toBe(true);
+    const stylometryWrite = mock.rpc.mock.calls.find(([name]: unknown[]) => name === "record_mutual_match_comm_vector_v1")!;
+    expect(stylometryWrite[1]).toMatchObject({ p_uid: uid, p_alpha: 0.2 });
+    expect(stylometryWrite[1].p_sample).toHaveLength(4);
 
     // Released but unchanged bio: no redundant blend.
     mock.update.mockClear();
+    mock.rpc.mockClear();
     mock.getOne.mockImplementation(async (table: string) => table === "server_feature_flags" ? { enabled: true } : { ...profileRow, bio: newBio });
     response = await fetch(`${base}/api/me/profile`, {
       method: "PATCH",
@@ -180,8 +176,7 @@ describe("Supabase-backed profile endpoints", () => {
     });
     expect(response.status).toBe(200);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(mock.update.mock.calls.some(([, , changes]: unknown[]) =>
-      isStylometryWrite(changes))).toBe(false);
+    expect(mock.rpc.mock.calls.some(([name]: unknown[]) => name === "record_mutual_match_comm_vector_v1")).toBe(false);
   });
 
   it("rejects malformed or privileged fields before writing", async () => {
