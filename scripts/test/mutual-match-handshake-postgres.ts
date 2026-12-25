@@ -132,7 +132,7 @@ async function setup(): Promise<void> {
     [[CALLER, NEIGHBOR, BLOCKER, STRANGER, RACER_A, RACER_B]],
   );
   await pool.query(
-    "INSERT INTO public.profiles(id, username) SELECT id, 'handshake-' || substr(id::text, 1, 8) FROM auth.users",
+    "INSERT INTO public.profiles(id, username) SELECT id, 'handshake-' || replace(id::text, '-', '') FROM auth.users",
   );
   for (const migration of MIGRATIONS) {
     await pool.query(await readFile(migration, "utf8"));
