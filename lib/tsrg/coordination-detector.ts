@@ -142,3 +142,47 @@ export function detectCoordination(input: CoordinationInput): Map<string, Coordi
   }
   return flags;
 }
+
+export interface DownvoteBurst { postId: string; burstVotes: number; newAccountShare: number; lastVoteAt: number }
+
+/**
+ * Downvote pile-ons by new accounts, for a moderator to look at. This never
+ * changes a ranking: damping the target would do the attackers' work for them.
+ */
+export function detectDownvoteBursts(input: {
+  downvotes: readonly CoordinationVote[];
+  accountCreatedAt: ReadonlyMap<string, number>;
+  now: number;
+}): DownvoteBurst[] {
+  const L = COORDINATION_LIMITS;
+  const byPost = new Map<string, Map<string, number>>();
+  for (const { postId, voterId, at } of input.downvotes) {
+    if (!postId || !voterId || !Number.isFinite(at) || at > input.now) continue;
+    const voters = byPost.get(postId) ?? new Map<string, number>();
+    voters.set(voterId, Math.min(at, voters.get(voterId) ?? at));
+    byPost.set(postId, voters);
+  }
+  const bursts: DownvoteBurst[] = [];
+  for (const [postId, voters] of byPost) {
+    const ordered = [...voters].sort((a, b) => a[1] - b[1]);
+    let worst: DownvoteBurst | undefined;
+    let start = 0;
+    let fresh = 0;
+    const isNew = ([voterId, at]: [string, number]) => {
+      const created = input.accountCreatedAt.get(voterId);
+      return created !== undefined && at - created < L.brigadeNewAccountDays * DAY;
+    };
+    for (let end = 0; end < ordered.length; end++) {
+      if (isNew(ordered[end])) fresh++;
+      while (ordered[end][1] - ordered[start][1] > HOUR) if (isNew(ordered[start++])) fresh--;
+      const size = end - start + 1;
+      const lastVoteAt = ordered[end][1];
+      if (
+        input.now - lastVoteAt < L.brigadeHoldMs && size >= L.brigadeMinVotes &&
+        fresh / size >= L.brigadeNewAccountShare && size > (worst?.burstVotes ?? 0)
+      ) worst = { postId, burstVotes: size, newAccountShare: fresh / size, lastVoteAt };
+    }
+    if (worst) bursts.push(worst);
+  }
+  return bursts.sort((a, b) => b.burstVotes - a.burstVotes || a.postId.localeCompare(b.postId));
+}

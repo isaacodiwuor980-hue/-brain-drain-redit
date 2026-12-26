@@ -1,6 +1,6 @@
 /** Admin-run brigade / ring scan that writes post_flag_state for the ranker. */
 import { Router, type IRouter } from "express";
-import { detectCoordination } from "../../../lib/tsrg/coordination-detector";
+import { detectCoordination, detectDownvoteBursts } from "../../../lib/tsrg/coordination-detector";
 import { supabase, SupabaseError } from "../lib/supabase";
 import { getAllRows } from "../lib/supabase-pages";
 import { isAdminAuth } from "../lib/admin";
@@ -14,12 +14,12 @@ const chunks = <T>(items: T[], size = 100): T[][] =>
   Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
 const inList = (ids: string[]) => `in.(${ids.map((id) => `"${id.replace(/["\\]/g, "")}"`).join(",")})`;
 
-export async function runCoordinationScan(now = Date.now()): Promise<{ assessedVotes: number; flaggedPosts: number }> {
-  const reactions = await getAllRows<{ target_id: string; user_id: string; created_at: string }>("reactions", {
+const recentVotes = (reactionType: "upvote" | "downvote", now: number) =>
+  getAllRows<{ target_id: string; user_id: string; created_at: string }>("reactions", {
     select: "target_id,user_id,created_at",
     filters: {
       target_type: "eq.post",
-      reaction_type: "eq.upvote",
+      reaction_type: `eq.${reactionType}`,
       // Only votes the ranker counts: see coordination-detector.ts.
       reaction_tier_source: "eq.explicit_choice",
       tier: "in.(lunch,house,life)",
@@ -27,8 +27,14 @@ export async function runCoordinationScan(now = Date.now()): Promise<{ assessedV
     },
     order: [{ column: "created_at" }, { column: "id" }],
   });
+const toVote = (r: { target_id: string; user_id: string; created_at: string }) =>
+  ({ postId: r.target_id, voterId: r.user_id, at: Date.parse(r.created_at) });
+
+export async function runCoordinationScan(now = Date.now()) {
+  const reactions = await recentVotes("upvote", now);
+  const downvotes = await recentVotes("downvote", now);
   const accountCreatedAt = new Map<string, number>();
-  for (const ids of chunks([...new Set(reactions.map((r) => r.user_id))])) {
+  for (const ids of chunks([...new Set([...reactions, ...downvotes].map((r) => r.user_id))])) {
     const rows = await supabase.get<{ id: string; created_at: string }>("profiles", {
       select: "id,created_at", filters: { id: inList(ids) }, limit: ids.length,
     });
@@ -42,7 +48,7 @@ export async function runCoordinationScan(now = Date.now()): Promise<{ assessedV
     for (const row of rows) authorByPost.set(row.id, row.user_id);
   }
   const flags = detectCoordination({
-    upvotes: reactions.map((r) => ({ postId: r.target_id, voterId: r.user_id, at: Date.parse(r.created_at) })),
+    upvotes: reactions.map(toVote),
     accountCreatedAt,
     authorByPost,
     now,
@@ -55,7 +61,12 @@ export async function runCoordinationScan(now = Date.now()): Promise<{ assessedV
       updated_at: new Date(now).toISOString(),
     });
   }
-  return { assessedVotes: reactions.length, flaggedPosts: flags.size };
+  return {
+    assessedVotes: reactions.length + downvotes.length,
+    flaggedPosts: flags.size,
+    // For a moderator to check; nothing is written and no ranking changes.
+    downvoteReview: detectDownvoteBursts({ downvotes: downvotes.map(toVote), accountCreatedAt, now }),
+  };
 }
 
 router.post("/moderation/coordination/scan", (_req, res, next) => {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { detectCoordination, type CoordinationVote } from "./coordination-detector";
+import { detectCoordination, detectDownvoteBursts, type CoordinationVote } from "./coordination-detector";
 import { rankLiveTsrgWindow, type LiveTsrgVote } from "./live-v1";
 
 const NOW = Date.parse("2026-12-20T12:00:00Z");
@@ -86,5 +86,22 @@ describe("ring detection", () => {
 
   test("does not flag a friend group whose votes span many authors", () => {
     expect(run((i) => `author${i}`).size).toBe(0);
+  });
+});
+
+describe("downvote pile-on review", () => {
+  const fake = names("fake", 20);
+  const burst = (at = NOW - HOUR) => votes("victim", fake, (i) => at + i * 60_000);
+
+  test("lists a burst of new-account downvotes", () => {
+    expect(detectDownvoteBursts({ downvotes: burst(), accountCreatedAt: new Map(accounts(fake, 1)), now: NOW }))
+      .toMatchObject([{ postId: "victim", burstVotes: 20, newAccountShare: 1 }]);
+  });
+
+  test("ignores established accounts, old bursts and small groups", () => {
+    const young = new Map(accounts(fake, 1));
+    expect(detectDownvoteBursts({ downvotes: burst(), accountCreatedAt: new Map(accounts(fake, 200)), now: NOW })).toEqual([]);
+    expect(detectDownvoteBursts({ downvotes: burst(NOW - 3 * DAY), accountCreatedAt: new Map(accounts(fake, 4)), now: NOW })).toEqual([]);
+    expect(detectDownvoteBursts({ downvotes: burst().slice(0, 9), accountCreatedAt: young, now: NOW })).toEqual([]);
   });
 });
