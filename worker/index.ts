@@ -1,6 +1,8 @@
 import { createServer } from "node:http";
 import { handleAsNodeRequest } from "cloudflare:node";
+import { buildCspReportOnly, createCspNonce, injectStyleNonces } from "../lib/csp";
 import { renderDataQualityPage } from "../lib/data-quality-page";
+import { safeRequestOrigin } from "../lib/request-origin";
 import { createWorkerRateLimitStore } from "./rate-limit-store";
 import { createTrustedApiRequest } from "./request-security";
 
@@ -19,10 +21,13 @@ interface WorkerEnv {
   ASSETS: AssetsBinding;
   RATE_LIMITER: DurableObjectNamespaceBinding;
   RATE_LIMIT_HASH_SECRET: string;
+  CANONICAL_ORIGIN?: string;
   [key: string]: unknown;
 }
 
-const WORKER_ENV_KEYS = [
+export const WORKER_ENV_KEYS = [
+  "NODE_ENV",
+  "CANONICAL_ORIGIN",
   "SUPABASE_URL",
   "SUPABASE_PUBLISHABLE_KEY",
   "SUPABASE_ANON_KEY",
@@ -39,11 +44,17 @@ const WORKER_ENV_KEYS = [
   "ANALYTICS_DISABLE_FILE_STORAGE",
   "STORY_CLEANUP_SECRET",
   "TSRG_CURSOR_SECRET",
+  "CIRCLE_INVITATION_TOKEN_SECRET",
   "ADMIN_EMAILS",
+  "SENTRY_DSN",
+  "SENTRY_RELEASE",
   "MAINTENANCE_MODE",
   "SUPABASE_POST_MODERATION_ENABLED",
   "SUPABASE_TSRG_SNAPSHOT_CANDIDATES_ENABLED",
   "SUPABASE_SHARED_POSTS_ENABLED",
+  "SUPABASE_SAVED_POSTS_ENABLED",
+  "SUPABASE_USER_BLOCKS_ENABLED",
+  "SUPABASE_ACCOUNT_LIFECYCLE_ENABLED",
   "SUPABASE_SHARED_COMMENTS_ENABLED",
   "SUPABASE_WEIGHTED_AGREEMENT_ENABLED",
   "SUPABASE_TSRG_LIVE_ENABLED",
@@ -52,9 +63,20 @@ const WORKER_ENV_KEYS = [
   "SUPABASE_SHARED_MESSAGING_ENABLED",
   "SUPABASE_SHARED_HABITS_ENABLED",
   "SUPABASE_SHARED_COMMUNITIES_ENABLED",
+  "SUPABASE_SHARED_CIRCLE_INVITATIONS_ENABLED",
+  "SUPABASE_SHARED_CIRCLE_EVENTS_ENABLED",
+  "SUPABASE_SHARED_CIRCLE_MODERATION_QUEUE_ENABLED",
+  "SUPABASE_SHARED_CIRCLE_CONTENT_ENABLED",
+  "SUPABASE_SHARED_CIRCLE_PLATFORM_ENABLED",
+  "SUPABASE_CIRCLE_NOTIFICATIONS_ENABLED",
+  "SUPABASE_LIVE_ROOMS_ENABLED",
+  "SUPABASE_PHONE_VERIFICATION_ENABLED",
+  "SUPABASE_XP_LEDGER_ENABLED",
+  "SUPABASE_PROFILE_FIELD_VISIBILITY_ENABLED",
   "SUPABASE_MENTORSHIP_ENABLED",
   "SUPABASE_BRAIN_COLLABORATION_ENABLED",
   "SUPABASE_BRAIN_SNAPSHOT_CAS_ENABLED",
+  "SUPABASE_MUTUAL_MATCH_ENABLED",
 ] as const;
 
 const API_SERVER_PORT = 8787;
@@ -182,13 +204,28 @@ function buildHtmlCsp(env: WorkerEnv): string {
   ].join("; ");
 }
 
-function withSecurityHeaders(response: Response, env: WorkerEnv): Response {
+function withSecurityHeaders(
+  response: Response,
+  env: WorkerEnv,
+  cspNonce?: string,
+): Response {
   const headers = new Headers(response.headers);
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("Referrer-Policy", "no-referrer");
   headers.set("X-Frame-Options", "SAMEORIGIN");
   headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   headers.set("Content-Security-Policy", buildHtmlCsp(env));
+  headers.set("Reporting-Endpoints", 'csp-endpoint="/api/csp-report"');
+  if (cspNonce) {
+    headers.set(
+      "Content-Security-Policy-Report-Only",
+      buildCspReportOnly({
+        nonce: cspNonce,
+        supabaseAuthOrigin: getSupabaseOrigin(env),
+        frameAncestors: getFrameAncestors(env.CSP_FRAME_ANCESTORS),
+      }),
+    );
+  }
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
@@ -238,14 +275,16 @@ function llmsResponse(origin: string, env: WorkerEnv): Response {
 }
 
 function dataQualityResponse(origin: string, env: WorkerEnv): Response {
+  const cspNonce = createCspNonce();
   return withSecurityHeaders(
-    new Response(renderDataQualityPage({ origin }), {
+    new Response(injectStyleNonces(renderDataQualityPage({ origin }), cspNonce), {
       headers: {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-cache, no-store, must-revalidate",
       },
     }),
     env,
+    cspNonce,
   );
 }
 
@@ -260,6 +299,18 @@ function jsonUnavailable(): Response {
         "X-Content-Type-Options": "nosniff",
       },
     },
+  );
+}
+
+function resolveWorkerOrigin(url: URL, env: WorkerEnv): string {
+  const configured = typeof env.CANONICAL_ORIGIN === "string"
+    ? env.CANONICAL_ORIGIN.trim().replace(/\/+$/, "")
+    : "";
+  return safeRequestOrigin(
+    url.protocol.replace(":", ""),
+    url.host,
+    "",
+    configured,
   );
 }
 
@@ -304,9 +355,9 @@ export default {
     }
 
     if (request.method === "GET") {
-      if (url.pathname === "/sitemap.xml") return sitemapResponse(url.origin, env);
-      if (url.pathname === "/llms.txt") return llmsResponse(url.origin, env);
-      if (url.pathname === "/data-quality") return dataQualityResponse(url.origin, env);
+      if (url.pathname === "/sitemap.xml") return sitemapResponse(resolveWorkerOrigin(url, env), env);
+      if (url.pathname === "/llms.txt") return llmsResponse(resolveWorkerOrigin(url, env), env);
+      if (url.pathname === "/data-quality") return dataQualityResponse(resolveWorkerOrigin(url, env), env);
     }
 
     return env.ASSETS.fetch(request);

@@ -1035,21 +1035,29 @@ export function BrainDrawer({
   } = useBrainRepo(brain?.id || "", repoOwnerId);
 
   // --- Settings (restored, real wiring) ---
+  const draftSourceKey = `${brain?.id ?? ""}\0${brain?.title ?? ""}\0${brain?.description ?? ""}`;
+  const [loadedDraftKey, setLoadedDraftKey] = useState(draftSourceKey);
   const [nameDraft, setNameDraft] = useState(brain?.title ?? "");
   const [descDraft, setDescDraft] = useState(brain?.description ?? "");
   const [settingsBusy, setSettingsBusy] = useState(false);
   const [unfreezeConfirm, setUnfreezeConfirm] = useState(false);
-  const [brainLists, setBrainLists] = useState<BrainList[]>([]);
+  const brainListSourceKey = `${ownerId ?? ""}\0${brain?.id ?? ""}`;
+  const [loadedBrainListKey, setLoadedBrainListKey] = useState(brainListSourceKey);
+  const [brainLists, setBrainLists] = useState<BrainList[]>(() =>
+    ownerId ? loadBrainLists(ownerId) : [],
+  );
   const [newListName, setNewListName] = useState("");
-  useEffect(() => {
-    if (ownerId) setBrainLists(loadBrainLists(ownerId));
-  }, [ownerId, brain?.id]);
+  if (loadedBrainListKey !== brainListSourceKey) {
+    setLoadedBrainListKey(brainListSourceKey);
+    setBrainLists(ownerId ? loadBrainLists(ownerId) : []);
+  }
   const canEditBrain = isOwnedLocalBrain(brain, ownerId);
-  const activeOwnerId = ownerId;
-  useEffect(() => {
+  const activeOwnerId = ownerId ?? "";
+  if (loadedDraftKey !== draftSourceKey) {
+    setLoadedDraftKey(draftSourceKey);
     setNameDraft(brain?.title ?? "");
     setDescDraft(brain?.description ?? "");
-  }, [brain?.title, brain?.description]);
+  }
   const saveSettings = async (updates: Partial<Brain>) => {
     if (!brain || !ownerId || !isOwnedLocalBrain(brain, ownerId)) return;
     setSettingsBusy(true);
@@ -1230,6 +1238,10 @@ export function BrainDrawer({
       } catch {
         const el = document.createElement("textarea");
         el.value = url;
+        el.readOnly = true;
+        el.style.position = "fixed";
+        el.style.left = "-9999px";
+        el.style.opacity = "0";
         document.body.appendChild(el);
         el.select();
         const copied = document.execCommand("copy");
@@ -1437,6 +1449,11 @@ export function BrainDrawer({
             ) : (
               "Loading the selected local branch…"
             )}
+          </div>
+        )}
+        {brain.releaseImmutability === true && (
+          <div className="mx-6 mt-4 rounded-[10px] border border-[#B55736]/40 bg-[#F5E8E2] px-3 py-2 text-xs text-muted-foreground" data-testid="frozen-banner">
+            This Brain is frozen on this device (Release Immutability): saved content cannot change until an owner unfreezes it in Settings. Local state.
           </div>
         )}
         {brain.releaseImmutability === true && (
@@ -1890,13 +1907,13 @@ export function BrainDrawer({
           </TabsContent>
 
           <TabsContent value="wiki" className="flex-1 overflow-y-auto m-0 p-6 space-y-4">
-            <WikiPanel brain={brain} activeOwnerId={activeOwnerId} />
+            <WikiPanel key={brain.id} brain={brain} activeOwnerId={activeOwnerId} />
           </TabsContent>
           <TabsContent value="issues" className="flex-1 overflow-y-auto m-0 p-6 space-y-4">
-            <IssuesPanel brain={brain} activeOwnerId={activeOwnerId} />
+            <IssuesPanel key={brain.id} brain={brain} activeOwnerId={activeOwnerId} />
           </TabsContent>
           <TabsContent value="discussions" className="flex-1 overflow-y-auto m-0 p-6 space-y-4">
-            <DiscussionsPanel brain={brain} activeOwnerId={activeOwnerId} />
+            <DiscussionsPanel key={brain.id} brain={brain} activeOwnerId={activeOwnerId} />
           </TabsContent>
           <TabsContent value="settings" className="flex-1 overflow-y-auto m-0 p-6 space-y-8">
             <div className="space-y-6">
@@ -2199,7 +2216,7 @@ export function BrainDrawer({
           </TabsContent>
         </Tabs>
       </SheetContent>
-      <BrainChatRuntime brain={brain} isOpen={isChatOpen} onClose={() => setIsChatOpen(false)} />
+      <BrainChatRuntime brain={brain} initialNodes={visibleNodes} isOpen={isChatOpen} onClose={() => setIsChatOpen(false)} />
       {/* Publish flow: brain → scrape → edit → preview → publish (Skill or Habit) */}
       {extractMode && (
         <SkillExtractModal
@@ -2238,6 +2255,17 @@ export function BrainDrawer({
  * Connections tab — explicit brain-to-brain links, source references and
  * tag-based suggestions. Every local read and write is account-scoped.
  */
+function safeSourceHttpUrl(raw: string): string | null {
+  try {
+    const parsed = new URL(raw.trim());
+    return (parsed.protocol === "https:" || parsed.protocol === "http:") && !parsed.username && !parsed.password
+      ? parsed.href
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 function ConnectionsTab({ brain, onUpdated }: { brain: Brain; onUpdated?: () => void }) {
   const { toast } = useToast();
   const { user } = useAuth();
@@ -2315,7 +2343,6 @@ function ConnectionsTab({ brain, onUpdated }: { brain: Brain; onUpdated?: () => 
     }
     return current;
   };
-
   const updateBrain = async (update: (current: Brain) => Brain): Promise<Brain> => {
     if (!ownerId || activeOwnerRef.current !== ownerId || !isOwnedLocalBrain(brain, ownerId)) {
       throw new Error("Only the active account owner can edit local Brain connections.");
@@ -2392,9 +2419,14 @@ function ConnectionsTab({ brain, onUpdated }: { brain: Brain; onUpdated?: () => 
 
   const handleAddSource = async () => {
     if (!sourceUrl.trim()) return;
+    const safeHref = safeSourceHttpUrl(sourceUrl);
+    if (!safeHref) {
+      toast({ title: "Invalid source URL", description: "Enter a valid http:// or https:// URL.", variant: "destructive" });
+      return;
+    }
     try {
       await getOwnedSourceBrain();
-      const ref = { type: "url" as const, id: sourceUrl.trim(), label: sourceLabel.trim() || undefined };
+      const ref = { type: "url" as const, id: safeHref, label: sourceLabel.trim() || undefined };
       await updateBrain((latest) => ({
         ...latest,
         source_refs: [...(latest.source_refs ?? []), ref],
@@ -2490,27 +2522,24 @@ function ConnectionsTab({ brain, onUpdated }: { brain: Brain; onUpdated?: () => 
 
         {brain.source_refs && brain.source_refs.length > 0 && (
           <div className="space-y-2">
-            {brain.source_refs.map((ref, idx) => (
-              <div
-                key={idx}
-                className="flex items-center justify-between p-2 border border-border/50 rounded-lg bg-card"
-              >
-                <div className="min-w-0">
-                  <p className="text-sm font-medium truncate">{ref.label || ref.id}</p>
-                  <a
-                    href={ref.id}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-[10px] text-primary hover:underline truncate block"
-                  >
-                    {ref.id}
-                  </a>
+            {brain.source_refs.map((ref, idx) => {
+              const safeHref = safeSourceHttpUrl(ref.id);
+              return (
+                <div key={idx} className="flex items-center justify-between p-2 border border-border/50 rounded-lg bg-card">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium truncate">{ref.label || ref.id}</p>
+                    {safeHref ? (
+                      <a href={safeHref} target="_blank" rel="noopener noreferrer" className="text-[10px] text-primary hover:underline truncate block">{ref.id}</a>
+                    ) : (
+                      <span className="text-[10px] text-muted-foreground truncate block">{ref.id}</span>
+                    )}
+                  </div>
+                  <Button variant="ghost" size="sm" className="text-xs text-muted-foreground hover:text-destructive shrink-0" onClick={() => void handleRemoveSource(idx)} disabled={!canEditConnections}>
+                    Remove
+                  </Button>
                 </div>
-                <Button variant="ghost" size="sm" className="text-xs text-muted-foreground hover:text-destructive shrink-0" onClick={() => void handleRemoveSource(idx)} disabled={!canEditConnections}>
-                  Remove
-                </Button>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
 

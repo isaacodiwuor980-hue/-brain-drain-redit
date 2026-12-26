@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
 import { execSync } from "node:child_process";
-import { resolveBuildVersion, stampBuildVersion } from "./lib/build-version";
+import { resolveBuildVersion, stampBuildVersion } from "./lib/build-version.ts";
 
 // L-2: stamp the `build-version` meta at build time instead of maintaining a
 // hand-edited literal that goes stale. Commit identity: RENDER_GIT_COMMIT →

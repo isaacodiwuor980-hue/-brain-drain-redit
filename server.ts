@@ -161,7 +161,7 @@ ${urls.map((u) => `  <url>\n    <loc>${origin}${u.loc}</loc>\n    <lastmod>${u.l
 
   app.get("/data-quality", (_req, res) => {
     const origin = safeRequestOrigin(_req.protocol, _req.get("host"), "", CANONICAL_ORIGIN);
-    res.type("html").send(renderDataQualityPage({ origin }));
+    res.type("html").send(injectStyleNonces(renderDataQualityPage({ origin }), String(res.locals.cspNonce ?? "")));
   });
 
   // Vite middleware for development / static serving for production.

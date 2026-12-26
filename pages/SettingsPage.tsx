@@ -15,7 +15,9 @@ import {
   Palette,
   LogOut,
   RefreshCw,
+  Terminal,
 } from "lucide-react";
+import { env } from "@/lib/env";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Card, CardContent } from "@/components/ui/card";
@@ -30,6 +32,7 @@ import { idb } from "@/lib/db";
 import { AdminGateDialog } from "@/components/ui/admin-gate-dialog";
 import { refreshLocalData } from "@/lib/data-maintenance";
 import { collectLocalExport } from "@/lib/local-data-export";
+import { formatLocalDate } from "@/lib/local-date";
 import {
   clearLocalAnalytics,
   getLocalAnalyticsControl,
@@ -48,6 +51,7 @@ interface SavedSettings {
   bio: string;
   notifications: boolean;
   isDiscoverable: boolean;
+  mutualMatchOptIn: boolean;
 }
 
 const DEFAULT_SETTINGS: SavedSettings = {
@@ -55,6 +59,7 @@ const DEFAULT_SETTINGS: SavedSettings = {
   bio: "",
   notifications: true,
   isDiscoverable: true,
+  mutualMatchOptIn: false,
 };
 
 export function SettingsPage() {
@@ -72,8 +77,15 @@ export function SettingsPage() {
   const [bio, setBio] = useState(savedSettings.bio);
   const [notifications, setNotifications] = useState(savedSettings.notifications);
   const [isDiscoverable, setIsDiscoverable] = useState(DEFAULT_SETTINGS.isDiscoverable);
+  const [mutualMatchOptIn, setMutualMatchOptIn] = useState(DEFAULT_SETTINGS.mutualMatchOptIn);
   const canManageDiscoverability = Boolean(
     user && !isGuestUser(user) && typeof profile?.isDiscoverable === "boolean",
+  );
+  const canManageMutualMatchConsent = Boolean(
+    user &&
+      !isGuestUser(user) &&
+      typeof profile?.mutualMatchOptIn === "boolean" &&
+      (env.features.mutualMatch || profile.mutualMatchOptIn),
   );
   const [localActivity, setLocalActivity] = useState<boolean | null>(null);
   const [activityBusy, setActivityBusy] = useState(false);
@@ -149,6 +161,7 @@ export function SettingsPage() {
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
     privacy: false,
     advanced: false,
+    developer: false,
   });
   const toggleSection = (id: string) =>
     setExpandedSections((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -166,6 +179,7 @@ export function SettingsPage() {
         next.displayName = profile.displayName || user?.displayName || "";
         next.bio = profile.bio || "";
         next.isDiscoverable = profile.isDiscoverable ?? true;
+        next.mutualMatchOptIn = profile.mutualMatchOptIn ?? false;
       }
       try {
         const privacy = await idb.getStrict<Partial<SavedSettings>>("settings", privacySettingsId);
@@ -182,6 +196,7 @@ export function SettingsPage() {
       setBio(next.bio);
       setNotifications(next.notifications);
       setIsDiscoverable(next.isDiscoverable);
+      setMutualMatchOptIn(next.mutualMatchOptIn);
     };
     void hydrate();
     return () => {
@@ -227,7 +242,8 @@ export function SettingsPage() {
     displayName !== savedSettings.displayName ||
     bio !== savedSettings.bio ||
     notifications !== savedSettings.notifications ||
-    isDiscoverable !== savedSettings.isDiscoverable;
+    isDiscoverable !== savedSettings.isDiscoverable ||
+    mutualMatchOptIn !== savedSettings.mutualMatchOptIn;
 
   useEffect(() => {
     window.__isAppDirty = isDirty;
@@ -241,6 +257,7 @@ export function SettingsPage() {
     setBio(savedSettings.bio);
     setNotifications(savedSettings.notifications);
     setIsDiscoverable(savedSettings.isDiscoverable);
+    setMutualMatchOptIn(savedSettings.mutualMatchOptIn);
     toast({
       title: "Changes Discarded",
       description: "Settings reverted to their previously saved state.",
@@ -254,6 +271,7 @@ export function SettingsPage() {
       bio,
       notifications,
       isDiscoverable,
+      mutualMatchOptIn,
     };
     try {
       // Signed-in profile fields go through AuthContext to the Supabase API;
@@ -262,6 +280,7 @@ export function SettingsPage() {
         displayName: displayName.trim() || "Builder",
         bio,
         ...(canManageDiscoverability ? { isDiscoverable } : {}),
+        ...(canManageMutualMatchConsent ? { mutualMatchOptIn } : {}),
       });
       // Preserve legacy fields, including an earlier saved-off activity
       // preference, until the separate activity control is explicitly set.
@@ -328,9 +347,20 @@ export function SettingsPage() {
 
   const scrollToSection = (id: string) => {
     setActiveSection(id);
-    const element = document.getElementById(id);
-    if (element) {
-      element.scrollIntoView({ behavior: "smooth", block: "start" });
+    const needsExpand = (id === "privacy" || id === "advanced" || id === "developer") && !expandedSections[id];
+    if (needsExpand) {
+      setExpandedSections((prev) => ({ ...prev, [id]: true }));
+    }
+    const doScroll = () => {
+      const element = document.getElementById(id);
+      if (element) {
+        element.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    };
+    if (needsExpand) {
+      requestAnimationFrame(doScroll);
+    } else {
+      doScroll();
     }
   };
 
@@ -346,7 +376,7 @@ export function SettingsPage() {
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = `mindspool-local-export-${new Date().toISOString().slice(0, 10)}.json`;
+      anchor.download = `mindspool-local-export-${formatLocalDate()}.json`;
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
@@ -674,6 +704,31 @@ export function SettingsPage() {
                     />
                   </div>
 
+                  <div className="p-6 flex items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <h3 className="font-medium">Allow mutual matching</h3>
+                      <p className="text-sm text-muted-foreground">
+                        When enabled, MindSpool may use your offers, needs, communication style from your profile/posts/comments, and activity rhythm to suggest complementary people. It does not analyse private messages. Location is a separate opt-in. Turning this off stops new signal collection and clears stored communication, activity and location signals. This is separate from appearing in public people search above.
+                      </p>
+                      {!canManageMutualMatchConsent && (
+                        <p className="text-xs text-muted-foreground">
+                          Sign in to a permanent account and load your server profile to change this setting.
+                        </p>
+                      )}
+                      {!env.features.mutualMatch && (
+                        <p className="text-xs text-muted-foreground">
+                          Mutual matching is not currently released. No new matching signals are collected; if you previously opted in, you can still turn this off to clear stored signals.
+                        </p>
+                      )}
+                    </div>
+                    <Switch
+                      aria-label="Allow mutual matching"
+                      checked={mutualMatchOptIn}
+                      disabled={!canManageMutualMatchConsent || isSaving}
+                      onCheckedChange={setMutualMatchOptIn}
+                    />
+                  </div>
+
                   <div className="p-6 space-y-4">
                     <div className="flex items-center justify-between gap-4">
                       <div className="space-y-1">
@@ -788,6 +843,86 @@ export function SettingsPage() {
                 </p>
                 <DiagnosticsCard ownerId={user?.uid ?? user?.id ?? null} />
               </div>
+            )}
+          </section>
+
+          <Separator />
+
+          {/* Developer & Diagnostics — strictly read-only runtime state */}
+          <section id="developer">
+            <button
+              type="button"
+              onClick={() => toggleSection("developer")}
+              className="flex items-center justify-between w-full mb-2 text-left"
+              aria-expanded={expandedSections.developer}
+            >
+              <h2 className="text-xl font-semibold flex items-center gap-2">
+                <Terminal className="w-5 h-5 text-primary" /> Developer &amp; Diagnostics
+              </h2>
+              <ChevronDown
+                className={`w-5 h-5 text-muted-foreground transition-transform ${expandedSections.developer ? "rotate-180" : ""}`}
+              />
+            </button>
+            {expandedSections.developer ? (
+              <Card>
+                <CardContent className="p-6 space-y-4">
+                  <p className="text-xs text-muted-foreground">
+                    Read-only build and release-gate diagnostics. Client feature gates cannot
+                    override server-side release authorization.
+                  </p>
+                  <dl className="divide-y rounded-xl border text-xs">
+                    <div className="flex items-center justify-between gap-4 px-3 py-2">
+                      <dt className="text-muted-foreground">Build version</dt>
+                      <dd className="font-mono font-medium">
+                        {typeof document !== "undefined"
+                          ? (document.querySelector('meta[name="build-version"]')?.getAttribute("content") || "dev")
+                          : "dev"}
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-4 px-3 py-2">
+                      <dt className="text-muted-foreground">API transport</dt>
+                      <dd className="font-medium">
+                        {env.apiEnabled ? "Cloud-capable client" : "Local-only offline build"}
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-4 px-3 py-2">
+                      <dt className="text-muted-foreground">Supabase client config</dt>
+                      <dd className="font-medium">
+                        {env.supabase.url && env.supabase.publishableKey ? "Configured" : "Not configured"}
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-4 px-3 py-2">
+                      <dt className="text-muted-foreground">Shared social / Circle gates</dt>
+                      <dd className="font-mono">
+                        {[
+                          env.features.sharedPosts,
+                          env.features.sharedComments,
+                          env.features.sharedCommunities,
+                          env.features.sharedCircleInvitations,
+                          env.features.sharedCircleEvents,
+                          env.features.sharedCircleModerationQueue,
+                          env.features.sharedCircleContent,
+                          env.features.sharedCirclePlatform,
+                          env.features.tsrgLive,
+                        ].some(Boolean)
+                          ? "Partially enabled"
+                          : "All frozen (false)"}
+                      </dd>
+                    </div>
+                  </dl>
+                  <a
+                    href="/data-quality"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                  >
+                    Open public data-quality report <ChevronRight className="w-3.5 h-3.5" />
+                  </a>
+                </CardContent>
+              </Card>
+            ) : (
+              <p className="text-sm text-muted-foreground italic px-1 py-2 leading-relaxed">
+                Inspect read-only build identity, transport mode, and release-gate status.{" "}
+                <span className="not-italic font-medium text-foreground/70">Tap to expand.</span>
+              </p>
             )}
           </section>
         </div>

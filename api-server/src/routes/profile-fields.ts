@@ -8,13 +8,24 @@
  * Inert by default: everything sits behind `profile_field_visibility_v1`, so
  * nothing reads or writes the proposed storage until it exists.
  */
-import { Router, type IRouter, type Response } from "express";
+import { Router, type IRouter, type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
+import { config } from "../lib/config";
+import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { supabase, SupabaseError } from "../lib/supabase";
 import { requireAuth } from "../middleware/auth";
 import { requireServerFeature } from "../middleware/server-feature-flag";
 
 const router: IRouter = Router();
+
+function requireProfileFieldsGate(req: Request, res: Response, next: NextFunction): void {
+  res.setHeader("Cache-Control", "no-store");
+  if (!CONTENT_RELEASE_GATES.profileFieldVisibility || !config.features.profileFieldVisibilityEnabled) {
+    res.status(404).json({ error: "Profile field visibility is disabled", code: "FEATURE_DISABLED" });
+    return;
+  }
+  void requireServerFeature("profile_field_visibility_v1")(req, res, next);
+}
 
 export const PROFILE_FIELDS = [
   "location",
@@ -67,8 +78,8 @@ function unavailable(res: Response) {
 
 router.get(
   "/profiles/:ownerId/fields",
+  requireProfileFieldsGate,
   requireAuth,
-  requireServerFeature("profile_field_visibility_v1"),
   async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const viewerId = req.auth?.uid;
@@ -121,8 +132,8 @@ router.get(
 
 router.patch(
   "/profiles/me/fields/:field",
+  requireProfileFieldsGate,
   requireAuth,
-  requireServerFeature("profile_field_visibility_v1"),
   async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const ownerId = req.auth?.uid;

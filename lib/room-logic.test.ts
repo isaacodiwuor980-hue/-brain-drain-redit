@@ -18,6 +18,11 @@ describe("getRoomRole", () => {
     expect(getRoomRole({ joinStatus: "pending" })).toBeNull();
     expect(getRoomRole({})).toBeNull();
   });
+
+  it("ignores unknown role strings instead of trusting corrupt values", () => {
+    expect(getRoomRole({ role: "admin", joinStatus: "member" })).toBe("contributor");
+    expect(getRoomRole({ role: "admin" })).toBeNull();
+  });
 });
 
 describe("getRoomVisibility", () => {

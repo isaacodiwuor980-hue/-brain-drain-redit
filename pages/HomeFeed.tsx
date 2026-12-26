@@ -27,6 +27,7 @@ import { computeConfidence } from "@/lib/reasoning-view";
 import { ViewErrorBoundary } from "@/components/ui/view-error-boundary";
 
 import { DailyChallengesSection } from "@/feed/DailyChallengesSection";
+import { DailyTopMatches } from "@/feed/DailyTopMatches";
 import { LiveSessionBanner } from "@/feed/LiveSessionBanner";
 import {
   shouldShowColdStartBanner,
@@ -290,7 +291,7 @@ export function HomeFeed() {
 
   return (
     <div className="max-w-2xl mx-auto min-h-screen border-x border-border/50 bg-background/50">
-      
+      <h1 className="sr-only">Home Feed</h1>
       <div className="px-3 pt-2 md:hidden">
         <a href="#home-posts" className="inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Jump to posts ↓</a>
       </div>
@@ -321,7 +322,7 @@ export function HomeFeed() {
             } catch {
               /* private mode — the library still opens normally */
             }
-            navigate("/library");
+            setLocation("/library?workspace=device");
           }}
         />
       </div>
@@ -399,13 +400,19 @@ export function HomeFeed() {
 
       {/* Circle discovery is presented below the feed; post topic IDs remain internal classification metadata. */}
 
-      <div className="p-4 border-b border-border/40">
-        <LiveSessionBanner />
-      </div>
+      {import.meta.env.DEV && (
+        <div className="p-4 border-b border-border/40">
+          <LiveSessionBanner />
+        </div>
+      )}
 
       <div className="p-4 border-b border-border/40">
         <DailyChallengesSection />
       </div>
+
+      {/* Phase 3 mutual matching — renders nothing when gates are off or the
+          daily ranked list is empty (component owns its own section chrome). */}
+      <DailyTopMatches />
 
       <div className="p-4 border-b border-border/40">
         <div
@@ -562,10 +569,13 @@ export function HomeFeed() {
               </p>
               <div className="flex flex-col gap-2 pt-2">
                 <Button onClick={() => openCreator("post")}>
-                  <PenSquare className="w-4 h-4 mr-2" /> Share Your First Brain
+                  <PenSquare className="w-4 h-4 mr-2" /> Write Your First Post
                 </Button>
                 <Button variant="outline" onClick={() => openCreator("question")}>
                   <CircleHelp className="w-4 h-4 mr-2" /> Ask the Community
+                </Button>
+                <Button variant="ghost" onClick={() => setLocation("/library?create=brain")}>
+                  <BrainCircuit className="w-4 h-4 mr-2" /> Build a Decision Brain
                 </Button>
               </div>
               {location.includes("postId=") ? (
@@ -576,63 +586,59 @@ export function HomeFeed() {
         )}
       </div>
 
-      {posts.length > 0 && (
-        <>
-          <div className="p-6 border-t border-border/50 bg-muted/20">
-            <div className="mb-4 flex items-center justify-between gap-3">
-              <div>
-                <h3 className="font-semibold text-lg">Explore Circles</h3>
-                <p className="text-xs text-muted-foreground">Find focused spaces around shared interests and work.</p>
-              </div>
-              <Button variant="ghost" size="sm" className="shrink-0" onClick={() => setLocation("/community")}>
-                Browse all
+      <div className="p-6 border-t border-border/50 bg-muted/20">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <div>
+            <h3 className="font-semibold text-lg">Explore Circles</h3>
+            <p className="text-xs text-muted-foreground">Find focused spaces around shared interests and work.</p>
+          </div>
+          <Button variant="ghost" size="sm" className="shrink-0" onClick={() => setLocation("/community")}>
+            Browse all
+          </Button>
+        </div>
+        {communities.length > 0 ? (
+          <div className="flex flex-wrap gap-2">
+            {communities.slice(0, 5).map((circle) => (
+              <Button
+                key={circle.id}
+                variant="outline"
+                className="rounded-full gap-2"
+                onClick={() => setLocation("/community?q=" + encodeURIComponent(circle.name))}
+              >
+                <Users className="h-3.5 w-3.5" aria-hidden />
+                {circle.name}
               </Button>
-            </div>
-            {communities.length > 0 ? (
-              <div className="flex flex-wrap gap-2">
-                {communities.slice(0, 5).map((circle) => (
-                  <Button
-                    key={circle.id}
-                    variant="outline"
-                    className="rounded-full gap-2"
-                    onClick={() => setLocation("/community?q=" + encodeURIComponent(circle.name))}
-                  >
-                    <Users className="h-3.5 w-3.5" aria-hidden />
-                    {circle.name}
-                  </Button>
-                ))}
-              </div>
-            ) : (
-              <p className="text-sm text-muted-foreground">No Circles are available in this account yet. Browse Circles to explore the current catalogue.</p>
-            )}
+            ))}
           </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">No Circles are available in this account yet. Browse Circles to explore the current catalogue.</p>
+        )}
+      </div>
 
-          {/* PHASE 3 — "Neural Framework" used to be a random force-graph of
-              topics: pretty, non-deterministic, and zero information about
-              anyone's reasoning. It now shows an actual decision brain's
-              reasoning tree + confidence, teasering the core product value. */}
-          <div className="p-6 border-t border-border/50">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-lg font-semibold">Reasoning, not walls of text</h3>
-                <p className="text-xs text-muted-foreground">
-                  Every brain renders as a visual tree, a step-by-step walkthrough, or an interactive run.
-                </p>
-              </div>
-              <ConfidenceBadge confidence={featuredBrainConfidence} />
-            </div>
-            <Suspense fallback={<div className="h-64 animate-pulse bg-muted rounded-[16px]" />}>
-              <ViewErrorBoundary label="reasoning tree" compact>
-                <ReasoningTree
-                  brain={FEATURED_BRAIN.brain}
-                  nodes={FEATURED_BRAIN.nodes}
-                  onNodeClick={() => navigate("/library")}
-                />
-              </ViewErrorBoundary>
-            </Suspense>
+      {/* PHASE 3 — "Neural Framework" used to be a random force-graph of
+          topics: pretty, non-deterministic, and zero information about
+          anyone's reasoning. It now shows an actual decision brain's
+          reasoning tree + confidence, teasering the core product value. */}
+      <div className="p-6 border-t border-border/50">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-lg font-semibold">Reasoning, not walls of text</h3>
+            <p className="text-xs text-muted-foreground">
+              Every brain renders as a visual tree, a step-by-step walkthrough, or an interactive run.
+            </p>
           </div>
-        </>
-      )}
+          <ConfidenceBadge confidence={featuredBrainConfidence} />
+        </div>
+        <Suspense fallback={<div className="h-64 animate-pulse bg-muted rounded-[16px]" />}>
+          <ViewErrorBoundary label="reasoning tree" compact>
+            <ReasoningTree
+              brain={FEATURED_BRAIN.brain}
+              nodes={FEATURED_BRAIN.nodes}
+              onNodeClick={() => navigate("/library?workspace=device")}
+            />
+          </ViewErrorBoundary>
+        </Suspense>
+      </div>
 
       <FloatingCreateButton onCreatePost={() => openCreator("post")} />
 

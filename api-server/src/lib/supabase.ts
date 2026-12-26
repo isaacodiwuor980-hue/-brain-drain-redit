@@ -104,6 +104,21 @@ function buildQuery(options: QueryOptions): string {
   return params.toString();
 }
 
+function appendRequiredMatchParams(
+  params: URLSearchParams,
+  table: string,
+  match: Record<string, string>,
+  op: string,
+): void {
+  const entries = Object.entries(match);
+  if (entries.length === 0) {
+    throw new Error(`Refusing unfiltered Supabase ${op} on ${table}`);
+  }
+  for (const [key, value] of entries) {
+    params.set(key, `eq.${value}`);
+  }
+}
+
 export const supabase = {
   isConfigured: () => config.supabase.isConfigured,
 
@@ -172,9 +187,7 @@ export const supabase = {
     changes: Partial<T>,
   ): Promise<void> {
     const params = new URLSearchParams();
-    for (const [key, value] of Object.entries(match)) {
-      params.set(key, `eq.${value}`);
-    }
+    appendRequiredMatchParams(params, table, match, "UPDATE");
     const response = await fetchWithTimeout(`${baseUrl()}/${table}?${params}`, {
       method: "PATCH",
       headers: headers(),
@@ -193,7 +206,7 @@ export const supabase = {
   /** Atomically update only matching rows and return their selected IDs. */
   async updateMatchingIds<T>(table: string, match: Record<string, string>, changes: Partial<T>): Promise<string[]> {
     const params = new URLSearchParams({ select: "id" });
-    for (const [key, value] of Object.entries(match)) params.set(key, `eq.${value}`);
+    appendRequiredMatchParams(params, table, match, "UPDATE");
     const response = await fetchWithTimeout(`${baseUrl()}/${table}?${params}`, {
       method: "PATCH", headers: headers({ Prefer: "return=representation" }), body: JSON.stringify(changes),
     });
@@ -209,7 +222,7 @@ export const supabase = {
   /** Delete only matching rows and return their selected IDs. */
   async deleteMatchingIds(table: string, match: Record<string, string>): Promise<string[]> {
     const params = new URLSearchParams({ select: "id" });
-    for (const [key, value] of Object.entries(match)) params.set(key, `eq.${value}`);
+    appendRequiredMatchParams(params, table, match, "DELETE");
     const response = await fetchWithTimeout(`${baseUrl()}/${table}?${params}`, {
       method: "DELETE", headers: headers({ Prefer: "return=representation" }),
     });
@@ -224,9 +237,7 @@ export const supabase = {
 
   async delete(table: string, match: Record<string, string>): Promise<void> {
     const params = new URLSearchParams();
-    for (const [key, value] of Object.entries(match)) {
-      params.set(key, `eq.${value}`);
-    }
+    appendRequiredMatchParams(params, table, match, "DELETE");
     const response = await fetchWithTimeout(`${baseUrl()}/${table}?${params}`, {
       method: "DELETE",
       headers: headers(),
@@ -259,10 +270,10 @@ export const supabase = {
       return;
     }
     const params = new URLSearchParams();
-    for (const [key, value] of Object.entries(match)) {
-      params.set(key, `eq.${value}`);
-    }
-    const inList = notInValues.map((v) => `"${v.replace(/"/g, '\\"')}"`).join(",");
+    appendRequiredMatchParams(params, table, match, "DELETE-NOT-IN");
+    const inList = notInValues
+      .map((v) => `"${v.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`)
+      .join(",");
     params.set(notInColumn, `not.in.(${inList})`);
     const response = await fetchWithTimeout(`${baseUrl()}/${table}?${params}`, {
       method: "DELETE",

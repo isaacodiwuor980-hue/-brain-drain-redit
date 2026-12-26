@@ -9,7 +9,7 @@ import { memberInitials, privacyExplanation } from "@/lib/circle-admin";
  * rendering React.
  */
 
-export type CirclePageTabId = "discussion" | "people" | "about" | "files";
+export type CirclePageTabId = "discussion" | "events" | "people" | "about" | "files";
 
 export interface CirclePageTab {
   id: CirclePageTabId;
@@ -19,13 +19,14 @@ export interface CirclePageTab {
 /** Reference group tab order; the real tabs first, the honest gap last. */
 export const CIRCLE_PAGE_TABS: readonly CirclePageTab[] = [
   { id: "discussion", label: "Discussion" },
+  { id: "events", label: "Events" },
   { id: "people", label: "People" },
   { id: "about", label: "About" },
   { id: "files", label: "Files" },
 ];
 
 export const CIRCLE_DISCUSSION_EMPTY =
-  "No check-ins in this Circle yet. Check-ins are kept on this device only until shared Circles are enabled.";
+  "Shared Circle discussion posts are not available yet. Check-ins remain on this device and are not visible to other members.";
 
 export const CIRCLE_LOCAL_PEOPLE_NOTICE =
   "This Circle records member names on this device only. Roles are stored only when shared Circles are enabled, so nobody is given a role label here.";
@@ -95,11 +96,6 @@ export const CIRCLE_PAGE_UNAVAILABLE: readonly UnavailableFeature[] = [
     label: "Files",
     reason:
       "Circles have no file store. Uploads would need new storage, quotas and access rules, so nothing can be listed here.",
-  },
-  {
-    label: "Events",
-    reason:
-      "No event records exist for Circles, so there are no dates, attendees or reminders to show.",
   },
   {
     label: "Photos",

@@ -390,7 +390,17 @@ export function CommentThread({
                   <Button variant="ghost" size="sm" className="h-7 w-7 rounded-full p-0" aria-label="More actions"><MoreHorizontal className="w-3.5 h-3.5" /></Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  <DropdownMenuItem onClick={() => { try { navigator.clipboard.writeText(node.content || ""); triggerHaptic("success"); toast({ title: "Copied" }); } catch { toast({ title: "Couldn't copy", variant: "destructive" }); } }}>
+                  <DropdownMenuItem onClick={() => {
+                    void (async () => {
+                      try {
+                        await navigator.clipboard.writeText(node.content || "");
+                        triggerHaptic("success");
+                        toast({ title: "Copied" });
+                      } catch {
+                        toast({ title: "Couldn't copy", variant: "destructive" });
+                      }
+                    })();
+                  }}>
                     <Copy className="w-3.5 h-3.5 mr-2" /> Copy
                   </DropdownMenuItem>
                   {canPin(node) && (

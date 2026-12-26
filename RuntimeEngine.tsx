@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { loadBrainData } from "@/lib/load-brain-data";
 import { idb } from "@/lib/db";
 import { assertLocalBrainBranchSnapshotAccess } from "@/lib/brain-branch-snapshot";
+import { resolveBranchDecision, resolveStartNodeId } from "@/lib/brain-runtime";
 import { RotateCcw, AlertTriangle, CheckCircle2, Activity, Copy, Check, Share2, Network, ListOrdered, PlayCircle } from "lucide-react";
 import { ReasoningTree } from "@/components/ui/reasoning-tree";
 import { ReasoningWalkthrough } from "@/components/ui/reasoning-walkthrough";
@@ -18,6 +19,7 @@ import { trackEvent } from "@/lib/analytics";
 import { triggerHaptic } from "@/lib/device";
 import { useAuth } from "@/components/auth/AuthContext";
 import { useTimeout } from "@/hooks/use-timeout";
+import { safeStorage } from "@/lib/safe-storage";
 
 interface RuntimeEngineProps {
   brain: Brain | null;
@@ -46,12 +48,8 @@ export function RuntimeEngine({ brain, isOpen, snapshot, onClose }: RuntimeEngin
    * Persisted so a reader who prefers the walkthrough keeps it between runs.
    */
   const [mode, setMode] = useState<ReasoningMode>(() => {
-    try {
-      const saved = localStorage.getItem("brain-drain-reasoning-mode");
-      if (saved === "tree" || saved === "walkthrough" || saved === "focus") return saved;
-    } catch {
-      /* storage blocked — fall through to the default */
-    }
+    const saved = safeStorage.getItem("brain-drain-reasoning-mode");
+    if (saved === "tree" || saved === "walkthrough" || saved === "focus") return saved;
     return "focus";
   });
   const confidence = useMemo(
@@ -63,16 +61,7 @@ export function RuntimeEngine({ brain, isOpen, snapshot, onClose }: RuntimeEngin
 
   const handleRestart = useCallback(() => {
     triggerHaptic("light");
-    // BUG FIX: use the same fallback chain as the useEffect so restart
-    // doesn't re-introduce the null-root bug. If root_node_id is null
-    // (incomplete brain), fall back to the first question node, then
-    // the first node of any type, then null only if the brain is empty.
-    const fallbackStart =
-      runtimeRootNodeId ||
-      nodes.find(n => n.node_type === "question")?.id ||
-      nodes[0]?.id ||
-      null;
-    setCurrentNodeId(fallbackStart);
+    setCurrentNodeId(resolveStartNodeId(nodes, runtimeRootNodeId));
     setPath([]);
   }, [runtimeRootNodeId, nodes]);
 
@@ -125,7 +114,7 @@ export function RuntimeEngine({ brain, isOpen, snapshot, onClose }: RuntimeEngin
         if (cancelled) return;
         setNodes(selectedNodes);
         setRuntimeRootNodeId(selectedRoot);
-        setCurrentNodeId(selectedRoot || selectedNodes.find((n) => n.node_type === "question")?.id || selectedNodes[0]?.id || null);
+        setCurrentNodeId(resolveStartNodeId(selectedNodes, selectedRoot));
         setPath([]);
         setLoadState({ id: selectedBrainId });
       } catch (error) {
@@ -150,54 +139,43 @@ export function RuntimeEngine({ brain, isOpen, snapshot, onClose }: RuntimeEngin
   const handleDecision = useCallback((decision: boolean) => {
     if (!currentNode) return;
 
-    setPath(prev => [...prev, { node: currentNode, decision }]);
-
-    const nextNodeId = decision ? currentNode.if_true_node_id : currentNode.if_false_node_id;
-    if (nextNodeId) {
-      const nextNode = nodes.find(n => n.id === nextNodeId);
-      // BUG FIX: if the branch points to a node that doesn't exist (deleted,
-      // broken import, or a corrupted brain_id reference), don't jump to a
-      // non-existent ID — that would make currentNode undefined and halt the
-      // engine with no recovery. Instead, show a clear "broken branch" state.
-      if (!nextNode) {
-        triggerHaptic("warning");
-        toast({
-          title: "Broken branch",
-          description: `The ${decision ? "YES" : "NO"} branch points to a node that no longer exists. Open the brain in the editor to fix it.`,
-          variant: "destructive",
-          duration: 5000,
-        });
-        return;
-      }
-      if (nextNode.node_type === "outcome") {
-        triggerHaptic("success");
-      } else {
-        triggerHaptic("selection");
-      }
-      setCurrentNodeId(nextNodeId);
-    } else {
+    const resolution = resolveBranchDecision(nodes, currentNode, decision);
+    if (resolution.status === "missing_target") {
+      triggerHaptic("warning");
+      toast({
+        title: "Broken branch",
+        description: `The ${decision ? "YES" : "NO"} branch points to a node that no longer exists. Open the brain in the editor to fix it.`,
+        variant: "destructive",
+        duration: 5000,
+      });
+      return;
+    }
+    if (resolution.status === "unwired") {
       triggerHaptic("warning");
       // Reached an end unexpectedly — a question with no branch wired.
-      // Don't null out currentNodeId (that would show the generic halt
-      // state). Instead, keep the user on the current question and show
-      // a clear toast so they know why nothing happened.
+      // Keep the user on the current question without polluting path history.
       toast({
         title: "No branch wired",
         description: `This question has no ${decision ? "YES" : "NO"} branch. Open the brain in the editor to add one.`,
         variant: "destructive",
         duration: 5000,
       });
+      return;
     }
+
+    setPath(prev => [...prev, { node: currentNode, decision }]);
+    if (resolution.nextNode.node_type === "outcome") {
+      triggerHaptic("success");
+    } else {
+      triggerHaptic("selection");
+    }
+    setCurrentNodeId(resolution.nextNodeId);
   }, [currentNode, nodes, toast]);
 
   const changeMode = useCallback((next: ReasoningMode) => {
     setMode(next);
     triggerHaptic("selection");
-    try {
-      localStorage.setItem("brain-drain-reasoning-mode", next);
-    } catch {
-      /* storage blocked — in-memory only */
-    }
+    safeStorage.setItem("brain-drain-reasoning-mode", next);
     void trackEvent("reasoning_view_changed", { mode: next, brainId: brain?.id ?? null });
   }, [brain?.id]);
 

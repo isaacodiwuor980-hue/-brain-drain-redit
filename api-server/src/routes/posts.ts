@@ -2,10 +2,12 @@ import { createHash } from "node:crypto";
 import { Router, type IRouter, type RequestHandler } from "express";
 import { z } from "zod";
 import { supabase, SupabaseError } from "../lib/supabase";
+import { parseSupabaseErrorBody } from "../lib/http-errors";
 import { config } from "../lib/config";
 import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { requireAuth } from "../middleware/auth";
 import { requireMappedIdentity } from "../middleware/identity-map";
+import { recordStylometry } from "../lib/stylometry";
 import type { NextFunction, Request, Response } from "express";
 
 const router: IRouter = Router();
@@ -141,6 +143,12 @@ router.post("/posts", (_req, res, next) => { res.setHeader("Cache-Control", "no-
       return;
     }
 
+    // Stylometry EMA on fresh writes only — an idempotent replay already
+    // recorded the same text; re-blending would skew the vector. Gated off
+    // unless mutual match is fully released; never fails the post write.
+    if (saved.replayed !== true) {
+      void recordStylometry(req.mappedUserId!, input.content);
+    }
     res.status(saved.replayed === true ? 200 : 201).json({
       post: {
         id: saved.id,
@@ -163,9 +171,7 @@ router.post("/posts", (_req, res, next) => { res.setHeader("Cache-Control", "no-
     });
   } catch (error) {
     if (error instanceof SupabaseError) {
-      const pgCode = typeof error.body === "object" && error.body !== null && "code" in error.body
-        ? String((error.body as { code?: unknown }).code ?? "")
-        : "";
+      const pgCode = parseSupabaseErrorBody(error).code;
       if (error.status === 409 || pgCode === "23505") {
         res.status(409).json({ error: "Post ID is already used by a different post", code: "POST_ID_CONFLICT" });
         return;

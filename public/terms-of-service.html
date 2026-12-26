@@ -1,51 +1,138 @@
-# Terms of Service — Draft
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Terms of Service — MindSpool</title>
+    <link rel="stylesheet" href="/legal.css" />
+  </head>
+  <body>
+    <main>
+      <a class="back-link" href="/">&larr; Back to MindSpool</a>
+      <h1>Terms of Service — Draft</h1>
+      <p class="updated"><em>Last updated: December 8, 2026</em></p>
 
-_Last updated: December 8, 2026_
+      <div class="notice">
+        <p>
+          These Terms govern use of MindSpool. The service is under active development. Some
+          features are experimental, disabled by server-side release gates, or limited to data
+          stored in the current browser.
+        </p>
+      </div>
 
-These Terms govern use of MindSpool. The service is under active development. Some features are experimental, disabled by server-side release gates, or limited to data stored in the current browser.
+      <section>
+        <h2>1. Acceptance and eligibility</h2>
+        <p>
+          By using the app, you agree to these Terms and the Privacy Policy. The current product
+          policy states that users must be at least 13 years old. Applicable age, consent and
+          child-safety requirements must be reviewed before launch in each jurisdiction where the
+          app is offered.
+        </p>
+      </section>
 
-## 1. Acceptance and eligibility
+      <section>
+        <h2>2. Accounts and authentication</h2>
+        <p>
+          Supported sign-in is provided through Supabase Auth using email/password and Google OAuth
+          when enabled for the project. Keep your credentials secure and notify the operator if
+          you suspect unauthorized access. The API verifies Supabase access tokens and uses the
+          verified Supabase user UUID as the canonical application identity. Firebase
+          Authentication is not part of the active sign-in flow. Account provisioning and recovery
+          remain subject to release controls and verification.
+        </p>
+      </section>
 
-By using the app, you agree to these Terms and the Privacy Policy. The current product policy states that users must be at least 13 years old. Applicable age, consent and child-safety requirements must be reviewed before launch in each jurisdiction where the app is offered.
+      <section>
+        <h2>3. Local and cloud data</h2>
+        <p>
+          The app stores some records in browser IndexedDB. Guest data, drafts and other local
+          records may remain only on that device. Supported cloud-backed features use the Supabase
+          API and Supabase Storage. Not every screen or action is synchronized, and a local success
+          indicator must not be treated as proof of a cloud backup unless the feature explicitly
+          confirms a server response.
+        </p>
+        <p>
+          Settings provides a limited export of selected account-owned browser data. It is not a
+          complete account export or backup. Clearing local browser data does not delete the
+          account or cloud records.
+        </p>
+        <p>
+          A complete self-service cloud account deletion workflow is not currently available in
+          Settings. The app does not promise deletion of all data within 30 days. Applicable
+          requests, retention, legal holds, provider backups and service-level deletion procedures
+          require a verified operator process.
+        </p>
+      </section>
 
-## 2. Accounts and authentication
+      <section>
+        <h2>4. Your content</h2>
+        <p>
+          You retain rights you hold in the content you submit. You authorize the operator to
+          process and display that content only as necessary to provide the features you use and as
+          otherwise described in a reviewed Privacy Policy. Additional licensing terms for any
+          shared knowledge library must be explicitly shown and accepted; public visibility alone
+          should not be treated as unlimited permission for AI training or other unrelated use.
+        </p>
+        <p>
+          You are responsible for ensuring that your content does not violate law or third-party
+          rights. Do not post unlawful, threatening, abusive, harassing or infringing content,
+          impersonate another person, or attempt to compromise the service.
+        </p>
+      </section>
 
-Supported sign-in is provided through Supabase Auth using email/password and Google OAuth when enabled for the project. Keep your credentials secure and notify the operator if you suspect unauthorized access. The API verifies Supabase access tokens and uses the verified Supabase user UUID as the canonical application identity. Firebase Authentication is not part of the active sign-in flow. Account provisioning and recovery remain subject to release controls and verification.
+      <section>
+        <h2>5. Service availability and feature gates</h2>
+        <p>
+          The app may pause or disable features for maintenance, security, privacy or validation. A
+          feature visible in the interface may still be unavailable for cloud use. The operator may
+          restrict access where necessary to protect users or service integrity.
+        </p>
+      </section>
 
-## 3. Local and cloud data
+      <section>
+        <h2>6. Disclaimers</h2>
+        <p>
+          The service is provided during development and may change. No uninterrupted availability,
+          complete data synchronization, verified content accuracy, or lossless offline-to-cloud
+          migration is guaranteed. The app is not a substitute for professional medical, legal,
+          financial or other regulated advice.
+        </p>
+      </section>
 
-The app stores some records in browser IndexedDB. Guest data, drafts and other local records may remain only on that device. Supported cloud-backed features use the Supabase API and Supabase Storage. Not every screen or action is synchronized, and a local success indicator must not be treated as proof of a cloud backup unless the feature explicitly confirms a server response.
+      <section>
+        <h2>7. Suspension and termination</h2>
+        <p>
+          The operator may restrict or suspend access for security, abuse or legal reasons. A
+          complete account termination and data-erasure workflow must be published and made
+          available before public launch. Do not rely on the browser-local clearing control as
+          account termination.
+        </p>
+      </section>
 
-Settings provides a limited export of selected account-owned browser data. It is not a complete account export or backup. Clearing local browser data does not delete the account or cloud records.
+      <section>
+        <h2>8. Changes</h2>
+        <p>
+          The operator may update these Terms. Material changes should be communicated through the
+          app or another appropriate notice before they take effect.
+        </p>
+      </section>
 
-A complete self-service cloud account deletion workflow is not currently available in Settings. The app does not promise deletion of all data within 30 days. Applicable requests, retention, legal holds, provider backups and service-level deletion procedures require a verified operator process.
+      <section>
+        <h2>9. Governing law and contact</h2>
+        <p>
+          The earlier draft specified Kenyan law and listed a legal contact address. Both the
+          applicable governing-law wording and the monitored legal contact must be confirmed by
+          qualified counsel and the operator before publication.
+        </p>
+      </section>
 
-## 4. Your content
-
-You retain rights you hold in the content you submit. You authorize the operator to process and display that content only as necessary to provide the features you use and as otherwise described in a reviewed Privacy Policy. Additional licensing terms for any shared knowledge library must be explicitly shown and accepted; public visibility alone should not be treated as unlimited permission for AI training or other unrelated use.
-
-You are responsible for ensuring that your content does not violate law or third-party rights. Do not post unlawful, threatening, abusive, harassing or infringing content, impersonate another person, or attempt to compromise the service.
-
-## 5. Service availability and feature gates
-
-The app may pause or disable features for maintenance, security, privacy or validation. A feature visible in the interface may still be unavailable for cloud use. The operator may restrict access where necessary to protect users or service integrity.
-
-## 6. Disclaimers
-
-The service is provided during development and may change. No uninterrupted availability, complete data synchronization, verified content accuracy, or lossless offline-to-cloud migration is guaranteed. The app is not a substitute for professional medical, legal, financial or other regulated advice.
-
-## 7. Suspension and termination
-
-The operator may restrict or suspend access for security, abuse or legal reasons. A complete account termination and data-erasure workflow must be published and made available before public launch. Do not rely on the browser-local clearing control as account termination.
-
-## 8. Changes
-
-The operator may update these Terms. Material changes should be communicated through the app or another appropriate notice before they take effect.
-
-## 9. Governing law and contact
-
-The earlier draft specified Kenyan law and listed a legal contact address. Both the applicable governing-law wording and the monitored legal contact must be confirmed by qualified counsel and the operator before publication.
-
----
-
-This is a product-behavior draft for review. It is not legal advice, a certification, or a claim of compliance with GDPR, CCPA, the Kenya Data Protection Act or any other law.
+      <footer>
+        <p>
+          This is a product-behavior draft for review. It is not legal advice, a certification, or
+          a claim of compliance with GDPR, CCPA, the Kenya Data Protection Act or any other law.
+        </p>
+        <p><a class="back-link" href="/privacy-policy.html">Read Privacy Policy</a></p>
+      </footer>
+    </main>
+  </body>
+</html>

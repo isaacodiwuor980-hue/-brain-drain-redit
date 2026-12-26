@@ -27,4 +27,16 @@ it("upgrades a synthetic v19 database without replacing old stores or records", 
   // v22 added saved_posts without touching the v19 stores above.
   expect(updated.objectStoreNames.contains("saved_posts")).toBe(true);
   expect(updated.transaction("saved_posts").objectStore("saved_posts").indexNames.contains("ownerId")).toBe(true);
+
+  await idb.putAllStrict("saved_posts", [
+    { id: "alice:p1", ownerId: "alice", postId: "p1", savedAt: 10, snapshot: { content: "A", createdAt: 1 } },
+    { id: "bob:p2", ownerId: "bob", postId: "p2", savedAt: 20, snapshot: { content: "B", createdAt: 2 } },
+  ]);
+  const aliceOnly = await idb.getAllByIndexStrict<{ id: string; ownerId: string }>("saved_posts", "ownerId", "alice");
+  expect(aliceOnly).toHaveLength(1);
+  expect(aliceOnly[0].id).toBe("alice:p1");
+
+  resetDBConnection();
+  vi.stubGlobal("indexedDB", undefined);
+  await expect(idb.getAllByIndexStrict("saved_posts", "ownerId", "alice")).rejects.toThrow();
 });

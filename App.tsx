@@ -318,6 +318,7 @@ function LegacyTopicsRedirect() {
 
 function Router() {
   const { paletteOpen, setPaletteOpen } = useShortcuts();
+  const [, setLocation] = useLocation();
   useMissionReminders();
   useSessionAnalytics();
   useRouteAnalytics();
@@ -356,6 +357,11 @@ function Router() {
         <CommandPalette
           open={paletteOpen}
           onOpenChange={setPaletteOpen}
+          onOpenBrain={(brainId) => {
+            // Deep-link into the library; Dashboard consumes ?brainId.
+            setPaletteOpen(false);
+            setLocation(`/library?brainId=${encodeURIComponent(brainId)}`);
+          }}
         />
       </Suspense>
     </AppShell>

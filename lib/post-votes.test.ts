@@ -63,4 +63,11 @@ describe("togglePostReaction", () => {
     expect(result.post.reactions).toMatchObject({ upvote: 3, downvote: 1, repost: 1 });
     expect(result.post.repostCount).toBe(1);
   });
+
+  it("ignores prototype-pollution keys on reactions", () => {
+    const post = createPost();
+    const res = togglePostReaction(post, "__proto__");
+    expect(res.active).toBe(false);
+    expect(res.post).toBe(post);
+  });
 });

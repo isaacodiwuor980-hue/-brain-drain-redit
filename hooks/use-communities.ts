@@ -21,9 +21,12 @@ import {
   revokeSharedCommunityAdmin, transferSharedCommunityOwner,
   declineSharedCommunityMember, removeSharedCommunityMember, banSharedCommunityMember, unbanSharedCommunityMember,
   listSharedCommunityBans, listSharedCommunityModerationAudit,
+  createSharedCommunityInvitation, listSharedCommunityInvitations, revokeSharedCommunityInvitation,
+  previewSharedCommunityInvitation, acceptSharedCommunityInvitation,
   type SharedCircleAdminRoster, type SharedCircleAdminInput, type SharedCircleMember,
   type CircleModerationReason, type CircleBanDurationDays,
   type SharedCircleBan, type SharedCircleModerationEvent,
+  type SharedCircleInvitation, type CreatedSharedCircleInvitation, type SharedCircleInvitationPreview,
 } from "@/lib/api/communities";
 
 const STORE = "communities";
@@ -114,7 +117,7 @@ export function useCommunities() {
     mutationFn: async (community) => {
       if (!ownerId) throw new Error("Sign in or continue as a guest before creating a Circle.");
       if (sharedMode) {
-        if (community.privacy === "private") throw new Error("Private Circles require a verified invitation workflow and are not available yet.");
+        if (community.privacy === "private" && !env.features.sharedCircleInvitations) throw new Error("Invite-only Circles are not enabled for shared communities.");
         return createSharedCommunity(community, await authToken());
       }
       const existing = await idb.getStrict<Community>(STORE, community.id);
@@ -195,6 +198,64 @@ export function useCommunities() {
     if (!sharedMode) throw new Error("Circle moderation history is temporarily unavailable.");
     return listSharedCommunityModerationAudit(communityId, await authToken());
   }, [sharedMode, authToken]);
+
+  const fetchInvitations = useCallback(async (communityId: string): Promise<SharedCircleInvitation[]> => {
+    if (!sharedMode) return [];
+    return listSharedCommunityInvitations(communityId, await authToken());
+  }, [sharedMode, authToken]);
+
+  const { mutateAsync: createInvitation } = useMutation<CreatedSharedCircleInvitation, Error, {
+    communityId: string;
+    targetUsername?: string | null;
+    maxUses: number;
+    expiresInDays: number;
+    requestId: string;
+  }>({
+    mutationFn: async ({ communityId, targetUsername, maxUses, expiresInDays, requestId }) => {
+      if (!sharedMode) throw new Error("Invitations are available only for shared Circles.");
+      return createSharedCommunityInvitation(
+        communityId,
+        { targetUsername, maxUses, expiresInDays },
+        await authToken(),
+        requestId,
+      );
+    },
+    onSuccess: (_result, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ["circle-invitations", variables.communityId] });
+    },
+  });
+
+  const { mutateAsync: revokeInvitation } = useMutation<void, Error, {
+    communityId: string; invitationId: string; requestId: string;
+  }>({
+    mutationFn: async ({ communityId, invitationId, requestId }) => {
+      if (!sharedMode) throw new Error("Invitations are available only for shared Circles.");
+      await revokeSharedCommunityInvitation(communityId, invitationId, await authToken(), requestId);
+    },
+    onSuccess: (_result, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ["circle-invitations", variables.communityId] });
+    },
+  });
+
+  const previewInvitation = useCallback(async (communityId: string, invitationToken: string): Promise<SharedCircleInvitationPreview> => {
+    if (!sharedMode) throw new Error("Shared Circle invitations are unavailable in local-only mode.");
+    return previewSharedCommunityInvitation(communityId, invitationToken);
+  }, [sharedMode]);
+
+  const { mutateAsync: acceptInvitation } = useMutation<
+    { joinStatus: "member"; alreadyMember: boolean },
+    Error,
+    { communityId: string; invitationToken: string; requestId: string }
+  >({
+    mutationFn: async ({ communityId, invitationToken, requestId }) => {
+      if (!sharedMode) throw new Error("Shared Circle invitations are unavailable in local-only mode.");
+      return acceptSharedCommunityInvitation(communityId, invitationToken, await authToken(), requestId);
+    },
+    onSuccess: (_result, variables) => {
+      void queryClient.invalidateQueries({ queryKey });
+      void queryClient.invalidateQueries({ queryKey: ["circle-members", variables.communityId] });
+    },
+  });
 
   const { mutateAsync: declineMemberMutation } = useMutation<void, Error, { communityId: string; username: string }>({
     mutationFn: async ({ communityId, username }) => {
@@ -355,14 +416,14 @@ export function useCommunities() {
   });
 
   /**
-   * Who can join. `private` stays out of reach: invite-only access needs a
-   * verified invitation workflow, so the option is refused in both modes.
+   * Who can join. Shared invite-only privacy remains behind the invitation
+   * client flag; the API and database independently enforce their release gates.
    */
   const { mutateAsync: updateCirclePrivacy } = useMutation<void, Error, {
     communityId: string; privacy: EditableCirclePrivacy;
   }>({
     mutationFn: async ({ communityId, privacy }) => {
-      const issues = validateCirclePrivacy(privacy);
+      const issues = validateCirclePrivacy(privacy, sharedMode ? env.features.sharedCircleInvitations : true);
       if (issues.length > 0) throw new Error(issues[0]);
       if (sharedMode) {
         await updateSharedCommunitySettings(communityId, { privacy }, await authToken());
@@ -406,6 +467,11 @@ export function useCommunities() {
     fetchAdmins,
     fetchBans,
     fetchModerationAudit,
+    fetchInvitations,
+    createInvitation,
+    revokeInvitation,
+    previewInvitation,
+    acceptInvitation,
     declineMemberRequest,
     removeMember,
     banMember,

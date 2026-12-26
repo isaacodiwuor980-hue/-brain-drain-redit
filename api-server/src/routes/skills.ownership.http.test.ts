@@ -133,3 +133,11 @@ it("does not trust client-supplied reviewer metadata", async () => {
     published_at: null,
   }));
 });
+
+it("rejects invalid limit query parameters with 400", async () => {
+  for (const badLimit of ["-1", "0", "1.5", "abc"]) {
+    const res = await fetch(`${base}/api/v1/skills?limit=${encodeURIComponent(badLimit)}`);
+    expect(res.status).toBe(400);
+  }
+  expect(mock.get).not.toHaveBeenCalled();
+});

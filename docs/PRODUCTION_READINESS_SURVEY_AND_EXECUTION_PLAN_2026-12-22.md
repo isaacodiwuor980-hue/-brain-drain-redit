@@ -413,3 +413,9 @@ Official references:
 Remaining Circle implementation includes secure invitation lifecycle and invite-only access, suspensions/mutes/appeals, reported-content queue and post/comment moderation, events/RSVP, photos/albums, files/resources, scheduled posts, Circle chat, and Circle-scoped search. These are not production-complete.
 
 The PR merge is an Arena source integration only. It does not authorize merge to GitHub `main`, changing the default branch, applying migrations to primary/staging, or deploying. Those remain gated by migration provenance reconciliation, complete DB/Auth/Storage backup and isolated restore, two-account signed-JWT security acceptance, and Cloudflare Free-plan capacity/runtime acceptance.
+
+### 2026-12-25 verified update — Mutual Match dark-gated port, localOnly & safeStorage fixes, and Circle parity wiring
+
+- Integrated PR #147's Mutual Matching Phases 1–3 (`20261218120000`..`140000`) onto `arena/6d15e837-brain-drain-redit` (branched from `main` at `5413857`) while keeping `20261218150000_mutual_match_explicit_opt_in_v1.sql` (`mutual_match_opt_in = false` default, `set_mutual_match_opt_in_v1`, `403 MATCHING_CONSENT_REQUIRED`), `me.ts` `isSafeHttpUrl`, `SettingsPage.tsx` consent switches, and all 4 gates strictly `false` (`CONTENT_RELEASE_GATES.mutualMatch`, `SUPABASE_MUTUAL_MATCH_ENABLED`, DB `mutual_match_v1`, `VITE_ENABLE_MUTUAL_MATCH`).
+- Restored `feed/PostCard.tsx` `post.localOnly` link-copy/native-share guard (`#139`), migrated remaining browser storage callers onto `safeStorage` (`#140`), and wired remaining `lib/api/circle-parity.ts` mutations + gated moderation/sub-channel controls in `hooks/use-circle-parity.ts` and `community/CircleParityPanels.tsx`.
+- Active repo migrations now stand at `98` (`28` `server_feature_flags`); live Primary (`reemwkxwtchqsjjmtjuh`, `37` migrations) and Staging (`gscuwaoyipuujkbvdefr`, `83` migrations) remain strictly read-only (`0` enabled flags).

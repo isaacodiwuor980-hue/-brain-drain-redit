@@ -799,6 +799,8 @@ export interface UserProfile {
   bio: string;
   /** Controls public people-search/recommendation inclusion only. */
   isDiscoverable?: boolean;
+  /** Explicit consent for mutual matching; separate from public people-search visibility. */
+  mutualMatchOptIn?: boolean;
   avatarUrl?: string;
   /** Task 13: cover/banner image URL for the profile header. */
   coverUrl?: string;
@@ -886,6 +888,15 @@ export interface UserProfile {
     movies?: string[];
     instruments?: string[];
   };
+  /**
+   * Mutual-match supply/demand tags, stored normalized lowercase
+   * (see `normalizeMatchTags` in lib/match-tags.ts). Persisted as text[]
+   * columns on `profiles`; never granted to browser roles — the owner reads
+   * them back through `GET /api/me/profile` only.
+   */
+  offersTags?: string[];
+  needsTags?: string[];
+  accessibilityTags?: string[];
   bookmarkedPostIds?: string[];
 }
 

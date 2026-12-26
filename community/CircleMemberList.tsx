@@ -23,6 +23,9 @@ interface Props {
   protectedUsernames?: readonly string[];
   onRemoveMember?: (username: string) => void;
   onBanMember?: (username: string) => void;
+  /** Disable member actions while an admin/moderation mutation is in flight. */
+  isBusy?: boolean;
+  busyUsername?: string | null;
   /** Shown when the directory is empty or unreachable. */
   emptyMessage?: string;
 }
@@ -36,6 +39,8 @@ export function CircleMemberList({
   protectedUsernames = [],
   onRemoveMember,
   onBanMember,
+  isBusy = false,
+  busyUsername = null,
   emptyMessage = "No members to list yet.",
 }: Props) {
   const groups = labelledMemberGroups(members);
@@ -68,6 +73,7 @@ export function CircleMemberList({
               const presentation = rolePresentation(member.role);
               const isSteward = presentation.label === "Steward";
               const isProtected = isSteward || protectedUsernames.includes(member.username);
+              const rowBusy = isBusy || busyUsername === member.username;
               return (
                 <li key={member.username} className="flex items-center gap-3 p-3">
                   <span
@@ -90,7 +96,9 @@ export function CircleMemberList({
                       {onRemoveMember && (
                         <button
                           type="button"
-                          className="rounded-md border px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-muted"
+                          disabled={rowBusy}
+                          aria-busy={busyUsername === member.username || undefined}
+                          className="rounded-md border px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed"
                           aria-label={`Remove @${member.username} from Circle`}
                           onClick={() => onRemoveMember(member.username)}
                         >
@@ -100,7 +108,9 @@ export function CircleMemberList({
                       {onBanMember && (
                         <button
                           type="button"
-                          className="rounded-md border border-destructive/30 px-2 py-1 text-[11px] font-medium text-destructive hover:bg-destructive/5"
+                          disabled={rowBusy}
+                          aria-busy={busyUsername === member.username || undefined}
+                          className="rounded-md border border-destructive/30 px-2 py-1 text-[11px] font-medium text-destructive hover:bg-destructive/5 disabled:opacity-50 disabled:cursor-not-allowed"
                           aria-label={`Ban @${member.username} from Circle`}
                           onClick={() => onBanMember(member.username)}
                         >
@@ -112,7 +122,9 @@ export function CircleMemberList({
                   {canChangeRoles && onChangeRole && !isSteward && (
                     <select
                       aria-label={`Role for @${member.username}`}
-                      className="shrink-0 rounded-md border bg-background px-2 py-1 text-xs"
+                      disabled={rowBusy}
+                      aria-busy={busyUsername === member.username || undefined}
+                      className="shrink-0 rounded-md border bg-background px-2 py-1 text-xs disabled:opacity-50 disabled:cursor-not-allowed"
                       value={
                         group.role === "curator" ||
                         group.role === "contributor" ||

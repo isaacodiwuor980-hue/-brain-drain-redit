@@ -133,4 +133,16 @@ describe("validateBrain", () => {
     expect(issues.filter((i) => i.code === "self-reference")).toHaveLength(1);
     expect(issues.some((i) => i.code === "cycle")).toBe(false);
   });
+
+  it("validates deep linear graphs iteratively without stack overflow", () => {
+    const depth = 4000;
+    const nodes: Node[] = [];
+    for (let i = 1; i <= depth; i++) {
+      const next = i < depth ? `q${i + 1}` : "o1";
+      nodes.push(question(`q${i}`, { if_true_node_id: next, if_false_node_id: "o1" }));
+    }
+    nodes.push(outcome("o1"));
+    const issues = validateBrain(brain(), nodes);
+    expect(issues).toHaveLength(0);
+  });
 });

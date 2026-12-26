@@ -9,9 +9,11 @@
 export type RoomRole = "steward" | "curator" | "contributor" | "observer";
 export type RoomVisibility = "open" | "gated" | "sealed";
 
+const VALID_ROOM_ROLES = new Set<RoomRole>(["steward", "curator", "contributor", "observer"]);
+
 /**
  * Derive the viewer's Room role for display and gating.
- * - A stored `role` always wins.
+ * - A valid stored `role` always wins.
  * - Otherwise a member defaults to "contributor".
  * - Non-members (not_member / pending) return null — no badge, read-only.
  *
@@ -20,7 +22,9 @@ export type RoomVisibility = "open" | "gated" | "sealed";
  * Cross-user role assignment requires the cloud-sync phase.
  */
 export function getRoomRole(community: { role?: string; joinStatus?: string }): RoomRole | null {
-  if (community.role) return community.role as RoomRole;
+  if (community.role && VALID_ROOM_ROLES.has(community.role as RoomRole)) {
+    return community.role as RoomRole;
+  }
   if (community.joinStatus === "member") return "contributor";
   return null;
 }

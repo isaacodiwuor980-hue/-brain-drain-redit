@@ -19,5 +19,7 @@ describe("post composer save notice", () => {
     expect(s).not.toContain("Your answer has been published.");
     expect(s).not.toContain("Your question has been posted to the community.");
     expect(s).not.toContain("Your inline note is now in the feed.");
+    expect(s).toContain('postType === "note"');
+    expect(s).toContain('id="btn-submit-note"');
   });
 });

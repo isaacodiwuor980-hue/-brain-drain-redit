@@ -92,11 +92,30 @@ function duplicateValues(rows, key) {
 }
 
 
+const HISTORICAL_LEDGER_ALIASES = new Map([
+  ["0046_expert_application_uniqueness", "0047_expert_application_uniqueness.sql"],
+  ["0048_auth_profile_username_collision_fallback", "0051_auth_profile_username_collision_fallback.sql"],
+]);
+
+const RETIRED_LEDGER_ENTRIES = new Map([
+  [
+    "20261125232116_identity_map_storage",
+    {
+      reason: "legacy_firebase_identity_map_retired",
+      supersededBy: [
+        "20261213122553_disable_legacy_firebase_identity_provisioner.sql",
+        "20261214110000_retire_legacy_identity_bridge.sql",
+      ],
+    },
+  ],
+]);
+
 function compareLedger(repository, ledger, primaryHistoryArchive = []) {
   const localByVersion = new Map(
     repository.filter((row) => row.version).map((row) => [row.version, row]),
   );
   const localByName = new Map(repository.filter((row) => row.name).map((row) => [row.name, row]));
+  const localByFilename = new Map(repository.map((row) => [row.filename, row]));
   const archiveByVersion = new Map(
     primaryHistoryArchive.filter((row) => row.version).map((row) => [row.version, row]),
   );
@@ -105,10 +124,12 @@ function compareLedger(repository, ledger, primaryHistoryArchive = []) {
   );
   const ledgerByVersion = new Map(ledger.migrations.map((row) => [row.version, row]));
   const ledgerByName = new Map(ledger.migrations.map((row) => [row.name, row]));
+  const matchedActiveFilenames = new Set();
 
   const entries = ledger.migrations.map((row) => {
     const localVersion = localByVersion.get(row.version);
     if (localVersion) {
+      matchedActiveFilenames.add(localVersion.filename);
       return {
         ...row,
         status: localVersion.name === row.name ? "exact_filename_match" : "version_name_drift",
@@ -118,6 +139,7 @@ function compareLedger(repository, ledger, primaryHistoryArchive = []) {
     }
     const localName = localByName.get(row.name);
     if (localName) {
+      matchedActiveFilenames.add(localName.filename);
       return {
         ...row,
         status: "name_version_drift",
@@ -142,6 +164,69 @@ function compareLedger(repository, ledger, primaryHistoryArchive = []) {
     }
     return { ...row, status: "ledger_only", repositoryFilename: null, repositorySha256: null };
   });
+
+  const resolvedEntries = entries.map((entry) => {
+    if (entry.status !== "ledger_only") {
+      return {
+        version: entry.version,
+        name: entry.name,
+        resolution: entry.status === "primary_history_archive_match" ? "archived_primary_history" : "active_migration",
+        targetFilename: entry.repositoryFilename ?? entry.archiveFilename ?? null,
+      };
+    }
+
+    const strippedMatch = localByFilename.get(`${entry.name}.sql`);
+    if (strippedMatch) {
+      matchedActiveFilenames.add(strippedMatch.filename);
+      return {
+        version: entry.version,
+        name: entry.name,
+        resolution: "timestamp_prefixed_active_equivalent",
+        targetFilename: strippedMatch.filename,
+      };
+    }
+
+    const aliasFilename = HISTORICAL_LEDGER_ALIASES.get(entry.name);
+    const aliasMatch = aliasFilename ? localByFilename.get(aliasFilename) : null;
+    if (aliasMatch) {
+      matchedActiveFilenames.add(aliasMatch.filename);
+      return {
+        version: entry.version,
+        name: entry.name,
+        resolution: "renumbered_active_equivalent",
+        targetFilename: aliasMatch.filename,
+      };
+    }
+
+    const retired = RETIRED_LEDGER_ENTRIES.get(`${entry.version}_${entry.name}`);
+    if (retired) {
+      return {
+        version: entry.version,
+        name: entry.name,
+        resolution: "retired_legacy_ledger_record",
+        targetFilename: null,
+        retiredReason: retired.reason,
+        supersededBy: retired.supersededBy,
+      };
+    }
+
+    return {
+      version: entry.version,
+      name: entry.name,
+      resolution: "unresolved",
+      targetFilename: null,
+    };
+  });
+
+  const unresolvedEntries = resolvedEntries.filter((entry) => entry.resolution === "unresolved");
+  const missingFromEnvironment = repository
+    .filter((row) => !matchedActiveFilenames.has(row.filename))
+    .map((row) => ({
+      version: row.version,
+      name: row.name,
+      filename: row.filename,
+      sha256: row.sha256,
+    }));
 
   const repositoryOnly = repository
     .filter(
@@ -176,6 +261,15 @@ function compareLedger(repository, ledger, primaryHistoryArchive = []) {
   return {
     project: ledger.project,
     counts,
+    provenanceResolution: {
+      totalLedgerEntries: entries.length,
+      resolvedCount: resolvedEntries.length - unresolvedEntries.length,
+      unresolvedCount: unresolvedEntries.length,
+      unresolvedEntries,
+      missingFromEnvironmentCount: missingFromEnvironment.length,
+      missingFromEnvironment: missingFromEnvironment.map((row) => row.filename),
+      resolvedEntries,
+    },
     duplicateLedgerVersions: duplicateValues(ledger.migrations, "version"),
     duplicateLedgerNames: duplicateValues(ledger.migrations, "name"),
     duplicateRepositoryVersions: duplicateValues(repository.filter((row) => row.version), "version"),

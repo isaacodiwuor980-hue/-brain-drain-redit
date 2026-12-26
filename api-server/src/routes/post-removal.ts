@@ -12,9 +12,12 @@
  */
 import { Router, type IRouter } from "express";
 import { z } from "zod";
-import { supabase, SupabaseError } from "../lib/supabase";
+import { config } from "../lib/config";
+import { supabase } from "../lib/supabase";
+import { parseSupabaseErrorBody } from "../lib/http-errors";
 import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 import { requireAuth } from "../middleware/auth";
+import { requireMappedIdentity } from "../middleware/identity-map";
 
 const router: IRouter = Router();
 
@@ -35,29 +38,13 @@ interface RemovalRow {
 
 const POST_ID = /^[A-Za-z0-9_-]{1,120}$/;
 
-function errorCode(error: unknown): string | null {
-  if (!(error instanceof SupabaseError)) return null;
-  const body = error.body;
-  if (typeof body === "string") {
-    try {
-      const parsed = JSON.parse(body) as { code?: unknown };
-      return typeof parsed.code === "string" ? parsed.code : null;
-    } catch {
-      return null;
-    }
-  }
-  if (body && typeof body === "object" && typeof (body as { code?: unknown }).code === "string") {
-    return (body as { code: string }).code;
-  }
-  return null;
-}
-
 router.post(
   "/posts/:id/remove",
   requireAuth,
+  requireMappedIdentity,
   (_req, res, next) => {
     res.setHeader("Cache-Control", "no-store");
-    if (!CONTENT_RELEASE_GATES.postModerationOperations) {
+    if (!CONTENT_RELEASE_GATES.postModerationOperations || !config.features.postModerationEnabled) {
       res.status(404).json({ error: "Content removal is disabled", code: "FEATURE_DISABLED" });
       return;
     }
@@ -87,7 +74,7 @@ router.post(
       return;
     }
 
-    const authorId = req.auth?.uid;
+    const authorId = req.mappedUserId;
     if (!authorId) {
       res.status(401).json({ error: "Sign in required", code: "AUTH_REQUIRED" });
       return;
@@ -121,7 +108,7 @@ router.post(
         replayed: result.replayed === true,
       });
     } catch (error) {
-      const code = errorCode(error);
+      const code = parseSupabaseErrorBody(error).code;
       if (code === "42501") {
         // Same answer for "not yours" and "not a live account": the caller must
         // not be able to probe ownership of someone else's post.

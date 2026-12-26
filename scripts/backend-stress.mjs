@@ -114,7 +114,14 @@ await phase("2. public reads", async () => {
     `got ${hb.status}`,
   );
   const su = await req("GET", "/api/discover/search-users?q=test");
-  check("search-users 200", su.status === 200);
+  check(
+    "search-users serves or fails closed",
+    servesOrFailsClosed(su, {
+      okBody: (r) => Array.isArray(r.json?.results),
+      failCodes: [429, 503],
+    }),
+    `got ${su.status}`,
+  );
 });
 
 // ── Phase 3: no-auth writes must be rejected (not 500) ───────────────────
@@ -204,6 +211,22 @@ await phase("8. 30-mixed-endpoint burst", async () => {
   // real, documented response (200 or a fail-closed JSON error). Several of
   // these endpoints are deliberately interlocked (404) or fail closed (503).
   check("30 mixed: every response documented (no crash/500)", ok === 30, `ok=${ok}/30`);
+});
+
+// ── Phase 8b: metrics cardinality cap under 404/UUID fuzzing ──────────────
+await phase("8b. metrics cardinality bounded under path fuzzing", async () => {
+  await Promise.all(
+    Array.from({ length: 40 }, () => req("GET", `/api/nonexistent-${crypto.randomUUID()}`)),
+  );
+  const m = await req("GET", "/api/metrics/latency");
+  const routeKeys = Object.keys(m.json?.routes ?? {});
+  check(
+    "metrics routes stay bounded (<= 40) and collapse unmatched 404s",
+    m.status === 200 &&
+      routeKeys.length <= 40 &&
+      !routeKeys.some((k) => k.includes("nonexistent-")),
+    `buckets=${routeKeys.length}`,
+  );
 });
 
 // ── Phase 9: post-stress health ──────────────────────────────────────────

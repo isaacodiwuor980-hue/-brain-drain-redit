@@ -151,12 +151,19 @@ export const config = {
     // snapshot reads are deployed; live TSRG remains source-gated off.
     cursorSecret: readString("TSRG_CURSOR_SECRET"),
   },
+  circleInvitations: {
+    // Server-only HMAC secret for deriving Circle invitation tokens; never expose to the browser.
+    tokenSecret: readString("CIRCLE_INVITATION_TOKEN_SECRET"),
+  },
   features: {
     // Post moderation remains off until the source-owned approval and live
     // schema/authorization acceptance have both been completed.
     postModerationEnabled: readBoolean("SUPABASE_POST_MODERATION_ENABLED", false),
     tsrgSnapshotCandidatesEnabled: readBoolean("SUPABASE_TSRG_SNAPSHOT_CANDIDATES_ENABLED", false),
     sharedPostsEnabled: readBoolean("SUPABASE_SHARED_POSTS_ENABLED", false),
+    savedPostsEnabled: readBoolean("SUPABASE_SAVED_POSTS_ENABLED", false),
+    userBlocksEnabled: readBoolean("SUPABASE_USER_BLOCKS_ENABLED", false),
+    accountLifecycleEnabled: readBoolean("SUPABASE_ACCOUNT_LIFECYCLE_ENABLED", false),
     sharedCommentsEnabled: readBoolean("SUPABASE_SHARED_COMMENTS_ENABLED", false),
     weightedAgreementEnabled: readBoolean("SUPABASE_WEIGHTED_AGREEMENT_ENABLED", false),
     tsrgLiveEnabled: readBoolean("SUPABASE_TSRG_LIVE_ENABLED", false),
@@ -165,9 +172,22 @@ export const config = {
     sharedMessagingEnabled: readBoolean("SUPABASE_SHARED_MESSAGING_ENABLED", false),
     sharedHabitsEnabled: readBoolean("SUPABASE_SHARED_HABITS_ENABLED", false),
     sharedCommunitiesEnabled: readBoolean("SUPABASE_SHARED_COMMUNITIES_ENABLED", false),
+    sharedCircleInvitationsEnabled: readBoolean("SUPABASE_SHARED_CIRCLE_INVITATIONS_ENABLED", false),
+    sharedCircleEventsEnabled: readBoolean("SUPABASE_SHARED_CIRCLE_EVENTS_ENABLED", false),
+    sharedCircleModerationQueueEnabled: readBoolean("SUPABASE_SHARED_CIRCLE_MODERATION_QUEUE_ENABLED", false),
+    sharedCircleContentEnabled: readBoolean("SUPABASE_SHARED_CIRCLE_CONTENT_ENABLED", false),
+    sharedCirclePlatformEnabled: readBoolean("SUPABASE_SHARED_CIRCLE_PLATFORM_ENABLED", false),
+    circleNotificationsEnabled: readBoolean("SUPABASE_CIRCLE_NOTIFICATIONS_ENABLED", false),
+    liveRoomsEnabled: readBoolean("SUPABASE_LIVE_ROOMS_ENABLED", false),
+    phoneVerificationEnabled: readBoolean("SUPABASE_PHONE_VERIFICATION_ENABLED", false),
+    xpLedgerEnabled: readBoolean("SUPABASE_XP_LEDGER_ENABLED", false),
+    profileFieldVisibilityEnabled: readBoolean("SUPABASE_PROFILE_FIELD_VISIBILITY_ENABLED", false),
     mentorshipEnabled: readBoolean("SUPABASE_MENTORSHIP_ENABLED", false),
     brainCollaborationEnabled: readBoolean("SUPABASE_BRAIN_COLLABORATION_ENABLED", false),
     brainSnapshotCasEnabled: readBoolean("SUPABASE_BRAIN_SNAPSHOT_CAS_ENABLED", false),
+    // Mutual matching stays off until the source gate, this environment
+    // flag, and the mutual_match_v1 server flag are all opened.
+    mutualMatchEnabled: readBoolean("SUPABASE_MUTUAL_MATCH_ENABLED", false),
   },
 } as const;
 

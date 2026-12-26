@@ -3,15 +3,45 @@ import express from "express";
 import type { Server } from "node:http";
 
 /**
- * Saved-posts route: owner-scoped from the verified session, closed while the
- * server feature flag is off, and honest about an unconfirmed write.
+ * Saved-posts route: owner-scoped from the verified mapped session, closed
+ * behind the source-owned release interlock, env flag, and DB flag, and
+ * enforces centralized post authorization before creating or surfacing saves.
  */
 
 const state = vi.hoisted(() => ({
+  sourceGate: false,
+  envGate: false,
   flag: { enabled: false },
   configured: true,
   auth: { uid: "00000000-0000-4000-8000-00000000000a" } as { uid?: string },
+  authorizePostAccess: vi.fn(),
   rpc: vi.fn(),
+}));
+
+vi.mock("../lib/content-release-gates", () => ({
+  CONTENT_RELEASE_GATES: {
+    get savedPosts() {
+      return state.sourceGate;
+    },
+  },
+}));
+
+vi.mock("../lib/config", () => ({
+  config: {
+    features: {
+      get savedPostsEnabled() {
+        return state.envGate;
+      },
+    },
+  },
+}));
+
+vi.mock("../lib/content-authorization", () => ({
+  authorizePostAccess: state.authorizePostAccess,
+  ContentAuthorizationError: class MockContentAuthorizationError extends Error {
+    status = 503;
+    code = "CONTENT_AUTHORIZATION_UNAVAILABLE";
+  },
 }));
 
 vi.mock("../lib/supabase", () => ({
@@ -42,7 +72,19 @@ vi.mock("../middleware/auth", () => ({
   },
 }));
 
+vi.mock("../middleware/identity-map", () => ({
+  requireMappedIdentity(req: express.Request, res: express.Response, next: express.NextFunction) {
+    if (!req.auth?.uid) {
+      res.status(403).json({ error: "Identity mapping required" });
+      return;
+    }
+    req.mappedUserId = req.auth.uid;
+    next();
+  },
+}));
+
 const { SupabaseError } = await import("../lib/supabase");
+const { ContentAuthorizationError } = await import("../lib/content-authorization");
 const { default: router } = await import("./saved-posts");
 
 let server: Server;
@@ -75,11 +117,25 @@ afterAll(async () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  state.sourceGate = false;
+  state.envGate = false;
   state.flag = { enabled: false };
   state.configured = true;
   state.auth = { uid: "00000000-0000-4000-8000-00000000000a" };
+  state.authorizePostAccess.mockResolvedValue({
+    postId,
+    authorId: "00000000-0000-4000-8000-00000000000b",
+    visibility: "public",
+    communityId: null,
+  });
   state.rpc.mockResolvedValue(savedRow);
 });
+
+const openAllGates = () => {
+  state.sourceGate = true;
+  state.envGate = true;
+  state.flag = { enabled: true };
+};
 
 const save = (body: unknown = { saved: true }, id = postId) =>
   fetch(`${baseUrl}/api/saved-posts/${id}`, {
@@ -92,16 +148,31 @@ const list = () =>
   fetch(`${baseUrl}/api/saved-posts`, { headers: { authorization: "Bearer session" } });
 
 describe("cross-device saved posts", () => {
-  it("is closed while the server feature flag is off", async () => {
+  it("fails closed when the source interlock or server feature flag is off", async () => {
+    state.sourceGate = false;
+    state.envGate = true;
+    state.flag = { enabled: true };
+    expect((await save()).status).toBe(404);
+    expect((await list()).status).toBe(404);
+    expect(state.rpc).not.toHaveBeenCalled();
+
+    state.sourceGate = true;
+    state.envGate = false;
+    expect((await save()).status).toBe(404);
+    expect((await list()).status).toBe(404);
+
+    state.envGate = true;
+    state.flag = { enabled: false };
     expect((await save()).status).toBe(404);
     expect((await list()).status).toBe(404);
     expect(state.rpc).not.toHaveBeenCalled();
   });
 
-  it("acts only on the verified session owner", async () => {
-    state.flag = { enabled: true };
+  it("acts only on the verified session owner after confirming post authorization", async () => {
+    openAllGates();
     const response = await save();
     expect(response.status).toBe(200);
+    expect(state.authorizePostAccess).toHaveBeenCalledWith(postId, "00000000-0000-4000-8000-00000000000a");
     expect(state.rpc).toHaveBeenCalledWith("set_saved_post_v1", {
       p_owner: "00000000-0000-4000-8000-00000000000a",
       p_post_id: postId,
@@ -109,23 +180,53 @@ describe("cross-device saved posts", () => {
     });
   });
 
+  it("refuses to save private, blocked, or non-member Circle posts", async () => {
+    openAllGates();
+    state.authorizePostAccess.mockResolvedValueOnce(null);
+    const denied = await save({ saved: true });
+    expect(denied.status).toBe(404);
+    await expect(denied.json()).resolves.toMatchObject({ code: "POST_NOT_FOUND" });
+    expect(state.rpc).not.toHaveBeenCalled();
+
+    // Unsaving an old bookmark still succeeds so users can remove stale entries.
+    state.rpc.mockResolvedValueOnce({ ...savedRow, saved: false, saved_at: null });
+    const unsave = await save({ saved: false });
+    expect(unsave.status).toBe(200);
+    expect(state.authorizePostAccess).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails closed with 503 if post authorization verification cannot complete", async () => {
+    openAllGates();
+    state.authorizePostAccess.mockRejectedValueOnce(new ContentAuthorizationError());
+    const response = await save({ saved: true });
+    expect(response.status).toBe(503);
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
   it("ignores a client-supplied owner field", async () => {
-    state.flag = { enabled: true };
+    openAllGates();
     const response = await save({ saved: true, ownerId: "someone-else" });
     expect(response.status).toBe(400);
     expect(state.rpc).not.toHaveBeenCalled();
   });
 
   it("validates the post id and body", async () => {
-    state.flag = { enabled: true };
+    openAllGates();
     expect((await save({ saved: true }, "bad id!")).status).toBe(400);
     expect((await save({ saved: "yes" })).status).toBe(400);
     expect(state.rpc).not.toHaveBeenCalled();
   });
 
-  it("lists saved posts for the session owner", async () => {
-    state.flag = { enabled: true };
-    state.rpc.mockResolvedValue([{ post_id: "p1", saved_at: "2026-12-17T10:00:00.000Z" }]);
+  it("lists authorized saved posts for the session owner and drops unauthorized ones", async () => {
+    openAllGates();
+    state.rpc.mockResolvedValue([
+      { post_id: "p1", saved_at: "2026-12-17T10:00:00.000Z" },
+      { post_id: "p2-private", saved_at: "2026-12-17T09:00:00.000Z" },
+    ]);
+    state.authorizePostAccess
+      .mockResolvedValueOnce({ postId: "p1", authorId: "00000000-0000-4000-8000-00000000000b", visibility: "public", communityId: null })
+      .mockResolvedValueOnce(null);
+
     const response = await list();
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({
@@ -139,14 +240,14 @@ describe("cross-device saved posts", () => {
   });
 
   it("drops malformed rows instead of surfacing them", async () => {
-    state.flag = { enabled: true };
+    openAllGates();
     state.rpc.mockResolvedValue([{ post_id: "p1" }, null, { post_id: 7, saved_at: "x" }]);
     const response = await list();
     await expect(response.json()).resolves.toMatchObject({ entries: [] });
   });
 
   it("maps a missing post and refuses to confirm an unconfirmed write", async () => {
-    state.flag = { enabled: true };
+    openAllGates();
 
     state.rpc.mockRejectedValueOnce(new SupabaseError("missing", 404, JSON.stringify({ code: "P0002" })));
     expect((await save()).status).toBe(404);
@@ -157,7 +258,7 @@ describe("cross-device saved posts", () => {
   });
 
   it("reports an unavailable backend rather than an empty list", async () => {
-    state.flag = { enabled: true };
+    openAllGates();
     state.rpc.mockRejectedValueOnce(new Error("network"));
     const response = await list();
     expect(response.status).toBe(503);

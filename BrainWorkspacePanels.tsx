@@ -6,7 +6,7 @@
  * persistence with honest "saved on this device" labelling (AGENTS.md rule
  * for offline/local state). Cloud sync belongs to a future Supabase schema.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -43,13 +43,16 @@ interface PanelProps {
 }
 
 export function WikiPanel({ brain, activeOwnerId }: PanelProps) {
-  const [pages, setPages] = useState<WikiPage[]>([]);
+  const [loadedBrainId, setLoadedBrainId] = useState(brain.id);
+  const [pages, setPages] = useState<WikiPage[]>(() => loadWikiPages(brain.id));
   const [openPage, setOpenPage] = useState<WikiPage | null>(null);
   const canEdit = canEditWiki(brain, activeOwnerId, brain.wikisRestrictedToOwner ?? true);
 
-  useEffect(() => {
+  if (loadedBrainId !== brain.id) {
+    setLoadedBrainId(brain.id);
     setPages(loadWikiPages(brain.id));
-  }, [brain.id]);
+    setOpenPage(null);
+  }
 
   const upsert = (page: WikiPage) => {
     saveWikiPage(brain.id, page);
@@ -161,16 +164,22 @@ export function WikiPanel({ brain, activeOwnerId }: PanelProps) {
 }
 
 export function IssuesPanel({ brain, activeOwnerId }: PanelProps) {
-  const [issues, setIssues] = useState<BrainIssue[]>([]);
+  const [loadedBrainId, setLoadedBrainId] = useState(brain.id);
+  const [issues, setIssues] = useState<BrainIssue[]>(() => loadIssues(brain.id));
   const [draftTitle, setDraftTitle] = useState("");
   const [draftBody, setDraftBody] = useState("");
   const [draftLabels, setDraftLabels] = useState<string[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
   const canEdit = canEditWiki(brain, activeOwnerId, brain.wikisRestrictedToOwner ?? true);
 
-  useEffect(() => {
+  if (loadedBrainId !== brain.id) {
+    setLoadedBrainId(brain.id);
     setIssues(loadIssues(brain.id));
-  }, [brain.id]);
+    setDraftTitle("");
+    setDraftBody("");
+    setDraftLabels([]);
+    setBusyId(null);
+  }
 
   const refresh = () => setIssues(loadIssues(brain.id));
   const toggleLabel = (label: string) =>
@@ -317,15 +326,21 @@ export function IssuesPanel({ brain, activeOwnerId }: PanelProps) {
 }
 
 export function DiscussionsPanel({ brain }: PanelProps) {
-  const [threads, setThreads] = useState<DiscussionThread[]>([]);
+  const [loadedBrainId, setLoadedBrainId] = useState(brain.id);
+  const [threads, setThreads] = useState<DiscussionThread[]>(() => loadDiscussions(brain.id));
   const [openThread, setOpenThread] = useState<DiscussionThread | null>(null);
   const [reply, setReply] = useState("");
   const [newTitle, setNewTitle] = useState("");
   const [newBody, setNewBody] = useState("");
 
-  useEffect(() => {
+  if (loadedBrainId !== brain.id) {
+    setLoadedBrainId(brain.id);
     setThreads(loadDiscussions(brain.id));
-  }, [brain.id]);
+    setOpenThread(null);
+    setReply("");
+    setNewTitle("");
+    setNewBody("");
+  }
 
   const refresh = () => {
     setThreads(loadDiscussions(brain.id));

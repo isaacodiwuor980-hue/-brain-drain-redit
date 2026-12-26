@@ -68,9 +68,16 @@ export const env = {
     sharedStories: readBoolean("VITE_ENABLE_SHARED_STORIES", false),
     sharedMessaging: readBoolean("VITE_ENABLE_SHARED_MESSAGING", false),
     sharedCommunities: readBoolean("VITE_ENABLE_SHARED_COMMUNITIES", false),
+    sharedCircleInvitations: readBoolean("VITE_ENABLE_SHARED_CIRCLE_INVITATIONS", false),
+    sharedCircleEvents: readBoolean("VITE_ENABLE_SHARED_CIRCLE_EVENTS", false),
+    sharedCircleModerationQueue: readBoolean("VITE_ENABLE_SHARED_CIRCLE_MODERATION_QUEUE", false),
+    sharedCircleContent: readBoolean("VITE_ENABLE_SHARED_CIRCLE_CONTENT", false),
+    sharedCirclePlatform: readBoolean("VITE_ENABLE_SHARED_CIRCLE_PLATFORM", false),
     sharedHabits: readBoolean("VITE_ENABLE_SHARED_HABITS", false),
     experimentalTsrgFeed: readBoolean("VITE_EXPERIMENTAL_TSRG_FEED", false),
     tsrgLive: readBoolean("VITE_ENABLE_TSRG_LIVE", false),
+    /** Daily Top Mutual Matches module + Confirm Mutual Help handshake (Phase 3). */
+    mutualMatch: readBoolean("VITE_ENABLE_MUTUAL_MATCH", false),
   },
   performance: {
     cacheDurationMs: readNumber("VITE_CACHE_DURATION", 300_000),

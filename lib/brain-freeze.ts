@@ -153,6 +153,9 @@ export async function saveBrainGuarded(
   nodes: Node[],
   ownerId: string | null,
 ): Promise<void> {
+  if (!ownerId) {
+    throw new Error("Brain ownership could not be verified for this account.");
+  }
   await idb.saveBrainWithNodes(brain, nodes, ownerId, (existing) =>
     prepareBrainSave(existing, brain, nodes),
   );

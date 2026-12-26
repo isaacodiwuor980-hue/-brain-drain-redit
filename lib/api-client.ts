@@ -62,6 +62,7 @@ interface ApiClient {
 }
 
 const JSON_CONTENT_TYPE = "application/json";
+const MAX_RETRY_AFTER_MS = 30_000;
 
 function buildUrl(path: string): string {
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
@@ -71,8 +72,39 @@ function buildUrl(path: string): string {
   return `${env.apiBaseUrl}${normalizedPath}`;
 }
 
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+export function parseRetryAfterMs(headerValue: string | null, maxMs = MAX_RETRY_AFTER_MS): number | null {
+  if (!headerValue) return null;
+  const trimmed = headerValue.trim();
+  if (!trimmed) return null;
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds)) {
+    if (seconds <= 0) return 0;
+    return Math.min(maxMs, Math.round(seconds * 1000));
+  }
+  const retryAt = Date.parse(trimmed);
+  if (Number.isFinite(retryAt)) {
+    const delta = retryAt - Date.now();
+    if (delta <= 0) return 0;
+    return Math.min(maxMs, delta);
+  }
+  return null;
+}
+
+function delay(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      globalThis.clearTimeout(timer);
+      resolve();
+    };
+    const timer = globalThis.setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, Math.max(0, ms));
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 async function parseResponseBody(response: Response): Promise<unknown> {
@@ -143,7 +175,7 @@ function createClient(): ApiClient {
     }
 
     const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
+    const timeoutId = globalThis.setTimeout(() => controller.abort(), timeoutMs);
 
     // Chain the caller's abort signal to our internal one.
     const onExternalAbort = () => controller.abort();
@@ -153,7 +185,7 @@ function createClient(): ApiClient {
     }
 
     const finalHeaders = new Headers(headers);
-    let finalBody: BodyInit | undefined = body;
+    let finalBody: BodyInit | undefined = body ?? undefined;
     if (json !== undefined) {
       finalHeaders.set("Content-Type", JSON_CONTENT_TYPE);
       finalBody = JSON.stringify(json);
@@ -186,12 +218,16 @@ function createClient(): ApiClient {
             throw new ApiError(message, response.status, parsed);
           }
 
-          // Honor Retry-After when present, otherwise jittered backoff.
-          const retryAfter = Number(response.headers.get("retry-after"));
-          const backoff = Number.isFinite(retryAfter) && retryAfter > 0
-            ? retryAfter * 1000
-            : computeBackoffMs(attempt);
-          await delay(backoff);
+          // Honor Retry-After when present (clamped), otherwise jittered backoff.
+          const retryAfterMs = parseRetryAfterMs(
+            response.headers.get("retry-after"),
+            Math.min(MAX_RETRY_AFTER_MS, timeoutMs),
+          );
+          const backoff = retryAfterMs !== null ? retryAfterMs : computeBackoffMs(attempt);
+          await delay(backoff, controller.signal);
+          if (controller.signal.aborted) {
+            throw new ApiError("Request timed out or was aborted", 0);
+          }
         } catch (error) {
           lastError = error;
           if (controller.signal.aborted) {
@@ -199,7 +235,10 @@ function createClient(): ApiClient {
           }
           if (error instanceof ApiError) throw error;
           if (!shouldRetry(null, attempt, safeRetries, !isOffline())) throw error;
-          await delay(computeBackoffMs(attempt));
+          await delay(computeBackoffMs(attempt), controller.signal);
+          if (controller.signal.aborted) {
+            throw new ApiError("Request timed out or was aborted", 0);
+          }
         }
       }
 
@@ -211,7 +250,7 @@ function createClient(): ApiClient {
         ? new ApiError(lastError.message, 0)
         : new ApiError("Network request failed", 0);
     } finally {
-      window.clearTimeout(timeoutId);
+      globalThis.clearTimeout(timeoutId);
       externalSignal?.removeEventListener("abort", onExternalAbort);
     }
   }

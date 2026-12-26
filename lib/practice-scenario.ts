@@ -1,4 +1,5 @@
 import type { DailyChallenge } from "@/lib/extension-types";
+import { formatLocalDate } from "@/lib/local-date";
 
 /**
  * Pure builder/validator for the local "create a practice scenario" form.
@@ -129,7 +130,7 @@ export function toPracticeChallenge(
   return {
     id: meta.id,
     origin: "user",
-    dateString: new Date(meta.now).toISOString().slice(0, 10),
+    dateString: formatLocalDate(meta.now),
     title: title.trim(),
     description: "User-created practice scenario",
     category: "Practice",
@@ -166,6 +167,24 @@ export function isUserPracticeScenario(
 }
 
 /**
+ * Only device-local user-created scenarios matching the two-option draft
+ * contract can be edited in the practice editor. Seeded daily challenges
+ * remain read-only.
+ */
+export function isEditablePracticeChallenge(challenge: DailyChallenge): boolean {
+  return (
+    challenge.category === "Practice" &&
+    challenge.scenarios.length >= 1 &&
+    challenge.scenarios.length <= PRACTICE_LIMITS.maxQuestions &&
+    challenge.scenarios.every(
+      (scenario) =>
+        scenario.options.length === 2 &&
+        scenario.options.filter((option) => option.isCorrect).length === 1,
+    )
+  );
+}
+
+/**
  * The challenges this account should see today: every practice scenario it wrote
  * (whatever day it wrote it, because a scenario is not a daily item) plus today's
  * seeds. Other accounts' rows never appear.
@@ -184,13 +203,16 @@ export function selectVisibleChallenges<
 /**
  * Rebuild an editable draft from a saved scenario, so the editor can reopen it.
  * Throws — with a message the UI can show — when the scenario cannot be
- * represented as a draft (more than two answers per question, more than the
- * editor's question limit, or no correct answer recorded).
+ * represented as a draft (non-Practice category, more than two answers per
+ * question, more than the editor's question limit, or no correct answer).
  */
-export function toPracticeDraft(challenge: Pick<DailyChallenge, "title" | "scenarios">): {
+export function toPracticeDraft(challenge: Pick<DailyChallenge, "title" | "scenarios"> & { category?: string }): {
   title: string;
   questions: PracticeQuestionDraft[];
 } {
+  if (typeof challenge.category === "string" && challenge.category !== "Practice") {
+    throw new Error("Only two-answer practice scenarios can be edited here.");
+  }
   const scenarios = challenge.scenarios ?? [];
   if (scenarios.length === 0) throw new Error("This scenario has no questions to edit.");
   if (scenarios.length > PRACTICE_LIMITS.maxQuestions) {
