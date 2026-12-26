@@ -19,7 +19,7 @@ import { useAuth } from "@/components/auth/AuthContext";
 import { isOwnedLocalBrain } from "@/lib/local-record-policy";
 
 export function Dashboard() {
-  const { localBrains: brains, isLoading, saveBrainData, deleteBrain, exportData, getBrainData, refresh } = useDatabase();
+  const { localBrains: brains, isLoading, saveBrainData, saveBrainDataBatch, deleteBrain, exportData, getBrainData, refresh } = useDatabase();
   const { toast } = useToast();
   const { user } = useAuth();
   const ownerId = user?.uid ?? user?.id ?? null;
@@ -167,9 +167,7 @@ export function Dashboard() {
   };
 
   const handleImportSave = async (data: BrainData[]) => {
-    for (const d of data) {
-      await saveBrainData(d);
-    }
+    await saveBrainDataBatch(data);
   };
 
   const openForkDialog = (brain: Brain) => {

@@ -9,11 +9,12 @@ const m = vi.hoisted(() => ({
   getAllStrict: vi.fn(),
   getStrict: vi.fn(async () => undefined),
   save: vi.fn(),
+  saveBatch: vi.fn(),
   saveCloud: vi.fn(),
   toast: vi.fn(),
   user: null as null | { id: string; uid: string; displayName: string; username: string; email: null; photoURL: null },
 }));
-vi.mock("@/lib/db", () => ({ idb: { getAllStrict: m.getAllStrict, getStrict: m.getStrict, saveBrainWithNodes: m.save } }));
+vi.mock("@/lib/db", () => ({ idb: { getAllStrict: m.getAllStrict, getStrict: m.getStrict, saveBrainWithNodes: m.save, saveBrainDataBatch: m.saveBatch } }));
 vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ user: m.user }) }));
 vi.mock("@/lib/auth-token", () => ({
   getAuthSession: vi.fn(async () => ({
@@ -50,6 +51,7 @@ beforeEach(async () => {
   m.user = { id: "test-user", uid: "test-user", displayName: "Test", username: "test", email: null, photoURL: null };
   m.getAllStrict.mockResolvedValue([ownedBrain]);
   m.save.mockResolvedValue(undefined);
+  m.saveBatch.mockResolvedValue(undefined);
   client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   el = document.createElement("div");
   document.body.append(el);
@@ -70,9 +72,28 @@ afterEach(async () => {
 describe("account-scoped Brain local save containment", () => {
   it("keeps edits on this device under the verified local account owner", async () => {
     await act(async () => { await api.saveBrainData(data); });
-    expect(m.save).toHaveBeenCalledWith(ownedBrain, data.nodes, "test-user");
+    expect(m.save).toHaveBeenCalledWith(ownedBrain, data.nodes, "test-user", expect.any(Function));
     expect(m.saveCloud).not.toHaveBeenCalled();
     expect(m.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Saved on this device" }));
+  });
+
+  it("keeps an empty batch as a no-op", async () => {
+    await act(async () => { await api.saveBrainDataBatch([]); });
+    expect(m.saveBatch).not.toHaveBeenCalled();
+    expect(m.saveCloud).not.toHaveBeenCalled();
+    expect(m.toast).not.toHaveBeenCalled();
+  });
+
+  it("uses one batch transaction for multi-Brain imports", async () => {
+    const second = { ...data, brain: { ...data.brain, id: "second" } };
+    await act(async () => { await api.saveBrainDataBatch([data, second]); });
+    const ownedData = [data, second].map((item) => ({
+      ...item,
+      brain: { ...item.brain, localOwnerId: "test-user" },
+    }));
+    expect(m.saveBatch).toHaveBeenCalledWith(ownedData, "test-user", expect.any(Function));
+    expect(m.save).not.toHaveBeenCalled();
+    expect(m.saveCloud).not.toHaveBeenCalled();
   });
 
   it("fails before cloud sending if local storage fails", async () => {
