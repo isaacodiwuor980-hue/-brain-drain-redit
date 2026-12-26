@@ -82,10 +82,13 @@ describe("offline migration provenance audit", () => {
   });
 
   it("reconciles the post-upgrade 2026-12-26 primary and 2026-12-25 staging snapshots with zero unresolved records", async () => {
-    const [primary20261226, staging20261225] = await Promise.all([
+    const [pkg, primary20261226, staging20261225] = await Promise.all([
+      readFile(new URL("../package.json", import.meta.url), "utf8").then(JSON.parse),
       readFile(new URL("../docs/audit-artifacts/supabase-primary-migrations-2026-12-26.json", import.meta.url), "utf8").then(JSON.parse),
       readFile(new URL("../docs/audit-artifacts/supabase-staging-migrations-2026-12-25.json", import.meta.url), "utf8").then(JSON.parse),
     ]);
+    expect(pkg.scripts["audit:migration-provenance"]).toContain("docs/audit-artifacts/supabase-primary-migrations-2026-12-26.json");
+    expect(pkg.scripts["audit:migration-provenance"]).toContain("docs/audit-artifacts/supabase-staging-migrations-2026-12-25.json");
     const report = await buildMigrationProvenanceReport(primary20261226, staging20261225);
     expect(report.projects[0].duplicateLedgerVersions).toEqual([]);
     expect(report.projects[0].provenanceResolution).toMatchObject({
@@ -94,6 +97,11 @@ describe("offline migration provenance audit", () => {
       unresolvedCount: 0,
       missingFromEnvironmentCount: 39,
     });
+    expect(
+      report.projects[0].provenanceResolution.missingFromEnvironment.filter(
+        (file: string) => /^2026/.test(file) || (/^00(3[9]|[456]\d)_/.test(file) && !/^004[45]_/.test(file)),
+      ),
+    ).toEqual([]);
     expect(report.projects[1].provenanceResolution).toMatchObject({
       totalLedgerEntries: 102,
       resolvedCount: 102,
