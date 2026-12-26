@@ -213,6 +213,9 @@ export interface Notification {
 }
 
 export interface Comment {
+  /** Present only while House / Mouth labelling is released. */
+  sourceLabel?: "house" | "mouth" | "unclassified";
+  sourceMine?: "house" | "mouth" | null;
   id: string;
   postId: string;
   parentId: string | null;

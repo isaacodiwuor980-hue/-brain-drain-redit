@@ -13,6 +13,7 @@ import { parseSupabaseErrorBody } from "../lib/http-errors";
 import { optionalAuth, requireAuth } from "../middleware/auth";
 import { requireMappedIdentity, lookupMappedIdentity } from "../middleware/identity-map";
 import { COMMENT_SOURCE_VOTE_RELEASE_APPROVED } from "../lib/label-release";
+import { getAllRows } from "../lib/supabase-pages";
 import { commentSourceLabel } from "../../../lib/comment-source-label";
 import { BINARY_COMMENT_VOTE_RELEASE_APPROVED } from "../lib/binary-comment-vote-release";
 import { requireServerFeature } from "../middleware/server-feature-flag";
@@ -135,6 +136,24 @@ function mapComment(
     isPostAuthor: Boolean(viewerId && postAuthorId && viewerId === postAuthorId),
     isConfidential: false,
   };
+}
+
+async function sourceSummaries(commentIds: string[], viewerId: string | null) {
+  const summaries = new Map(commentIds.map((id) => [id, { house: 0, mouth: 0, mine: null as string | null }]));
+  if (commentIds.length) {
+    const votes = await getAllRows<{ comment_id: string; user_id: string; source: "house" | "mouth" }>("comment_source_votes", {
+      select: "comment_id,user_id,source",
+      filters: { comment_id: `in.(${commentIds.map((id) => `"${id}"`).join(",")})` },
+      order: [{ column: "comment_id" }, { column: "user_id" }],
+    });
+    for (const vote of votes) {
+      const summary = summaries.get(vote.comment_id);
+      if (!summary) continue;
+      summary[vote.source]++;
+      if (vote.user_id === viewerId) summary.mine = vote.source;
+    }
+  }
+  return new Map([...summaries].map(([id, s]) => [id, { sourceLabel: commentSourceLabel(s.house, s.mouth), sourceMine: s.mine }]));
 }
 
 function mapFailure(res: Response, error: unknown, action: string) {
@@ -324,15 +343,19 @@ router.get(
         : [];
       const profileById = new Map(profiles.map((profile) => [profile.id, profile]));
 
+      // Only sent while House/Mouth is released, so the client shows the
+      // choice only when the server will accept it.
+      const sourceByComment = COMMENT_SOURCE_VOTE_RELEASE_APPROVED
+        ? await sourceSummaries(visibleRows.map((row) => row.id), viewerId)
+        : null;
+
       // Shared voting state is read only through vote-state-v2. Do not mix
       // legacy reaction rows into the shared comment representation.
       res.json({
-        comments: visibleRows.map((row) => mapComment(
-          row,
-          profileById.get(row.user_id),
-          viewerId,
-          post.authorId,
-        )),
+        comments: visibleRows.map((row) => ({
+          ...mapComment(row, profileById.get(row.user_id), viewerId, post.authorId),
+          ...(row.deleted_at === null ? sourceByComment?.get(row.id) : undefined),
+        })),
         source: "supabase",
         hasMore,
         nextCursor,

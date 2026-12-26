@@ -1,4 +1,5 @@
 import { useState, useRef, useMemo, useEffect } from "react";
+import { PersonContext } from "@/components/feed/PersonContext";
 import { Search as SearchIcon, Clock, X, BrainCircuit, Users, MessageSquare, ArrowRight, Play, Eye } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -653,6 +654,7 @@ export function SearchPage() {
                               <p className="text-[11px] text-muted-foreground">
                                 {person.followerCount === 1 ? "1 follower" : `${person.followerCount} followers`}
                               </p>
+                              <PersonContext userId={person.id} />
                             </div>
                           </div>
                           {followUser.isFeatureEnabled ? (

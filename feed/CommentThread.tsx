@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { CommentSourceControls } from "./CommentSourceControls";
 import { useComments, CommentWithChildren } from "@/hooks/use-comments";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -367,6 +368,10 @@ export function CommentThread({
               <div className="flex items-center gap-1.5 flex-wrap">
                 {/* Vote controls omit visible totals; this is not an API privacy boundary. */}
                 <CommentVoteControls />
+                {node.deliveryState === "shared" && node.sourceLabel !== undefined && !node.isDeleted && (
+                  <CommentSourceControls commentId={node.id} label={node.sourceLabel} mine={node.sourceMine ?? null}
+                    canChoose={node.isOwn !== true} onSaved={() => void refetchComments()} />
+                )}
                 <Button variant="ghost" size="sm" className="h-7 px-2.5 text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-full active:scale-90"
                   onClick={() => { triggerHaptic("selection"); setReplyToId(isReplying ? null : node.id); setIsConfidentialReply(false); if (isEditing) cancelEdit(); }}>
                   <MessageCircle className="w-3.5 h-3.5" />
