@@ -50,6 +50,9 @@ jobs:
       - name: API-to-SQL RPC contract audit
         if: always() && steps.install.outcome == 'success'
         run: npm run audit:rpc-contract
+      - name: Migration provenance audit
+        if: always() && steps.install.outcome == 'success'
+        run: npm run audit:migration-provenance
       - name: Dependency security audit
         if: always()
         run: npm run security:audit
@@ -358,6 +361,7 @@ jobs:
               /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null || true
           )
       - name: Install browsers
+        timeout-minutes: 10
         run: npx playwright install --with-deps chromium firefox webkit
       - name: Build isolated local-only application
         env:

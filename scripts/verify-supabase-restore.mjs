@@ -33,11 +33,7 @@ export function assertIsolatedTarget(targetUrlOrRef) {
 
 export async function verifyIsolatedRestoreCatalog(
   queryFn,
-  {
-    minUsers = 1,
-    minMigrations = 0,
-    allowEnabledFlags = false,
-  } = {},
+  { minUsers = 1, minMigrations = 0, allowEnabledFlags = false } = {},
 ) {
   const findings = [];
 
@@ -47,9 +43,7 @@ export async function verifyIsolatedRestoreCatalog(
     findings.push(`auth.users count ${userCount} is below expected minimum ${minUsers}`);
   }
 
-  const bucketsRes = await queryFn(
-    "SELECT id, public FROM storage.buckets ORDER BY id",
-  );
+  const bucketsRes = await queryFn("SELECT id, public FROM storage.buckets ORDER BY id");
   const buckets = bucketsRes.rows ?? [];
   const storiesBucket = buckets.find((b) => b.id === "stories-media");
   if (!storiesBucket) {
@@ -83,6 +77,19 @@ export async function verifyIsolatedRestoreCatalog(
     );
   }
 
+  const columnGrantsRes = await queryFn(`
+    SELECT table_name, column_name, grantee, privilege_type
+      FROM information_schema.column_privileges
+     WHERE table_schema = 'public'
+       AND grantee IN ('PUBLIC', 'anon', 'authenticated')
+     ORDER BY table_name, column_name, grantee, privilege_type
+  `);
+  if ((columnGrantsRes.rows ?? []).length > 0) {
+    findings.push(
+      `Residual public column grants for browser/PUBLIC roles: ${JSON.stringify(columnGrantsRes.rows)}`,
+    );
+  }
+
   const privateSchemaRes = await queryFn(`
     SELECT
       (EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'private') AND (
@@ -99,6 +106,9 @@ export async function verifyIsolatedRestoreCatalog(
     findings.push("anon or authenticated retains USAGE on private/tsrg_private schema");
   }
 
+  // Only the two reviewed private.* RLS policy helper predicates may retain
+  // authenticated EXECUTE (never PUBLIC or anon, and only while schema USAGE
+  // on private remains revoked above).
   const fnGrantsRes = await queryFn(`
     SELECT n.nspname AS schema_name,
            p.proname AS function_name,
@@ -108,14 +118,24 @@ export async function verifyIsolatedRestoreCatalog(
      WHERE n.nspname IN ('public', 'private', 'tsrg_private')
        AND p.prokind IN ('f', 'p')
        AND (
-         has_function_privilege('anon', p.oid, 'EXECUTE')
+         has_function_privilege('public', p.oid, 'EXECUTE')
+         OR has_function_privilege('anon', p.oid, 'EXECUTE')
          OR has_function_privilege('authenticated', p.oid, 'EXECUTE')
+       )
+       AND NOT (
+         n.nspname = 'private'
+         AND p.proname IN (
+           'can_self_join_public_community_v1',
+           'is_current_user_conversation_participant'
+         )
+         AND NOT has_function_privilege('public', p.oid, 'EXECUTE')
+         AND NOT has_function_privilege('anon', p.oid, 'EXECUTE')
        )
      ORDER BY n.nspname, p.proname
   `);
   if ((fnGrantsRes.rows ?? []).length > 0) {
     findings.push(
-      `Residual anon/authenticated EXECUTE function grants: ${JSON.stringify(fnGrantsRes.rows)}`,
+      `Residual PUBLIC/anon/authenticated EXECUTE function grants: ${JSON.stringify(fnGrantsRes.rows)}`,
     );
   }
 
@@ -188,7 +208,9 @@ export async function verifyRestoreBundle({
     const fullPath = path.join(bundleDir, part.filename);
     const actualSha = createHash("sha256").update(readFileSync(fullPath)).digest("hex");
     if (actualSha !== part.sha256) {
-      throw new Error(`Bundle digest mismatch for ${part.filename}: expected ${part.sha256}, got ${actualSha}`);
+      throw new Error(
+        `Bundle digest mismatch for ${part.filename}: expected ${part.sha256}, got ${actualSha}`,
+      );
     }
   }
 
@@ -199,14 +221,26 @@ export async function verifyRestoreBundle({
       const decryptedDump = path.join(stageDir, "postgres.dump");
       const dec = spawnSync(
         "age",
-        ["--decrypt", "--identity", identityFile, "--output", decryptedDump, path.join(bundleDir, manifest.postgresArchive.filename)],
+        [
+          "--decrypt",
+          "--identity",
+          identityFile,
+          "--output",
+          decryptedDump,
+          path.join(bundleDir, manifest.postgresArchive.filename),
+        ],
         { encoding: "utf8", env },
       );
-      if (dec.status !== 0) throw new Error(`age decrypt failed: ${dec.stderr || dec.error?.message}`);
+      if (dec.status !== 0)
+        throw new Error(`age decrypt failed: ${dec.stderr || dec.error?.message}`);
       const toc = spawnSync("pg_restore", ["--list", decryptedDump], { encoding: "utf8", env });
-      if (toc.status !== 0) throw new Error(`pg_restore --list failed: ${toc.stderr || toc.error?.message}`);
+      if (toc.status !== 0)
+        throw new Error(`pg_restore --list failed: ${toc.stderr || toc.error?.message}`);
       for (const schemaName of ["auth", "public", "storage"]) {
-        if (!toc.stdout.includes(`SCHEMA - ${schemaName}`) && !toc.stdout.includes(` ${schemaName} `)) {
+        if (
+          !toc.stdout.includes(`SCHEMA - ${schemaName}`) &&
+          !toc.stdout.includes(` ${schemaName} `)
+        ) {
           throw new Error(`Archive TOC does not list expected schema ${schemaName}`);
         }
       }
@@ -254,7 +288,9 @@ export async function verifyRestoreBundle({
         },
       );
       if (!res.ok) {
-        throw new Error(`Failed reading restored object ${bucket}/${objectPath} (status=${res.status})`);
+        throw new Error(
+          `Failed reading restored object ${bucket}/${objectPath} (status=${res.status})`,
+        );
       }
       return Buffer.from(await res.arrayBuffer());
     },

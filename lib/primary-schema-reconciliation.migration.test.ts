@@ -35,6 +35,8 @@ const PRIMARY_MISSING_MIGRATIONS = [
   "supabase/migrations/20261222190000_circle_moderation_read_v1.sql",
   "supabase/proposals/central_content_authorization_v1.sql",
   "supabase/proposals/0032_brain_collaboration_fk_indexes_v1.sql",
+  "supabase/proposals/0049_post_20261222_fk_indexes_v1.sql",
+  "supabase/proposals/0050_community_members_insert_policy_hardening_v1.sql",
 ] as const;
 
 async function buildLivePrimaryFixture() {
@@ -478,7 +480,12 @@ async function buildLivePrimaryFixture() {
   const userB = "22222222-2222-4222-8222-222222222222";
   await db.query(
     "INSERT INTO auth.users(id, email, raw_user_meta_data) VALUES ($1, 'a@example.test', $2::jsonb), ($3, 'b@example.test', $4::jsonb)",
-    [userA, JSON.stringify({ email: "a@example.test", username: "alice", full_name: "Alice" }), userB, JSON.stringify({ email: "b@example.test", username: "bob", full_name: "Bob" })],
+    [
+      userA,
+      JSON.stringify({ email: "a@example.test", username: "alice", full_name: "Alice" }),
+      userB,
+      JSON.stringify({ email: "b@example.test", username: "bob", full_name: "Bob" }),
+    ],
   );
   for (let i = 1; i <= 16; i++) {
     await db.query(
@@ -511,9 +518,16 @@ async function buildLivePrimaryFixture() {
 describe("primary schema reconciliation proposal 0035 + full upgrade sequence (W3)", () => {
   it("fails closed when legacy text user_follows is non-empty or habits has NULL author_id", async () => {
     const { db: dbFollows } = await buildLivePrimaryFixture();
-    await dbFollows.query("INSERT INTO public.user_follows(follower_id, followee_id) VALUES ('fb-a', 'fb-b')");
-    const sql0035 = await readFile("supabase/proposals/0035_primary_schema_reconciliation_d1_d11_v1.sql", "utf8");
-    await expect(dbFollows.exec(sql0035)).rejects.toThrow(/manual identity reconciliation required/i);
+    await dbFollows.query(
+      "INSERT INTO public.user_follows(follower_id, followee_id) VALUES ('fb-a', 'fb-b')",
+    );
+    const sql0035 = await readFile(
+      "supabase/proposals/0035_primary_schema_reconciliation_d1_d11_v1.sql",
+      "utf8",
+    );
+    await expect(dbFollows.exec(sql0035)).rejects.toThrow(
+      /manual identity reconciliation required/i,
+    );
     await dbFollows.close();
 
     const { db: dbHabits } = await buildLivePrimaryFixture();
@@ -527,7 +541,10 @@ describe("primary schema reconciliation proposal 0035 + full upgrade sequence (W
   it("reconciles Primary D1..D11, runs all 29 missing canonical migrations + proposals, preserves legacy rows, and is idempotent", async () => {
     const { db, userA, userB } = await buildLivePrimaryFixture();
     try {
-      const sql0035 = await readFile("supabase/proposals/0035_primary_schema_reconciliation_d1_d11_v1.sql", "utf8");
+      const sql0035 = await readFile(
+        "supabase/proposals/0035_primary_schema_reconciliation_d1_d11_v1.sql",
+        "utf8",
+      );
       await db.exec(sql0035);
 
       for (const file of PRIMARY_MISSING_MIGRATIONS) {
@@ -562,7 +579,13 @@ describe("primary schema reconciliation proposal 0035 + full upgrade sequence (W
         "SELECT c.privacy, c.is_active, c.member_count, m.role, m.membership_status FROM public.communities c JOIN public.community_members m ON m.community_id = c.id WHERE c.id = 'legacy-circle-1'",
       );
       expect(circleState.rows).toEqual([
-        { privacy: "restricted", is_active: true, member_count: 1, role: "steward", membership_status: "active" },
+        {
+          privacy: "restricted",
+          is_active: true,
+          member_count: 1,
+          role: "steward",
+          membership_status: "active",
+        },
       ]);
 
       // Functional RPC verification after reconciliation
@@ -575,7 +598,9 @@ describe("primary schema reconciliation proposal 0035 + full upgrade sequence (W
         [userB],
       );
       expect(joinStatus.rows[0].status).toBe("pending");
-      const circleCount = await db.query("SELECT member_count FROM public.communities WHERE id = 'circle-new'");
+      const circleCount = await db.query(
+        "SELECT member_count FROM public.communities WHERE id = 'circle-new'",
+      );
       expect(circleCount.rows[0].member_count).toBe(1);
 
       await db.query("SELECT public.set_user_follow_v1($1::uuid, $2::uuid, true)", [userA, userB]);
@@ -589,9 +614,13 @@ describe("primary schema reconciliation proposal 0035 + full upgrade sequence (W
         "SELECT public.save_private_habit_v1('habit-1', $1::uuid, 'Walk', 'Lunch', 'after', 'Tea', 'health', NULL, NULL, ARRAY['2026-12-22'], 7, 'Alice')",
         [userA],
       );
-      const habitCount = await db.query("SELECT completion_log FROM public.habits WHERE id = 'habit-1'");
+      const habitCount = await db.query(
+        "SELECT completion_log FROM public.habits WHERE id = 'habit-1'",
+      );
       expect(habitCount.rows[0].completion_log).toEqual(["2026-12-22"]);
-      const legacyHabit = await db.query("SELECT completion_log FROM public.habits WHERE id = 'legacy-habit-1'");
+      const legacyHabit = await db.query(
+        "SELECT completion_log FROM public.habits WHERE id = 'legacy-habit-1'",
+      );
       expect(legacyHabit.rows[0].completion_log).toEqual(["2026-12-01", "2026-12-02"]);
 
       // Duplicate username collision safety via deduplicated on_auth_user_created trigger
@@ -606,8 +635,12 @@ describe("primary schema reconciliation proposal 0035 + full upgrade sequence (W
           JSON.stringify({ username: "alice", full_name: "Alice Two" }),
         ],
       );
-      const userCProfile = await db.query("SELECT username FROM public.profiles WHERE id = $1", [userC]);
-      const userDProfile = await db.query("SELECT username FROM public.profiles WHERE id = $1", [userD]);
+      const userCProfile = await db.query("SELECT username FROM public.profiles WHERE id = $1", [
+        userC,
+      ]);
+      const userDProfile = await db.query("SELECT username FROM public.profiles WHERE id = $1", [
+        userD,
+      ]);
       expect(userCProfile.rows[0].username).toBe("alice");
       expect(userDProfile.rows[0].username).toMatch(/^u_444444444444/);
 
@@ -634,8 +667,67 @@ describe("primary schema reconciliation proposal 0035 + full upgrade sequence (W
         auth_tsrg: false,
       });
 
-      const enabledFlags = await db.query("SELECT name FROM public.server_feature_flags WHERE enabled = true");
+      const enabledFlags = await db.query(
+        "SELECT name FROM public.server_feature_flags WHERE enabled = true",
+      );
       expect(enabledFlags.rows).toEqual([]);
+
+      // 0049 post-2026-12-22 FK leading-column index coverage across upgraded tables
+      const unindexedPost20261222Fks = await db.query(
+        `WITH target_fks(tbl, col) AS (
+           VALUES
+             ('comment_vote_operations', 'comment_id'),
+             ('comment_vote_revisions', 'comment_id'),
+             ('comment_votes', 'user_id'),
+             ('community_admin_assignments', 'assigned_by'),
+             ('community_admin_assignments', 'revoked_by'),
+             ('community_admin_assignments', 'user_id'),
+             ('community_admin_audit', 'actor_id'),
+             ('community_admin_audit', 'target_user_id'),
+             ('community_admin_qualifications', 'user_id'),
+             ('community_admin_qualifications', 'verified_by'),
+             ('community_member_bans', 'revoked_by'),
+             ('mutual_handshakes', 'initiated_by')
+         )
+         SELECT t.tbl, t.col
+         FROM target_fks t
+         JOIN pg_class c ON c.relname = t.tbl
+         JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+         JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = t.col AND a.attnum > 0 AND NOT a.attisdropped
+         WHERE NOT EXISTS (
+           SELECT 1 FROM pg_index idx
+           WHERE idx.indrelid = c.oid
+             AND idx.indisvalid
+             AND idx.indisready
+             AND (string_to_array(idx.indkey::text, ' ')::int2[])[1] = a.attnum
+         )`,
+      );
+      expect(unindexedPost20261222Fks.rows).toEqual([]);
+
+      // 0050 hardened community_members INSERT policy + scoped private RLS helper
+      const joinHelperPrivs = await db.query(
+        `SELECT
+           has_function_privilege('public', 'private.can_self_join_public_community_v1(text, uuid)', 'EXECUTE') AS pub_exec,
+           has_function_privilege('anon', 'private.can_self_join_public_community_v1(text, uuid)', 'EXECUTE') AS anon_exec,
+           has_function_privilege('authenticated', 'private.can_self_join_public_community_v1(text, uuid)', 'EXECUTE') AS auth_exec,
+           has_function_privilege('service_role', 'private.can_self_join_public_community_v1(text, uuid)', 'EXECUTE') AS srv_exec`,
+      );
+      expect(joinHelperPrivs.rows[0]).toEqual({
+        pub_exec: false,
+        anon_exec: false,
+        auth_exec: true,
+        srv_exec: true,
+      });
+
+      const joinPolicy = await db.query<{ with_check: string }>(
+        `SELECT with_check
+           FROM pg_policies
+          WHERE schemaname = 'public'
+            AND tablename = 'community_members'
+            AND policyname = 'users can join communities'`,
+      );
+      expect(joinPolicy.rows).toHaveLength(1);
+      expect(joinPolicy.rows[0].with_check).toContain("can_self_join_public_community_v1");
     } finally {
       await db.close();
     }
