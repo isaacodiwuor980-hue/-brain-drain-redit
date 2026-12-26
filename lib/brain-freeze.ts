@@ -11,7 +11,7 @@
  * Enforcement is device-local — labelled "on this device" in the UI
  * (AGENTS.md: offline/local state must be labelled local).
  */
-import type { Brain, Node } from "./types";
+import type { Brain, BrainData, Node } from "./types";
 import { idb } from "./db";
 
 export const FROZEN_MESSAGE =
@@ -130,6 +130,18 @@ export function applyReleasedFingerprint<T extends Brain>(
   return incoming;
 }
 
+/** Apply the freeze policy to an existing row without performing I/O. */
+export function prepareBrainSave<T extends Brain>(
+  existing: Brain | null | undefined,
+  incoming: T,
+  incomingNodes: Node[],
+): T {
+  if (existing && isFrozenEdit(existing, incoming, incoming, incomingNodes)) {
+    throw new Error(FROZEN_MESSAGE);
+  }
+  return applyReleasedFingerprint(existing, incoming, incomingNodes);
+}
+
 /**
  * The single write gate for Brain content + settings: rejects edits to a
  * frozen Brain (releaseImmutability) unless the save unfreezes it, and
@@ -144,10 +156,18 @@ export async function saveBrainGuarded(
   if (!ownerId) {
     throw new Error("Brain ownership could not be verified for this account.");
   }
-  const existing = await idb.getStrict<Brain>("brains", brain.id);
-  if (existing && isFrozenEdit(existing, brain, brain, nodes)) {
-    throw new Error(FROZEN_MESSAGE);
-  }
-  const nextBrain = applyReleasedFingerprint(existing ?? null, brain, nodes);
-  await idb.saveBrainWithNodes(nextBrain, nodes, ownerId);
+  await idb.saveBrainWithNodes(brain, nodes, ownerId, (existing) =>
+    prepareBrainSave(existing, brain, nodes),
+  );
+}
+
+/** Save an import batch with the same freeze policy in one transaction. */
+export async function saveBrainGuardedBatch(data: BrainData[], ownerId: string): Promise<void> {
+  const ownedData = data.map((item) => ({
+    ...item,
+    brain: { ...item.brain, localOwnerId: ownerId },
+  }));
+  await idb.saveBrainDataBatch(ownedData, ownerId, (existing, brain, nodes) =>
+    prepareBrainSave(existing, brain, nodes),
+  );
 }

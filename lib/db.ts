@@ -532,6 +532,159 @@ export function resetDBConnection() {
   dbPromise = null;
 }
 
+type BrainBatchRecord = {
+  id: string;
+  localOwnerId?: string;
+  __cloudMetadataOnly?: boolean;
+};
+
+type NodeBatchRecord = {
+  id: string;
+  brain_id: string;
+  localOwnerId?: string;
+};
+
+type BrainBatchPrepare<TBrain, TNode> = (
+  existing: TBrain | undefined,
+  incoming: TBrain,
+  nodes: TNode[],
+) => TBrain;
+
+const isBatchId = (value: unknown): value is string =>
+  typeof value === "string" && value.trim().length > 0;
+
+/**
+ * Commit a group of Brain snapshots in one IndexedDB transaction. The
+ * optional prepare callback is synchronous and runs after the same transaction
+ * has read the existing rows, so freeze/fingerprint checks cannot race a write.
+ */
+async function saveBrainDataBatchInternal<
+  TBrain extends BrainBatchRecord,
+  TNode extends NodeBatchRecord,
+>(
+  data: Array<{ brain: TBrain; nodes: TNode[] }>,
+  ownerId: string,
+  prepare?: BrainBatchPrepare<TBrain, TNode>,
+): Promise<void> {
+  if (!ownerId) throw new Error("Brain ownership could not be verified for this account.");
+  if (!Array.isArray(data)) throw new Error("Brain batch data must be an array.");
+  if (data.length === 0) return;
+
+  const brainIds = new Set<string>();
+  const nodeIds = new Set<string>();
+  for (const item of data) {
+    const brain = item?.brain;
+    const nodes = item?.nodes;
+    if (
+      !brain || typeof brain !== "object" || !isBatchId(brain.id) ||
+      brain.localOwnerId !== ownerId || brain.__cloudMetadataOnly
+    ) {
+      throw new Error("Brain ownership could not be verified for this account.");
+    }
+    if (brainIds.has(brain.id)) throw new Error("Duplicate Brain identifiers in import.");
+    brainIds.add(brain.id);
+    if (!Array.isArray(nodes)) throw new Error("Invalid brain or node identifiers");
+    for (const node of nodes) {
+      if (
+        !node || typeof node !== "object" || !isBatchId(node.id) ||
+        node.brain_id !== brain.id || nodeIds.has(node.id)
+      ) {
+        throw new Error("Invalid brain or node identifiers");
+      }
+      nodeIds.add(node.id);
+    }
+  }
+
+  // Take ownership- and identity-bearing snapshots before the first await.
+  // Callers must not be able to mutate the input between validation and commit.
+  const snapshot: Array<{ brain: TBrain; nodes: TNode[] }> = data.map((item) => ({
+    brain: { ...item.brain },
+    nodes: item.nodes.map((node) => ({ ...node })),
+  }));
+
+  const db = await openDB();
+  return new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(["brains", "nodes"], "readwrite");
+    const brainStore = tx.objectStore("brains");
+    const nodeStore = tx.objectStore("nodes");
+    const existingBrains = new Map<string, TBrain>();
+    const existingNodes = new Map<string, TNode>();
+    let failure: Error | null = null;
+    let brainsRead = false;
+    let nodesRead = false;
+    let writeStarted = false;
+
+    const abortWith = (error: unknown) => {
+      if (failure) return;
+      failure = error instanceof Error ? error : new Error("Could not save Brain batch.");
+      try { tx.abort(); } catch { /* transaction may already be inactive */ }
+    };
+
+    const maybeWrite = () => {
+      if (failure || !brainsRead || !nodesRead || writeStarted) return;
+      writeStarted = true;
+      try {
+        // Check every existing row before preparing or writing any row.
+        for (const item of snapshot) {
+          const previous = existingBrains.get(item.brain.id);
+          if (previous && (previous.localOwnerId !== ownerId || previous.__cloudMetadataOnly)) {
+            throw new Error("Brain belongs to another or unverified account.");
+          }
+          for (const node of item.nodes) {
+            const previousNode = existingNodes.get(node.id);
+            if (previousNode && (previousNode.brain_id !== item.brain.id || previousNode.localOwnerId !== ownerId)) {
+              throw new Error("Local node ownership conflict");
+            }
+          }
+        }
+
+        const prepared = snapshot.map((item) => {
+          const nextBrain = prepare
+            ? prepare(existingBrains.get(item.brain.id), item.brain, item.nodes)
+            : item.brain;
+          if (
+            !nextBrain || nextBrain.id !== item.brain.id ||
+            nextBrain.localOwnerId !== ownerId || nextBrain.__cloudMetadataOnly
+          ) {
+            throw new Error("Brain ownership could not be verified for this account.");
+          }
+          return { brain: nextBrain, nodes: item.nodes };
+        });
+
+        for (const item of prepared) {
+          brainStore.put({ ...item.brain });
+          for (const node of item.nodes) nodeStore.put({ ...node, localOwnerId: ownerId });
+        }
+      } catch (error) {
+        abortWith(error);
+      }
+    };
+
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not save Brain batch."));
+    tx.onabort = () => reject(failure ?? tx.error ?? new Error("Brain batch save was aborted."));
+
+    try {
+      const brainRequest = brainStore.getAll();
+      brainRequest.onerror = () => abortWith(brainRequest.error ?? new Error("Could not verify Brain ownership."));
+      brainRequest.onsuccess = () => {
+        for (const brain of brainRequest.result as TBrain[]) existingBrains.set(brain.id, brain);
+        brainsRead = true;
+        maybeWrite();
+      };
+      const nodeRequest = nodeStore.getAll();
+      nodeRequest.onerror = () => abortWith(nodeRequest.error ?? new Error("Could not verify node ownership."));
+      nodeRequest.onsuccess = () => {
+        for (const node of nodeRequest.result as TNode[]) existingNodes.set(node.id, node);
+        nodesRead = true;
+        maybeWrite();
+      };
+    } catch (error) {
+      abortWith(error);
+    }
+  });
+}
+
 export const idb = {
   /**
    * Read only local brains owned by the requested account and their nodes.
@@ -599,85 +752,28 @@ export const idb = {
    * session; callers must not accept it from user input. Cloud stubs and
    * legacy unowned rows cannot be silently claimed or overwritten.
    */
-  async saveBrainWithNodes(
-    brain: { id: string; localOwnerId?: string; __cloudMetadataOnly?: boolean },
-    nodes: Array<{ id: string; brain_id: string }>,
+  async saveBrainWithNodes<
+    TBrain extends BrainBatchRecord,
+    TNode extends NodeBatchRecord,
+  >(
+    brain: TBrain,
+    nodes: TNode[],
     ownerId: string,
+    prepare?: BrainBatchPrepare<TBrain, TNode>,
   ): Promise<void> {
-    if (!ownerId || !brain.id || brain.localOwnerId !== ownerId || brain.__cloudMetadataOnly) {
-      throw new Error("Brain ownership could not be verified for this account.");
-    }
-    if (
-      nodes.some((node) => !node.id || node.brain_id !== brain.id) ||
-      new Set(nodes.map((node) => node.id)).size !== nodes.length
-    ) {
-      throw new Error("Invalid brain or node identifiers");
-    }
-    const db = await openDB();
-    return new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(["brains", "nodes"], "readwrite");
-      const brainStore = tx.objectStore("brains");
-      const nodeStore = tx.objectStore("nodes");
-      let failure: Error | null = null;
-      let brainChecked = false;
-      let remaining = nodes.length;
-      let writeStarted = false;
-      const abortWith = (error: Error) => {
-        if (failure) return;
-        failure = error;
-        try {
-          tx.abort();
-        } catch {
-          /* transaction may already be inactive */
-        }
-      };
-      const maybeWrite = () => {
-        if (failure || !brainChecked || remaining !== 0 || writeStarted) return;
-        writeStarted = true;
-        try {
-          brainStore.put({ ...brain });
-          for (const node of nodes) nodeStore.put({ ...node, localOwnerId: ownerId });
-        } catch (error) {
-          abortWith(error instanceof Error ? error : new Error("Could not save brain."));
-        }
-      };
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(failure ?? tx.error ?? new Error("Could not save brain."));
-      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Brain save was aborted."));
-      const existingBrain = brainStore.get(brain.id);
-      existingBrain.onerror = () =>
-        abortWith(existingBrain.error ?? new Error("Could not verify brain ownership."));
-      existingBrain.onsuccess = () => {
-        const previous = existingBrain.result as
-          { localOwnerId?: string; __cloudMetadataOnly?: boolean } | undefined;
-        if (previous && (previous.localOwnerId !== ownerId || previous.__cloudMetadataOnly)) {
-          abortWith(new Error("Brain belongs to another or unverified account."));
-          return;
-        }
-        brainChecked = true;
-        maybeWrite();
-      };
-      if (nodes.length === 0) {
-        remaining = 0;
-        return;
-      }
-      for (const node of nodes) {
-        const request = nodeStore.get(node.id);
-        request.onerror = () =>
-          abortWith(request.error ?? new Error("Could not verify node ownership."));
-        request.onsuccess = () => {
-          if (failure) return;
-          const previous = request.result as
-            { brain_id?: string; localOwnerId?: string } | undefined;
-          if (previous && (previous.brain_id !== brain.id || previous.localOwnerId !== ownerId)) {
-            abortWith(new Error("Local node ownership conflict"));
-            return;
-          }
-          remaining -= 1;
-          maybeWrite();
-        };
-      }
-    });
+    return saveBrainDataBatchInternal([{ brain, nodes }], ownerId, prepare);
+  },
+
+  /** Save several Brain snapshots as one atomic, owner-checked transaction. */
+  async saveBrainDataBatch<
+    TBrain extends BrainBatchRecord,
+    TNode extends NodeBatchRecord,
+  >(
+    data: Array<{ brain: TBrain; nodes: TNode[] }>,
+    ownerId: string,
+    prepare?: BrainBatchPrepare<TBrain, TNode>,
+  ): Promise<void> {
+    return saveBrainDataBatchInternal(data, ownerId, prepare);
   },
 
   /**

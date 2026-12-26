@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/hooks/use-database", () => ({
   useDatabase: () => ({
-    localBrains: [], isLoading: false, saveBrainData: vi.fn(), deleteBrain: vi.fn(),
+    localBrains: [], isLoading: false, saveBrainData: vi.fn(), saveBrainDataBatch: vi.fn(), deleteBrain: vi.fn(),
     exportData: vi.fn(), getBrainData: vi.fn(), refresh: vi.fn(),
   }),
 }));
