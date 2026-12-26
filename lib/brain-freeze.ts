@@ -11,7 +11,7 @@
  * Enforcement is device-local — labelled "on this device" in the UI
  * (AGENTS.md: offline/local state must be labelled local).
  */
-import type { Brain, BrainData, Node } from "./types";
+import type { Brain, BrainData, Branch, Node } from "./types";
 import { idb } from "./db";
 
 export const FROZEN_MESSAGE =
@@ -156,8 +156,33 @@ export async function saveBrainGuarded(
   if (!ownerId) {
     throw new Error("Brain ownership could not be verified for this account.");
   }
-  await idb.saveBrainWithNodes(brain, nodes, ownerId, (existing) =>
-    prepareBrainSave(existing, brain, nodes),
+  await idb.saveBrainWithNodes(brain, nodes, ownerId, (existing, incomingBrain, incomingNodes) =>
+    prepareBrainSave(existing, incomingBrain, incomingNodes),
+  );
+}
+
+/**
+ * Save a branch snapshot through the same transaction-local freeze policy.
+ * Branch edits do not rewrite the Brain metadata; the policy checks the
+ * current stored Brain and the exact detached node snapshot being replaced.
+ */
+export async function saveBrainGuardedBranch(
+  brain: Brain,
+  branchId: string,
+  nodes: Node[],
+  rootNodeId: string | null,
+  ownerId: string | null,
+): Promise<void> {
+  if (!ownerId) {
+    throw new Error("Brain ownership could not be verified for this account.");
+  }
+  await idb.saveLocalBrainBranchSnapshot<Brain, Branch, Node>(
+    brain.id,
+    branchId,
+    ownerId,
+    nodes,
+    rootNodeId,
+    (existing, incomingNodes) => prepareBrainSave(existing, existing, incomingNodes),
   );
 }
 

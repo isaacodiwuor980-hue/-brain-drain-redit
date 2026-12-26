@@ -73,6 +73,74 @@ describe("atomic Brain import batches", () => {
     expect(await idb.get("nodes", "mutated-node")).toBeUndefined();
   });
 
+  it("keeps nested mutable fields stable while the database opens", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    const brain = {
+      ...makeBrain("nested-snapshot"),
+      tags: ["original"],
+      source_refs: [{ type: "url" as const, id: "https://example.com", label: "original" }],
+    };
+    const node = {
+      ...makeNode("nested-node", "nested-snapshot"),
+      attachments: [{ type: "html" as const, name: "original", data: "<p>original</p>", size: 1 }],
+      position: { nested: { value: 1 } },
+    };
+    const saving = idb.saveBrainDataBatch([{ brain, nodes: [node] }], owner);
+
+    brain.tags.push("mutated");
+    brain.source_refs[0].label = "mutated";
+    node.attachments[0].name = "mutated";
+    node.position.nested.value = 2;
+    await saving;
+
+    expect(await idb.get<Brain>("brains", "nested-snapshot")).toMatchObject({
+      tags: ["original"],
+      source_refs: [{ label: "original" }],
+    });
+    expect(await idb.get<Node>("nodes", "nested-node")).toMatchObject({
+      attachments: [{ name: "original" }],
+      position: { nested: { value: 1 } },
+    });
+  });
+
+  it("uses the detached snapshot for guarded freeze checks", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    const originalBrain = {
+      ...makeBrain("guarded-nested"),
+      tags: ["original"],
+      releaseImmutability: true,
+    };
+    const originalNodes = [{
+      ...makeNode("guarded-node", "guarded-nested"),
+      position: { nested: { value: 1 } },
+    }];
+    const frozen = {
+      ...originalBrain,
+      releasedFingerprint: brainContentFingerprint(originalBrain, originalNodes),
+    };
+    await idb.saveBrainWithNodes(frozen, originalNodes, owner);
+
+    const incoming = { ...frozen, tags: ["original"] };
+    const incomingNodes = [{
+      ...originalNodes[0],
+      position: { nested: { value: 1 } },
+    }];
+    const saving = saveBrainGuarded(incoming, incomingNodes, owner);
+    incoming.tags.push("mutated");
+    incomingNodes[0].question_text = "mutated later";
+    incomingNodes[0].position.nested.value = 2;
+    await saving;
+
+    expect(await idb.get<Brain>("brains", "guarded-nested")).toMatchObject({
+      title: "guarded-nested",
+      tags: ["original"],
+    });
+    expect(await idb.get<Node>("nodes", "guarded-node")).toMatchObject({
+      question_text: "guarded-node",
+      position: { nested: { value: 1 } },
+    });
+  });
+
   it("rolls back earlier writes when a later node cannot be stored", async () => {
     vi.stubGlobal("indexedDB", new IDBFactory());
     const invalid = { ...makeNode("bad", "b2"), cannotClone: () => {} } as unknown as Node;
