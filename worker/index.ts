@@ -192,7 +192,8 @@ function getSupabaseOrigin(env: WorkerEnv): string {
 }
 
 function buildHtmlCsp(env: WorkerEnv): string {
-  const connect = ["'self'", getSupabaseOrigin(env)].filter(Boolean);
+  const supabaseOrigin = getSupabaseOrigin(env);
+  const connect = supabaseOrigin ? ["'self'", supabaseOrigin, "https://api.pwnedpasswords.com"] : ["'self'"];
   return [
     "default-src 'self'",
     "script-src 'self'",

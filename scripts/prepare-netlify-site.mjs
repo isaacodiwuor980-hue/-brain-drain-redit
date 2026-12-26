@@ -78,7 +78,7 @@ async function copyStaticFiles(sourceDir, publishDir, relative = "") {
 function securityHeaders(apiOrigin, supabaseAuthOrigin) {
   const connect = ["'self'"];
   if (apiOrigin) connect.push(apiOrigin);
-  if (supabaseAuthOrigin) connect.push(supabaseAuthOrigin);
+  if (supabaseAuthOrigin) connect.push(supabaseAuthOrigin, "https://api.pwnedpasswords.com");
   const csp = [
     "default-src 'self'",
     "script-src 'self'",

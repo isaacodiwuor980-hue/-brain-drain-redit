@@ -20,6 +20,7 @@ import {
   stashPendingSignup,
   type SignupPersonalFields,
 } from "@/lib/pending-signup";
+import { assertPasswordNotLeaked } from "@/lib/leaked-password";
 import { fullName, normalizeEmail, normalizePhone } from "@/lib/signup-validation";
 import { buildProfilePatch, isEmptyProfilePatch } from "@/lib/profile-patch";
 import { clearRecentSearches } from "@/lib/recent-searches";
@@ -408,6 +409,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     guestSessionActiveRef.current = false;
     const normalizedEmail = normalizeEmail(email);
     try {
+      await assertPasswordNotLeaked(password);
       const session = await supabaseAuth.signUpWithPassword(normalizedEmail, password, displayName);
 
       // No session means Supabase requires email confirmation first. Keep the
@@ -600,6 +602,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const completePasswordRecovery = async (password: string) => {
     if (password.length < 8) throw new Error("Use at least 8 characters for your new password.");
+    await assertPasswordNotLeaked(password);
     await supabaseAuth.updateUser({ password });
     setPasswordRecoveryRequired(false);
     toast({ title: "Password updated", description: "Your Supabase account password has been changed." });

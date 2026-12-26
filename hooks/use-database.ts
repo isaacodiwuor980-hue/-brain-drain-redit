@@ -8,7 +8,7 @@ import { env } from "@/lib/env";
 import { listBrains, isBrainsError, type ListBrainsResponse } from "@/lib/api/brains";
 import { isOwnedCloudBrain, isPublicCloudBrain } from "@/lib/cloud-brain-policy";
 import { markFirstBrainCreated } from "@/lib/onboarding-metrics";
-import { saveBrainGuarded } from "@/lib/brain-freeze";
+import { saveBrainGuarded, saveBrainGuardedBatch } from "@/lib/brain-freeze";
 import { getVerifiedAuthToken } from "@/lib/verified-auth-token";
 import { mergeCloudWithLocal } from "@/lib/brain-merge";
 import { loadBrainData } from "@/lib/load-brain-data";
@@ -121,6 +121,23 @@ export function useDatabase() {
     },
   });
 
+  const saveBrainDataBatchMutation = useMutation({
+    mutationFn: async (data: BrainData[]) => {
+      if (data.length === 0) return;
+      if (!ownerId) throw new Error("Sign in or continue as a guest before importing brains.");
+      const hasNewBrain = data.some((item) => !brains.some((brain) => brain.id === item.brain.id));
+      await saveBrainGuardedBatch(data, ownerId);
+      if (hasNewBrain) markFirstBrainCreated();
+      toast({
+        title: "Saved on this device",
+        description: "These brains are private to the active account on this browser. Cloud saving and backup are paused.",
+      });
+    },
+    onSuccess: (_result, data) => {
+      if (data.length > 0) void queryClient.invalidateQueries({ queryKey });
+    },
+  });
+
   const deleteBrainMutation = useMutation({
     mutationFn: async (brainId: string) => {
       if (!ownerId) throw new Error("Sign in or continue as a guest before deleting a brain.");
@@ -154,6 +171,7 @@ export function useDatabase() {
     isLoading,
     getBrainData,
     saveBrainData: saveBrainDataMutation.mutateAsync,
+    saveBrainDataBatch: saveBrainDataBatchMutation.mutateAsync,
     deleteBrain: deleteBrainMutation.mutateAsync,
     exportData,
     refresh: () => queryClient.invalidateQueries({ queryKey }),

@@ -26,7 +26,7 @@ export function Dashboard({
   initialAction?: "wizard" | "interview" | "samples" | null;
 }) {
   const routeSearch = useSearch();
-  const { localBrains, brains: fallbackBrains, isLoading, saveBrainData, deleteBrain, exportData, getBrainData, refresh } = useDatabase();
+  const { localBrains, brains: fallbackBrains, isLoading, saveBrainData, saveBrainDataBatch, deleteBrain, exportData, getBrainData, refresh } = useDatabase();
   const brains = localBrains ?? (Array.isArray(fallbackBrains) ? fallbackBrains : []);
   const { toast } = useToast();
   const { user } = useAuth();
@@ -177,9 +177,7 @@ export function Dashboard({
   };
 
   const handleImportSave = async (data: BrainData[]) => {
-    for (const d of data) {
-      await saveBrainData(d);
-    }
+    await saveBrainDataBatch(data);
   };
 
   const openForkDialog = (brain: Brain) => {

@@ -24,6 +24,8 @@ const f = vi.hoisted(() => ({
   toast: vi.fn(),
 }));
 
+// No real network calls to the breach service from tests.
+vi.mock("@/lib/leaked-password", () => ({ assertPasswordNotLeaked: vi.fn(async () => {}) }));
 vi.mock("@/lib/supabase-auth", () => ({
   supabaseAuth: {
     subscribe: f.subscribe,
