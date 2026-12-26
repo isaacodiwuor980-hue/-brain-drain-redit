@@ -101,9 +101,11 @@ const HISTORICAL_LEDGER_ALIASES = new Map([
 
 const PROPOSAL_LEDGER_EQUIVALENTS = new Map([
   ["brain_collaboration_fk_indexes_v1", "0032_brain_collaboration_fk_indexes_v1.sql"],
+  ["primary_schema_reconciliation_d1_d11_v1", "0035_primary_schema_reconciliation_d1_d11_v1.sql"],
   ["central_content_authorization_v1", "central_content_authorization_v1.sql"],
   ["post_20261222_fk_indexes_v1", "0049_post_20261222_fk_indexes_v1.sql"],
   ["community_members_insert_policy_hardening_v1", "0050_community_members_insert_policy_hardening_v1.sql"],
+  ["primary_post_reconciliation_fk_indexes_v1", "0051_primary_post_reconciliation_fk_indexes_v1.sql"],
 ]);
 
 const RETIRED_LEDGER_ENTRIES = new Map([

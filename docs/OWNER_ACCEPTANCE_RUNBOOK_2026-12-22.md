@@ -3,10 +3,11 @@
 **Updated:** 25 December 2026  
 **Scope:** owner-only connected-project and GitHub settings. These steps are deliberately separate from repository changes. Do not paste secrets into chat or commit them.
 
-## Status update (25 December 2026)
+## Status update (26 December 2026)
 
-Completed on connected projects while keeping all `28` `server_feature_flags` strictly `false` and leaving Primary DDL/data untouched:
+Completed on connected projects while keeping all `28` `server_feature_flags` strictly `false`:
 
+- **Primary (`reemwkxwtchqsjjmtjuh`, `2` users):** under explicit owner authorization (`upgrade_brain_drain_redit`), reconciled `D5`/`D6`/`D7`/`D10`/`D11` via `0035_primary_schema_reconciliation_d1_d11_v1` and applied all `35` missing canonical repository migrations + `central_content_authorization_v1` + `0032` + `0049` + `0050` + `0051_primary_post_reconciliation_fk_indexes_v1` (`78` total migrations in `docs/audit-artifacts/supabase-primary-migrations-2026-12-26.json`, `0` unresolved). Verified live: `84` public tables (`100%` RLS enabled, `0` browser table/column grants), `0` unindexed FKs, `0` functions missing pinned `search_path`, `0` mutable views (`security_invoker=true`), `28/28` `server_feature_flags` `enabled = false`, both database vote release interlocks `false`, `100%` legacy data preserved (`2` users, `16` posts, `1` comment, `6` reactions, `1` Circle, `1` conversation, `2` brains, `10` brain_nodes, `7,355` analytics_events), and rolled-back (`ROLLBACK`) PostgreSQL 17 functional/authorization/Mutual Match checks passing (`0` retained test rows).
 - **Staging (`gscuwaoyipuujkbvdefr`, `0` users):** upgraded across all `15` pending repository migrations + `0032` + `central_content_authorization_v1` + `0049` (closing all `12` remaining unindexed FKs -> `0` unindexed FKs) + `0050` (hardening `community_members` INSERT policy while preserving `0` browser grants), raising Staging to `102` migrations (`docs/audit-artifacts/supabase-staging-migrations-2026-12-25.json`, `0` unresolved / `0` missing active migrations). Verified live via rolled-back (`ROLLBACK`) two-account/governance/interlock SQL checks.
 - **Primary (`reemwkxwtchqsjjmtjuh`) & Staging Auth URLs:** set `site_url: "https://mindspool.app"`, `uri_allow_list: "https://mindspool.app/**"`, and `mailer_autoconfirm: false` on both projects (`password_hibp_enabled` and `smtp_host` remain owner-controlled).
 
