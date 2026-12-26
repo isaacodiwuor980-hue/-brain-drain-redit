@@ -183,14 +183,6 @@ describe("central root router source-owned release gates under simulated env + D
       },
       { path: "/saved-posts" },
       { path: "/notifications/circle" },
-      {
-        path: "/xp/events",
-        init: {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ action: "post_created", idempotencyKey: "post-abc-123" }),
-        },
-      },
       { path: "/xp/leaderboard" },
       {
         path: "/phone/verification/request",

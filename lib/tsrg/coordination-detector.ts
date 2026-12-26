@@ -44,6 +44,8 @@ export function detectCoordination(input: CoordinationInput): Map<string, Coordi
   const byPost = new Map<string, Map<string, number>>();
   for (const { postId, voterId, at } of input.upvotes) {
     if (!postId || !voterId || !Number.isFinite(at) || at > input.now) continue;
+    // The ranker ignores self-votes, so they are not evidence here either.
+    if (input.authorByPost.get(postId) === voterId) continue;
     const voters = byPost.get(postId) ?? new Map<string, number>();
     voters.set(voterId, Math.min(at, voters.get(voterId) ?? at));
     byPost.set(postId, voters);
@@ -96,8 +98,6 @@ export function detectCoordination(input: CoordinationInput): Map<string, Coordi
   const byVoter = new Map<string, Set<string>>();
   for (const [postId, voters] of byPost) {
     for (const voterId of voters.keys()) {
-      // Self-votes say nothing about coordination between accounts.
-      if (input.authorByPost.get(postId) === voterId) continue;
       const posts = byVoter.get(voterId) ?? new Set<string>();
       posts.add(postId);
       byVoter.set(voterId, posts);

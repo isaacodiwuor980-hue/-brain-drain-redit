@@ -5,7 +5,7 @@ const NOW = Date.parse("2026-12-20T00:00:00Z");
 const DAY = 86_400_000;
 const events = (userId: string, n: number, verifiers: string[], spacing = 25, extra: Partial<EvidenceEvent> = {}): EvidenceEvent[] =>
   Array.from({ length: n }, (_, i) => ({
-    userId, domain: "gardening", type: "task_solution_verified", method: "human_adjudication",
+    userId, domain: "gardening", type: "task_solution_verified", method: "human_adjudication", outcome: 1,
     verifiedBy: verifiers[i % verifiers.length], at: NOW - i * spacing * DAY, ...extra,
   }));
 const seeds = new Set(["s1", "s2"]);
@@ -61,5 +61,14 @@ describe("domain labels", () => {
 
   test("social style comes from the self-test score", () => {
     expect([1.5, 3, 4.5, undefined].map((v) => socialStyleLabel(v))).toEqual(["Introvert", "Ambivert", "Social", null]);
+  });
+});
+
+describe("task scores", () => {
+  test("failed tasks never earn a label", () => {
+    expect(domainLabel("u", "gardening", events("u", 16, ["s1", "s2"], 25, { outcome: 0 }), seeds, NOW)).toBeNull();
+  });
+  test("an unscored task counts neither way", () => {
+    expect(domainLabel("u", "gardening", events("u", 16, ["s1", "s2"], 25, { outcome: null }), seeds, NOW)).toBeNull();
   });
 });

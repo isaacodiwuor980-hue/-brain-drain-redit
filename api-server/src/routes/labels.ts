@@ -37,8 +37,10 @@ interface EvidenceRow {
   user_id: string; domain_key: string; source_id: string; event_type: EvidenceEvent["type"];
   verification_method: EvidenceEvent["method"]; verified_by: string | null;
   resolution: EvidenceEvent["resolution"]; prediction_probability: number | null;
-  resolved_outcome: number | null; created_at: string; resolved_at: string | null;
+  resolved_outcome: number | null; outcome_value: number | null; created_at: string; resolved_at: string | null;
 }
+
+const numberOrNull = (value: number | null | undefined) => (value == null ? null : Number(value));
 
 async function expertiseFor(userId: string, now = Date.now()): Promise<DomainLabel[]> {
   const own = await getAllRows<{ domain_key: string }>("tsrg_domain_evidence_events", {
@@ -52,14 +54,15 @@ async function expertiseFor(userId: string, now = Date.now()): Promise<DomainLab
   const labels: DomainLabel[] = [];
   for (const domain of domains) {
     const rows = await getAllRows<EvidenceRow>("tsrg_domain_evidence_events", {
-      select: "user_id,domain_key,source_id,event_type,verification_method,verified_by,resolution,prediction_probability,resolved_outcome,created_at,resolved_at",
+      select: "user_id,domain_key,source_id,event_type,verification_method,verified_by,resolution,prediction_probability,resolved_outcome,outcome_value,created_at,resolved_at",
       filters: { domain_key: `in.(${keys.filter((k) => canonicalDomain(k) === domain).map((k) => `"${k}"`).join(",")})` }, order: { column: "id" },
     });
     const events = rows.map((r): EvidenceEvent => ({
       userId: r.user_id, domain: r.domain_key, sourceId: r.source_id, type: r.event_type, method: r.verification_method,
       verifiedBy: r.verified_by, resolution: r.resolution,
       probability: r.prediction_probability === null ? null : Number(r.prediction_probability),
-      outcome: r.resolved_outcome === null ? null : Number(r.resolved_outcome),
+      // A task's score is stored apart from a prediction's result.
+      outcome: numberOrNull(r.event_type === "task_solution_verified" ? r.outcome_value : r.resolved_outcome),
       at: Date.parse(r.resolved_at ?? r.created_at),
     }));
     const label = domainLabel(userId, domain, events, seeds.get(domain) ?? new Set(), now);
@@ -216,6 +219,7 @@ const Evidence = z.intersection(
     z.object({ type: z.literal("claim_resolution"), resolution: z.enum(["verified", "contested_unresolved", "debunked", "incorrect_honest"]) }),
     z.object({ type: z.literal("task_solution_verified"), rubricVersion: z.string().min(1).max(80), outcomeValue: z.number().min(0).max(1) }),
     z.object({ type: z.literal("correction_accepted") }),
+    z.object({ type: z.literal("prediction_resolved"), probability: z.number().min(0).max(1), outcome: z.union([z.literal(0), z.literal(1)]) }),
   ]),
 );
 
@@ -244,6 +248,9 @@ router.post("/expertise/evidence", noStore, requireAuth, requireRecentAuthentica
       resolution: input.type === "claim_resolution" ? input.resolution : null,
       rubric_version: input.type === "task_solution_verified" ? input.rubricVersion : null,
       outcome_value: input.type === "task_solution_verified" ? input.outcomeValue : null,
+      ...(input.type === "prediction_resolved"
+        ? { prediction_probability: input.probability, resolved_outcome: input.outcome, resolved_at: new Date().toISOString() }
+        : {}),
       idempotency_key: input.idempotencyKey,
     });
     res.status(201).json({ ok: true });

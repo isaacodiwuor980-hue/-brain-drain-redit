@@ -321,6 +321,17 @@ function resolveWorkerOrigin(url: URL, env: WorkerEnv): string {
 }
 
 export default {
+  /** Cron: look for brigades and vote rings without waiting for an admin. */
+  async scheduled(_event: unknown, env: WorkerEnv): Promise<void> {
+    const { COORDINATION_SCAN_RELEASE_APPROVED } = await import("../api-server/src/lib/label-release");
+    if (!COORDINATION_SCAN_RELEASE_APPROVED || env.MAINTENANCE_MODE === "true") return;
+    await ensureApiServer(env);
+    const { supabase } = await import("../api-server/src/lib/supabase");
+    if (!supabase.isConfigured()) return;
+    const { runCoordinationScan } = await import("../api-server/src/routes/coordination");
+    await runCoordinationScan();
+  },
+
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     const url = new URL(request.url);
     const isApiPath = url.pathname === "/api" || url.pathname.startsWith("/api/");

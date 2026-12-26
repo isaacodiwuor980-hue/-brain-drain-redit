@@ -59,13 +59,19 @@ export function canonicalDomain(tag: string): string {
   return DOMAIN_BY_ALIAS.get(key) ?? key;
 }
 
-/** null = neither for nor against (unresolved or honest mistake). */
+/** A task scored below this counts against the person. */
+export const TASK_PASS_SCORE = 0.5;
+
+/** null = neither for nor against (unresolved, unscored or honest mistake). */
 function polarity(e: EvidenceEvent): boolean | null {
   if (e.type === "prediction_resolved") {
     return e.probability == null || e.outcome == null ? null : (e.probability - e.outcome) ** 2 < 0.25;
   }
   if (e.type === "claim_resolution") {
     return e.resolution === "verified" ? true : e.resolution === "debunked" ? false : null;
+  }
+  if (e.type === "task_solution_verified") {
+    return e.outcome == null ? null : e.outcome >= TASK_PASS_SCORE;
   }
   return true;
 }

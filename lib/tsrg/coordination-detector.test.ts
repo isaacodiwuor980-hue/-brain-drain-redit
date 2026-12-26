@@ -24,7 +24,7 @@ describe("brigade detection", () => {
 
     const post = (id: string) => ({ id, authorId: `a-${id}`, topicId: "t", createdAt: NOW, commentCount: 0, repostCount: 0 });
     const good: LiveTsrgVote[] = names("real", 8).map((voterId, i) => ({ postId: "good", voterId, direction: i < 6 ? "agree" : "disagree", tier: "house" }));
-    const bad: LiveTsrgVote[] = fake.map((voterId) => ({ postId: "bad", voterId, direction: "agree", tier: "life" }));
+    const bad: LiveTsrgVote[] = fake.map((voterId) => ({ postId: "bad", voterId, direction: "agree", tier: "life", trust: 0.1, newcomer: true }));
     const ranked = rankLiveTsrgWindow(
       [post("good"), { ...post("bad"), brigadeDamping: brigade!.damping, brigadeUntil: brigade!.until }],
       [...good, ...bad], new Set(), NOW,
@@ -103,5 +103,34 @@ describe("downvote pile-on review", () => {
     expect(detectDownvoteBursts({ downvotes: burst(), accountCreatedAt: new Map(accounts(fake, 200)), now: NOW })).toEqual([]);
     expect(detectDownvoteBursts({ downvotes: burst(NOW - 3 * DAY), accountCreatedAt: new Map(accounts(fake, 4)), now: NOW })).toEqual([]);
     expect(detectDownvoteBursts({ downvotes: burst().slice(0, 9), accountCreatedAt: young, now: NOW })).toEqual([]);
+  });
+});
+
+describe("flags cannot be turned against a post", () => {
+  const post = (id: string) => ({ id, authorId: `a-${id}`, topicId: "t", createdAt: NOW, commentCount: 0, repostCount: 0 });
+  const score = (upvotes: CoordinationVote[], authorByPost: Map<string, string>, created: Map<string, number>) => {
+    const flags = detectCoordination({ upvotes, accountCreatedAt: created, authorByPost, now: NOW });
+    const votes: LiveTsrgVote[] = upvotes.map((v) => ({ postId: v.postId, voterId: v.voterId, direction: "agree", tier: "life" }));
+    const ids = [...authorByPost.keys(), "plain"];
+    const ranked = rankLiveTsrgWindow(ids.map((id) => ({
+      ...post(id), brigadeDamping: flags.get(id)?.brigade?.damping, brigadeUntil: flags.get(id)?.brigade?.until,
+      ringDamping: flags.get(id)?.ring?.damping, ringUntil: flags.get(id)?.ring?.until,
+    })), votes, new Set(), NOW);
+    return { flags, of: (id: string) => ranked.find((r) => r.id === id)!.rankingScore };
+  };
+
+  test("a swarm of new accounts upvoting a rival never drops it below an unvoted post", () => {
+    const swarm = names("s", 10);
+    const result = score(votes("victim", swarm, () => NOW - HOUR / 2), new Map([["victim", "alice"]]), new Map(accounts(swarm, 1)));
+    expect(result.flags.get("victim")?.brigade).toBeDefined();
+    expect(result.of("victim")).toBeGreaterThanOrEqual(result.of("plain"));
+  });
+
+  test("a ring upvoting a rival never drops their posts below an unvoted post", () => {
+    const ring = names("r", 8);
+    const posts = ["a1", "a2", "a3"];
+    const result = score(posts.flatMap((p) => votes(p, ring, () => NOW - HOUR)), new Map(posts.map((p) => [p, "al"])), new Map());
+    expect(result.flags.size).toBe(3);
+    for (const p of posts) expect(result.of(p)).toBeGreaterThanOrEqual(result.of("plain"));
   });
 });

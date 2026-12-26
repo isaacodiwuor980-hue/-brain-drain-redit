@@ -68,8 +68,10 @@ describe("live TSRG over simulated use", () => {
 
   test("damping applies until it expires, then lifts", () => {
     const posts = [one("flagged", { ringDamping: 0.25, ringUntil: START + HOUR }), one("plain", { createdAt: START - HOUR })];
-    expect(rankLiveTsrgWindow(posts, [], new Set(), START)[0].id).toBe("plain");
-    expect(rankLiveTsrgWindow(posts, [], new Set(), START + 2 * HOUR)[0].id).toBe("flagged");
+    const lift = Array.from({ length: 6 }, (_, i) => vote("flagged", `v${i}`, "agree", "life"))
+      .concat(Array.from({ length: 3 }, (_, i) => vote("plain", `w${i}`, "agree", "life")));
+    expect(rankLiveTsrgWindow(posts, lift, new Set(), START)[0].id).toBe("plain");
+    expect(rankLiveTsrgWindow(posts, lift, new Set(), START + 2 * HOUR)[0].id).toBe("flagged");
   });
 
   test("one author cannot fill the top while others are available", () => {

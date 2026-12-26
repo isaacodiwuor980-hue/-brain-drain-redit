@@ -7,7 +7,7 @@ const START = Date.parse("2022-01-01T00:00:00Z");
 const seeds = new Set(["s1", "s2"]);
 const steady = (everyDays: number, n: number): EvidenceEvent[] =>
   Array.from({ length: n }, (_, i) => ({
-    userId: "u", domain: "gardening", type: "task_solution_verified", method: "human_adjudication",
+    userId: "u", domain: "gardening", type: "task_solution_verified", method: "human_adjudication", outcome: 1,
     verifiedBy: i % 2 ? "s1" : "s2", sourceId: `c${i}`, at: START + i * everyDays * DAY,
   }));
 const history = (events: EvidenceEvent[], days: number) =>

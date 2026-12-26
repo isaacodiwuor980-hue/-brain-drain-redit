@@ -43,6 +43,7 @@ const MIGRATIONS = [
   "supabase/migrations/20261218130000_mutual_match_signals_v1.sql",
   "supabase/migrations/20261218140000_mutual_match_handshakes_v1.sql",
   "supabase/migrations/20261218150000_mutual_match_explicit_opt_in_v1.sql",
+  "supabase/migrations/20261227094000_handshake_trust_limits_v1.sql",
 ];
 
 async function asService<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -136,7 +137,7 @@ async function setup(): Promise<void> {
     [[CALLER, NEIGHBOR, BLOCKER, STRANGER, RACER_A, RACER_B]],
   );
   await pool.query(
-    "INSERT INTO public.profiles(id, username) SELECT id, 'handshake-' || replace(id::text, '-', '') FROM auth.users",
+    "INSERT INTO public.profiles(id, username, created_at) SELECT id, 'handshake-' || replace(id::text, '-', ''), now() - interval '90 days' FROM auth.users",
   );
   for (const migration of MIGRATIONS) {
     await pool.query(await readFile(migration, "utf8"));

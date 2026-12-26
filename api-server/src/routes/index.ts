@@ -47,6 +47,7 @@ import profileMediaRouter from "./profile-media";
 import tsrgStatusRouter from "./tsrg-status";
 import labelsRouter from "./labels";
 import coordinationRouter from "./coordination";
+import postReportsRouter from "./post-reports";
 
 const router: IRouter = Router();
 
@@ -106,5 +107,6 @@ router.use(mentorsRouter);
 router.use(recallRouter);
 router.use(labelsRouter);
 router.use(coordinationRouter);
+router.use(postReportsRouter);
 
 export default router;

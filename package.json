@@ -33,7 +33,8 @@
     "audit:rpc-contract": "node scripts/verify-api-rpc-contract.mjs",
     "backup:supabase:bundle": "node scripts/backup-supabase-bundle.mjs",
     "verify:supabase:restore": "node scripts/verify-supabase-restore.mjs",
-    "test:supabase:staging-auth-smoke": "node scripts/supabase-staging-auth-smoke.mjs"
+    "test:supabase:staging-auth-smoke": "node scripts/supabase-staging-auth-smoke.mjs",
+    "test:postgres:trust-and-safety": "tsx scripts/test/trust-and-safety-postgres.ts"
   },
   "dependencies": {
     "@radix-ui/react-alert-dialog": "^1.1.7",

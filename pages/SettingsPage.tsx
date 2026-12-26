@@ -45,6 +45,7 @@ import { FindFriendsFromGmail } from "@/feed/FindFriendsFromGmail";
 import { FollowingList } from "@/feed/FollowingList";
 import { DisplayPreferencesCard } from "@/components/ui/display-preferences-card";
 import { MyLabels } from "@/profile/MyLabels";
+import { ModerationPanel } from "@/profile/ModerationPanel";
 import { DiagnosticsCard } from "@/components/ui/diagnostics-card";
 
 interface SavedSettings {
@@ -559,6 +560,7 @@ export function SettingsPage() {
           </section>
 
           <MyLabels />
+          <ModerationPanel />
 
           <Separator />
 

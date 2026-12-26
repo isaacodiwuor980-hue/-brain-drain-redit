@@ -27,7 +27,15 @@ export type AgreementVote = {
   tier: AgreementTier;
   /** Trusted caller-supplied factor in [0.1, 1]; never accept from a client. */
   trust: number;
+  /** A very new account; see NEWCOMER_MASS_CAP. */
+  newcomer?: boolean;
 };
+
+/**
+ * All newcomers together add at most this many full-weight votes to each side,
+ * so making more accounts stops helping.
+ */
+export const NEWCOMER_MASS_CAP = 2;
 
 const WEIGHTS: Record<AgreementTier, number> = POST_TIER_WEIGHTS;
 const Z = 1.96;
@@ -67,6 +75,8 @@ export function estimateWeightedAgreement(
 
   let positiveWeight = 0;
   let negativeWeight = 0;
+  let newcomerPositive = 0;
+  let newcomerNegative = 0;
   let voteCount = 0;
   const voterIds = new Set<string>();
 
@@ -94,9 +104,14 @@ export function estimateWeightedAgreement(
     }
     if (weight === 0) continue;
 
-    if (vote.direction === "agree") positiveWeight += weight;
+    if (vote.newcomer === true) {
+      if (vote.direction === "agree") newcomerPositive += weight;
+      else newcomerNegative += weight;
+    } else if (vote.direction === "agree") positiveWeight += weight;
     else negativeWeight += weight;
   }
+  positiveWeight += Math.min(NEWCOMER_MASS_CAP, newcomerPositive);
+  negativeWeight += Math.min(NEWCOMER_MASS_CAP, newcomerNegative);
 
   const totalWeight = positiveWeight + negativeWeight;
   if (voteCount === 0 || totalWeight === 0) return null;

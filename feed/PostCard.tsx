@@ -61,6 +61,7 @@ import { POST_TIERS } from "@/lib/post-tiers";
 import { useWeightedPostVote } from "@/hooks/use-weighted-post-vote";
 import { postVoteActionCopy } from "@/lib/post-vote-action-copy";
 import { hidePostLocally, reportPostLocally } from "@/lib/local-post-prefs";
+import { sendPostReport } from "@/lib/api/post-reports";
 import type { WeightedVoteDirection, WeightedVoteTier } from "@/lib/api/weighted-votes";
 
 // Duplicate-post/Room and direct-message delivery are not verified.
@@ -272,8 +273,10 @@ export function PostCard({
       } else {
         toast({ title: "Couldn't hide post", description: "Please try again.", variant: "destructive" });
       }
+    } else if (post.localOnly !== true && await sendPostReport(post.id, currentUserId)) {
+      toast({ title: "Report sent", description: "A moderator will review this post." });
     } else {
-      // Report post — store the report locally for now.
+      // Not sent: keep a note here and say so plainly.
       const result = reportPostLocally(post.id);
       if (!result.ok) {
         toast({ title: "Couldn't report post", description: "Please try again.", variant: "destructive" });

@@ -169,6 +169,10 @@ function databaseFailure(res: Response, error: unknown) {
       res.status(400).json({ error: "Invalid vote request.", code: "INVALID_VOTE_REQUEST" });
       return;
     }
+    if (code === "42501" && /own post/i.test(message)) {
+      res.status(403).json({ error: "You cannot vote on your own post.", code: "SELF_VOTE" });
+      return;
+    }
   }
   unavailable(res);
 }

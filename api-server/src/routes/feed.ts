@@ -1,6 +1,8 @@
 import { Router, type IRouter, type Request, type RequestHandler } from "express";
 import { z } from "zod";
 import { supabase, SupabaseError } from "../lib/supabase";
+import { getAllRows } from "../lib/supabase-pages";
+import { voterStanding } from "../../../lib/tsrg/voter-standing";
 import { config } from "../lib/config";
 import { authorizePostAccess, filterBlockedAuthorRows } from "../lib/content-authorization";
 import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
@@ -623,8 +625,40 @@ async function filterAuthorizedFeedRows(
   return verified;
 }
 
+/** Ranking looks at this many of the newest posts at once, not just one screen. */
+const TSRG_WINDOW = 100;
+const UUID_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+interface TsrgReactionRow {
+  id?: string;
+  target_id: string;
+  user_id: string;
+  reaction_type: "upvote" | "downvote";
+  tier: "mouth" | "lunch" | "house" | "life";
+}
+
+/** Account age and verified status for every voter, read from the server only. */
+async function loadVoterStanding(voterIds: string[], now: number) {
+  const createdAt = new Map<string, number>();
+  if (!voterIds.length) return (id: string) => voterStanding(createdAt.get(id), false, now);
+  for (let i = 0; i < voterIds.length; i += 200) {
+    const chunk = voterIds.slice(i, i + 200);
+    const rows = await supabase.get<{ id: string; created_at: string }>("profiles", {
+      select: "id,created_at",
+      filters: { id: `in.(${chunk.map((id) => `"${id}"`).join(",")})` },
+      limit: chunk.length,
+    });
+    for (const row of rows) createdAt.set(row.id, Date.parse(row.created_at));
+  }
+  const experts = await getAllRows<{ user_id: string }>("experts", {
+    select: "user_id", filters: { credential_status: "eq.verified" }, order: { column: "id" },
+  });
+  const verified = new Set(experts.map((row) => row.user_id));
+  return (id: string) => voterStanding(createdAt.get(id), verified.has(id), now);
+}
+
 /**
- * Rank one cursor-bounded candidate page using server-owned signals only.
+ * Rank one cursor-bounded candidate window using server-owned signals only.
  * Central authorization (`get_tsrg_feed_candidates_v1`) runs BEFORE candidate
  * reads and ranking; personalization reads respect `feed_personalization_preferences`.
  * Vote aggregates are read in memory and never included in the client payload.
@@ -641,28 +675,25 @@ export async function fetchTsrgFeedPage(
   }
 
   const mappedViewerId = req.auth?.uid ? await lookupMappedIdentity(req.auth.uid) : null;
-  const page = await fetchAuthorizedTsrgCandidatePage(mappedViewerId, topic, limit, cursor);
+  // The whole window is returned in ranked order; the cursor then continues
+  // after the oldest post in it, so nothing is repeated or skipped.
+  const page = await fetchAuthorizedTsrgCandidatePage(mappedViewerId, topic, Math.max(limit, TSRG_WINDOW), cursor);
   const ids = page.posts.map((row) => String(row.id));
   if (!ids.length) return page;
   const idList = `in.(${ids.map((id) => `"${id}"`).join(",")})`;
 
   const [reactionRows, coordinationSignalRows] = await Promise.all([
-    supabase.get<{
-      target_id: string;
-      user_id: string;
-      reaction_type: "upvote" | "downvote";
-      tier: "mouth" | "lunch" | "house" | "life";
-    }>("reactions", {
-      select: "target_id,user_id,reaction_type,tier",
+    // Every vote is read in pages; past the cap this throws and the feed
+    // falls back to chronological order.
+    getAllRows<TsrgReactionRow>("reactions", {
+      select: "id,target_id,user_id,reaction_type,tier",
       filters: {
         target_type: "eq.post",
         target_id: idList,
         reaction_type: "in.(upvote,downvote)",
         reaction_tier_source: "eq.explicit_choice",
       },
-      // 999 is intentionally below the typical PostgREST hard cap. At the cap
-      // we cannot prove we received every explicit vote, so ranking falls back.
-      limit: 999,
+      order: { column: "id" },
     }),
     supabase.get<{
       post_id: string;
@@ -677,12 +708,17 @@ export async function fetchTsrgFeedPage(
     }),
   ]);
 
-  if (reactionRows.length >= 999) throw new SupabaseError("TSRG vote aggregate cap reached", 503);
   const idSet = new Set(ids);
-  const votes: LiveTsrgVote[] = reactionRows.map((row) => {
+  // A vote written while paging can repeat a row; that is not a second vote.
+  const rowsById = [...new Map(reactionRows.map((row, i) => [row.id ?? String(i), row])).values()];
+  const now = Date.now();
+  const standingOf = await loadVoterStanding(
+    [...new Set(rowsById.map((row) => row.user_id).filter((id) => UUID_ID.test(id)))], now,
+  );
+  const votes: LiveTsrgVote[] = rowsById.map((row) => {
     if (
       !idSet.has(row.target_id) ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(row.user_id) ||
+      !UUID_ID.test(row.user_id) ||
       (row.reaction_type !== "upvote" && row.reaction_type !== "downvote") ||
       !["mouth", "lunch", "house", "life"].includes(row.tier)
     ) throw new SupabaseError("Invalid TSRG vote aggregate row", 503);
@@ -691,6 +727,7 @@ export async function fetchTsrgFeedPage(
       voterId: row.user_id,
       direction: row.reaction_type === "upvote" ? "agree" : "disagree",
       tier: row.tier,
+      ...standingOf(row.user_id),
     };
   });
 
@@ -719,7 +756,6 @@ export async function fetchTsrgFeedPage(
     }
   }
 
-  const now = Date.now();
   const ranked = rankLiveTsrgWindow(
     page.posts.map((post) => {
       const coordinationSignal = coordinationSignals.get(String(post.id));

@@ -10,6 +10,9 @@ export interface LiveTsrgVote {
   voterId: string;
   direction: "agree" | "disagree";
   tier: AgreementTier;
+  /** Server-derived account standing in [0.1, 1]; see voter-standing.ts. */
+  trust?: number;
+  newcomer?: boolean;
 }
 
 export interface LiveTsrgCandidate {
@@ -54,8 +57,11 @@ function validOptionalTimestamp(value: number | null | undefined): boolean {
 
 /**
  * Deterministic windowed TSRG v1 baseline. It ranks one bounded, server-fetched
- * candidate page; it is not a truth classifier and it does not claim Sybil or
- * brigade detection. Only explicit tier choices contribute vote evidence.
+ * candidate window; it is not a truth classifier. Only explicit tier choices
+ * contribute vote evidence, and an author's vote on their own post is ignored.
+ * Brigade and ring flags only shrink the lift that votes gave a post: they can
+ * never push it below where it would sit with no votes, so flags cannot be
+ * used as a weapon against someone else's post.
  * Duplicate/dual-direction voter rows are excluded before aggregation. They
  * carry no extra penalty: that penalty depended on how many others had voted,
  * so a weightless Mouth vote could move a post's score.
@@ -113,10 +119,12 @@ export function rankLiveTsrgWindow(
       direction: "agree" | "disagree";
       tier: AgreementTier;
       trust: number;
+      newcomer: boolean;
     }> = [];
     let ambiguousVoteCount = 0;
 
     for (const [voterId, rows] of voters) {
+      if (voterId === candidate.authorId) continue;
       // Do not count a dual-direction or duplicate row as independent evidence.
       if (rows.length !== 1) {
         ambiguousVoteCount += rows.length;
@@ -126,16 +134,15 @@ export function rankLiveTsrgWindow(
         voterId,
         direction: rows[0].direction,
         tier: rows[0].tier,
-        // 1.0 is a neutral arithmetic multiplier, not verified user trust,
-        // expertise, authority or a reputation score.
-        trust: 1,
+        trust: rows[0].trust ?? 1,
+        newcomer: rows[0].newcomer === true,
       });
     }
 
     // Fixed summation order: decimal weights added in a different order differ
     // in the last digit, which is enough to flip two otherwise tied posts.
     distinctVoterRows.sort((a, b) =>
-      a.tier.localeCompare(b.tier) || a.direction.localeCompare(b.direction));
+      a.tier.localeCompare(b.tier) || a.direction.localeCompare(b.direction) || a.trust - b.trust);
 
     const agreement = estimateWeightedAgreement(distinctVoterRows);
     // No votes means unknown support, not low quality. Use the symmetric
@@ -148,10 +155,6 @@ export function rankLiveTsrgWindow(
     const topicInterest = followedTopicIds.size === 0
       ? 0.5
       : followedTopicIds.has(candidate.topicId) ? 1 : 0.35;
-    // Engagement is neutral until a globally normalized, exposure-qualified
-    // signal exists. Normalizing against this page's maximum made the same
-    // post's score change when a cursor page contained different candidates.
-    const engagement = 0.5;
     const brigadeDamping = candidate.brigadeUntil && candidate.brigadeUntil > now
       ? candidate.brigadeDamping ?? 1
       : 1;
@@ -159,15 +162,14 @@ export function rankLiveTsrgWindow(
       ? candidate.ringDamping ?? 1
       : 1;
 
-    const baseScore =
-      0.5 * supportSignal +
-      0.25 * recency +
-      0.2 * topicInterest +
-      0.05 * engagement;
-    const rankingScore = Math.max(
-      0,
-      Math.min(1, baseScore * brigadeDamping * ringDamping),
-    );
+    const countedSupport = supportSignal > 0.5
+      ? 0.5 + (supportSignal - 0.5) * brigadeDamping * ringDamping
+      : supportSignal;
+    // Comments and reposts are deliberately not scored: no exposure-qualified
+    // signal for them exists yet.
+    const rankingScore = Math.max(0, Math.min(1,
+      0.5 * countedSupport + 0.25 * recency + 0.2 * topicInterest,
+    ));
 
     return {
       ...candidate,
