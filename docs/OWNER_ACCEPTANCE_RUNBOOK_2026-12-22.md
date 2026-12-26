@@ -1,7 +1,17 @@
 # Owner-controlled production acceptance runbook
 
-**Updated:** 22 December 2026  
+**Updated:** 25 December 2026  
 **Scope:** owner-only connected-project and GitHub settings. These steps are deliberately separate from repository changes. Do not paste secrets into chat or commit them.
+
+## Status update (26 December 2026)
+
+Completed on connected projects while keeping all `28` `server_feature_flags` strictly `false`:
+
+- **Primary (`reemwkxwtchqsjjmtjuh`, `2` users):** under explicit owner authorization (`upgrade_brain_drain_redit`), reconciled `D5`/`D6`/`D7`/`D10`/`D11` via `0035_primary_schema_reconciliation_d1_d11_v1` and applied all `35` missing canonical repository migrations + `central_content_authorization_v1` + `0032` + `0049` + `0050` + `0051_primary_post_reconciliation_fk_indexes_v1` (`78` total migrations in `docs/audit-artifacts/supabase-primary-migrations-2026-12-26.json`, `0` unresolved). Verified live: `84` public tables (`100%` RLS enabled, `0` browser table/column grants), `0` unindexed FKs, `0` functions missing pinned `search_path`, `0` mutable views (`security_invoker=true`), `28/28` `server_feature_flags` `enabled = false`, both database vote release interlocks `false`, `100%` legacy data preserved (`2` users, `16` posts, `1` comment, `6` reactions, `1` Circle, `1` conversation, `2` brains, `10` brain_nodes, `7,355` analytics_events), and rolled-back (`ROLLBACK`) PostgreSQL 17 functional/authorization/Mutual Match checks passing (`0` retained test rows).
+- **Staging (`gscuwaoyipuujkbvdefr`, `0` users):** upgraded across all `15` pending repository migrations + `0032` + `central_content_authorization_v1` + `0049` (closing all `12` remaining unindexed FKs -> `0` unindexed FKs) + `0050` (hardening `community_members` INSERT policy while preserving `0` browser grants), raising Staging to `102` migrations (`docs/audit-artifacts/supabase-staging-migrations-2026-12-25.json`, `0` unresolved / `0` missing active migrations). Verified live via rolled-back (`ROLLBACK`) two-account/governance/interlock SQL checks.
+- **Primary (`reemwkxwtchqsjjmtjuh`) & Staging Auth URLs:** set `site_url: "https://mindspool.app"`, `uri_allow_list: "https://mindspool.app/**"`, and `mailer_autoconfirm: false` on both projects (`password_hibp_enabled` and `smtp_host` remain owner-controlled).
+
+The remaining items below still require owner credentials, Dashboard permissions, or an explicit deployment window.
 
 ## 1. Staging-only two-account Auth/API smoke
 
@@ -28,7 +38,7 @@ $env:STAGING_API_BASE_URL = "https://<staging-api-origin>"
 npm run test:supabase:staging-auth-smoke
 ```
 
-The script is hard-bound to the staging project and refuses a primary URL. It creates two disposable users, signs both in with real Supabase-issued JWTs, checks profile ownership and cross-account override rejection, verifies direct PostgREST reads are denied for 28 sensitive public tables, verifies direct listing of the private Stories bucket is denied, revokes sessions, and deletes the two users/profiles. It fails if cleanup fails.
+The script is hard-bound to the staging project and refuses a primary URL. It creates two disposable users, signs both in with real Supabase-issued JWTs, checks profile ownership and cross-account override rejection, verifies direct PostgREST reads are denied for 38 sensitive public tables, verifies direct listing of the private Stories bucket is denied, revokes sessions, and deletes the two users/profiles. It fails if cleanup fails.
 
 Do not run it until the staging API origin is reachable and the environment values are confirmed to belong to staging.
 

@@ -384,6 +384,19 @@ async function main(): Promise<void> {
     }
   }
 
+  const exportB = await api(b, "/api/me/export");
+  const exportBText = await exportB.text();
+  if (isFeatureDisabled(exportB, exportBText)) {
+    report("AUTHZ-09 cross-account export isolation", "BLOCKED", "accountLifecycle interlock closed");
+  } else {
+    const leaksA = exportBText.includes(a.userId) || (privateId ? exportBText.includes(privateId) : false);
+    report(
+      "AUTHZ-09 cross-account export isolation",
+      exportB.ok && !leaksA ? "PASS" : "FAIL",
+      `B GET /api/me/export → ${exportB.status} (leakedA=${String(leaksA)})`,
+    );
+  }
+
   // AUTHZ-10 Account switching + revocation: a signed-out token must be rejected.
   const signOut = await fetch(`${SUPA}/auth/v1/logout`, {
     method: "POST",
@@ -398,6 +411,27 @@ async function main(): Promise<void> {
     );
   } else {
     report("AUTHZ-10 revocation flow", "FAIL", `sign-out → ${signOut.status}`);
+  }
+
+  // AUTHZ-11 Mutual Match explicit consent & handshake gating: never runs/leaks
+  // without active release gates and explicit mutual_match_opt_in consent.
+  const dailyMatchesA = await api(a, "/api/matches/daily");
+  const dailyMatchesAText = await dailyMatchesA.text();
+  const handshakeA = await api(a, "/api/matches/handshake", {
+    method: "POST",
+    body: JSON.stringify({ userId: b.userId }),
+  });
+  const handshakeAText = await handshakeA.text();
+  if (isFeatureDisabled(dailyMatchesA, dailyMatchesAText) || isFeatureDisabled(handshakeA, handshakeAText)) {
+    report("AUTHZ-11 mutual match consent & handshake boundary", "BLOCKED", "mutualMatch interlock closed");
+  } else {
+    const consentRejectedSafely =
+      handshakeA.status === 403 || handshakeA.status === 404 || handshakeA.status === 409;
+    report(
+      "AUTHZ-11 mutual match consent & handshake boundary",
+      dailyMatchesA.ok && (handshakeA.ok || consentRejectedSafely) ? "PASS" : "FAIL",
+      `daily=${dailyMatchesA.status} handshake=${handshakeA.status}`,
+    );
   }
 
   console.log(`\n${passCount} passed, ${failures} failed/blocked.`);

@@ -5,7 +5,7 @@ from pathlib import Path
 import cairosvg
 from PIL import Image
 
-PUBLIC = Path("/home/z/my-project/BRAIN-DRAIN-latest-/public")
+PUBLIC = Path(__file__).resolve().parent.parent / "public"
 SRC = PUBLIC / "icon.svg"
 BG = (16, 16, 16)      # #101010
 FG = (255, 255, 255)
