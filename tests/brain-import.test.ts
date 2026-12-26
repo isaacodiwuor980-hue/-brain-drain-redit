@@ -49,4 +49,39 @@ describe("brain import validation", () => {
       validateBrainImport({ brains: [{ ...goodBrain, root_node_id: 42 }], nodes: [] }),
     ).toThrow("root node pointer");
   });
+
+  it("rejects duplicate identities and nodes outside the declared Brain graph", () => {
+    expect(() => validateBrainImport({
+      brains: [{ ...goodBrain, id: "b1" }, { ...goodBrain, id: "b1", title: "duplicate" }],
+      nodes: [goodNode],
+    })).toThrow(/appears more than once/);
+    expect(() => validateBrainImport({
+      brains: [goodBrain],
+      nodes: [goodNode, { ...goodNode, id: "n1", node_type: "outcome" }],
+    })).toThrow(/appears more than once/);
+    expect(() => validateBrainImport({
+      brains: [goodBrain],
+      nodes: [{ ...goodNode, brain_id: "missing" }],
+    })).toThrow(/missing Brain/);
+  });
+
+  it("rejects broken root and edge pointers before anything can be saved", () => {
+    expect(() => validateBrainImport({
+      brains: [{ ...goodBrain, root_node_id: "missing" }],
+      nodes: [goodNode],
+    })).toThrow(/root pointer/);
+    expect(() => validateBrainImport({
+      brains: [goodBrain],
+      nodes: [{ ...goodNode, if_true_node_id: "missing" }],
+    })).toThrow(/edge pointer/);
+  });
+
+  it("accepts a self-contained multi-Brain graph", () => {
+    const secondBrain = { ...goodBrain, id: "b2", title: "Second", root_node_id: "n2" };
+    const secondNode = { ...goodNode, id: "n2", brain_id: "b2" };
+    expect(() => validateBrainImport({
+      brains: [goodBrain, secondBrain],
+      nodes: [goodNode, secondNode],
+    })).not.toThrow();
+  });
 });
