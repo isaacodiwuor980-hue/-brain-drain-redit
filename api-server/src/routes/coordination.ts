@@ -14,9 +14,10 @@ const chunks = <T>(items: T[], size = 100): T[][] =>
   Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
 const inList = (ids: string[]) => `in.(${ids.map((id) => `"${id.replace(/["\\]/g, "")}"`).join(",")})`;
 
+interface VoteRow { target_id: string; user_id: string; created_at: string; tier: "lunch" | "house" | "life" }
 const recentVotes = (reactionType: "upvote" | "downvote", now: number) =>
-  getAllRows<{ target_id: string; user_id: string; created_at: string }>("reactions", {
-    select: "target_id,user_id,created_at",
+  getAllRows<VoteRow>("reactions", {
+    select: "target_id,user_id,created_at,tier",
     filters: {
       target_type: "eq.post",
       reaction_type: `eq.${reactionType}`,
@@ -27,8 +28,8 @@ const recentVotes = (reactionType: "upvote" | "downvote", now: number) =>
     },
     order: [{ column: "created_at" }, { column: "id" }],
   });
-const toVote = (r: { target_id: string; user_id: string; created_at: string }) =>
-  ({ postId: r.target_id, voterId: r.user_id, at: Date.parse(r.created_at) });
+const toVote = (r: VoteRow) =>
+  ({ postId: r.target_id, voterId: r.user_id, at: Date.parse(r.created_at), tier: r.tier });
 
 export async function runCoordinationScan(now = Date.now()) {
   const reactions = await recentVotes("upvote", now);
@@ -47,8 +48,13 @@ export async function runCoordinationScan(now = Date.now()) {
     });
     for (const row of rows) authorByPost.set(row.id, row.user_id);
   }
+  const experts = await getAllRows<{ user_id: string }>("experts", {
+    select: "user_id", filters: { credential_status: "eq.verified" }, order: { column: "id" },
+  });
   const flags = detectCoordination({
     upvotes: reactions.map(toVote),
+    downvotes: downvotes.map(toVote),
+    verifiedExperts: new Set(experts.map((row) => row.user_id)),
     accountCreatedAt,
     authorByPost,
     now,

@@ -134,3 +134,38 @@ describe("flags cannot be turned against a post", () => {
     for (const p of posts) expect(result.of(p)).toBeGreaterThanOrEqual(result.of("plain"));
   });
 });
+
+describe("a ring aimed at a rival", () => {
+  const ring = names("r", 10);
+  const real = names("real", 10);
+  const posts = names("p", 4);
+  const spread = (p: string, k: number, voters: string[], tier: "lunch" | "life") =>
+    votes(p, voters, (i) => NOW - (k + 1) * DAY + i * 2 * HOUR).map((vote) => ({ ...vote, tier }));
+  const input = (withRealVoters: boolean) => ({
+    upvotes: [
+      ...posts.flatMap((p, k) => spread(p, k, ring, "lunch")),
+      // Real readers found this one post; they are not part of any group.
+      ...(withRealVoters ? spread("p0", 0, real, "life") : []),
+    ],
+    accountCreatedAt: new Map(accounts([...ring, ...real], 300)),
+    authorByPost: new Map(posts.map((p, i) => [p, i % 2 ? "rival" : "other"])),
+    now: NOW,
+  });
+  const score = (rows: (CoordinationVote & { tier?: "lunch" | "life" })[], extra = {}) => rankLiveTsrgWindow(
+    [{ id: "p0", authorId: "other", topicId: "t", createdAt: NOW, commentCount: 0, repostCount: 0, ...extra }],
+    rows.filter((r) => r.postId === "p0").map((r) => ({ postId: "p0", voterId: r.voterId, direction: "agree", tier: r.tier! })),
+    new Set(), NOW,
+  )[0].rankingScore;
+
+  test("cannot push a post below what voters outside the ring earned", () => {
+    // Ten life votes are real; the ten lunch votes exist only to get the post flagged.
+    const data = input(true);
+    const flag = detectCoordination(data).get("p0")!.ring!;
+    const honest = score(data.upvotes.filter((v) => v.voterId.startsWith("real")));
+    expect(score(data.upvotes, { ringDamping: flag.damping, ringUntil: flag.until })).toBeGreaterThanOrEqual(honest);
+  });
+
+  test("still takes the full brake when only the ring lifted the post", () => {
+    expect(detectCoordination(input(false)).get("p0")?.ring?.damping).toBe(0.6);
+  });
+});

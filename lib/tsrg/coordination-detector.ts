@@ -7,13 +7,18 @@
  * able to push anyone down.
  */
 import { cusumBrigade, detectRings } from "./index";
+import { voterStanding } from "./voter-standing";
+import { estimateWeightedAgreement, type AgreementTier, type AgreementVote } from "./weighted-agreement";
 
-export interface CoordinationVote { postId: string; voterId: string; at: number }
+export interface CoordinationVote { postId: string; voterId: string; at: number; tier?: AgreementTier }
 export interface CoordinationInput {
   upvotes: readonly CoordinationVote[];
   /** voter id -> account creation time. Unknown accounts are treated as established. */
   accountCreatedAt: ReadonlyMap<string, number>;
   authorByPost: ReadonlyMap<string, string>;
+  /** With tiers on the votes, these let a ring brake spare everyone outside the ring. */
+  downvotes?: readonly CoordinationVote[];
+  verifiedExperts?: ReadonlySet<string>;
   now: number;
 }
 export interface CoordinationFlag {
@@ -37,6 +42,35 @@ export const COORDINATION_LIMITS = {
   ringDamping: 0.6,
   ringHoldMs: 7 * DAY,
 } as const;
+
+/**
+ * A ring can aim its votes at a rival's post, so the brake never takes a post
+ * below what the voters outside the ring earned for it. Without tiers there is
+ * nothing to measure and the full brake applies.
+ */
+function ringDampingFor(input: CoordinationInput, postId: string, ring: ReadonlySet<string>): number {
+  const author = input.authorByPost.get(postId);
+  const votes = new Map<string, AgreementVote | null>();
+  const sides = [["agree", input.upvotes], ["disagree", input.downvotes ?? []]] as const;
+  for (const [direction, rows] of sides) {
+    for (const { postId: id, voterId, at, tier } of rows) {
+      if (id !== postId || voterId === author || !tier || at > input.now) continue;
+      const standing = voterStanding(input.accountCreatedAt.get(voterId), input.verifiedExperts?.has(voterId) ?? false, input.now);
+      // Voting both ways is ambiguous; the ranker counts neither.
+      const seen = votes.get(voterId);
+      if (seen === undefined) votes.set(voterId, { voterId, direction, tier, ...standing });
+      else if (seen && seen.direction !== direction) votes.set(voterId, null);
+    }
+  }
+  const all = [...votes.values()].filter((vote): vote is AgreementVote => vote !== null)
+    .sort((a, b) => a.tier.localeCompare(b.tier) || a.direction.localeCompare(b.direction) || a.trust - b.trust);
+  const share = (rows: AgreementVote[]) => estimateWeightedAgreement(rows)?.wilsonAdjustedShare ?? 0.5;
+  const full = share(all);
+  if (full <= 0.5) return COORDINATION_LIMITS.ringDamping;
+  const needed = (share(all.filter((vote) => !ring.has(vote.voterId))) - 0.5) / (full - 0.5);
+  // Rounded up, so storing it can never push the post below that floor.
+  return Math.min(1, Math.max(COORDINATION_LIMITS.ringDamping, Math.ceil(needed * 100) / 100));
+}
 
 export function detectCoordination(input: CoordinationInput): Map<string, CoordinationFlag> {
   const L = COORDINATION_LIMITS;
@@ -137,7 +171,7 @@ export function detectCoordination(input: CoordinationInput): Map<string, Coordi
       const inRing = [...voters].filter(([id]) => members.has(id));
       if (inRing.length < 5 || inRing.length / voters.size < L.ringMinPostShare) continue;
       const until = Math.max(...inRing.map(([, at]) => at)) + L.ringHoldMs;
-      if (until > input.now) flag(postId).ring = { damping: L.ringDamping, until };
+      if (until > input.now) flag(postId).ring = { damping: ringDampingFor(input, postId, members), until };
     }
   }
   return flags;
