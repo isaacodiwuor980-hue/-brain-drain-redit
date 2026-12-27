@@ -56,7 +56,7 @@ import { Switch } from "@/components/ui/switch";
 import { WikiPanel, IssuesPanel, DiscussionsPanel } from "./BrainWorkspacePanels";
 import { BrainList, loadBrainLists, createBrainList, toggleBrainInList } from "@/lib/brain-lists";
 import { DropdownMenuCheckboxItem } from "@/components/ui/dropdown-menu";
-import { saveBrainGuarded } from "@/lib/brain-freeze";
+import { saveBrainGuarded, saveBrainGuardedBranch } from "@/lib/brain-freeze";
 
 import { Label } from "@/components/ui/label";
 import {
@@ -179,14 +179,18 @@ function BrainCollaborationPanel({ brainId }: { brainId: string }) {
       token,
     );
 
-    const localBrain: Brain = {
-      ...uploadBrain,
-      localOwnerId: ownerId,
-      cloudRevision: result.revision,
-    };
-    const localNodes: Node[] = mainNodes.map((node) => ({ ...node, localOwnerId: ownerId }));
     try {
-      await idb.saveBrainWithNodes(localBrain, localNodes, ownerId);
+      // The cloud write is confirmed. Update only the local CAS cursor; do
+      // not rewrite nodes or metadata that may have changed while the request
+      // was in flight. A concurrent cursor change is rejected instead.
+      await idb.updateOwnedBrain<Brain>(brainId, ownerId, (current) => {
+        if ((current.cloudRevision ?? 0) !== (uploadBrain.cloudRevision ?? 0)) {
+          throw new Error(
+            "The local cloud revision changed while saving. Reload before updating the marker.",
+          );
+        }
+        return { ...current, cloudRevision: result.revision };
+      });
     } catch {
       // The cloud operation is confirmed. If the local cursor cannot be
       // persisted, the next attempt will fail closed on the revision mismatch.
@@ -1162,13 +1166,7 @@ export function BrainDrawer({
     setIsSavingBranch(true);
     setBranchSaveError(null);
     try {
-      await idb.saveLocalBrainBranchSnapshot<Brain, import("@/lib/types").Branch, Node>(
-        brain.id,
-        activeBranchId,
-        ownerId,
-        nodes,
-        rootNodeId,
-      );
+      await saveBrainGuardedBranch(brain, activeBranchId, nodes, rootNodeId, ownerId);
       setLoadState({ id: brain.id, branchId: activeBranchId });
       toast({
         title: "Local branch saved",

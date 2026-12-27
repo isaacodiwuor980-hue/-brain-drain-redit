@@ -2,6 +2,13 @@
 
 This checklist records verified repository work and remaining acceptance gates. A checked item means the change is present and its stated verification was completed; it does not imply that a separate connected-service or deployment gate has passed.
 
+## Brain persistence save isolation — local hardening
+
+- [x] Deep, detached Brain/Node snapshots now cover nested mutable fields and transaction preparation; guarded single, batch, and branch saves use the same freeze policy, and confirmed cloud saves update only the ownership-checked revision cursor.
+  - Focused regression suite: **8 files / 73 tests passed**. Full unit suite: **555 files / 2,985 tests passed**.
+  - `npm run lint` (including TypeScript), `npm run security:audit` (**0 vulnerabilities**), `npm run build`, and `npm run budget` passed.
+  - Chromium E2E was attempted: **2 request-only tests passed**; **12 browser tests could not launch** because the sandbox lacks the Playwright Chromium executable. No connected Supabase/Vercel writes, migrations, feature activation, deployment, or production acceptance were performed.
+
 ## Branch QA & Remediation Follow-up — `arena/6d15e837-brain-drain-redit` (25 December 2026)
 
 Fast-forwarded `arena/6d15e837-brain-drain-redit` onto `origin/main` (`5413857`, PR #157, CI `51848673551`), preserving `main`'s fixes and triple-gated `CONTENT_RELEASE_GATES` / `CIRCLE_RELEASE_GATES` invariants.

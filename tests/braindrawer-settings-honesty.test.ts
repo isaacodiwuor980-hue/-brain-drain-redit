@@ -31,6 +31,19 @@ describe("BrainDrawer settings — restored and wired (user directive 2026-12-18
     expect(source).toContain("allowRebaseMerging");
   });
 
+  it("updates only the cloud revision cursor after a confirmed cloud save", () => {
+    const start = source.indexOf("const saveOwnerBrainSnapshot");
+    const end = source.indexOf("const handleCloudSave", start);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+    const cloudSave = source.slice(start, end);
+
+    expect(cloudSave).toContain("idb.updateOwnedBrain<Brain>(brainId, ownerId");
+    expect(cloudSave).toContain("current.cloudRevision ?? 0");
+    expect(cloudSave).not.toContain("idb.saveBrainWithNodes");
+    expect(cloudSave).not.toContain("localNodes");
+  });
+
   it("restores the workspace tabs and the frozen-state banner", () => {
     expect(source).toContain('value="wiki"');
     expect(source).toContain('value="issues"');

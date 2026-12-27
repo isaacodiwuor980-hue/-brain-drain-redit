@@ -9,6 +9,7 @@ import {
   type MergePlan,
 } from "./brain-branch-merge";
 import type { PullRequest } from "./types";
+import { cloneStorageSnapshot } from "./storage-snapshot";
 
 export interface LocalBranchMergeOptions {
   strategy?: LocalBranchMergeStrategy;
@@ -553,23 +554,10 @@ type BrainBatchPrepare<TBrain, TNode> = (
 const isBatchId = (value: unknown): value is string =>
   typeof value === "string" && value.trim().length > 0;
 
-/**
- * Commit a group of Brain snapshots in one IndexedDB transaction. The
- * optional prepare callback is synchronous and runs after the same transaction
- * has read the existing rows, so freeze/fingerprint checks cannot race a write.
- */
-async function saveBrainDataBatchInternal<
-  TBrain extends BrainBatchRecord,
-  TNode extends NodeBatchRecord,
->(
+function assertBrainBatchShape<TBrain extends BrainBatchRecord, TNode extends NodeBatchRecord>(
   data: Array<{ brain: TBrain; nodes: TNode[] }>,
   ownerId: string,
-  prepare?: BrainBatchPrepare<TBrain, TNode>,
-): Promise<void> {
-  if (!ownerId) throw new Error("Brain ownership could not be verified for this account.");
-  if (!Array.isArray(data)) throw new Error("Brain batch data must be an array.");
-  if (data.length === 0) return;
-
+): void {
   const brainIds = new Set<string>();
   const nodeIds = new Set<string>();
   for (const item of data) {
@@ -594,13 +582,31 @@ async function saveBrainDataBatchInternal<
       nodeIds.add(node.id);
     }
   }
+}
 
-  // Take ownership- and identity-bearing snapshots before the first await.
-  // Callers must not be able to mutate the input between validation and commit.
-  const snapshot: Array<{ brain: TBrain; nodes: TNode[] }> = data.map((item) => ({
-    brain: { ...item.brain },
-    nodes: item.nodes.map((node) => ({ ...node })),
-  }));
+/**
+ * Commit a group of Brain snapshots in one IndexedDB transaction. The
+ * optional prepare callback is synchronous and runs after the same transaction
+ * has read the existing rows, so freeze/fingerprint checks cannot race a write.
+ */
+async function saveBrainDataBatchInternal<
+  TBrain extends BrainBatchRecord,
+  TNode extends NodeBatchRecord,
+>(
+  data: Array<{ brain: TBrain; nodes: TNode[] }>,
+  ownerId: string,
+  prepare?: BrainBatchPrepare<TBrain, TNode>,
+): Promise<void> {
+  if (!ownerId) throw new Error("Brain ownership could not be verified for this account.");
+  if (!Array.isArray(data)) throw new Error("Brain batch data must be an array.");
+  if (data.length === 0) return;
+
+  // Clone the complete value before the first await. Validation and the
+  // transaction then operate on the same detached snapshot, including nested
+  // arrays and records that a caller could otherwise mutate while openDB()
+  // is pending.
+  const snapshot = cloneStorageSnapshot(data) as Array<{ brain: TBrain; nodes: TNode[] }>;
+  assertBrainBatchShape(snapshot, ownerId);
 
   const db = await openDB();
   return new Promise<void>((resolve, reject) => {
@@ -638,21 +644,27 @@ async function saveBrainDataBatchInternal<
           }
         }
 
-        const prepared = snapshot.map((item) => {
-          const nextBrain = prepare
-            ? prepare(existingBrains.get(item.brain.id), item.brain, item.nodes)
-            : item.brain;
-          if (
-            !nextBrain || nextBrain.id !== item.brain.id ||
-            nextBrain.localOwnerId !== ownerId || nextBrain.__cloudMetadataOnly
-          ) {
-            throw new Error("Brain ownership could not be verified for this account.");
-          }
-          return { brain: nextBrain, nodes: item.nodes };
-        });
+        // A prepare callback can return a new record. Clone once more after
+        // the callback so neither it nor its caller retains a writable alias
+        // into the transaction, then revalidate the exact rows to be written.
+        const prepared = cloneStorageSnapshot(
+          snapshot.map((item) => {
+            const nextBrain = prepare
+              ? prepare(existingBrains.get(item.brain.id), item.brain, item.nodes)
+              : item.brain;
+            if (
+              !nextBrain || nextBrain.id !== item.brain.id ||
+              nextBrain.localOwnerId !== ownerId || nextBrain.__cloudMetadataOnly
+            ) {
+              throw new Error("Brain ownership could not be verified for this account.");
+            }
+            return { brain: nextBrain, nodes: item.nodes };
+          }),
+        ) as Array<{ brain: TBrain; nodes: TNode[] }>;
+        assertBrainBatchShape(prepared, ownerId);
 
         for (const item of prepared) {
-          brainStore.put({ ...item.brain });
+          brainStore.put(item.brain);
           for (const node of item.nodes) nodeStore.put({ ...node, localOwnerId: ownerId });
         }
       } catch (error) {
@@ -1244,19 +1256,24 @@ export const idb = {
     ownerId: string,
     nodes: TNode[],
     rootNodeId: string | null,
+    prepare?: (existing: TBrain, nodes: TNode[], rootNodeId: string | null) => TBrain,
   ): Promise<void> {
     if (!brainId || !branchId || !ownerId || !Array.isArray(nodes)) {
       throw new Error("Brain branch save input is invalid.");
     }
+    // Detach nested node data before openDB() yields. The optional prepare
+    // hook runs later in the same transaction and can enforce policy against
+    // the current Brain without a stale pre-read.
+    const snapshotNodes = cloneStorageSnapshot(nodes) as TNode[];
     if (
-      nodes.some(
+      snapshotNodes.some(
         (node) =>
           !node?.id ||
           node.brain_id !== brainId ||
           (node.localOwnerId !== undefined && node.localOwnerId !== ownerId),
       ) ||
-      new Set(nodes.map((node) => node.id)).size !== nodes.length ||
-      (rootNodeId !== null && !nodes.some((node) => node.id === rootNodeId))
+      new Set(snapshotNodes.map((node) => node.id)).size !== snapshotNodes.length ||
+      (rootNodeId !== null && !snapshotNodes.some((node) => node.id === rootNodeId))
     ) {
       throw new Error("Brain branch contains invalid node or root references.");
     }
@@ -1295,7 +1312,6 @@ export const idb = {
           fail(new Error(!currentBrain ? "Brain not found." : "Branch not found in this Brain."));
           return;
         }
-        saved = true;
         if (currentBrain.localOwnerId !== ownerId || currentBrain.__cloudMetadataOnly) {
           fail(new Error("Brain belongs to another or unverified account."));
           return;
@@ -1305,31 +1321,56 @@ export const idb = {
           return;
         }
         if ((currentBrain as { releaseImmutability?: boolean }).releaseImmutability) {
-          fail(new Error("This Brain is released and frozen on this device. Turn Release Immutability off to edit it."));
+          // Same words as FROZEN_MESSAGE in brain-freeze.ts, which imports this module.
+          fail(new Error("This Brain is released and frozen on this device (Release Immutability). Turn the setting off in Brain Settings to edit it."));
           return;
         }
-        const isDefault = currentBranch.isMain === true;
-        const belongsToBranch = (node: TNode) =>
-          node.localOwnerId === ownerId &&
-          (node.branch_id === branchId ||
-            node.branch_id === currentBranch.name ||
-            (isDefault && !node.branch_id));
-        const current = currentNodes.filter((node) => belongsToBranch(node));
-        const currentIds = new Set(current.map((node) => node.id));
-        for (const node of nodes) {
-          const collision = currentNodes.find((existing) => existing.id === node.id);
-          if (collision && !currentIds.has(collision.id)) {
-            fail(new Error("A node ID already belongs to a different local branch."));
+        try {
+          let preparedBrain = currentBrain;
+          if (prepare) {
+            // Policy gets a separate clone; it cannot mutate the snapshot
+            // that will actually be persisted below.
+            const policyNodes = cloneStorageSnapshot(snapshotNodes);
+            preparedBrain = cloneStorageSnapshot(prepare(currentBrain, policyNodes, rootNodeId));
+          }
+          if (
+            !preparedBrain || preparedBrain.id !== brainId ||
+            preparedBrain.localOwnerId !== ownerId || preparedBrain.__cloudMetadataOnly
+          ) {
+            fail(new Error("Brain ownership could not be preserved."));
             return;
           }
+
+          const isDefault = currentBranch.isMain === true;
+          const belongsToBranch = (node: TNode) =>
+            node.localOwnerId === ownerId &&
+            (node.branch_id === branchId ||
+              node.branch_id === currentBranch.name ||
+              (isDefault && !node.branch_id));
+          const current = currentNodes.filter((node) => belongsToBranch(node));
+          const currentIds = new Set(current.map((node) => node.id));
+          for (const node of snapshotNodes) {
+            const collision = currentNodes.find((existing) => existing.id === node.id);
+            if (collision && !currentIds.has(collision.id)) {
+              fail(new Error("A node ID already belongs to a different local branch."));
+              return;
+            }
+          }
+          for (const node of current) nodeStore.delete(node.id);
+          for (const node of snapshotNodes) {
+            nodeStore.put({ ...node, localOwnerId: ownerId, branch_id: branchId });
+          }
+          const updatedBranch = { ...currentBranch, root_node_id: rootNodeId };
+          branchStore.put(updatedBranch);
+          if (isDefault) {
+            brainStore.put({ ...preparedBrain, root_node_id: rootNodeId });
+          } else if (preparedBrain !== currentBrain) {
+            brainStore.put(preparedBrain);
+          }
+          saved = true;
+        } catch (error) {
+          fail(error instanceof Error ? error : new Error("Could not save Brain branch."));
         }
-        for (const node of current) nodeStore.delete(node.id);
-        for (const node of nodes) {
-          nodeStore.put({ ...node, localOwnerId: ownerId, branch_id: branchId });
-        }
-        const updatedBranch = { ...currentBranch, root_node_id: rootNodeId };
-        branchStore.put(updatedBranch);
-        if (isDefault) brainStore.put({ ...currentBrain, root_node_id: rootNodeId });
       };
       brainRequest.onsuccess = () => { brain = brainRequest.result as TBrain | undefined; brainDone = true; write(); };
       branchRequest.onsuccess = () => { branch = branchRequest.result as TBranch | undefined; branchDone = true; write(); };

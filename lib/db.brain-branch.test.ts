@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { IDBFactory } from "fake-indexeddb";
 import { idb, resetDBConnection } from "./db";
+import { brainContentFingerprint, FROZEN_MESSAGE, saveBrainGuardedBranch } from "./brain-freeze";
+import type { Brain, Node } from "./types";
 
 afterEach(() => {
   resetDBConnection();
@@ -232,6 +234,66 @@ describe("atomic local Brain branch persistence", () => {
     expect(afterFeature.rootNodeId).toBe("feature-root-edited");
     expect(afterMain.nodes.map((node) => node.id)).toEqual(["main-root"]);
     expect(await idb.get("nodes", "feature-root")).toBeUndefined();
+  });
+
+  it("keeps nested branch node data stable while the database opens", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    await idb.putStrict("brains", makeBrain("main-root"));
+    await idb.putStrict("branches", makeBranch("main-id", "main", "brain-1", true));
+    await idb.putStrict("branches", makeBranch("feature-id", "analysis"));
+
+    const edited = {
+      ...makeNode("feature-root-edited", "brain-1", "feature-id"),
+      attachments: [{ type: "html" as const, name: "original", data: "<p>original</p>", size: 1 }],
+      position: { nested: { value: 1 } },
+    };
+    const saving = idb.saveLocalBrainBranchSnapshot(
+      "brain-1", "feature-id", OWNER_ID, [edited], edited.id,
+    );
+    edited.id = "mutated-node";
+    edited.brain_id = "other-brain";
+    edited.attachments[0].name = "mutated";
+    edited.position.nested.value = 2;
+    await saving;
+
+    expect(await idb.get<Node>("nodes", "feature-root-edited")).toMatchObject({
+      id: "feature-root-edited",
+      brain_id: "brain-1",
+      attachments: [{ name: "original" }],
+      position: { nested: { value: 1 } },
+    });
+    expect(await idb.get("nodes", "mutated-node")).toBeUndefined();
+  });
+
+  it("rejects branch content edits through the guarded freeze gate", async () => {
+    vi.stubGlobal("indexedDB", new IDBFactory());
+    const originalNode = makeNode("main-root", "brain-1", undefined);
+    const frozenBrain: Brain = {
+      ...makeBrain("main-root"),
+      category: "",
+      description: "",
+      created_at: 1,
+      releaseImmutability: true,
+    };
+    frozenBrain.releasedFingerprint = brainContentFingerprint(frozenBrain, [originalNode]);
+    await idb.putStrict("brains", frozenBrain);
+    await idb.putStrict("branches", {
+      ...makeBranch("main-id", "main", "brain-1", true),
+      root_node_id: "main-root",
+    });
+    await idb.putStrict("nodes", originalNode);
+
+    await expect(saveBrainGuardedBranch(
+      frozenBrain,
+      "main-id",
+      [{ ...originalNode, question_text: "changed while frozen" }],
+      "main-root",
+      OWNER_ID,
+    )).rejects.toThrow(FROZEN_MESSAGE);
+
+    expect(await idb.get<Node>("nodes", "main-root")).toMatchObject({
+      question_text: "main-root",
+    });
   });
 
   it("rejects a branch snapshot that collides with a different branch or another owner", async () => {
