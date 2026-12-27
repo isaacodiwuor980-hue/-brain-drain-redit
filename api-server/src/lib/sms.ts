@@ -71,6 +71,8 @@ export function verificationMessage(code: string): string {
  * Anything less and this returns null, which the route reports as
  * PROVIDER_NOT_CONFIGURED.
  */
+const SMS_REQUEST_TIMEOUT_MS = 10_000;
+
 export function getSmsTransport(): SmsTransport | null {
   const url = process.env.SMS_PROVIDER_URL;
   const token = process.env.SMS_PROVIDER_TOKEN;
@@ -78,16 +80,25 @@ export function getSmsTransport(): SmsTransport | null {
 
   return {
     async send(to: string, message: string): Promise<void> {
-      const response = await fetch(url, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ to, message }),
-      });
-      if (!response.ok) {
-        throw new Error(`SMS provider rejected the message (${response.status})`);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), SMS_REQUEST_TIMEOUT_MS);
+      let response: Response | null = null;
+      try {
+        response = await fetch(url, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ to, message }),
+          signal: controller.signal,
+        });
+        if (!response.ok) {
+          throw new Error(`SMS provider rejected the message (${response.status})`);
+        }
+      } finally {
+        clearTimeout(timer);
+        await response?.body?.cancel?.().catch(() => undefined);
       }
     },
   };

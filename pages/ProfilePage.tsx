@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import { Link, useLocation } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import {
   ArrowLeft,
   Settings,
@@ -126,7 +126,8 @@ export function ProfilePage() {
   const canUploadProfileImages = Boolean(profile && user && !isGuestUser(user));
   const isUploadingProfileImage = uploadingKind !== null;
 
-  const searchParams = new URLSearchParams(window.location.search);
+  const search = useSearch();
+  const searchParams = new URLSearchParams(search);
   const targetUserId = searchParams.get("userId");
   const isCurrentUser =
     !targetUserId || targetUserId === "me" || Boolean(profile && targetUserId === profile.id);
@@ -204,6 +205,8 @@ export function ProfilePage() {
       {/* Sticky Profile Back Navigation */}
       <div className="sticky top-0 z-20 bg-background/80 backdrop-blur-xl border-b border-border/40 h-14 px-4 flex items-center gap-6">
         <button
+          type="button"
+          aria-label="Go back"
           onClick={() => window.history.back()}
           className="p-2 rounded-full hover:bg-muted/70 text-foreground transition-all shrink-0 cursor-pointer"
         >

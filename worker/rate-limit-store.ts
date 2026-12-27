@@ -97,6 +97,7 @@ export function createWorkerRateLimitStore(
       const response = await namespaceBinding
         .get(id)
         .fetch("https://rate-limit.internal/healthz");
+      await response.body?.cancel?.().catch(() => undefined);
       return response.ok;
     },
   };

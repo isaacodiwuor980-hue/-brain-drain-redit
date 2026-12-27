@@ -191,11 +191,13 @@ export function RuntimeEngine({ brain, isOpen, snapshot, onClose }: RuntimeEngin
       if (
         target instanceof HTMLInputElement ||
         target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
         target?.isContentEditable
       ) {
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (typeof e.key !== "string" || !e.key) return;
       const key = e.key.toLowerCase();
       if (key === "1") return changeMode("focus");
       if (key === "2") return changeMode("tree");

@@ -249,4 +249,21 @@ describe("server-side post moderation decisions", () => {
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ code: "MODERATION_REQUEST_CONFLICT" });
   });
+
+  it("evaluates ADMIN_EMAILS dynamically per request rather than freezing at module import", async () => {
+    enableModeration();
+    const prev = process.env.ADMIN_EMAILS;
+    try {
+      process.env.ADMIN_EMAILS = "other-admin@example.com";
+      const denied = await decide();
+      expect(denied.status).toBe(403);
+
+      process.env.ADMIN_EMAILS = "moderator@example.com";
+      const allowed = await decide();
+      expect(allowed.status).toBe(201);
+    } finally {
+      if (prev === undefined) delete process.env.ADMIN_EMAILS;
+      else process.env.ADMIN_EMAILS = prev;
+    }
+  });
 });

@@ -161,7 +161,10 @@ export const supabase = {
         body.slice(0, 300),
       );
     }
-    if (response.status === 204) return undefined as TResult;
+    if (response.status === 204) {
+      await response.body?.cancel?.().catch(() => undefined);
+      return undefined as TResult;
+    }
     return (await response.json()) as TResult;
   },
 
@@ -179,6 +182,7 @@ export const supabase = {
         body.slice(0, 300),
       );
     }
+    await response.body?.cancel?.().catch(() => undefined);
   },
 
   async update<T>(
@@ -201,6 +205,7 @@ export const supabase = {
         body.slice(0, 300),
       );
     }
+    await response.body?.cancel?.().catch(() => undefined);
   },
 
   /** Atomically update only matching rows and return their selected IDs. */
@@ -250,6 +255,7 @@ export const supabase = {
         body.slice(0, 300),
       );
     }
+    await response.body?.cancel?.().catch(() => undefined);
   },
 
   /**
@@ -287,5 +293,6 @@ export const supabase = {
         body.slice(0, 300),
       );
     }
+    await response.body?.cancel?.().catch(() => undefined);
   },
 };

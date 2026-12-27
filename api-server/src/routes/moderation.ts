@@ -22,12 +22,14 @@ router.use("/moderation", (_req, res, next) => {
   next();
 });
 
-const ADMIN_EMAILS = new Set(
-  (process.env.ADMIN_EMAILS ?? "")
-    .split(",")
-    .map((value) => value.trim().toLowerCase())
-    .filter(Boolean),
-);
+function getAdminEmails(): Set<string> {
+  return new Set(
+    (process.env.ADMIN_EMAILS ?? "")
+      .split(",")
+      .map((value) => value.trim().toLowerCase())
+      .filter(Boolean),
+  );
+}
 
 const DecisionSchema = z.object({
   decision: z.enum(["visible", "hidden", "deleted"]),
@@ -66,7 +68,7 @@ function requireModerationReady(_req: Request, res: Response, next: NextFunction
 
 function requireModerator(req: Request, res: Response, next: NextFunction): void {
   const email = req.auth?.email?.trim().toLowerCase();
-  if (!req.auth?.uid || !email || req.auth.emailVerified !== true || !ADMIN_EMAILS.has(email)) {
+  if (!req.auth?.uid || !email || req.auth.emailVerified !== true || !getAdminEmails().has(email)) {
     res.status(403).json({ error: "Verified moderator access required", code: "MODERATOR_REQUIRED" });
     return;
   }

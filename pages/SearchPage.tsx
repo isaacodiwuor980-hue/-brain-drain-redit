@@ -140,7 +140,6 @@ export function SearchPage() {
     
     const updated = [trimmedQuery, ...recentSearches.filter(s => s !== trimmedQuery)].slice(0, 10);
     setRecentSearches(updated);
-    safeStorage.setItem("brain-builder-recent-searches", JSON.stringify(updated));
     void trackEvent("search_submitted", {
       query: trimmedQuery,
       queryLength: trimmedQuery.length,
@@ -151,14 +150,12 @@ export function SearchPage() {
     e.stopPropagation();
     const updated = recentSearches.filter(s => s !== search);
     setRecentSearches(updated);
-    safeStorage.setItem("brain-builder-recent-searches", JSON.stringify(updated));
   };
 
   const handleRecentClick = (search: string) => {
     setQuery(search);
     const updated = [search, ...recentSearches.filter(s => s !== search)].slice(0, 10);
     setRecentSearches(updated);
-    safeStorage.setItem("brain-builder-recent-searches", JSON.stringify(updated));
     void trackEvent("search_recent_selected", {
       query: search,
       queryLength: search.length,
@@ -178,7 +175,9 @@ export function SearchPage() {
       const a = document.createElement("a");
       a.href = url;
       a.download = `${(b.title || "brain").replace(/\s+/g, '-').toLowerCase()}-export.json`;
+      document.body.appendChild(a);
       a.click();
+      a.remove();
       URL.revokeObjectURL(url);
     }).catch(() => {
       toast({ title: "Export failed", description: "Could not read brain data.", variant: "destructive" });

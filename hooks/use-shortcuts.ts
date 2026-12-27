@@ -26,24 +26,27 @@ export function useShortcuts() {
     let timeout: NodeJS.Timeout;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't trigger shortcuts if user is typing in an input or textarea
+      // Don't trigger shortcuts if user is typing in an input, textarea, or select
       if (
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement ||
-        (e.target as HTMLElement).isContentEditable
+        e.target instanceof HTMLSelectElement ||
+        (e.target as HTMLElement | null)?.isContentEditable
       ) {
         return;
       }
+      if (typeof e.key !== "string" || !e.key) return;
+      const lowerKey = e.key.toLowerCase();
 
       // Command/Ctrl+K or "/" → command palette (instant, in-place search).
-      if (((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") || e.key === "/") {
+      if (((e.ctrlKey || e.metaKey) && lowerKey === "k") || e.key === "/") {
         e.preventDefault();
         setPaletteOpen(true);
         return;
       }
 
       // Handle top scroll with 't'
-      if (e.key.toLowerCase() === "t" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (lowerKey === "t" && !e.ctrlKey && !e.metaKey && !e.altKey) {
         window.scrollTo({ top: 0, behavior: "smooth" });
         return;
       }
@@ -65,7 +68,7 @@ export function useShortcuts() {
       }
 
       // Navigation sequences
-      keySequence += e.key.toLowerCase();
+      keySequence += lowerKey;
       
       clearTimeout(timeout);
       timeout = setTimeout(() => {
