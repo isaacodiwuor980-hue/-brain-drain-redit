@@ -14,7 +14,7 @@ vi.mock("../lib/supabase", () => ({ supabase: { get: state.get } }));
 vi.mock("../lib/rate-limit", () => ({ checkRateLimitStore: state.checkRedis, hasConfiguredRateLimitStore: () => Boolean(state.redisUrl) || state.rateLimitStoreConfigured }));
 import router from "./health";
 let server: Server, base: string;
-beforeAll(async () => { const app = express(); app.use("/api", router); await new Promise<void>(resolve => { server = app.listen(0, "127.0.0.1", resolve); }); const addr = server.address(); if (!addr || typeof addr === "string") throw new Error("No address"); base = `http://127.0.0.1:${addr.port}`; });
+beforeAll(async () => { const app = express(); app.use("/api", router); await new Promise<void>((resolve, reject) => { server = app.listen(0, "127.0.0.1", (error) => (error ? reject(error) : resolve())); }); const addr = server.address(); if (!addr || typeof addr === "string") throw new Error("No address"); base = `http://127.0.0.1:${addr.port}`; });
 afterAll(async () => { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); });
 beforeEach(() => { vi.clearAllMocks(); vi.stubGlobal("fetch", state.fetch); state.production = true; state.authConfigured = true; state.supabaseConfigured = true; state.redisUrl = "redis://redis"; state.rateLimitStoreConfigured = false; state.checkRedis.mockResolvedValue(true); state.get.mockResolvedValue([]); state.fetch.mockResolvedValue(new Response("{}", { status: 200 })); });
 describe("production readiness with Supabase Auth only", () => {

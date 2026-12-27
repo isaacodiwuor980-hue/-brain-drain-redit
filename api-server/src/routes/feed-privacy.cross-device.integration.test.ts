@@ -39,7 +39,7 @@ beforeAll(async()=>{
     throw new Error("Unexpected test RPC");
   });
   const app=express();app.use(express.json());app.use("/api",router);
-  await new Promise<void>(resolve=>{server=app.listen(0,"127.0.0.1",resolve);});
+  await new Promise<void>((resolve, reject) => {server=app.listen(0, "127.0.0.1", (error) => (error ? reject(error) : resolve()));});
   const addr=server.address();if(!addr||typeof addr==="string") throw new Error("No port");base=`http://127.0.0.1:${addr.port}`;
 },30000);
 afterAll(async()=>{if(server) await new Promise<void>((resolve,reject)=>server.close(err=>err?reject(err):resolve()));await db?.close();});

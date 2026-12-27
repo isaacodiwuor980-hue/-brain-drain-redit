@@ -202,7 +202,7 @@ async function testSnapshots(): Promise<void> {
     "SELECT result_voter_parent_post_position FROM public.comment_vote_operations WHERE user_id=$1 AND comment_id=$2 ORDER BY operation_id",
     [bob, voterComment],
   );
-  assert.deepEqual(history.rows.map(row => row.result_voter_parent_post_position), ["disagree", null, "agree"]);
+  assert.deepEqual(history.rows.map((row) => row.result_voter_parent_post_position), ["disagree", null, "agree"]);
 }
 
 async function testConcurrentRetry(): Promise<void> {

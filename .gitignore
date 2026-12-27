@@ -10,8 +10,10 @@ node_modules/
 # Build output
 build/
 dist/
+dist-netlify/
 *.tsbuildinfo
 .vite/
+__pycache__/
 
 # Runtime data
 data/analytics-events*.jsonl

@@ -125,12 +125,16 @@ describe("post sending on account change",()=>{
       m.getAll.mockResolvedValue([{...value,localOnly:true}]);
     });
     client.clear();
-    await act(async()=>root.render(<QueryClientProvider client={client}><Probe/></QueryClientProvider>));
-    await vi.waitFor(()=>expect(api.posts).toEqual([]));
+    await act(async () => {
+      root.render(<QueryClientProvider client={client}><Probe/></QueryClientProvider>);
+      await vi.waitFor(() => expect(api.posts).toEqual([]));
+    });
     let outcome: Awaited<ReturnType<typeof api.addPost>> | undefined;
-    await act(async()=>{outcome=await api.addPost(post);});
+    await act(async () => {
+      outcome = await api.addPost(post);
+      await vi.waitFor(() => expect(api.posts.map(item => item.id)).toContain("p"));
+    });
     expect(outcome).toEqual({status:"saved-locally",postId:"p",reason:"local-only-build",reviewQueued:false});
-    await vi.waitFor(()=>expect(api.posts.map(item=>item.id)).toContain("p"));
     expect(api.posts.find(item=>item.id==="p")?.localOnly).toBe(true);
   });
   it("reports an explicitly local-only build without querying auth or the API",async()=>{

@@ -9,15 +9,16 @@ export default tseslint.config(
   {
     ignores: [
       "dist/**",
+      "dist-netlify/**",
       "build/**",
       "node_modules/**",
       "coverage/**",
       ".cache/**",
+      ".netlify/**",
+      ".wrangler/**",
       "logs/**",
-      "scripts/**",
       ".agents/**", // Agent skill reference material is not application source.
       ".claude/**", // Mirrored assistant skill reference material is not app source.
-      "tests/e2e/**", // Playwright specs — run by `npx playwright test`
     ],
   },
   js.configs.recommended,
@@ -52,12 +53,48 @@ export default tseslint.config(
     },
   },
   {
-    // Server + config files run in Node. Server bootstrap logging
-    // (console.log on start/shutdown) is deliberate — pino isn't up yet.
-    files: ["server.ts", "api-server/**/*.ts", "vitest.config.ts", "vite.config.ts"],
+    // Server + config + CLI scripts run in Node. Console output is deliberate.
+    files: ["server.ts", "api-server/**/*.ts", "vitest.config.ts", "vite.config.ts", "scripts/**/*.{ts,tsx,js,mjs}"],
     languageOptions: {
       globals: globals.node,
     },
+    rules: {
+      "no-console": "off",
+      "@typescript-eslint/no-unused-vars": [
+        "error",
+        { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
+      ],
+    },
+  },
+  {
+    // Playwright specs and browser-injected scripts run across Node + browser globals.
+    files: ["tests/e2e/**/*.{ts,tsx}", "scripts/test/privacy-browser.mjs"],
+    languageOptions: {
+      globals: { ...globals.browser, ...globals.node },
+    },
+    rules: {
+      "no-console": "off",
+    },
+  },
+  {
+    // CommonJS diagnostic scripts under scripts/*.cjs use require() + Playwright/browser evals.
+    files: ["scripts/**/*.cjs"],
+    languageOptions: {
+      sourceType: "commonjs",
+      globals: { ...globals.node, ...globals.browser },
+    },
+    rules: {
+      "no-console": "off",
+      "@typescript-eslint/no-require-imports": "off",
+      "@typescript-eslint/no-unused-vars": [
+        "error",
+        { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
+      ],
+    },
+  },
+  {
+    // k6 load test script runs in the k6 runtime (/* global __ENV */ declared in file).
+    files: ["scripts/load-test.js"],
     rules: {
       "no-console": "off",
     },

@@ -58,7 +58,7 @@ function startServer() {
     page.on('response', async (res) => {
       if (res.url().includes('/api/feed')) {
         let posts = 'non-json';
-        try { const j = await res.json(); posts = (j.posts || []).length; } catch {}
+        try { const j = await res.json(); posts = (j.posts || []).length; } catch { /* ignore non-json */ }
         feedReqs.push({ status: res.status(), posts });
       }
     });
@@ -89,7 +89,7 @@ function startServer() {
     }
 
     await page.waitForTimeout(8000);
-    let state = { error: 'eval-failed' };
+    let state;
     try {
       state = await frame.evaluate(() => {
         const t = (document.querySelector('main') || document.body).textContent || '';

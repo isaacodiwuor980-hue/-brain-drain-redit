@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 describe("two-account acceptance suite fail-loud contract (P3)", () => {
   it("refuses to run without real connected credentials — exit 2, never green", () => {
     let stdout: string;
-    let stderr: string;
+    let stderr = "";
     let status = 0;
     try {
       stdout = execFileSync("npx", ["tsx", "scripts/acceptance-two-account.ts"], {

@@ -101,7 +101,7 @@ describe("expert pipeline proof (phase 2)", () => {
       explained: false,
       exampleCaseIds: ["case-2019-04", "case-2021-11"],
     });
-    const node = r.build.nodes.find((n) => n.id === "o3") as Record<string, unknown>;
+    const node = r.build.nodes.find((n) => n.id === "o3") as unknown as Record<string, unknown>;
     expect("judgment" in node).toBe(false);
   });
 });

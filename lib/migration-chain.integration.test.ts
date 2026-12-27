@@ -82,7 +82,7 @@ describe("complete local migration chain (no vector)", () => {
 
       const secondUser = "22222222-aaaa-4bbb-8ccc-222222222222";
       await db.query("INSERT INTO auth.users(id, email) VALUES ($1, $2)", [secondUser, "candidate-viewer@example.test"]);
-      const candidateIds = async (viewer: string | null) => (await db.query(
+      const candidateIds = async (viewer: string | null) => (await db.query<{ id: string }>(
         "SELECT id FROM public.get_tsrg_feed_candidates_v1($1::uuid, NULL::text, NULL::timestamptz, NULL::text, 200) ORDER BY id",
         [viewer],
       )).rows.map(row => row.id);
@@ -92,7 +92,7 @@ describe("complete local migration chain (no vector)", () => {
         visibility: string,
         communityId: string | null,
         fingerprint: string,
-      ) => db.query(
+      ) => db.query<{ saved: Record<string, unknown> }>(
         "SELECT public.create_post_with_audience_idempotent_v1($1::text,$2::uuid,$3::text,$4::text,$5::text[],$6::text,$7::jsonb,$8::text,$9::text,$10::text) AS saved",
         [id, legacyOwner, "general", `created via ${visibility}`, [], "post", null, visibility, communityId, fingerprint],
       );
@@ -220,7 +220,7 @@ describe("complete local migration chain (no vector)", () => {
         { position: 0, post_id: "public-visible-2-check", bucket: "top" },
         { position: 1, post_id: "public-visible-check", bucket: "top" },
       ]);
-      const createSnapshot = () => db.query(
+      const createSnapshot = () => db.query<{ id: string }>(
         "SELECT public.create_tsrg_feed_snapshot_v1($1::uuid, $2::uuid, 'scorer-v1', 'allocator-v1', 7, now() + interval '10 minutes', $3::jsonb) AS id",
         [secondUser, requestId, snapshotItems],
       );
@@ -232,7 +232,7 @@ describe("complete local migration chain (no vector)", () => {
         [secondUser, requestId],
       )).rejects.toThrow();
 
-      const readSnapshot = (viewer: string, after = -1, limit = 20) => db.query(
+      const readSnapshot = (viewer: string, after = -1, limit = 20) => db.query<{ page: Record<string, unknown> }>(
         "SELECT public.read_tsrg_feed_snapshot_page_v1($1::uuid, $2::uuid, $3, $4) AS page",
         [viewer, snapshotId, after, limit],
       );
@@ -264,7 +264,7 @@ describe("complete local migration chain (no vector)", () => {
       expect((await db.query(
         "SELECT indexname FROM pg_indexes WHERE schemaname='public' AND indexname='idx_tsrg_feed_snapshots_expiry_v1'",
       )).rows).toEqual([{ indexname: "idx_tsrg_feed_snapshots_expiry_v1" }]);
-      const cleanupDefinition = await db.query(
+      const cleanupDefinition = await db.query<{ definition: string }>(
         "SELECT pg_get_functiondef('public.cleanup_expired_tsrg_feed_snapshots_v1(integer)'::regprocedure) AS definition",
       );
       expect(cleanupDefinition.rows[0].definition).toContain("SKIP LOCKED");
@@ -382,7 +382,7 @@ describe("complete local migration chain (no vector)", () => {
       );
 
       const args = [storyId, ownerId, "Test Member", null, "media", "", JSON.stringify([attachment]), null];
-      const publish = () => db.query(
+      const publish = () => db.query<{ result: Record<string, unknown> }>(
         "SELECT public.create_shared_story_with_registered_uploads_v1($1, $2, $3, $4, $5, $6, $7::jsonb, $8) AS result",
         args,
       );
@@ -401,7 +401,7 @@ describe("complete local migration chain (no vector)", () => {
       );
       expect(stored.rows).toEqual([{ media_path: objectPath }]);
 
-      const orphanSweep = await db.query(
+      const orphanSweep = await db.query<{ result: Record<string, unknown> }>(
         "SELECT public.enqueue_orphan_story_media_cleanup_v1(now() + interval '1 day', 300, 100) AS result",
       );
       expect(orphanSweep.rows[0].result).toMatchObject({
@@ -443,7 +443,7 @@ describe("complete local migration chain (no vector)", () => {
         [ownerId, objectPath],
       );
 
-      const sweep = await db.query(
+      const sweep = await db.query<{ result: Record<string, unknown> }>(
         "SELECT public.enqueue_orphan_story_media_cleanup_v1(now() + interval '1 day', 300, 100) AS result",
       );
       expect(sweep.rows[0].result).toMatchObject({ queuedMedia: 1, hasMore: false });
@@ -484,7 +484,7 @@ describe("complete local migration chain (no vector)", () => {
 
       const messageId = "00000000-0000-4000-8000-000000000199";
       const args = [messageId, "dm-atomic-test", alice, "Hello from the database"];
-      const send = () => db.query(
+      const send = () => db.query<{ result: Record<string, unknown> }>(
         "SELECT public.create_conversation_message_idempotent_v1($1::uuid,$2,$3::uuid,$4) AS result",
         args,
       );

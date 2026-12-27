@@ -147,7 +147,7 @@ describe("useDailyMatches gating", () => {
   });
 
   it("returns the ranked items from the daily route", async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
       expect(String(input)).toBe("/api/matches/daily?limit=5");
       return jsonResponse({ matches: [matchItem], source: "supabase", generatedAt: "now" });
     });

@@ -422,7 +422,7 @@ describe("regression fixes", () => {
     const output = (viteConfig.build as { rolldownOptions?: { output?: unknown } } | undefined)
       ?.rolldownOptions?.output;
     expect(output && !Array.isArray(output)).toBe(true);
-    if (output && !Array.isArray(output)) {
+    if (output && typeof output === "object" && !Array.isArray(output)) {
       expect("advancedChunks" in output).toBe(false);
       expect("manualChunks" in output).toBe(false);
       const codeSplitting = (output as { codeSplitting?: { groups?: Array<{ name: string }> } }).codeSplitting;

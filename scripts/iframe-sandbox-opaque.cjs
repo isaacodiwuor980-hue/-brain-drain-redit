@@ -16,7 +16,7 @@ const HOST_URL = 'http://localhost:9999/host-sandbox.html';
   page.on('response', async (res) => {
     if (res.url().includes('/api/feed')) {
       let body = null;
-      try { body = await res.json(); } catch {}
+      try { body = await res.json(); } catch { /* ignore non-json response */ }
       feedResponses.push({ status: res.status(), posts: body && body.posts ? body.posts.length : 'non-json' });
     }
   });

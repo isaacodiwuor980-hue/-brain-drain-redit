@@ -19,7 +19,7 @@ const alice = "00000000-0000-4000-8000-000000000001";
 const author = "00000000-0000-4000-8000-000000000003";
 const post = { id: "post-1", user_id: author, topic_id: "test", content: "hello", post_type: "post", event: null, media_urls: [], brain_id: null, repost_count: 0, created_at: "2025-01-01T00:00:00Z", comment_count: 0, topic: null, author: null };
 let server: Server, base: string;
-beforeAll(async () => { const app = express(); app.use("/api", router); app.get("/fixture/feed/following-v2", (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); }, requireServerFeature("following_feed_v2"), requireAuth, requireMappedIdentity, followingV2HandlerForTests); await new Promise<void>(resolve => { server = app.listen(0, "127.0.0.1", resolve); }); const addr = server.address(); if (!addr || typeof addr === "string") throw new Error("No port"); base = `http://127.0.0.1:${addr.port}`; });
+beforeAll(async () => { const app = express(); app.use("/api", router); app.get("/fixture/feed/following-v2", (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); }, requireServerFeature("following_feed_v2"), requireAuth, requireMappedIdentity, followingV2HandlerForTests); await new Promise<void>((resolve, reject) => { server = app.listen(0, "127.0.0.1", (error) => (error ? reject(error) : resolve())); }); const addr = server.address(); if (!addr || typeof addr === "string") throw new Error("No port"); base = `http://127.0.0.1:${addr.port}`; });
 afterAll(async () => { await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve())); });
 beforeEach(() => {
   vi.resetAllMocks(); db.isConfigured.mockReturnValue(true);

@@ -23,7 +23,7 @@ beforeAll(async()=>{
     try{return (await db.query<{result:unknown}>('SELECT public.brain_sync_save_experiment($1,$2,$3,$4,$5::jsonb) AS result',[args.p_owner,args.p_brain_id,args.p_operation,args.p_expected,JSON.stringify(args.p_snapshot)])).rows[0].result;}
     catch(error){throw new SupabaseError('synthetic failure',500,JSON.stringify({code:(error as {code?:string}).code}));}
   });
-  const app=express();app.use(express.json());app.use('/api',router);await new Promise<void>(resolve=>{server=app.listen(0,'127.0.0.1',resolve);});const addr=server.address();if(!addr||typeof addr==='string')throw new Error('no port');base=`http://127.0.0.1:${addr.port}`;
+  const app=express();app.use(express.json());app.use('/api',router);await new Promise<void>((resolve,reject)=>{server=app.listen(0,'127.0.0.1',(e)=>e?reject(e):resolve());});const addr=server.address();if(!addr||typeof addr==='string')throw new Error('no port');base=`http://127.0.0.1:${addr.port}`;
 },30000);
 afterAll(async()=>{if(server)await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));await db?.close();});
 async function save(user:string,operationId:string,expectedRevision:number,title:string){

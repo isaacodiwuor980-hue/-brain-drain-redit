@@ -14,10 +14,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mock = vi.hoisted(() => ({
   user: { id: "alice", uid: "alice" } as { id: string; uid: string } | null,
-  getAllStrict: vi.fn(async () => [] as unknown[]),
-  putStrict: vi.fn(async () => undefined),
-  putAllStrict: vi.fn(async () => undefined),
-  deleteStrict: vi.fn(async () => undefined),
+  getAllStrict: vi.fn<(...args: unknown[]) => Promise<unknown[]>>(async () => []),
+  putStrict: vi.fn<(...args: unknown[]) => Promise<void>>(async () => undefined),
+  putAllStrict: vi.fn<(...args: unknown[]) => Promise<void>>(async () => undefined),
+  deleteStrict: vi.fn<(...args: unknown[]) => Promise<void>>(async () => undefined),
 }));
 
 vi.mock("@/lib/db", () => ({ idb: mock }));

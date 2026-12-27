@@ -59,9 +59,9 @@ describe("unapplied post-only weighted-vote RPC proposal (disposable PGlite)", (
   it("rejects weighted comment reads and writes at the database function boundary", async () => {
     await expect(getState("comment", commentId)).rejects.toMatchObject({ code: "22023" });
     await expect(setVote("comment", commentId, "upvote", "life", 0, firstOperation)).rejects.toMatchObject({ code: "22023" });
-    const revisions = await db.query("SELECT count(*)::int AS count FROM public.weighted_vote_revisions");
-    const operations = await db.query("SELECT count(*)::int AS count FROM public.weighted_vote_operations");
-    const reactions = await db.query("SELECT count(*)::int AS count FROM public.reactions");
+    const revisions = await db.query<{ count: number }>("SELECT count(*)::int AS count FROM public.weighted_vote_revisions");
+    const operations = await db.query<{ count: number }>("SELECT count(*)::int AS count FROM public.weighted_vote_operations");
+    const reactions = await db.query<{ count: number }>("SELECT count(*)::int AS count FROM public.reactions");
     expect(revisions.rows[0].count).toBe(0);
     expect(operations.rows[0].count).toBe(0);
     expect(reactions.rows[0].count).toBe(0);
@@ -73,7 +73,7 @@ describe("unapplied post-only weighted-vote RPC proposal (disposable PGlite)", (
     expect(created).toMatchObject({ revision: 1, replayed: false });
     expect(replayed).toMatchObject({ revision: 1, replayed: true });
     await expect(setVote("post", "post-2", "downvote", "house", 0, firstOperation)).rejects.toMatchObject({ code: "23505" });
-    const reactions = await db.query("SELECT count(*)::int AS count FROM public.reactions");
+    const reactions = await db.query<{ count: number }>("SELECT count(*)::int AS count FROM public.reactions");
     expect(reactions.rows[0].count).toBe(1);
   });
 

@@ -3,7 +3,6 @@ import pg from "pg";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { readFile, realpath } from "node:fs/promises";
-import path from "node:path";
 const socket=await realpath(".cache/pg-local/socket"), data=await realpath(".cache/pg-local/data");
 const opts={host:socket,port:55439,user:process.env.USER,database:"postgres",application_name:"brain_privacy_test_admin"};
 const admin=new pg.Client(opts); await admin.connect();

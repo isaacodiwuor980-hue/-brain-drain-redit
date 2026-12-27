@@ -1,3 +1,4 @@
+/* global __ENV */
 // k6 load test for Brain Drain API — 20,000 concurrent user model
 // Install k6: https://k6.io/docs/get-started/installation/
 //
@@ -152,10 +153,10 @@ function readJourney() {
     const res = http.get(`${BASE_URL}/api/healthz`);
     healthLatency.add(res.timings.duration);
     trackStatus(res);
-    check(res, {
+    if (!check(res, {
       'healthz 200': (r) => r.status === 200,
       'healthz ok': (r) => r.json('status') === 'ok',
-    }) || errorRate.add(1);
+    })) errorRate.add(1);
   });
 
   group('read: feed', () => {
@@ -179,7 +180,7 @@ function readJourney() {
     const res = http.get(`${BASE_URL}/api/feed?mode=foryou&topic=${topic}&limit=10`);
     feedLatency.add(res.timings.duration);
     trackStatus(res);
-    check(res, { 'topic feed not 5xx': (r) => r.status < 500 }) || errorRate.add(1);
+    if (!check(res, { 'topic feed not 5xx': (r) => r.status < 500 })) errorRate.add(1);
   });
 
   group('read: brain graph', () => {
@@ -187,7 +188,7 @@ function readJourney() {
     const list = http.get(`${BASE_URL}/api/brains?limit=20`);
     graphLatency.add(list.timings.duration);
     trackStatus(list);
-    check(list, { 'brains not 5xx': (r) => r.status < 500 }) || errorRate.add(1);
+    if (!check(list, { 'brains not 5xx': (r) => r.status < 500 })) errorRate.add(1);
   });
 
   group('read: skill search', () => {
@@ -198,7 +199,7 @@ function readJourney() {
     const q = TOPICS[randomIntBetween(0, TOPICS.length - 1)];
     const res = http.get(`${BASE_URL}/api/v1/search/skills?q=${q}&limit=10`);
     trackStatus(res);
-    check(res, { 'search not 5xx': (r) => r.status < 500 }) || errorRate.add(1);
+    if (!check(res, { 'search not 5xx': (r) => r.status < 500 })) errorRate.add(1);
   });
 }
 
@@ -224,7 +225,7 @@ function syncJourney() {
     syncLatency.add(res.timings.duration);
     trackStatus(res);
     // 401/503 are expected in local-only mode; only 5xx is a failure.
-    check(res, { 'sync not 5xx': (r) => r.status < 500 }) || errorRate.add(1);
+    if (!check(res, { 'sync not 5xx': (r) => r.status < 500 })) errorRate.add(1);
   });
 
   group('sync: reaction', () => {
@@ -234,7 +235,7 @@ function syncJourney() {
       { headers: jsonHeaders(), tags: { name: 'sync-reaction' } },
     );
     trackStatus(res);
-    check(res, { 'reaction not 5xx': (r) => r.status < 500 }) || errorRate.add(1);
+    if (!check(res, { 'reaction not 5xx': (r) => r.status < 500 })) errorRate.add(1);
   });
 }
 
@@ -259,7 +260,7 @@ function writeJourney() {
     );
     writeLatency.add(res.timings.duration);
     trackStatus(res);
-    check(res, { 'create brain not 5xx': (r) => r.status < 500 }) || errorRate.add(1);
+    if (!check(res, { 'create brain not 5xx': (r) => r.status < 500 })) errorRate.add(1);
   });
 
   group('write: create post', () => {
@@ -275,7 +276,7 @@ function writeJourney() {
     );
     writeLatency.add(res.timings.duration);
     trackStatus(res);
-    check(res, { 'create post 2xx/401/429': (r) => r.status < 500 }) || errorRate.add(1);
+    if (!check(res, { 'create post 2xx/401/429': (r) => r.status < 500 })) errorRate.add(1);
   });
 
   group('write: malformed payload resilience', () => {
@@ -285,9 +286,9 @@ function writeJourney() {
       tags: { name: 'malformed' },
     });
     trackStatus(res);
-    check(res, {
+    if (!check(res, {
       'malformed rejected with 4xx': (r) => r.status >= 400 && r.status < 500,
-    }) || errorRate.add(1);
+    })) errorRate.add(1);
   });
 }
 

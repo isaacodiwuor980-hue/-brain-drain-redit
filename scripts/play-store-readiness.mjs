@@ -45,16 +45,6 @@ async function fetchText(path) {
   }
 }
 
-async function fetchJson(path) {
-  try {
-    const res = await fetch(`${BASE}${path}`, { signal: AbortSignal.timeout(8000) });
-    const json = await res.json();
-    return { status: res.status, json, ok: res.ok };
-  } catch (e) {
-    return { status: 0, error: e.message };
-  }
-}
-
 // ============================================================
 console.log("\n=== 1. PWA Manifest ===");
 {

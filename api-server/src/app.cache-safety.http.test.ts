@@ -23,7 +23,7 @@ beforeAll(async () => {
   const siteCsp = "default-src 'self'; script-src 'self' https://apis.google.com; frame-src 'self' https://accounts.google.com";
   host.use((_req, res, next) => { res.setHeader("Content-Security-Policy", siteCsp); next(); });
   host.use(app);
-  await new Promise<void>(resolve => { server = host.listen(0, "127.0.0.1", resolve); });
+  await new Promise<void>((resolve, reject) => { server = host.listen(0, "127.0.0.1", (error) => (error ? reject(error) : resolve())); });
   const addr = server.address();
   if (!addr || typeof addr === "string") throw new Error("No port");
   base = `http://127.0.0.1:${addr.port}`;

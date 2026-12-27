@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { SkillEntry } from "./types";
+import type { Brain, Node, Post, SkillEntry } from "./types";
 import {
   canMutateCachedPostLocally,
   canReadCachedPost,
@@ -32,8 +32,8 @@ describe("local ownership policy", () => {
   });
 
   it("requires an explicit owner and valid Brain/node identity", () => {
-    const brain = { id: "brain-1", localOwnerId: OWNER, title: "Brain" } as never;
-    const node = { id: "node-1", brain_id: "brain-1", localOwnerId: OWNER, node_type: "question" } as never;
+    const brain = { id: "brain-1", localOwnerId: OWNER, title: "Brain" } as unknown as Brain;
+    const node = { id: "node-1", brain_id: "brain-1", localOwnerId: OWNER, node_type: "question" } as unknown as Node;
     expect(isOwnedLocalBrain(brain, OWNER)).toBe(true);
     expect(isOwnedLocalBrain({ ...brain, localOwnerId: undefined }, OWNER)).toBe(false);
     expect(isOwnedLocalNode(node, OWNER, "brain-1")).toBe(true);
@@ -47,7 +47,7 @@ describe("local ownership policy", () => {
       content: "public",
       createdAt: 1,
       audience: "public",
-    } as never;
+    } as unknown as Post;
     expect(canReadCachedPost(post, OWNER)).toBe(true);
     expect(canMutateCachedPostLocally(post, OWNER)).toBe(false);
     expect(canReadCachedPost({ ...post, audience: "private" }, OWNER)).toBe(false);

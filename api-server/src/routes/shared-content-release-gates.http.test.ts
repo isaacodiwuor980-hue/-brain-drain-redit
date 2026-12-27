@@ -95,8 +95,8 @@ beforeAll(async () => {
   app.use("/", communitiesRouter);
   app.use("/", discoverRouter);
   app.use("/", topicsRouter);
-  await new Promise<void>((resolve) => {
-    server = app.listen(0, "127.0.0.1", resolve);
+  await new Promise<void>((resolve, reject) => {
+    server = app.listen(0, "127.0.0.1", (error) => (error ? reject(error) : resolve()));
   });
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("No HTTP test port");

@@ -572,7 +572,7 @@ describe("primary schema reconciliation proposal 0035 + full upgrade sequence (W
       await db.exec(sql0035);
 
       // Legacy data integrity checks
-      const postStates = await db.query(
+      const postStates = await db.query<{ cnt: number }>(
         "SELECT count(*)::int AS cnt FROM public.posts p JOIN public.post_moderation_state m ON m.post_id = p.id WHERE p.visibility = 'private' AND m.status = 'pending'",
       );
       expect(postStates.rows[0].cnt).toBe(16);
@@ -582,7 +582,7 @@ describe("primary schema reconciliation proposal 0035 + full upgrade sequence (W
       );
       expect(legacyComment.rows).toEqual([{ is_deleted: true, has_deleted_at: true }]);
 
-      const legacyReactions = await db.query(
+      const legacyReactions = await db.query<{ cnt: number }>(
         "SELECT count(*)::int AS cnt FROM public.reactions WHERE tier = 'mouth' AND reaction_tier_source = 'legacy_default'",
       );
       expect(legacyReactions.rows[0].cnt).toBe(6);
@@ -614,12 +614,12 @@ describe("primary schema reconciliation proposal 0035 + full upgrade sequence (W
         "SELECT public.create_community_v1('circle-new', $1::uuid, 'Circle New', 'Scope', NULL, NULL, NULL, 'restricted', 'Science', ARRAY['ai'], 'en', NULL, false)",
         [userA],
       );
-      const joinStatus = await db.query(
+      const joinStatus = await db.query<{ status: string }>(
         "SELECT public.join_community_v1('circle-new', $1::uuid) AS status",
         [userB],
       );
       expect(joinStatus.rows[0].status).toBe("pending");
-      const circleCount = await db.query(
+      const circleCount = await db.query<{ member_count: number }>(
         "SELECT member_count FROM public.communities WHERE id = 'circle-new'",
       );
       expect(circleCount.rows[0].member_count).toBe(1);
@@ -635,32 +635,32 @@ describe("primary schema reconciliation proposal 0035 + full upgrade sequence (W
         "SELECT public.save_private_habit_v1('habit-1', $1::uuid, 'Walk', 'Lunch', 'after', 'Tea', 'health', NULL, NULL, ARRAY['2026-12-22'], 7, 'Alice')",
         [userA],
       );
-      const habitCount = await db.query(
+      const habitCount = await db.query<{ completion_log: string[] }>(
         "SELECT completion_log FROM public.habits WHERE id = 'habit-1'",
       );
       expect(habitCount.rows[0].completion_log).toEqual(["2026-12-22"]);
-      const legacyHabit = await db.query(
+      const legacyHabit = await db.query<{ completion_log: string[] }>(
         "SELECT completion_log FROM public.habits WHERE id = 'legacy-habit-1'",
       );
       expect(legacyHabit.rows[0].completion_log).toEqual(["2026-12-01", "2026-12-02"]);
 
       // Mutual Match dark-gated defaults + explicit opt-in/handshake lifecycle
-      const optInDefaults = await db.query(
+      const optInDefaults = await db.query<{ cnt: number }>(
         "SELECT count(*)::int AS cnt FROM public.profiles WHERE mutual_match_opt_in = false",
       );
       expect(optInDefaults.rows[0].cnt).toBe(2);
       await db.query("SELECT public.set_mutual_match_opt_in_v1($1::uuid, true)", [userA]);
       await db.query("SELECT public.set_mutual_match_opt_in_v1($1::uuid, true)", [userB]);
-      const mmCandidates = await db.query(
+      const mmCandidates = await db.query<{ id: string }>(
         "SELECT public.mutual_match_candidates_v1($1::uuid, ARRAY[]::text[], ARRAY[]::text[], 10) AS id",
         [userA],
       );
       expect(mmCandidates.rows.map((r) => r.id)).toEqual([userB]);
-      const hs1 = await db.query("SELECT public.mutual_handshake_v1($1::uuid, $2::uuid) AS status", [
+      const hs1 = await db.query<{ status: string }>("SELECT public.mutual_handshake_v1($1::uuid, $2::uuid) AS status", [
         userA,
         userB,
       ]);
-      const hs2 = await db.query("SELECT public.mutual_handshake_v1($1::uuid, $2::uuid) AS status", [
+      const hs2 = await db.query<{ status: string }>("SELECT public.mutual_handshake_v1($1::uuid, $2::uuid) AS status", [
         userB,
         userA,
       ]);
@@ -681,10 +681,10 @@ describe("primary schema reconciliation proposal 0035 + full upgrade sequence (W
           JSON.stringify({ username: "alice", full_name: "Alice Two" }),
         ],
       );
-      const userCProfile = await db.query("SELECT username FROM public.profiles WHERE id = $1", [
+      const userCProfile = await db.query<{ username: string }>("SELECT username FROM public.profiles WHERE id = $1", [
         userC,
       ]);
-      const userDProfile = await db.query("SELECT username FROM public.profiles WHERE id = $1", [
+      const userDProfile = await db.query<{ username: string }>("SELECT username FROM public.profiles WHERE id = $1", [
         userD,
       ]);
       expect(userCProfile.rows[0].username).toBe("alice");

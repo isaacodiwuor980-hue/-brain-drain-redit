@@ -226,7 +226,7 @@ async function main(): Promise<void> {
       api(a, "/api/me/blocks"),
       api(b, "/api/me/blocks"),
     ]);
-    const [feedAText, feedBText, blocksAText, blocksBText] = await Promise.all([
+    const [, feedBText, blocksAText, blocksBText] = await Promise.all([
       feedA.text(),
       feedB.text(),
       blocksA.text(),

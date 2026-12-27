@@ -34,25 +34,25 @@ afterAll(async () => {
 
 describe("UUID-native follow graph migration (synthetic PGlite only)", () => {
   it("creates idempotent follow and unfollow desired states", async () => {
-    const first = await db.query(
+    const first = await db.query<{ result: Record<string, unknown> }>(
       "SELECT public.set_user_follow_v1($1,$2,true) AS result",
       [alice, bob],
     );
     expect(first.rows[0].result).toMatchObject({ followerId: alice, followingId: bob, isFollowing: true });
 
-    const repeated = await db.query(
+    const repeated = await db.query<{ result: Record<string, unknown> }>(
       "SELECT public.set_user_follow_v1($1,$2,true) AS result",
       [alice, bob],
     );
     expect(repeated.rows[0].result).toMatchObject({ isFollowing: true });
-    expect((await db.query("SELECT count(*)::int AS count FROM public.user_follows")).rows[0].count).toBe(1);
+    expect((await db.query<{ count: number }>("SELECT count(*)::int AS count FROM public.user_follows")).rows[0].count).toBe(1);
 
-    const removed = await db.query(
+    const removed = await db.query<{ result: Record<string, unknown> }>(
       "SELECT public.set_user_follow_v1($1,$2,false) AS result",
       [alice, bob],
     );
     expect(removed.rows[0].result).toMatchObject({ isFollowing: false });
-    expect((await db.query("SELECT count(*)::int AS count FROM public.user_follows")).rows[0].count).toBe(0);
+    expect((await db.query<{ count: number }>("SELECT count(*)::int AS count FROM public.user_follows")).rows[0].count).toBe(0);
   });
 
   it("rejects self-follows and missing users", async () => {

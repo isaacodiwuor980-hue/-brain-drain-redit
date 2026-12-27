@@ -89,12 +89,12 @@ describe("primary UUID follow-graph reconciliation proposal (PGlite only)", () =
     }]);
 
     await db.exec(`INSERT INTO auth.users(id) VALUES ('${userA}'), ('${userB}');`);
-    const followed = await db.query(
+    const followed = await db.query<{ following: string }>(
       "SELECT public.set_user_follow_v1($1::uuid,$2::uuid,true)->>'isFollowing' AS following",
       [userA,userB],
     );
     expect(followed.rows[0].following).toBe("true");
-    const unfollowed = await db.query(
+    const unfollowed = await db.query<{ following: string }>(
       "SELECT public.set_user_follow_v1($1::uuid,$2::uuid,false)->>'isFollowing' AS following",
       [userA,userB],
     );
@@ -111,7 +111,7 @@ describe("primary UUID follow-graph reconciliation proposal (PGlite only)", () =
       await isolated.exec("ROLLBACK").catch(() => undefined);
       const result = await isolated.query("SELECT follower_id, followee_id FROM public.user_follows");
       expect(result.rows).toEqual([{ follower_id: "legacy-a", followee_id: "legacy-b" }]);
-      const archived = await isolated.query("SELECT to_regclass('private.user_follows_text_archive_20261222') AS archived");
+      const archived = await isolated.query<{ archived: string | null }>("SELECT to_regclass('private.user_follows_text_archive_20261222') AS archived");
       expect(archived.rows[0].archived).toBeNull();
     } finally {
       await isolated.close();

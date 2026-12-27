@@ -128,7 +128,7 @@ describe("atomic local Brain branch persistence", () => {
 
   it("does not persist a partial branch if a node ID collision aborts the transaction", async () => {
     vi.stubGlobal("indexedDB", new IDBFactory());
-    vi.spyOn(crypto, "randomUUID").mockReturnValue("duplicate-node-id");
+    vi.spyOn(crypto, "randomUUID").mockReturnValue("00000000-0000-4000-8000-000000000001");
     const main = makeBranch("main-id", "main", "brain-1", true);
     await idb.putStrict("brains", makeBrain("first"));
     await idb.putStrict("branches", main);

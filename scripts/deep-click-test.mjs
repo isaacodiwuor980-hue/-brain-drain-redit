@@ -45,7 +45,7 @@ function getUrl() {
 function getRefs() {
   const snap = ab("snapshot -i 2>&1");
   const refs = [];
-  const re = /- (?:button|link|tab) "([^"]*)"(?:[^\[]*)\[ref=(e\d+)\]/g;
+  const re = /- (?:button|link|tab) "([^"]*)"(?:[^[]*)\[ref=(e\d+)\]/g;
   let m;
   while ((m = re.exec(snap)) !== null) {
     refs.push({ label: m[1], ref: m[2] });

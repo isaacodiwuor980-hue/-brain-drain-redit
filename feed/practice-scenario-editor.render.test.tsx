@@ -11,9 +11,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  */
 
 const mock = vi.hoisted(() => ({
-  createChallenge: vi.fn(async () => undefined),
-  updateChallenge: vi.fn(async () => undefined),
-  deleteChallenge: vi.fn(async () => "scenario-1"),
+  createChallenge: vi.fn<(...args: unknown[]) => Promise<void>>(async () => undefined),
+  updateChallenge: vi.fn<(...args: unknown[]) => Promise<void>>(async () => undefined),
+  deleteChallenge: vi.fn<(...args: unknown[]) => Promise<string>>(async () => "scenario-1"),
   toast: vi.fn(),
   challenges: [] as Record<string, unknown>[],
 }));

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { Brain } from "../lib/types";
 import {
   applyReleasedFingerprint,
   brainContentFingerprint,
@@ -8,7 +9,7 @@ import {
 
 const node = {
   id: "n1",
-  node_type: "question",
+  node_type: "question" as const,
   question_text: "q",
   result_text: "",
   next_steps: "",
@@ -57,7 +58,7 @@ describe("Release Immutability freeze enforcement", () => {
   it("captures the fingerprint on freeze and clears it on unfreeze", () => {
     const frozen = applyReleasedFingerprint(
       null,
-      { id: "b", created_at: 1, ...brain, releaseImmutability: true },
+      { id: "b", created_at: 1, root_node_id: null, ...brain, releaseImmutability: true } as Brain,
       [node],
     );
     expect(frozen.releasedFingerprint).toBe(brainContentFingerprint(brain, [node]));

@@ -43,6 +43,7 @@ const ownedPost: Post = {
   id: "post-1",
   userId: "alice",
   localOwnerId: "alice",
+  topicId: "general",
   content: "Owned post",
   createdAt: 1,
   reactions: {},

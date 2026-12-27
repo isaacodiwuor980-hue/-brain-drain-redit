@@ -43,7 +43,7 @@ beforeAll(async () => {
   const app = express();
   app.use(express.json());
   app.use("/api", posts);
-  await new Promise<void>((resolve) => { server = app.listen(0, "127.0.0.1", resolve); });
+  await new Promise<void>((resolve, reject) => { server = app.listen(0, "127.0.0.1", (error) => (error ? reject(error) : resolve())); });
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("No port");
   base = `http://127.0.0.1:${address.port}`;
@@ -99,10 +99,10 @@ describe("server-backed public post tags", () => {
   });
 
   it.each([
-    [" ", "valid"],
-    ["a".repeat(41)],
+    [[" ", "valid"]],
+    [["a".repeat(41)]],
     [Array.from({ length: 11 }, () => "tag")],
-  ])("rejects invalid tag lists", async (tags) => {
+  ])("rejects invalid tag lists", async (tags: string[]) => {
     const response = await create({ ...input, tags });
     expect(response.status).toBe(400);
     expect(state.rpc).not.toHaveBeenCalled();

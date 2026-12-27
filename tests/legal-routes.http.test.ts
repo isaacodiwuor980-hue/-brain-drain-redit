@@ -32,8 +32,8 @@ beforeAll(async () => {
     res.status(200).type("html").send('<!DOCTYPE html><html><head><title>MindSpool — Social Intelligence Network</title></head><body><div id="root"></div></body></html>');
   });
 
-  await new Promise<void>((resolve) => {
-    server = app.listen(0, "127.0.0.1", resolve);
+  await new Promise<void>((resolve, reject) => {
+    server = app.listen(0, "127.0.0.1", (error) => (error ? reject(error) : resolve()));
   });
   const addr = server.address();
   if (!addr || typeof addr === "string") throw new Error("No address");

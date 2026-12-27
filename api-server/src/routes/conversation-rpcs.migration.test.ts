@@ -17,7 +17,7 @@ function directConversationId(first: string, second: string) {
 }
 
 async function list(viewerId: string, limit = 200) {
-  return db.query(
+  return db.query<{ id: string; last_message: string; is_brain: boolean; participant_ids: string[] }>(
     "SELECT * FROM public.list_conversations_for_member_v1($1::uuid,$2::integer)",
     [viewerId, limit],
   );

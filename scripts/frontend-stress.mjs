@@ -7,7 +7,6 @@
  */
 
 import { execSync } from "node:child_process";
-import { writeFileSync, readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 
 const BASE = process.env.BASE_URL || "http://localhost:3000";
@@ -159,7 +158,7 @@ ab("wait 500 2>&1 >/dev/null");
 const snap1 = snapshot();
 if (snap1.includes("Create a new post")) {
   // Find the "Create a new post" generic element
-  const match = snap1.match(/generic "Create a new post"[^\[]*\[ref=(e\d+)\]/);
+  const match = snap1.match(/generic "Create a new post"[^[]*\[ref=(e\d+)\]/);
   if (match) {
     ab(`click @${match[1]} 2>&1 >/dev/null`);
     ab("wait 1000 2>&1 >/dev/null");
@@ -220,7 +219,7 @@ ab(`open ${BASE}/library 2>&1 >/dev/null`);
 ab("wait --load networkidle 2>&1 >/dev/null");
 ab("wait 1500 2>&1 >/dev/null");
 clearLogs();
-const librarySnap = snapshot();
+snapshot();
 const libraryErrs = getErrors();
 const libraryRealErrs = libraryErrs.split("\n").filter(l => l.trim() && !l.includes("ServiceWorker") && !l.startsWith("[agent-browser]"));
 if (libraryRealErrs.length === 0) {
@@ -236,7 +235,7 @@ ab(`open ${BASE}/community 2>&1 >/dev/null`);
 ab("wait --load networkidle 2>&1 >/dev/null");
 ab("wait 1500 2>&1 >/dev/null");
 clearLogs();
-const commSnap = snapshot();
+snapshot();
 const commErrs = getErrors();
 const commRealErrs = commErrs.split("\n").filter(l => l.trim() && !l.includes("ServiceWorker") && !l.startsWith("[agent-browser]"));
 if (commRealErrs.length === 0) {

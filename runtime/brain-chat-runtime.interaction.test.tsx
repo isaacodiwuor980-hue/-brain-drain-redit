@@ -32,14 +32,12 @@ import { BrainChatRuntime } from "./BrainChatRuntime";
 
 const brain: Brain = {
   id: "brain-chat-1",
-  user_id: "owner-1",
   localOwnerId: "owner-1",
   title: "Diagnostic Brain",
   description: "",
   category: "General",
   root_node_id: null,
   created_at: 1_700_000_000_000,
-  updated_at: 1_700_000_000_000,
 };
 
 const nodes: Node[] = [

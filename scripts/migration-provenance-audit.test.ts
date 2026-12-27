@@ -33,7 +33,7 @@ describe("offline migration provenance audit", () => {
       ledger_only: 1,
     });
     expect(primary.duplicateLedgerVersions).toContain("0001");
-    expect(primary.entries.map((entry) => entry.status)).toEqual([
+    expect(primary.entries.map((entry: { status: string }) => entry.status)).toEqual([
       "exact_filename_match",
       "name_version_drift",
       "version_name_drift",

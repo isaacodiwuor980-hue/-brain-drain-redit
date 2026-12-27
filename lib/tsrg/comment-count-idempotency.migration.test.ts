@@ -140,7 +140,7 @@ describe("Supabase comment counter and idempotency repair (synthetic PGlite only
 
     await lifecycleRpc("delete_post_comment", [alice, "root"]);
     expect(await count()).toBe(1);
-    const root = (await db.query(
+    const root = (await db.query<{ content: string; deleted_at: unknown }>(
       "SELECT content,deleted_at FROM public.comments WHERE id='root'",
     )).rows[0];
     expect(root.content).toBe("Root");
