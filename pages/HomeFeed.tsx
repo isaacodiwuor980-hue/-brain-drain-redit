@@ -28,6 +28,7 @@ import { ViewErrorBoundary } from "@/components/ui/view-error-boundary";
 
 import { DailyChallengesSection } from "@/feed/DailyChallengesSection";
 import { DailyTopMatches } from "@/feed/DailyTopMatches";
+import { questionsForYou } from "@/lib/questions-for-you";
 import { LiveSessionBanner } from "@/feed/LiveSessionBanner";
 import {
   shouldShowColdStartBanner,
@@ -157,6 +158,8 @@ export function HomeFeed() {
         };
       });
   }, [posts, currentDisplayName, currentUserId]);
+
+  const askingYou = useMemo(() => questionsForYou(posts, currentUserId), [posts, currentUserId]);
 
   // Phase 5 — prompt new users to explore Circles until they have joined a few.
   const joinedCircleCount = communities.filter((circle) => circle.joinStatus === "member").length;
@@ -413,6 +416,34 @@ export function HomeFeed() {
       {/* Phase 3 mutual matching — renders nothing when gates are off or the
           daily ranked list is empty (component owns its own section chrome). */}
       <DailyTopMatches />
+
+      {askingYou.length > 0 && (
+        <section aria-label="Questions for you" className="p-4 border-b border-border/40">
+          <h2 className="text-sm font-semibold">People are asking about your subjects</h2>
+          <ul className="mt-2 space-y-2">
+            {askingYou.map((question) => (
+              <li key={question.id} className="flex items-center gap-3 rounded-xl border border-border/40 p-3">
+                <div className="min-w-0 flex-1">
+                  <p className="line-clamp-2 text-[13px]">{question.content}</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {question.commentCount ? `${question.commentCount} ${question.commentCount === 1 ? "reply" : "replies"}` : "No replies yet"}
+                  </p>
+                </div>
+                <Button size="sm" variant="outline" onClick={() => openCreator("answer", {
+                  id: question.id,
+                  title: question.content,
+                  details: question.questionDetails,
+                  authorName: question.authorName,
+                  communityId: question.communityId,
+                  communityName: question.communityName,
+                })}>
+                  Answer
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <div className="p-4 border-b border-border/40">
         <div
