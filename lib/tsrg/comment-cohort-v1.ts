@@ -268,9 +268,14 @@ export interface CommentCohortReceptionWeights {
   readonly crossSideDownvote: number;
 }
 
+/** Imagined neutral evidence added before ranking. */
+export const RECEPTION_PRIOR_MASS = 4;
+
 export interface CommentCohortReceptionScore {
   /** Bounded [-1, 1] reception heuristic; not truth, expertise or abuse. */
   readonly score: number | null;
+  /** Sort by this: the same ratio pulled toward 0 until there is enough evidence. */
+  readonly rankingScore: number;
   readonly supportMass: number;
   readonly oppositionMass: number;
   readonly evidenceMass: number;
@@ -337,6 +342,8 @@ export function scoreCommentCohortReception(
   const evidenceMass = supportMass + oppositionMass;
   return Object.freeze({
     score: evidenceMass === 0 ? null : (supportMass - oppositionMass) / evidenceMass,
+    // One upvote must not outrank 99 out of 100.
+    rankingScore: (supportMass - oppositionMass) / (evidenceMass + RECEPTION_PRIOR_MASS),
     supportMass,
     oppositionMass,
     evidenceMass,
