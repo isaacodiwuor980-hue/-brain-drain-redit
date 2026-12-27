@@ -748,12 +748,10 @@ export function PostCard({
               )}
 
               {post.brainId && (
-                <div
-                  className="mt-2.5 p-3.5 rounded-2xl border border-border/60 bg-muted/20 hover:bg-muted/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer transition-all duration-200"
-                  onClick={(e) => {
-                    if ((e.target as HTMLElement).closest("button")) return;
-                    void handleRunBrain(e);
-                  }}
+                <button
+                  type="button"
+                  className="w-full text-left mt-2.5 p-3.5 rounded-2xl border border-border/60 bg-muted/20 hover:bg-muted/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={handleRunBrain}
                 >
                   <div className="flex items-center gap-3">
                     <div className="w-9 h-9 rounded-full bg-primary/15 flex items-center justify-center text-primary shrink-0">
@@ -768,15 +766,10 @@ export function PostCard({
                       </p>
                     </div>
                   </div>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    className="rounded-full w-full sm:w-auto text-xs h-7 px-3.5 font-semibold"
-                    onClick={handleRunBrain}
-                  >
+                  <span className="inline-flex items-center justify-center rounded-full border bg-secondary text-secondary-foreground border-secondary-border w-full sm:w-auto text-xs h-7 px-3.5 font-semibold shrink-0">
                     Run Brain
-                  </Button>
-                </div>
+                  </span>
+                </button>
               )}
 
               {(post.communityName || (post.postType && post.postType === "post")) && (

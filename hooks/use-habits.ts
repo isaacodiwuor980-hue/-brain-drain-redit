@@ -22,6 +22,7 @@ import { useState, useCallback, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { idb } from "@/lib/db";
 import { env } from "@/lib/env";
+import { fetchWithTimeout } from "@/lib/fetch-timeout";
 import { formatLocalDate } from "@/lib/local-date";
 import { useToast } from "@/hooks/use-toast";
 import type { Habit } from "@/lib/types";
@@ -296,8 +297,11 @@ export function useHabits() {
       if (!query || query.length > 120) throw new Error("Enter a search term up to 120 characters.");
       const params = new URLSearchParams({ q: query });
       if (input.limit !== undefined) params.set("limit", String(input.limit));
-      const response = await fetch(env.apiBaseUrl + "/api/v1/habits/search?" + params.toString());
-      if (!response.ok) throw new Error("Habit search is temporarily unavailable.");
+      const response = await fetchWithTimeout(env.apiBaseUrl + "/api/v1/habits/search?" + params.toString());
+      if (!response.ok) {
+        void response.body?.cancel?.().catch(() => undefined);
+        throw new Error("Habit search is temporarily unavailable.");
+      }
       const data = await response.json() as { results?: PublicHabitSearchResult[] };
       const results = Array.isArray(data.results) ? data.results : [];
       return input.topic ? results.filter((habit) => habit.topic === input.topic) : results;
