@@ -41,7 +41,7 @@ import {
 } from "lucide-react";
 import { BrainData, Post, PostEvent, PostType, NoteAttachment } from "@/lib/types";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { idb } from "@/lib/db";
+import { saveBrainGuarded } from "@/lib/brain-freeze";
 import { useToast } from "@/hooks/use-toast";
 import { triggerHaptic } from "@/lib/device";
 import { useAuth } from "@/components/auth/AuthContext";
@@ -665,7 +665,7 @@ export function PostCreator({
       const ownerId = user?.uid ?? user?.id;
       if (!ownerId) throw new Error("Sign in or continue as a guest before attaching a brain.");
       const ownedBrain = { ...data.brain, localOwnerId: ownerId };
-      await idb.saveBrainWithNodes(ownedBrain, data.nodes, ownerId);
+      await saveBrainGuarded(ownedBrain, data.nodes, ownerId);
       setAttachedBrainId(data.brain.id);
       setIsWizardOpen(false);
       toast({

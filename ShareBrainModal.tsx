@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { BrainCircuit, X, CheckCircle2, GitFork, Link2, Loader2 } from "lucide-react";
 import { Brain, Node } from "@/lib/types";
-import { idb } from "@/lib/db";
+import { saveBrainGuarded } from "@/lib/brain-freeze";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/auth/AuthContext";
 import { computeConfidence, summarizeBrain } from "@/lib/reasoning-view";
@@ -153,7 +153,7 @@ export function ShareBrainModal() {
 
       // Local-first: IDB write is the source of truth for a fork; cloud sync
       // happens later through the normal brain-sync path.
-      await idb.saveBrainWithNodes(newBrain, newNodes, ownerId);
+      await saveBrainGuarded(newBrain, newNodes, ownerId);
 
       triggerHaptic("success");
       void trackEvent("brain_forked", {
