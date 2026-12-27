@@ -56,7 +56,7 @@ Rules:
 | `#` lines are comments; `## case: <id>` records the case reference | Replay validation ties cases to transcripts. |
 | Expert words only in `[expert]` — never the interviewer's suggestions | The AI may only cite what the expert actually said. |
 | No names, no patient identifiers | Data policy. Describe patterns, not people. |
-| One utterance per line, wrap long lines freely? — NO: one utterance = one line | Line breaks split snippets; the parser is line-based by design so evidence anchors stay precise. |
+| One utterance per line — never split a sentence across lines | The parser is line-based by design so evidence anchors stay precise; a wrapped sentence would become two snippets. |
 
 The parser (`lib/expert/transcript-parse.ts`) rejects unknown speakers,
 empty lines with tags, and oversized utterances instead of guessing.

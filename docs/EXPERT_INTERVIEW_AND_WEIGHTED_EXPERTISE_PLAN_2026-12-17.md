@@ -164,3 +164,15 @@ Second adversarial pass over the whole expert surface; three issues fixed at roo
 2. **Silent partial transcript imports**: `addTranscriptText` returned success with the skipped-line reasons discarded — the UI said "Added N snippets" and never mentioned rejected lines, so experts could believe evidence was captured when it was not. `FlowResult` now carries `problems` on success and the sidebar lists skipped lines.
 3. **Validator warnings swallowed at save**: `saveDraft` returned warnings (e.g. unreachable nodes) but the save path dropped them. The post-save status now lists them, and the auto-close was slowed so the expert can actually read them.
 4. **New deterministic fuzz test** (`draft-session.fuzz.test.ts`): a seeded PRNG drives 500 mixed operations (snippets, proposals, expert upserts, confirm/reject, set-root, undo/redo) asserting the session invariants after every mutation — pending⇒ai_draft and untouched, expert-touched⇒never pending, every AI node cites existing evidence, stack caps, order uniqueness, root not rejected — plus undo/redo content round-trip equality (the audit log is intentionally excluded from that comparison because undo/redo actions are themselves logged). Two focused tests pin the fixes above.
+
+### 9.5 Final sweep (same branch)
+
+Third adversarial pass; five defects/hazards fixed:
+
+1. **Manual-mode text edits flooded the undo history**: every keystroke committed an `expertUpsertNode` (one undo snapshot per character, evicting all earlier undo points). Text now commits once on blur; the input is uncontrolled with the stored text in its key so undo/redo remounts it with the fresh value; a stray focus (no change) commits nothing.
+2. **Dead menu item when the gate is off**: "+ Create → Brain Interview" rendered unconditionally, so with the gate off it navigated to a sidebar that renders null — a click that does nothing. The item is now gated; the boundary allowlist gains `CreateMenu.tsx` as a reviewed importer.
+3. **Duplicated gap-ordering logic**: the stub interviewer and the pipeline proof each re-derived "errors before warnings"; a drift would silently break the proof's ask-code predictions. Extracted `orderedGaps` in `interviewer-port.ts` as the single source both use.
+4. **Dead `bad_source_ref` branch**: the transcript parser required ≥1 label character, so a blank `[source  ]` fell through to `unknown_speaker` and the dedicated error was unreachable. The label may now be empty; blank labels report `bad_source_ref`, and a bare `[source]` (no space) is a source line without a document reference. Both pinned by tests.
+5. Recording-kit table row clarified (one utterance per line, and why).
+
+Gates this round: `npm run lint` green; `npm run security:audit` green (0 vulnerabilities); `npm run build` green; expert-area suites 85 tests green; pipeline proof 20/20; full suite recorded in the commit message. `npm run test:e2e` remains unrunnable in this sandbox (no Playwright browser binaries) — CI is the authority.

@@ -44,8 +44,11 @@ const SPEAKERS: Record<string, Speaker> = {
   source: "source",
 };
 
-/** Speaker tag + optional source label/page: "[source file.pdf p12] text". */
-const SOURCE_TAG = /^\[source\s+(.+?)(?:\s+p(\d+))?\]\s*/i;
+/** Speaker tag + optional source label/page: "[source file.pdf p12] text".
+ *  The label may be empty ([source  ]) so it is reported as bad_source_ref
+ *  rather than misclassified as an unknown speaker; a bare "[source]" with no
+ *  space is a plain source line without a document reference. */
+const SOURCE_TAG = /^\[source\s+([^\]]*?)(?:\s+p(\d+))?\]\s*/i;
 const PLAIN_TAG = /^\[(expert|interviewer|source)\]\s*/i;
 
 export function parseTranscript(rawInput: string): ParseResult {

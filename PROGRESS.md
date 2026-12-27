@@ -337,3 +337,12 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [x] Fix swallowed validator warnings on save: the sidebar's post-save status lists `saveDraft` warnings; auto-close slowed so they are readable.
 - [x] Add `lib/expert/draft-session.fuzz.test.ts` (deterministic, seeded): 500 mixed ops with invariant checks after every mutation (pending/expert-lock/evidence/stack caps/order/root) and undo/redo content round-trip equality; plus focused tests for the three fixes above.
 - [x] Gates this branch: tsc clean; eslint clean; expert-area suites 105+ tests green; full unit suite and pipeline proof re-run recorded in the final commit message of this round.
+
+## 17 December 2026 — expert system final sweep (undo flood, dead menu item, dead parser branch, dedup)
+
+- [x] Manual-mode text edits now commit on blur instead of per keystroke (per-character undo snapshots evicted all earlier undo points); uncontrolled input keyed by stored text so undo/redo remounts it.
+- [x] "+ Create → Brain Interview" is release-gated: gate off = no menu item instead of a click that navigates to a hidden sidebar; boundary allowlist adds CreateMenu.tsx as a reviewed importer.
+- [x] Extract `orderedGaps` as the single source of gap ordering (stub interviewer + pipeline proof previously duplicated the sort; drift would break ask-code predictions).
+- [x] Fix dead `bad_source_ref` branch in the transcript parser: blank `[source  ]` labels now report bad_source_ref; bare `[source]` is a source line without a reference; both pinned by tests.
+- [x] Recording kit table row clarified (one utterance per line).
+- [x] Gates this branch: npm run lint green; npm run security:audit green (0 vulnerabilities); npm run build green; expert suites 85 tests green; pipeline proof 20/20; full suite in the final commit message. test:e2e still not runnable locally (no browser binaries) — CI authority.

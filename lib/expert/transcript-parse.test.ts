@@ -76,6 +76,19 @@ describe("parseTranscript", () => {
       page: 12,
     });
   });
+
+  it("reports a blank source label as bad_source_ref, not an unknown speaker", () => {
+    const r = parseTranscript("[source   ] The transcriber forgot the document name.");
+    expect(r.errors.map((e) => e.reason)).toEqual(["bad_source_ref"]);
+    expect(r.snippets).toHaveLength(0);
+  });
+
+  it("treats a bare [source] tag as a source line without a document reference", () => {
+    const r = parseTranscript("[source] Cited verbally, reference to be added.");
+    expect(r.errors).toEqual([]);
+    expect(r.snippets[0]).toMatchObject({ speaker: "source" });
+    expect(r.snippets[0].sourceRef).toBeUndefined();
+  });
 });
 
 describe("summarizeTranscript", () => {

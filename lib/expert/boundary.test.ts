@@ -24,7 +24,7 @@ function sources(dir: string, out: string[] = []): string[] {
  * the "wiring" the release gate governs — every new surface must be added
  * here deliberately, next to its own gate review.
  */
-const ALLOWED_IMPORTERS = new Set(["ExpertInterviewSidebar.tsx", "Dashboard.tsx"]);
+const ALLOWED_IMPORTERS = new Set(["ExpertInterviewSidebar.tsx", "Dashboard.tsx", "CreateMenu.tsx"]);
 
 describe("expert-interview release interlock", () => {
   it("matches the owner-reviewed state recorded in the gate", () => {

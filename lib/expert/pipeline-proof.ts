@@ -23,7 +23,7 @@
  */
 import type { BrainIssue } from "../brain-validator";
 import { gapQuestionsFor } from "./gap-questions";
-import { stubInterviewer } from "./interviewer-port";
+import { orderedGaps, stubInterviewer } from "./interviewer-port";
 import {
   addSnippet,
   confirmNode,
@@ -124,12 +124,9 @@ function applyGapAction(
   return r.session;
 }
 
-/** The stub asks gaps errors-first; mirror its ordering to record the code asked. */
+/** The stub asks gaps errors-first; the shared ordering helper is the single source of that order. */
 function firstAskedCode(gaps: ReturnType<typeof gapQuestionsFor>): BrainIssue["code"] {
-  const ordered = [...gaps].sort((a, b) =>
-    a.level === b.level ? 0 : a.level === "error" ? -1 : 1,
-  );
-  return ordered[0].code;
+  return orderedGaps(gaps)[0].code;
 }
 
 export async function runPipelineProof(interview: SampleInterview): Promise<PipelineReport> {

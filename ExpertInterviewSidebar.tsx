@@ -496,9 +496,18 @@ export function InterviewSidebarBody({
                 </div>
               </div>
               <Input
+                key={`${node.id}:${node.question_text ?? node.result_text ?? ""}`}
                 data-testid={`text-${node.id}`}
-                value={node.question_text ?? node.result_text ?? ""}
-                onChange={(e) =>
+                // Uncontrolled + commit-on-blur: committing per keystroke
+                // would flood the undo history (one snapshot per character,
+                // evicting all earlier undo points). The key carries the
+                // stored text so external changes (undo/redo) remount the
+                // input with the fresh value.
+                defaultValue={node.question_text ?? node.result_text ?? ""}
+                onBlur={(e) => {
+                  const next = e.target.value.trim();
+                  const current = (node.question_text ?? node.result_text ?? "").trim();
+                  if (next === current) return; // stray focus, nothing changed
                   applyResult(
                     expertUpsertNode(
                       session,
@@ -508,8 +517,8 @@ export function InterviewSidebarBody({
                       Date.now(),
                     ),
                     "",
-                  )
-                }
+                  );
+                }}
                 className="h-9 text-sm"
                 placeholder={node.node_type === "question" ? "Question text" : "Outcome text"}
               />

@@ -23,14 +23,21 @@ export interface InterviewerPort {
   nextTurn(input: InterviewerInput): Promise<InterviewerTurn>;
 }
 
+/**
+ * Canonical gap ordering: errors before warnings, stable within a level.
+ * The stub asks in this order, and anything that predicts what the stub
+ * will ask (e.g. the pipeline proof) MUST use this helper rather than
+ * re-deriving its own sort — a drift would silently break that prediction.
+ */
+export function orderedGaps(gaps: readonly GapQuestion[]): GapQuestion[] {
+  return [...gaps].sort((a, b) => (a.level === b.level ? 0 : a.level === "error" ? -1 : 1));
+}
+
 /** Model-free stub: asks the validator's gap questions in order, errors first. */
 export const stubInterviewer: InterviewerPort = {
   id: "stub-gap-questions",
   async nextTurn({ gaps }) {
-    const ordered = [...gaps].sort((a, b) =>
-      a.level === b.level ? 0 : a.level === "error" ? -1 : 1,
-    );
-    const first = ordered[0];
+    const first = orderedGaps(gaps)[0];
     return first ? { kind: "ask", question: first.question } : { kind: "done" };
   },
 };
