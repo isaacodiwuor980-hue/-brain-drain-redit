@@ -76,7 +76,7 @@ example cases, instead of being forced into a made-up rule.
 | E-11 | Real two-account signed-JWT/PostgREST acceptance tests outstanding | **Gated.** |
 | E-12 | Full connected backup/restore incl. Auth and Storage unverified | **Gated.** |
 | E-13 | Express API / shared Redis unverified | **Owner/infra action.** |
-| E-14 | README banner and PROGRESS baseline say the Arena branch is the GitHub default; a fresh clone shows `origin/HEAD -> main` and PR #106 targets `main` | **Owner to confirm** in GitHub settings, then correct the docs. |
+| E-14 | README banner and PROGRESS baseline say the Arena branch is the GitHub default; a fresh clone shows `origin/HEAD -> main` and PR #106 targets `main` | **Resolved — verified 2026-12-17**: the GitHub API reports `default_branch: "main"`; the stale doc claims were corrected in this change. No settings action needed. |
 | E-15 | Per-node weighted stakes (proposed during brainstorming) conflict with AGENTS.md §3 (weighted commitments apply to original posts only) | **Not built.** Needs an explicit owner contract change and a separate design before any code. |
 | E-16 | Institution-readiness: private organizations, roles, SSO, signed versions, audit trail, public API/export format | **Roadmap** (§5, phase 6); each needs its own design and gates. |
 | E-17 | Clinical/regulatory exposure for medical decision aids | **Legal review required** before any clinical claim; start with education and internal-protocol use. |

@@ -56,8 +56,6 @@ export interface SampleInterview {
   rootId: string;
   replayCases: ReplayCase[];
   expectedReplay: { matches: number; total: number; sufficient: boolean };
-  /** Node whose judgment note must survive in the sidecar only. */
-  expectJudgmentSidecarFor?: string;
 }
 
 interface DomainTexts {
@@ -269,7 +267,7 @@ function buildVariant(t: DomainTexts, v: 0 | 1 | 2 | 3): SampleInterview {
   const o3 = outcomeNode("o3", t.o3);
   const replay = replayFor(v);
 
-  const base: Omit<SampleInterview, "proposals" | "expertNodes" | "expertEdits" | "overwriteProbes" | "gapPlan" | "expectedAskCodes" | "confirmIds" | "rejectIds" | "expectJudgmentSidecarFor"> = {
+  const base: Omit<SampleInterview, "proposals" | "expertNodes" | "expertEdits" | "overwriteProbes" | "gapPlan" | "expectedAskCodes" | "confirmIds" | "rejectIds"> = {
     id,
     domain: t.domain,
     variant: `v${v}`,
@@ -385,7 +383,6 @@ function buildVariant(t: DomainTexts, v: 0 | 1 | 2 | 3): SampleInterview {
         expectedAskCodes: ["no-root", "no-root", "no-root"],
         confirmIds: ["q1", "q2"],
         rejectIds: ["o4"],
-        expectJudgmentSidecarFor: "o3",
       };
   }
 }

@@ -4,7 +4,7 @@ This checklist records verified repository work and remaining acceptance gates. 
 
 ## Repository and workflow baseline
 
-- [x] GitHub currently reports `arena/7af7488e-brain-drain-redit` as the repository default branch. The user has designated `main` as the integration target and intended future default. PR #52 targets `main`; after it merges, the repository default-branch setting still needs to be switched from `arena/7af7488e-brain-drain-redit` to `main` in GitHub Settings. The available GitHub connection can merge code but cannot edit repository settings. Do not merge the legacy Firebase/Mind runtime back into the active product.
+- [x] GitHub default branch verified via API on 17 Dec 2026: `default_branch` is `main` (the earlier "default is `arena/7af7488e-brain-drain-redit`" note is obsolete; the settings change was made outside this toolset). Do not merge the legacy Firebase/Mind runtime back into the active product.
 - [x] Identify and exclude the divergent legacy Firebase/Mind/Topics runtime from the active Supabase/MindSpool branch.
 - [x] Import the mirrored engineering skill libraries from the legacy tooling branch without importing legacy runtime code.
 - [x] Add current MindSpool-specific engineering rules and this release checklist.
@@ -346,3 +346,12 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [x] Fix dead `bad_source_ref` branch in the transcript parser: blank `[source  ]` labels now report bad_source_ref; bare `[source]` is a source line without a reference; both pinned by tests.
 - [x] Recording kit table row clarified (one utterance per line).
 - [x] Gates this branch: npm run lint green; npm run security:audit green (0 vulnerabilities); npm run build green; expert suites 85 tests green; pipeline proof 20/20; full suite in the final commit message. test:e2e still not runnable locally (no browser binaries) — CI authority.
+
+## 17 December 2026 — task-closure round (replay CLI, E-14 verified, e2e feasibility settled, PR opened)
+
+- [x] Add `scripts/expert/replay-cases.ts`: turnkey replay runner for real expert cases — takes a saved brain (BrainData or minimal shape) plus a `ReplayCase[]` JSON file, prints per-case match/mismatch/incomplete/invalid with walk-stop details, the agreement rate, sample-sufficiency against MIN_CASES_FOR_CLAIM and the honesty note; exit 1 on malformed input only (agreement is a finding, not pass/fail). Recording kit §6 now points at it. Smoke-tested against a 5-node triage brain and a 12-case batch.
+- [x] Remove dead fixture metadata (`expectJudgmentSidecarFor` — declared and set but never consumed; the sidecar is asserted directly by the pipeline tests).
+- [x] E-14 verified and closed: GitHub API reports `default_branch: "main"`; stale doc claims corrected here.
+- [x] E2E feasibility settled with evidence: `npx playwright install chromium` fails in this sandbox (browser CDN outside the allowed hosts), so `npm run test:e2e` remains CI-only; Docker/PostgreSQL-binary gates are likewise unavailable locally.
+- [x] Open the pull request from this branch to `main` so CI (lint, typecheck, unit/integration, dependency audit, production build, Chromium/Firefox/WebKit E2E, PostgreSQL contracts, Docker smoke) runs on the exact head — the remaining authority gates execute there.
+- [ ] Still open and BY DESIGN not local work: real recorded expert interviews and ≥ 10 real replay cases per brain (expert/owner data), Supabase migration/backup gates and the two-account acceptance runs (AGENTS.md §2 owner actions), phases 4–7 of the expert roadmap (gated: self-hosted model infra, file intake design, institution contracts, E-15 weighted-standing contract).

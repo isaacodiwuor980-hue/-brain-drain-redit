@@ -102,11 +102,19 @@ decided but that were not used to build it. For each case record:
 ```
 
 `answers` = the expert's real answers (true = YES), `expectedOutcomeId` =
-the outcome the expert actually chose. Run them through
-`replayCases` (lib/expert/replay-validation.ts) — the summary reports
-agreement **on those cases only**, with the honesty note, and flags any
-batch under `MIN_CASES_FOR_CLAIM = 10` as too small to rely on. Store the
-case list with the brain so the number stays reproducible.
+the outcome the expert actually chose. Run them through the replay runner:
+
+```
+npx tsx scripts/expert/replay-cases.ts <brain.json> <cases.json>
+```
+
+`brain.json` is the saved brain (either the `{ "brain": …, "nodes": […] }`
+shape or `{ "root_node_id": …, "nodes": […] }`); `cases.json` is the array
+above. The report lists every case (match / mismatch / incomplete /
+invalid, with where the walk stopped), the agreement rate **on those cases
+only**, whether the sample is large enough to rely on (≥
+`MIN_CASES_FOR_CLAIM = 10`), and the honesty note. Store the case list with
+the brain so the number stays reproducible.
 
 ## 7. What "done" means
 
