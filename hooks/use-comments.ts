@@ -337,6 +337,9 @@ export function useComments(postId?: string) {
    */
   const { mutateAsync: voteCommentMutation } = useMutation({
     onMutate: async ({ id, direction, postId: targetPostId }) => {
+      // Defense in depth: the exported wrapper is not the only boundary.
+      // Never optimistically write a vote while voting is release-disabled.
+      if (!votingAvailable()) throw new Error("Voting temporarily unavailable");
       // Optimistic UI — update the cache instantly so the user sees
       // their vote register with zero latency. If the mutation fails,
       // onMutate's snapshot is restored. This matches Reddit's vote
@@ -366,6 +369,7 @@ export function useComments(postId?: string) {
       return { previous, queryKey };
     },
     mutationFn: async ({ id, direction, postId: targetPostId }: { id: string; direction: "up" | "down"; postId: string }) => {
+      if (!votingAvailable()) throw new Error("Voting temporarily unavailable");
       if (!ownerId) throw new Error("Sign in or continue as a guest before reacting to a local comment.");
       const comment = await idb.getStrict<Comment>(STORE, id);
       if (!comment || comment.localOwnerId !== ownerId) throw new Error("Comment not found");
@@ -440,6 +444,7 @@ export function useComments(postId?: string) {
    */
   const { mutateAsync: voteClassification } = useMutation({
     onMutate: async ({ id, classification, postId: targetPostId }) => {
+      if (!votingAvailable()) throw new Error("Voting temporarily unavailable");
       const queryKey = commentQueryKey(targetPostId, ownerId);
       await queryClient.cancelQueries({ queryKey });
       const previous = queryClient.getQueryData<Comment[]>(queryKey);
@@ -471,6 +476,7 @@ export function useComments(postId?: string) {
       return { previous, queryKey };
     },
     mutationFn: async ({ id, classification, postId: targetPostId }: { id: string; classification: "house" | "mouth"; postId: string }) => {
+      if (!votingAvailable()) throw new Error("Voting temporarily unavailable");
       if (!ownerId) throw new Error("Sign in or continue as a guest before classifying a local comment.");
       const comment = await idb.getStrict<Comment>(STORE, id);
       if (!comment || comment.localOwnerId !== ownerId) throw new Error("Comment not found for the active account.");
