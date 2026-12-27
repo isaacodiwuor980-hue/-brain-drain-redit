@@ -26,6 +26,8 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { CreateCircleDialog } from "@/components/community/CreateCircleDialog";
 import { MembershipButton } from "@/components/community/MembershipButton";
+import { LeaderboardPanel } from "@/components/community/LeaderboardPanel";
+import { DailyTopMatches } from "@/feed/DailyTopMatches";
 
 export function CommunityPage() {
   const routeSearch = useSearch();
@@ -480,33 +482,24 @@ export function CommunityPage() {
           )}
         </TabsContent>
 
-        <TabsContent value="connections" className="mt-0">
-          <div
-            className="max-w-2xl mx-auto rounded-2xl border border-dashed p-8 text-center space-y-3"
-            role="status"
-          >
+        <TabsContent value="connections" className="mt-0 space-y-4">
+          {/* Real matches only: renders nothing while matching is switched off. */}
+          <div className="max-w-2xl mx-auto">
+            <DailyTopMatches />
+          </div>
+          <div className="max-w-2xl mx-auto rounded-2xl border border-dashed p-8 text-center space-y-3">
             <Network className="w-10 h-10 mx-auto text-muted-foreground" />
-            <h2 className="text-xl font-semibold">People discovery is not connected</h2>
+            <h2 className="text-xl font-semibold">Connect with people by purpose</h2>
             <p className="text-sm text-muted-foreground">
-              Live profile search, verified compatibility signals, invitations and cross-account
-              messaging are unavailable. This screen will not invent sample people or match
-              percentages.
+              Search for a person to connect with and follow. This screen will not invent sample
+              people or match percentages.
             </p>
+            <Button onClick={() => setLocation("/search?tab=people")}>Connect with people</Button>
           </div>
         </TabsContent>
 
         <TabsContent value="leaderboard" className="mt-0">
-          <div
-            className="max-w-2xl mx-auto rounded-2xl border border-dashed p-8 text-center space-y-3"
-            role="status"
-          >
-            <Award className="w-10 h-10 mx-auto text-muted-foreground" />
-            <h2 className="text-xl font-semibold">Leaderboard unavailable</h2>
-            <p className="text-sm text-muted-foreground">
-              There is no server-authoritative contribution ledger or verified ranking service yet.
-              Points and rankings are paused, so no sample standings are displayed.
-            </p>
-          </div>
+          <LeaderboardPanel />
         </TabsContent>
       </Tabs>
     </div>

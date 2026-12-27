@@ -574,6 +574,78 @@ export async function fetchAuthorizedFollowingPage(
   };
 }
 
+const CIRCLE_PAGE_SIZE = 30;
+
+/** Newest posts of one Circle that this viewer may read. Every row goes through
+ *  the same block, moderation and membership checks as the rest of the feed. */
+export async function fetchAuthorizedCirclePosts(
+  circleId: string,
+  mappedViewerId: string,
+): Promise<Record<string, unknown>[]> {
+  const rows = await supabase.get<PostRow>("posts", {
+    select: `
+      id,user_id,topic_id,content,post_type,event,media_urls,brain_id,
+      repost_count,created_at,comment_count,visibility,
+      topic:topics(name),
+      author:profiles(display_name,avatar_url)
+    `,
+    filters: { community_id: `eq.${circleId}`, visibility: "eq.circle" },
+    order: [{ column: "created_at", ascending: false }, { column: "id", ascending: true }],
+    limit: CIRCLE_PAGE_SIZE,
+  });
+  const allowed = await filterAuthorizedFeedRows(rows, mappedViewerId, true);
+  const repostsByPost = await loadRepostCounts(allowed.map((row) => row.id));
+  return renderFeedPosts({
+    posts: allowed.map((row) => serializeFeedPost(row, false)),
+    hasMore: false,
+    repostsByPost,
+    nextCursor: null,
+  });
+}
+
+router.get(
+  "/communities/:id/posts",
+  (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); },
+  optionalAuth,
+  async (req, res) => {
+    const circleId = z.string().regex(/^[A-Za-z0-9_-]{1,120}$/).safeParse(req.params.id);
+    if (!circleId.success) {
+      res.status(400).json({ error: "Invalid Circle", code: "INVALID_CIRCLE" });
+      return;
+    }
+    // Same source approval as the shared feed: a flag alone never opens it.
+    if (!SHARED_POST_FEED_READ_RELEASE_APPROVED || !CONTENT_RELEASE_GATES.sharedCircles ||
+        !config.features.sharedPostsEnabled || !config.features.sharedCommunitiesEnabled) {
+      res.status(404).json({ error: "Shared Circle posts are disabled", code: "FEATURE_DISABLED" });
+      return;
+    }
+    if (!req.auth?.uid) {
+      res.status(401).json({ error: "Authentication required", code: "AUTH_REQUIRED" });
+      return;
+    }
+    try {
+      for (const name of ["shared_posts_v1", "shared_communities_v1"]) {
+        const flag = await supabase.getOne<{ enabled: boolean }>("server_feature_flags", {
+          select: "enabled",
+          filters: { name: `eq.${name}` },
+        });
+        if (flag?.enabled !== true) {
+          res.status(404).json({ error: "Shared Circle posts are disabled", code: "FEATURE_DISABLED" });
+          return;
+        }
+      }
+      const viewerId = await lookupMappedIdentity(req.auth.uid);
+      if (!viewerId) {
+        res.status(403).json({ error: "Identity mapping required", code: "IDENTITY_MAPPING_REQUIRED" });
+        return;
+      }
+      res.json({ posts: await fetchAuthorizedCirclePosts(circleId.data, viewerId) });
+    } catch {
+      res.status(502).json({ error: "Circle posts unavailable", code: "CIRCLE_POSTS_UNAVAILABLE" });
+    }
+  },
+);
+
 async function filterAuthorizedFeedRows(
   rows: PostRow[],
   mappedViewerId: string | null,

@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/components/auth/AuthContext";
+import { fetchCirclePosts, sharedCirclePostsEnabled } from "@/lib/api/circle-posts";
 import { idb } from "@/lib/db";
 import type { Comment, Post } from "@/lib/types";
 
@@ -29,11 +30,26 @@ export function useCirclePosts(circleId: string) {
       }
       return {
         posts: posts
-          .filter((post) => post.localOwnerId === ownerId && post.communityId === circleId && post.localOnly === true)
+          .filter((post) => post.localOwnerId === ownerId && post.communityId === circleId)
           .sort((a, b) => b.createdAt - a.createdAt),
         replyCounts,
       };
     },
   });
-  return { posts: data?.posts ?? [], replyCounts: data?.replyCounts ?? {} };
+  const shared = useQuery({
+    queryKey: ["circle-posts", ownerId, circleId],
+    enabled: Boolean(sharedCirclePostsEnabled() && ownerId && !ownerId.startsWith("guest") && circleId),
+    queryFn: () => fetchCirclePosts(circleId, ownerId!),
+    retry: 1,
+  });
+
+  // The server copy wins; a device copy remains only until it is published.
+  const published = shared.data ?? [];
+  const publishedIds = new Set(published.map((post) => post.id));
+  const local = (data?.posts ?? []).filter((post) => !publishedIds.has(post.id));
+  return {
+    posts: [...published, ...local].sort((a, b) => b.createdAt - a.createdAt),
+    replyCounts: data?.replyCounts ?? {},
+    sharedFailed: shared.isError,
+  };
 }

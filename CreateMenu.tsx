@@ -10,7 +10,6 @@
  *   - New Post       → /?compose=1          (HomeFeed auto-opens the composer)
  *   - New Brain      → /library?create=brain (Dashboard auto-opens the wizard)
  *   - Personality Test → /personality-test
- *   - Find Friends   → /settings (people and contact discovery live in Settings)
  *
  * Rendered in the desktop sidebar (above the primary nav, like FB) and as
  * a compact slot in the mobile bottom bar.
@@ -25,7 +24,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Plus, PencilLine, Brain, Sparkles, UserPlus, MessagesSquare } from "lucide-react";
+import { Plus, PencilLine, Brain, Sparkles, MessagesSquare } from "lucide-react";
 import { triggerHaptic } from "@/lib/device";
 
 interface CreateMenuProps {
@@ -115,14 +114,6 @@ export function CreateMenu({ variant = "sidebar", placement = "top", onNavigate 
           <div className="flex flex-col">
             <span className="text-sm font-medium">Personality Test</span>
             <span className="text-xs text-muted-foreground">Discover your builder profile</span>
-          </div>
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => go("/settings")} className="gap-3 cursor-pointer">
-          <UserPlus className="w-4 h-4 text-primary" aria-hidden />
-          <div className="flex flex-col">
-            <span className="text-sm font-medium">Find Friends</span>
-            <span className="text-xs text-muted-foreground">Open people discovery in Settings</span>
           </div>
         </DropdownMenuItem>
       </DropdownMenuContent>

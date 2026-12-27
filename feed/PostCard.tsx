@@ -923,7 +923,7 @@ export function PostCard({
                     aria-haspopup="menu"
                     className="gap-1.5 h-8 px-2 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation text-muted-foreground hover:text-sky-500 hover:bg-sky-500/10"
                   >
-                    <MoreHorizontal className="w-4 h-4" aria-hidden />
+                    <Share className="w-4 h-4" aria-hidden />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="rounded-xl border-border/50">

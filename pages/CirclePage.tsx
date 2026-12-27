@@ -116,7 +116,7 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
     transferStewardship,
   } = useCommunities();
   const { checkins, addCheckin } = useCheckins();
-  const { posts: circlePosts, replyCounts } = useCirclePosts(circleId);
+  const { posts: circlePosts, replyCounts, sharedFailed } = useCirclePosts(circleId);
   const { user } = useAuth();
   const { toast } = useToast();
 
@@ -639,6 +639,11 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
                 <h2 className="flex items-center gap-2 border-b pb-2 text-sm font-semibold">
                   <MessageCircle className="h-4 w-4" /> Recent activity
                 </h2>
+                {sharedFailed && (
+                  <p role="alert" className="text-center text-sm text-muted-foreground">
+                    Other members' posts couldn't be loaded. Yours are shown.
+                  </p>
+                )}
                 {circleCheckins.length === 0 && circlePosts.length === 0 ? (
                   <p className="py-4 text-center text-sm text-muted-foreground">
                     {CIRCLE_DISCUSSION_EMPTY}

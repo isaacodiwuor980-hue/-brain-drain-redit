@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useSocial } from "@/hooks/use-social";
+import { sharedCirclePostsEnabled } from "@/lib/api/circle-posts";
 import { useToast } from "@/hooks/use-toast";
 import type { Post } from "@/lib/types";
 
@@ -87,7 +88,7 @@ export function CircleComposer({ circleId, circleName, authorId, authorName, che
       toast(
         outcome.status === "published"
           ? { title: "Posted", description: `Your post is in ${circleName}.` }
-          : { title: "Saved on this device", description: "Other members can't see it until shared Circle posts are switched on." },
+          : { title: "Saved on this device", description: "Other members can't see this post." },
       );
     } catch (error) {
       // The text and photos stay in the box so nothing is lost.
@@ -149,7 +150,9 @@ export function CircleComposer({ circleId, circleName, authorId, authorName, che
         </Button>
       </div>
       <p className="text-[11px] text-muted-foreground">
-        Posts and check-ins stay on this device until shared Circle posts are switched on.
+        {sharedCirclePostsEnabled()
+          ? "Text posts are shared with this Circle. Photos, articles and check-ins stay on this device."
+          : "Posts and check-ins stay on this device until shared Circle posts are switched on."}
       </p>
       {showCheckIn && <div className="space-y-3 border-t pt-3">{checkIn}</div>}
     </div>

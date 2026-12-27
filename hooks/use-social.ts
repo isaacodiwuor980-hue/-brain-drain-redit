@@ -270,13 +270,18 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
         return { status: "saved-locally", postId: post.id, reason: "shared-posts-disabled", reviewQueued };
       }
 
+      // A plain text post into a shared Circle is something the server can
+      // store: it sends circleId and the database checks membership.
+      const sharedCirclePost =
+        env.features.sharedCommunities && post.audience === "circle" && Boolean(post.communityId);
+
       // Never silently drop fields that the current server contract cannot
       // represent. Extend the API and database contract before enabling these.
       if ((post.mediaUrls?.length ?? 0) > 0 || post.postType === "note" ||
           post.postType === "answer" || (post.noteAttachments?.length ?? 0) > 0 ||
           post.depositType || post.depositFields || post.provenance || post.title ||
           post.questionDetails || post.answeredPostId || post.answeredQuestionTitle ||
-          post.answeredQuestionAuthor || post.communityId || post.communityName ||
+          post.answeredQuestionAuthor || (!sharedCirclePost && (post.communityId || post.communityName)) ||
           post.roomId || post.event?.communityId || post.event?.communityName ||
           (post.editPolicy && post.editPolicy !== "me-only")) {
         const reviewQueued = holdPostForReview(session.uid);

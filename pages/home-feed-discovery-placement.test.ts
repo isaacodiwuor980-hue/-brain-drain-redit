@@ -40,11 +40,13 @@ describe("home feed discovery placement", () => {
     expect(hooks).not.toContain("useFollowerCount");
   });
 
-  it("routes the Find Friends shortcut to Settings, where discovery lives", () => {
-    const source = readFileSync(new URL("../CreateMenu.tsx", import.meta.url), "utf8");
-    expect(source).toContain('onClick={() => go("/settings")}');
-    expect(source).toContain("Open people discovery in Settings");
-    expect(source).not.toContain('onClick={() => go("/")}');
+  it("keeps friend finding out of the Create menu; it lives in Settings", () => {
+    const menu = readFileSync(new URL("../CreateMenu.tsx", import.meta.url), "utf8");
+    expect(menu).not.toContain("Find Friends");
+    expect(menu).not.toContain("Find Gmail");
+    const settings = readFileSync(new URL("./SettingsPage.tsx", import.meta.url), "utf8");
+    expect(settings).toContain("<FindFriendsFromContacts />");
+    expect(settings).toContain("<FindFriendsFromGmail />");
   });
   it("directs sidebar interest discovery to Circles rather than static topic shortcuts", () => {
     // The rail moved out of AppShell into layout/DiscoverRail.tsx so its rows can

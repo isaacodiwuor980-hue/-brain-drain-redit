@@ -73,6 +73,7 @@ export const env = {
     sharedCircleModerationQueue: readBoolean("VITE_ENABLE_SHARED_CIRCLE_MODERATION_QUEUE", false),
     sharedCircleContent: readBoolean("VITE_ENABLE_SHARED_CIRCLE_CONTENT", false),
     sharedCirclePlatform: readBoolean("VITE_ENABLE_SHARED_CIRCLE_PLATFORM", false),
+    xpLeaderboard: readBoolean("VITE_ENABLE_XP_LEADERBOARD", false),
     sharedHabits: readBoolean("VITE_ENABLE_SHARED_HABITS", false),
     experimentalTsrgFeed: readBoolean("VITE_EXPERIMENTAL_TSRG_FEED", false),
     tsrgLive: readBoolean("VITE_ENABLE_TSRG_LIVE", false),

@@ -64,7 +64,27 @@ router.get(
           rank: row.rank as number,
         }));
 
-      res.json({ window, entries });
+      // Names are a nicety: if they can't be read, the ranking still stands.
+      const names = new Map<string, string>();
+      const ids = entries.map((e) => e.ownerId).filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+      if (ids.length) {
+        try {
+          const profiles = await supabase.get<{ id: string; display_name: string | null }>("profiles", {
+            select: "id,display_name",
+            filters: { id: `in.(${ids.map((id) => `"${id}"`).join(",")})` },
+            limit: ids.length,
+          });
+          for (const p of profiles) if (p.display_name) names.set(p.id, p.display_name);
+        } catch {
+          // Entries are shown without names.
+        }
+      }
+
+      res.json({
+        window,
+        entries: entries.map((e) =>
+          names.has(e.ownerId) ? { ...e, displayName: names.get(e.ownerId) } : e),
+      });
     } catch {
       res.status(503).json({ error: "Leaderboard is unavailable", code: "XP_UNAVAILABLE" });
     }
