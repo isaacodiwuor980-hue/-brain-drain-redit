@@ -234,8 +234,8 @@ export interface Comment {
   createdAt: number;
   isConfidential?: boolean;
   isPinned?: boolean;
-  /** Side the writer chose to show on this reply. Never derived from a private vote. */
-  stance?: "agree" | "disagree";
+  /** Server-chosen reading order after the viewer votes. Carries no vote itself. */
+  debateRank?: number;
   depth?: number;
   editedAt?: number;
   isDeleted?: boolean;

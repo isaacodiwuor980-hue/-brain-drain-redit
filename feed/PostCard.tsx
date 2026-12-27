@@ -42,7 +42,6 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { env } from "@/lib/env";
 import { CommentThreadModal } from "./CommentThreadModal";
 import { useToast } from "@/hooks/use-toast";
 import { trackEvent } from "@/lib/analytics";
@@ -95,8 +94,6 @@ export function PostCard({
   onAnswerQuestion,
 }: PostCardProps) {
   const [isCommentsOpen, setIsCommentsOpen] = useState(false);
-  // Right after a vote, the thread opens on the side that disagrees with it.
-  const [debateSide, setDebateSide] = useState<"all" | "agree" | "disagree">("all");
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [activeBrain, setActiveBrain] = useState<Brain | null>(null);
   const [isBrainOpen, setIsBrainOpen] = useState(false);
@@ -955,11 +952,7 @@ export function PostCard({
             <CommentThreadModal
               postId={post.id}
               isOpen={isCommentsOpen}
-              onClose={() => {
-                setIsCommentsOpen(false);
-                setDebateSide("all");
-              }}
-              initialStanceFilter={debateSide}
+              onClose={() => setIsCommentsOpen(false)}
               postAuthorName={authorName}
             />
           </div>
@@ -1038,10 +1031,9 @@ export function PostCard({
                         triggerHaptic("light");
                       }
                       setPendingVoteDirection(null);
-                      if (!(env.apiEnabled && env.features.sharedComments)) {
-                        setDebateSide(activating === "upvote" ? "disagree" : "agree");
-                        setIsCommentsOpen(true);
-                      }
+                      // Join the discussion: the server puts people who voted
+                      // the other way near the top, without saying who they are.
+                      setIsCommentsOpen(true);
                     } catch {
                       // The hook reports the server-confirmed failure.
                     }

@@ -14,6 +14,7 @@ import { optionalAuth, requireAuth } from "../middleware/auth";
 import { requireMappedIdentity, lookupMappedIdentity } from "../middleware/identity-map";
 import { COMMENT_SOURCE_VOTE_RELEASE_APPROVED } from "../lib/label-release";
 import { getAllRows } from "../lib/supabase-pages";
+import { debateOrder } from "../lib/debate-order";
 import { commentSourceLabel } from "../../../lib/comment-source-label";
 import { BINARY_COMMENT_VOTE_RELEASE_APPROVED } from "../lib/binary-comment-vote-release";
 import { requireServerFeature } from "../middleware/server-feature-flag";
@@ -254,6 +255,28 @@ function mapBinaryCommentVoteFailure(res: Response, error: unknown) {
   });
 }
 
+/**
+ * After a viewer votes, comments by people who voted the other way are mixed
+ * toward the top. The database returns those authors only when the viewer has
+ * voted and enough people are on the other side; nobody's vote is sent out.
+ * Any failure (including the function not being installed) keeps newest first.
+ */
+async function debateRanks(postId: string, viewerId: string, rows: CommentRow[]) {
+  try {
+    const opposing = await supabase.rpc<unknown>("debate_opposing_commenters_v1", {
+      p_post_id: postId,
+      p_viewer_id: viewerId,
+    });
+    if (!Array.isArray(opposing) || !opposing.length) return null;
+    return debateOrder(
+      rows.filter((row) => row.parent_id === null),
+      new Set(opposing.filter((id): id is string => typeof id === "string")),
+    );
+  } catch {
+    return null;
+  }
+}
+
 // Public comment reads never disclose vote totals, individual voters, or
 // private comment state. Only the authenticated caller's own vote is queried.
 router.get(
@@ -368,12 +391,18 @@ router.get(
         ? await sourceSummaries(visibleRows.map((row) => row.id), viewerId)
         : null;
 
+      // Only the first page is reordered; older pages keep their place.
+      const debateRank = viewerId && !cursor
+        ? await debateRanks(postId.data, viewerId, visibleRows)
+        : null;
+
       // Shared voting state is read only through vote-state-v2. Do not mix
       // legacy reaction rows into the shared comment representation.
       res.json({
         comments: visibleRows.map((row) => ({
           ...mapComment(row, profileById.get(row.user_id), viewerId, post.authorId),
           ...(row.deleted_at === null ? sourceByComment?.get(row.id) : undefined),
+          ...(debateRank?.has(row.id) ? { debateRank: debateRank.get(row.id) } : undefined),
         })),
         source: "supabase",
         hasMore,
