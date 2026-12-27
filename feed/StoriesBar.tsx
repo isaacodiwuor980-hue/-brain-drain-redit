@@ -701,8 +701,12 @@ export function StoriesBar() {
 
                 {activeStory.brainId && (
                   <div className="mt-8 mb-4 relative z-50">
-                    <div className="bg-white/10 border border-white/20 p-4 rounded-[16px] flex items-center justify-between backdrop-blur-sm cursor-pointer hover:bg-white/20 transition-colors"
-                         onClick={() => setRunningBrainId(activeStory.brainId!)}>
+                    <button
+                      type="button"
+                      className="w-full text-left bg-white/10 border border-white/20 p-4 rounded-[16px] flex items-center justify-between backdrop-blur-sm cursor-pointer hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white transition-colors"
+                      onClick={() => setRunningBrainId(activeStory.brainId!)}
+                      aria-label="Run attached Brain"
+                    >
                       <div className="flex items-center gap-3">
                          <div className="w-10 h-10 bg-primary/20 rounded-full flex items-center justify-center border border-primary/30">
                            <BrainCircuit className="w-5 h-5 text-primary" />
@@ -712,14 +716,13 @@ export function StoriesBar() {
                            <p className="text-xs text-white/60">Tap to run this module</p>
                          </div>
                       </div>
-                      <Button 
-                        size="icon"
-                        aria-label="Run attached Brain"
-                        className="rounded-full bg-white text-black hover:bg-white/90 pointer-events-none"
+                      <span
+                        aria-hidden="true"
+                        className="w-9 h-9 rounded-full bg-white text-black inline-flex items-center justify-center shrink-0"
                       >
                         <Play className="w-4 h-4 ml-0.5" />
-                      </Button>
-                    </div>
+                      </span>
+                    </button>
                   </div>
                 )}
               </motion.div>

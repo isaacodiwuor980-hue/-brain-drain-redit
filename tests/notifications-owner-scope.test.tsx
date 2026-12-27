@@ -64,9 +64,10 @@ async function renderPage() {
 }
 
 async function clickNotification() {
-  const row = Array.from(container.querySelectorAll("div.cursor-pointer"))
-    .find((element) => element.textContent?.includes("replied to your post")) as HTMLDivElement | undefined;
+  const row = Array.from(container.querySelectorAll("button.cursor-pointer"))
+    .find((element) => element.textContent?.includes("replied to your post")) as HTMLButtonElement | undefined;
   expect(row).toBeTruthy();
+  expect(row?.tagName).toBe("BUTTON");
   await act(async () => {
     row!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     await new Promise((resolve) => setTimeout(resolve, 0));

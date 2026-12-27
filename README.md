@@ -38,16 +38,23 @@ NODE_ENV=production npm start
 | `npm run dev` | Start dev server with Vite HMR middleware |
 | `npm run build` | Build client (`dist/`) + bundle server (`dist/server.cjs`) |
 | `npm start` | Run production server (`node dist/server.cjs`) |
-| `npm test` | Run the Vitest suite |
+| `npm test` | Run the Vitest unit and integration suite |
+| `npm run lint` | ESLint (0 warnings/errors) + TypeScript strict type-check |
 | `npm run typecheck` | TypeScript strict type-check |
+| `npm run format` / `format:check` | Prettier write / verify |
+| `npm run budget` | Verify eager JS bundle stays within first-load budget |
+| `npm run audit:rpc-contract` | Verify API RPC calls against repository migrations & proposals |
+| `npm run audit:migration-provenance` | Verify connected Primary & Staging migration ledgers vs active SQL |
+| `npm run security:audit` | Run `npm audit --audit-level=low` |
+| `npm run cloudflare:check` | Build + prepare protected Cloudflare assets + Wrangler `--dry-run` |
+| `npm run cloudflare:benchmark` | Measure Express CPU & local `workerd` Durable Object limiter headroom |
+| `npm run backup:supabase:bundle` | Create AES-256-GCM encrypted Supabase backup bundle (direct-TCP) |
+| `npm run verify:supabase:restore` | Isolated PostgreSQL restore + catalog/privilege parity acceptance |
+| `npm run test:supabase:staging-auth-smoke` | Disposable two-account live Supabase Auth + PostgREST deny smoke |
 | `bash scripts/deploy.sh` | Build + graceful restart (zero-downtime) |
 | `bash scripts/ensure-server.sh` | Start auto-restarting server (setsid) |
 | `scripts/backup-supabase.sh` | Legacy script: unsafe/unverified; do not run as a recovery plan |
 | `k6 run scripts/load-test.js` | Run load test (smoke/load/stress/spike) |
-| `npm run lint` | ESLint (0 errors enforced) + TypeScript typecheck |
-| `npm run test` | Vitest unit suites |
-| `npm run typecheck` | TypeScript project check |
-| `npm run format` / `format:check` | Prettier write / verify |
 
 ## Environment Variables
 

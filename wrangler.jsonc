@@ -18,7 +18,11 @@
       "/api/*",
       "/sitemap.xml",
       "/llms.txt",
-      "/data-quality"
+      "/data-quality",
+      "/server.cjs",
+      "/server.cjs.map",
+      "/*.map",
+      "/assets/*.map"
     ]
   },
   "durable_objects": {

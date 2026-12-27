@@ -56,8 +56,10 @@ export function ProfileNote() {
 
   return (
     <>
-      <div 
-        className="absolute -top-4 -right-4 bg-card border border-border shadow-md rounded-[16px] rounded-bl-sm px-3 py-1.5 cursor-pointer hover:scale-105 transition-transform z-20 flex items-center gap-1 group"
+      <button
+        type="button"
+        aria-label={activeNote ? `Edit note: ${activeNote.content}` : "Share a note"}
+        className="absolute -top-4 -right-4 bg-card border border-border shadow-md rounded-[16px] rounded-bl-sm px-3 py-1.5 cursor-pointer hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-transform z-20 flex items-center gap-1 group"
         onClick={() => setIsAddingNote(true)}
       >
         {activeNote ? (
@@ -68,7 +70,7 @@ export function ProfileNote() {
             <span className="text-xs font-medium text-muted-foreground group-hover:text-foreground">Note</span>
           </>
         )}
-      </div>
+      </button>
 
       <Dialog open={isAddingNote} onOpenChange={setIsAddingNote}>
         <DialogContent className="max-w-sm rounded-[24px]">

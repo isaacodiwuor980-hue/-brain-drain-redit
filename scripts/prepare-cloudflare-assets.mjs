@@ -145,6 +145,7 @@ export async function prepareCloudflareAssets({
     "  Cache-Control: no-cache, no-store, must-revalidate",
     "",
     "/assets/*",
+    "  ! Cache-Control",
     "  Cache-Control: public, max-age=31536000, immutable",
     "",
   ].join("\n");

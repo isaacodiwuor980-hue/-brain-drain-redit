@@ -1403,19 +1403,21 @@ export function BrainDrawer({
               The old code showed hardcoded 128 stars / 34 forks / 56 watching
               which was misleading. Now we show only the real branch count. */}
           <div className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground mb-4 font-medium">
-            <div
-              className="flex items-center gap-1.5 hover:text-foreground cursor-pointer transition-colors"
+            <button
+              type="button"
+              className="flex items-center gap-1.5 hover:text-foreground cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
               onClick={() => setIsBranchManagerOpen(true)}
             >
               <GitBranch className="w-4 h-4" /> {branches.length} branch
               {branches.length === 1 ? "" : "es"}
-            </div>
-            <div
-              className="flex items-center gap-1.5 hover:text-foreground cursor-pointer transition-colors"
+            </button>
+            <button
+              type="button"
+              className="flex items-center gap-1.5 hover:text-foreground cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
               onClick={() => setIsBranchManagerOpen(true)}
             >
               <TagIcon className="w-4 h-4" /> {tags.length} tag{tags.length === 1 ? "" : "s"}
-            </div>
+            </button>
             <div className="flex items-center gap-1.5 text-muted-foreground">
               <Activity className="w-4 h-4" /> {nodes.length} node{nodes.length === 1 ? "" : "s"}
             </div>

@@ -459,10 +459,11 @@ export function SearchPage() {
                     </div>
                     <div className="space-y-2.5">
                       {matchingPosts.slice(0, 3).map(post => (
-                        <div 
+                        <button
+                          type="button"
                           key={post.id}
                           onClick={() => setLocation(`/?postId=${post.id}`)}
-                          className="p-4 rounded-2xl bg-card/40 border border-border/40 hover:border-border/80 hover:bg-muted/20 transition-all cursor-pointer space-y-2"
+                          className="w-full text-left p-4 rounded-2xl bg-card/40 border border-border/40 hover:border-border/80 hover:bg-muted/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-all cursor-pointer space-y-2"
                         >
                           <div className="flex items-center gap-2">
                             <Avatar className="w-6 h-6">
@@ -481,7 +482,7 @@ export function SearchPage() {
                             <span>💬 {post.commentCount || 0}</span>
                             {post.type && <span className="uppercase text-[10px] bg-muted px-1.5 py-0.5 rounded font-mono">{post.type}</span>}
                           </div>
-                        </div>
+                        </button>
                       ))}
                     </div>
                   </div>
@@ -600,10 +601,11 @@ export function SearchPage() {
               {/* POSTS TAB */}
               <TabsContent value="posts" className="space-y-3 mt-0">
                 {matchingPosts.map(post => (
-                  <div 
+                  <button
+                    type="button"
                     key={post.id}
                     onClick={() => setLocation(`/?postId=${post.id}`)}
-                    className="p-4 rounded-2xl bg-card/40 border border-border/40 hover:border-border/80 hover:bg-muted/20 transition-all cursor-pointer space-y-2.5"
+                    className="w-full text-left p-4 rounded-2xl bg-card/40 border border-border/40 hover:border-border/80 hover:bg-muted/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-all cursor-pointer space-y-2.5"
                   >
                     <div className="flex items-center gap-2">
                       <Avatar className="w-7 h-7">
@@ -622,7 +624,7 @@ export function SearchPage() {
                       <span>💬 {post.commentCount || 0} Comments</span>
                       {post.type && <span className="uppercase text-[10px] bg-muted px-2 py-0.5 rounded font-mono">{post.type}</span>}
                     </div>
-                  </div>
+                  </button>
                 ))}
               </TabsContent>
 

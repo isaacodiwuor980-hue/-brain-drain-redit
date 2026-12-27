@@ -56,4 +56,21 @@ describe("Cloudflare Worker entrypoint hardening & config parity", () => {
     expect(dqHtml).toContain("https://mindspool.app/data-quality");
     expect(dqHtml).not.toContain("evil.example");
   });
+
+  it("blocks private build artifacts and sourcemaps with 404 no-store before touching static assets", async () => {
+    const assetsFetch = vi.fn();
+    const env = {
+      ASSETS: { fetch: assetsFetch },
+      RATE_LIMITER: { idFromName: vi.fn(), get: vi.fn() },
+      RATE_LIMIT_HASH_SECRET: "x".repeat(32),
+      SUPABASE_URL: "https://project.supabase.co",
+    };
+
+    for (const pathname of ["/server.cjs", "/server.cjs.map", "/assets/index-abc.js.map", "/%73erver.cjs"]) {
+      const res = await worker.fetch(new Request(`https://mindspool.app${pathname}`), env);
+      expect(res.status).toBe(404);
+      expect(res.headers.get("cache-control")).toBe("no-store");
+    }
+    expect(assetsFetch).not.toHaveBeenCalled();
+  });
 });

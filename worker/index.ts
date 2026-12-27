@@ -3,6 +3,7 @@ import { handleAsNodeRequest } from "cloudflare:node";
 import { buildCspReportOnly, createCspNonce, injectStyleNonces } from "../lib/csp";
 import { renderDataQualityPage } from "../lib/data-quality-page";
 import { safeRequestOrigin } from "../lib/request-origin";
+import { isPrivateBuildArtifact } from "../lib/static-artifact-policy";
 import { createWorkerRateLimitStore } from "./rate-limit-store";
 import { createTrustedApiRequest } from "./request-security";
 
@@ -352,6 +353,19 @@ export default {
         );
         return withSecurityHeaders(jsonUnavailable(), env);
       }
+    }
+
+    if (isPrivateBuildArtifact(url.pathname)) {
+      return withSecurityHeaders(
+        new Response("Not Found", {
+          status: 404,
+          headers: {
+            "Content-Type": "text/plain; charset=utf-8",
+            "Cache-Control": "no-store",
+          },
+        }),
+        env,
+      );
     }
 
     if (request.method === "GET") {

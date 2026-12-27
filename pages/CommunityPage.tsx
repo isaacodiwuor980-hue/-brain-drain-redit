@@ -304,7 +304,18 @@ export function CommunityPage() {
                     </div>
                   </div>
                   <CardHeader className="pt-7">
-                    <CardTitle className="text-lg">{community.name}</CardTitle>
+                    <CardTitle className="text-lg">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openCircle(community.id);
+                        }}
+                        className="text-left hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                      >
+                        {community.name}
+                      </button>
+                    </CardTitle>
                     <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                       <span>
                         {community.privacy === "restricted"
