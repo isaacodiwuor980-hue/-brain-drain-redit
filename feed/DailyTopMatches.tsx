@@ -3,6 +3,8 @@ import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { useConfirmMutualHelp, useDailyMatches, type DailyMatch } from "@/hooks/use-matches";
 import { useToast } from "@/hooks/use-toast";
+import { env } from "@/lib/env";
+import { useFollowingUsers, useFollowUser, useUnfollowUser } from "@/hooks/use-discover";
 
 /**
  * HomeFeed "Daily Top Mutual Matches Nearby" (Phase 3, mutual matching).
@@ -97,6 +99,37 @@ function ConfirmControl({
   );
 }
 
+/** One-way follow, separate from the two-sided help request. Hidden while following is off. */
+function FollowControl({
+  userId,
+  onToast,
+}: {
+  userId: string;
+  onToast: (title: string, description: string) => void;
+}) {
+  const follow = useFollowUser();
+  const unfollow = useUnfollowUser();
+  const following = useFollowingUsers();
+  if (!follow.isFeatureEnabled) return null;
+  const isFollowing = following.data?.some((user) => user.id === userId) ?? false;
+  const action = isFollowing ? unfollow : follow;
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      aria-pressed={isFollowing}
+      disabled={action.isPending || following.isLoading}
+      onClick={() =>
+        action.mutate(userId, {
+          onError: (error: Error) => onToast("Could not update follow", error.message),
+        })
+      }
+    >
+      {isFollowing ? "Following" : "Follow"}
+    </Button>
+  );
+}
+
 export function DailyTopMatches() {
   const { data: matches } = useDailyMatches(5);
   const confirm = useConfirmMutualHelp();
@@ -170,7 +203,13 @@ export function DailyTopMatches() {
               </div>
             )}
 
-            <div className="flex justify-end pt-1">
+            <div className="flex justify-end gap-2 pt-1">
+              {env.apiEnabled && env.features.followingFeed && (
+                <FollowControl
+                  userId={match.userId}
+                  onToast={(title, description) => toast({ title, description, variant: "destructive" })}
+                />
+              )}
               <ConfirmControl
                 match={match}
                 confirm={confirm}

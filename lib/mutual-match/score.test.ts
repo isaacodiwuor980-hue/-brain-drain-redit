@@ -79,7 +79,7 @@ describe("mutualUtility", () => {
     expect(result.matchedTags).toEqual(["calculus"]);
   });
 
-  it("doubles both-directions overlap (capped at 1)", () => {
+  it("scores two-way above one-way and keeps grading by coverage", () => {
     // Each side fully covers the other: (1 + 1) / 2 = 1 → ×2 → capped 1.
     const full = mutualUtility(["farming"], ["business"], ["business"], ["farming"]);
     expect(full.isMutual).toBe(true);
@@ -87,7 +87,7 @@ describe("mutualUtility", () => {
 
     // Half each way: aHelpsB = 1/2 (offers farming, they need farming+seeds),
     // bHelpsA = 1/2 (offers business, we need business+transport) →
-    // (0.5 + 0.5) / 2 = 0.5 → ×2 = 1.
+    // (0.5 + 0.5) / 2 = 0.5 → 0.5 + 0.5 / 2 = 0.75.
     const half = mutualUtility(
       ["farming"],
       ["business", "transport"],
@@ -97,17 +97,18 @@ describe("mutualUtility", () => {
     expect(half.aHelpsB).toBeCloseTo(0.5, 10);
     expect(half.bHelpsA).toBeCloseTo(0.5, 10);
     expect(half.isMutual).toBe(true);
-    expect(half.score).toBeCloseTo(1, 10);
+    expect(half.score).toBeCloseTo(0.75, 10);
 
-    // Asymmetric both-directions: (0.5 + 1) / 2 = 0.75 → ×2 = 1 (capped).
-    const capped = mutualUtility(["a"], ["x", "y"], ["x"], ["a"]);
-    expect(capped.isMutual).toBe(true);
-    expect(capped.score).toBe(1);
+    // Only a full exchange both ways reaches 1.
+    const whole = mutualUtility(["a"], ["x"], ["x"], ["a"]);
+    expect(whole.isMutual).toBe(true);
+    expect(whole.score).toBe(1);
+    expect(mutualUtility(["a"], ["x", "y"], ["x"], ["a"]).score).toBeCloseTo(0.875, 10);
   });
 
   it("caps partial two-way below one when the average is small", () => {
     // aHelpsB = 1/4 (we offer x; they need x,p,q,r), bHelpsA = 1/2
-    // (they offer m; we need m,n) → (0.25+0.5)/2 = 0.375 → ×2 = 0.75.
+    // (they offer m; we need m,n) → (0.25+0.5)/2 = 0.375 → 0.5 + 0.375 / 2 = 0.6875.
     const result = mutualUtility(
       ["x"],
       ["m", "n"],
@@ -117,7 +118,7 @@ describe("mutualUtility", () => {
     expect(result.aHelpsB).toBeCloseTo(0.25, 10);
     expect(result.bHelpsA).toBeCloseTo(0.5, 10);
     expect(result.isMutual).toBe(true);
-    expect(result.score).toBeCloseTo(0.75, 10);
+    expect(result.score).toBeCloseTo(0.6875, 10);
   });
 
   it("returns zero when neither side needs anything", () => {

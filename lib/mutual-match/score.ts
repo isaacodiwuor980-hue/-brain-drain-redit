@@ -18,9 +18,10 @@
  * MutualUtility is bidirectional supply/demand overlap:
  *   A_helps_B = |A.offers ∩ B.needs| / max(1, |B.needs|)
  *   B_helps_A = |B.offers ∩ A.needs| / max(1, |A.needs|)
- *   utility   = (A_helps_B + B_helps_A) / 2, doubled (capped at 1) when BOTH
- *               directions are non-zero — true two-way matches (Farmer ↔
- *               Businessman, Student ↔ Teacher) must outrank one-way favors.
+ *   covered   = (A_helps_B + B_helps_A) / 2
+ *   utility   = 0.5 + covered / 2 when BOTH directions are non-zero, else
+ *               covered — true two-way matches (Farmer ↔ Businessman, Student ↔
+ *               Teacher) always outrank one-way favors.
  *
  * OCEAN comes from the existing BFI-10 rows (1–5 Likert), normalized to
  * [0,1]; emotional_stability is the inversion of neuroticism. Conscientiousness
@@ -137,8 +138,10 @@ export function mutualUtility(
     : [...aNeedSet].filter((tag) => bOfferSet.has(tag)).length / aNeedSet.size;
 
   const isMutual = aHelpsB > 0 && bHelpsA > 0;
-  let score = (aHelpsB + bHelpsA) / 2;
-  if (isMutual) score = Math.min(1, score * 2);
+  // One-way reaches at most 0.5. Two-way starts above 0.5 and keeps rising with
+  // how much of each side's needs is met, so two-way matches do not all tie.
+  const covered = (aHelpsB + bHelpsA) / 2;
+  const score = isMutual ? 0.5 + covered / 2 : covered;
 
   const matchedTags = [
     ...[...bNeedSet].filter((tag) => aOfferSet.has(tag)),
