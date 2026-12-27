@@ -66,3 +66,11 @@ describe("paginated comment tree", () => {
     expect(tree[0].isOrphanedReply).toBe(true);
   });
 });
+
+it("replies whose parents form a loop stay visible", () => {
+  const comment = (id: string, parentId: string) => ({ id, parentId, createdAt: 1 }) as never;
+  const ids: string[] = [];
+  const walk = (nodes: ReturnType<typeof buildCommentTree>) => nodes.forEach((n) => { ids.push(n.id); walk(n.children); });
+  walk(buildCommentTree([comment("a", "b"), comment("b", "a"), comment("c", "a")]));
+  expect(ids.sort()).toEqual(["a", "b", "c"]);
+});

@@ -162,9 +162,17 @@ export function rankLiveTsrgWindow(
       ? candidate.ringDamping ?? 1
       : 1;
 
-    const countedSupport = supportSignal > 0.5
+    let countedSupport = supportSignal > 0.5
       ? 0.5 + (supportSignal - 0.5) * brigadeDamping * ringDamping
       : supportSignal;
+    // Anyone can aim throwaway accounts at a rival's post to get it flagged.
+    // A brigade brake therefore never takes a post below what its established
+    // voters earned without them.
+    if (brigadeDamping < 1 && distinctVoterRows.some((row) => row.newcomer)) {
+      const established = estimateWeightedAgreement(distinctVoterRows.filter((row) => !row.newcomer));
+      const earned = 0.5 + ((established?.wilsonAdjustedShare ?? 0.5) - 0.5) * ringDamping;
+      countedSupport = Math.max(countedSupport, Math.min(supportSignal, earned));
+    }
     // Comments and reposts are deliberately not scored: no exposure-qualified
     // signal for them exists yet.
     const rankingScore = Math.max(0, Math.min(1,

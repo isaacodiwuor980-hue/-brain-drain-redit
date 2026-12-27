@@ -39,3 +39,15 @@ describe("throwaway accounts", () => {
     expect(voterStanding(NOW, true, NOW)).toEqual({ trust: 1, newcomer: false });
   });
 });
+
+test("throwaway accounts cannot push an honest post below what established voters earned", () => {
+  const now = Date.UTC(2026, 11, 1);
+  const post = { id: "p", authorId: "author", topicId: "t", createdAt: now - 3_600_000, commentCount: 0, repostCount: 0 };
+  const vote = (voterId: string, newcomer: boolean) =>
+    ({ postId: "p", voterId, direction: "agree" as const, tier: "life" as const, newcomer, trust: newcomer ? 0.1 : 1 });
+  const honest = [vote("a", false), vote("b", false), vote("c", false)];
+  const fake = Array.from({ length: 12 }, (_, i) => vote(`n${i}`, true));
+  const before = rankLiveTsrgWindow([post], honest, new Set(), now)[0].rankingScore;
+  const after = rankLiveTsrgWindow([{ ...post, brigadeDamping: 0.35, brigadeUntil: now + 1000 }], [...honest, ...fake], new Set(), now)[0].rankingScore;
+  expect(after).toBeGreaterThanOrEqual(before);
+});

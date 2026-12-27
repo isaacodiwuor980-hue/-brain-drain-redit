@@ -72,3 +72,14 @@ describe("task scores", () => {
     expect(domainLabel("u", "gardening", events("u", 16, ["s1", "s2"], 25, { outcome: null }), seeds, NOW)).toBeNull();
   });
 });
+
+test("a 50/50 prediction is not counted as a failure", () => {
+  const now = Date.UTC(2026, 11, 1), day = 86_400_000;
+  const event = (i: number, type: "correction_accepted" | "prediction_resolved", ago: number) => ({
+    userId: "u", domain: "math", type, method: "artifact_verified" as const, verifiedBy: i % 2 ? "s1" : "s2",
+    sourceId: `x${i}`, at: now - ago * day, ...(type === "prediction_resolved" ? { probability: 0.5, outcome: 1 } : {}),
+  });
+  const record = Array.from({ length: 14 }, (_, i) => event(i, "correction_accepted", i * 20));
+  const unsure = [1, 2, 3].map((i) => event(20 + i, "prediction_resolved", i));
+  expect(domainLabel("u", "math", [...record, ...unsure], new Set(["s1", "s2"]), now)?.level).toBe("expert");
+});

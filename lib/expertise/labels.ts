@@ -65,7 +65,8 @@ export const TASK_PASS_SCORE = 0.5;
 /** null = neither for nor against (unresolved, unscored or honest mistake). */
 function polarity(e: EvidenceEvent): boolean | null {
   if (e.type === "prediction_resolved") {
-    return e.probability == null || e.outcome == null ? null : (e.probability - e.outcome) ** 2 < 0.25;
+    // 50/50 says "I do not know": neither a success nor a failure. It still counts in the accuracy score.
+    return e.probability == null || e.outcome == null || e.probability === 0.5 ? null : (e.probability - e.outcome) ** 2 < 0.25;
   }
   if (e.type === "claim_resolution") {
     return e.resolution === "verified" ? true : e.resolution === "debunked" ? false : null;
