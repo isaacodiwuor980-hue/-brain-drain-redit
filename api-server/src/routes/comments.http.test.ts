@@ -273,6 +273,36 @@ describe("Supabase shared comment routes", () => {
     ]);
   });
 
+  it("sends the parent of a reply that falls outside the page", async () => {
+    const reply = { ...row, id: "reply-1", parent_id: "old-comment", created_at: "2026-12-05T08:00:00.000Z" };
+    const parent = { ...row, id: "old-comment", created_at: "2026-11-01T08:00:00.000Z" };
+    state.get.mockImplementation(async (table: string, query: { filters?: { id?: string } } = {}) => {
+      if (table === "comments") return query.filters?.id ? [parent] : [reply];
+      return [];
+    });
+
+    const response = await fetch(`${baseUrl}/api/posts/post-1/comments`);
+    const body = await response.json();
+    expect(body.comments.map((comment: { id: string }) => comment.id)).toEqual(["reply-1", "old-comment"]);
+  });
+
+  it("refuses a reply when the parent comment is not available to the writer", async () => {
+    state.rpc.mockImplementation(async (name: string) => {
+      if (name === "authorize_post_access_v1") {
+        return { authorized: true, postId: "post-1", authorId: mappedUser, visibility: "public", communityId: null };
+      }
+      return { authorized: false };
+    });
+
+    const response = await fetch(`${baseUrl}/api/posts/post-1/comments`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: "comment-2", parentId: "comment-1", content: "A reply" }),
+    });
+    expect(response.status).toBe(404);
+    expect(state.rpc).not.toHaveBeenCalledWith("create_post_comment_idempotent", expect.anything());
+  });
+
   it("uses the supplied cursor as a stable timestamp-and-ID keyset filter", async () => {
     const createdAt = "2026-12-04T08:00:00.000Z";
     const cursor = Buffer.from(JSON.stringify({ createdAt, id: "comment-200" })).toString("base64url");

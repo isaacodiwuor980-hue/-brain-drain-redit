@@ -201,7 +201,7 @@ describe("UUID-native follow API", () => {
     });
     expect(state.get).toHaveBeenNthCalledWith(1, "user_follows", expect.objectContaining({
       filters: { follower_id: `eq.${mappedUser}` },
-      limit: 501,
+      limit: 500,
     }));
   });
 

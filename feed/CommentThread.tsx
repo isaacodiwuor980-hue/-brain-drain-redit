@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, type ReactNode } from "react";
 import { CommentSourceControls } from "./CommentSourceControls";
 import { useComments, CommentWithChildren } from "@/hooks/use-comments";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -282,7 +282,10 @@ export function CommentThread({
 
   // ── Comment Node renderer (shared across the whole thread) ──────
 
-  const CommentNode = ({ node, depth = 0 }: { node: CommentWithChildren; depth?: number }) => {
+  // A plain function, not a component: a component declared in here gets a new
+  // identity every render, which remounted the thread on each keystroke and
+  // threw away the reply box being typed in.
+  const renderNode = (node: CommentWithChildren, depth = 0): ReactNode => {
     const isReplying = replyToId === node.id;
     const isEditing = editingId === node.id;
     const isCollapsed = collapsed[node.id];
@@ -292,7 +295,7 @@ export function CommentThread({
 
     if (node.isDeleted) {
       return (
-        <div className="flex items-center gap-3 mt-2 py-1.5 px-2 text-[13px] text-muted-foreground/80 italic" style={{ paddingLeft: `${paddingLeft}rem` }}>
+        <div key={node.id} className="flex items-center gap-3 mt-2 py-1.5 px-2 text-[13px] text-muted-foreground/80 italic" style={{ paddingLeft: `${paddingLeft}rem` }}>
           <Avatar className="w-7 h-7 grayscale opacity-50 shrink-0"><AvatarFallback className="text-[10px] bg-muted">··</AvatarFallback></Avatar>
           <span className="flex-1">Reply deleted by author.</span>
           {canEditOrDelete(node) && (
@@ -305,7 +308,7 @@ export function CommentThread({
     }
 
     return (
-      <div className="flex flex-col mt-2 group" style={{ paddingLeft: `${paddingLeft}rem` }}>
+      <div key={node.id} className="flex flex-col mt-2 group" style={{ paddingLeft: `${paddingLeft}rem` }}>
         <div className="flex gap-3 relative rounded-lg">
           <div className="flex flex-col items-center shrink-0">
             <Avatar className="w-8 h-8 border z-10 bg-background">
@@ -452,7 +455,7 @@ export function CommentThread({
 
         {node.children.length > 0 && !showAsCollapsed && (
           <div className="flex flex-col">
-            {node.children.map(child => <CommentNode key={child.id} node={child} depth={depth + 1} />)}
+            {node.children.map(child => renderNode(child, depth + 1))}
           </div>
         )}
         {node.children.length > 0 && showAsCollapsed && (
@@ -526,9 +529,7 @@ export function CommentThread({
         </p>
       ) : (
         <div className="space-y-1">
-          {sortedRoots.map((node) => (
-            <CommentNode key={node.id} node={node} />
-          ))}
+          {sortedRoots.map((node) => renderNode(node))}
         </div>
       )}
 

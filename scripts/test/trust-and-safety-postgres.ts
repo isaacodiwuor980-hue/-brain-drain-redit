@@ -15,6 +15,7 @@ const MIGRATIONS = [
   "supabase/migrations/20261227092000_post_reports_v1.sql",
   "supabase/migrations/20261227093000_xp_awarded_by_database_v1.sql",
   "supabase/migrations/20261227094000_handshake_trust_limits_v1.sql",
+  "supabase/migrations/20261227095000_messaging_respects_blocks_v1.sql",
 ];
 
 async function asRole<T>(role: string, sql: string, values: unknown[] = []): Promise<T[]> {
@@ -55,6 +56,8 @@ async function setup() {
     CREATE TABLE public.posts(id text PRIMARY KEY, user_id uuid REFERENCES auth.users(id), post_type text);
     CREATE TABLE public.brains(id text PRIMARY KEY, author_id uuid);
     CREATE TABLE public.reactions(target_type text, target_id text, user_id uuid, reaction_type text);
+    CREATE TABLE public.conversation_participants(conversation_id text, user_id uuid);
+    CREATE TABLE public.messages(conversation_id text, sender_id uuid, content text);
     -- Stand-in for the real visibility rule: ids starting with "hidden" are not visible.
     CREATE FUNCTION private.can_view_post_v1(p_post_id text, p_viewer_id uuid) RETURNS boolean LANGUAGE sql STABLE
       AS $$ SELECT EXISTS (SELECT 1 FROM public.posts WHERE id = p_post_id) AND p_post_id NOT LIKE 'hidden%' $$;
@@ -75,6 +78,19 @@ async function selfVotes() {
   await asRole("service_role", vote, [READER, "upvote"]);
   await rejects(asRole("service_role", "UPDATE public.reactions SET user_id = $1", [AUTHOR]), "42501");
   await asRole("service_role", "INSERT INTO public.reactions VALUES ('post', 'mine', $1, 'repost')", [AUTHOR]);
+}
+
+async function blockedMessages() {
+  await pool.query(`INSERT INTO public.conversation_participants VALUES
+    ('pair', $1), ('pair', $2), ('group', $1), ('group', $2), ('group', $3)`, [OLD_C, OLD_D, OLD_A]);
+  const send = "INSERT INTO public.messages VALUES ($1, $2, 'hi')";
+  await asRole("service_role", send, ["pair", OLD_C]);
+  await pool.query("INSERT INTO public.user_blocks VALUES ($1, $2)", [OLD_D, OLD_C]);
+  await rejects(asRole("service_role", send, ["pair", OLD_C]), "42501");
+  await rejects(asRole("service_role", send, ["pair", OLD_D]), "42501");
+  await asRole("service_role", send, ["group", OLD_C]);
+  await pool.query("DELETE FROM public.user_blocks WHERE blocker_id = $1", [OLD_D]);
+  await asRole("service_role", send, ["pair", OLD_C]);
 }
 
 async function reports() {
@@ -126,6 +142,7 @@ async function handshakes() {
 try {
   await setup();
   await selfVotes();
+  await blockedMessages();
   await reports();
   await xp();
   await handshakes();

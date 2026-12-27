@@ -4,7 +4,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { useCircleParity } from "@/hooks/use-circle-parity";
 import type {
@@ -490,7 +489,7 @@ export function CircleAdminParityControls({
     saveAdminAssistRule,
     previewAdminAssist,
     saveRule,
-    schedulePost,
+    rules,
   } = useCircleParity({
     communityId,
     sharedCircle,
@@ -499,8 +498,6 @@ export function CircleAdminParityControls({
 
   const [ruleTitle, setRuleTitle] = useState("");
   const [ruleDescription, setRuleDescription] = useState("");
-  const [scheduledContent, setScheduledContent] = useState("");
-  const [scheduledFor, setScheduledFor] = useState("");
   const [assistSample, setAssistSample] = useState("");
   const [assistResult, setAssistResult] = useState<AdminAssistEvaluationResult | null>(null);
   const [enforceUsername, setEnforceUsername] = useState("");
@@ -517,7 +514,6 @@ export function CircleAdminParityControls({
   const [isIssuingEnforcement, setIsIssuingEnforcement] = useState(false);
   const [busyEnforcementId, setBusyEnforcementId] = useState<string | null>(null);
   const [isSavingRule, setIsSavingRule] = useState(false);
-  const [isSchedulingPost, setIsSchedulingPost] = useState(false);
 
   const decide = (reportId: string, decision: CircleReportDecision) => {
     if (decidingReportId) return;
@@ -875,7 +871,7 @@ export function CircleAdminParityControls({
       {capabilities.communityContent && (
         <section className="space-y-3 rounded-[16px] border p-4">
           <h4 className="text-sm font-semibold flex items-center gap-1.5">
-            <CalendarClock className="h-4 w-4 text-primary" /> Rules & scheduled posts
+            <CalendarClock className="h-4 w-4 text-primary" /> Rules
           </h4>
           <div className="space-y-2">
             <Input
@@ -897,9 +893,17 @@ export function CircleAdminParityControls({
               aria-busy={isSavingRule || undefined}
               onClick={() => {
                 if (isSavingRule) return;
+                // Saving on an existing number replaces that rule, so a new
+                // one takes the first number not in use.
+                const used = new Set(rules.map((rule) => rule.sortOrder));
+                const sortOrder = Array.from({ length: 50 }, (_, i) => i + 1).find((n) => !used.has(n));
+                if (!sortOrder) {
+                  toast({ title: "A Circle can hold 50 rules", variant: "destructive" });
+                  return;
+                }
                 setIsSavingRule(true);
                 void saveRule({
-                  sortOrder: 1,
+                  sortOrder,
                   title: ruleTitle.trim(),
                   description: ruleDescription.trim(),
                 })
@@ -922,49 +926,9 @@ export function CircleAdminParityControls({
             </Button>
           </div>
 
-          <div className="space-y-2 border-t pt-3">
-            <Textarea
-              value={scheduledContent}
-              onChange={(event) => setScheduledContent(event.target.value)}
-              placeholder="Scheduled Circle post content"
-              aria-label="Scheduled Circle post content"
-              className="min-h-[68px]"
-            />
-            <Input
-              type="datetime-local"
-              value={scheduledFor}
-              onChange={(event) => setScheduledFor(event.target.value)}
-              aria-label="Schedule publish date and time"
-            />
-            <Button
-              size="sm"
-              disabled={!scheduledContent.trim() || !scheduledFor || isSchedulingPost}
-              aria-busy={isSchedulingPost || undefined}
-              onClick={() => {
-                if (isSchedulingPost) return;
-                setIsSchedulingPost(true);
-                void schedulePost({
-                  content: scheduledContent.trim(),
-                  scheduledFor: new Date(scheduledFor).toISOString(),
-                })
-                  .then(() => {
-                    setScheduledContent("");
-                    setScheduledFor("");
-                    toast({ title: "Post scheduled" });
-                  })
-                  .catch((err) =>
-                    toast({
-                      title: "Couldn't schedule post",
-                      description: err instanceof Error ? err.message : "Try again.",
-                      variant: "destructive",
-                    }),
-                  )
-                  .finally(() => setIsSchedulingPost(false));
-              }}
-            >
-              {isSchedulingPost ? "Scheduling…" : "Schedule post"}
-            </Button>
-          </div>
+          <p className="border-t pt-3 text-xs text-muted-foreground">
+            Scheduling posts is not available yet.
+          </p>
         </section>
       )}
     </div>

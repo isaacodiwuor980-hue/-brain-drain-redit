@@ -239,12 +239,11 @@ router.get("/feed", (_req, res, next) => { res.setHeader("Cache-Control", "no-st
       const follows = await supabase.get<{ following_id: string }>("user_follows", {
         select: "following_id",
         filters: { follower_id: `eq.${mappedUserId}` },
-        limit: 501,
+        // Someone who follows more than this sees their 500 latest follows,
+        // rather than losing the feed altogether.
+        order: { column: "created_at", ascending: false },
+        limit: 500,
       });
-      if (follows.length > 500) {
-        res.status(503).json({ error: "Following graph exceeds supported size", code: "FOLLOW_GRAPH_TOO_LARGE" });
-        return;
-      }
       const followedIds = follows.map((row) => row.following_id);
       if (followedIds.some((id) =>
         typeof id !== "string" ||

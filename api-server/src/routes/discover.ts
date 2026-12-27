@@ -174,9 +174,9 @@ router.get(
           select: "following_id",
           filters: { follower_id: `eq.${req.mappedUserId}` },
           order: { column: "created_at", ascending: false },
-          limit: 501,
+          limit: 500,
         });
-        if (rows.length > 500 || rows.some((row) =>
+        if (rows.some((row) =>
           typeof row.following_id !== "string" ||
           !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(row.following_id)
         )) {

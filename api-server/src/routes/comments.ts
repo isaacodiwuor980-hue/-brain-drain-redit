@@ -332,7 +332,26 @@ router.get(
           })).toString("base64url")
         : null;
 
-      const visibleRows = await filterBlockedAuthorRows(viewerId, rows);
+      // The screen hides a reply whose parent it does not have, so a new reply
+      // to a comment outside this page brings that parent chain with it.
+      const pageRows = [...rows];
+      const have = new Set(pageRows.map((row) => row.id));
+      for (let level = 0; level < 10; level += 1) {
+        const missing = [...new Set(pageRows
+          .map((row) => row.parent_id)
+          .filter((id): id is string => typeof id === "string" && SafeId.safeParse(id).success && !have.has(id)))]
+          .slice(0, COMMENTS_PAGE_SIZE);
+        if (!missing.length) break;
+        const parents = await supabase.get<CommentRow>("comments", {
+          select: "id,post_id,parent_id,user_id,content,created_at,edited_at,deleted_at,is_pinned",
+          filters: { post_id: `eq.${postId.data}`, id: `in.(${missing.map((id) => `"${id}"`).join(",")})` },
+          limit: missing.length,
+        });
+        missing.forEach((id) => have.add(id));
+        pageRows.push(...parents.filter((parent) => !pageRows.some((row) => row.id === parent.id)));
+      }
+
+      const visibleRows = await filterBlockedAuthorRows(viewerId, pageRows);
       const userIds = [...new Set(visibleRows.map((row) => row.user_id))];
       const profiles = userIds.length
         ? await supabase.get<ProfileRow>("profiles", {
@@ -391,6 +410,15 @@ router.post(
       if (!authorizedPost) {
         res.status(404).json({ error: "Post not found" });
         return;
+      }
+
+      // No replying to someone who blocked you, or whom you blocked.
+      if (parsed.data.parentId) {
+        const parent = await authorizeCommentAccess(parsed.data.parentId, req.mappedUserId!);
+        if (!parent || parent.postId !== postId.data || parent.isDeleted) {
+          res.status(404).json({ error: "The comment you are replying to is unavailable" });
+          return;
+        }
       }
 
       const result = await supabase.rpc<Record<string, unknown>>("create_post_comment_idempotent", {
@@ -670,7 +698,11 @@ router.put(
       }
       res.json({ ...result, label: commentSourceLabel(result.houseVotes, result.mouthVotes) });
     } catch (error) {
-      mapFailure(res, error, "classify comment");
+      if (error instanceof SupabaseError && parseSupabaseErrorBody(error).code === "22023") {
+        res.status(400).json({ error: "You cannot label your own comment", code: "OWN_COMMENT" });
+        return;
+      }
+      mapFailure(res, error, "Comment could not be labelled");
     }
   },
 );

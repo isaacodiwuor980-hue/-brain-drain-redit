@@ -556,7 +556,11 @@ router.get(
         return;
       }
 
-      const visibleRows = await filterBlockedAuthorRows(viewerId, publicRows);
+      // One Story with a bad stored path is left out; it used to take every
+      // Story down with it.
+      const visibleRows = (await filterBlockedAuthorRows(viewerId, publicRows)).filter((row) =>
+        (row.attachments ?? []).every((attachment) =>
+          !["image", "video", "file"].includes(attachment.kind) || safeObjectPath(row.user_id, attachment.url)));
       const ids = visibleRows.map((row) => row.id);
       let viewed = new Set<string>();
       if (viewerId && ids.length) {
@@ -596,7 +600,6 @@ router.get(
       for (const row of visibleRows) {
         for (const attachment of row.attachments ?? []) {
           if (["image", "video", "file"].includes(attachment.kind)) {
-            if (!safeObjectPath(row.user_id, attachment.url)) throw new Error("Invalid stored Story media path");
             mediaPaths.push(attachment.url);
           }
         }

@@ -48,6 +48,8 @@ interface CommentPageMeta {
   hasMore: boolean;
   nextCursor: string | null;
   isLoadingMore: boolean;
+  /** Older pages the reader has opened, so a refresh does not drop them. */
+  pages?: number;
 }
 
 const EMPTY_COMMENT_PAGE_META: CommentPageMeta = {
@@ -83,6 +85,7 @@ export function useComments(postId?: string) {
   } = useQuery<Comment[]>({
     queryKey,
     queryFn: async ({ signal }) => {
+      const openedPages = queryClient.getQueryData<CommentPageMeta>(paginationKey)?.pages ?? 1;
       queryClient.setQueryData<CommentPageMeta>(paginationKey, EMPTY_COMMENT_PAGE_META);
       if (!postId) return [];
 
@@ -118,13 +121,22 @@ export function useComments(postId?: string) {
       }
       const authToken = session?.token ?? null;
       try {
-        const shared = await listPostComments(postId, authToken, signal);
+        let shared = await listPostComments(postId, authToken, signal);
+        const all = [...shared.comments];
+        let pages = 1;
+        while (pages < openedPages && shared.hasMore && shared.nextCursor) {
+          shared = await listPostComments(postId, authToken, signal, shared.nextCursor);
+          const ids = new Set(all.map((comment) => comment.id));
+          all.push(...shared.comments.filter((comment) => !ids.has(comment.id)));
+          pages += 1;
+        }
         queryClient.setQueryData<CommentPageMeta>(paginationKey, {
           hasMore: shared.hasMore,
           nextCursor: shared.nextCursor,
           isLoadingMore: false,
+          pages,
         });
-        return mergeCommentSources(shared.comments, localComments, ownerId);
+        return mergeCommentSources(all, localComments, ownerId);
       } catch (error) {
         // Local mode is a permitted fallback only when the server explicitly
         // says the feature is disabled. Network errors, auth failures and 5xx
@@ -180,6 +192,7 @@ export function useComments(postId?: string) {
         hasMore: page.hasMore,
         nextCursor: page.nextCursor,
         isLoadingMore: false,
+        pages: (currentMeta.pages ?? 1) + 1,
       });
     } catch (error) {
       queryClient.setQueryData<CommentPageMeta>(paginationKey, {

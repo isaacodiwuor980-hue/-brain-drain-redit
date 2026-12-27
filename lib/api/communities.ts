@@ -109,14 +109,22 @@ export async function leaveSharedCommunity(communityId: string, token: string): 
 }
 
 export async function listSharedCommunityMembers(communityId: string, token: string): Promise<SharedCircleMember[]> {
-  const response = await api.get<unknown>(
-    `/api/communities/${encodeURIComponent(communityId)}/members`,
-    { cache: "no-store", retries: 0, headers: auth(token) },
-  );
-  if (!isRecord(response) || response.source !== "supabase" || !Array.isArray(response.members)) {
-    throw new Error("Invalid Circle member list response.");
+  const members: unknown[] = [];
+  const path = `/api/communities/${encodeURIComponent(communityId)}/members`;
+  let offset: number | null = 0;
+  // Up to 5,000 members, one server page at a time.
+  for (let page = 0; page < 25 && offset !== null; page += 1) {
+    const response: unknown = await api.get<unknown>(
+      offset ? `${path}?offset=${offset}` : path,
+      { cache: "no-store", retries: 0, headers: auth(token) },
+    );
+    if (!isRecord(response) || response.source !== "supabase" || !Array.isArray(response.members)) {
+      throw new Error("Invalid Circle member list response.");
+    }
+    members.push(...response.members);
+    const next: unknown = response.nextOffset;
+    offset = typeof next === "number" && next > offset ? next : null;
   }
-  const members = response.members;
   for (const member of members) {
     if (!isRecord(member) || typeof member.username !== "string" ||
         typeof member.displayName !== "string" ||

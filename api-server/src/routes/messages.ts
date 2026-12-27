@@ -195,12 +195,10 @@ router.get(
         unavailable(res);
         return;
       }
-      if (rows.length > 200) {
-        res.status(503).json({ error: "Conversation list exceeds the current supported page size", code: "MESSAGING_PAGE_LIMIT" });
-        return;
-      }
-      const mapped = await mapConversationPayloads(rows, req.mappedUserId!);
-      res.json({ conversations: mapped, source: "supabase" });
+      // Newest first, so someone with many conversations still sees the recent ones.
+      const hasMore = rows.length > 200;
+      const mapped = await mapConversationPayloads(rows.slice(0, 200), req.mappedUserId!);
+      res.json({ conversations: mapped, hasMore, source: "supabase" });
     } catch {
       unavailable(res);
     }
