@@ -466,6 +466,21 @@ export const supabaseAuth = {
     }
   },
 
+  async resendSignupConfirmation(email: string): Promise<void> {
+    const { verifier, challenge } = await createPkcePair();
+    storePkceVerifier(verifier);
+    const query = new URLSearchParams({ redirect_to: callbackUrl() });
+    await request(`resend?${query.toString()}`, {
+      method: "POST",
+      body: JSON.stringify({
+        type: "signup",
+        email: email.trim().toLowerCase(),
+        code_challenge: challenge,
+        code_challenge_method: "s256",
+      }),
+    });
+  },
+
   async signInWithGoogle(): Promise<void> {
     const { verifier, challenge } = await createPkcePair();
     storePkceVerifier(verifier);

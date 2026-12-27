@@ -7,6 +7,7 @@ import { mappedIdentity } from "../middleware/identity-map";
 import { normalizeMatchTags } from "../../../lib/match-tags";
 import { recordStylometry } from "../lib/stylometry";
 import { config } from "../lib/config";
+import { ageInYears, MIN_SIGNUP_AGE } from "../../../lib/signup-validation";
 import { CONTENT_RELEASE_GATES } from "../lib/content-release-gates";
 
 const router: IRouter = Router();
@@ -65,7 +66,10 @@ export const ProfilePatchSchema = z.object({
   pinnedDetails: z.string().max(1000).nullable().optional(),
   personalDetails: z.object({
     location: z.string().max(160).optional(),
-    birthday: z.string().max(40).optional(),
+    birthday: z.string().max(40).refine(
+      value => (ageInYears(value) ?? MIN_SIGNUP_AGE) >= MIN_SIGNUP_AGE,
+      `You must be at least ${MIN_SIGNUP_AGE} to use this service`,
+    ).optional(),
     gender: z.string().max(40).optional(),
     // Audience for the gender field only: MindSpool has no friends graph, so
     // "public" and "only_me" are the only honest values.

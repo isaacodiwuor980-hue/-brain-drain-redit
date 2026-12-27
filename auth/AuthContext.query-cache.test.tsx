@@ -53,7 +53,7 @@ function session(id: string, name: string, token: string) {
   };
 }
 function profile(id: string, displayName: string) {
-  return { id, username: "user_" + displayName.toLowerCase(), displayName, bio: "", followerCount: 0, followingCount: 0 };
+  return { id, username: "user_" + displayName.toLowerCase(), displayName, bio: "", followerCount: 0, followingCount: 0, personalDetails: { birthday: "1990-01-01" } };
 }
 
 let logOut: ReturnType<typeof useAuth>["logOut"];

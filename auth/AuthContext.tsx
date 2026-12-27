@@ -1,3 +1,5 @@
+import { AgeCheckScreen } from "./AgeCheckScreen";
+import { birthdayError } from "@/lib/signup-validation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, ReactNode } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
 import { UserProfile } from "@/lib/types";
@@ -143,6 +145,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AppUser | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  // Set only once the server has returned this account's profile, so an outage
+  // never locks anyone out behind the age check.
+  const [serverProfileFor, setServerProfileFor] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [showSignup, setShowSignup] = useState(false);
   const [passwordRecoveryRequired, setPasswordRecoveryRequired] = useState(false);
@@ -257,6 +262,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const remoteProfile = await loadSupabaseProfile(session);
         if (!mounted || authGenerationRef.current !== generation) return;
+        setServerProfileFor(session.user.id);
 
         // Email-confirmation flow: the wizard stashed birthday/gender/phone
         // locally because sign-up returned no session. Apply it once, for this
@@ -664,6 +670,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           signingIn={signingIn}
           onCancel={() => setShowSignup(false)}
           onSignUp={startSignUp}
+          onResendConfirmation={(email) => supabaseAuth.resendSignupConfirmation(email)}
         />
       );
     }
@@ -687,6 +694,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             toast({ title: "Could not send reset email", description: error instanceof Error ? error.message : "Try again later.", variant: "destructive" });
           }
         }}
+      />
+    );
+  }
+
+  const isMember = !isGuestUser(user);
+  if (
+    isMember && !signingIn && profile && serverProfileFor === user.uid &&
+    birthdayError(profile.personalDetails?.birthday ?? "") !== null
+  ) {
+    return (
+      <AgeCheckScreen
+        onConfirm={(birthday) =>
+          updateProfileData({
+            personalDetails: {
+              ...profile.personalDetails,
+              birthday,
+              visibility: { ...profile.personalDetails?.visibility, birthday: "only_me" },
+            },
+          })
+        }
+        onSignOut={logOut}
       />
     );
   }
