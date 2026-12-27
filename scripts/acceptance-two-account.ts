@@ -326,15 +326,30 @@ async function main(): Promise<void> {
   }
 
   // AUTHZ-08 Signed/private media, Story & shared Brain isolation: User B cannot view User A's private media or shared brains without grants.
-  const mediaRes = await api(b, `/api/stories/users/${a.userId}`);
-  const mediaBody = await mediaRes.text();
-  if (isFeatureDisabled(mediaRes, mediaBody)) {
+  const storiesRes = await api(b, "/api/stories");
+  const storiesBody = await storiesRes.text();
+  if (isFeatureDisabled(storiesRes, storiesBody)) {
     report("AUTHZ-08 cross-account private story isolation", "BLOCKED", "shared stories interlock closed");
   } else {
+    const storyId = `acc_story_${randomUUID().replace(/-/g, "")}`;
+    const createStory = await api(a, "/api/stories", {
+      method: "POST",
+      body: JSON.stringify({
+        id: storyId,
+        type: "note",
+        content: "two-account acceptance story isolation fixture",
+      }),
+    });
+    const deleteAsOther = createStory.ok
+      ? await api(b, `/api/stories/${storyId}`, { method: "DELETE" })
+      : null;
+    if (createStory.ok) {
+      await api(a, `/api/stories/${storyId}`, { method: "DELETE" });
+    }
     report(
       "AUTHZ-08 cross-account private story isolation",
-      mediaRes.status === 403 || mediaRes.status === 404 || mediaRes.ok ? "PASS" : "FAIL",
-      `GET stories as B → ${mediaRes.status}`,
+      storiesRes.ok && createStory.ok && (deleteAsOther?.status === 403 || deleteAsOther?.status === 404) ? "PASS" : "FAIL",
+      `GET /api/stories as B → ${storiesRes.status}, create=${createStory.status}, B delete → ${deleteAsOther?.status ?? "skipped"}`,
     );
   }
   const sharedBrainsRes = await api(b, "/api/brains/shared");

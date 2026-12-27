@@ -15,6 +15,17 @@
   external_node_modules = ["express"]
 
 # The Function custom path owns /api and /api/*; the original URL is preserved.
+# Clean legal page paths resolve to standalone HTML before the SPA fallback.
+[[redirects]]
+  from = "/privacy-policy"
+  to = "/privacy-policy.html"
+  status = 200
+
+[[redirects]]
+  from = "/terms-of-service"
+  to = "/terms-of-service.html"
+  status = 200
+
 # Wouter client-side routes use the static SPA fallback below.
 [[redirects]]
   from = "/*"

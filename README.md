@@ -69,8 +69,8 @@ See [`.env.example`](.env.example) for the full list with descriptions. Key vari
 │  Browser (PWA)                                          │
 │  ├── React 19 + wouter + TanStack Query                 │
 │  ├── IndexedDB (17 stores, local-first)                 │
-│  ├── Service Worker (offline shell + cache-first)       │
-│  └── Supabase Auth (Google OAuth + email/password)               │
+│  ├── Legacy SW Cleanup (/sw-killer.js; no active SW)    │
+│  └── Supabase Auth (Google OAuth + email/password)      │
 └───────────────┬─────────────────────────────────────────┘
                 │ HTTPS
 ┌───────────────▼─────────────────────────────────────────┐
@@ -78,7 +78,7 @@ See [`.env.example`](.env.example) for the full list with descriptions. Key vari
 │  ├── Security headers (CSP, HSTS, X-Frame-Options)      │
 │  ├── Rate limiting (shared Redis in prod; memory in dev)│
 │  ├── /api/* routes (Zod validation + requireAuth)       │
-│  ├── SSR routes (/verify/:userId, /brain/:brainId)      │
+│  ├── SSR routes (/sitemap.xml, /llms.txt, /data-quality)│
 │  └── Static dist/ serving (production)                  │
 └───────┬───────────────────────┬─────────────────────────┘
         │                       │
@@ -111,7 +111,7 @@ Small habits that prevent 90% of the incidents this app has ever had:
 - **Never bypass the gates.** `npm run typecheck && npm test && npm run build` must pass before every commit. The smoke (`scripts/feature-smoke-test.ts`) and stress (`scripts/backend-stress.mjs`) suites run against a live server after deploy.
 - **Keep the first-load budget.** The eager chunk graph is ~193 KB gzip (~3.9 s on Slow 3G). New heavy libraries (Supabase Auth client, d3, charts) must stay inside lazy route chunks — check `dist/index.html` after adding a dependency; if a new big chunk appears there, fix `manualChunks` in `vite.config.ts`.
 - **Server changes**: read PORT from env, never crash on a bad request (the `uncaughtException`/`unhandledRejection` handlers + the central error middleware in `api-server/src/app.ts` exist for this — don't remove them), and mount new middleware BEFORE the SPA catch-all.
-- **New API routes** go in `api-server/src/routes/`, get zod validation + a rate-limit tier, and return JSON errors via the shared helpers (`lib/http-errors.ts`) — never leak stack traces.
+- **New API routes** go in `api-server/src/routes/`, get zod validation + a rate-limit tier, and return JSON errors via the shared helpers (`api-server/src/lib/http-errors.ts`) — never leak stack traces.
 - **Local-first writes** must always succeed offline: wrap cloud sync in try/catch, log ONE compact line (`…deferred: <message>`), keep the IDB copy (see `hooks/use-social.ts` pattern).
 - **Never register a service worker** — stale SWs caused the historical "preview disappears / blank page" incidents. `/sw-killer.js` actively unregisters them; leave it in `index.html`.
 - **Restart recipe** (dev and prod are the same shape): `npm run build`, then `node dist/server.cjs`. Verify `curl localhost:3000/api/healthz` → 200 (liveness) and `curl localhost:3000/api/ready` → 200 (readiness; requires Supabase Auth, Supabase data access and Redis) before calling it deployed.

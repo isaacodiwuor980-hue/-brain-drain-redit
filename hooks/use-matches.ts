@@ -56,7 +56,7 @@ export function useDailyMatches(limit = 5) {
     retry: false,
     queryFn: async () => {
       const token = await getVerifiedAuthToken(ownerId);
-      const res = await fetch(`/api/matches/daily?limit=${limit}`, {
+      const res = await fetch(`${env.apiBaseUrl ?? ""}/api/matches/daily?limit=${limit}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (res.status === 404) return [];
@@ -89,7 +89,7 @@ export function useConfirmMutualHelp() {
         throw new Error("Mutual matching is not enabled on this deployment.");
       }
       const token = await getVerifiedAuthToken(ownerId);
-      const res = await fetch("/api/matches/handshake", {
+      const res = await fetch(`${env.apiBaseUrl ?? ""}/api/matches/handshake`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

@@ -16,9 +16,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const m = vi.hoisted(() => ({
   user: { id: "alice", uid: "alice" } as { id: string; uid: string } | null,
   env: {
+    apiBaseUrl: "",
     apiEnabled: true,
     features: { mutualMatch: true },
-  } as { apiEnabled: boolean; features: { mutualMatch: boolean } },
+  } as { apiBaseUrl?: string; apiEnabled: boolean; features: { mutualMatch: boolean } },
 }));
 
 vi.mock("@/components/auth/AuthContext", () => ({
@@ -100,6 +101,7 @@ beforeEach(() => {
   (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.clearAllMocks();
   m.user = { id: "alice", uid: "alice" };
+  m.env.apiBaseUrl = "";
   m.env.apiEnabled = true;
   m.env.features.mutualMatch = true;
 });
@@ -229,6 +231,22 @@ describe("useConfirmMutualHelp", () => {
         "Handshake outcome was not confirmed by the server.",
       );
     });
+    await teardown();
+  });
+
+  it("prefixes env.apiBaseUrl for both daily reads and handshake writes when configured", async () => {
+    m.env.apiBaseUrl = "https://api.example.test";
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).includes("/matches/daily")
+        ? jsonResponse({ matches: [matchItem] })
+        : jsonResponse({ status: "initiated" }),
+    );
+    await renderHook(fetchMock);
+    expect(String(fetchMock.mock.calls[0][0])).toBe("https://api.example.test/api/matches/daily?limit=5");
+    await act(async () => {
+      await api.confirm.mutateAsync(matchItem.userId);
+    });
+    expect(String(fetchMock.mock.calls[1][0])).toBe("https://api.example.test/api/matches/handshake");
     await teardown();
   });
 

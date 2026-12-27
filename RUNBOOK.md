@@ -30,7 +30,7 @@ Configure alerts for:
    ```bash
    pgrep -af "node dist/server"
    pgrep -af "keep-server-alive"
-   tail -50 /tmp/bd-server.log
+   tail -50 logs/bd-server.log
    ```
 4. **Restart if needed:**
    ```bash
@@ -60,7 +60,7 @@ Configure alerts for:
 ### SEV-2: Degraded performance
 
 1. **Check load:** `top` / `htop` — is CPU/memory saturated?
-2. **Check logs:** `tail -100 /tmp/bd-server.log | grep -i error`
+2. **Check logs:** `tail -100 logs/bd-server.log | grep -i error`
 3. **Check Supabase:** is the dashboard showing elevated latency?
 4. **Scale up:** increase instance count or upgrade instance size.
 5. **If analytics file is huge:**
@@ -76,7 +76,7 @@ Configure alerts for:
 1. Reproduce locally with the user's steps.
 2. Check `/api/client-errors` logs for their session:
    ```bash
-   grep "Client error" /tmp/bd-server.log | tail -20
+   grep "Client error" logs/bd-server.log | tail -20
    ```
 3. File issue. Fix in next deploy.
 
@@ -84,9 +84,9 @@ Configure alerts for:
 
 ## Common Failures + Fixes
 
-### Failure: "Cannot find module 'recharts'"
-- **Cause:** `npm ci` ran with `--production` flag (skips devDeps, but recharts is now a production dep).
-- **Fix:** Run `npm ci` without `--production`, or ensure `recharts` is in `dependencies` not `devDependencies`.
+### Failure: "Cannot find module 'vite'" or "esbuild: not found" during `npm run build`
+- **Cause:** `npm ci` ran with `--production` / `--omit=dev`, skipping `devDependencies` required to build the client and server bundles.
+- **Fix:** Run `npm ci` without `--production` before running `npm run build`.
 
 ### Failure: Blank page in browser
 - **Cause 1:** Server running in dev mode (`NODE_ENV` not set to `production`).
@@ -188,15 +188,15 @@ A future Brain sync release requires a reviewed full-schema mapping, server-issu
 - `0007_identity_reactions_flags.sql` adds `reactions.reaction_tier_source` (source marker, not a tier value), `user_identity_map`, default-off `server_feature_flags`, and a service-role toggle function. `0008_set_post_reaction.sql` adds a separate desired-state setter. Their real deployment status, schema compatibility and effective grants must be verified before any use.
 - `0009_reaction_preview.sql` introduced `preview_reaction_state(uuid,text,text)`, a read-only helper with no useful concurrency token or tier semantics. It is not wired to the current API. Migration `0024_versioned_two_step_weighted_reactions.sql` now conditionally revokes its EXECUTE privilege from all client roles and `service_role`; preserve the function object for audit rather than using it as a live preview.
 - `GET /api/tsrg/status` is hard-disabled and returns `experimental_feed_available: false` with `Cache-Control: no-store`. The feed route also contains a source-level interlock that runtime flags cannot override. This is still not a substitute for database grants or protection against older deployed APIs; migration, writer inventory, and staged privacy checks remain mandatory.
-- Before applying any migration: require an isolated staging project, verified backups and restore plan, explicit approval, deployed-schema and permissions inspection, and staged tests; no migration has been applied by this session. Migration 0061 retires the old Brain snapshot writer without dropping the function or data; migration 0062 replaces multi-request conversation discovery/creation with server-only atomic RPCs and revokes direct table mutation. Both remain unapplied to the connected project. Avoid production deployment until exact migration compatibility, effective grants, identity recovery and restore are verified.
+- Before applying any migration: require an isolated staging project, verified backups and restore plan, explicit approval, deployed-schema and permissions inspection, and staged tests. For current connected Primary/Staging schema status and remaining owner-blocked acceptance gates, see `docs/OWNER_ACCEPTANCE_RUNBOOK_2026-12-22.md` and `docs/MIGRATION_PROVENANCE_AND_RECONCILIATION_2026-12-22.md`. Avoid production deployment until all remaining recovery, Auth, two-account HTTP, and Cloudflare runtime acceptance gates pass.
 
 ---
 
 ## Contact
 
-- **Repo:** [GitHub URL]
-- **Status page:** [status URL]
-- **On-call:** [PagerDuty URL]
+- **Repo:** https://github.com/isaacodiwuor980-hue/-brain-drain-redit
+- **Status page:** [owner-configured status URL]
+- **On-call:** [owner-configured escalation URL]
 
 
 ## Historical Firebase identity-mapping design — superseded

@@ -57,7 +57,7 @@ for i in $(seq 1 20); do
   sleep 1
 done
 
-echo "✗ Server did not become healthy within 20s — check /tmp/bd-server.log"
+echo "✗ Server did not become healthy within 20s — check $LOG"
 echo "  (the wrapper is still running and crash-looping; fix the build and re-run)"
 tail -10 "$LOG" 2>/dev/null || true
 exit 1
