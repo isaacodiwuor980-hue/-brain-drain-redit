@@ -7,7 +7,7 @@ import { proposeNode, addSnippet } from "./lib/expert/draft-session";
 
 function seededSession() {
   let s = createDraftSession("draft", "owner-1");
-  const e1 = addSnippet(s, { id: "t1", speaker: "expert", text: "Always check urgency first." });
+  const e1 = addSnippet(s, { id: "t1", speaker: "expert", text: "Always check urgency first." }, 1);
   if (!e1.ok) throw new Error("seed failed");
   s = e1.session;
   const p = proposeNode(s, { id: "sug-t1", node_type: "outcome", result_text: "Check urgency first." }, ["t1"], 1);

@@ -31,15 +31,15 @@ function must(r: DraftResult): DraftSession {
 
 function withSnippets(): DraftSession {
   let s = createDraftSession("b1", "owner-1");
-  s = must(addSnippet(s, { id: "e1", speaker: "expert", text: "I always check urgency first." }));
-  s = must(addSnippet(s, { id: "i1", speaker: "interviewer", text: "What do you check first?" }));
+  s = must(addSnippet(s, { id: "e1", speaker: "expert", text: "I always check urgency first." }, NOW));
+  s = must(addSnippet(s, { id: "i1", speaker: "interviewer", text: "What do you check first?" }, NOW));
   s = must(
     addSnippet(s, {
       id: "f1",
       speaker: "source",
       text: "Protocol page 12",
       sourceRef: { kind: "file", id: "doc", page: 12 },
-    }),
+    }, NOW),
   );
   return s;
 }
@@ -47,14 +47,14 @@ function withSnippets(): DraftSession {
 describe("transcript", () => {
   it("rejects empty, oversize and duplicate snippets", () => {
     const s = withSnippets();
-    expect(addSnippet(s, { id: "x", speaker: "expert", text: "   " })).toMatchObject({
+    expect(addSnippet(s, { id: "x", speaker: "expert", text: "   " }, NOW)).toMatchObject({
       ok: false,
       reason: "empty_text",
     });
     expect(
-      addSnippet(s, { id: "x", speaker: "expert", text: "a".repeat(MAX_TEXT * 2 + 1) }),
+      addSnippet(s, { id: "x", speaker: "expert", text: "a".repeat(MAX_TEXT * 2 + 1) }, NOW),
     ).toMatchObject({ ok: false, reason: "too_long" });
-    expect(addSnippet(s, { id: "e1", speaker: "expert", text: "again" })).toMatchObject({
+    expect(addSnippet(s, { id: "e1", speaker: "expert", text: "again" }, NOW)).toMatchObject({
       ok: false,
       reason: "duplicate_snippet",
     });
@@ -200,6 +200,9 @@ describe("undo / redo and audit log", () => {
     s = must(redo(s, NOW + 3));
     expect(s.nodes.n1.status).toBe("confirmed");
     expect(s.log.map((l) => `${l.actor}:${l.action}`)).toEqual([
+      "expert:add_snippet",
+      "expert:add_snippet",
+      "expert:add_snippet",
       "ai:propose_node",
       "expert:confirm_node",
       "expert:undo",
@@ -251,11 +254,11 @@ describe("deep edge cases", () => {
   it("caps the transcript at MAX_SNIPPETS", () => {
     let s = createDraftSession("b", "o");
     for (let i = 0; i < 2000; i++) {
-      const r = addSnippet(s, { id: `t${i}`, speaker: "expert", text: `line ${i}` });
+      const r = addSnippet(s, { id: `t${i}`, speaker: "expert", text: `line ${i}` }, NOW + i);
       if (!r.ok) throw new Error(r.reason);
       s = r.session;
     }
-    expect(addSnippet(s, { id: "overflow", speaker: "expert", text: "one more" })).toMatchObject({
+    expect(addSnippet(s, { id: "overflow", speaker: "expert", text: "one more" }, NOW)).toMatchObject({
       ok: false,
       reason: "too_many_snippets",
     });
@@ -269,7 +272,7 @@ describe("deep edge cases", () => {
       id: "junk",
       speaker: "banana" as never,
       text: "sounds authoritative",
-    });
+    }, NOW);
     if (!r.ok) throw new Error(r.reason);
     s = r.session;
     expect(proposeNode(s, q("n1"), ["junk"], NOW)).toMatchObject({
@@ -290,6 +293,17 @@ describe("deep edge cases", () => {
       expertUpsertNode(s, { id: "n1", node_type: "question", if_true_node_id: null }, NOW + 1),
     );
     expect(s.nodes.n1).toMatchObject({ if_true_node_id: null, if_false_node_id: "o2" });
+  });
+
+  it("undo removes a transcript snippet and redo restores it (logged both ways)", () => {
+    let s = must(addSnippet(createDraftSession("b", "o"), { id: "t1", speaker: "expert", text: "line one" }, NOW));
+    expect(s.transcript).toHaveLength(1);
+    expect(s.log.map((l) => `${l.actor}:${l.action}`)).toEqual(["expert:add_snippet"]);
+    s = must(undo(s, NOW + 1));
+    expect(s.transcript).toHaveLength(0);
+    s = must(redo(s, NOW + 2));
+    expect(s.transcript).toHaveLength(1);
+    expect(s.log.map((l) => l.action)).toEqual(["add_snippet", "undo", "redo"]);
   });
 
   it("ignores duplicate ids inside one evidence list", () => {

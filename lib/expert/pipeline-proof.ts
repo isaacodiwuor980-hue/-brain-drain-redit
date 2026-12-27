@@ -139,7 +139,7 @@ export async function runPipelineProof(interview: SampleInterview): Promise<Pipe
 
   let session = createDraftSession(interview.meta.id, "owner-sample");
   for (const snippet of interview.transcript) {
-    const r = addSnippet(session, snippet);
+    const r = addSnippet(session, snippet, now());
     requireOk(r, `transcript ${snippet.id}`, id);
     session = r.session;
   }

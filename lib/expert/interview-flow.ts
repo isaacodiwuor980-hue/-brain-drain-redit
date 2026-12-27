@@ -22,15 +22,16 @@ import {
 } from "./draft-session";
 import { parseTranscript } from "./transcript-parse";
 
-/** Result-style type mirroring DraftResult, with per-line parse errors. */
+/** Result-style type mirroring DraftResult, with per-line parse problems. */
 export type FlowResult<T> =
-  | { ok: true; value: T; session: DraftSession }
+  | { ok: true; value: T; session: DraftSession; problems: string[] }
   | { ok: false; session: DraftSession; errors: string[] };
 
-const okFlow = <T,>(value: T, session: DraftSession): FlowResult<T> => ({
+const okFlow = <T,>(value: T, session: DraftSession, problems: string[] = []): FlowResult<T> => ({
   ok: true,
   value,
   session,
+  problems,
 });
 const failFlow = <T,>(session: DraftSession, errors: string[]): FlowResult<T> => ({
   ok: false,
@@ -49,13 +50,19 @@ export function createSidebarSession(ownerId: string): DraftSession {
 }
 
 /** Parses a pasted transcript block and adds every valid snippet in order. */
-export function addTranscriptText(session: DraftSession, raw: string): FlowResult<number> {
+export function addTranscriptText(
+  session: DraftSession,
+  raw: string,
+  now: number = Date.now(),
+): FlowResult<number> {
   const { snippets, errors } = parseTranscript(raw);
   const problems: string[] = errors.map((e) => `line ${e.line}: ${e.reason}`);
   let working = session;
   let added = 0;
+  let tick = 0;
   for (const snippet of snippets) {
-    const r = addSnippet(working, snippet);
+    const r = addSnippet(working, snippet, now + tick);
+    tick += 1;
     if (r.ok) {
       working = r.session;
       added += 1;
@@ -63,7 +70,10 @@ export function addTranscriptText(session: DraftSession, raw: string): FlowResul
       problems.push(reasonText(r, `snippet ${snippet.id}`));
     }
   }
-  return added === 0 && problems.length > 0 ? failFlow(working, problems) : okFlow(added, working);
+  // Partial success still succeeds, but the caller must see WHICH lines were
+  // skipped — silent partial imports would hide evidence the expert believed
+  // was captured.
+  return added === 0 && problems.length > 0 ? failFlow(working, problems) : okFlow(added, working, problems);
 }
 
 /** One expert edit/confirm/reject over a ghost proposal. */

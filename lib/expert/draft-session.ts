@@ -68,6 +68,7 @@ interface Snapshot {
   nodes: Record<string, DraftNode>;
   order: string[];
   rootNodeId: string | null;
+  transcript: TranscriptSnippet[];
 }
 
 export interface DraftSession extends Snapshot {
@@ -125,6 +126,7 @@ const snapshot = (s: DraftSession): Snapshot => ({
   nodes: s.nodes,
   order: s.order,
   rootNodeId: s.rootNodeId,
+  transcript: s.transcript,
 });
 
 function commit(
@@ -164,7 +166,7 @@ function validateInput(input: NodeInput): DraftRejection | null {
   return null;
 }
 
-export function addSnippet(s: DraftSession, snippet: TranscriptSnippet): DraftResult {
+export function addSnippet(s: DraftSession, snippet: TranscriptSnippet, now: number): DraftResult {
   if (!snippet || !validId(snippet.id)) return fail(s, "invalid_node");
   if (typeof snippet.text !== "string" || snippet.text.trim().length === 0) {
     return fail(s, "empty_text");
@@ -172,7 +174,17 @@ export function addSnippet(s: DraftSession, snippet: TranscriptSnippet): DraftRe
   if (snippet.text.length > MAX_TEXT * 2) return fail(s, "too_long");
   if (s.transcript.some((t) => t.id === snippet.id)) return fail(s, "duplicate_snippet");
   if (s.transcript.length >= MAX_SNIPPETS) return fail(s, "too_many_snippets");
-  return ok({ ...s, transcript: [...s.transcript, snippet] });
+  // Transcript additions are undoable and logged like every other change
+  // (plan invariant 4): the transcript is the evidence base, so editing it
+  // must be traceable too.
+  return ok(
+    commit(
+      s,
+      { nodes: s.nodes, order: s.order, rootNodeId: s.rootNodeId, transcript: [...s.transcript, snippet] },
+      { actor: "expert", action: "add_snippet", nodeId: snippet.id },
+      now,
+    ),
+  );
 }
 
 /**
@@ -216,6 +228,7 @@ export function proposeNode(
         nodes: { ...s.nodes, [node.id]: node },
         order: existing ? s.order : [...s.order, node.id],
         rootNodeId: s.rootNodeId,
+        transcript: s.transcript,
       },
       { actor: "ai", action: existing ? "revise_proposal" : "propose_node", nodeId: node.id },
       now,
@@ -245,6 +258,7 @@ export function expertUpsertNode(s: DraftSession, input: NodeInput, now: number)
         nodes: { ...s.nodes, [merged.id]: merged },
         order: existing ? s.order : [...s.order, merged.id],
         rootNodeId: s.rootNodeId,
+        transcript: s.transcript,
       },
       { actor: "expert", action: existing ? "edit_node" : "add_node", nodeId: merged.id },
       now,
@@ -263,6 +277,7 @@ export function confirmNode(s: DraftSession, nodeId: string, now: number): Draft
         nodes: { ...s.nodes, [nodeId]: { ...node, status: "confirmed" } },
         order: s.order,
         rootNodeId: s.rootNodeId,
+        transcript: s.transcript,
       },
       { actor: "expert", action: "confirm_node", nodeId },
       now,
@@ -281,6 +296,7 @@ export function rejectNode(s: DraftSession, nodeId: string, now: number): DraftR
         nodes: { ...s.nodes, [nodeId]: { ...node, status: "rejected", expertTouched: true } },
         order: s.order,
         rootNodeId: s.rootNodeId === nodeId ? null : s.rootNodeId,
+        transcript: s.transcript,
       },
       { actor: "expert", action: "reject_node", nodeId },
       now,
@@ -294,7 +310,7 @@ export function setRoot(s: DraftSession, nodeId: string, now: number): DraftResu
   return ok(
     commit(
       s,
-      { nodes: s.nodes, order: s.order, rootNodeId: nodeId },
+      { nodes: s.nodes, order: s.order, rootNodeId: nodeId, transcript: s.transcript },
       { actor: "expert", action: "set_root", nodeId },
       now,
     ),

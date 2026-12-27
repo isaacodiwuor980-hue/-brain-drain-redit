@@ -329,3 +329,11 @@ This checklist records verified repository work and remaining acceptance gates. 
 - [x] Gates this branch: `npm run lint` green; `npm run security:audit` green — 0 vulnerabilities (E-07 vite advisory resolved upstream, lockfile pins 8.3.8); `npm run build` green; full unit suite run recorded in the final commit message of the hardening commit.
 - [ ] `npm run test:e2e` NOT RUN in this sandbox: Playwright browser binaries are not installed; CI's Chromium/Firefox/WebKit run is the authority for that gate.
 - [ ] Real recorded expert interviews, replay against ≥ 10 real past cases per brain, and any server-side model behind `InterviewerPort` remain outstanding; weighted standing, migrations and institution features stay gated (plan §4–§6, E-08…E-17 owner actions).
+
+## 17 December 2026 — expert system deep-debug round (transcript undo, honest partial imports, surfaced warnings, fuzz)
+
+- [x] Fix plan-invariant-4 violation: `addSnippet` was neither undoable nor logged; transcript snapshots now round-trip through undo/redo and each add is logged (`expert:add_snippet`), with an explicit `now` keeping the module pure. Stack discipline keeps the evidence invariant intact (fuzz-asserted over 500 seeded ops).
+- [x] Fix silent partial transcript imports: `addTranscriptText` now returns `problems` on success and the interview sidebar lists skipped lines instead of reporting only the added count.
+- [x] Fix swallowed validator warnings on save: the sidebar's post-save status lists `saveDraft` warnings; auto-close slowed so they are readable.
+- [x] Add `lib/expert/draft-session.fuzz.test.ts` (deterministic, seeded): 500 mixed ops with invariant checks after every mutation (pending/expert-lock/evidence/stack caps/order/root) and undo/redo content round-trip equality; plus focused tests for the three fixes above.
+- [x] Gates this branch: tsc clean; eslint clean; expert-area suites 105+ tests green; full unit suite and pipeline proof re-run recorded in the final commit message of this round.

@@ -145,7 +145,11 @@ export function InterviewSidebarBody({
     if (r.ok === true) {
       setSession(r.session);
       setTranscriptText("");
-      note(`Added ${r.value} snippet${r.value === 1 ? "" : "s"} to the transcript.`);
+      const skipped =
+        r.problems.length > 0
+          ? ` ${r.problems.length} line${r.problems.length === 1 ? "" : "s"} skipped: ${r.problems.slice(0, 3).join("; ")}${r.problems.length > 3 ? "…" : ""}`
+          : "";
+      note(`Added ${r.value} snippet${r.value === 1 ? "" : "s"} to the transcript.${skipped}`);
     } else {
       note(r.errors.join(" · ") || "Nothing could be added from that text.");
     }
@@ -242,8 +246,14 @@ export function InterviewSidebarBody({
     try {
       await onSave(attempt.data);
       setSaved(true);
-      note("Brain saved from the interview.");
-      setTimeout(onDiscard, 600);
+      // Warnings do not block a save, but they must never be swallowed — the
+      // expert decides whether to act on them.
+      const warnings =
+        attempt.issues.length > 0
+          ? ` ${attempt.issues.length} validator warning${attempt.issues.length === 1 ? "" : "s"}: ${attempt.issues.slice(0, 2).join(" ")}`
+          : "";
+      note(`Brain saved from the interview.${warnings}`);
+      setTimeout(onDiscard, 1200);
     } catch (err: unknown) {
       note(err instanceof Error ? err.message : "Could not save to local storage.");
     } finally {

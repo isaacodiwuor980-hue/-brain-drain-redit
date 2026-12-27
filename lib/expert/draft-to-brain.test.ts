@@ -29,7 +29,7 @@ function must(r: DraftResult): DraftSession {
 function completeDraft(): DraftSession {
   let s = createDraftSession("brain-1", "owner-1");
   s = must(
-    addSnippet(s, { id: "e1", speaker: "expert", text: "Urgent cases go straight to treatment." }),
+    addSnippet(s, { id: "e1", speaker: "expert", text: "Urgent cases go straight to treatment." }, NOW),
   );
   s = must(
     expertUpsertNode(
@@ -131,7 +131,7 @@ describe("buildBrainFromDraft", () => {
 
   it("records the AI origin of an expert-confirmed proposal", () => {
     let s = createDraftSession("brain-1", "owner-1");
-    s = must(addSnippet(s, { id: "e1", speaker: "expert", text: "Check urgency." }));
+    s = must(addSnippet(s, { id: "e1", speaker: "expert", text: "Check urgency." }, NOW));
     s = must(
       proposeNode(s, { id: "q1", node_type: "question", question_text: "Urgent?" }, ["e1"], NOW),
     );

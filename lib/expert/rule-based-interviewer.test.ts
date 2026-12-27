@@ -7,7 +7,7 @@ const NOW = 1_700_000_000_000;
 function sessionWith(...snippets: Array<{ id: string; speaker: "expert" | "interviewer" | "source"; text: string }>) {
   let s = createDraftSession("b", "o");
   for (const snippet of snippets) {
-    const r = addSnippet(s, snippet);
+    const r = addSnippet(s, snippet, NOW);
     if (!r.ok) throw new Error(`unexpected rejection: ${r.reason}`);
     s = r.session;
   }

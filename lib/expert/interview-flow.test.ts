@@ -36,6 +36,8 @@ describe("addTranscriptText", () => {
     if (!r.ok) return;
     expect(r.value).toBe(1);
     expect(r.session.transcript).toHaveLength(1);
+    // Partial success must still surface WHICH lines were skipped.
+    expect(r.problems).toEqual(["line 2: unknown_speaker"]);
   });
 
   it("fails when nothing could be added and lists the problems", () => {
