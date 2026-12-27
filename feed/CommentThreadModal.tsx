@@ -11,6 +11,7 @@ interface CommentThreadModalProps {
    * replies are currently hidden from everyone, including the author.
    */
   postAuthorId?: string;
+  initialStanceFilter?: "all" | "agree" | "disagree";
 }
 
 export function CommentThreadModal({
@@ -19,6 +20,7 @@ export function CommentThreadModal({
   onClose,
   postAuthorName: _postAuthorName,
   postAuthorId = "me",
+  initialStanceFilter,
 }: CommentThreadModalProps) {
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
@@ -36,7 +38,7 @@ export function CommentThreadModal({
               an old thread weeks later would leave replyToId set from a
               previous session — the main editor showed blank and new comments
               went to the wrong parent. The remount resets everything. */}
-          <CommentThread key={`${postId}-${isOpen}`} postId={postId} postAuthorId={postAuthorId} />
+          <CommentThread key={`${postId}-${isOpen}`} postId={postId} postAuthorId={postAuthorId} initialStanceFilter={initialStanceFilter} />
         </div>
       </DialogContent>
     </Dialog>

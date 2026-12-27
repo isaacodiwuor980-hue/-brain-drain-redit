@@ -212,6 +212,7 @@ export function useComments(postId?: string) {
       content: string;
       authorName: string;
       isConfidential?: boolean;
+      stance?: Comment["stance"];
     }) => {
       const queryKey = commentQueryKey(variables.postId, ownerId);
       await queryClient.cancelQueries({ queryKey });
@@ -228,6 +229,7 @@ export function useComments(postId?: string) {
         reactions: {},
         createdAt: Date.now(),
         isConfidential: variables.isConfidential,
+        stance: variables.stance,
         isOptimistic: true,
         sourceLinks,
       };
@@ -240,12 +242,14 @@ export function useComments(postId?: string) {
       content,
       authorName,
       isConfidential = false,
+      stance,
     }: {
       postId: string;
       parentId: string | null;
       content: string;
       authorName: string;
       isConfidential?: boolean;
+      stance?: Comment["stance"];
     }) => {
       if (!ownerId) throw new Error("Sign in or continue as a guest before replying.");
       const sourceLinks = countSourceLinks(content);
@@ -262,6 +266,7 @@ export function useComments(postId?: string) {
         createdAt: Date.now(),
         isConfidential,
         sourceLinks,
+        ...(stance ? { stance } : {}),
       };
 
       if (!isConfidential && env.apiEnabled && env.features.sharedComments && !isGuestUser(user)) {
@@ -634,7 +639,7 @@ export function useComments(postId?: string) {
    */
 
   // Reject before React Query's optimistic callbacks, IndexedDB or analytics.
-  const addComment = (args: { postId: string; parentId: string | null; content: string; authorName: string; isConfidential?: boolean }) =>
+  const addComment = (args: { postId: string; parentId: string | null; content: string; authorName: string; isConfidential?: boolean; stance?: Comment["stance"] }) =>
     !ownerId
       ? Promise.reject(new Error("Sign in or continue as a guest before replying."))
       : args.isConfidential

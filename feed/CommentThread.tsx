@@ -1,5 +1,6 @@
 import { useState, useMemo, type ReactNode } from "react";
 import { CommentSourceControls } from "./CommentSourceControls";
+import { env } from "@/lib/env";
 import { useComments, CommentWithChildren } from "@/hooks/use-comments";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -38,6 +39,8 @@ import { displayNameOr, userIdOr } from "@/lib/user-data";
 import { visibleCommentsWhilePrivacyUnverified } from "@/lib/confidential-comment-safety";
 
 interface CommentThreadProps {
+  /** Opens the thread on one side, e.g. the other side right after voting. */
+  initialStanceFilter?: "all" | "agree" | "disagree";
   postId: string;
   postAuthorId?: string;
   currentUserId?: string;
@@ -96,7 +99,13 @@ export function CommentThread({
   postId,
   postAuthorId,
   currentUserId: currentUserIdProp,
+  initialStanceFilter = "all",
 }: CommentThreadProps) {
+  // The server does not store a reply's side yet, so never offer a choice it
+  // would silently drop.
+  const stancesAvailable = !(env.apiEnabled && env.features.sharedComments);
+  const [stance, setStance] = useState<Comment["stance"]>(undefined);
+  const [stanceFilter, setStanceFilter] = useState<"all" | "agree" | "disagree">(initialStanceFilter);
   // Phase 2: real user identity. Falls back to "me" for guest mode.
   const { user } = useAuth();
   const currentUserId = currentUserIdProp ?? userIdOr(user);
@@ -189,6 +198,7 @@ export function CommentThread({
         content: text,
         authorName: currentDisplayName,
         isConfidential: isConfidentialReply,
+        stance: stancesAvailable && parentId === null ? stance : undefined,
       });
       // Clear the right state — top-level or inline (A.7 fix).
       if (body !== undefined) {
@@ -198,6 +208,11 @@ export function CommentThread({
       }
       setReplyToId(null);
       setIsConfidentialReply(false);
+      if (parentId === null && stance) {
+        // Show the reply that was just posted, whichever side it took.
+        setStance(undefined);
+        setStanceFilter("all");
+      }
     } catch (error) {
       toast({
         title: "Couldn't post comment",
@@ -323,6 +338,11 @@ export function CommentThread({
           <div className="flex-1 pb-2 min-w-0">
             <div className="flex items-baseline justify-between gap-2">
               <span className="font-semibold text-[14px] hover:underline cursor-pointer truncate">{node.authorName}</span>
+              {node.stance && (
+                <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${node.stance === "agree" ? "bg-emerald-500/15 text-emerald-600" : "bg-amber-500/15 text-amber-600"}`}>
+                  {node.stance === "agree" ? "Agrees" : "Disagrees"}
+                </span>
+              )}
               {node.isOrphanedReply && (
                 <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[9px] font-semibold text-muted-foreground">
                   Reply to an earlier comment
@@ -487,6 +507,16 @@ export function CommentThread({
         </div>
       )}
 
+      {stancesAvailable && (stanceFilter !== "all" || visibleComments.some((c) => c.stance)) && (
+        <div role="group" aria-label="Show a side" className="mb-3 flex gap-1.5">
+          {(["all", "agree", "disagree"] as const).map((side) => (
+            <Button key={side} type="button" size="sm" variant={stanceFilter === side ? "default" : "outline"} aria-pressed={stanceFilter === side} className="h-7 rounded-full px-3 text-[12px]" onClick={() => setStanceFilter(side)}>
+              {side === "all" ? "All" : side === "agree" ? "Agree" : "Disagree"}
+            </Button>
+          ))}
+        </div>
+      )}
+
       {/* Top-level composer — always visible (the rivers' structural
           gatekeeping is gone; no stream pick required to speak). */}
       <form onSubmit={(e) => handleSubmit(e, null)} className="mb-4 border border-border/50 rounded-xl p-3 bg-background/50">
@@ -499,6 +529,16 @@ export function CommentThread({
               placeholder="Add a comment..."
               className="min-h-[50px] text-[14px] resize-none py-2 px-3 bg-transparent border border-border/50 rounded-xl"
             />
+            {stancesAvailable && (
+              <div role="group" aria-label="Your side (optional)" className="flex gap-1.5">
+                {(["agree", "disagree"] as const).map((side) => (
+                  <button key={side} type="button" aria-pressed={stance === side} onClick={() => setStance(stance === side ? undefined : side)}
+                    className={`rounded-full border px-3 py-1 text-[11px] font-semibold ${stance === side ? "border-primary bg-primary/15" : "border-border/50 text-muted-foreground"}`}>
+                    {side === "agree" ? "I agree" : "I disagree"}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="flex justify-between items-center flex-wrap gap-2">
               <button type="button" disabled title="Confidential replies are unavailable" className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all active:scale-95 ${isConfidentialReply ? "bg-amber-500/15 text-amber-600 border border-amber-500/40" : "text-muted-foreground hover:text-foreground hover:bg-muted/50 border border-transparent"}`}>
                 {isConfidentialReply ? <Lock className="w-3 h-3" /> : <Shield className="w-3 h-3" />} {isConfidentialReply ? "Confidential" : "Public"}
@@ -529,7 +569,14 @@ export function CommentThread({
         </p>
       ) : (
         <div className="space-y-1">
-          {sortedRoots.map((node) => renderNode(node))}
+          {sortedRoots
+            .filter((node) => !stancesAvailable || stanceFilter === "all" || node.stance === stanceFilter)
+            .map((node) => renderNode(node))}
+          {stancesAvailable && stanceFilter !== "all" && !sortedRoots.some((node) => node.stance === stanceFilter) && (
+            <p className="py-4 text-center text-[13px] text-muted-foreground">
+              Nobody has written from this side yet.
+            </p>
+          )}
         </div>
       )}
 
