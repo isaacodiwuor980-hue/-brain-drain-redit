@@ -11,6 +11,7 @@ import { renderDataQualityPage } from "./lib/data-quality-page";
 import { buildCsp, buildCspReportOnly, createCspNonce, injectStyleNonces } from "./lib/csp";
 import { isPrivateBuildArtifact } from "./lib/static-artifact-policy";
 import { isMissingAssetRequest } from "./lib/static-fallback-policy";
+import { createProductionIndexHandler } from "./lib/production-index";
 import { safeRequestOrigin } from "./lib/request-origin";
 
 // Operator-configured canonical origin (OWASP host-header hardening). When set
@@ -197,14 +198,10 @@ ${urls.map((u) => `  <url>\n    <loc>${origin}${u.loc}</loc>\n    <lastmod>${u.l
           'Run "npm run build" before "npm start", or use "npm run dev" for live development.',
       );
     }
-    // Cached at boot (the build never changes while this process runs).
-    // Served through injectStyleNonces so inline <style> blocks always carry
-    // the per-request CSP nonce (M-2/E7).
-    const indexHtmlContent = fs.readFileSync(indexHtml, "utf8");
-    const sendIndexHtml: express.RequestHandler = (_req, res) => {
-      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-      res.send(injectStyleNonces(indexHtmlContent, String(res.locals.cspNonce ?? "")));
-    };
+    // Read the current HTML for each request so rebuilding dist/ cannot leave
+    // this process serving stale hashed asset URLs. The handler preserves the
+    // per-request CSP style nonce (M-2/E7).
+    const sendIndexHtml = createProductionIndexHandler(indexHtml);
     // dotfiles: "allow" — required so /.well-known/assetlinks.json is served
     // (Express defaults to "ignore" for dotfiles, which would 404 and fall
     // through to the SPA catch-all, breaking TWA verification).
