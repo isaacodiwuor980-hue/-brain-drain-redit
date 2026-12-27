@@ -111,7 +111,8 @@ export function PostCard({
   const { toast } = useToast();
   const offline = useOnlineStatus() === "offline";
   const weightedVote = useWeightedPostVote(post.id);
-  const votesEnabled = weightedVote.isAvailable && !weightedVote.isFetching && !offline;
+  const votesEnabled =
+    weightedVote.isAvailable && !weightedVote.isFetching && !offline && post.localOnly !== true;
 
   // LEVER 1 variable-reward roll, applied only after the server confirms an
   // upvote activation (see lib/vote-reward.ts for the tier contract). The
@@ -187,6 +188,21 @@ export function PostCard({
     configured: weightedVote.isConfigured,
     serviceError: weightedVote.hasServiceError,
   });
+
+  // A tap that can't vote says why; tooltips don't exist on a phone.
+  const startVote = (direction: WeightedVoteDirection) => {
+    if (votesEnabled) {
+      setPendingVoteDirection(direction);
+      return;
+    }
+    const copy = direction === "upvote" ? upvoteActionCopy : downvoteActionCopy;
+    toast({
+      title: post.localOnly ? "No voting on device-only posts" : copy.label,
+      description: post.localOnly
+        ? "Only you can see this post, and people can't vote on their own posts."
+        : copy.title,
+    });
+  };
 
   const isBookmarked = isSaved(post.id);
 
@@ -736,7 +752,7 @@ export function PostCard({
               )}
 
               {post.mediaUrls && post.mediaUrls.length > 0 && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2.5">
+                <div className={`grid grid-cols-1 gap-2 mt-2.5 ${post.mediaUrls.length > 1 ? "sm:grid-cols-2" : ""}`}>
                   {post.mediaUrls.map((url, i) => (
                     <img
                       key={i}
@@ -744,7 +760,7 @@ export function PostCard({
                       alt="Post attachment"
                       loading="lazy"
                       decoding="async"
-                      className="rounded-2xl object-cover w-full h-48 sm:h-64 border border-border/40 cursor-pointer hover:opacity-95 transition-opacity"
+                      className={`rounded-2xl w-full border border-border/40 cursor-pointer hover:opacity-95 transition-opacity ${post.mediaUrls!.length > 1 ? "object-cover h-48 sm:h-64" : "object-contain max-h-[70vh] bg-muted"}`}
                       onClick={() => setSelectedImage(url)}
                     />
                   ))}
@@ -808,12 +824,10 @@ export function PostCard({
                 size="sm"
                 aria-label={upvoteActionCopy.label}
                 aria-pressed={isUpvoted}
-                disabled={!votesEnabled || offline}
+                aria-disabled={!votesEnabled || undefined}
                 title={upvoteActionCopy.title}
                 className={`gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation ${isUpvoted ? "text-rose-500 bg-rose-500/10" : "text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10"}`}
-                onClick={() => {
-                  setPendingVoteDirection("upvote");
-                }}
+                onClick={() => startVote("upvote")}
               >
                 <ArrowBigUp className={`w-4 h-4 ${isUpvoted ? "fill-current" : ""}`} />
               </Button>
@@ -823,12 +837,10 @@ export function PostCard({
                 size="sm"
                 aria-label={downvoteActionCopy.label}
                 aria-pressed={isDownvoted}
-                disabled={!votesEnabled || offline}
+                aria-disabled={!votesEnabled || undefined}
                 title={downvoteActionCopy.title}
                 className={`gap-1.5 h-8 px-2.5 rounded-full transition-all duration-150 cursor-pointer active:scale-[0.92] touch-manipulation ${isDownvoted ? "text-red-400 bg-red-400/10" : "text-muted-foreground hover:text-red-400 hover:bg-red-400/10"}`}
-                onClick={() => {
-                  setPendingVoteDirection("downvote");
-                }}
+                onClick={() => startVote("downvote")}
               >
                 <ArrowBigDown className={`w-4 h-4 ${isDownvoted ? "fill-current" : ""}`} />
               </Button>
@@ -982,8 +994,12 @@ export function PostCard({
                 }
                 onClick={async () => {
                   try {
+                    // Switching sides: keep the dialog open so the new weight
+                    // can be chosen right away.
+                    const switching =
+                      pendingVoteDirection !== weightedVote.state?.reaction?.direction;
                     await weightedVote.submit({ direction: null, tier: null });
-                    setPendingVoteDirection(null);
+                    if (!switching) setPendingVoteDirection(null);
                   } catch {
                     // The hook reports the server-confirmed failure.
                   }

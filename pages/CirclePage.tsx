@@ -22,6 +22,8 @@ import { useCommunities } from "@/hooks/use-communities";
 import { ROOM_LIBRARY_ENABLED, useCheckins, useRoomLibrary } from "@/hooks/use-circle-data";
 import { useToast } from "@/hooks/use-toast";
 import { PostCard } from "@/components/feed/PostCard";
+import { CircleComposer } from "@/components/community/CircleComposer";
+import { useCirclePosts } from "@/hooks/use-circle-posts";
 import { CircleMemberList } from "@/components/community/CircleMemberList";
 import { CircleOverflowMenu } from "@/components/community/CircleOverflowMenu";
 import { CircleRootAdmin } from "@/components/community/CircleRootAdmin";
@@ -114,6 +116,7 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
     transferStewardship,
   } = useCommunities();
   const { checkins, addCheckin } = useCheckins();
+  const { posts: circlePosts, replyCounts } = useCirclePosts(circleId);
   const { user } = useAuth();
   const { toast } = useToast();
 
@@ -578,7 +581,13 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
           {activeTab === "discussion" && (
             <div className="space-y-6">
               {canParticipate ? (
-                <div className="space-y-3 rounded-[16px] border p-4">
+                <CircleComposer
+                  circleId={community.id}
+                  circleName={community.name}
+                  authorId={currentUserId}
+                  authorName={currentDisplayName}
+                  checkIn={
+                    <>
                   <p className="text-sm font-medium">Share a check-in with {community.name}</p>
                   <div className="flex gap-2">
                     {moodEmojis.map((mood) => (
@@ -611,11 +620,9 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
                   >
                     {isPosting ? "Posting…" : "Post Check-In"}
                   </Button>
-                  <p className="text-[11px] text-muted-foreground">
-                    Check-ins are stored on this device only. Posting to other members needs shared
-                    Circles, which are disabled in this build.
-                  </p>
-                </div>
+                    </>
+                  }
+                />
               ) : (
                 <div className="rounded-[16px] border border-dashed p-4">
                   <p className="text-sm text-muted-foreground">
@@ -632,42 +639,47 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
                 <h2 className="flex items-center gap-2 border-b pb-2 text-sm font-semibold">
                   <MessageCircle className="h-4 w-4" /> Recent activity
                 </h2>
-                {circleCheckins.length === 0 ? (
+                {circleCheckins.length === 0 && circlePosts.length === 0 ? (
                   <p className="py-4 text-center text-sm text-muted-foreground">
                     {CIRCLE_DISCUSSION_EMPTY}
                   </p>
                 ) : (
                   <div className="space-y-4">
-                    {circleCheckins.map((checkin) => {
-                      const mood =
-                        moodEmojis.find((option) => option.score === checkin.moodScore)?.emoji ??
-                        "😐";
-                      const post: Post = {
-                        id: `checkin-${checkin.id}`,
-                        userId: checkin.userId,
-                        topicId: checkin.circleId || "community",
-                        content: `${mood} ${checkin.message || "Checked in"}`,
-                        postType: "post",
-                        reactions: { repost: 0 },
-                        commentCount: checkin.replies?.length || 0,
-                        repostCount: 0,
-                        createdAt: checkin.createdAt,
-                        authorName:
-                          checkin.userId === currentUserId ? currentDisplayName : checkin.userId,
-                        communityId: checkin.circleId,
-                        communityName: community.name,
-                      };
-                      return (
+                    {[
+                      ...circlePosts,
+                      ...circleCheckins.map((checkin): Post => {
+                        const mood =
+                          moodEmojis.find((option) => option.score === checkin.moodScore)?.emoji ??
+                          "😐";
+                        return {
+                          id: `checkin-${checkin.id}`,
+                          userId: checkin.userId,
+                          topicId: checkin.circleId || "community",
+                          content: `${mood} ${checkin.message || "Checked in"}`,
+                          postType: "post",
+                          localOnly: true,
+                          reactions: { repost: 0 },
+                          commentCount: 0,
+                          repostCount: 0,
+                          createdAt: checkin.createdAt,
+                          authorName:
+                            checkin.userId === currentUserId ? currentDisplayName : checkin.userId,
+                          communityId: checkin.circleId,
+                          communityName: community.name,
+                        };
+                      }),
+                    ]
+                      .sort((a, b) => b.createdAt - a.createdAt)
+                      .map((post) => (
                         <PostCard
-                          key={checkin.id}
-                          post={post}
+                          key={post.id}
+                          post={{ ...post, commentCount: replyCounts[post.id] ?? post.commentCount }}
                           onReact={() => {
-                            /* Voting is unavailable for check-ins too. */
+                            /* Device-only posts cannot be voted on. */
                           }}
-                          authorName={post.authorName}
+                          authorName={post.authorName || currentDisplayName}
                         />
-                      );
-                    })}
+                      ))}
                   </div>
                 )}
               </div>

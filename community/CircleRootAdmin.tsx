@@ -589,7 +589,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
         <Button
           variant="outline"
           size="sm"
-          className="w-full mt-4 flex items-center gap-2 border-primary/20 hover:bg-primary/5 text-primary"
+          className="flex items-center gap-2 border-primary/20 hover:bg-primary/5 text-primary"
         >
           <Shield className="w-4 h-4" />
           {canApproveMembers ? "Circle settings" : "Circle info"}
