@@ -2,6 +2,21 @@ import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { buildMigrationProvenanceReport } from "./migration-provenance-audit.mjs";
 
+// Source-only until the owner's reviewed migration window (AGENTS.md).
+// Remove each name once both ledger snapshots record it.
+const PENDING_2026 = [
+  "20261225090000_mutual_followers_v1.sql",
+  "20261225100000_profile_label_settings_v1.sql",
+  "20261225110000_comment_source_votes_v1.sql",
+  "20261225120000_mutual_match_candidates_v2.sql",
+  "20261227090000_no_self_votes_v1.sql",
+  "20261227091000_personality_results_v1.sql",
+  "20261227092000_post_reports_v1.sql",
+  "20261227093000_xp_awarded_by_database_v1.sql",
+  "20261227094000_handshake_trust_limits_v1.sql",
+  "20261227095000_messaging_respects_blocks_v1.sql",
+];
+
 describe("offline migration provenance audit", () => {
   it("classifies active filenames, version/name drift, archive matches, ledger-only rows and duplicates", async () => {
     const report = await buildMigrationProvenanceReport(
@@ -33,7 +48,7 @@ describe("offline migration provenance audit", () => {
       ledger_only: 1,
     });
     expect(primary.duplicateLedgerVersions).toContain("0001");
-    expect(primary.entries.map((entry) => entry.status)).toEqual([
+    expect(primary.entries.map((entry: { status: string }) => entry.status)).toEqual([
       "exact_filename_match",
       "name_version_drift",
       "version_name_drift",
@@ -78,6 +93,36 @@ describe("offline migration provenance audit", () => {
       resolvedCount: 83,
       unresolvedCount: 0,
       missingFromEnvironmentCount: 25,
+    });
+  });
+
+  it("reconciles the post-upgrade 2026-12-26 primary and 2026-12-25 staging snapshots with zero unresolved records", async () => {
+    const [pkg, primary20261226, staging20261225] = await Promise.all([
+      readFile(new URL("../package.json", import.meta.url), "utf8").then(JSON.parse),
+      readFile(new URL("../docs/audit-artifacts/supabase-primary-migrations-2026-12-26.json", import.meta.url), "utf8").then(JSON.parse),
+      readFile(new URL("../docs/audit-artifacts/supabase-staging-migrations-2026-12-25.json", import.meta.url), "utf8").then(JSON.parse),
+    ]);
+    expect(pkg.scripts["audit:migration-provenance"]).toContain("docs/audit-artifacts/supabase-primary-migrations-2026-12-26.json");
+    expect(pkg.scripts["audit:migration-provenance"]).toContain("docs/audit-artifacts/supabase-staging-migrations-2026-12-25.json");
+    const report = await buildMigrationProvenanceReport(primary20261226, staging20261225);
+    expect(report.projects[0].duplicateLedgerVersions).toEqual([]);
+    expect(report.projects[0].provenanceResolution).toMatchObject({
+      totalLedgerEntries: 78,
+      resolvedCount: 78,
+      unresolvedCount: 0,
+      missingFromEnvironmentCount: 49,
+    });
+    expect(
+      report.projects[0].provenanceResolution.missingFromEnvironment.filter(
+        (file: string) => /^2026/.test(file) || (/^00(3[9]|[456]\d)_/.test(file) && !/^004[45]_/.test(file)),
+      ),
+    ).toEqual(PENDING_2026);
+    expect(report.projects[1].provenanceResolution).toMatchObject({
+      totalLedgerEntries: 102,
+      resolvedCount: 102,
+      unresolvedCount: 0,
+      missingFromEnvironmentCount: PENDING_2026.length,
+      missingFromEnvironment: PENDING_2026,
     });
   });
 

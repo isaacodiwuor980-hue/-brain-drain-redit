@@ -124,6 +124,7 @@ beforeEach(() => {
     status: "active",
     mediaMode: "screen",
     createdAt: Date.now(),
+    updatedAt: Date.now(),
     participants: {
       "host-1": {
         userId: "host-1",

@@ -2,8 +2,7 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SavedPost } from "@/lib/saved-posts";
-import type { Pin, Post } from "@/lib/types";
+import type { SavedPost, Pin, Post } from "@/lib/types";
 
 const mocks = vi.hoisted(() => ({
   items: [] as SavedPost[],

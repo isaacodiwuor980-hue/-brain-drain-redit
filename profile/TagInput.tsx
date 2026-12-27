@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { X } from "lucide-react";
@@ -39,6 +39,15 @@ export function TagInput({
   const [draft, setDraft] = useState("");
   const [open, setOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const blurTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (blurTimerRef.current !== null) {
+        window.clearTimeout(blurTimerRef.current);
+      }
+    };
+  }, []);
 
   const candidates = useMemo(() => {
     const query = draft.trim().toLowerCase();
@@ -113,10 +122,22 @@ export function TagInput({
             setDraft(event.target.value);
             setOpen(true);
           }}
-          onFocus={() => setOpen(true)}
+          onFocus={() => {
+            if (blurTimerRef.current !== null) {
+              window.clearTimeout(blurTimerRef.current);
+              blurTimerRef.current = null;
+            }
+            setOpen(true);
+          }}
           onBlur={() => {
             // Let a suggestion click land before the list unmounts.
-            window.setTimeout(() => setOpen(false), 120);
+            if (blurTimerRef.current !== null) {
+              window.clearTimeout(blurTimerRef.current);
+            }
+            blurTimerRef.current = window.setTimeout(() => {
+              blurTimerRef.current = null;
+              setOpen(false);
+            }, 120);
           }}
           onKeyDown={(event) => {
             if (event.key === "Enter" || event.key === ",") {

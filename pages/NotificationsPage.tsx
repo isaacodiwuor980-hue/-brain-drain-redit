@@ -127,9 +127,10 @@ export function NotificationsPage() {
             </div>
           ) : (
             filteredNotifications.map((notif) => (
-              <div 
-                key={notif.id} 
-                className={`p-4 hover:bg-accent/30 transition-colors flex gap-4 cursor-pointer ${!notif.read ? 'bg-accent/10' : ''}`}
+              <button
+                type="button"
+                key={notif.id}
+                className={`w-full text-left p-4 hover:bg-accent/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring transition-colors flex gap-4 cursor-pointer ${!notif.read ? 'bg-accent/10' : ''}`}
                 onClick={() => handleNotificationClick(notif)}
               >
                 <div className="relative">
@@ -151,7 +152,7 @@ export function NotificationsPage() {
                 {!notif.read && (
                   <div className="w-2 h-2 rounded-full bg-primary mt-2 flex-shrink-0" />
                 )}
-              </div>
+              </button>
             ))
           )}
         </div>

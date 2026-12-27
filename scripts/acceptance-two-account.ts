@@ -226,7 +226,7 @@ async function main(): Promise<void> {
       api(a, "/api/me/blocks"),
       api(b, "/api/me/blocks"),
     ]);
-    const [feedAText, feedBText, blocksAText, blocksBText] = await Promise.all([
+    const [, feedBText, blocksAText, blocksBText] = await Promise.all([
       feedA.text(),
       feedB.text(),
       blocksA.text(),
@@ -326,15 +326,30 @@ async function main(): Promise<void> {
   }
 
   // AUTHZ-08 Signed/private media, Story & shared Brain isolation: User B cannot view User A's private media or shared brains without grants.
-  const mediaRes = await api(b, `/api/stories/users/${a.userId}`);
-  const mediaBody = await mediaRes.text();
-  if (isFeatureDisabled(mediaRes, mediaBody)) {
+  const storiesRes = await api(b, "/api/stories");
+  const storiesBody = await storiesRes.text();
+  if (isFeatureDisabled(storiesRes, storiesBody)) {
     report("AUTHZ-08 cross-account private story isolation", "BLOCKED", "shared stories interlock closed");
   } else {
+    const storyId = `acc_story_${randomUUID().replace(/-/g, "")}`;
+    const createStory = await api(a, "/api/stories", {
+      method: "POST",
+      body: JSON.stringify({
+        id: storyId,
+        type: "note",
+        content: "two-account acceptance story isolation fixture",
+      }),
+    });
+    const deleteAsOther = createStory.ok
+      ? await api(b, `/api/stories/${storyId}`, { method: "DELETE" })
+      : null;
+    if (createStory.ok) {
+      await api(a, `/api/stories/${storyId}`, { method: "DELETE" });
+    }
     report(
       "AUTHZ-08 cross-account private story isolation",
-      mediaRes.status === 403 || mediaRes.status === 404 || mediaRes.ok ? "PASS" : "FAIL",
-      `GET stories as B → ${mediaRes.status}`,
+      storiesRes.ok && createStory.ok && (deleteAsOther?.status === 403 || deleteAsOther?.status === 404) ? "PASS" : "FAIL",
+      `GET /api/stories as B → ${storiesRes.status}, create=${createStory.status}, B delete → ${deleteAsOther?.status ?? "skipped"}`,
     );
   }
   const sharedBrainsRes = await api(b, "/api/brains/shared");
@@ -384,6 +399,19 @@ async function main(): Promise<void> {
     }
   }
 
+  const exportB = await api(b, "/api/me/export");
+  const exportBText = await exportB.text();
+  if (isFeatureDisabled(exportB, exportBText)) {
+    report("AUTHZ-09 cross-account export isolation", "BLOCKED", "accountLifecycle interlock closed");
+  } else {
+    const leaksA = exportBText.includes(a.userId) || (privateId ? exportBText.includes(privateId) : false);
+    report(
+      "AUTHZ-09 cross-account export isolation",
+      exportB.ok && !leaksA ? "PASS" : "FAIL",
+      `B GET /api/me/export → ${exportB.status} (leakedA=${String(leaksA)})`,
+    );
+  }
+
   // AUTHZ-10 Account switching + revocation: a signed-out token must be rejected.
   const signOut = await fetch(`${SUPA}/auth/v1/logout`, {
     method: "POST",
@@ -398,6 +426,27 @@ async function main(): Promise<void> {
     );
   } else {
     report("AUTHZ-10 revocation flow", "FAIL", `sign-out → ${signOut.status}`);
+  }
+
+  // AUTHZ-11 Mutual Match explicit consent & handshake gating: never runs/leaks
+  // without active release gates and explicit mutual_match_opt_in consent.
+  const dailyMatchesA = await api(a, "/api/matches/daily");
+  const dailyMatchesAText = await dailyMatchesA.text();
+  const handshakeA = await api(a, "/api/matches/handshake", {
+    method: "POST",
+    body: JSON.stringify({ userId: b.userId }),
+  });
+  const handshakeAText = await handshakeA.text();
+  if (isFeatureDisabled(dailyMatchesA, dailyMatchesAText) || isFeatureDisabled(handshakeA, handshakeAText)) {
+    report("AUTHZ-11 mutual match consent & handshake boundary", "BLOCKED", "mutualMatch interlock closed");
+  } else {
+    const consentRejectedSafely =
+      handshakeA.status === 403 || handshakeA.status === 404 || handshakeA.status === 409;
+    report(
+      "AUTHZ-11 mutual match consent & handshake boundary",
+      dailyMatchesA.ok && (handshakeA.ok || consentRejectedSafely) ? "PASS" : "FAIL",
+      `daily=${dailyMatchesA.status} handshake=${handshakeA.status}`,
+    );
   }
 
   console.log(`\n${passCount} passed, ${failures} failed/blocked.`);

@@ -24,7 +24,7 @@ const alice = "00000000-0000-4000-8000-000000000001", bob = "00000000-0000-4000-
 let server: Server, base: string;
 beforeAll(async () => {
   const app = express(); app.use(express.json()); app.use("/api", labels, coordination);
-  await new Promise<void>((resolve) => { server = app.listen(0, "127.0.0.1", resolve); });
+  await new Promise<void>((resolve) => { server = app.listen(0, "127.0.0.1", () => resolve()); });
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
 });
 afterAll(() => { server.close(); });

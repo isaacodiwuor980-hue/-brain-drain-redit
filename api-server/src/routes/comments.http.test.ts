@@ -97,7 +97,7 @@ beforeAll(async () => {
   const app = express();
   app.use(express.json());
   app.use("/api", router);
-  await new Promise<void>((resolve) => { server = app.listen(0, "127.0.0.1", resolve); });
+  await new Promise<void>((resolve, reject) => { server = app.listen(0, "127.0.0.1", (error) => (error ? reject(error) : resolve())); });
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("No test server port");
   baseUrl = `http://127.0.0.1:${address.port}`;
@@ -615,7 +615,7 @@ describe("Supabase shared comment routes", () => {
       expect(response.status).toBe(status);
       const body = await response.json();
       expect(body).toMatchObject({ code: responseCode });
-      if (code === "23514") {
+      if (code === "P1001") {
         expect(body.error).toBe("Remove your current comment vote before changing direction.");
       }
       expect(JSON.stringify(body)).not.toContain("private database detail");

@@ -2,8 +2,10 @@
 # Phase 1 gates — run every check, save full outputs, print compact summary.
 # Read-only with respect to source; only writes logs + rebuilds dist/.
 set -u
-cd /home/z/my-project/BRAIN-DRAIN-latest-
-OUT=/home/z/my-project/scripts/phase1-outputs
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+cd "$REPO_ROOT" || exit 1
+OUT="${PHASE1_OUT:-$REPO_ROOT/scripts/phase1-outputs}"
 mkdir -p "$OUT"
 
 echo "=== PHASE 1 GATES $(date -Iseconds) ===" | tee "$OUT/summary.txt"

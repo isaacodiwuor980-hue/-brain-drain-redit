@@ -141,7 +141,6 @@ export function SearchPage() {
     
     const updated = [trimmedQuery, ...recentSearches.filter(s => s !== trimmedQuery)].slice(0, 10);
     setRecentSearches(updated);
-    safeStorage.setItem("brain-builder-recent-searches", JSON.stringify(updated));
     void trackEvent("search_submitted", {
       query: trimmedQuery,
       queryLength: trimmedQuery.length,
@@ -152,14 +151,12 @@ export function SearchPage() {
     e.stopPropagation();
     const updated = recentSearches.filter(s => s !== search);
     setRecentSearches(updated);
-    safeStorage.setItem("brain-builder-recent-searches", JSON.stringify(updated));
   };
 
   const handleRecentClick = (search: string) => {
     setQuery(search);
     const updated = [search, ...recentSearches.filter(s => s !== search)].slice(0, 10);
     setRecentSearches(updated);
-    safeStorage.setItem("brain-builder-recent-searches", JSON.stringify(updated));
     void trackEvent("search_recent_selected", {
       query: search,
       queryLength: search.length,
@@ -179,7 +176,9 @@ export function SearchPage() {
       const a = document.createElement("a");
       a.href = url;
       a.download = `${(b.title || "brain").replace(/\s+/g, '-').toLowerCase()}-export.json`;
+      document.body.appendChild(a);
       a.click();
+      a.remove();
       URL.revokeObjectURL(url);
     }).catch(() => {
       toast({ title: "Export failed", description: "Could not read brain data.", variant: "destructive" });
@@ -460,10 +459,11 @@ export function SearchPage() {
                     </div>
                     <div className="space-y-2.5">
                       {matchingPosts.slice(0, 3).map(post => (
-                        <div 
+                        <button
+                          type="button"
                           key={post.id}
                           onClick={() => setLocation(`/?postId=${post.id}`)}
-                          className="p-4 rounded-2xl bg-card/40 border border-border/40 hover:border-border/80 hover:bg-muted/20 transition-all cursor-pointer space-y-2"
+                          className="w-full text-left p-4 rounded-2xl bg-card/40 border border-border/40 hover:border-border/80 hover:bg-muted/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-all cursor-pointer space-y-2"
                         >
                           <div className="flex items-center gap-2">
                             <Avatar className="w-6 h-6">
@@ -482,7 +482,7 @@ export function SearchPage() {
                             <span>💬 {post.commentCount || 0}</span>
                             {post.type && <span className="uppercase text-[10px] bg-muted px-1.5 py-0.5 rounded font-mono">{post.type}</span>}
                           </div>
-                        </div>
+                        </button>
                       ))}
                     </div>
                   </div>
@@ -601,10 +601,11 @@ export function SearchPage() {
               {/* POSTS TAB */}
               <TabsContent value="posts" className="space-y-3 mt-0">
                 {matchingPosts.map(post => (
-                  <div 
+                  <button
+                    type="button"
                     key={post.id}
                     onClick={() => setLocation(`/?postId=${post.id}`)}
-                    className="p-4 rounded-2xl bg-card/40 border border-border/40 hover:border-border/80 hover:bg-muted/20 transition-all cursor-pointer space-y-2.5"
+                    className="w-full text-left p-4 rounded-2xl bg-card/40 border border-border/40 hover:border-border/80 hover:bg-muted/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-all cursor-pointer space-y-2.5"
                   >
                     <div className="flex items-center gap-2">
                       <Avatar className="w-7 h-7">
@@ -623,7 +624,7 @@ export function SearchPage() {
                       <span>💬 {post.commentCount || 0} Comments</span>
                       {post.type && <span className="uppercase text-[10px] bg-muted px-2 py-0.5 rounded font-mono">{post.type}</span>}
                     </div>
-                  </div>
+                  </button>
                 ))}
               </TabsContent>
 

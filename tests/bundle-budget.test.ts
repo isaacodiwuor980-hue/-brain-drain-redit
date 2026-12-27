@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-// @ts-expect-error — plain-ESM script by design (runs standalone in CI).
 import { checkBundleBudget, DEFAULT_BUDGETS } from "../scripts/bundle-budget.mjs";
 
 const ciSource = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");

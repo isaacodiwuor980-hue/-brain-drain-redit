@@ -39,6 +39,16 @@ export const DIRECT_POSTGREST_DENY_TABLES = Object.freeze([
   "weighted_vote_operations",
   "weighted_vote_revisions",
   "tiered_post_votes",
+  "comment_votes",
+  "comment_vote_operations",
+  "comment_vote_revisions",
+  "post_moderation_decisions",
+  "community_admin_assignments",
+  "community_admin_audit",
+  "community_admin_qualifications",
+  "community_member_bans",
+  "community_member_moderation_audit",
+  "mutual_handshakes",
   "server_feature_flags",
 ]);
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -82,7 +92,9 @@ export function validateStagingConfig(env = process.env) {
     supabaseUrl.username ||
     supabaseUrl.password
   ) {
-    throw new Error(`Refusing to run: Supabase URL must target the isolated staging project ${STAGING_PROJECT_REF}.`);
+    throw new Error(
+      `Refusing to run: Supabase URL must target the isolated staging project ${STAGING_PROJECT_REF}.`,
+    );
   }
   if (
     apiUrl.protocol !== "https:" ||
@@ -93,7 +105,9 @@ export function validateStagingConfig(env = process.env) {
     apiUrl.password ||
     apiUrl.hostname === expectedHost
   ) {
-    throw new Error("Staging API base URL must be a separate HTTPS origin with no path, query or credentials.");
+    throw new Error(
+      "Staging API base URL must be a separate HTTPS origin with no path, query or credentials.",
+    );
   }
 
   return {
@@ -157,8 +171,10 @@ async function createDisposableUser(fetchImpl, config, label) {
     [200, 201],
   );
   const user = created.body?.user ?? created.body;
-  assert(user && typeof user.id === "string" && UUID_PATTERN.test(user.id),
-    `Supabase did not return a valid user ID for account ${label}.`);
+  assert(
+    user && typeof user.id === "string" && UUID_PATTERN.test(user.id),
+    `Supabase did not return a valid user ID for account ${label}.`,
+  );
   return { id: user.id, email, password, accessToken: null, label };
 }
 
@@ -177,12 +193,21 @@ async function signInDisposableUser(fetchImpl, config, account) {
     `Sign in disposable account ${account.label}`,
   );
   const sessionUser = result.body?.user;
-  assert(typeof result.body?.access_token === "string" && sessionUser?.id === account.id,
-    `Supabase returned an invalid session for account ${account.label}.`);
+  assert(
+    typeof result.body?.access_token === "string" && sessionUser?.id === account.id,
+    `Supabase returned an invalid session for account ${account.label}.`,
+  );
   account.accessToken = result.body.access_token;
 }
 
-async function apiRequest(fetchImpl, config, path, { token, method = "GET", body } = {}, label, statuses = [200]) {
+async function apiRequest(
+  fetchImpl,
+  config,
+  path,
+  { token, method = "GET", body } = {},
+  label,
+  statuses = [200],
+) {
   const headers = {};
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -217,8 +242,10 @@ async function assertDirectPostgrestBlocked(fetchImpl, config, caller, tableName
     `Reject direct PostgREST access to ${tableName} for account ${caller.label}`,
     [401, 403],
   );
-  assert(result.body?.code === "42501",
-    `Direct PostgREST access to ${tableName} for account ${caller.label} did not fail with PostgreSQL insufficient_privilege (42501).`);
+  assert(
+    result.body?.code === "42501",
+    `Direct PostgREST access to ${tableName} for account ${caller.label} did not fail with PostgreSQL insufficient_privilege (42501).`,
+  );
 }
 
 async function assertDirectStoryStorageBlocked(fetchImpl, config, caller) {
@@ -233,14 +260,25 @@ async function assertDirectStoryStorageBlocked(fetchImpl, config, caller) {
         Authorization: `Bearer ${caller.accessToken}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ prefix: "", limit: 1, offset: 0, sortBy: { column: "name", order: "asc" } }),
+      body: JSON.stringify({
+        prefix: "",
+        limit: 1,
+        offset: 0,
+        sortBy: { column: "name", order: "asc" },
+      }),
     },
     `Reject direct Stories media listing for account ${caller.label}`,
     [400, 401, 403],
   );
-  const detail = [result.body?.code, result.body?.error, result.body?.message].filter(Boolean).join(" ");
-  assert(result.status !== 200 && (result.body?.code === "42501" || /row-level security|unauthorized|not authorized/i.test(detail)),
-    `Direct Stories media listing for account ${caller.label} was not denied by Storage authorization.`);
+  const detail = [result.body?.code, result.body?.error, result.body?.message]
+    .filter(Boolean)
+    .join(" ");
+  assert(
+    result.status !== 200 &&
+      (result.body?.code === "42501" ||
+        /row-level security|unauthorized|not authorized/i.test(detail)),
+    `Direct Stories media listing for account ${caller.label} was not denied by Storage authorization.`,
+  );
 }
 
 async function cleanupDisposableUser(fetchImpl, config, account) {
@@ -302,7 +340,9 @@ async function cleanupDisposableUser(fetchImpl, config, account) {
       [404],
     );
   } catch {
-    failures.push(`Auth user still exists or could not be verified as removed for account ${account.label}`);
+    failures.push(
+      `Auth user still exists or could not be verified as removed for account ${account.label}`,
+    );
   }
 
   try {
@@ -317,7 +357,9 @@ async function cleanupDisposableUser(fetchImpl, config, account) {
       [200],
     );
     if (!Array.isArray(remainingProfiles.body) || remainingProfiles.body.length !== 0) {
-      failures.push(`Profile row remains or could not be verified as removed for account ${account.label}`);
+      failures.push(
+        `Profile row remains or could not be verified as removed for account ${account.label}`,
+      );
     }
   } catch {
     failures.push(`Profile removal could not be verified for account ${account.label}`);
@@ -341,30 +383,71 @@ export async function runStagingAuthSmoke({
     accounts.push(accountA);
     const accountB = await createDisposableUser(fetchImpl, config, "B");
     accounts.push(accountB);
-    assert(accountA.id !== accountB.id, "Supabase returned the same ID for both disposable accounts.");
+    assert(
+      accountA.id !== accountB.id,
+      "Supabase returned the same ID for both disposable accounts.",
+    );
 
     await Promise.all(accounts.map((account) => signInDisposableUser(fetchImpl, config, account)));
 
     const [meA, meB] = await Promise.all([
-      apiRequest(fetchImpl, config, "/api/me", { token: accountA.accessToken }, "Resolve account A"),
-      apiRequest(fetchImpl, config, "/api/me", { token: accountB.accessToken }, "Resolve account B"),
+      apiRequest(
+        fetchImpl,
+        config,
+        "/api/me",
+        { token: accountA.accessToken },
+        "Resolve account A",
+      ),
+      apiRequest(
+        fetchImpl,
+        config,
+        "/api/me",
+        { token: accountB.accessToken },
+        "Resolve account B",
+      ),
     ]);
-    assert(meA.body?.uid === accountA.id && meA.body?.mapped === true,
-      "Account A did not resolve to its own Supabase UUID.");
-    assert(meB.body?.uid === accountB.id && meB.body?.mapped === true,
-      "Account B did not resolve to its own Supabase UUID.");
-    assert(meA.headers.get("cache-control")?.includes("no-store"),
-      "The account identity response is missing Cache-Control: no-store.");
+    assert(
+      meA.body?.uid === accountA.id && meA.body?.mapped === true,
+      "Account A did not resolve to its own Supabase UUID.",
+    );
+    assert(
+      meB.body?.uid === accountB.id && meB.body?.mapped === true,
+      "Account B did not resolve to its own Supabase UUID.",
+    );
+    assert(
+      meA.headers.get("cache-control")?.includes("no-store"),
+      "The account identity response is missing Cache-Control: no-store.",
+    );
 
     const [profileA, profileB] = await Promise.all([
-      apiRequest(fetchImpl, config, "/api/me/profile", { token: accountA.accessToken }, "Read account A profile"),
-      apiRequest(fetchImpl, config, "/api/me/profile", { token: accountB.accessToken }, "Read account B profile"),
+      apiRequest(
+        fetchImpl,
+        config,
+        "/api/me/profile",
+        { token: accountA.accessToken },
+        "Read account A profile",
+      ),
+      apiRequest(
+        fetchImpl,
+        config,
+        "/api/me/profile",
+        { token: accountB.accessToken },
+        "Read account B profile",
+      ),
     ]);
-    assert(profileA.body?.profile?.id === accountA.id, "Account A received a profile owned by another account.");
-    assert(profileB.body?.profile?.id === accountB.id, "Account B received a profile owned by another account.");
-    assert(profileA.headers.get("cache-control")?.includes("no-store") &&
-      profileB.headers.get("cache-control")?.includes("no-store"),
-    "Profile responses must include Cache-Control: no-store.");
+    assert(
+      profileA.body?.profile?.id === accountA.id,
+      "Account A received a profile owned by another account.",
+    );
+    assert(
+      profileB.body?.profile?.id === accountB.id,
+      "Account B received a profile owned by another account.",
+    );
+    assert(
+      profileA.headers.get("cache-control")?.includes("no-store") &&
+        profileB.headers.get("cache-control")?.includes("no-store"),
+      "Profile responses must include Cache-Control: no-store.",
+    );
     const profileAWithForeignQuery = await apiRequest(
       fetchImpl,
       config,
@@ -372,21 +455,25 @@ export async function runStagingAuthSmoke({
       { token: accountA.accessToken },
       "Reject account A profile query override",
     );
-    assert(profileAWithForeignQuery.body?.profile?.id === accountA.id,
-      "Account A was able to select account B's profile through a query parameter.");
+    assert(
+      profileAWithForeignQuery.body?.profile?.id === accountA.id,
+      "Account A was able to select account B's profile through a query parameter.",
+    );
     const originalBDisplayName = profileB.body.profile.displayName;
 
     // Authenticated browser tokens must not bypass the same-origin API and
     // read another user's rows through PostgREST. Verify both directions.
     const accessChecks = accounts.flatMap((caller) =>
-      DIRECT_POSTGREST_DENY_TABLES.map((tableName) =>
-        () => assertDirectPostgrestBlocked(fetchImpl, config, caller, tableName),
+      DIRECT_POSTGREST_DENY_TABLES.map(
+        (tableName) => () => assertDirectPostgrestBlocked(fetchImpl, config, caller, tableName),
       ),
     );
     for (let index = 0; index < accessChecks.length; index += 6) {
       await Promise.all(accessChecks.slice(index, index + 6).map((check) => check()));
     }
-    await Promise.all(accounts.map((caller) => assertDirectStoryStorageBlocked(fetchImpl, config, caller)));
+    await Promise.all(
+      accounts.map((caller) => assertDirectStoryStorageBlocked(fetchImpl, config, caller)),
+    );
 
     const changedName = `Staging Smoke A ${randomUUID().slice(0, 8)}`;
     const updatedA = await apiRequest(
@@ -396,14 +483,21 @@ export async function runStagingAuthSmoke({
       { token: accountA.accessToken, method: "PATCH", body: { displayName: changedName } },
       "Update account A profile",
     );
-    assert(updatedA.body?.profile?.id === accountA.id && updatedA.body?.profile?.displayName === changedName,
-      "Account A profile update was not saved to account A.");
+    assert(
+      updatedA.body?.profile?.id === accountA.id &&
+        updatedA.body?.profile?.displayName === changedName,
+      "Account A profile update was not saved to account A.",
+    );
 
     await apiRequest(
       fetchImpl,
       config,
       "/api/me/profile",
-      { token: accountA.accessToken, method: "PATCH", body: { id: accountB.id, displayName: "Cross-account overwrite" } },
+      {
+        token: accountA.accessToken,
+        method: "PATCH",
+        body: { id: accountB.id, displayName: "Cross-account overwrite" },
+      },
       "Reject account A identity override",
       [400],
     );
@@ -414,9 +508,11 @@ export async function runStagingAuthSmoke({
       { token: accountB.accessToken },
       "Re-read account B profile",
     );
-    assert(unchangedB.body?.profile?.id === accountB.id &&
-      unchangedB.body?.profile?.displayName === originalBDisplayName,
-    "Account A was able to alter account B's profile.");
+    assert(
+      unchangedB.body?.profile?.id === accountB.id &&
+        unchangedB.body?.profile?.displayName === originalBDisplayName,
+      "Account A was able to alter account B's profile.",
+    );
 
     await apiRequest(fetchImpl, config, "/api/me", {}, "Reject missing API token", [401]);
     await apiRequest(
@@ -436,37 +532,51 @@ export async function runStagingAuthSmoke({
       [401],
     );
 
-    log(`PASS: both signed browser sessions are denied direct PostgREST access to ${DIRECT_POSTGREST_DENY_TABLES.length} sensitive public tables (SQLSTATE 42501).`);
-    log("PASS: both signed browser sessions are denied direct listing of the private Stories media bucket.");
+    log(
+      `PASS: both signed browser sessions are denied direct PostgREST access to ${DIRECT_POSTGREST_DENY_TABLES.length} sensitive public tables (SQLSTATE 42501).`,
+    );
+    log(
+      "PASS: both signed browser sessions are denied direct listing of the private Stories media bucket.",
+    );
     log("PASS: two independent Supabase sessions resolve to their own API UUIDs.");
     log("PASS: profile writes remain caller-owned; cross-account identity override is rejected.");
-    log("PASS: missing, publishable and service-role credentials are not accepted as user sessions.");
+    log(
+      "PASS: missing, publishable and service-role credentials are not accepted as user sessions.",
+    );
   } catch (error) {
     testFailure = error instanceof Error ? error : new Error("Staging Auth smoke test failed.");
   } finally {
     for (const account of [...accounts].reverse()) {
-      cleanupFailures.push(...await cleanupDisposableUser(fetchImpl, config, account));
+      cleanupFailures.push(...(await cleanupDisposableUser(fetchImpl, config, account)));
     }
   }
 
   if (cleanupFailures.length) {
     const detail = cleanupFailures.join("; ");
-    throw new Error(testFailure
-      ? `${testFailure.message} Cleanup also failed: ${detail}.`
-      : `Staging Auth smoke test completed but cleanup failed: ${detail}.`);
+    throw new Error(
+      testFailure
+        ? `${testFailure.message} Cleanup also failed: ${detail}.`
+        : `Staging Auth smoke test completed but cleanup failed: ${detail}.`,
+    );
   }
   if (testFailure) throw testFailure;
-  log("PASS: both disposable Auth users and their profiles were removed; global refresh-token sessions were revoked (short-lived access JWTs expire naturally).");
+  log(
+    "PASS: both disposable Auth users and their profiles were removed; global refresh-token sessions were revoked (short-lived access JWTs expire naturally).",
+  );
   return { createdUsers: 2, cleanedUsers: 2 };
 }
 
-const isDirectRun = process.argv[1] &&
-  pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
+const isDirectRun =
+  process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
 if (isDirectRun) {
-  runStagingAuthSmoke().then(() => {
-    console.log("Staging Auth acceptance smoke completed.");
-  }).catch((error) => {
-    console.error(error instanceof Error ? error.message : "Staging Auth acceptance smoke failed.");
-    process.exitCode = 1;
-  });
+  runStagingAuthSmoke()
+    .then(() => {
+      console.log("Staging Auth acceptance smoke completed.");
+    })
+    .catch((error) => {
+      console.error(
+        error instanceof Error ? error.message : "Staging Auth acceptance smoke failed.",
+      );
+      process.exitCode = 1;
+    });
 }

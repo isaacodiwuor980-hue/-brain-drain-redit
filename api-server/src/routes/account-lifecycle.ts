@@ -45,20 +45,29 @@ function requireAccountLifecycle(req: Request, res: Response, next: NextFunction
   void requireServerFeature("account_lifecycle_v1")(req, res, next);
 }
 
+const LIFECYCLE_FETCH_TIMEOUT_MS = 10_000;
+
 async function deleteSupabaseAuthUser(ownerId: string): Promise<boolean> {
   const baseUrl = config.supabase.url.replace(/\/+$/, "");
   if (!baseUrl || !config.supabase.serviceRoleKey) return false;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), LIFECYCLE_FETCH_TIMEOUT_MS);
+  let response: globalThis.Response | null = null;
   try {
-    const response = await fetch(`${baseUrl}/auth/v1/admin/users/${encodeURIComponent(ownerId)}`, {
+    response = await fetch(`${baseUrl}/auth/v1/admin/users/${encodeURIComponent(ownerId)}`, {
       method: "DELETE",
       headers: {
         apikey: config.supabase.serviceRoleKey,
         Authorization: `Bearer ${config.supabase.serviceRoleKey}`,
       },
+      signal: controller.signal,
     });
     return response.ok || response.status === 404;
   } catch {
     return false;
+  } finally {
+    clearTimeout(timer);
+    await response?.body?.cancel?.().catch(() => undefined);
   }
 }
 
@@ -85,8 +94,11 @@ async function purgeOwnedStorageObjects(
     deduped.set(`${item.bucket}:${item.path}`, item);
   }
   for (const item of deduped.values()) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), LIFECYCLE_FETCH_TIMEOUT_MS);
+    let response: globalThis.Response | null = null;
     try {
-      const response = await fetch(
+      response = await fetch(
         `${baseUrl}/storage/v1/object/${item.bucket}/${item.path.split("/").map(encodeURIComponent).join("/")}`,
         {
           method: "DELETE",
@@ -94,6 +106,7 @@ async function purgeOwnedStorageObjects(
             apikey: config.supabase.serviceRoleKey,
             Authorization: `Bearer ${config.supabase.serviceRoleKey}`,
           },
+          signal: controller.signal,
         },
       );
       if (!response.ok && response.status !== 404) {
@@ -101,6 +114,9 @@ async function purgeOwnedStorageObjects(
       }
     } catch {
       return false;
+    } finally {
+      clearTimeout(timer);
+      await response?.body?.cancel?.().catch(() => undefined);
     }
   }
   return true;

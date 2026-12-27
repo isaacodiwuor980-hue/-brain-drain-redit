@@ -45,7 +45,7 @@ function getUrl() {
 function getRefs() {
   const snap = ab("snapshot -i 2>&1");
   const refs = [];
-  const re = /- (?:button|link|tab) "([^"]*)"(?:[^\[]*)\[ref=(e\d+)\]/g;
+  const re = /- (?:button|link|tab) "([^"]*)"(?:[^[]*)\[ref=(e\d+)\]/g;
   let m;
   while ((m = re.exec(snap)) !== null) {
     refs.push({ label: m[1], ref: m[2] });
@@ -57,9 +57,9 @@ function getRefs() {
 const pages = [
   { name: "Home", url: "/", stay: true },
   { name: "Search", url: "/search", stay: true },
-  { name: "Library (Brains)", url: "/library", stay: true },
-  { name: "Missions (Pathways)", url: "/missions", stay: true },
-  { name: "Topics", url: "/topics", stay: true },
+  { name: "Library", url: "/library", stay: true },
+  { name: "Missions", url: "/missions", stay: true },
+  { name: "Saved", url: "/saved", stay: true },
   { name: "Community", url: "/community", stay: true },
   { name: "Messages", url: "/messages", stay: true },
   { name: "Notifications", url: "/notifications", stay: true },

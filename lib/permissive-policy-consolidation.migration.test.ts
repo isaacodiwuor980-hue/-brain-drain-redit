@@ -42,7 +42,7 @@ describe("permissive RLS policy consolidation", () => {
         CREATE POLICY "users can manage their own reactions" ON public.reactions FOR ALL TO public USING (auth.uid() = user_id);
       `);
       await db.exec(migration);
-      const policies = await db.query(`
+      const policies = await db.query<{ tablename: string; cmd: string; count: number }>(`
         SELECT tablename, cmd, count(*)::int AS count
         FROM pg_policies
         WHERE schemaname='public'

@@ -72,7 +72,7 @@ beforeAll(async () => {
   const app = express();
   app.use(express.json());
   app.use("/api", router);
-  await new Promise<void>((resolve) => { server = app.listen(0, "127.0.0.1", resolve); });
+  await new Promise<void>((resolve, reject) => { server = app.listen(0, "127.0.0.1", (error) => (error ? reject(error) : resolve())); });
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("No test server port");
   baseUrl = `http://127.0.0.1:${address.port}`;
@@ -248,5 +248,22 @@ describe("server-side post moderation decisions", () => {
     response = await decide();
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ code: "MODERATION_REQUEST_CONFLICT" });
+  });
+
+  it("evaluates ADMIN_EMAILS dynamically per request rather than freezing at module import", async () => {
+    enableModeration();
+    const prev = process.env.ADMIN_EMAILS;
+    try {
+      process.env.ADMIN_EMAILS = "other-admin@example.com";
+      const denied = await decide();
+      expect(denied.status).toBe(403);
+
+      process.env.ADMIN_EMAILS = "moderator@example.com";
+      const allowed = await decide();
+      expect(allowed.status).toBe(201);
+    } finally {
+      if (prev === undefined) delete process.env.ADMIN_EMAILS;
+      else process.env.ADMIN_EMAILS = prev;
+    }
   });
 });

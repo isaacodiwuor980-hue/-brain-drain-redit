@@ -22,7 +22,7 @@ const brain = { id: "brain1", author_id: a, title: "Private", category: "", desc
 let server: Server, base: string;
 beforeAll(async () => {
   const app = express(); app.use(express.json()); app.use("/api", router);
-  await new Promise<void>(resolve => { server = app.listen(0, "127.0.0.1", resolve); });
+  await new Promise<void>((resolve, reject) => { server = app.listen(0, "127.0.0.1", (error) => (error ? reject(error) : resolve())); });
   const addr = server.address(); if (!addr || typeof addr === "string") throw new Error("No port"); base = `http://127.0.0.1:${addr.port}`;
 });
 afterAll(async () => { await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve())); });

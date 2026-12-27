@@ -15,7 +15,7 @@ vi.mock("../middleware/auth", () => ({ requireAuth(req: express.Request, res: ex
 import router from "./feed-privacy";
 const alice = "00000000-0000-4000-8000-000000000001", bob = "00000000-0000-4000-8000-000000000002";
 let server: Server, base: string;
-beforeAll(async () => { const app = express(); app.use(express.json()); app.use("/api", router); await new Promise<void>(resolve => { server = app.listen(0, "127.0.0.1", resolve); }); const addr = server.address(); if (!addr || typeof addr === "string") throw new Error("No port"); base = `http://127.0.0.1:${addr.port}`; });
+beforeAll(async () => { const app = express(); app.use(express.json()); app.use("/api", router); await new Promise<void>((resolve, reject) => { server = app.listen(0, "127.0.0.1", (error) => (error ? reject(error) : resolve())); }); const addr = server.address(); if (!addr || typeof addr === "string") throw new Error("No port"); base = `http://127.0.0.1:${addr.port}`; });
 afterAll(async () => { await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve())); });
 beforeEach(() => {
   vi.resetAllMocks(); source.enabled = true; db.isConfigured.mockReturnValue(true); db.rpc.mockResolvedValue(undefined);

@@ -497,12 +497,13 @@ export function PostCard({
           <div className="flex-1 min-w-0 pb-1">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 min-w-0 truncate">
-                <span
-                  className="font-bold text-[15px] leading-5 text-foreground hover:underline cursor-pointer truncate tracking-tight"
+                <button
+                  type="button"
+                  className="font-bold text-[15px] leading-5 text-foreground hover:underline cursor-pointer truncate tracking-tight text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
                   onClick={navigateToProfile}
                 >
                   {authorName}
-                </span>
+                </button>
                 <span className="text-muted-foreground/60 text-[13px]">·</span>
                 <span className="text-muted-foreground text-[13px] sm:text-[14px] whitespace-nowrap hover:underline cursor-pointer">
                   {formatDistanceToNow(post.createdAt, { addSuffix: true })}
@@ -753,7 +754,10 @@ export function PostCard({
               {post.brainId && (
                 <div
                   className="mt-2.5 p-3.5 rounded-2xl border border-border/60 bg-muted/20 hover:bg-muted/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer transition-all duration-200"
-                  onClick={handleRunBrain}
+                  onClick={(e) => {
+                    if ((e.target as HTMLElement).closest("button")) return;
+                    void handleRunBrain(e);
+                  }}
                 >
                   <div className="flex items-center gap-3">
                     <div className="w-9 h-9 rounded-full bg-primary/15 flex items-center justify-center text-primary shrink-0">

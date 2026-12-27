@@ -1,7 +1,17 @@
 # Owner-controlled production acceptance runbook
 
-**Updated:** 22 December 2026  
+**Updated:** 26 December 2026  
 **Scope:** owner-only connected-project and GitHub settings. These steps are deliberately separate from repository changes. Do not paste secrets into chat or commit them.
+
+## Status update (26 December 2026)
+
+Completed on connected projects while keeping all `28` `server_feature_flags` strictly `false`:
+
+- **Primary (`reemwkxwtchqsjjmtjuh`, `2` users):** under explicit owner authorization (`upgrade_brain_drain_redit`), reconciled `D5`/`D6`/`D7`/`D10`/`D11` via `0035_primary_schema_reconciliation_d1_d11_v1` and applied all `35` missing canonical repository migrations + `central_content_authorization_v1` + `0032` + `0049` + `0050` + `0051_primary_post_reconciliation_fk_indexes_v1` (`78` total migrations in `docs/audit-artifacts/supabase-primary-migrations-2026-12-26.json`, `0` unresolved). Verified live: `84` public tables (`100%` RLS enabled, `0` browser table/column grants), `0` unindexed FKs, `0` functions missing pinned `search_path`, `0` mutable views (`security_invoker=true`), `28/28` `server_feature_flags` `enabled = false`, both database vote release interlocks `false`, `100%` legacy data preserved (`2` users, `16` posts, `1` comment, `6` reactions, `1` Circle, `1` conversation, `2` brains, `10` brain_nodes, `7,355` analytics_events), and rolled-back (`ROLLBACK`) PostgreSQL 17 functional/authorization/Mutual Match checks passing (`0` retained test rows).
+- **Staging (`gscuwaoyipuujkbvdefr`, `0` users):** upgraded across all `15` pending repository migrations + `0032` + `central_content_authorization_v1` + `0049` (closing all `12` remaining unindexed FKs -> `0` unindexed FKs) + `0050` (hardening `community_members` INSERT policy while preserving `0` browser grants), raising Staging to `102` migrations (`docs/audit-artifacts/supabase-staging-migrations-2026-12-25.json`, `0` unresolved / `0` missing active migrations). Verified live via rolled-back (`ROLLBACK`) two-account/governance/interlock SQL checks.
+- **Primary (`reemwkxwtchqsjjmtjuh`) & Staging Auth URLs:** set `site_url: "https://mindspool.app"`, `uri_allow_list: "https://mindspool.app/**"`, and `mailer_autoconfirm: false` on both projects (`password_hibp_enabled` and `smtp_host` remain owner-controlled).
+
+The remaining items below still require owner credentials, Dashboard permissions, or an explicit deployment window.
 
 ## 1. Staging-only two-account Auth/API smoke
 
@@ -28,7 +38,7 @@ $env:STAGING_API_BASE_URL = "https://<staging-api-origin>"
 npm run test:supabase:staging-auth-smoke
 ```
 
-The script is hard-bound to the staging project and refuses a primary URL. It creates two disposable users, signs both in with real Supabase-issued JWTs, checks profile ownership and cross-account override rejection, verifies direct PostgREST reads are denied for 28 sensitive public tables, verifies direct listing of the private Stories bucket is denied, revokes sessions, and deletes the two users/profiles. It fails if cleanup fails.
+The script is hard-bound to the staging project and refuses a primary URL. It creates two disposable users, signs both in with real Supabase-issued JWTs, checks profile ownership and cross-account override rejection, verifies direct PostgREST reads are denied for 38 sensitive public tables, verifies direct listing of the private Stories bucket is denied, revokes sessions, and deletes the two users/profiles. It fails if cleanup fails.
 
 Do not run it until the staging API origin is reachable and the environment values are confirmed to belong to staging.
 
@@ -45,16 +55,11 @@ Proposal: `supabase/proposals/0033_supabase_admin_default_acl_hardening.sql`.
 
 The connected integration role does not have owner-level authority to perform this change. Do not weaken the proposal to make it pass under a less-privileged role.
 
-## 3. Primary follow-graph reconciliation
+## 3. Primary follow-graph reconciliation (Completed 26 December 2026 via `0035`)
 
-Proposal: `supabase/proposals/0034_uuid_native_follow_graph_primary_reconciliation.sql`.
-
-- Primary currently has an empty text-key `public.user_follows`; staging already has the UUID-native contract.
-- The proposal preserves the empty legacy table in `private`, creates the UUID-native table and service-role RPC, and keeps the follow feature flag disabled.
-- It aborts if legacy rows or dependent objects are present.
-- PGlite tests cover the empty primary schema, a non-empty table that must remain untouched, and the already-UUID staging schema.
-
-This proposal is not an active migration. Do not apply it until the migration ledger is reconciled, the primary-derived restore passes, and the owner approves the operation.
+- **Completed:** standalone proposal `supabase/proposals/0034_uuid_native_follow_graph_primary_reconciliation.sql` was superseded by `supabase/proposals/0035_primary_schema_reconciliation_d1_d11_v1.sql` (`D6`), which ran under owner authorization on Primary (`reemwkxwtchqsjjmtjuh`) alongside `20261217090000_user_follows_count_sync_v1.sql`.
+- Primary now carries the UUID-native `public.user_follows` contract (`follower_id` / `following_id`, `0` rows, `0` browser grants, RLS enabled), matching Staging.
+- Keep `0034` as historical audit reference only; **do not re-apply** `0034` against the already-reconciled Primary database.
 
 ## 4. Migration provenance & Primary D1..D11 reconciliation
 
@@ -64,21 +69,20 @@ Run:
 npm run audit:migration-provenance
 ```
 
-The command compares the dated primary/staging ledger snapshots (`37`/`83`) with active migrations (`98`, including the 4 dark-gated Mutual Match migrations `20261218120000`..`20261218150000`) and `supabase/primary-history/` (`12`), resolving all `37/37` Primary and `83/83` Staging records (`0` unresolved) while flagging pending files per environment (`74` missing on Primary, `15` missing on Staging). See `docs/MIGRATION_PROVENANCE_AND_RECONCILIATION_2026-12-22.md` for the full Primary/Staging upgrade order and `supabase/proposals/0035_primary_schema_reconciliation_d1_d11_v1.sql` for the PGlite-rehearsed D1..D11 pre-upgrade reconciliation proposal (replacing standalone `0034` when upgrading Primary cleanly across `D5`, `D6`, `D7`, `D10`, and `D11`). The snapshots are dated 22 December 2026; refresh them before any migration operation. Also apply `MUTUAL_MATCH_ENABLEMENT_RUNBOOK_2026-12-18.md` verification SQL after upgrading `20261218120000`..`20261218150000`, keeping `mutual_match_v1` `enabled = false`.
+`npm run audit:migration-provenance` now compares the post-upgrade Primary (`docs/audit-artifacts/supabase-primary-migrations-2026-12-26.json`, `78` ledger records) and Staging (`docs/audit-artifacts/supabase-staging-migrations-2026-12-25.json`, `102` ledger records) snapshots against active migrations (`98`, including the 4 dark-gated Mutual Match migrations `20261218120000`..`20261218150000`), `supabase/primary-history/` (`12`), and mapped `supabase/proposals/` (`0032`, `0035`, `central_content_authorization_v1`, `0049`, `0050`, `0051`). Both environments resolve with `0` unresolved records (`78/78` Primary with only `39` squashed/superseded `0001`–`0038`+`0044`/`0045` baseline files unrecorded individually; `102/102` Staging with `0` missing active migrations). The historical pre-upgrade `2026-12-22` snapshots (`37`/`83`) remain pinned in `scripts/migration-provenance-audit.test.ts` for regression coverage. Live Primary checks confirm `MUTUAL_MATCH_ENABLEMENT_RUNBOOK_2026-12-18.md` verification SQL passes with `mutual_match_v1` `enabled = false` (`28/28` flags `false`).
 
-Do not run `supabase db push`, mark migrations applied, or replay staging history into primary based on this report alone. Resolve the name/version drift and verify actual schema effects on an isolated restore first.
+Do not run `supabase db push` or mark migrations applied blindly; continue verifying any future schema changes via reviewed forward migrations and isolated restores first.
 
 ## 5. Auth hardening
 
-In the Supabase Dashboard for the primary project:
+Already completed via connected Supabase Auth API on both Primary and Staging: `site_url = "https://mindspool.app"`, `uri_allow_list = "https://mindspool.app/**"`, and `mailer_autoconfirm = false`.
 
-1. Open Authentication settings.
-2. Locate leaked/breached-password protection under password security.
-3. Enable it and save.
-4. Verify the setting is enabled after reloading.
-5. Review redirect URLs, email confirmation, session policy and rate limits.
+Remaining owner-controlled Dashboard actions for both Primary and Staging:
 
-Repeat the review for staging. The current primary setting is disabled.
+1. Open Authentication settings in the Supabase Dashboard.
+2. Locate leaked/breached-password protection (`password_hibp_enabled`, currently `false`) under password security, enable it (upgrade plan if required), and save.
+3. Configure custom SMTP (`smtp_host`, currently `null`) so Auth delivery does not rely on default rate-limited project email.
+4. Reload and confirm `password_hibp_enabled`, custom SMTP, session policy, and Auth rate limits remain applied on both Primary and Staging.
 
 ## 6. Backup and restore
 
@@ -115,7 +119,7 @@ In repository Settings, create a ruleset for `main`:
 - block force pushes and branch deletion;
 - require review for database/security-sensitive changes where available.
 
-Do not merge the Arena branch until the final exact commit has all required checks green and the connected-project gates above have evidence.
+Do not merge PR `#159` (`arena/6d15e837-brain-drain-redit`) into `main` until the final exact commit has all required checks green and the remaining connected-project owner gates above have evidence.
 
 ## 9. Deployment remains deferred
 

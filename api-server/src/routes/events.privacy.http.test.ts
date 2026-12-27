@@ -6,7 +6,7 @@ vi.mock("../lib/analytics-store", () => ({storeAnalyticsEvents:mock.store}));
 vi.mock("../lib/logger", () => ({logger:{info:mock.info,error:mock.error}}));
 import router from "./events";
 let server: Server, base: string;
-beforeAll(async () => { const app=express(); app.use(express.json()); app.use("/api",router); await new Promise<void>(resolve=>{server=app.listen(0,"127.0.0.1",resolve);}); const address=server.address(); if (!address || typeof address==="string") throw new Error("No port"); base=`http://127.0.0.1:${address.port}`; });
+beforeAll(async () => { const app=express(); app.use(express.json()); app.use("/api",router); await new Promise<void>((resolve, reject) => {server=app.listen(0, "127.0.0.1", (error) => (error ? reject(error) : resolve()));}); const address=server.address(); if (!address || typeof address==="string") throw new Error("No port"); base=`http://127.0.0.1:${address.port}`; });
 afterAll(async () => { await new Promise<void>((resolve,reject)=>server.close(err=>err?reject(err):resolve())); });
 beforeEach(() => { vi.resetAllMocks(); });
 async function send(body: unknown) { return fetch(`${base}/api/events`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)}); }

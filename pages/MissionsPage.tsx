@@ -540,8 +540,17 @@ export function MissionsPage() {
                       style={{ contentVisibility: 'auto', containIntrinsicSize: '120px' }}
                     >
                       <Card 
-                        className={`p-4 cursor-pointer transition-all border ${isSelected ? 'border-primary ring-1 ring-primary/20 bg-primary/5' : 'hover:border-primary/50 hover:bg-accent/5'}`}
+                        role="button"
+                        tabIndex={0}
+                        aria-pressed={isSelected}
+                        className={`p-4 cursor-pointer transition-all border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${isSelected ? 'border-primary ring-1 ring-primary/20 bg-primary/5' : 'hover:border-primary/50 hover:bg-accent/5'}`}
                         onClick={() => setSelectedMissionId(mission.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setSelectedMissionId(mission.id);
+                          }
+                        }}
                       >
                         <div className="flex justify-between items-start mb-2">
                           <Badge variant="outline" className={`${colorClass} uppercase text-[10px] font-bold tracking-wider`}>
@@ -695,19 +704,21 @@ export function MissionsPage() {
                                 }} 
                                 className="mt-1 w-5 h-5"
                               />
-                              <div 
-                                className="flex-1 cursor-pointer"
+                              <button
+                                type="button"
+                                aria-expanded={expandedMilestoneId === ms.id}
+                                className="flex-1 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
                                 onClick={() => setExpandedMilestoneId(expandedMilestoneId === ms.id ? null : ms.id)}
                               >
-                                <label 
-                                  className={`text-base font-medium cursor-pointer transition-colors ${ms.completed ? 'text-muted-foreground line-through' : 'text-foreground'}`}
+                                <span
+                                  className={`block text-base font-medium transition-colors ${ms.completed ? 'text-muted-foreground line-through' : 'text-foreground'}`}
                                 >
                                   {ms.title}
-                                </label>
+                                </span>
                                 {ms.completed && ms.completedAt && (
                                   <p className="text-xs text-primary/70 mt-1">Completed {format(ms.completedAt, "MMM d")}</p>
                                 )}
-                              </div>
+                              </button>
                             </div>
                             
                             {expandedMilestoneId === ms.id && (

@@ -5,16 +5,16 @@
 set -u
 cd "$(dirname "$0")/.."
 
-# Load env (SUPABASE_URL, SUPABASE_ANON_KEY) without printing them.
+# Load env (SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY / SUPABASE_ANON_KEY) without printing them.
 set -a
 . ./.env 2>/dev/null
 set +a
 
-URL="${SUPABASE_URL}/rest/v1"
-KEY="${SUPABASE_ANON_KEY}"
+URL="${SUPABASE_URL:-}/rest/v1"
+KEY="${SUPABASE_PUBLISHABLE_KEY:-${SUPABASE_ANON_KEY:-}}"
 
-if [ -z "${URL:-}" ] || [ -z "${KEY:-}" ]; then
-  echo "✗ SUPABASE_URL or SUPABASE_ANON_KEY missing from .env"
+if [ -z "${SUPABASE_URL:-}" ] || [ -z "${KEY:-}" ]; then
+  echo "✗ SUPABASE_URL or SUPABASE_PUBLISHABLE_KEY / SUPABASE_ANON_KEY missing from .env"
   exit 1
 fi
 

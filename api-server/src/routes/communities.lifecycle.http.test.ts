@@ -20,8 +20,9 @@ vi.mock("../lib/config", () => ({
 }));
 vi.mock("../lib/supabase", () => ({
   SupabaseError: class SupabaseError extends Error {
-    status = 500;
-    body = "";
+    constructor(message: string, public status = 500, public body = "") {
+      super(message);
+    }
   },
   supabase: { isConfigured: () => true, rpc: state.rpc, get: state.get, getOne: state.getOne },
 }));
@@ -61,7 +62,7 @@ beforeAll(async () => {
   const app = express();
   app.use(express.json());
   app.use("/api", router);
-  await new Promise<void>(resolve => { server = app.listen(0, "127.0.0.1", resolve); });
+  await new Promise<void>((resolve, reject) => { server = app.listen(0, "127.0.0.1", (error) => (error ? reject(error) : resolve())); });
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("No test server port");
   baseUrl = `http://127.0.0.1:${address.port}`;
@@ -128,8 +129,7 @@ describe("Circle member lifecycle API", () => {
   });
 
   it("maps missing moderation capability to forbidden instead of an outage", async () => {
-    const denied = new SupabaseError("denied");
-    denied.body = JSON.stringify({ code: "42501" });
+    const denied = new SupabaseError("denied", 403, JSON.stringify({ code: "42501" }));
     state.rpc.mockRejectedValueOnce(denied);
     const response = await fetch(`${baseUrl}/api/communities/circle-1/bans`, {
       headers: { authorization: "Bearer test-token" },

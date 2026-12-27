@@ -533,7 +533,7 @@ export function SignupWizard({ signingIn, onCancel, onSignUp, onResendConfirmati
                     className="font-medium text-primary underline-offset-4 hover:underline"
                     href="/terms-of-service.html"
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                   >
                     Terms of Service
                   </a>{" "}
@@ -542,7 +542,7 @@ export function SignupWizard({ signingIn, onCancel, onSignUp, onResendConfirmati
                     className="font-medium text-primary underline-offset-4 hover:underline"
                     href="/privacy-policy.html"
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                   >
                     Privacy Policy
                   </a>

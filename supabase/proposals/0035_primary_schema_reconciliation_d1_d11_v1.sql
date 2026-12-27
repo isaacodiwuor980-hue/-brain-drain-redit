@@ -3,7 +3,7 @@
 -- Reconciles the observed live Primary Supabase schema (`reemwkxwtchqsjjmtjuh`,
 -- 2026-12-22) across structural/security divergences D5, D6, D7, D10, and D11 so
 -- the canonical pending repository migrations (0041..0066, 20261213133000..
--- 20261222190000, central_content_authorization_v1, 0032) apply cleanly without
+-- 20261222190000, central_content_authorization_v1, 0032, 0049, 0050) apply cleanly without
 -- trigger/constraint crashes or data loss.
 --
 -- Invariants enforced:
@@ -134,7 +134,23 @@ BEGIN
     INTO v_remaining
     FROM pg_policies
    WHERE schemaname IN ('public', 'storage')
-     AND (coalesce(qual, '') ILIKE '%private.%' OR coalesce(with_check, '') ILIKE '%private.%');
+     AND (coalesce(qual, '') ILIKE '%private.%' OR coalesce(with_check, '') ILIKE '%private.%')
+     AND NOT (
+       (
+         schemaname = 'public'
+         AND tablename = 'community_members'
+         AND policyname = 'users can join communities'
+         AND coalesce(with_check, '') LIKE '%private.can_self_join_public_community_v1%'
+       )
+       OR (
+         schemaname = 'public'
+         AND tablename IN ('conversation_participants', 'messages')
+         AND (
+           coalesce(qual, '') LIKE '%private.is_current_user_conversation_participant%'
+           OR coalesce(with_check, '') LIKE '%private.is_current_user_conversation_participant%'
+         )
+       )
+     );
 
   IF v_remaining IS NOT NULL THEN
     RAISE EXCEPTION 'Cannot revoke schema private: remaining policies still reference private.* (%)',
@@ -152,6 +168,14 @@ BEGIN
   END IF;
   IF to_regprocedure('private.is_moderator()') IS NOT NULL THEN
     EXECUTE 'REVOKE ALL ON FUNCTION private.is_moderator() FROM PUBLIC, anon, authenticated';
+  END IF;
+  -- Preserve authenticated EXECUTE on the two reviewed RLS policy helper predicates
+  -- while keeping schema private USAGE and PUBLIC/anon EXECUTE revoked.
+  IF to_regprocedure('private.can_self_join_public_community_v1(text,uuid)') IS NOT NULL THEN
+    EXECUTE 'GRANT EXECUTE ON FUNCTION private.can_self_join_public_community_v1(text, uuid) TO authenticated, service_role';
+  END IF;
+  IF to_regprocedure('private.is_current_user_conversation_participant(text)') IS NOT NULL THEN
+    EXECUTE 'GRANT EXECUTE ON FUNCTION private.is_current_user_conversation_participant(text) TO authenticated, service_role';
   END IF;
 END
 $revoke_private_helpers$;

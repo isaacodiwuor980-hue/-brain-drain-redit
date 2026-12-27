@@ -206,7 +206,10 @@ function createClient(): ApiClient {
           });
 
           if (response.ok) {
-            if (response.status === 204) return undefined as T;
+            if (response.status === 204) {
+              await response.body?.cancel?.().catch(() => undefined);
+              return undefined as T;
+            }
             return (await parseResponseBody(response)) as T;
           }
 
@@ -223,6 +226,7 @@ function createClient(): ApiClient {
             response.headers.get("retry-after"),
             Math.min(MAX_RETRY_AFTER_MS, timeoutMs),
           );
+          await response.body?.cancel?.().catch(() => undefined);
           const backoff = retryAfterMs !== null ? retryAfterMs : computeBackoffMs(attempt);
           await delay(backoff, controller.signal);
           if (controller.signal.aborted) {

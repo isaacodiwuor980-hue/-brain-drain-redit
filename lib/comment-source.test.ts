@@ -4,8 +4,6 @@ import type { Comment } from "./types";
 
 function comment(overrides: Partial<Comment> & Pick<Comment, "id" | "postId">): Comment {
   return {
-    id: overrides.id,
-    postId: overrides.postId,
     parentId: null,
     authorName: "Member",
     authorId: "author",

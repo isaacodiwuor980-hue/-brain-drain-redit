@@ -303,12 +303,12 @@ function LibraryContent({
                   Topic-based discovery has moved into Circles, where focused spaces bring people together around shared interests and work.
                 </p>
               </div>
-              <Link href="/community">
-                <Button className="gap-2">
+              <Button asChild className="gap-2">
+                <Link href="/community">
                   <Users className="h-4 w-4" />
                   Browse Circles
-                </Button>
-              </Link>
+                </Link>
+              </Button>
             </div>
           </TabsContent>
 

@@ -151,8 +151,8 @@ async function benchmarkExpressCpu() {
 
   const { default: app } = await import("../api-server/src/app");
   let server: Server;
-  await new Promise<void>((resolve) => {
-    server = app.listen(0, "127.0.0.1", resolve);
+  await new Promise<void>((resolve, reject) => {
+    server = app.listen(0, "127.0.0.1", (error) => (error ? reject(error) : resolve()));
   });
 
   const addr = server!.address();
@@ -402,6 +402,7 @@ async function benchmarkWranglerWorker() {
   } catch (error) {
     throw new Error(
       `${error instanceof Error ? error.message : String(error)}\n--- Wrangler output ---\n${wranglerLogs.slice(-2000)}`,
+      { cause: error },
     );
   } finally {
     if (child.pid) {

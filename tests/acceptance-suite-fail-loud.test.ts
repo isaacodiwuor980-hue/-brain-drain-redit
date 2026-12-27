@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 describe("two-account acceptance suite fail-loud contract (P3)", () => {
   it("refuses to run without real connected credentials — exit 2, never green", () => {
     let stdout: string;
-    let stderr: string;
+    let stderr = "";
     let status = 0;
     try {
       stdout = execFileSync("npx", ["tsx", "scripts/acceptance-two-account.ts"], {
@@ -41,11 +41,16 @@ describe("two-account acceptance suite fail-loud contract (P3)", () => {
     expect(script).toContain("/api/communities/non-member-circle/settings");
     expect(script).toContain("/api/communities/non-member-circle/moderation-queue");
     expect(script).toContain("/api/brains/shared");
+    expect(script).toContain("/api/stories");
     expect(script).toContain("/api/saved-posts");
+    expect(script).toContain("/api/me/export");
+    expect(script).toContain("/api/matches/daily");
+    expect(script).toContain("/api/matches/handshake");
     expect(script).toContain("topicId");
     expect(script).toContain("circleId");
     expect(script).toContain("parentId: null");
     expect(script).not.toContain("/approve");
+    expect(script).not.toContain("/api/stories/users/");
     expect(script).not.toContain("communityId");
     expect(script).not.toMatch(/isFeatureDisabled\([^,]+,\s*""\)/);
   });

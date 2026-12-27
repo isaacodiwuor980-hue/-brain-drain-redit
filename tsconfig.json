@@ -9,10 +9,12 @@
     "node_modules",
     "build",
     "dist",
-    "**/*.test.ts",
-    "**/*.test.tsx",
-    "tests/e2e",
-    "scripts/**"
+    "dist-netlify",
+    ".netlify",
+    ".wrangler",
+    "coverage",
+    ".agents",
+    ".claude"
   ],
   "compilerOptions": {
     "incremental": true,

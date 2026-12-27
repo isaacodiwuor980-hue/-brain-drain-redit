@@ -66,8 +66,9 @@ router.post(
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 12_000);
 
+    let upstream: globalThis.Response | null = null;
     try {
-      const upstream = await fetch(uploadUrl, {
+      upstream = await fetch(uploadUrl, {
         method: "POST",
         headers: {
           apikey: config.supabase.serviceRoleKey,
@@ -92,6 +93,7 @@ router.post(
       res.status(502).json({ error: "Profile image upload could not be confirmed" });
     } finally {
       clearTimeout(timeout);
+      await upstream?.body?.cancel?.().catch(() => undefined);
     }
   },
 );

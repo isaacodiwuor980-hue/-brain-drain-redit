@@ -5,7 +5,7 @@ const log=vi.hoisted(()=>({error:vi.fn()}));
 vi.mock("../lib/logger",()=>({logger:log}));
 import router from "./client-errors";
 let server:Server, base:string;
-beforeAll(async()=>{const app=express();app.use(express.json());app.use("/api",router);await new Promise<void>(resolve=>{server=app.listen(0,"127.0.0.1",resolve);});const addr=server.address();if(!addr||typeof addr==="string") throw new Error("no port");base=`http://127.0.0.1:${addr.port}`;});
+beforeAll(async()=>{const app=express();app.use(express.json());app.use("/api",router);await new Promise<void>((resolve, reject) => {server=app.listen(0, "127.0.0.1", (error) => (error ? reject(error) : resolve()));});const addr=server.address();if(!addr||typeof addr==="string") throw new Error("no port");base=`http://127.0.0.1:${addr.port}`;});
 afterAll(async()=>{await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));});
 beforeEach(()=>vi.clearAllMocks());
 describe("unreviewed client error ingestion",()=>{

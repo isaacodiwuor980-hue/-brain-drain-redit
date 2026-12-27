@@ -136,8 +136,8 @@ beforeAll(async () => {
   app.use(express.json());
   app.use("/api", apiRouter);
 
-  await new Promise<void>((resolve) => {
-    server = app.listen(0, "127.0.0.1", resolve);
+  await new Promise<void>((resolve, reject) => {
+    server = app.listen(0, "127.0.0.1", (error) => (error ? reject(error) : resolve()));
   });
 
   const address = server.address();

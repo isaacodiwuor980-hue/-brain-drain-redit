@@ -5,7 +5,7 @@ const mock=vi.hoisted(()=>({store:vi.fn()}));
 vi.mock("../lib/analytics-store",()=>({storeAnalyticsEvents:mock.store}));
 import router from "./events";
 let server:Server, base:string;
-beforeAll(async()=>{const app=express();app.use(express.json());app.use("/api",router);await new Promise<void>(resolve=>{server=app.listen(0,"127.0.0.1",resolve);});const address=server.address();if(!address||typeof address==="string") throw new Error("No port");base=`http://127.0.0.1:${address.port}`;});
+beforeAll(async()=>{const app=express();app.use(express.json());app.use("/api",router);await new Promise<void>((resolve, reject) => {server=app.listen(0, "127.0.0.1", (error) => (error ? reject(error) : resolve()));});const address=server.address();if(!address||typeof address==="string") throw new Error("No port");base=`http://127.0.0.1:${address.port}`;});
 afterAll(async()=>{await new Promise<void>((resolve,reject)=>server.close(err=>err?reject(err):resolve()));});
 describe("nested telemetry payload safety",()=>{
   it("rejects nested sensitive values before any storage",async()=>{

@@ -12,7 +12,7 @@ beforeAll(async () => {
     next();
   });
   app.post("/sensitive", requireRecentAuthentication, (_req, res) => res.status(204).end());
-  await new Promise<void>(resolve => { server = app.listen(0, "127.0.0.1", resolve); });
+  await new Promise<void>((resolve, reject) => { server = app.listen(0, "127.0.0.1", (error) => (error ? reject(error) : resolve())); });
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("No port");
   base = `http://127.0.0.1:${address.port}`;

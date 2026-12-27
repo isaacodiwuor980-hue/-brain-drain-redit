@@ -26,7 +26,7 @@ let base = "";
 beforeAll(async () => {
   const app = express();
   app.use("/api", router);
-  await new Promise<void>((resolve) => { server = app.listen(0, "127.0.0.1", resolve); });
+  await new Promise<void>((resolve) => { server = app.listen(0, "127.0.0.1", () => resolve()); });
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
 });
 afterAll(() => { server.close(); });

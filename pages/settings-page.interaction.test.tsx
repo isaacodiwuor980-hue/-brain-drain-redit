@@ -84,7 +84,11 @@ describe("SettingsPage navigation", () => {
     act(() => privacyNavBtn.click());
     expect(container.textContent).toContain("Push Notifications");
 
-    act(() => advancedNavBtn.click());
+    await act(async () => {
+      advancedNavBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
     expect(container.textContent).toContain("Export selected local data");
   });
 });

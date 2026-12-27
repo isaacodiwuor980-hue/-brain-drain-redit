@@ -5,7 +5,7 @@ const signals = { consensus: 1, confidence: 1, topicEngagement: 1, viewThroughRa
 
 describe("offline ranking configuration safety", () => {
   it("rejects a missing required weight rather than returning NaN", () => {
-    const weights: Partial<FeedRankingWeights> = { ...DEFAULT_FEED_RANKING_WEIGHTS };
+    const weights: Partial<Record<keyof FeedRankingWeights, number>> = { ...DEFAULT_FEED_RANKING_WEIGHTS };
     delete weights.recency;
     expect(() => scoreFeedCandidate(signals, weights as FeedRankingWeights)).toThrow(RangeError);
   });

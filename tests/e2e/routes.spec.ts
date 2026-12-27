@@ -53,11 +53,19 @@ test.describe("Production security headers", () => {
   });
 
   test("serves CSP-safe standalone legal documents and external stylesheet", async ({ request }) => {
-    for (const path of ["/privacy-policy.html", "/terms-of-service.html", "/legal.css"]) {
+    const expectedTitles: Record<string, string> = {
+      "/privacy-policy": "<title>Privacy Policy — MindSpool</title>",
+      "/privacy-policy.html": "<title>Privacy Policy — MindSpool</title>",
+      "/terms-of-service": "<title>Terms of Service — MindSpool</title>",
+      "/terms-of-service.html": "<title>Terms of Service — MindSpool</title>",
+    };
+    for (const path of ["/privacy-policy", "/terms-of-service", "/privacy-policy.html", "/terms-of-service.html", "/legal.css"]) {
       const res = await request.get(`${BASE}${path}`);
       expect(res.ok(), `${path} should return HTTP 200`).toBeTruthy();
       const body = await res.text();
-      if (path.endsWith(".html")) {
+      if (path !== "/legal.css") {
+        expect(body).toContain(expectedTitles[path]);
+        expect(body).not.toContain('<div id="root"></div>');
         expect(body).toContain('href="/legal.css"');
         expect(body).not.toContain("<style>");
       }

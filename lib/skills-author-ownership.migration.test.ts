@@ -24,7 +24,7 @@ describe("skills author ownership migration", () => {
       `);
       await db.exec(migration);
 
-      const legacy = await db.query(`
+      const legacy = await db.query<{ id: string; author_id: string | null; updated_at: unknown }>(`
         SELECT id, author_id, updated_at
         FROM public.skills WHERE id = 'legacy-skill'
       `);

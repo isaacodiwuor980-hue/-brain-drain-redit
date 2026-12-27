@@ -18,18 +18,18 @@ export default function NotFound() {
           </p>
 
           <div className="flex flex-wrap gap-2 pt-2">
-            <Link href="/">
-              <Button className="gap-2">
+            <Button asChild className="gap-2">
+              <Link href="/">
                 <Home className="w-4 h-4" aria-hidden />
                 Return to Home
-              </Button>
-            </Link>
-            <Link href="/library">
-              <Button variant="outline" className="gap-2">
+              </Link>
+            </Button>
+            <Button asChild variant="outline" className="gap-2">
+              <Link href="/library">
                 <Library className="w-4 h-4" aria-hidden />
                 Browse Brains
-              </Button>
-            </Link>
+              </Link>
+            </Button>
           </div>
         </CardContent>
       </Card>

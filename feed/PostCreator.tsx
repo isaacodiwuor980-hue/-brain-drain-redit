@@ -1266,7 +1266,8 @@ export function PostCreator({
                           <div
                             key={q.id}
                             id={`question-card-${q.id}`}
-                            onClick={() => {
+                            onClick={(e) => {
+                              if ((e.target as HTMLElement).closest("button")) return;
                               triggerHaptic("light");
                               setSelectedQuestion(q);
                             }}
@@ -1310,6 +1311,11 @@ export function PostCreator({
                                 type="button"
                                 size="sm"
                                 variant="ghost"
+                                aria-label={`Answer ${q.title}`}
+                                onClick={() => {
+                                  triggerHaptic("light");
+                                  setSelectedQuestion(q);
+                                }}
                                 className="h-6 px-2.5 rounded-full text-xs font-semibold text-sky-600 bg-sky-500/10 group-hover:bg-sky-500 group-hover:text-white transition-all"
                               >
                                 Answer

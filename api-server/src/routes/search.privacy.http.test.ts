@@ -6,7 +6,7 @@ vi.mock("../lib/supabase", () => ({ supabase: db }));
 vi.mock("../lib/logger", () => ({ logger: { warn: vi.fn(), error: vi.fn() } }));
 import router from "./search";
 let server: Server, base: string;
-beforeAll(async () => { const app = express(); app.use("/api", router); await new Promise<void>(resolve => { server = app.listen(0, "127.0.0.1", resolve); }); const addr = server.address(); if (!addr || typeof addr === "string") throw new Error("No port"); base = `http://127.0.0.1:${addr.port}`; });
+beforeAll(async () => { const app = express(); app.use("/api", router); await new Promise<void>((resolve, reject) => { server = app.listen(0, "127.0.0.1", (error) => (error ? reject(error) : resolve())); }); const addr = server.address(); if (!addr || typeof addr === "string") throw new Error("No port"); base = `http://127.0.0.1:${addr.port}`; });
 afterAll(async () => { await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve())); });
 beforeEach(() => { vi.clearAllMocks(); db.isConfigured.mockReturnValue(true); });
 const row = (id: string, status: string) => ({ id, status, title: id, domain: "EXAMPLE", make: null, model: null, year: null, part: null, version: "1", author_name: "Example", author_years_experience: null, source_brain_id: null });

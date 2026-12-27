@@ -17,6 +17,8 @@ import { buildProfilePatch } from "../lib/profile-patch";
 import { ImportModal } from "../ImportModal";
 import { ShareModal } from "../library/ShareModal";
 import PersonalityTestPage from "../pages/PersonalityTestPage";
+import { useShortcuts } from "../hooks/use-shortcuts";
+import { ThemeProvider } from "../lib/theme";
 import { personalityApi } from "../lib/api/community";
 import { renderDataQualityPage } from "../lib/data-quality-page";
 import { idb } from "../lib/db";
@@ -422,7 +424,7 @@ describe("regression fixes", () => {
     const output = (viteConfig.build as { rolldownOptions?: { output?: unknown } } | undefined)
       ?.rolldownOptions?.output;
     expect(output && !Array.isArray(output)).toBe(true);
-    if (output && !Array.isArray(output)) {
+    if (output && typeof output === "object" && !Array.isArray(output)) {
       expect("advancedChunks" in output).toBe(false);
       expect("manualChunks" in output).toBe(false);
       const codeSplitting = (output as { codeSplitting?: { groups?: Array<{ name: string }> } }).codeSplitting;
@@ -514,5 +516,126 @@ describe("regression fixes", () => {
     ) as HTMLInputElement | undefined;
     expect(reopenedSummary?.value).toBe("");
     expect(window.__isAppDirty).toBe(false);
+  });
+
+  it("ProfilePage back button provides an explicit type and accessible label", async () => {
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={client}>
+          <ProfilePage />
+        </QueryClientProvider>,
+      );
+    });
+    const backButton = container.querySelector('button[aria-label="Go back"]') as HTMLButtonElement | null;
+    expect(backButton).not.toBeNull();
+    expect(backButton?.type).toBe("button");
+  });
+
+  it("useShortcuts safely ignores synthetic keydowns without key and keydowns inside select elements", async () => {
+    function ShortcutHost() {
+      useShortcuts();
+      return <select aria-label="Filter"><option value="a">A</option></select>;
+    }
+    await act(async () => {
+      root.render(
+        <ThemeProvider>
+          <ShortcutHost />
+        </ThemeProvider>,
+      );
+    });
+    const select = container.querySelector("select")!;
+    expect(() => {
+      window.dispatchEvent(new Event("keydown"));
+      select.dispatchEvent(new KeyboardEvent("keydown", { key: "t", bubbles: true }));
+    }).not.toThrow();
+    expect(mocks.setLocation).not.toHaveBeenCalled();
+  });
+
+  it("PersonalityTestPage prevents duplicate final submissions and clears responses on retake", async () => {
+    vi.spyOn(personalityApi, "get").mockResolvedValue(null);
+    let resolveSubmit: ((value: {
+      ok: true;
+      testVersion: string;
+      scores: {
+        extraversion: string;
+        agreeableness: string;
+        conscientiousness: string;
+        neuroticism: string;
+        openness: string;
+      };
+    }) => void) | null = null;
+    const submitSpy = vi.spyOn(personalityApi, "submit").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveSubmit = resolve;
+        }),
+    );
+
+    await act(async () => {
+      root.render(<PersonalityTestPage />);
+    });
+    const startBtn = [...container.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Start test"),
+    );
+    await act(async () => startBtn?.click());
+
+    for (let i = 0; i < 9; i++) {
+      const agreeBtn = [...container.querySelectorAll("button")].find(
+        (b) => b.textContent?.includes("Agree") && !b.textContent?.includes("Strongly"),
+      );
+      await act(async () => {
+        agreeBtn?.click();
+        await new Promise((r) => setTimeout(r, 270));
+      });
+    }
+
+    // Question 10: double-click before auto-advance fires, then click while submitting.
+    const q10AgreeBtn = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent?.includes("Agree") && !b.textContent?.includes("Strongly"),
+    );
+    const q10NeutralBtn = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent?.includes("Neutral"),
+    );
+    await act(async () => {
+      q10AgreeBtn?.click();
+      q10NeutralBtn?.click();
+      await new Promise((r) => setTimeout(r, 270));
+    });
+    expect(submitSpy).toHaveBeenCalledTimes(1);
+    expect(submitSpy.mock.calls[0]?.[0]?.o2r).toBe(3);
+
+    // Clicking again while submitting is ignored.
+    await act(async () => {
+      q10AgreeBtn?.click();
+    });
+    expect(submitSpy).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveSubmit?.({
+        ok: true,
+        testVersion: "bfi10-v1",
+        scores: {
+          extraversion: "4.00",
+          agreeableness: "3.50",
+          conscientiousness: "4.50",
+          neuroticism: "2.00",
+          openness: "4.00",
+        },
+      });
+    });
+    await vi.waitFor(() => expect(container.textContent).toContain("Your Big Five Profile"));
+
+    const retakeBtn = [...container.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Retake"),
+    );
+    await act(async () => retakeBtn?.click());
+
+    const startAgainBtn = [...container.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Retake test") || b.textContent?.includes("Start test"),
+    );
+    await act(async () => startAgainBtn?.click());
+
+    expect(container.textContent).toContain("Question 1 of 10");
+    expect(container.querySelectorAll("button.border-violet-500")).toHaveLength(0);
   });
 });

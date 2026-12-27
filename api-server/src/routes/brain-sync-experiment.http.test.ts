@@ -9,7 +9,7 @@ import {SupabaseError} from '../lib/supabase';
 const bob='00000000-0000-4000-8000-000000000002';
 const input={brainId:'brain',operationId:'10000000-0000-4000-8000-000000000001',expectedRevision:0,snapshot:{id:'brain',title:'local'}};
 let server:Server,base:string;
-beforeAll(async()=>{const app=express();app.use(express.json({limit:'2mb'}));app.use('/api',router);await new Promise<void>(r=>{server=app.listen(0,'127.0.0.1',r);});const addr=server.address();if(!addr||typeof addr==='string')throw new Error('no port');base=`http://127.0.0.1:${addr.port}`;});
+beforeAll(async()=>{const app=express();app.use(express.json({limit:'2mb'}));app.use('/api',router);await new Promise<void>((r,reject)=>{server=app.listen(0,'127.0.0.1',(e)=>e?reject(e):r());});const addr=server.address();if(!addr||typeof addr==='string')throw new Error('no port');base=`http://127.0.0.1:${addr.port}`;});
 afterAll(async()=>{await new Promise<void>((r,reject)=>server.close(e=>e?reject(e):r()));});
 beforeEach(()=>{vi.resetAllMocks();db.isConfigured.mockReturnValue(true);db.rpc.mockResolvedValue({revision:1,replayed:false});db.getOne.mockImplementation(async(table:string)=>table==='server_feature_flags'?{enabled:true}:null);});
 async function save(user?:string,body:unknown=input){return fetch(`${base}/api/experimental/brain-sync`,{method:'POST',headers:{'content-type':'application/json',...(user?{authorization:`Bearer ${user}`}:{})},body:JSON.stringify(body)});}

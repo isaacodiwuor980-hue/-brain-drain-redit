@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Cloudflare asset caching & private-artifact 404 parity, UI keyboard accessibility, and doc alignment — 2026-12-27
+
+- **Cloudflare Workers `_headers` & private build artifact parity (`scripts/prepare-cloudflare-assets.mjs`, `worker/index.ts`, `wrangler.jsonc`):** Added `! Cache-Control` before `Cache-Control: public, max-age=31536000, immutable` in generated Cloudflare `_headers` so `/assets/*` hashed bundles no longer inherit `no-cache, no-store, must-revalidate` from `/*`, and routed `/server.cjs`, `/server.cjs.map`, `/*.map`, and `/assets/*.map` through `worker/index.ts` (`isPrivateBuildArtifact`) to return `404` `no-store` without putting real assets in `run_worker_first` (`tests/cloudflare-assets.test.ts`, `worker/index.test.ts`).
+- **UI keyboard & semantic control accessibility (`P1-12`):** Replaced non-keyboard clickable `<div>`/`<span>` rows and removed invalid `<Link><Button>` nested interactive controls across `pages/{NotificationsPage,SearchPage,CommunityPage,MissionsPage,LibraryPage,not-found,ProfilePage}.tsx`, `layout/AppShell.tsx`, `BrainDrawer.tsx`, `profile/ProfileNote.tsx`, and `feed/{StoriesBar,PostCard,PostCreator}.tsx`.
+- **Tooling & docs:** Added `.prettierignore`, updated `DECISIONS_NEEDED.md` §2 from Netlify to Cloudflare Workers + Static Assets, and documented active audit/Cloudflare/backup/smoke scripts in `README.md`.
+
 ### Settings → Advanced has a Diagnostics panel that reports only what it can prove — 2026-12-17
 
 - **New `Diagnostics` card** (`ui/diagnostics-card.tsx`, `lib/diagnostics.ts`, `lib/device-diagnostics.ts`) inside Settings → Advanced: the build tag the page was actually served with (`<meta name="build-version">`), storage use where the browser exposes `navigator.storage.estimate()`, and per-store counts of this account's local Brains, posts, brain nodes and practice scenarios.

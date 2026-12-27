@@ -12,13 +12,17 @@
   "assets": {
     "directory": "./dist/",
     "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
+    "not_found_handling": "none",
     "run_worker_first": [
       "/api",
       "/api/*",
       "/sitemap.xml",
       "/llms.txt",
-      "/data-quality"
+      "/data-quality",
+      "/server.cjs",
+      "/server.cjs.map",
+      "/*.map",
+      "/assets/*.map"
     ]
   },
   "triggers": {

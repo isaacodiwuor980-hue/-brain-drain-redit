@@ -31,14 +31,16 @@ router.use("/experts", (_req, res, next) => { res.setHeader("Cache-Control", "no
 
 // Admin gate: in P1, admin emails are configured via env. Real RBAC can be
 // added later via a profiles.is_admin column.
-const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || "")
-  .split(",")
-  .map((s) => s.trim().toLowerCase())
-  .filter(Boolean);
+function getAdminEmails(): string[] {
+  return (process.env.ADMIN_EMAILS || "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+}
 
 function isAdmin(email: string | undefined, emailVerified: boolean | undefined): boolean {
   if (!email || emailVerified !== true) return false;
-  return ADMIN_EMAILS.includes(email.toLowerCase());
+  return getAdminEmails().includes(email.toLowerCase());
 }
 
 const SubmitApplicationSchema = z.object({
