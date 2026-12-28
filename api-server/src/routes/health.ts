@@ -66,7 +66,7 @@ router.get("/ready", async (_req, res) => {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 2_000);
     try {
-      await supabase.get("topics", { limit: 1 });
+      await supabase.get("topics", { limit: 1, signal: controller.signal });
       supabaseCheck = "ok";
     } catch {
       supabaseCheck = "fail";

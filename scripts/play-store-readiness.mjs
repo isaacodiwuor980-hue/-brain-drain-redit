@@ -29,6 +29,7 @@ function line(level, msg) {
 async function fetchHeaders(path) {
   try {
     const res = await fetch(`${BASE}${path}`, { signal: AbortSignal.timeout(8000) });
+    await res.body?.cancel?.().catch(() => undefined);
     return { status: res.status, headers: res.headers, ok: res.ok };
   } catch (e) {
     return { status: 0, error: e.message };

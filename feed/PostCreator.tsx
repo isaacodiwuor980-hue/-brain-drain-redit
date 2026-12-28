@@ -1263,15 +1263,16 @@ export function PostCreator({
                         </div>
                       ) : (
                         filteredQuestions.map((q) => (
-                          <div
+                          <button
                             key={q.id}
+                            type="button"
                             id={`question-card-${q.id}`}
-                            onClick={(e) => {
-                              if ((e.target as HTMLElement).closest("button")) return;
+                            aria-label={`Answer ${q.title}`}
+                            onClick={() => {
                               triggerHaptic("light");
                               setSelectedQuestion(q);
                             }}
-                            className="group p-3.5 rounded-2xl border border-border/60 bg-muted/15 hover:bg-muted/30 hover:border-sky-500/40 transition-all cursor-pointer space-y-2 text-left"
+                            className="w-full group p-3.5 rounded-2xl border border-border/60 bg-muted/15 hover:bg-muted/30 hover:border-sky-500/40 transition-all cursor-pointer space-y-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <div className="flex items-center justify-between gap-2">
                               <div className="flex items-center gap-1.5 flex-wrap">
@@ -1307,21 +1308,11 @@ export function PostCreator({
                               <span className="text-[11px] font-medium text-sky-600 dark:text-sky-400 group-hover:underline flex items-center gap-1">
                                 <MessageSquare className="w-3 h-3" /> Write Answer
                               </span>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                aria-label={`Answer ${q.title}`}
-                                onClick={() => {
-                                  triggerHaptic("light");
-                                  setSelectedQuestion(q);
-                                }}
-                                className="h-6 px-2.5 rounded-full text-xs font-semibold text-sky-600 bg-sky-500/10 group-hover:bg-sky-500 group-hover:text-white transition-all"
-                              >
+                              <span className="inline-flex items-center justify-center h-6 px-2.5 rounded-full text-xs font-semibold text-sky-600 bg-sky-500/10 group-hover:bg-sky-500 group-hover:text-white transition-all">
                                 Answer
-                              </Button>
+                              </span>
                             </div>
-                          </div>
+                          </button>
                         ))
                       )}
                     </div>

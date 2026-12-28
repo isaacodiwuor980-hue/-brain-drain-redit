@@ -27,6 +27,7 @@ import { useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { idb } from "@/lib/db";
 import { env } from "@/lib/env";
+import { fetchWithTimeout } from "@/lib/fetch-timeout";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/auth/AuthContext";
 import { loadLocalBrainData } from "@/lib/local-brain-access";
@@ -320,8 +321,9 @@ export function useSkills() {
       if (input.limit) params.set("limit", String(input.limit));
 
       try {
-        const response = await fetch(`${env.apiBaseUrl}/api/v1/search/skills?${params}`);
+        const response = await fetchWithTimeout(`${env.apiBaseUrl}/api/v1/search/skills?${params}`);
         if (!response.ok) {
+          void response.body?.cancel?.().catch(() => undefined);
           throw new Error(`Search failed: ${response.status}`);
         }
         const data = await response.json();

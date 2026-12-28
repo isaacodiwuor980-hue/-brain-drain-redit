@@ -135,11 +135,13 @@ export async function storageRequest(
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let activeResponse: globalThis.Response | null = null;
   try {
     const response = await fetch(
       `${config.supabase.url.replace(/\/+$/, "")}/storage/v1/${path.replace(/^\/+/, "")}`,
       { ...init, signal: controller.signal },
     );
+    activeResponse = response;
 
     // Keep the deadline active through response-body consumption. Fetch only
     // resolving its headers does not mean the Storage request has completed.
@@ -151,9 +153,12 @@ export async function storageRequest(
         controller.signal.removeEventListener("abort", onAbort);
         callback();
       };
-      const onAbort = () => finish(() => reject(
-        Object.assign(new Error("Storage request timed out"), { name: "AbortError" }),
-      ));
+      const onAbort = () => {
+        void activeResponse?.body?.cancel?.().catch(() => undefined);
+        finish(() => reject(
+          Object.assign(new Error("Storage request timed out"), { name: "AbortError" }),
+        ));
+      };
       controller.signal.addEventListener("abort", onAbort, { once: true });
       if (controller.signal.aborted) {
         onAbort();

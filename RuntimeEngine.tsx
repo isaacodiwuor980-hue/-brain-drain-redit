@@ -407,7 +407,9 @@ export function RuntimeEngine({ brain, isOpen, snapshot, onClose }: RuntimeEngin
                                 });
                                 void trackEvent("puzzle_score_shared", { channel: "native_share", brainId: brain.id });
                                 return;
-                              } catch {}
+                              } catch (err) {
+                                if ((err as { name?: string } | null)?.name === "AbortError") return;
+                              }
                             }
                             window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(window.location.origin)}`, "_blank", "noopener,noreferrer");
                           }}

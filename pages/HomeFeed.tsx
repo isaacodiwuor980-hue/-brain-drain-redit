@@ -446,34 +446,25 @@ export function HomeFeed() {
       )}
 
       <div className="p-4 border-b border-border/40">
-        <div
-          role="button"
-          tabIndex={0}
+        <button
+          type="button"
           aria-label="Create a new post"
           className="w-full flex items-center gap-3.5 bg-muted/20 p-3 rounded-2xl cursor-text hover:bg-muted/30 active:scale-[0.99] transition-all border border-border/40 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           onClick={() => openCreator("post")}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" || event.key === " ") {
-              event.preventDefault();
-              openCreator("post");
-            }
-          }}
         >
-          <div className="w-9 h-9 rounded-full bg-muted flex flex-shrink-0 items-center justify-center text-foreground font-semibold text-xs border border-border/40">
+          <span className="w-9 h-9 rounded-full bg-muted flex flex-shrink-0 items-center justify-center text-foreground font-semibold text-xs border border-border/40">
             ME
-          </div>
-          <div className="flex-1 text-muted-foreground text-[14px]">
+          </span>
+          <span className="flex-1 text-muted-foreground text-[14px]">
             What's on your mind? Share a decision brain...
-          </div>
-          <button
-            type="button"
-            tabIndex={-1}
+          </span>
+          <span
+            aria-hidden="true"
             className="inline-flex items-center justify-center rounded-full px-4 font-semibold h-7 bg-primary text-primary-foreground hover:bg-primary/90 text-xs shadow-none cursor-pointer"
-            onClick={(event) => { event.stopPropagation(); openCreator("post"); }}
           >
             Post
-          </button>
-        </div>
+          </span>
+        </button>
         <div className="flex items-center justify-between gap-1 sm:gap-2 mt-2.5 px-1">
           <Button
             variant="ghost"

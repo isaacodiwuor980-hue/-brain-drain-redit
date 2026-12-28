@@ -130,11 +130,17 @@ async function requestJson(fetchImpl, url, init, label, allowedStatuses = [200])
   }
 
   let body = null;
-  if (response.status !== 204) {
-    try {
-      body = await response.json();
-    } catch {
-      body = null;
+  try {
+    if (response.status !== 204) {
+      try {
+        body = await response.json();
+      } catch {
+        body = null;
+      }
+    }
+  } finally {
+    if (!response.bodyUsed) {
+      await response.body?.cancel?.().catch(() => undefined);
     }
   }
   if (!allowedStatuses.includes(response.status)) {

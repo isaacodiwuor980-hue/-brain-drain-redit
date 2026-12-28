@@ -81,9 +81,11 @@ export async function verifySupabaseToken(token: string): Promise<VerifiedAuth> 
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  let response: globalThis.Response | null = null;
+  let bodyConsumed = false;
   let user: SupabaseUser;
   try {
-    const response = await fetch(`${url.replace(/\/+$/, "")}/auth/v1/user`, {
+    response = await fetch(`${url.replace(/\/+$/, "")}/auth/v1/user`, {
       method: "GET",
       headers: {
         apikey: publishableKey,
@@ -100,6 +102,7 @@ export async function verifySupabaseToken(token: string): Promise<VerifiedAuth> 
 
     // Keep the timeout active until the response body is fully consumed.
     user = await response.json() as SupabaseUser;
+    bodyConsumed = true;
   } catch (error) {
     if (error instanceof SupabaseAuthInvalidTokenError || error instanceof SupabaseAuthUpstreamError) {
       throw error;
@@ -107,6 +110,9 @@ export async function verifySupabaseToken(token: string): Promise<VerifiedAuth> 
     throw new SupabaseAuthUpstreamError("Supabase Auth unavailable");
   } finally {
     clearTimeout(timeout);
+    if (!bodyConsumed) {
+      await response?.body?.cancel?.().catch(() => undefined);
+    }
   }
 
   if (typeof user.id !== "string" || !UUID_PATTERN.test(user.id)) {

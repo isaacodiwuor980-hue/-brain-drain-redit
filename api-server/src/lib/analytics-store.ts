@@ -70,9 +70,11 @@ async function appendEventsToSupabase(events: AnalyticsEvent[]) {
   const tableName = encodeURIComponent(config.supabase.analyticsTable);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), config.supabase.timeoutMs);
+  let response: globalThis.Response | null = null;
+  let bodyConsumed = false;
 
   try {
-    const response = await fetch(`${supabaseUrl}/rest/v1/${tableName}`, {
+    response = await fetch(`${supabaseUrl}/rest/v1/${tableName}`, {
       method: "POST",
       headers: {
         apikey: serviceRoleKey,
@@ -86,12 +88,16 @@ async function appendEventsToSupabase(events: AnalyticsEvent[]) {
 
     if (!response.ok) {
       const body = await response.text().catch(() => "");
+      bodyConsumed = true;
       throw new Error(
         `Supabase analytics insert failed with ${response.status}: ${body.slice(0, 200)}`,
       );
     }
   } finally {
     clearTimeout(timeout);
+    if (!bodyConsumed) {
+      await response?.body?.cancel?.().catch(() => undefined);
+    }
   }
 }
 

@@ -56,8 +56,14 @@ describe("Supabase Auth access-token verification", () => {
   });
   it("rejects credentials when Auth returns 401 or 403", async () => {
     for (const status of [401, 403]) {
-      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}", { status })));
+      const cancel = vi.fn().mockResolvedValue(undefined);
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+        status,
+        ok: false,
+        body: { cancel },
+      }));
       await expect(verifySupabaseToken(token({ sub: uid }))).rejects.toBeInstanceOf(SupabaseAuthInvalidTokenError);
+      expect(cancel).toHaveBeenCalledOnce();
     }
   });
   it("separates provider outages from invalid credentials", async () => {
@@ -65,7 +71,13 @@ describe("Supabase Auth access-token verification", () => {
     await expect(verifySupabaseToken(token({ sub: uid }))).rejects.toBeInstanceOf(SupabaseAuthUpstreamError);
   });
   it("fails closed when Auth returns a server error", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}", { status: 503 })));
+    const cancel = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      status: 503,
+      ok: false,
+      body: { cancel },
+    }));
     await expect(verifySupabaseToken(token({ sub: uid }))).rejects.toBeInstanceOf(SupabaseAuthUpstreamError);
+    expect(cancel).toHaveBeenCalledOnce();
   });
 });
