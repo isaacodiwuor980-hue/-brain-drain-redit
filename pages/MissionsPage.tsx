@@ -12,7 +12,7 @@ import { safeMissionLinkUrl } from "@/lib/mission-link";
 import { MissionCategory, MissionAttachment } from "@/lib/types";
 import { format } from "date-fns";
 import {
-  Rocket, Plus, Calendar, Target, CheckCircle2, X, Edit, Trash, PlusCircle, ArrowLeft, Sparkles, BrainCircuit, Link as LinkIcon, RefreshCw
+  Rocket, Calendar, Target, CheckCircle2, X, Edit, Trash, PlusCircle, ArrowLeft, Sparkles, BrainCircuit, Link as LinkIcon, RefreshCw
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";

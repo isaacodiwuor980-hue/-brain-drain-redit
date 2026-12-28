@@ -16,6 +16,7 @@ import {
   LogOut,
   RefreshCw,
   Terminal,
+  Search,
 } from "lucide-react";
 import { env } from "@/lib/env";
 import { Button } from "@/components/ui/button";
@@ -73,6 +74,7 @@ export function SettingsPage() {
 
   const [savedSettings, setSavedSettings] = useState<SavedSettings>(DEFAULT_SETTINGS);
 
+  const [settingsQuery, setSettingsQuery] = useState("");
   const [displayName, setDisplayName] = useState(savedSettings.displayName);
   const [bio, setBio] = useState(savedSettings.bio);
   const [notifications, setNotifications] = useState(savedSettings.notifications);
@@ -328,7 +330,7 @@ export function SettingsPage() {
       title: "Discover people",
       icon: Users,
       description:
-        "People suggestions are paused until Circle membership and visibility checks are available. Contact and Gmail matching are also paused.",
+        "People suggestions are paused until Circle membership and visibility checks are available.",
     },
     {
       id: "privacy",
@@ -355,6 +357,24 @@ export function SettingsPage() {
       description: "Inspect read-only build identity, transport mode, and release-gate status.",
     },
   ];
+
+  // Words people type that are not in a section's title or description.
+  const sectionKeywords: Record<string, string> = {
+    account: "name bio photo avatar sign out logout email password security",
+    discovery: "friends follow match mutual search visibility",
+    privacy: "notifications push block who can see profile",
+    appearance: "theme dark light system dynamic colour motion text size accessibility",
+    advanced: "export backup clear data storage delete",
+    developer: "version build status diagnostics",
+  };
+  const searchWords = settingsQuery.trim().toLowerCase();
+  const searchResults = searchWords
+    ? sections.filter((section) =>
+        `${section.title} ${section.description} ${sectionKeywords[section.id] ?? ""}`
+          .toLowerCase()
+          .includes(searchWords),
+      )
+    : [];
 
   const scrollToSection = (id: string) => {
     setActiveSection(id);
@@ -450,6 +470,39 @@ export function SettingsPage() {
       <div className="mb-8">
         <h1 className="text-3xl font-bold tracking-tight mb-2">Settings</h1>
         <p className="text-muted-foreground">Manage your account preferences and app settings</p>
+        <div className="relative mt-4">
+          <Search aria-hidden className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            type="search"
+            aria-label="Search settings"
+            placeholder="Search settings"
+            value={settingsQuery}
+            onChange={(e) => setSettingsQuery(e.target.value)}
+            className="h-11 rounded-full bg-muted/40 pl-11"
+          />
+        </div>
+        {searchWords && (
+          <ul className="mt-2 overflow-hidden rounded-2xl border border-border/60" aria-label="Matching settings">
+            {searchResults.map((section) => (
+              <li key={section.id}>
+                <button
+                  type="button"
+                  className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-muted/50"
+                  onClick={() => {
+                    setSettingsQuery("");
+                    scrollToSection(section.id);
+                  }}
+                >
+                  <section.icon className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
+                  <span className="font-medium">{section.title}</span>
+                </button>
+              </li>
+            ))}
+            {searchResults.length === 0 && (
+              <li className="px-4 py-3 text-sm text-muted-foreground">No settings match that.</li>
+            )}
+          </ul>
+        )}
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-12 gap-8">
@@ -596,7 +649,7 @@ export function SettingsPage() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <Button
                         variant="outline"
-                        className={`h-auto py-5 flex flex-col gap-2 relative text-left no-default-hover-elevate no-default-active-elevate ${theme === "system" ? "border-primary bg-primary/5" : ""}`}
+                        className={`h-auto min-w-0 items-start whitespace-normal py-5 flex flex-col gap-2 relative text-left no-default-hover-elevate no-default-active-elevate ${theme === "system" ? "border-primary bg-primary/5" : ""}`}
                         onClick={() => setTheme("system")}
                         aria-pressed={theme === "system"}
                       >
@@ -621,7 +674,7 @@ export function SettingsPage() {
 
                       <Button
                         variant="outline"
-                        className={`h-auto py-5 flex flex-col gap-2 relative text-left no-default-hover-elevate no-default-active-elevate ${theme === "dynamic" ? "border-primary bg-primary/5" : ""}`}
+                        className={`h-auto min-w-0 items-start whitespace-normal py-5 flex flex-col gap-2 relative text-left no-default-hover-elevate no-default-active-elevate ${theme === "dynamic" ? "border-primary bg-primary/5" : ""}`}
                         onClick={() => setTheme("dynamic")}
                         aria-pressed={theme === "dynamic"}
                       >
