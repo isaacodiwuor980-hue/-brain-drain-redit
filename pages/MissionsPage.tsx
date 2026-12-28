@@ -336,8 +336,8 @@ export function MissionsPage() {
           </Button>
           <Dialog open={isNewOpen} onOpenChange={handleNewOpenChange}>
             <DialogTrigger asChild>
-              <Button className="gap-2">
-                <Plus className="w-4 h-4" />
+              <Button className="shrink-0" aria-label="New Pathway">
+                <span className="sm:hidden">New</span>
                 <span className="hidden sm:inline">New Pathway</span>
               </Button>
             </DialogTrigger>
