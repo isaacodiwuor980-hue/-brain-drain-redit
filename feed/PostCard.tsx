@@ -512,10 +512,10 @@ export function PostCard({
 
           <div className="flex-1 min-w-0 pb-1">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 min-w-0 truncate">
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
                 <button
                   type="button"
-                  className="font-bold text-[15px] leading-5 text-foreground hover:underline cursor-pointer truncate tracking-tight text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                  className="font-bold text-[15px] leading-5 text-foreground hover:underline cursor-pointer max-w-full truncate tracking-tight text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
                   onClick={navigateToProfile}
                 >
                   {authorName}
@@ -792,7 +792,8 @@ export function PostCard({
                 </button>
               )}
 
-              {(post.communityName || (post.postType && post.postType === "post")) && (
+              {/* Questions and answers already show their Circle above. */}
+              {post.postType !== "question" && post.postType !== "answer" && (post.communityName || post.postType === "post") && (
                 <div className="flex flex-wrap gap-1.5 mt-1.5">
                   {post.communityName && (
                     <span className="text-[13px] font-medium text-primary">

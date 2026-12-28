@@ -705,7 +705,7 @@ export function CircleRootAdmin({ communityId, communityName }: Props) {
                           community?.description ||
                           "No description yet."}
                       </p>
-                      {community?.charter?.scope && (
+                      {community?.charter?.scope && community.charter.scope !== community.description && (
                         <p className="text-sm text-muted-foreground">{community.charter.scope}</p>
                       )}
                       {community?.charter?.mission && community?.description && (

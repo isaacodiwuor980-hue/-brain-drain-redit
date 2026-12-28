@@ -571,7 +571,7 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
         })}
       </div>
 
-      <div className="grid gap-6 px-6 py-6 md:grid-cols-[minmax(0,1fr)_280px] md:px-10">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 px-6 py-6 md:grid-cols-[minmax(0,1fr)_280px] md:px-10">
         <div
           className="space-y-6"
           role="tabpanel"
