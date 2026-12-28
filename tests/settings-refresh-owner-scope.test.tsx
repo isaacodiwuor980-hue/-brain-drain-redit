@@ -22,8 +22,6 @@ vi.mock("@/lib/local-analytics-control", () => ({
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: mock.toast }) }));
 vi.mock("@/lib/theme", () => ({ useTheme: () => ({ theme: "light", setTheme: vi.fn() }) }));
 vi.mock("@/feed/PeopleYouMayKnow", () => ({ PeopleYouMayKnow: () => null }));
-vi.mock("@/feed/FindFriendsFromContacts", () => ({ FindFriendsFromContacts: () => null }));
-vi.mock("@/feed/FindFriendsFromGmail", () => ({ FindFriendsFromGmail: () => null }));
 vi.mock("@/feed/FollowingList", () => ({ FollowingList: () => null }));
 vi.mock("@/components/auth/AuthContext", () => ({
   useAuth: () => ({ user: { uid: "local-user-a" }, profile: null, updateProfileData: vi.fn(), logOut: vi.fn() }),

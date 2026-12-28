@@ -397,7 +397,7 @@ export function AppShell({ children }: AppShellProps) {
       {/* Main Content */}
       <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col min-w-0 bg-background overflow-x-hidden outline-none pt-[env(safe-area-inset-top)] pb-[calc(5rem+env(safe-area-inset-bottom))] md:pt-0 md:pb-0">
         <SyncAttentionNotice count={deadLetterCount} storageUnavailable={storageUnavailable} />
-        {/* Mobile Top Bar — phone-only header with logo + create button.
+        {/* Mobile Top Bar — phone-only header with the logo. Creating lives in the bottom bar.
             Desktop has its own sidebar; this gives phone users a recognizable
             top bar and pushes content below the iOS notch / Dynamic Island
             via the safe-area padding on <main>. */}
@@ -411,9 +411,6 @@ export function AppShell({ children }: AppShellProps) {
             <Brain className="h-5 w-5 text-primary" aria-hidden />
             <span className="text-base tracking-tight">MindSpool</span>
           </Link>
-          <div className="flex items-center gap-1">
-            <CreateMenu variant="compact" placement="bottom" onNavigate={navigate} />
-          </div>
         </div>
 
         {/* Easy back navigation for nested mission routes. Legacy topic routes now redirect to Circles. */}

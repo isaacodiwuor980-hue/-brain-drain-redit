@@ -40,8 +40,6 @@ import {
   setLocalAnalyticsEnabled,
 } from "@/lib/local-analytics-control";
 import { PeopleYouMayKnow } from "@/feed/PeopleYouMayKnow";
-import { FindFriendsFromContacts } from "@/feed/FindFriendsFromContacts";
-import { FindFriendsFromGmail } from "@/feed/FindFriendsFromGmail";
 import { FollowingList } from "@/feed/FollowingList";
 import { DisplayPreferencesCard } from "@/components/ui/display-preferences-card";
 import { MyLabels } from "@/profile/MyLabels";
@@ -549,7 +547,7 @@ export function SettingsPage() {
 
           <Separator />
 
-          {/* People discovery and optional contact matching live outside the Home feed. */}
+          {/* People discovery lives outside the Home feed. */}
           <section id="discovery">
             <div className="mb-4">
               <h2 className="text-xl font-semibold flex items-center gap-2">
@@ -557,14 +555,12 @@ export function SettingsPage() {
               </h2>
               <p className="text-sm text-muted-foreground mt-1">
                 People suggestions are paused until Circle membership and visibility checks are
-                available. Contact and Gmail matching are also paused.
+                available.
               </p>
             </div>
             <Card>
               <CardContent className="p-4 sm:p-6 space-y-3">
                 <PeopleYouMayKnow />
-                <FindFriendsFromContacts />
-                <FindFriendsFromGmail />
                 <FollowingList />
               </CardContent>
             </Card>

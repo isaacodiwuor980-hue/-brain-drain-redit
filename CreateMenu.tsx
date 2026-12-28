@@ -24,7 +24,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Plus, PencilLine, Brain, Sparkles, MessagesSquare } from "lucide-react";
+import { Plus, PencilLine, Brain, Sparkles, MessagesSquare, Bookmark } from "lucide-react";
 import { triggerHaptic } from "@/lib/device";
 
 interface CreateMenuProps {
@@ -85,7 +85,7 @@ export function CreateMenu({ variant = "sidebar", placement = "top", onNavigate 
       </DropdownMenuTrigger>
       <DropdownMenuContent align={placement === "bottom" ? "end" : "start"} side={placement} className="w-56">
         <DropdownMenuLabel className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          Create
+          Start creating
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => go("/?compose=1", "bd:open-composer")} className="gap-3 cursor-pointer">
@@ -114,6 +114,13 @@ export function CreateMenu({ variant = "sidebar", placement = "top", onNavigate 
           <div className="flex flex-col">
             <span className="text-sm font-medium">Personality Test</span>
             <span className="text-xs text-muted-foreground">Discover your builder profile</span>
+          </div>
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => go("/saved")} className="gap-3 cursor-pointer">
+          <Bookmark className="w-4 h-4 text-primary" aria-hidden />
+          <div className="flex flex-col">
+            <span className="text-sm font-medium">Collections</span>
+            <span className="text-xs text-muted-foreground">Organise saved posts into boards</span>
           </div>
         </DropdownMenuItem>
       </DropdownMenuContent>

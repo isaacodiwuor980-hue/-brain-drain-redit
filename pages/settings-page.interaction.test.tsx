@@ -36,8 +36,6 @@ vi.mock("@/lib/local-analytics-control", () => ({
 vi.mock("@/lib/data-maintenance", () => ({ refreshLocalData: vi.fn(async () => ({})) }));
 vi.mock("@/lib/local-data-export", () => ({ collectLocalExport: vi.fn(async () => ({})) }));
 vi.mock("@/feed/PeopleYouMayKnow", () => ({ PeopleYouMayKnow: () => null }));
-vi.mock("@/feed/FindFriendsFromContacts", () => ({ FindFriendsFromContacts: () => null }));
-vi.mock("@/feed/FindFriendsFromGmail", () => ({ FindFriendsFromGmail: () => null }));
 vi.mock("@/feed/FollowingList", () => ({ FollowingList: () => null }));
 vi.mock("@/components/ui/display-preferences-card", () => ({ DisplayPreferencesCard: () => null }));
 vi.mock("@/components/ui/admin-gate-dialog", () => ({ AdminGateDialog: () => null }));

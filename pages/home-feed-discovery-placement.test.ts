@@ -45,8 +45,8 @@ describe("home feed discovery placement", () => {
     expect(menu).not.toContain("Find Friends");
     expect(menu).not.toContain("Find Gmail");
     const settings = readFileSync(new URL("./SettingsPage.tsx", import.meta.url), "utf8");
-    expect(settings).toContain("<FindFriendsFromContacts />");
-    expect(settings).toContain("<FindFriendsFromGmail />");
+    expect(settings).not.toContain("FindFriendsFromContacts");
+    expect(settings).not.toContain("FindFriendsFromGmail");
   });
   it("directs sidebar interest discovery to Circles rather than static topic shortcuts", () => {
     // The rail moved out of AppShell into layout/DiscoverRail.tsx so its rows can

@@ -2,7 +2,6 @@ import { useEffect, useState, useMemo, useCallback, useRef, lazy, Suspense } fro
 import { useSocial } from "@/hooks/use-social";
 import { PostCard } from "@/components/feed/PostCard";
 import { PostSkeleton } from "@/components/feed/PostSkeleton";
-import { FloatingCreateButton } from "@/components/ui/CreateExperienceModal";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { CircleHelp, MessageSquare, PenSquare, BrainCircuit, Users, X } from "lucide-react";
@@ -662,7 +661,6 @@ export function HomeFeed() {
         </Suspense>
       </div>
 
-      <FloatingCreateButton onCreatePost={() => openCreator("post")} />
 
       {isCreatorOpen && (
         <Suspense fallback={null}>
