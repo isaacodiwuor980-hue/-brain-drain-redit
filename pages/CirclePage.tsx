@@ -23,6 +23,7 @@ import { ROOM_LIBRARY_ENABLED, useCheckins, useRoomLibrary } from "@/hooks/use-c
 import { useToast } from "@/hooks/use-toast";
 import { PostCard } from "@/components/feed/PostCard";
 import { CircleComposer } from "@/components/community/CircleComposer";
+import { CirclePollsPanel } from "@/components/community/CirclePollsPanel";
 import { useCirclePosts } from "@/hooks/use-circle-posts";
 import { CircleMemberList } from "@/components/community/CircleMemberList";
 import { CircleOverflowMenu } from "@/components/community/CircleOverflowMenu";
@@ -580,6 +581,9 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
         >
           {activeTab === "discussion" && (
             <div className="space-y-6">
+              {isShared && canParticipate && (
+                <CirclePollsPanel circleId={community.id} ownerId={currentUserId} />
+              )}
               {canParticipate ? (
                 <CircleComposer
                   circleId={community.id}

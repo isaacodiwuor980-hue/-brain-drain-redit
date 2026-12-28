@@ -1,5 +1,5 @@
 import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
-import { FileText, ImagePlus, SmilePlus, X } from "lucide-react";
+import { CircleHelp, FileText, ImagePlus, SmilePlus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -27,6 +27,7 @@ export function CircleComposer({ circleId, circleName, authorId, authorName, che
   const [content, setContent] = useState("");
   const [title, setTitle] = useState("");
   const [isArticle, setIsArticle] = useState(false);
+  const [isQuestion, setIsQuestion] = useState(false);
   const [showCheckIn, setShowCheckIn] = useState(false);
   const [photos, setPhotos] = useState<string[]>([]);
   const [isPosting, setIsPosting] = useState(false);
@@ -70,7 +71,7 @@ export function CircleComposer({ circleId, circleName, authorId, authorName, che
       topicId: "general",
       content: text,
       title: isArticle ? heading : undefined,
-      postType: "post",
+      postType: isQuestion ? "question" : "post",
       audience: "circle",
       communityId: circleId,
       communityName: circleName,
@@ -85,6 +86,7 @@ export function CircleComposer({ circleId, circleName, authorId, authorName, che
       setTitle("");
       setPhotos([]);
       setIsArticle(false);
+      setIsQuestion(false);
       toast(
         outcome.status === "published"
           ? { title: "Posted", description: `Your post is in ${circleName}.` }
@@ -105,7 +107,7 @@ export function CircleComposer({ circleId, circleName, authorId, authorName, che
       )}
       <Textarea
         aria-label={`Write something in ${circleName}`}
-        placeholder={isArticle ? "Write your article…" : "Write something…"}
+        placeholder={isArticle ? "Write your article…" : isQuestion ? "Ask the Circle…" : "Write something…"}
         rows={isArticle ? 10 : 3}
         value={content}
         onChange={(e) => setContent(e.target.value)}
@@ -132,8 +134,11 @@ export function CircleComposer({ circleId, circleName, authorId, authorName, che
         <Button type="button" variant="ghost" size="sm" onClick={() => fileInput.current?.click()}>
           <ImagePlus className="mr-1.5 h-4 w-4" /> Photo
         </Button>
-        <Button type="button" variant="ghost" size="sm" aria-pressed={isArticle} className={isArticle ? "bg-primary/15" : ""} onClick={() => setIsArticle((v) => !v)}>
+        <Button type="button" variant="ghost" size="sm" aria-pressed={isArticle} className={isArticle ? "bg-primary/15" : ""} onClick={() => { setIsArticle((v) => !v); setIsQuestion(false); }}>
           <FileText className="mr-1.5 h-4 w-4" /> Article
+        </Button>
+        <Button type="button" variant="ghost" size="sm" aria-pressed={isQuestion} className={isQuestion ? "bg-primary/15" : ""} onClick={() => { setIsQuestion((v) => !v); setIsArticle(false); }}>
+          <CircleHelp className="mr-1.5 h-4 w-4" /> Ask
         </Button>
         <Button type="button" variant="ghost" size="sm" aria-pressed={showCheckIn} className={showCheckIn ? "bg-primary/15" : ""} onClick={() => setShowCheckIn((v) => !v)}>
           <SmilePlus className="mr-1.5 h-4 w-4" /> Check in

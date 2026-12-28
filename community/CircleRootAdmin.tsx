@@ -1599,7 +1599,7 @@ const FEATURE_CARDS = [
   },
   {
     name: "Polls",
-    reason: "Circle polls need an authorisation-verified vote path; only feed voting exists today.",
+    reason: "Circle polls are built but stay off until their database change is approved.",
   },
 ] as const;
 

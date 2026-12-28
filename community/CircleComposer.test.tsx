@@ -58,4 +58,13 @@ describe("CircleComposer", () => {
     await click("Check in");
     expect(host.textContent).toContain("mood form");
   });
+
+  it("publishes a question when Ask is chosen", async () => {
+    addPost.mockResolvedValue({ status: "saved-locally" });
+    await click("Ask");
+    await type("Who has tried this?");
+    await click("Post");
+    expect(addPost.mock.calls[0][0]).toMatchObject({ postType: "question", communityId: "c1" });
+    expect(button("Ask").getAttribute("aria-pressed")).toBe("false");
+  });
 });
