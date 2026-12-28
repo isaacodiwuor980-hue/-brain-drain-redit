@@ -296,7 +296,7 @@ export function WizardModal({
                 className="bg-primary text-primary-foreground shadow-primary/20 shadow-lg"
                 data-testid="button-wizard-save"
               >
-                {isSaving ? "⏳ Saving..." : "Digest & Sync Brain to Post"}
+                {isSaving ? "Saving…" : "Save brain"}
               </Button>
             )}
           </div>

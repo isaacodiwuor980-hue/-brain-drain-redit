@@ -597,6 +597,15 @@ export interface Milestone {
   notes?: string;
   /** Task 4 (Part 2): ID of the habit attached to this milestone. */
   habitId?: string;
+  /** Brains, posts and links attached to this step. */
+  resources?: MilestoneResource[];
+}
+
+export interface MilestoneResource {
+  kind: "brain" | "post" | "link";
+  /** Brain or post id, or the URL of a link. */
+  ref: string;
+  label: string;
 }
 
 export interface Course {

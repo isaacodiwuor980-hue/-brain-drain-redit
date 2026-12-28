@@ -293,8 +293,8 @@ export function Dashboard({
 
   return (
     <div className="flex flex-col bg-background h-full w-full">
-      <div className="p-4 border-b border-border/50 bg-card/50 flex justify-between items-center gap-3">
-        <div className="relative flex-1 max-w-sm">
+      <div className="p-4 border-b border-border/50 bg-card/50 flex flex-wrap justify-between items-center gap-3">
+        <div className="relative basis-full sm:basis-0 flex-1 max-w-sm">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <Input 
             value={searchQuery}
@@ -303,7 +303,7 @@ export function Dashboard({
             className="pl-9 h-9"
           />
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
           <Button variant="ghost" size="sm" onClick={() => { if (!window.confirm("Export the active account's browser brains and nodes? Cloud data, other accounts' records, and other local stores are not included; this is not a complete backup.")) return; void exportData().catch(() => toast({ title: "Export failed", description: "Export could not be completed. Check your downloads before retrying.", variant: "destructive" })); }} title="Export local brains" aria-label="Export local brains">
             <Share className="w-4 h-4" />
           </Button>

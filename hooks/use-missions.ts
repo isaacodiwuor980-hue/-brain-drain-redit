@@ -184,7 +184,7 @@ export function useMissions() {
       if (!milestone || milestone.localOwnerId !== ownerId) throw new Error("Milestone not found.");
       const mission = await idb.getStrict<Mission>("missions", milestone.missionId);
       if (!mission || mission.localOwnerId !== ownerId) throw new Error("Mission not found.");
-      const allowed = new Set(["title", "order", "notes", "habitId"]);
+      const allowed = new Set(["title", "order", "notes", "habitId", "resources"]);
       if (Object.keys(changes).some((key) => !allowed.has(key))) {
         throw new Error("Milestone ownership and completion fields cannot be edited directly.");
       }
@@ -203,6 +203,17 @@ export function useMissions() {
         safeChanges.notes = changes.notes.trim();
       }
       if (changes.habitId !== undefined) safeChanges.habitId = changes.habitId;
+      if (changes.resources !== undefined) {
+        const valid = changes.resources.every(
+          (r) =>
+            r.ref.length > 0 &&
+            r.ref.length <= 2048 &&
+            r.label.length <= 160 &&
+            (r.kind === "brain" || r.kind === "post" || (r.kind === "link" && /^https?:\/\//i.test(r.ref))),
+        );
+        if (!valid || changes.resources.length > 20) throw new Error("A milestone can hold up to 20 valid attachments.");
+        safeChanges.resources = changes.resources;
+      }
       await idb.putStrict("milestones", { ...milestone, ...safeChanges, id: milestone.id, missionId: milestone.missionId, localOwnerId: ownerId });
     },
     onSuccess: invalidateMissions,
