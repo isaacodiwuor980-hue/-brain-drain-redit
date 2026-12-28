@@ -79,6 +79,300 @@ function CommentVoteControls() {
   );
 }
 
+interface CommentNodeProps {
+  node: CommentWithChildren;
+  depth?: number;
+  replyToId: string | null;
+  editingId: string | null;
+  editDraft: string;
+  inlineContent: string;
+  isSubmitting: boolean;
+  mutatingId: string | null;
+  isConfidentialReply: boolean;
+  collapsed: Record<string, boolean>;
+  onToggleCollapse: (id: string, currentlyCollapsed: boolean) => void;
+  onExpandCollapsed: (id: string) => void;
+  onToggleReply: (node: CommentWithChildren) => void;
+  onCancelReply: () => void;
+  onInlineContentChange: (value: string) => void;
+  onEditDraftChange: (value: string) => void;
+  onStartEdit: (node: CommentWithChildren) => void;
+  onCancelEdit: () => void;
+  onSaveEdit: (node: CommentWithChildren) => Promise<void>;
+  onSubmitReply: (e: React.FormEvent, parentId: string | null, body?: string) => Promise<void>;
+  onPin: (node: CommentWithChildren) => Promise<void>;
+  onDelete: (node: CommentWithChildren) => Promise<void>;
+  onRestore: (node: CommentWithChildren) => Promise<void>;
+  canPin: (node: CommentWithChildren) => boolean;
+  canEditOrDelete: (node: CommentWithChildren) => boolean;
+  onCopySuccess: () => void;
+  onCopyError: () => void;
+}
+
+const COLLAPSE_DEPTH = 3;
+
+function CommentNode({
+  node,
+  depth = 0,
+  replyToId,
+  editingId,
+  editDraft,
+  inlineContent,
+  isSubmitting,
+  mutatingId,
+  isConfidentialReply,
+  collapsed,
+  onToggleCollapse,
+  onExpandCollapsed,
+  onToggleReply,
+  onCancelReply,
+  onInlineContentChange,
+  onEditDraftChange,
+  onStartEdit,
+  onCancelEdit,
+  onSaveEdit,
+  onSubmitReply,
+  onPin,
+  onDelete,
+  onRestore,
+  canPin,
+  canEditOrDelete,
+  onCopySuccess,
+  onCopyError,
+}: CommentNodeProps) {
+  const isReplying = replyToId === node.id;
+  const isEditing = editingId === node.id;
+  const isCollapsed = collapsed[node.id];
+  const shouldAutoCollapse = depth >= COLLAPSE_DEPTH;
+  const showAsCollapsed = Boolean(isCollapsed || (shouldAutoCollapse && !(node.id in collapsed)));
+  const paddingLeft = Math.min(depth, COLLAPSE_DEPTH) * 1.5;
+
+  if (node.isDeleted) {
+    return (
+      <div className="flex items-center gap-3 mt-2 py-1.5 px-2 text-[13px] text-muted-foreground/80 italic" style={{ paddingLeft: `${paddingLeft}rem` }}>
+        <Avatar className="w-7 h-7 grayscale opacity-50 shrink-0"><AvatarFallback className="text-[10px] bg-muted">··</AvatarFallback></Avatar>
+        <span className="flex-1">Reply deleted by author.</span>
+        {canEditOrDelete(node) && (
+          <Button variant="ghost" size="sm" className="h-7 px-2 text-[12px] rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/50" disabled={mutatingId !== null} aria-busy={mutatingId === node.id} onClick={() => void onRestore(node)}>
+            <RotateCcw className="w-3 h-3 mr-1" /> {mutatingId === node.id ? "Working…" : "Restore"}
+          </Button>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col mt-2 group" style={{ paddingLeft: `${paddingLeft}rem` }}>
+      <div className="flex gap-3 relative rounded-lg">
+        <div className="flex flex-col items-center shrink-0">
+          <Avatar className="w-8 h-8 border z-10 bg-background">
+            <AvatarFallback className="text-[12px] bg-muted font-medium">
+              {(node.authorName || "?").substring(0, 2).toUpperCase()}
+            </AvatarFallback>
+          </Avatar>
+          {node.children.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onToggleCollapse(node.id, showAsCollapsed)}
+              aria-label={showAsCollapsed ? "Expand replies" : "Collapse replies"}
+              className="w-[2px] grow mt-2 mb-[-8px] rounded-full bg-border/40 hover:bg-primary/40 transition-colors cursor-pointer"
+            />
+          )}
+        </div>
+        <div className="flex-1 pb-2 min-w-0">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="font-semibold text-[14px] hover:underline cursor-pointer truncate">{node.authorName}</span>
+            {node.isOrphanedReply && (
+              <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[9px] font-semibold text-muted-foreground">
+                Reply to an earlier comment
+              </span>
+            )}
+            {node.deliveryState === "shared" ? (
+              <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[9px] font-semibold text-primary">Shared</span>
+            ) : (
+              <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[9px] font-semibold text-muted-foreground">Device only</span>
+            )}
+            <span className="text-[12px] text-muted-foreground ml-2 shrink-0">
+              {formatDistanceToNow(node.createdAt, { addSuffix: true }).replace('about ', '').replace(' minutes', 'm').replace(' hours', 'h').replace(' days', 'd')}
+              {node.editedAt && <span className="italic text-[10px] ml-1">· edited</span>}
+            </span>
+          </div>
+
+          {node.isPinned && (
+            <div className="inline-flex items-center gap-1 mt-0.5 px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-semibold">
+              <Pin className="w-2.5 h-2.5" /> Pinned
+            </div>
+          )}
+          {node.isConfidential && (
+            <div className="inline-flex items-center gap-1 mt-0.5 ml-1 px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 text-[10px] font-semibold">
+              <Lock className="w-2.5 h-2.5" /> Confidential
+            </div>
+          )}
+          {(node.sourceLinks ?? 0) > 0 && (
+            <div className="inline-flex items-center gap-1 mt-0.5 ml-1 px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-500 text-[10px] font-semibold">
+              <LinkIcon className="w-2.5 h-2.5" /> {node.sourceLinks} source{(node.sourceLinks ?? 0) > 1 ? "s" : ""}
+            </div>
+          )}
+
+          {isEditing ? (
+            <div className="mt-1.5 space-y-2">
+              <Textarea value={editDraft} onChange={(e) => onEditDraftChange(e.target.value)} className="min-h-[50px] text-[14px] resize-none py-2 px-3 bg-transparent border border-border/50 rounded-xl" autoFocus />
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="ghost" size="sm" className="rounded-full text-xs" onClick={onCancelEdit}>Cancel</Button>
+                <Button type="button" size="sm" className="rounded-full px-4 font-semibold" onClick={() => void onSaveEdit(node)} disabled={!editDraft.trim() || isSubmitting} aria-busy={isSubmitting}>{isSubmitting ? "Saving…" : "Save"}</Button>
+              </div>
+            </div>
+          ) : (
+            <p className="text-[14px] whitespace-pre-wrap mt-0.5 leading-relaxed text-foreground/90 break-words">{node.content || ""}</p>
+          )}
+
+          <div className="flex items-center justify-between pt-1.5 pb-0.5 -ml-2 gap-2">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {/* Vote controls omit visible totals; this is not an API privacy boundary. */}
+              <CommentVoteControls />
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label={isReplying ? `Cancel reply to ${node.authorName}` : `Reply to ${node.authorName}`}
+                aria-expanded={isReplying}
+                className="h-7 px-2.5 text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-full active:scale-90"
+                onClick={() => onToggleReply(node)}
+              >
+                <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+              </Button>
+              {canPin(node) && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className={`h-7 px-2.5 rounded-full active:scale-90 ${node.isPinned ? "text-primary bg-primary/10 hover:bg-primary/20" : "text-muted-foreground hover:text-primary hover:bg-primary/10"}`}
+                  onClick={() => void onPin(node)}
+                  aria-label={node.isPinned ? "Unpin" : "Pin"}
+                >
+                  {node.isPinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
+                </Button>
+              )}
+              {node.children.length > 0 && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2.5 gap-1 text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-full active:scale-90 text-[12px] font-medium"
+                  onClick={() => onToggleCollapse(node.id, showAsCollapsed)}
+                  aria-expanded={!showAsCollapsed}
+                >
+                  {showAsCollapsed ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
+                  <span className="tabular-nums">{node.children.length}</span>
+                </Button>
+              )}
+            </div>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button type="button" variant="ghost" size="sm" className="h-7 w-7 rounded-full p-0" aria-label="More actions"><MoreHorizontal className="w-3.5 h-3.5" /></Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => {
+                  void (async () => {
+                    try {
+                      await navigator.clipboard.writeText(node.content || "");
+                      triggerHaptic("success");
+                      onCopySuccess();
+                    } catch {
+                      onCopyError();
+                    }
+                  })();
+                }}>
+                  <Copy className="w-3.5 h-3.5 mr-2" /> Copy
+                </DropdownMenuItem>
+                {canPin(node) && (
+                  <DropdownMenuItem onClick={() => void onPin(node)}>
+                    {node.isPinned ? <PinOff className="w-3.5 h-3.5 mr-2" /> : <Pin className="w-3.5 h-3.5 mr-2" />}
+                    {node.isPinned ? "Unpin" : "Pin as definitive"}
+                  </DropdownMenuItem>
+                )}
+                {canEditOrDelete(node) && !node.isDeleted && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onClick={() => onStartEdit(node)}><Pencil className="w-3.5 h-3.5 mr-2" /> Edit</DropdownMenuItem>
+                    <DropdownMenuItem disabled={mutatingId !== null} className="text-destructive focus:text-destructive" onClick={() => void onDelete(node)}><Trash2 className="w-3.5 h-3.5 mr-2" /> Delete</DropdownMenuItem>
+                  </>
+                )}
+                {canEditOrDelete(node) && node.isDeleted && (
+                  <DropdownMenuItem disabled={mutatingId !== null} onClick={() => void onRestore(node)}><RotateCcw className="w-3.5 h-3.5 mr-2" /> Restore</DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+
+          {isReplying && (
+            <form onSubmit={(e) => void onSubmitReply(e, node.id, inlineContent)} className="mt-2 mb-1 flex flex-col gap-2">
+              <div className="flex gap-2 items-start">
+                <Avatar className="w-6 h-6 shrink-0 mt-1 border"><AvatarFallback className="text-[9px] bg-muted">ME</AvatarFallback></Avatar>
+                <div className="flex-1 flex flex-col gap-2">
+                  <Textarea value={inlineContent} onChange={(e) => onInlineContentChange(e.target.value)} placeholder="Reply..." className="min-h-[50px] text-[14px] resize-none py-2 px-3 bg-transparent border border-border/50 rounded-xl" autoFocus />
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <button type="button" disabled title="Confidential replies are unavailable" className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all active:scale-95 ${isConfidentialReply ? "bg-amber-500/15 text-amber-600 border border-amber-500/40" : "text-muted-foreground hover:text-foreground hover:bg-muted/50 border border-transparent"}`}>
+                      {isConfidentialReply ? <Lock className="w-3 h-3" /> : <Shield className="w-3 h-3" />} {isConfidentialReply ? "Confidential" : "Public"}
+                    </button>
+                    <div className="flex gap-2">
+                      <Button type="button" variant="ghost" size="sm" className="rounded-full text-xs" onClick={onCancelReply}>Cancel</Button>
+                      <Button type="submit" size="sm" className="rounded-full px-4 font-semibold" disabled={!inlineContent.trim() || isSubmitting} aria-busy={isSubmitting}>{isSubmitting ? "Posting…" : "Post"}</Button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </form>
+          )}
+        </div>
+      </div>
+
+      {node.children.length > 0 && !showAsCollapsed && (
+        <div className="flex flex-col">
+          {node.children.map((child) => (
+            <CommentNode
+              key={child.id}
+              node={child}
+              depth={depth + 1}
+              replyToId={replyToId}
+              editingId={editingId}
+              editDraft={editDraft}
+              inlineContent={inlineContent}
+              isSubmitting={isSubmitting}
+              mutatingId={mutatingId}
+              isConfidentialReply={isConfidentialReply}
+              collapsed={collapsed}
+              onToggleCollapse={onToggleCollapse}
+              onExpandCollapsed={onExpandCollapsed}
+              onToggleReply={onToggleReply}
+              onCancelReply={onCancelReply}
+              onInlineContentChange={onInlineContentChange}
+              onEditDraftChange={onEditDraftChange}
+              onStartEdit={onStartEdit}
+              onCancelEdit={onCancelEdit}
+              onSaveEdit={onSaveEdit}
+              onSubmitReply={onSubmitReply}
+              onPin={onPin}
+              onDelete={onDelete}
+              onRestore={onRestore}
+              canPin={canPin}
+              canEditOrDelete={canEditOrDelete}
+              onCopySuccess={onCopySuccess}
+              onCopyError={onCopyError}
+            />
+          ))}
+        </div>
+      )}
+      {node.children.length > 0 && showAsCollapsed && (
+        <button type="button" onClick={() => onExpandCollapsed(node.id)}
+          className="self-start ml-10 mt-1 mb-1 text-[12px] font-semibold text-primary hover:underline cursor-pointer">
+          Show {node.children.length} {node.children.length === 1 ? "reply" : "replies"} →
+        </button>
+      )}
+    </div>
+  );
+}
+
 /**
  * CommentThread — one familiar nested discussion tree.
  *
@@ -140,18 +434,17 @@ export function CommentThread({
 
   // Shared local records cannot prove current-account access. Keep stored
   // confidential replies intact but do not display them, even to the author.
-  const visibleComments: Comment[] = visibleCommentsWhilePrivacyUnverified(comments);
+  const visibleComments: Comment[] = useMemo(
+    () => visibleCommentsWhilePrivacyUnverified(comments),
+    [comments],
+  );
 
-  // Build ONE tree (rivers removed). Deps are [comments] only —
-  // buildCommentTree is a pure function of its input, so its identity
-  // changing doesn't matter; what matters is that the comments array
-  // changed. The previous dep [comments, buildCommentTree] invalidated
-  // the memo every render because buildCommentTree is a fresh function
-  // on every useComments call (A.1 fix).
+  // Build ONE tree (rivers removed). buildCommentTree is pure, so depend only
+  // on visibleComments rather than a fresh hook wrapper reference.
   const tree = useMemo(
     () => buildCommentTree(visibleComments),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [comments],
+    [visibleComments],
   );
 
   // Root-level sort (gravity default). Children keep their
@@ -277,187 +570,27 @@ export function CommentThread({
       ? node.isOwn === true
       : node.authorId === currentUserId || (!node.authorId && node.authorName === currentDisplayName));
 
-  const COLLAPSE_DEPTH = 3;
+  const handleToggleCollapse = (id: string, currentlyCollapsed: boolean) => {
+    setCollapsed((prev) => ({ ...prev, [id]: !currentlyCollapsed }));
+  };
 
-  // ── Comment Node renderer (shared across the whole thread) ──────
+  const handleExpandCollapsed = (id: string) => {
+    setCollapsed((prev) => ({ ...prev, [id]: false }));
+  };
 
-  const CommentNode = ({ node, depth = 0 }: { node: CommentWithChildren; depth?: number }) => {
-    const isReplying = replyToId === node.id;
-    const isEditing = editingId === node.id;
-    const isCollapsed = collapsed[node.id];
-    const shouldAutoCollapse = depth >= COLLAPSE_DEPTH;
-    const showAsCollapsed = isCollapsed || (shouldAutoCollapse && !(node.id in collapsed));
-    const paddingLeft = Math.min(depth, COLLAPSE_DEPTH) * 1.5;
+  const handleToggleReply = (node: CommentWithChildren) => {
+    triggerHaptic("selection");
+    const nextReplyId = replyToId === node.id ? null : node.id;
+    setReplyToId(nextReplyId);
+    setInlineContent("");
+    setIsConfidentialReply(false);
+    if (editingId === node.id) cancelEdit();
+  };
 
-    if (node.isDeleted) {
-      return (
-        <div className="flex items-center gap-3 mt-2 py-1.5 px-2 text-[13px] text-muted-foreground/80 italic" style={{ paddingLeft: `${paddingLeft}rem` }}>
-          <Avatar className="w-7 h-7 grayscale opacity-50 shrink-0"><AvatarFallback className="text-[10px] bg-muted">··</AvatarFallback></Avatar>
-          <span className="flex-1">Reply deleted by author.</span>
-          {canEditOrDelete(node) && (
-            <Button variant="ghost" size="sm" className="h-7 px-2 text-[12px] rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/50" disabled={mutatingId !== null} aria-busy={mutatingId === node.id} onClick={() => void handleRestore(node)}>
-              <RotateCcw className="w-3 h-3 mr-1" /> {mutatingId === node.id ? "Working…" : "Restore"}
-            </Button>
-          )}
-        </div>
-      );
-    }
-
-    return (
-      <div className="flex flex-col mt-2 group" style={{ paddingLeft: `${paddingLeft}rem` }}>
-        <div className="flex gap-3 relative rounded-lg">
-          <div className="flex flex-col items-center shrink-0">
-            <Avatar className="w-8 h-8 border z-10 bg-background">
-              <AvatarFallback className="text-[12px] bg-muted font-medium">
-                {(node.authorName || "?").substring(0, 2).toUpperCase()}
-              </AvatarFallback>
-            </Avatar>
-            {node.children.length > 0 && (
-              <button type="button" onClick={() => setCollapsed((prev) => ({ ...prev, [node.id]: !prev[node.id] }))} aria-label={isCollapsed ? "Expand" : "Collapse"} className="w-[2px] grow mt-2 mb-[-8px] rounded-full bg-border/40 hover:bg-primary/40 transition-colors cursor-pointer" />
-            )}
-          </div>
-          <div className="flex-1 pb-2 min-w-0">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="font-semibold text-[14px] hover:underline cursor-pointer truncate">{node.authorName}</span>
-              {node.isOrphanedReply && (
-                <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[9px] font-semibold text-muted-foreground">
-                  Reply to an earlier comment
-                </span>
-              )}
-              {node.deliveryState === "shared" ? (
-                <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[9px] font-semibold text-primary">Shared</span>
-              ) : (
-                <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[9px] font-semibold text-muted-foreground">Device only</span>
-              )}
-              <span className="text-[12px] text-muted-foreground ml-2 shrink-0">
-                {formatDistanceToNow(node.createdAt, { addSuffix: true }).replace('about ', '').replace(' minutes', 'm').replace(' hours', 'h').replace(' days', 'd')}
-                {node.editedAt && <span className="italic text-[10px] ml-1">· edited</span>}
-              </span>
-            </div>
-
-            {node.isPinned && (
-              <div className="inline-flex items-center gap-1 mt-0.5 px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-semibold">
-                <Pin className="w-2.5 h-2.5" /> Pinned
-              </div>
-            )}
-            {node.isConfidential && (
-              <div className="inline-flex items-center gap-1 mt-0.5 ml-1 px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 text-[10px] font-semibold">
-                <Lock className="w-2.5 h-2.5" /> Confidential
-              </div>
-            )}
-            {(node.sourceLinks ?? 0) > 0 && (
-              <div className="inline-flex items-center gap-1 mt-0.5 ml-1 px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-500 text-[10px] font-semibold">
-                <LinkIcon className="w-2.5 h-2.5" /> {node.sourceLinks} source{(node.sourceLinks ?? 0) > 1 ? "s" : ""}
-              </div>
-            )}
-
-            {isEditing ? (
-              <div className="mt-1.5 space-y-2">
-                <Textarea value={editDraft} onChange={(e) => setEditDraft(e.target.value)} className="min-h-[50px] text-[14px] resize-none py-2 px-3 bg-transparent border border-border/50 rounded-xl" autoFocus />
-                <div className="flex justify-end gap-2">
-                  <Button variant="ghost" size="sm" className="rounded-full text-xs" onClick={cancelEdit}>Cancel</Button>
-                  <Button size="sm" className="rounded-full px-4 font-semibold" onClick={() => void saveEdit(node)} disabled={!editDraft.trim() || isSubmitting} aria-busy={isSubmitting}>{isSubmitting ? "Saving…" : "Save"}</Button>
-                </div>
-              </div>
-            ) : (
-              <p className="text-[14px] whitespace-pre-wrap mt-0.5 leading-relaxed text-foreground/90 break-words">{node.content || ""}</p>
-            )}
-
-            <div className="flex items-center justify-between pt-1.5 pb-0.5 -ml-2 gap-2">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {/* Vote controls omit visible totals; this is not an API privacy boundary. */}
-                <CommentVoteControls />
-                <Button variant="ghost" size="sm" className="h-7 px-2.5 text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-full active:scale-90"
-                  onClick={() => { triggerHaptic("selection"); setReplyToId(isReplying ? null : node.id); setIsConfidentialReply(false); if (isEditing) cancelEdit(); }}>
-                  <MessageCircle className="w-3.5 h-3.5" />
-                </Button>
-                {canPin(node) && (
-                  <Button variant="ghost" size="sm" className={`h-7 px-2.5 rounded-full active:scale-90 ${node.isPinned ? "text-primary bg-primary/10 hover:bg-primary/20" : "text-muted-foreground hover:text-primary hover:bg-primary/10"}`}
-                    onClick={() => void handlePin(node)} aria-label={node.isPinned ? "Unpin" : "Pin"}>
-                    {node.isPinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
-                  </Button>
-                )}
-                {node.children.length > 0 && (
-                  <Button variant="ghost" size="sm" className="h-7 px-2.5 gap-1 text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-full active:scale-90 text-[12px] font-medium"
-                    onClick={() => setCollapsed((prev) => ({ ...prev, [node.id]: !prev[node.id] }))} aria-expanded={!isCollapsed}>
-                    {isCollapsed ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
-                    <span className="tabular-nums">{node.children.length}</span>
-                  </Button>
-                )}
-              </div>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="sm" className="h-7 w-7 rounded-full p-0" aria-label="More actions"><MoreHorizontal className="w-3.5 h-3.5" /></Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem onClick={() => {
-                    void (async () => {
-                      try {
-                        await navigator.clipboard.writeText(node.content || "");
-                        triggerHaptic("success");
-                        toast({ title: "Copied" });
-                      } catch {
-                        toast({ title: "Couldn't copy", variant: "destructive" });
-                      }
-                    })();
-                  }}>
-                    <Copy className="w-3.5 h-3.5 mr-2" /> Copy
-                  </DropdownMenuItem>
-                  {canPin(node) && (
-                    <DropdownMenuItem onClick={() => void handlePin(node)}>
-                      {node.isPinned ? <PinOff className="w-3.5 h-3.5 mr-2" /> : <Pin className="w-3.5 h-3.5 mr-2" />}
-                      {node.isPinned ? "Unpin" : "Pin as definitive"}
-                    </DropdownMenuItem>
-                  )}
-                  {canEditOrDelete(node) && !node.isDeleted && (
-                    <>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem onClick={() => startEdit(node)}><Pencil className="w-3.5 h-3.5 mr-2" /> Edit</DropdownMenuItem>
-                      <DropdownMenuItem disabled={mutatingId !== null} className="text-destructive focus:text-destructive" onClick={() => void handleDelete(node)}><Trash2 className="w-3.5 h-3.5 mr-2" /> Delete</DropdownMenuItem>
-                    </>
-                  )}
-                  {canEditOrDelete(node) && node.isDeleted && (
-                    <DropdownMenuItem disabled={mutatingId !== null} onClick={() => void handleRestore(node)}><RotateCcw className="w-3.5 h-3.5 mr-2" /> Restore</DropdownMenuItem>
-                  )}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-
-            {isReplying && (
-              <form onSubmit={(e) => handleSubmit(e, node.id, inlineContent)} className="mt-2 mb-1 flex flex-col gap-2">
-                <div className="flex gap-2 items-start">
-                  <Avatar className="w-6 h-6 shrink-0 mt-1 border"><AvatarFallback className="text-[9px] bg-muted">ME</AvatarFallback></Avatar>
-                  <div className="flex-1 flex flex-col gap-2">
-                    <Textarea value={inlineContent} onChange={(e) => setInlineContent(e.target.value)} placeholder="Reply..." className="min-h-[50px] text-[14px] resize-none py-2 px-3 bg-transparent border border-border/50 rounded-xl" autoFocus />
-                    <div className="flex items-center justify-between flex-wrap gap-2">
-                      <button type="button" disabled title="Confidential replies are unavailable" className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all active:scale-95 ${isConfidentialReply ? "bg-amber-500/15 text-amber-600 border border-amber-500/40" : "text-muted-foreground hover:text-foreground hover:bg-muted/50 border border-transparent"}`}>
-                        {isConfidentialReply ? <Lock className="w-3 h-3" /> : <Shield className="w-3 h-3" />} {isConfidentialReply ? "Confidential" : "Public"}
-                      </button>
-                      <div className="flex gap-2">
-                        <Button type="button" variant="ghost" size="sm" className="rounded-full text-xs" onClick={() => { setReplyToId(null); setIsConfidentialReply(false); setInlineContent(""); }}>Cancel</Button>
-                        <Button type="submit" size="sm" className="rounded-full px-4 font-semibold" disabled={!inlineContent.trim() || isSubmitting} aria-busy={isSubmitting}>{isSubmitting ? "Posting…" : "Post"}</Button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </form>
-            )}
-          </div>
-        </div>
-
-        {node.children.length > 0 && !showAsCollapsed && (
-          <div className="flex flex-col">
-            {node.children.map(child => <CommentNode key={child.id} node={child} depth={depth + 1} />)}
-          </div>
-        )}
-        {node.children.length > 0 && showAsCollapsed && (
-          <button type="button" onClick={() => setCollapsed((prev) => ({ ...prev, [node.id]: false }))}
-            className="self-start ml-10 mt-1 mb-1 text-[12px] font-semibold text-primary hover:underline cursor-pointer">
-            Show {node.children.length} {node.children.length === 1 ? "reply" : "replies"} →
-          </button>
-        )}
-      </div>
-    );
+  const handleCancelReply = () => {
+    setReplyToId(null);
+    setIsConfidentialReply(false);
+    setInlineContent("");
   };
 
   // ── Render ─────────────────────────────────────────────────────
@@ -522,7 +655,35 @@ export function CommentThread({
       ) : (
         <div className="space-y-1">
           {sortedRoots.map((node) => (
-            <CommentNode key={node.id} node={node} />
+            <CommentNode
+              key={node.id}
+              node={node}
+              replyToId={replyToId}
+              editingId={editingId}
+              editDraft={editDraft}
+              inlineContent={inlineContent}
+              isSubmitting={isSubmitting}
+              mutatingId={mutatingId}
+              isConfidentialReply={isConfidentialReply}
+              collapsed={collapsed}
+              onToggleCollapse={handleToggleCollapse}
+              onExpandCollapsed={handleExpandCollapsed}
+              onToggleReply={handleToggleReply}
+              onCancelReply={handleCancelReply}
+              onInlineContentChange={setInlineContent}
+              onEditDraftChange={setEditDraft}
+              onStartEdit={startEdit}
+              onCancelEdit={cancelEdit}
+              onSaveEdit={saveEdit}
+              onSubmitReply={handleSubmit}
+              onPin={handlePin}
+              onDelete={handleDelete}
+              onRestore={handleRestore}
+              canPin={canPin}
+              canEditOrDelete={canEditOrDelete}
+              onCopySuccess={() => toast({ title: "Copied" })}
+              onCopyError={() => toast({ title: "Couldn't copy", variant: "destructive" })}
+            />
           ))}
         </div>
       )}

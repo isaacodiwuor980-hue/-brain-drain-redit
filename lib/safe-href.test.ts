@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { safeHref } from "./safe-href";
+import { safeCssImageUrl, safeHref } from "./safe-href";
 
 describe("safeHref", () => {
   it("accepts HTTP and HTTPS links", () => {
@@ -26,5 +26,28 @@ describe("safeHref", () => {
   it("rejects control characters and oversized values", () => {
     expect(safeHref("https://example.com/\nheader")).toBeNull();
     expect(safeHref("https://example.com/" + "x".repeat(2050))).toBeNull();
+  });
+});
+
+describe("safeCssImageUrl", () => {
+  it("accepts safe HTTPS URLs and raster base64 data URIs", () => {
+    expect(safeCssImageUrl("https://cdn.example.com/cover.jpg")).toBe(
+      "https://cdn.example.com/cover.jpg",
+    );
+    expect(safeCssImageUrl("data:image/png;base64,iVBORw0KGgo=")).toBe(
+      "data:image/png;base64,iVBORw0KGgo=",
+    );
+  });
+
+  it.each([
+    'https://cdn.example.com/a");background:url(https://evil.example',
+    "https://cdn.example.com/a'b.png",
+    "https://cdn.example.com/a(1).png",
+    "data:image/svg+xml;base64,PHN2Zz4=",
+    "javascript:alert(1)",
+    "example.com/bare-domain.png",
+    "",
+  ])("rejects CSS injection or unsafe image URI %s", (value) => {
+    expect(safeCssImageUrl(value)).toBeNull();
   });
 });

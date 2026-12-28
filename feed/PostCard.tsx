@@ -734,15 +734,21 @@ export function PostCard({
               {post.mediaUrls && post.mediaUrls.length > 0 && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2.5">
                   {post.mediaUrls.map((url, i) => (
-                    <img
+                    <button
                       key={i}
-                      src={url}
-                      alt="Post attachment"
-                      loading="lazy"
-                      decoding="async"
-                      className="rounded-2xl object-cover w-full h-48 sm:h-64 border border-border/40 cursor-pointer hover:opacity-95 transition-opacity"
+                      type="button"
+                      aria-label={`View post attachment ${i + 1} full screen`}
+                      className="rounded-2xl overflow-hidden border border-border/40 cursor-pointer hover:opacity-95 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-left"
                       onClick={() => setSelectedImage(url)}
-                    />
+                    >
+                      <img
+                        src={url}
+                        alt="Post attachment"
+                        loading="lazy"
+                        decoding="async"
+                        className="object-cover w-full h-48 sm:h-64 block"
+                      />
+                    </button>
                   ))}
                 </div>
               )}
@@ -931,6 +937,7 @@ export function PostCard({
               isOpen={isCommentsOpen}
               onClose={() => setIsCommentsOpen(false)}
               postAuthorName={authorName}
+              postAuthorId={post.userId}
             />
           </div>
         </div>
