@@ -683,7 +683,7 @@ export function SettingsPage() {
                         Saved preference only; it does not control push notifications yet.
                       </p>
                     </div>
-                    <Switch checked={notifications} onCheckedChange={setNotifications} />
+                    <Switch aria-label="Push Notifications" checked={notifications} onCheckedChange={setNotifications} />
                   </div>
 
                   <div className="p-6 flex items-center justify-between gap-4">
