@@ -18,6 +18,7 @@ import {
   CircleHelp,
   MessageSquare,
   StickyNote,
+  Trash2,
 } from "lucide-react";
 import { Brain, Post } from "@/lib/types";
 import { noteSurfaceClass } from "@/lib/note-backgrounds";
@@ -63,6 +64,8 @@ import { postVoteActionCopy } from "@/lib/post-vote-action-copy";
 import { hidePostLocally, reportPostLocally } from "@/lib/local-post-prefs";
 import { sendPostReport } from "@/lib/api/post-reports";
 import type { WeightedVoteDirection, WeightedVoteTier } from "@/lib/api/weighted-votes";
+import { deleteMyLocalPost } from "@/hooks/use-my-posts";
+import { TaggedText } from "./TaggedText";
 
 // Duplicate-post/Room and direct-message delivery are not verified.
 const UNSAFE_POST_SHARING_ENABLED = false;
@@ -107,6 +110,8 @@ export function PostCard({
   const [pendingVoteDirection, setPendingVoteDirection] = useState<WeightedVoteDirection | null>(
     null,
   );
+  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
+  const [isDeletingPost, setIsDeletingPost] = useState(false);
 
   const { toast } = useToast();
   const offline = useOnlineStatus() === "offline";
@@ -153,6 +158,30 @@ export function PostCard({
   const { profile } = useProfile();
   const { user } = useAuth();
   const activeUserId = user?.uid ?? user?.id ?? null;
+  const canDeleteLocalPost = Boolean(
+    activeUserId && post.localOnly === true && post.localOwnerId === activeUserId,
+  );
+
+  const handleConfirmDeleteLocalPost = async () => {
+    if (!activeUserId || !canDeleteLocalPost || isDeletingPost) return;
+    setIsDeletingPost(true);
+    try {
+      await deleteMyLocalPost(activeUserId, post.id);
+      setIsDeleteDialogOpen(false);
+      toast({
+        title: "Post deleted from this device",
+        description: "It will no longer appear in your feed.",
+      });
+    } catch (error) {
+      toast({
+        title: "Could not delete post",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsDeletingPost(false);
+    }
+  };
   const activeUserIdRef = useRef(activeUserId);
   useEffect(() => {
     activeUserIdRef.current = activeUserId;
@@ -520,6 +549,32 @@ export function PostCard({
                 >
                   {authorName}
                 </button>
+                {post.mentions && post.mentions.length > 0 && (
+                  <span className="inline-flex flex-wrap items-center gap-1 text-xs text-muted-foreground min-w-0">
+                    <span>with</span>
+                    {post.mentions.map((person, index) => (
+                      <span key={person.username} className="inline-flex items-center">
+                        {index > 0 && <span className="mr-1">,</span>}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setLocation(
+                              person.id
+                                ? `/profile?userId=${encodeURIComponent(person.id)}`
+                                : `/search?q=${encodeURIComponent(`@${person.username}`)}`,
+                            );
+                          }}
+                          className="font-semibold text-foreground hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                        >
+                          {person.displayName !== person.username
+                            ? person.displayName
+                            : `@${person.username}`}
+                        </button>
+                      </span>
+                    ))}
+                  </span>
+                )}
                 <span className="text-muted-foreground/60 text-[13px]">·</span>
                 <span className="text-muted-foreground text-[13px] sm:text-[14px] whitespace-nowrap hover:underline cursor-pointer">
                   {formatDistanceToNow(post.createdAt, { addSuffix: true })}
@@ -552,6 +607,17 @@ export function PostCard({
                   <DropdownMenuItem onClick={() => setIsSaveModalOpen(true)}>
                     <Bookmark className="w-4 h-4 mr-2" /> Save to collection
                   </DropdownMenuItem>
+                  {canDeleteLocalPost && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        className="text-destructive focus:text-destructive"
+                        onClick={() => setIsDeleteDialogOpen(true)}
+                      >
+                        <Trash2 className="w-4 h-4 mr-2" /> Delete post
+                      </DropdownMenuItem>
+                    </>
+                  )}
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={() => handleModerationWait("Report Post")}>
                     Report
@@ -584,11 +650,11 @@ export function PostCard({
                     </Badge>
                   </div>
                   <h3 className="font-bold text-[16px] sm:text-[17px] text-foreground leading-snug tracking-tight">
-                    {post.content}
+                    <TaggedText text={post.content} mentions={post.mentions} />
                   </h3>
                   {post.questionDetails && (
-                    <div className="p-3 bg-muted/20 border-l-2 border-amber-500/40 rounded-r-xl text-[14px] text-muted-foreground leading-relaxed">
-                      {post.questionDetails}
+                    <div className="p-3 bg-muted/20 border-l-2 border-amber-500/40 rounded-r-xl text-[14px] text-muted-foreground leading-relaxed whitespace-pre-wrap break-words">
+                      <TaggedText text={post.questionDetails} mentions={post.mentions} />
                     </div>
                   )}
                 </div>
@@ -626,7 +692,7 @@ export function PostCard({
                   )}
 
                   <p className="whitespace-pre-wrap text-[15px] leading-[1.48] text-foreground/95 break-words font-normal tracking-normal">
-                    {post.content}
+                    <TaggedText text={post.content} mentions={post.mentions} />
                   </p>
                 </div>
               )}
@@ -642,18 +708,22 @@ export function PostCard({
                   {post.tags && post.tags.length > 0 && (
                     <div className="flex flex-wrap gap-1.5 pb-1">
                       {post.tags.map((tag) => (
-                        <Badge
+                        <button
                           key={tag}
-                          variant="secondary"
-                          className="bg-muted text-xs text-muted-foreground px-2 py-0.5 rounded-full font-medium"
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setLocation(`/search?q=${encodeURIComponent(tag)}`);
+                          }}
+                          className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground hover:text-foreground"
                         >
                           {tag}
-                        </Badge>
+                        </button>
                       ))}
                     </div>
                   )}
                   <p className="whitespace-pre-wrap text-[15px] leading-[1.48] text-foreground/95 break-words font-normal tracking-normal">
-                    {post.content}
+                    <TaggedText text={post.content} mentions={post.mentions} />
                   </p>
                 </div>
               )}
@@ -670,7 +740,7 @@ export function PostCard({
                   </Badge>
                   {post.content && post.content !== "Note" && (
                     <p className="whitespace-pre-wrap text-[15px] leading-[1.48] text-foreground/95 break-words">
-                      {post.content}
+                      <TaggedText text={post.content} mentions={post.mentions} />
                     </p>
                   )}
                   {post.noteAttachments?.map((att, i) => (
@@ -691,7 +761,7 @@ export function PostCard({
                       )}
                       {att.type === "text" && (
                         <div className="p-3 text-[14px] whitespace-pre-wrap text-foreground/90">
-                          {att.data}
+                          <TaggedText text={att.data} mentions={post.mentions} />
                         </div>
                       )}
                       {att.type === "html" && (
@@ -804,12 +874,24 @@ export function PostCard({
 
               {/* Questions and answers already show their Circle above. */}
               {post.postType !== "question" && post.postType !== "answer" && (post.communityName || post.postType === "post") && (
-                <div className="flex flex-wrap gap-1.5 mt-1.5">
-                  {post.communityName && (
-                    <span className="text-[13px] font-medium text-primary">
-                      c/{post.communityName}
-                    </span>
-                  )}
+                <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                  {post.communityName &&
+                    (post.communityId ? (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setLocation(`/circles/${encodeURIComponent(post.communityId!)}`);
+                        }}
+                        className="text-[13px] font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                      >
+                        c/{post.communityName}
+                      </button>
+                    ) : (
+                      <span className="text-[13px] font-medium text-primary">
+                        c/{post.communityName}
+                      </span>
+                    ))}
                   {post.postType && post.postType === "post" && (
                     <Badge
                       variant="outline"
@@ -1247,6 +1329,40 @@ export function PostCard({
           />
         </Suspense>
       )}
+
+      <Dialog
+        open={isDeleteDialogOpen}
+        onOpenChange={(open) => {
+          if (!isDeletingPost) setIsDeleteDialogOpen(open);
+        }}
+      >
+        <DialogContent className="sm:max-w-[400px]">
+          <DialogHeader>
+            <DialogTitle>Delete this post?</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            This removes the post from this device. This action cannot be undone.
+          </p>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isDeletingPost}
+              onClick={() => setIsDeleteDialogOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={isDeletingPost}
+              onClick={() => void handleConfirmDeleteLocalPost()}
+            >
+              {isDeletingPost ? "Deleting…" : "Delete post"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

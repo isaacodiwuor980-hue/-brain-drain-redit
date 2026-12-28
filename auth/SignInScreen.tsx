@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  ArrowLeft,
   BrainCircuit,
   ChevronRight,
   Loader2,
@@ -21,6 +22,7 @@ interface SignInScreenProps {
   onCreateAccount: () => void;
   onContinueAsGuest: () => Promise<void>;
   onPasswordReset: (email: string) => Promise<void>;
+  onBackToFeed?: () => void;
 }
 
 function GoogleMark() {
@@ -62,6 +64,7 @@ export function SignInScreen({
   onCreateAccount,
   onContinueAsGuest,
   onPasswordReset,
+  onBackToFeed,
 }: SignInScreenProps) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -136,10 +139,23 @@ export function SignInScreen({
 
         <main className="flex w-full flex-col lg:w-1/2">
           <header className="flex items-center justify-between px-5 pt-5 text-xs text-muted-foreground">
-            <span className="flex items-center gap-2 font-semibold text-foreground lg:hidden">
-              <BrainCircuit className="h-5 w-5 text-primary" aria-hidden="true" />
-              MindSpool
-            </span>
+            {onBackToFeed ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={onBackToFeed}
+                className="-ml-2 h-8 gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                Back to Home Feed
+              </Button>
+            ) : (
+              <span className="flex items-center gap-2 font-semibold text-foreground lg:hidden">
+                <BrainCircuit className="h-5 w-5 text-primary" aria-hidden="true" />
+                MindSpool
+              </span>
+            )}
             <span className="ml-auto">English (US)</span>
           </header>
 

@@ -242,3 +242,13 @@ export async function markSharedStoryViewed(storyId: string, token: string): Pro
     throw new Error("The Story view could not be confirmed.");
   }
 }
+
+export async function deleteSharedStory(storyId: string, token: string): Promise<void> {
+  const response = await api.request<unknown>(
+    `/api/stories/${encodeURIComponent(storyId)}`,
+    { method: "DELETE", headers: authHeaders(token), timeoutMs: 10_000 },
+  );
+  if (!isRecord(response) || response.deleted !== true) {
+    throw new Error("The Story deletion could not be confirmed.");
+  }
+}

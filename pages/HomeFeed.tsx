@@ -64,9 +64,24 @@ export function HomeFeed() {
   const navigate = useAppNavigation();
   const { toast } = useToast();
   // Phase 2: real user identity.
-  const { user } = useAuth();
+  const { user, isGuest, openSignIn, openSignUp } = useAuth();
   const currentUserId = userIdOr(user);
   const currentDisplayName = displayNameOr(user);
+  const [guestBannerDismissed, setGuestBannerDismissed] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem("mindspool-guest-banner-dismissed") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const handleDismissGuestBanner = () => {
+    try {
+      sessionStorage.setItem("mindspool-guest-banner-dismissed", "1");
+    } catch {
+      /* ignore private mode */
+    }
+    setGuestBannerDismissed(true);
+  };
   // PHASE 3 — instant value: persisted brain library + sample templates so a
   // first-time visitor can run a real decision tree without signing in.
   const { saveBrainData } = useDatabase();
@@ -347,6 +362,40 @@ export function HomeFeed() {
               className="shrink-0 rounded-md bg-destructive/10 hover:bg-destructive/20 px-3 py-1.5 text-xs font-medium text-destructive border border-destructive/20"
             >
               Retry
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Guest sign-in callout (dismissible, preserves local guest browsing) */}
+      {isGuest && !guestBannerDismissed && openSignIn && (
+        <div className="mx-3 mt-3 rounded-xl border border-border/70 bg-muted/40 p-3">
+          <div className="flex items-start gap-3">
+            <div className="flex-1">
+              <p className="text-sm font-medium text-foreground">
+                You’re exploring as a Guest on this device.
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Your posts, brains, and drafts stay on this browser until you sign in.
+              </p>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <Button type="button" size="sm" onClick={() => openSignIn()} className="h-7 rounded-full px-3 text-xs">
+                  Sign in
+                </Button>
+                {openSignUp && (
+                  <Button type="button" variant="outline" size="sm" onClick={() => openSignUp()} className="h-7 rounded-full px-3 text-xs">
+                    Create account
+                  </Button>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleDismissGuestBanner}
+              aria-label="Dismiss sign-in prompt"
+              className="flex-shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors"
+            >
+              <X className="h-4 w-4" />
             </button>
           </div>
         </div>

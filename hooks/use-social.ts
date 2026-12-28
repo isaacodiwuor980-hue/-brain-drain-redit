@@ -35,6 +35,7 @@ import {
   isExplicitlyPublicCachedPost,
   isOwnedLocalPost,
 } from "../lib/local-record-policy";
+import { LOCAL_POSTS_CHANGED_EVENT } from "./use-my-posts";
 import type { FeedCursor } from "../lib/feed-cursor";
 
 /** Posts fetched per page. Matches the server max (feed.ts limit.max = 50). */
@@ -88,6 +89,32 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
   useEffect(() => {
     ownerIdRef.current = ownerId;
   }, [ownerId]);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onLocalPostsChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ ownerId?: string; postId?: string }>).detail;
+      if (detail?.ownerId && ownerId && detail.ownerId !== ownerId) return;
+      const targetKey = ownerId ?? "signed-out";
+      if (detail?.postId) {
+        const queries = queryClient.getQueriesData<InfiniteData<FeedPage>>({ queryKey: ["posts", targetKey] });
+        for (const [key] of queries) {
+          queryClient.setQueryData<InfiniteData<FeedPage>>(key, (old) => {
+            if (!old || !Array.isArray(old.pages)) return old;
+            return {
+              ...old,
+              pages: old.pages.map((page) => ({
+                ...page,
+                posts: page.posts.filter((p) => p.id !== detail.postId),
+              })),
+            };
+          });
+        }
+      }
+      void queryClient.invalidateQueries({ queryKey: ["posts", targetKey] });
+    };
+    window.addEventListener(LOCAL_POSTS_CHANGED_EVENT, onLocalPostsChanged);
+    return () => window.removeEventListener(LOCAL_POSTS_CHANGED_EVENT, onLocalPostsChanged);
+  }, [ownerId, queryClient]);
   const onlineStatus = useOnlineStatus();
   const { toast } = useToast();
 
@@ -351,7 +378,11 @@ export function useSocial(mode: "foryou" | "following" = "foryou", topicId: stri
       // Refresh only this account's feed. Local drafts and confirmed
       // publications may reconcile their owner-scoped query; unverified
       // cached posts must never become visible through a broad refresh.
-      if (outcome.status === "published" || localFeedOnly) {
+      if (
+        outcome.status === "published" ||
+        localFeedOnly ||
+        (outcome.status === "saved-locally" && outcome.reason === "guest-session")
+      ) {
         void queryClient.invalidateQueries({ queryKey: ["posts", ownerId ?? "signed-out"] });
       }
     },

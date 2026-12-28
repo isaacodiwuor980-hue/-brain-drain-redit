@@ -17,11 +17,13 @@ import {
   PanelLeftOpen,
   ArrowUp,
   Bookmark,
+  LogIn,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { ConnectionLoader } from "@/components/ui/connection-loader";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { useAuth } from "@/components/auth/AuthContext";
 import { useOnlineStatus } from "@/hooks/use-online-status";
 import { useOfflineSync } from "@/hooks/use-offline-sync";
 import { SyncAttentionNotice } from "./SyncAttentionNotice";
@@ -55,6 +57,8 @@ export function AppShell({ children }: AppShellProps) {
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const closeMobileDrawer = useCallback(() => setIsMobileDrawerOpen(false), []);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const auth = useAuth();
+  const isGuest = Boolean(auth?.isGuest);
   const isOffline = useOnlineStatus() === "offline";
   const { pendingCount, deadLetterCount, isSyncing, storageUnavailable } = useOfflineSync();
 
@@ -343,6 +347,35 @@ export function AppShell({ children }: AppShellProps) {
 
           {/* Account links pinned to the bottom - Compact and Short */}
           <nav className="px-2.5 pb-3 pt-1.5 space-y-1 border-t border-border/40" aria-label="Account">
+            {isGuest && auth?.openSignIn && (
+              isSidebarCollapsed ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="default"
+                      size="icon"
+                      onClick={() => auth.openSignIn?.()}
+                      aria-label="Sign in"
+                      className="w-10 h-9 mx-auto flex items-center justify-center rounded-full"
+                    >
+                      <LogIn className="w-4 h-4" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="right" className="font-medium">Sign in</TooltipContent>
+                </Tooltip>
+              ) : (
+                <Button
+                  type="button"
+                  variant="default"
+                  onClick={() => auth.openSignIn?.()}
+                  className="w-full justify-start gap-3.5 px-3.5 rounded-full h-9 text-xs font-semibold mb-1"
+                >
+                  <LogIn className="w-4 h-4 shrink-0" />
+                  <span className="truncate">Sign in</span>
+                </Button>
+              )
+            )}
             {accountNav.map((item) => {
               const isActive = isNavActive(item.href, location);
               const navLink = (
@@ -411,6 +444,16 @@ export function AppShell({ children }: AppShellProps) {
             <Brain className="h-5 w-5 text-primary" aria-hidden />
             <span className="text-base tracking-tight">MindSpool</span>
           </Link>
+          {isGuest && auth?.openSignIn && (
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => auth.openSignIn?.()}
+              className="h-8 rounded-full px-3 text-xs font-semibold"
+            >
+              Sign in
+            </Button>
+          )}
         </div>
 
         {/* Easy back navigation for nested mission routes. Legacy topic routes now redirect to Circles. */}

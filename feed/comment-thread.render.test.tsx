@@ -34,6 +34,10 @@ const render = async () => {
 const replyBox = () => host.querySelector<HTMLTextAreaElement>('textarea[placeholder="Reply..."]');
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
 
+vi.mock("@/hooks/use-mention-candidates", () => ({
+  useMentionCandidates: () => ({ people: [], tags: [], isSearchingUsers: false, canSearchRemoteDirectory: false }),
+}));
+
 describe("comment thread", () => {
   it("keeps the same reply box while someone types in it", async () => {
     state.comments = [comment({})];
