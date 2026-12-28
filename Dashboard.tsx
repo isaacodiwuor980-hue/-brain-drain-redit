@@ -303,7 +303,7 @@ export function Dashboard({
             className="pl-9 h-9"
           />
         </div>
-        <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
+        <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
           <Button variant="ghost" size="sm" onClick={() => { if (!window.confirm("Export the active account's browser brains and nodes? Cloud data, other accounts' records, and other local stores are not included; this is not a complete backup.")) return; void exportData().catch(() => toast({ title: "Export failed", description: "Export could not be completed. Check your downloads before retrying.", variant: "destructive" })); }} title="Export local brains" aria-label="Export local brains">
             <Share className="w-4 h-4" />
           </Button>

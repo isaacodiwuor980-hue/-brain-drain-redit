@@ -213,6 +213,27 @@ export function CommunityPage() {
         </TabsList>
 
         <TabsContent value="civilization" className="space-y-8 mt-0">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div>
+              <h1 className="text-3xl font-bold tracking-tight">Circles</h1>
+              <p className="text-muted-foreground mt-1">
+                Join specialized domains, track shared goals, and collaborate.
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="relative w-full md:w-64">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                <Input
+                  placeholder="Search civilization..."
+                  className="pl-9"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </div>
+              <CreateCircleDialog />
+            </div>
+          </div>
+
           {/* Daily Check-In Section */}
           <Card className="bg-gradient-to-r from-card to-card/50 border-primary/20 shadow-sm">
             <CardContent className="pt-6">
@@ -244,7 +265,7 @@ export function CommunityPage() {
                   </div>
 
                   <form
-                    className="flex gap-3"
+                    className="flex flex-col gap-3 sm:flex-row"
                     onSubmit={(e) => {
                       e.preventDefault();
                       void handleGlobalCheckIn();
@@ -273,26 +294,6 @@ export function CommunityPage() {
             </CardContent>
           </Card>
 
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-              <h1 className="text-3xl font-bold tracking-tight">Circles</h1>
-              <p className="text-muted-foreground mt-1">
-                Join specialized domains, track shared goals, and collaborate.
-              </p>
-            </div>
-            <div className="flex items-center gap-3">
-              <div className="relative w-full md:w-64">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                <Input
-                  placeholder="Search civilization..."
-                  className="pl-9"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
-              </div>
-              <CreateCircleDialog />
-            </div>
-          </div>
 
           {knowledgeAreas.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
