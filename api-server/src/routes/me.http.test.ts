@@ -31,6 +31,7 @@ vi.mock("../middleware/auth", () => ({
     next();
   },
 }));
+import { SupabaseError } from "../lib/supabase";
 import router from "./me";
 
 const uid = "00000000-0000-4000-8000-000000000001";
@@ -128,7 +129,53 @@ describe("Supabase-backed profile endpoints", () => {
       display_name: "Supabase Name",
       avatar_url: "https://cdn.example/avatar.png",
       is_discoverable: true,
-    }), "resolution=merge-duplicates");
+    }));
+  });
+
+  it("keeps an existing profile when first-login creation races another request", async () => {
+    const existing = {
+      ...profileRow,
+      display_name: "Existing Name",
+      bio: "Keep this bio",
+      personal_details: { location: "Nairobi" },
+    };
+    let stored: typeof profileRow | null = null;
+    let profileReads = 0;
+    mock.getOne.mockImplementation(async (table: string, query?: { select?: string }) => {
+      if (table !== "profiles") return null;
+      if (query?.select === "mutual_match_opt_in") return { mutual_match_opt_in: false };
+      profileReads += 1;
+      // The first read sees no row; another request creates it before our insert.
+      return profileReads === 1 ? null : stored;
+    });
+    mock.insert.mockImplementation(async (_table, row, prefer) => {
+      // The competing first-login request wins immediately before this insert.
+      stored = existing;
+      if (prefer === "resolution=merge-duplicates") {
+        // Model PostgREST upsert semantics: the initial defaults overwrite the
+        // concurrently-created row instead of producing a duplicate conflict.
+        stored = { ...stored!, ...row };
+        return;
+      }
+      throw new SupabaseError("duplicate profile", 409);
+    });
+
+    const response = await fetch(`${base}/api/me/profile`, { headers: auth });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      profile: {
+        displayName: "Existing Name",
+        bio: "Keep this bio",
+        personalDetails: { location: "Nairobi" },
+      },
+    });
+    expect(stored).toMatchObject({
+      display_name: "Existing Name",
+      bio: "Keep this bio",
+      personal_details: { location: "Nairobi" },
+    });
+    expect(mock.insert).toHaveBeenCalledWith("profiles", expect.objectContaining({ id: uid }));
+    expect(mock.insert.mock.calls[0]).toHaveLength(2);
   });
 
   it("updates only caller-owned profile columns and confirms the saved row", async () => {
