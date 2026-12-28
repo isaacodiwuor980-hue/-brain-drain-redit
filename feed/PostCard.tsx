@@ -754,15 +754,21 @@ export function PostCard({
               {post.mediaUrls && post.mediaUrls.length > 0 && (
                 <div className={`grid grid-cols-1 gap-2 mt-2.5 ${post.mediaUrls.length > 1 ? "sm:grid-cols-2" : ""}`}>
                   {post.mediaUrls.map((url, i) => (
-                    <img
+                    <button
                       key={i}
-                      src={url}
-                      alt="Post attachment"
-                      loading="lazy"
-                      decoding="async"
-                      className={`rounded-2xl w-full border border-border/40 cursor-pointer hover:opacity-95 transition-opacity ${post.mediaUrls!.length > 1 ? "object-cover h-48 sm:h-64" : "object-contain max-h-[70vh] bg-muted"}`}
+                      type="button"
+                      aria-label={`View post attachment ${i + 1} full screen`}
+                      className="rounded-2xl overflow-hidden border border-border/40 cursor-pointer hover:opacity-95 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-left"
                       onClick={() => setSelectedImage(url)}
-                    />
+                    >
+                      <img
+                        src={url}
+                        alt="Post attachment"
+                        loading="lazy"
+                        decoding="async"
+                        className={`w-full block ${post.mediaUrls!.length > 1 ? "object-cover h-48 sm:h-64" : "object-contain max-h-[70vh] bg-muted"}`}
+                      />
+                    </button>
                   ))}
                 </div>
               )}
@@ -948,6 +954,7 @@ export function PostCard({
               isOpen={isCommentsOpen}
               onClose={() => setIsCommentsOpen(false)}
               postAuthorName={authorName}
+              postAuthorId={post.userId}
             />
           </div>
         </div>

@@ -155,7 +155,7 @@ export function SettingsPage() {
       setActivityBusy(false);
     }
   };
-  const [activeSection, setActiveSection] = useState("appearance");
+  const [activeSection, setActiveSection] = useState("account");
   // Compress the long-tail settings sections so the page is scannable at a
   // glance. The Account + Appearance sections are essential and stay open by
   // default; Privacy and Advanced are collapsed behind a "Show more" toggle
@@ -228,7 +228,10 @@ export function SettingsPage() {
           : "No locally owned records were found. Other accounts and shared settings were preserved. Reloading…",
       });
       // Reload after a brief beat so the toast is visible and seeding re-runs.
-      window.setTimeout(() => window.location.reload(), 600);
+      window.setTimeout(() => {
+        window.__isAppDirty = false;
+        window.location.reload();
+      }, 600);
     } catch (error) {
       console.error("Failed to refresh local data", error);
       setIsRefreshing(false);
@@ -268,8 +271,9 @@ export function SettingsPage() {
 
   const handleSave = async () => {
     setIsSaving(true);
+    const normalizedDisplayName = displayName.trim() || "Builder";
     const next: SavedSettings = {
-      displayName,
+      displayName: normalizedDisplayName,
       bio,
       notifications,
       isDiscoverable,
@@ -279,7 +283,7 @@ export function SettingsPage() {
       // Signed-in profile fields go through AuthContext to the Supabase API;
       // guest profile fields and non-authoritative preferences remain local.
       await updateProfileData({
-        displayName: displayName.trim() || "Builder",
+        displayName: normalizedDisplayName,
         bio,
         ...(canManageDiscoverability ? { isDiscoverable } : {}),
         ...(canManageMutualMatchConsent ? { mutualMatchOptIn } : {}),
@@ -296,6 +300,7 @@ export function SettingsPage() {
         id: privacySettingsId,
         notifications,
       });
+      setDisplayName(normalizedDisplayName);
       setSavedSettings(next);
       toast({
         title: "Settings saved",
@@ -344,6 +349,12 @@ export function SettingsPage() {
       title: "Advanced",
       icon: Database,
       description: "Configure how your brains process and store logic.",
+    },
+    {
+      id: "developer",
+      title: "Diagnostics",
+      icon: Terminal,
+      description: "Inspect read-only build identity, transport mode, and release-gate status.",
     },
   ];
 
@@ -807,7 +818,7 @@ export function SettingsPage() {
                 className={`w-5 h-5 text-muted-foreground transition-transform ${expandedSections.advanced ? "rotate-180" : ""}`}
               />
             </button>
-            {expandedSections.advanced && (
+            {expandedSections.advanced ? (
               <div className="space-y-2">
                 <Button
                   onClick={() => void handleExportAccountData()}
@@ -848,6 +859,11 @@ export function SettingsPage() {
                 </p>
                 <DiagnosticsCard ownerId={user?.uid ?? user?.id ?? null} />
               </div>
+            ) : (
+              <p className="text-sm text-muted-foreground italic px-1 py-2 leading-relaxed">
+                Export account-owned local data, refresh local stores, or inspect storage diagnostics.{" "}
+                <span className="not-italic font-medium text-foreground/70">Tap to expand.</span>
+              </p>
             )}
           </section>
 

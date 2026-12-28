@@ -318,7 +318,7 @@ export function CommentThread({
               </AvatarFallback>
             </Avatar>
             {node.children.length > 0 && (
-              <button type="button" onClick={() => setCollapsed((prev) => ({ ...prev, [node.id]: !prev[node.id] }))} aria-label={isCollapsed ? "Expand" : "Collapse"} className="w-[2px] grow mt-2 mb-[-8px] rounded-full bg-border/40 hover:bg-primary/40 transition-colors cursor-pointer" />
+              <button type="button" onClick={() => setCollapsed((prev) => ({ ...prev, [node.id]: !showAsCollapsed }))} aria-label={showAsCollapsed ? "Expand" : "Collapse"} className="w-[2px] grow mt-2 mb-[-8px] rounded-full bg-border/40 hover:bg-primary/40 transition-colors cursor-pointer" />
             )}
           </div>
           <div className="flex-1 pb-2 min-w-0">
@@ -377,6 +377,7 @@ export function CommentThread({
                     canChoose={node.isOwn !== true} onSaved={() => void refetchComments()} />
                 )}
                 <Button variant="ghost" size="sm" className="h-7 px-2.5 text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-full active:scale-90"
+                  aria-label={isReplying ? `Cancel reply to ${node.authorName}` : `Reply to ${node.authorName}`} aria-expanded={isReplying}
                   onClick={() => { triggerHaptic("selection"); setReplyToId(isReplying ? null : node.id); setIsConfidentialReply(false); if (isEditing) cancelEdit(); }}>
                   <MessageCircle className="w-3.5 h-3.5" />
                 </Button>
@@ -388,8 +389,8 @@ export function CommentThread({
                 )}
                 {node.children.length > 0 && (
                   <Button variant="ghost" size="sm" className="h-7 px-2.5 gap-1 text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-full active:scale-90 text-[12px] font-medium"
-                    onClick={() => setCollapsed((prev) => ({ ...prev, [node.id]: !prev[node.id] }))} aria-expanded={!isCollapsed}>
-                    {isCollapsed ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
+                    onClick={() => setCollapsed((prev) => ({ ...prev, [node.id]: !showAsCollapsed }))} aria-expanded={!showAsCollapsed}>
+                    {showAsCollapsed ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
                     <span className="tabular-nums">{node.children.length}</span>
                   </Button>
                 )}

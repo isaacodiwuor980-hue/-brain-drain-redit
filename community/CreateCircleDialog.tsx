@@ -11,7 +11,6 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
-import { Card, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Plus, Globe, Lock, ShieldAlert, Image as ImageIcon, X } from "lucide-react";
 import { useCommunities } from "@/hooks/use-communities";
 import { useToast } from "@/hooks/use-toast";
@@ -227,7 +226,7 @@ export function CreateCircleDialog() {
                     type="button"
                     onClick={() => handlePickImage("icon")}
                     disabled={isShared}
-                    className="relative w-20 h-20 rounded-[16px] bg-muted border-2 border-dashed flex items-center justify-center cursor-pointer hover:bg-muted/80 overflow-hidden transition-colors group"
+                    className="relative w-20 h-20 rounded-[16px] bg-muted border-2 border-dashed flex items-center justify-center cursor-pointer hover:bg-muted/80 overflow-hidden transition-colors group disabled:cursor-not-allowed disabled:opacity-60"
                     aria-label="Pick an icon image"
                   >
                     {iconDataUrl ? (
@@ -250,7 +249,7 @@ export function CreateCircleDialog() {
                     type="button"
                     onClick={() => handlePickImage("cover")}
                     disabled={isShared}
-                    className="relative flex-1 h-20 rounded-[16px] bg-muted border-2 border-dashed flex items-center justify-center cursor-pointer hover:bg-muted/80 overflow-hidden transition-colors group"
+                    className="relative flex-1 h-20 rounded-[16px] bg-muted border-2 border-dashed flex items-center justify-center cursor-pointer hover:bg-muted/80 overflow-hidden transition-colors group disabled:cursor-not-allowed disabled:opacity-60"
                     aria-label="Pick a cover image"
                   >
                     {coverDataUrl ? (
@@ -355,55 +354,62 @@ export function CreateCircleDialog() {
           </div>
 
           <div className="space-y-4">
-            <h3 className="text-lg font-semibold">Privacy Selection</h3>
-            <div className="grid gap-4 sm:grid-cols-3">
-              <Card
-                className={`cursor-pointer transition-colors ${privacy === "public" ? "border-primary ring-1 ring-primary" : "hover:border-primary/50"}`}
+            <h3 id="create-circle-privacy-label" className="text-lg font-semibold">Privacy Selection</h3>
+            <div
+              role="radiogroup"
+              aria-labelledby="create-circle-privacy-label"
+              className="grid gap-4 sm:grid-cols-3"
+            >
+              <button
+                type="button"
+                role="radio"
+                aria-checked={privacy === "public"}
                 onClick={() => setPrivacy("public")}
+                className={`rounded-xl border bg-card p-4 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${privacy === "public" ? "border-primary ring-1 ring-primary" : "hover:border-primary/50"}`}
               >
-                <CardHeader className="p-4">
-                  <Globe className="w-6 h-6 mb-2 text-blue-500" />
-                  <CardTitle className="text-base">Public · Open</CardTitle>
-                  <CardDescription className="text-xs">
-                    Anyone can discover and join.
-                  </CardDescription>
-                </CardHeader>
-              </Card>
+                <Globe className="w-6 h-6 mb-2 text-blue-500" aria-hidden="true" />
+                <div className="text-base font-semibold leading-none tracking-tight">Public · Open</div>
+                <p className="mt-1.5 text-xs text-muted-foreground">
+                  Anyone can discover and join.
+                </p>
+              </button>
 
-              <Card
-                className={`cursor-pointer transition-colors ${privacy === "restricted" ? "border-primary ring-1 ring-primary" : "hover:border-primary/50"}`}
+              <button
+                type="button"
+                role="radio"
+                aria-checked={privacy === "restricted"}
                 onClick={() => setPrivacy("restricted")}
+                className={`rounded-xl border bg-card p-4 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${privacy === "restricted" ? "border-primary ring-1 ring-primary" : "hover:border-primary/50"}`}
               >
-                <CardHeader className="p-4">
-                  <ShieldAlert className="w-6 h-6 mb-2 text-yellow-500" />
-                  <CardTitle className="text-base">Restricted · Gated</CardTitle>
-                  <CardDescription className="text-xs">
-                    Visible publicly. Joining requires approval.
-                  </CardDescription>
-                </CardHeader>
-              </Card>
+                <ShieldAlert className="w-6 h-6 mb-2 text-yellow-500" aria-hidden="true" />
+                <div className="text-base font-semibold leading-none tracking-tight">Restricted · Gated</div>
+                <p className="mt-1.5 text-xs text-muted-foreground">
+                  Visible publicly. Joining requires approval.
+                </p>
+              </button>
 
-              <Card
-                className={`cursor-pointer transition-colors ${isShared && !env.features.sharedCircleInvitations ? "opacity-50" : ""} ${privacy === "private" ? "border-primary ring-1 ring-primary" : "hover:border-primary/50"}`}
+              <button
+                type="button"
+                role="radio"
+                aria-checked={privacy === "private"}
+                disabled={isShared && !env.features.sharedCircleInvitations}
                 onClick={() => {
                   if (!isShared || env.features.sharedCircleInvitations) setPrivacy("private");
                 }}
-                aria-disabled={isShared && !env.features.sharedCircleInvitations}
+                className={`rounded-xl border bg-card p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${isShared && !env.features.sharedCircleInvitations ? "opacity-50 cursor-not-allowed" : "cursor-pointer"} ${privacy === "private" ? "border-primary ring-1 ring-primary" : "hover:border-primary/50"}`}
               >
-                <CardHeader className="p-4">
-                  <Lock className="w-6 h-6 mb-2 text-red-500" />
-                  <CardTitle className="text-base">
-                    {isShared ? "Private · Invite-only" : "Private · Device-only"}
-                  </CardTitle>
-                  <CardDescription className="text-xs">
-                    {isShared
-                      ? env.features.sharedCircleInvitations
-                        ? "Only invited accounts can discover or join this Circle."
-                        : "Unavailable until the secure invitation release gate is enabled."
-                      : "Saved on this device only. Not encrypted or shared; do not use for sensitive content."}
-                  </CardDescription>
-                </CardHeader>
-              </Card>
+                <Lock className="w-6 h-6 mb-2 text-red-500" aria-hidden="true" />
+                <div className="text-base font-semibold leading-none tracking-tight">
+                  {isShared ? "Private · Invite-only" : "Private · Device-only"}
+                </div>
+                <p className="mt-1.5 text-xs text-muted-foreground">
+                  {isShared
+                    ? env.features.sharedCircleInvitations
+                      ? "Only invited accounts can discover or join this Circle."
+                      : "Unavailable until the secure invitation release gate is enabled."
+                    : "Saved on this device only. Not encrypted or shared; do not use for sensitive content."}
+                </p>
+              </button>
             </div>
           </div>
 

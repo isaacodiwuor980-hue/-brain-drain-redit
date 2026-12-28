@@ -87,7 +87,9 @@ export function MobileNavDrawer({
       clearTimeout(focusTimer);
       document.removeEventListener("keydown", onKeyDown);
       document.body.style.overflow = previousOverflow;
-      previouslyFocused?.focus?.();
+      if (!document.querySelector('[role="alertdialog"], [role="dialog"]')) {
+        previouslyFocused?.focus?.();
+      }
     };
   }, [open, onClose]);
 

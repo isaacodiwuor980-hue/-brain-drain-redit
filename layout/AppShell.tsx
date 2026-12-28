@@ -131,6 +131,10 @@ export function AppShell({ children }: AppShellProps) {
    */
   const requestNavigation = (href: string, e?: React.MouseEvent): boolean => {
     triggerHaptic("selection");
+    const currentFull = location + (typeof window !== "undefined" ? window.location.search : "");
+    if (href === currentFull) {
+      return true;
+    }
     // Only block navigation if dirty AND the user is on a page with a
     // form (settings or wizard). This prevents the dirty flag from
     // blocking navigation on pages where it doesn't matter.
@@ -486,6 +490,7 @@ export function AppShell({ children }: AppShellProps) {
       {/* Back to Top floating action for effortless navigation */}
       {showBackToTop && (
         <button
+          type="button"
           onClick={scrollToTop}
           aria-label="Scroll back to top"
           className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:bottom-8 right-4 z-40 p-2.5 rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/20 hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer flex items-center justify-center animate-in fade-in zoom-in-90"

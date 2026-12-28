@@ -28,6 +28,7 @@ import { CreateCircleDialog } from "@/components/community/CreateCircleDialog";
 import { MembershipButton } from "@/components/community/MembershipButton";
 import { LeaderboardPanel } from "@/components/community/LeaderboardPanel";
 import { DailyTopMatches } from "@/feed/DailyTopMatches";
+import { safeCssImageUrl } from "@/lib/safe-href";
 
 export function CommunityPage() {
   const routeSearch = useSearch();
@@ -61,6 +62,7 @@ export function CommunityPage() {
 
   const [checkinMessage, setCheckinMessage] = useState("");
   const [moodScore, setMoodScore] = useState<number>(0);
+  const [isCheckingIn, setIsCheckingIn] = useState(false);
 
   // Older Circle links carried `?circle=<id>`; forward them to the Circle page so
   // every copied address resolves to the same surface.
@@ -92,11 +94,13 @@ export function CommunityPage() {
   };
 
   const handleGlobalCheckIn = async () => {
+    if (isCheckingIn) return;
     if (!moodScore) {
       toast({ title: "Error", description: "Please select a mood", variant: "destructive" });
       return;
     }
 
+    setIsCheckingIn(true);
     try {
       await addCheckin({
         id: crypto.randomUUID(),
@@ -116,6 +120,8 @@ export function CommunityPage() {
         description: error instanceof Error ? error.message : "Please try again.",
         variant: "destructive",
       });
+    } finally {
+      setIsCheckingIn(false);
     }
   };
 
@@ -174,11 +180,10 @@ export function CommunityPage() {
           <TabsTrigger value="civilization" className="gap-1 px-1 text-xs sm:gap-2 sm:px-3 sm:text-sm">
             <Users className="w-4 h-4" /> Civilization
           </TabsTrigger>
-          <TabsTrigger value="connections" className="gap-2 hidden md:flex">
-            <Network className="w-4 h-4" /> Purpose-Based
-          </TabsTrigger>
-          <TabsTrigger value="connections" className="gap-1 px-1 text-xs sm:gap-2 sm:px-3 sm:text-sm md:hidden">
-            <Network className="w-4 h-4" /> Purpose
+          <TabsTrigger value="connections" className="gap-1 px-1 text-xs sm:gap-2 sm:px-3 sm:text-sm">
+            <Network className="w-4 h-4" />
+            <span className="hidden md:inline">Purpose-Based</span>
+            <span className="md:hidden">Purpose</span>
           </TabsTrigger>
           <TabsTrigger value="leaderboard" className="gap-1 px-1 text-xs sm:gap-2 sm:px-3 sm:text-sm">
             <Award className="w-4 h-4" /> Leaderboard
@@ -205,6 +210,9 @@ export function CommunityPage() {
                     {moodEmojis.map((m) => (
                       <button
                         key={m.score}
+                        type="button"
+                        aria-label={`Mood ${m.score}`}
+                        aria-pressed={moodScore === m.score}
                         onClick={() => setMoodScore(m.score)}
                         className={`text-3xl transition-transform hover:scale-110 p-2 rounded-full ${moodScore === m.score ? "bg-primary/20 scale-110" : "grayscale hover:grayscale-0"}`}
                       >
@@ -213,15 +221,23 @@ export function CommunityPage() {
                     ))}
                   </div>
 
-                  <div className="flex gap-3">
+                  <form
+                    className="flex gap-3"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void handleGlobalCheckIn();
+                    }}
+                  >
                     <Input
                       placeholder="What are you focusing on today?"
                       value={checkinMessage}
                       onChange={(e) => setCheckinMessage(e.target.value)}
                       className="max-w-md"
                     />
-                    <Button onClick={handleGlobalCheckIn}>Contribute</Button>
-                  </div>
+                    <Button type="submit" disabled={isCheckingIn} aria-busy={isCheckingIn || undefined}>
+                      {isCheckingIn ? "Contributing…" : "Contribute"}
+                    </Button>
+                  </form>
                 </div>
 
                 <div className="bg-background/50 rounded-[16px] p-4 min-w-[200px] border flex flex-col items-center justify-center text-center">
@@ -275,6 +291,7 @@ export function CommunityPage() {
               const latest = checkins
                 .filter((c) => c.circleId === community.id)
                 .sort((a, b) => b.createdAt - a.createdAt)[0];
+              const safeCoverUrl = safeCssImageUrl(community.coverImage ?? community.image);
 
               return (
                 <Card
@@ -287,8 +304,8 @@ export function CommunityPage() {
                   <div
                     className="relative h-20 w-full bg-gradient-to-r from-primary/25 via-primary/10 to-transparent bg-cover bg-center"
                     style={
-                      community.coverImage || community.image
-                        ? { backgroundImage: `url(${community.coverImage ?? community.image})` }
+                      safeCoverUrl
+                        ? { backgroundImage: `url("${safeCoverUrl}")` }
                         : undefined
                     }
                     aria-hidden="true"
@@ -358,6 +375,7 @@ export function CommunityPage() {
                   <div className="flex-grow"></div>
                   <CardContent className="pb-4">
                     {/* B/C/D: Membership-state-aware primary action */}
+                    <div onClick={(e) => e.stopPropagation()}>
                     <MembershipButton
                       community={community}
                       isJoining={isJoining}
@@ -416,6 +434,7 @@ export function CommunityPage() {
                           )
                       }
                     />
+                    </div>
                     <div className="flex items-center text-sm text-muted-foreground font-medium mt-3">
                       <Users className="w-4 h-4 mr-2" />
                       {community.memberCount.toLocaleString()} members

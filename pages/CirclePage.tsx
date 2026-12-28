@@ -35,6 +35,7 @@ import {
   CircleRulesPanel,
 } from "@/components/community/CircleParityPanels";
 import { env } from "@/lib/env";
+import { safeCssImageUrl } from "@/lib/safe-href";
 import { MembershipButton } from "@/components/community/MembershipButton";
 import type { SharedCircleMember, SharedCircleInvitationPreview } from "@/lib/api/communities";
 import { privacyExplanation, rolePresentation } from "@/lib/circle-admin";
@@ -91,13 +92,26 @@ export default function CirclePage() {
   // Keying the view on the id remounts it when the reader moves between Circles,
   // so a tab, draft, member list or error from the previous Circle can never be
   // shown against the new one.
-  const inviteToken = typeof window !== "undefined"
-    ? new URLSearchParams(window.location.hash.slice(1)).get("invite")
-    : null;
-  return <CircleView key={circleId || "none"} circleId={circleId} inviteToken={inviteToken} />;
+  return <CircleView key={circleId || "none"} circleId={circleId} />;
 }
 
-function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: string | null }) {
+function CircleView({ circleId }: { circleId: string }) {
+  // Capture the #invite= bearer token in CircleView state before stripping it
+  // from window.location.hash via replaceState — otherwise re-renders lose it.
+  const [inviteToken, setInviteToken] = useState<string | null>(() =>
+    typeof window !== "undefined"
+      ? new URLSearchParams(window.location.hash.slice(1)).get("invite")
+      : null,
+  );
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onHashChange = () => {
+      const next = new URLSearchParams(window.location.hash.slice(1)).get("invite");
+      if (next) setInviteToken(next);
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
   const {
     communities,
     isLoading,
@@ -440,11 +454,10 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
       <div className="relative mt-4">
         <div
           className="h-40 w-full bg-gradient-to-r from-primary/25 via-primary/10 to-transparent bg-cover bg-center md:h-56"
-          style={
-            community.coverImage || community.image
-              ? { backgroundImage: `url(${community.coverImage ?? community.image})` }
-              : undefined
-          }
+          style={(() => {
+            const safeCoverUrl = safeCssImageUrl(community.coverImage || community.image);
+            return safeCoverUrl ? { backgroundImage: `url("${safeCoverUrl}")` } : undefined;
+          })()}
           aria-hidden="true"
         />
         <div className="space-y-3 px-6 pt-0 md:px-10">
@@ -591,7 +604,13 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
                   authorId={currentUserId}
                   authorName={currentDisplayName}
                   checkIn={
-                    <>
+                    <form
+                      className="space-y-3"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void postCheckin();
+                      }}
+                    >
                   <p className="text-sm font-medium">Share a check-in with {community.name}</p>
                   <div className="flex gap-2">
                     {moodEmojis.map((mood) => (
@@ -617,14 +636,14 @@ function CircleView({ circleId, inviteToken }: { circleId: string; inviteToken: 
                     onChange={(e) => setCheckinMessage(e.target.value)}
                   />
                   <Button
+                    type="submit"
                     className="w-full"
                     disabled={isPosting}
                     aria-busy={isPosting}
-                    onClick={() => void postCheckin()}
                   >
                     {isPosting ? "Posting…" : "Post Check-In"}
                   </Button>
-                    </>
+                    </form>
                   }
                 />
               ) : (
