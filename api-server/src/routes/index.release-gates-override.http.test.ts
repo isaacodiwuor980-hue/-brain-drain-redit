@@ -466,31 +466,6 @@ describe("central root router source-owned release gates under simulated env + D
           body: JSON.stringify({ topicId: "general" }),
         },
       },
-      { path: "/matches/daily" },
-      {
-        path: "/matches/geo",
-        init: {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ lat: 0, lng: 0 }),
-        },
-      },
-      {
-        path: "/matches/activity",
-        init: {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ hour: 12 }),
-        },
-      },
-      {
-        path: "/matches/handshake",
-        init: {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ userId: "00000000-0000-4000-8000-000000000002" }),
-        },
-      },
       {
         path: "/feed-privacy",
         init: {

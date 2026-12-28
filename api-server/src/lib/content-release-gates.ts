@@ -30,5 +30,6 @@ export const CONTENT_RELEASE_GATES = Object.freeze({
   brainCollaboration: false,
   mentorship: false,
   feedInterestTracking: false,
-  mutualMatch: false,
+  // Switched on by the owner on 2026-12-28 after its database changes were applied.
+  mutualMatch: true,
 });

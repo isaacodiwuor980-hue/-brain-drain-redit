@@ -78,7 +78,7 @@ export const env = {
     experimentalTsrgFeed: readBoolean("VITE_EXPERIMENTAL_TSRG_FEED", false),
     tsrgLive: readBoolean("VITE_ENABLE_TSRG_LIVE", false),
     /** Daily Top Mutual Matches module + Confirm Mutual Help handshake (Phase 3). */
-    mutualMatch: readBoolean("VITE_ENABLE_MUTUAL_MATCH", false),
+    mutualMatch: readBoolean("VITE_ENABLE_MUTUAL_MATCH", true),
   },
   performance: {
     cacheDurationMs: readNumber("VITE_CACHE_DURATION", 300_000),
