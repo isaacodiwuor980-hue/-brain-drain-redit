@@ -8,6 +8,8 @@ import { RuntimeEngine } from "../RuntimeEngine";
 import { BrainChatRuntime } from "../runtime/BrainChatRuntime";
 import { PathwaysTab } from "../library/PathwaysTab";
 import { ImportModal } from "../ImportModal";
+import { CommandPalette } from "../ui/command-palette";
+import { readFileSync } from "node:fs";
 import type { Brain, Node } from "../lib/types";
 
 const state = vi.hoisted(() => ({
@@ -48,8 +50,17 @@ vi.mock("wouter", () => ({
 vi.mock("@/hooks/use-database", () => ({
   useDatabase: () => ({
     brains: state.brains,
+    localBrains: state.brains,
     importBrains: state.importBrains,
   }),
+}));
+
+vi.mock("@/components/layout/navigation-context", () => ({
+  useAppNavigation: () => vi.fn(),
+}));
+
+vi.mock("@/hooks/use-communities", () => ({
+  useCommunities: () => ({ communities: [] }),
 }));
 
 vi.mock("@/hooks/use-pathways", () => ({
@@ -348,5 +359,48 @@ describe("keyboard accessibility semantics", () => {
       (label as HTMLElement).click();
     });
     expect(checkbox?.getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("closes CommandPalette and clears search query on dialog Escape and backdrop click", async () => {
+    const onOpenChange = vi.fn();
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={client}>
+          <CommandPalette open onOpenChange={onOpenChange} />
+        </QueryClientProvider>,
+      );
+    });
+
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement | null;
+    const input = document.querySelector('input[aria-label="Search brains, Circles and pages"]') as HTMLInputElement | null;
+    expect(dialog).toBeTruthy();
+    expect(input).toBeTruthy();
+
+    await act(async () => {
+      const valueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      valueSetter?.call(input, "debug");
+      input!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(input!.value).toBe("debug");
+
+    await act(async () => {
+      dialog!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(input!.value).toBe("");
+
+    onOpenChange.mockClear();
+    await act(async () => {
+      dialog!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("uses a semantic <button> without nested <button> in HomeFeed create-post trigger", () => {
+    const source = readFileSync("pages/HomeFeed.tsx", "utf8");
+    const match = source.match(/aria-label="Create a new post"[\s\S]*?<\/button>/);
+    expect(match).toBeTruthy();
+    expect(match![0]).not.toMatch(/<div[^>]*role="button"/);
+    expect(match![0]).not.toMatch(/<button\b[\s\S]*<button\b/);
   });
 });

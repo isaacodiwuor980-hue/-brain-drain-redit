@@ -205,6 +205,8 @@ function queueBackendEvent(event: AnalyticsEvent, epoch: number, ownerId: string
   }
 }
 
+const ANALYTICS_FLUSH_TIMEOUT_MS = 10_000;
+
 export async function flushAnalyticsEvents() {
   if (typeof window === "undefined" || isFlushing || backendQueue.length === 0) return;
   if (!isAnalyticsEnabled()) return;
@@ -219,7 +221,9 @@ export async function flushAnalyticsEvents() {
 
   isFlushing = true;
   const controller = new AbortController();
+  const timeoutId = globalThis.setTimeout(() => controller.abort(), ANALYTICS_FLUSH_TIMEOUT_MS);
   activeRequest = controller;
+  let response: Response | null = null;
   try {
     // If preference storage is unavailable, discard pending events rather than
     // retrying them against a later, possibly reset, browser database.
@@ -229,7 +233,7 @@ export async function flushAnalyticsEvents() {
     if (controller.signal.aborted || !control.enabled || getLocalAnalyticsOwner() !== ownerId) return;
     batch = batch.filter(item => item.ownerId === ownerId && item.epoch === control.epoch);
     if (batch.length === 0) return;
-    const response = await fetch(getEventsEndpoint(), {
+    response = await fetch(getEventsEndpoint(), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ events: batch.map(item => item.event), clientSentAt: Date.now() }),
@@ -257,6 +261,8 @@ export async function flushAnalyticsEvents() {
     // A privacy change discards the batch; storage/network errors never break UX.
     if (!controller.signal.aborted) requeueBatch(batch);
   } finally {
+    globalThis.clearTimeout(timeoutId);
+    await response?.body?.cancel?.().catch(() => undefined);
     if (activeRequest === controller) activeRequest = null;
     isFlushing = false;
     if (backendQueue.length > 0) scheduleBackendFlush();

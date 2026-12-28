@@ -169,7 +169,7 @@ async function benchmarkExpressCpu() {
     for (const spec of ROUTE_SPECS) {
       // Warmup JIT and middleware paths before CPU sampling.
       await runConcurrentBatch(30, 5, async (i) => {
-        await fetch(`${base}${spec.path}`, {
+        const res = await fetch(`${base}${spec.path}`, {
           method: spec.method,
           headers: {
             "x-forwarded-for": `198.51.100.${(i % 200) + 1}`,
@@ -177,6 +177,7 @@ async function benchmarkExpressCpu() {
           },
           body: spec.body,
         });
+        await res.arrayBuffer();
       });
 
       namespaceCalls.length = 0;
@@ -268,7 +269,10 @@ async function waitForHealth(baseUrl: string, timeoutMs = 45_000): Promise<void>
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
-      const res = await fetch(`${baseUrl}/api/healthz`);
+      const res = await fetch(`${baseUrl}/api/healthz`, {
+        signal: AbortSignal.timeout(3_000),
+      });
+      await res.body?.cancel?.().catch(() => undefined);
       if (res.status === 200) return;
     } catch {
       // Wrangler still starting up.

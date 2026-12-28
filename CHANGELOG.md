@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Upstream `PR #163` sync, HomeFeed/CommandPalette accessibility, and script/analytics stream cleanup — 2026-12-28
+
+- **Production HTML rebuild sync (`PR #163`, `lib/production-index.ts`, `server.ts`, `tests/production-index.test.ts`):** Merged `origin/main` (`c738ed2`) to read `dist/index.html` per request with CSP nonces and fail honestly (`503`) during rebuild windows instead of caching boot-time HTML snapshots.
+- **Accessibility & transport/stream cleanup (`pages/HomeFeed.tsx`, `ui/command-palette.tsx`, `lib/analytics.ts`, `server.ts`, `scripts/{acceptance-two-account,feature-smoke-test,cloudflare-capacity-benchmark}.ts`, `scripts/{supabase-staging-auth-smoke,backend-stress}.mjs`):** Converted HomeFeed's create-post trigger to a single `<button type="button">` without nested interactive elements, routed CommandPalette backdrop click and dialog-level `Escape` through `close()`, and added request timeouts + unread `response.body?.cancel()` cleanup in `flushAnalyticsEvents`, Express boot warmup, and verification scripts (`lib/analytics.privacy.test.ts`, `tests/transport-and-a11y-regression.test.tsx`).
+
 ### Cloudflare Worker parity, transport/stream timeouts, Share & client state fixes, and accessibility cleanup — 2026-12-27
 
 - **Cloudflare Worker edge parity (`wrangler.jsonc`, `worker/index.ts`, `docs/CLOUDFLARE_RUNTIME.md`):** Switched `assets.not_found_handling` to `"none"` so unmatched paths route through the Worker; added `HEAD` support on `/sitemap.xml`, `/llms.txt`, and `/data-quality`; returned fail-closed `404` `no-store` for missing `/assets/*` and case-variant bundle paths (`/SERVER.CJS`); and rendered SPA HTML fallback with per-request CSP nonces + CSPRO.

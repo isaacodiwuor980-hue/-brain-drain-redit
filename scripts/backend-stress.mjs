@@ -34,6 +34,7 @@ async function req(method, path, { body, token, headers = {}, raw = false } = {}
       method,
       headers: h,
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(10_000),
     });
   } catch {
     return { status: 0, text: "", json: null };

@@ -155,16 +155,19 @@ export function CommandPalette({
       aria-modal="true"
       aria-label="Quick search"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onOpenChange(false);
+        if (e.target === e.currentTarget) close();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          close();
+        }
       }}
     >
       <div
         className="w-full max-w-xl overflow-hidden rounded-[16px] border border-border/60 bg-card shadow-2xl"
         onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            e.preventDefault();
-            close();
-          } else if (e.key === "ArrowDown") {
+          if (e.key === "ArrowDown") {
             e.preventDefault();
             setActiveIndex((i) => Math.min(i + 1, filtered.length - 1));
           } else if (e.key === "ArrowUp") {

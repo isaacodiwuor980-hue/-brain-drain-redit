@@ -295,9 +295,11 @@ ${urls.map((u) => `  <url>\n    <loc>${origin}${u.loc}</loc>\n    <lastmod>${u.l
     // Supabase is briefly unavailable. Verified 2026-11-14.
     for (const mode of ["foryou", "following"] as const) {
       const warmupUrl = `http://localhost:${PORT}/api/feed?mode=${mode}&limit=20`;
-      fetch(warmupUrl).catch((err) => {
-        console.warn(`[warmup] feed pre-fetch (${mode}) failed (non-fatal):`, err);
-      });
+      fetch(warmupUrl, { signal: AbortSignal.timeout(5_000) })
+        .then((res) => res.body?.cancel?.().catch(() => undefined))
+        .catch((err) => {
+          console.warn(`[warmup] feed pre-fetch (${mode}) failed (non-fatal):`, err);
+        });
     }
   });
 

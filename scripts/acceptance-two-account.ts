@@ -47,6 +47,7 @@ if (missing.length > 0) {
 const API = process.env.ACCEPTANCE_API_BASE!.replace(/\/$/, "");
 const SUPA = process.env.ACCEPTANCE_SUPABASE_URL!.replace(/\/$/, "");
 const ANON = process.env.ACCEPTANCE_SUPABASE_ANON_KEY!;
+const REQUEST_TIMEOUT_MS = 15_000;
 
 type Session = { label: "A" | "B"; jwt: string; userId: string };
 
@@ -60,6 +61,10 @@ function report(name: string, status: "PASS" | "FAIL" | "BLOCKED", detail: strin
   console.log(line);
 }
 
+async function cancelBody(res: Response | null | undefined): Promise<void> {
+  await res?.body?.cancel?.().catch(() => undefined);
+}
+
 async function signIn(label: "A" | "B"): Promise<Session> {
   const email = process.env[`ACCEPTANCE_USER_${label}_EMAIL`]!;
   const password = process.env[`ACCEPTANCE_USER_${label}_PASSWORD`]!;
@@ -67,6 +72,7 @@ async function signIn(label: "A" | "B"): Promise<Session> {
     method: "POST",
     headers: { apikey: ANON, "Content-Type": "application/json" },
     body: JSON.stringify({ email, password }),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`sign-in ${label} failed: ${res.status} ${await res.text()}`);
   const body = (await res.json()) as { access_token: string; user: { id: string } };
@@ -76,6 +82,7 @@ async function signIn(label: "A" | "B"): Promise<Session> {
 function api(session: Session | null, path: string, init: RequestInit = {}): Promise<Response> {
   return fetch(`${API}${path}`, {
     ...init,
+    signal: init.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     headers: {
       "Content-Type": "application/json",
       ...(session ? { Authorization: `Bearer ${session.jwt}` } : {}),
@@ -137,6 +144,7 @@ async function main(): Promise<void> {
   // AUTHZ-01: Identity must be server-mapped from the verified session, never accepted
   // from the client (AGENTS.md).
   const meA = await api(a, "/api/me");
+  await cancelBody(meA);
   report("AUTHZ-01 server-verified identity", meA.ok ? "PASS" : "FAIL", `GET /api/me as A → ${meA.status}`);
 
   // AUTHZ-02 Private visibility: only the author sees a private post in feed reads,
@@ -242,7 +250,8 @@ async function main(): Promise<void> {
         : "FAIL",
       `feedA=${feedA.status} feedB=${feedB.status} hiddenFromB=${String(hiddenFromBlocked)} inboundHidden=${String(inboundNotLeakedToB)}`,
     );
-    await api(a, `/api/me/blocks/${b.userId}`, { method: "DELETE" });
+    const unblock = await api(a, `/api/me/blocks/${b.userId}`, { method: "DELETE" });
+    await cancelBody(unblock);
   } else if (
     isFeatureDisabled(block, blockText) ||
     (block.status === 404 && blockText.includes("API_ROUTE_NOT_FOUND"))
@@ -307,7 +316,9 @@ async function main(): Promise<void> {
       ),
     );
     const settled = votes.every((r) => r.ok || r.status === 204 || r.status === 409);
+    await Promise.all(votes.map((r) => cancelBody(r)));
     const state = await api(b, `/api/comments/${commentId}/vote`);
+    await cancelBody(state);
     report(
       "AUTHZ-06 binary vote concurrency settles",
       settled && state.ok ? "PASS" : "FAIL",
@@ -343,8 +354,11 @@ async function main(): Promise<void> {
     const deleteAsOther = createStory.ok
       ? await api(b, `/api/stories/${storyId}`, { method: "DELETE" })
       : null;
+    await cancelBody(createStory);
+    await cancelBody(deleteAsOther);
     if (createStory.ok) {
-      await api(a, `/api/stories/${storyId}`, { method: "DELETE" });
+      const cleanupStory = await api(a, `/api/stories/${storyId}`, { method: "DELETE" });
+      await cancelBody(cleanupStory);
     }
     report(
       "AUTHZ-08 cross-account private story isolation",
@@ -416,9 +430,12 @@ async function main(): Promise<void> {
   const signOut = await fetch(`${SUPA}/auth/v1/logout`, {
     method: "POST",
     headers: { apikey: ANON, Authorization: `Bearer ${b.jwt}` },
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
+  await cancelBody(signOut);
   if (signOut.ok || signOut.status === 204) {
     const after = await api(b, "/api/me");
+    await cancelBody(after);
     report(
       "AUTHZ-10 revoked session rejected",
       after.status === 401 ? "PASS" : "FAIL",
